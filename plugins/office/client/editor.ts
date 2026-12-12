@@ -235,7 +235,7 @@ export class Editor implements EditorLike {
   async #open(name: string, bytes: Uint8Array, discard: boolean): Promise<OpenResult> {
     const title = this.app.title;
     let closed: string | undefined;
-    const no = (reason: string): OpenResult => ({ opened: false, reason: closed === undefined ? reason : `${reason}; ${closed} was closed in the editor first, and its file on disk is as it was last saved` });
+    const no = (reason: string): OpenResult => ({ opened: false, reason: `${reason}; ${closed === undefined ? "the open document is unchanged" : `${closed} was closed in the editor first (its file on disk is as it was last saved), and the panel's file name and where it saves are unchanged`}` });
     if (this.doc.hidden) return no(`the ${title} panel isn't showing, and its editor answers only while it shows`);
     if (this.status !== "ready") return no(`${title}'s editor isn't ready`);
     const total = this.o.confirmMs ?? Math.min(OPEN_CONFIRM_MAX_MS, OPEN_CONFIRM_MS + Math.ceil(bytes.length / 1_048_576) * OPEN_CONFIRM_PER_MB_MS);
@@ -248,16 +248,17 @@ export class Editor implements EditorLike {
       return no(`${title} didn't say which documents it holds, so the open couldn't be confirmed and wasn't tried (${msg(e)})`);
     }
     // WordCraft puts a file it is handed in the place of a blank document nobody has used, and otherwise doesn't show it
-    // (a second open beside the first never appeared), so the document Office opened is closed first: by the editor's own
-    // close, which refuses unsaved work unless the open was asked to discard it.
+    // (a second open beside the first never appeared), so the document Office opened is closed first, by the editor's own
+    // close (which refuses unsaved work unless the open was asked to discard it), and a blank one made for the file to take.
     const held = this.app.id === "wordcraft" && this.#bound?.key !== undefined ? before.docs.find((d) => d.key === this.#bound?.key) : undefined;
     if (held !== undefined) {
       const was = held.title ?? held.path ?? "the open document";
+      let threw: string | undefined;
       let answer = "";
       try {
         answer = JSON.stringify(await this.#askWithin("execute", ["file.closeDocument", { id: Number(held.key), ...(discard ? { force: true } : {}) }], CLOSE_MS)) ?? "";
       } catch (e) {
-        answer = msg(e);
+        threw = msg(e);
       }
       let now: Snapshot | undefined;
       try {
@@ -265,9 +266,23 @@ export class Editor implements EditorLike {
       } catch {
         now = undefined;
       }
-      if (now === undefined || now.docs.some((d) => d.key === held.key)) return no(`${title} didn't close ${was} to make room (${answer.replace(/\s+/g, " ").slice(0, 160)}), so ${name} wasn't opened and the open document is unchanged`);
+      // Still listed, or the close failed and the list can't say: the document is taken to be there.
+      if (now?.docs.some((d) => d.key === held.key) === true || (threw !== undefined && now === undefined)) return no(`${title} didn't close ${was} to make room (${(threw ?? answer).replace(/\s+/g, " ").slice(0, 160)}), so ${name} wasn't opened`);
       closed = was;
-      before = now;
+      // A list that can't be read after the close is an editor with nothing open.
+      before = now ?? { docs: [], via: "after the close" };
+      if (before.docs.length === 0) {
+        try {
+          await this.#askWithin("execute", ["file.new", {}], CLOSE_MS);
+        } catch {
+          await this.#askWithin("request", ["file.new", {}], CLOSE_MS).catch(() => undefined);
+        }
+        try {
+          before = await this.#snapshot(left());
+        } catch {
+          // The blank one is read as the file lands in it.
+        }
+      }
     }
     this.canvas.dispatchEvent(new CustomEvent(`${this.app.id}:open`, { detail: { name, bytes } }));
     let after: Snapshot | undefined;
@@ -294,7 +309,7 @@ export class Editor implements EditorLike {
         why = msg(e);
       }
     }
-    return no(`${title} didn't show ${name} as a new open document within ${Math.round(total / 1000)} s, so it wasn't opened and the open document is unchanged (before: ${describeSnapshot(before)}; after: ${describeSnapshot(after)}${why !== "" ? `; ${why}` : ""})`);
+    return no(`${title} didn't show ${name} as a new open document within ${Math.round(total / 1000)} s, so it wasn't opened (before: ${describeSnapshot(before)}; after: ${describeSnapshot(after)}${why !== "" ? `; ${why}` : ""})`);
   }
 
   saved(name: string): void {

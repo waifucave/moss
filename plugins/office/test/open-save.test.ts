@@ -95,6 +95,8 @@ class FakeCraft {
     const a = this.app.id;
     const execute = async (command: string, params: Record<string, unknown> = {}): Promise<unknown> => {
       if (command === "view.switchWindows" && a === "wordcraft") {
+        // With nothing open the editor answers a refusal, not an empty list (WordCraft's "no document is open").
+        if (this.docs.length === 0) throw new Error("no document is open; create one (file.new) or open one (file.open) first");
         if (typeof params.id === "number") this.active = params.id;
         return { documents: this.docs.map((d) => ({ id: d.id, title: d.title, path: null, dirty: d.dirty, active: d.id === this.active })) };
       }

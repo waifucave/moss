@@ -364,11 +364,11 @@ describe("the review's rules", () => {
   test("an open the panel's editor didn't confirm is no open: opened: false says why, and nothing about the panel or the files changes", async () => {
     const frames = new Frames();
     const files = fakeFiles({ "home/S/New.xlsx": zip(), "home/S/Budget.xlsx": zip(90) });
-    const reason = "Sheets didn't show New.xlsx as a new open document within 18 s, so it wasn't opened and the open document is unchanged";
+    const reason = "Sheets didn't show New.xlsx as a new open document within 18 s, so it wasn't opened; the open document is unchanged";
     const p = await panel(frames, "gridcraft", { state: { name: "Budget.xlsx", target: "home/S/Budget.xlsx" }, answer: (m) => (m.op === "open" ? { opened: false, reason } : undefined) });
     const r = await runTool(deps(frames, files), "OfficeOpen", { path: "home/S/New.xlsx", discard: true });
     expect(r.isError).toBe(true);
-    expect(textOf(r)).toBe(`New.xlsx wasn't opened: ${reason}. The panel's open document and where it saves are unchanged.`);
+    expect(textOf(r)).toBe(`New.xlsx wasn't opened: ${reason}. The panel's file name and where it saves are unchanged.`);
     expect(frames.list("gridcraft")[0]!.state).toMatchObject({ name: "Budget.xlsx", target: "home/S/Budget.xlsx" });
     expect(frames.pending("gridcraft")).toBeUndefined();
     expect(files.store.get("home/S/Budget.xlsx")).toEqual(zip(90));

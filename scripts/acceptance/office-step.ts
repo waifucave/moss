@@ -212,6 +212,17 @@ async function inLayer<T>(ctx: ExampleCtx, expr: string): Promise<{ session: str
   return undefined;
 }
 
+/** Evaluates `expr` only in the plugin document that holds `p`'s panel (the editor's page API and canvas live there; another
+ *  panel's document answers an expression about this editor with an error string, which `inLayer` would take for the answer). */
+async function inPanel<T>(ctx: ExampleCtx, p: PanelSel, expr: string): Promise<T | undefined> {
+  for (const d of await layerDocs(ctx.cdp, PLUGIN_ID)) {
+    if ((await ctx.cdp.evaluate(d.session, `!!document.querySelector(${JSON.stringify(p.root)})`).catch(() => false)) !== true) continue;
+    const v = await ctx.cdp.evaluate(d.session, expr).catch(() => undefined);
+    if (v !== undefined && v !== null) return v as T;
+  }
+  return undefined;
+}
+
 async function pressInLayer(ctx: ExampleCtx, what: string, selector: string, text?: string, ms = 30_000): Promise<void> {
   const at = await until(what, ms, async () => {
     for (const d of await layerDocs(ctx.cdp, PLUGIN_ID)) {
@@ -649,9 +660,9 @@ export function lostMedia(before: Map<string, string>, after: Map<string, string
 }
 
 /** A bot tool answered as text, an error included (the editor's frame can't be reached from here: the bot tools are the way in). */
-async function toolSoft(ctx: ExampleCtx, name: string, input: Record<string, unknown>): Promise<string> {
+async function toolSoft(ctx: ExampleCtx, name: string, input: Record<string, unknown>, limit = 700): Promise<string> {
   const r = await callTurn(ctx, run.session ?? fail("no coding session"), name, input);
-  return `${r.result.isError ? "error: " : ""}${r.result.text}`.replace(/\s+/g, " ").slice(0, 700);
+  return `${r.result.isError ? "error: " : ""}${r.result.text}`.replace(/\s+/g, " ").slice(0, limit);
 }
 
 /** The editor's own list of its documents (and the shown one), as it answers through the bot tools: what an open is
@@ -662,11 +673,43 @@ async function editorList(ctx: ExampleCtx, p: PanelSel): Promise<string> {
   return `docInspect ${(await toolSoft(ctx, "OfficeInspect", { app: p.key })).slice(0, 350)} | ui ${(await toolSoft(ctx, "OfficeInspect", { app: p.key, what: "ui" })).slice(0, 350)}`;
 }
 
-/** Makes the editor show a document of its own (File > New), not through Office: what a Save must then refuse to write over
- *  the file Office opened. Says what the editor answered; `ok` is false where it has no such command. */
-async function showOtherDocument(ctx: ExampleCtx, p: PanelSel): Promise<{ ok: boolean; text: string }> {
-  const text = await toolSoft(ctx, "OfficeExecute", { app: p.key, command: "file.new", params: {} });
-  return { ok: !text.startsWith("error: "), text: text.slice(0, 200) };
+/** The name of the document the editor shows now, as it says (the bot tools are the way in), or what it answered when it didn't say. */
+async function shownDocument(ctx: ExampleCtx, p: PanelSel): Promise<string> {
+  const raw = p.app === "wordcraft" ? await toolSoft(ctx, "OfficeExecute", { app: p.key, command: "view.switchWindows", params: {} }, 20_000)
+    : p.app === "gridcraft" ? await toolSoft(ctx, "OfficeRequest", { app: p.key, method: "window.list", params: {} }, 20_000)
+      : await toolSoft(ctx, "OfficeInspect", { app: p.key }, 20_000);
+  try {
+    const v = JSON.parse(raw) as unknown;
+    const list = Array.isArray(v) ? v : (v as { documents?: unknown[] }).documents;
+    if (Array.isArray(list)) {
+      const live = (list as { title?: string; active?: boolean; hidden?: boolean }[]).filter((d) => d.hidden !== true);
+      return String(live.find((d) => d.active === true)?.title ?? "(no shown document in the list)");
+    }
+    return String((v as { path?: unknown }).path ?? "(no path)");
+  } catch {
+    return `(unreadable: ${raw.slice(0, 120)})`;
+  }
+}
+
+/** Makes the editor show a document that Office didn't open, not through Office: what a Save must then refuse to write over
+ *  the file Office opened. First the editor's own new document (File > New); where the editor still shows `target`, a third
+ *  file handed to it as a page does (`<app>:open`). Says what happened; `shown` is what the editor shows after, and the row
+ *  fails if that is still `target` (it didn't exercise the refusal). */
+async function showOtherDocument(ctx: ExampleCtx, p: PanelSel, target: string, other: { file: string; bytes: Uint8Array }): Promise<string> {
+  const stem = target.replace(/\.[^.]*$/, "").toLowerCase();
+  const still = (shown: string) => shown.toLowerCase().includes(stem);
+  const fresh = await toolSoft(ctx, "OfficeExecute", { app: p.key, command: "file.new", params: {} });
+  let shown = await shownDocument(ctx, p);
+  let how = `file.new ${fresh.slice(0, 100)}`;
+  if (still(shown)) {
+    const sent = await inPanel<string>(ctx, p, `(() => { const c = document.getElementById(${JSON.stringify(`${p.app}_canvas`)}); if (!c) return "no canvas"; c.dispatchEvent(new CustomEvent(${JSON.stringify(`${p.app}:open`)}, { detail: { name: ${JSON.stringify(other.file)}, bytes: Uint8Array.from(atob(${JSON.stringify(Buffer.from(other.bytes).toString("base64"))}), (ch) => ch.charCodeAt(0)) } })); return "event sent"; })()`);
+    await sleep(4000);
+    shown = await shownDocument(ctx, p);
+    how += `; ${p.app}:open ${other.file} ${sent ?? "no frame"}`;
+  }
+  out(`show_other ${how}; shown=${shown}`);
+  if (still(shown)) fail(`the editor was made to show another document by neither File > New nor a file handed to it (${how}), so the refusal wasn't exercised; it still shows ${shown}`);
+  return shown;
 }
 
 /** Row 7: each editor opens a file with a picture in it (a Word-style .docx small and big, an .xlsx, a .pptx), the open
@@ -694,6 +737,7 @@ export async function officePicturesStep(ctx: ExampleCtx): Promise<string> {
       writeFileSync(path, bytes);
       const want = mediaOf(bytes);
       if (want.size === 0) fail("the fixture holds no media");
+      out(`picture_probe ${label} documents_before_open=${await editorList(ctx, p)}`);
       const opened = await tool(ctx, "OfficeOpen", { path: await treePath(ctx, file), app, discard: true });
       if (!opened.text.startsWith("Opened")) fail(`OfficeOpen: ${opened.text.slice(0, 160)}`);
       await nameShown(p, file);
@@ -779,7 +823,9 @@ interface Crossing {
   isA(bytes: Uint8Array): boolean;
   isB(bytes: Uint8Array): boolean;
   hasEdit(bytes: Uint8Array): boolean;
-  /** The edit to A, and how this editor is made to show another document of its own (not through Office). */
+  /** A third file, handed to the editor itself (not through Office) where File > New doesn't make it show another document. */
+  other: { file: string; bytes: Uint8Array };
+  /** The edit to A. */
   edit: { command: string; params: Record<string, unknown> };
 }
 
@@ -795,12 +841,14 @@ async function cross(ctx: ExampleCtx, c: Crossing, notes: string[]): Promise<voi
   writeFileSync(fileB, c.b.bytes);
   const shaA0 = sha(c.a.bytes);
   const shaB0 = sha(c.b.bytes);
+  out(`${c.label} documents_before_open_A=${await editorList(ctx, p)}`);
   const opened = await tool(ctx, "OfficeOpen", { path: await treePath(ctx, c.a.file), app, discard: true });
   if (!opened.text.startsWith("Opened")) fail(`${c.label}: OfficeOpen of A: ${opened.text.slice(0, 200)}`);
   await until(`${c.a.file} in the ${p.title} panel`, 60_000, async () => ((await inLayer<boolean>(ctx, `(document.querySelector('${p.root} .office__name') || {}).textContent === ${JSON.stringify(c.a.file)}`))?.value === true ? true : undefined));
   out(`${c.label} documents_after_open_A=${await editorList(ctx, p)}`);
   await tool(ctx, "OfficeExecute", { app, command: c.edit.command, params: c.edit.params });
   await sleep(500);
+  out(`${c.label} documents_before_open_B=${await editorList(ctx, p)}`);
   // B over the edited A: without discard the unsaved work is refused; with it the open is the editor's to confirm.
   const plain = await callTurn(ctx, run.session!, "OfficeOpen", { path: await treePath(ctx, c.b.file), app });
   out(`${c.label} open_B_without_discard isError=${plain.result.isError} text=${plain.result.text.slice(0, 200)}`);
@@ -836,15 +884,9 @@ async function cross(ctx: ExampleCtx, c: Crossing, notes: string[]): Promise<voi
   const target = secondOpened ? c.b.file : c.a.file;
   const targetFile = secondOpened ? fileB : fileA;
   const before = sha(new Uint8Array(readFileSync(targetFile)));
-  const other = await showOtherDocument(ctx, p);
-  out(`${c.label} show_other ok=${other.ok} ${other.text}`);
-  if (!other.ok) {
-    // The editor has no File > New to make it show a document of its own: the refusal can't be exercised here (the row says so).
-    notes.push(`${c.label}: no second document could be made to show another, so the refusal wasn't exercised (${other.text.slice(0, 80)})`);
-    return;
-  }
-  await sleep(1500);
-  out(`${c.label} documents_after_other=${await editorList(ctx, p)}`);
+  const shownOther = await showOtherDocument(ctx, p, target, c.other);
+  await sleep(1000);
+  out(`${c.label} documents_after_other=${await editorList(ctx, p)} (shows ${shownOther})`);
   const refused = await callTurn(ctx, run.session!, "OfficeSave", { app });
   out(`${c.label} save_over_other isError=${refused.result.isError} text=${refused.result.text.slice(0, 260)}`);
   if (!refused.result.isError || !refused.result.text.includes("showing a different document")) fail(`${c.label}: a Save while the editor shows another document wasn't refused with the different-document line: ${refused.result.text.slice(0, 200)}`);
@@ -878,6 +920,7 @@ export async function officeOpenSaveStep(ctx: ExampleCtx): Promise<string> {
           isA: (x) => has(x, a), isB: (x) => has(x, b),
           hasEdit: (x) => zipFacts(x, EDIT_MARK, "ppt/slides/slide1.xml", ["ppt/slides/slide1.xml"]).has,
           edit: { command: "shape.insert", params: { preset: "roundRect", rect: [100, 100, 240, 120], text: EDIT_MARK } },
+          other: { file: "Cross-C.pptx", bytes: pptxWithPicture(png(3)) },
         };
       })(),
     },
@@ -891,6 +934,7 @@ export async function officeOpenSaveStep(ctx: ExampleCtx): Promise<string> {
         isB: (b) => zipFacts(b, "CROSS-B-BASE", "word/document.xml", DOC_PARTS).has,
         hasEdit: (b) => zipFacts(b, EDIT_MARK, "word/document.xml", DOC_PARTS).has,
         edit: { command: "text.insert", params: { text: ` ${EDIT_MARK}` } },
+        other: { file: "Cross-C.docx", bytes: docxOf("CROSS-C-BASE") },
       },
     },
     {
@@ -903,6 +947,7 @@ export async function officeOpenSaveStep(ctx: ExampleCtx): Promise<string> {
         isB: (b) => xlsxFacts(b, "CROSS-B-BASE").has,
         hasEdit: (b) => xlsxFacts(b, EDIT_MARK).has,
         edit: { command: "cell.set", params: { cell: "A2", input: EDIT_MARK } },
+        other: { file: "Cross-C.xlsx", bytes: xlsxOf("CROSS-C-BASE") },
       },
     },
   ];
@@ -916,5 +961,5 @@ export async function officeOpenSaveStep(ctx: ExampleCtx): Promise<string> {
     }
   }
   if (failures.length > 0) fail(`a file was written with another's content, or a refusal didn't hold: ${failures.join(" | ")}`);
-  return `office ${osName()}: ${notes.join("; ")}; a Save while the editor showed another document was refused and wrote nothing`;
+  return `office ${osName()}: ${notes.join("; ")}; a Save while the editor showed another document (File > New, or a third file handed to the editor) was refused and wrote nothing`;
 }
