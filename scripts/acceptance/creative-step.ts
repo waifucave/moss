@@ -646,6 +646,8 @@ export async function creativeDesignStep(ctx: ExampleCtx): Promise<string> {
     await addBox(ctx, "Added box");
     await until("the unsaved dot after the edit", 30_000, async () => ((await dirtyDot(ctx, DESIGN)) ? true : undefined));
     out("dirty_after_edit=true");
+    const live = await tool(ctx, "CreativeInspect", { app: "design", params: { outline: true, allPages: true } });
+    out(`layer_names_before_save=${[...live.text.matchAll(/"name":\s*"([^"]*)"/g)].map((m) => m[1]).join(" | ").slice(0, 300)}`);
     const saved = await tool(ctx, "CreativeSave", { app: "design" });
     if (!saved.text.startsWith("Saved")) fail(`CreativeSave: ${saved.text.slice(0, 200)}`);
     const after = bytesOf(at);
@@ -657,10 +659,12 @@ export async function creativeDesignStep(ctx: ExampleCtx): Promise<string> {
     const again = await tool(ctx, "CreativeOpen", { path: await treePath(ctx, DESIGN_FIGCRAFT), app: "design", discard: true });
     if (!again.text.startsWith("Opened")) fail(`CreativeOpen of the saved .figcraft: ${again.text.slice(0, 200)}`);
     await named(ctx, DESIGN, DESIGN_FIGCRAFT);
-    const inspected = await tool(ctx, "CreativeInspect", { app: "design" });
-    const holds = inspected.text.includes("Added box");
-    out(`reopened_holds_shape=${holds}`);
-    if (!holds) fail(`the re-opened .figcraft doesn't hold the added shape: ${inspected.text.slice(0, 300)}`);
+    // The layers' names, as the editor's own outline gives them (the full inspect is long; the tool's text is whole, the log's line cut).
+    const inspected = await tool(ctx, "CreativeInspect", { app: "design", params: { outline: true, allPages: true } });
+    const names = [...inspected.text.matchAll(/"name":\s*"([^"]*)"/g)].map((m) => m[1]);
+    const holds = names.includes("Added box");
+    out(`reopened_layer_names=${names.join(" | ").slice(0, 400)} holds_shape=${holds}`);
+    if (!holds) fail(`the re-opened .figcraft doesn't hold the added shape (its layers: ${names.join(", ").slice(0, 300)}; the inspect starts ${inspected.text.replace(/\s+/g, " ").slice(0, 200)})`);
     return `creative ${osName()}: the Design panel's editor fetched through the engine and started (ready in ${ms} ms); ${DESIGN_JSON} opened, saved as ${DESIGN_FIGCRAFT} (a ZIP), a shape added and saved in place (${sha(made)} → ${sha(after)}), no unsaved dot after, and the re-opened file holds the shape`;
   })();
 }
