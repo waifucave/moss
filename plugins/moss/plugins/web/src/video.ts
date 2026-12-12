@@ -1,15 +1,18 @@
 // WebFetch's video half: a known video site's address, or a page that shows a video its tags didn't hand over, is given
-// to the engine in `extract/` (yt-dlp, run through the `programs()` seam), and WeChat Channels to its own resolver.
+// to the engine in `extract/` (yt-dlp, run through the `programs()` seam), and WeChat Channels to its own resolver; a
+// direct video or audio link is fetched in Range requests (`direct.ts`). The first two big kinds are DOWNLOAD JOBS
+// (`jobs.ts`): started in the background, waited for up to about eight minutes, attached by a second call.
 // Whatever it saves is moved into the plugin's temp folder and handed back like any other saved file.
 import { randomUUID } from "node:crypto";
 import { mkdir, rename, rm, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { TOOL_FILE_MAX_BYTES } from "@waifucave/moss-plugin-sdk";
-import { fileDuration, fmtBytes, kindOf, type MediaCtx, type Saved } from "./media";
+import { directFetch } from "./direct";
+import { jobHash, sharedJobs, type JobManager } from "./jobs";
+import { fileDuration, fmtBytes, kindOf, type MediaCtx, type MediaKind, type Saved } from "./media";
 import { programs as stagedPrograms, type Programs } from "./extract/programs";
 import { NOT_AVAILABLE_YET, type SignInSeam } from "./extract/seam";
-import { removeWork, ytDlpFetch, type Wanted } from "./extract/resolve/ytdlp";
+import { ytDlpFetch, type Wanted } from "./extract/resolve/ytdlp";
 import { WeChatHeadlessResolver } from "./extract/resolve/wechat";
 
 export type { Wanted } from "./extract/resolve/ytdlp";
@@ -20,6 +23,8 @@ export interface VideoOptions {
   env?: NodeJS.ProcessEnv;
   /** Test seam: runs yt-dlp as a script through this program. */
   interpreter?: string;
+  /** The download jobs; the host half's one shared manager unless a test hands its own. */
+  jobs?: JobManager;
 }
 
 export const NOT_INSTALLED = "The video tools aren't installed in this build yet, so no video was saved from this address.";
@@ -30,12 +35,13 @@ export type VideoResult =
   | { kind: "not_video" }
   /** This build has no video tools. */
   | { kind: "unavailable" }
-  | { kind: "stopped"; text: string };
+  | { kind: "stopped"; text: string }
+  /** The download is going on in the background: how far it got, and what to do to keep waiting. */
+  | { kind: "progress"; text: string };
 
 /** Moves a finished file into the temp folder, where a tool hands files back from, and describes it. */
 async function adopt(ctx: MediaCtx, file: string, url: string, over: { durationSec?: number; detail?: string; kind?: "video" | "audio" }): Promise<Saved | { stopped: string }> {
   const size = (await stat(file)).size;
-  if (size > TOOL_FILE_MAX_BYTES) return { stopped: `the file came to ${fmtBytes(size)}, more than the ${fmtBytes(TOOL_FILE_MAX_BYTES)} MOSS can hand over from one tool call, so it wasn't kept. Ask for a lower maxHeight, or audioOnly.` };
   if (ctx.videoLimit !== undefined && size > ctx.videoLimit) return { stopped: `the file came to ${fmtBytes(size)}, over the ${fmtBytes(ctx.videoLimit)} limit set in the plugin's settings (Largest video WebFetch saves), so it wasn't kept.` };
   const dest = join(ctx.tmpDir, `${randomUUID().slice(0, 8)}-${basename(file)}`);
   await rename(file, dest);
@@ -51,26 +57,58 @@ async function adopt(ctx: MediaCtx, file: string, url: string, over: { durationS
   };
 }
 
-/** The address through yt-dlp (`programs()` answering). */
+/** The address through yt-dlp (`programs()` answering), as a download job: the job's own folder holds the partial and the
+ *  finished file, and it is removed (by what was recorded) once the file is handed on. */
 export async function viaYtDlp(ctx: MediaCtx, url: string, want: Wanted, o: VideoOptions): Promise<VideoResult> {
   const p = (o.programs ?? stagedPrograms)();
   if (p === undefined) return { kind: "unavailable" };
-  const workDir = join(ctx.tmpDir, `ytdlp-${randomUUID().slice(0, 8)}`);
+  const jobs = o.jobs ?? sharedJobs();
+  await mkdir(ctx.tmpDir, { recursive: true });
+  const r = await jobs.call(jobHash("ytdlp", ctx.askedUrl ?? url, want), ctx.tmpDir, (job) => ytDlpFetch(url, want, {
+    programs: p, tmpDir: ctx.tmpDir, workDir: job.dir, env: o.env ?? process.env, signal: job.ac.signal, freeBytes: ctx.freeBytes,
+    videoLimit: ctx.videoLimit, hooks: job.hooks(), ...(o.signIn === undefined ? {} : { signIn: o.signIn }), fmtBytes,
+    ...(o.interpreter === undefined ? {} : { launcher: o.interpreter }),
+  }), { signal: ctx.signal, ...(ctx.deadlineAt === undefined ? {} : { deadlineAt: ctx.deadlineAt }) });
+  if (!r.done) return { kind: "progress", text: jobs.text(r.job, r.fresh) };
+  // Two calls waiting on one job: the first takes the file.
+  if (r.job.taken) return { kind: "stopped", text: "another call for the same address and options took the finished file" };
+  r.job.taken = true;
+  let keep = false;
   try {
-    await mkdir(ctx.tmpDir, { recursive: true });
-    const out = await ytDlpFetch(url, want, {
-      programs: p, tmpDir: ctx.tmpDir, workDir, env: o.env ?? process.env, signal: ctx.signal, freeBytes: ctx.freeBytes,
-      videoLimit: ctx.videoLimit, handoffLimit: TOOL_FILE_MAX_BYTES, ...(o.signIn === undefined ? {} : { signIn: o.signIn }), fmtBytes,
-      ...(o.interpreter === undefined ? {} : { launcher: o.interpreter }),
-    });
+    if (!r.settled.ok) { keep = true; throw r.settled.error; }
+    const out = r.settled.value;
     if (out.kind === "not_video") return out;
-    if (out.kind === "stopped") return { kind: "stopped", text: out.text };
+    if (out.kind === "stopped") { keep = out.keep === true; return { kind: "stopped", text: out.text }; }
     const detail = [out.height !== undefined ? `${out.height}p` : "", out.fps !== undefined ? `${Math.round(out.fps)} fps` : ""].filter(Boolean).join(" ");
     const saved = await adopt(ctx, out.file, url, { ...(out.durationSec === undefined ? {} : { durationSec: out.durationSec }), ...(detail === "" ? {} : { detail }), kind: out.audioOnly ? "audio" : "video" });
     if ("stopped" in saved) return { kind: "stopped", text: saved.stopped };
     return { kind: "saved", saved, ...(out.title === undefined ? {} : { title: out.title }), ...(out.uploader === undefined ? {} : { uploader: out.uploader }), ...(out.site === undefined ? {} : { site: out.site }) };
   } finally {
-    await removeWork(workDir);
+    await jobs.finish(r.job, { keep });
+  }
+}
+
+/** A direct video or audio link, fetched in Range requests as a download job. `knownSize` is what the first plain request
+ *  said (Content-Length), checked against the disk before any body is fetched. */
+export async function viaDirect(ctx: MediaCtx, url: string, what: { kind: MediaKind; type: string }, knownSize: number | undefined, o: VideoOptions): Promise<VideoResult> {
+  const jobs = o.jobs ?? sharedJobs();
+  await mkdir(ctx.tmpDir, { recursive: true });
+  const r = await jobs.call(jobHash("direct", ctx.askedUrl ?? url), ctx.tmpDir, (job) => directFetch(job, url, {
+    fetch: ctx.fetch, freeBytes: ctx.freeBytes, videoLimit: ctx.videoLimit, type: what.type, mediaKind: what.kind, knownSize, rangeBytes: jobs.rangeBytes,
+  }), { signal: ctx.signal, ...(ctx.deadlineAt === undefined ? {} : { deadlineAt: ctx.deadlineAt }) });
+  if (!r.done) return { kind: "progress", text: jobs.text(r.job, r.fresh) };
+  if (r.job.taken) return { kind: "stopped", text: "another call for the same address took the finished file" };
+  r.job.taken = true;
+  let keep = false;
+  try {
+    if (!r.settled.ok) { keep = true; throw r.settled.error; }
+    const out = r.settled.value;
+    if (out.kind === "stopped") { keep = out.keep === true; return { kind: "stopped", text: out.text }; }
+    const saved = await adopt(ctx, out.file, url, { kind: what.kind === "audio" ? "audio" : "video" });
+    if ("stopped" in saved) return { kind: "stopped", text: saved.stopped };
+    return { kind: "saved", saved };
+  } finally {
+    await jobs.finish(r.job, { keep });
   }
 }
 
