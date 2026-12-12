@@ -39,12 +39,15 @@ final class CardGateUITests: XCTestCase {
         guardrail()
     }
 
+    /// A third of `.slow`: the drag ends at a lower release speed.
+    private static let nudgeVelocity = XCUIGestureVelocity(rawValue: XCUIGestureVelocity.slow.rawValue / 3)
+
     /// One short drag that lands where it stops (no coasting): towards the top of the content when `towardsTop`.
     private func nudge(_ app: XCUIApplication, towardsTop: Bool) {
         let w = app.windows.firstMatch
         let start = w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: towardsTop ? 0.45 : 0.5))
         let end = w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: towardsTop ? 0.5 : 0.45))
-        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: Self.nudgeVelocity, thenHoldForDuration: 0.2)
         usleep(400_000)
     }
 
@@ -180,6 +183,7 @@ final class CardGateUITests: XCTestCase {
         }
         // Down towards the heading in short steps that don't coast, so it passes through the bar: while any of it is
         // under the bar Allow still waits, and it answers only once the heading is wholly below the bar.
+        print("IW tall velocity slow \(XCUIGestureVelocity.slow.rawValue) used \(Self.nudgeVelocity.rawValue)")
         var underBarSeen = false
         var steps = 0
         func span(_ f: CGRect) -> String { String(format: "%.1f..%.1f", f.minY, f.maxY) }
