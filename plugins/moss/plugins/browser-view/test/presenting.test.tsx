@@ -2,8 +2,6 @@ import { runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { BrowserPanel } from "../client/BrowserPanel";
-import type { DeviceKind } from "../client/device";
-import { usePresenting } from "../client/presenting";
 import { chromeMajor, deviceUserAgent } from "../client/device";
 import { fakeBrowser, type FakeBrowser } from "../gallery/fake-api";
 import { tabView } from "../gallery/fixtures";
@@ -162,6 +160,30 @@ describe("the device preview on the tab shown here", () => {
     expect(emu(api).slice(3).every((c) => c[0] === "a")).toBe(true);
   });
 
+  test("a switch while the calls are in flight sends nothing more and shows no error", async () => {
+    const api = fakeBrowser([A, B]);
+    await mount(api);
+    // Hold the first call of the three until the person has moved to another tab.
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const realCdp = api.cdp.bind(api);
+    let first = true;
+    api.cdp = (async (id: string, method: string, params?: Record<string, unknown>) => {
+      if (first && method.startsWith("Emulation.")) {
+        first = false;
+        await held;
+      }
+      return realCdp(id, method, params);
+    }) as typeof api.cdp;
+    await choose("Phone");
+    expect(emu(api)).toHaveLength(0);
+    await clickTab("Plugin index");
+    release();
+    await settle();
+    expect(methods(emu(api))).toEqual(THREE.slice(0, 1));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   test("a refused call says so on the panel's error line, keeps the frame, and is not retried", async () => {
     const api = fakeBrowser([A]);
     await mount(api);
@@ -173,26 +195,5 @@ describe("the device preview on the tab shown here", () => {
     expect(methods(emu(api))).toEqual(THREE.slice(0, 2));
     await settle();
     expect(emu(api)).toHaveLength(2);
-  });
-});
-
-describe("Fit on a tab that stays shown", () => {
-  function Harness({ api, kind }: { api: FakeBrowser; kind: DeviceKind }) {
-    usePresenting(api, "a", kind, () => undefined);
-    return null;
-  }
-
-  test("sends the three resets once, with an empty user agent to clear the override", async () => {
-    const api = fakeBrowser([A]);
-    const view = render(<Harness api={api} kind="phone" />);
-    await flush();
-    view.rerender(<Harness api={api} kind="fit" />);
-    await flush();
-    view.rerender(<Harness api={api} kind="fit" />);
-    await flush();
-    const calls = emu(api).slice(3);
-    expect(methods(calls)).toEqual(THREE);
-    expect(calls.map((c) => c[2])).toEqual([{ enabled: false }, { enabled: false }, { userAgent: "" }]);
-    expect(emu(api)).toHaveLength(6);
   });
 });

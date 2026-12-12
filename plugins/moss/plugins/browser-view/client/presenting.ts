@@ -19,41 +19,40 @@ export function presentCalls(kind: Exclude<DeviceKind, "fit">, userAgent: string
   ];
 }
 
-/** The three that take it off again; an empty user agent clears the override. */
-export const RESET_CALLS: Call[] = [
-  ["Emulation.setTouchEmulationEnabled", { enabled: false }],
-  ["Emulation.setEmitTouchEventsForMouse", { enabled: false }],
-  ["Emulation.setUserAgentOverride", { userAgent: "" }],
-];
-
 /** Keeps the page of the tab shown here in step with the device chosen for it. `shown` is that tab (none: nothing is
  *  shown here, so nothing is sent). */
 export function usePresenting(api: Pick<BrowserApi, "cdp"> | undefined, shown: string | null, kind: DeviceKind, onError: (e: unknown) => void): void {
-  const state = useRef<{ applied: { tab: string; kind: DeviceKind } | null; chain: Promise<unknown> }>({ applied: null, chain: Promise.resolve() });
+  const state = useRef<{ applied: { tab: string; kind: DeviceKind } | null; chain: Promise<unknown>; now: { tab: string | null; kind: DeviceKind } }>({
+    applied: null,
+    chain: Promise.resolve(),
+    now: { tab: null, kind: "fit" },
+  });
   const errorRef = useRef(onError);
   errorRef.current = onError;
 
   useEffect(() => {
     const s = state.current;
+    // What is true now, for calls already queued: they stop quietly once the tab or the device is another.
+    s.now = { tab: shown, kind };
     // The app undid the preview of a tab that left the view, so the panel has nothing to take back for it.
     if (shown === null || (s.applied !== null && s.applied.tab !== shown)) s.applied = null;
     if (!api || shown === null) return;
-    const send = (calls: Call[]) => {
-      s.chain = s.chain
-        .then(async () => {
-          for (const [method, params] of calls) await api.cdp(shown, method, params);
-        })
-        .catch((e) => errorRef.current(e));
-    };
+    // Fit sends nothing: going back to Fit moves the tab out of the view, and the app's hide undoes the preview
+    // (apps/desktop/src/main/browser/presenting.ts).
     if (kind === "fit") {
-      if (s.applied !== null) {
-        s.applied = null;
-        send(RESET_CALLS);
-      }
+      s.applied = null;
       return;
     }
     if (s.applied?.tab === shown && s.applied.kind === kind) return;
     s.applied = { tab: shown, kind };
-    send(presentCalls(kind, typeof navigator === "undefined" ? "" : navigator.userAgent));
+    const calls = presentCalls(kind, typeof navigator === "undefined" ? "" : navigator.userAgent);
+    s.chain = s.chain
+      .then(async () => {
+        for (const [method, params] of calls) {
+          if (s.now.tab !== shown || s.now.kind !== kind) return;
+          await api.cdp(shown, method, params);
+        }
+      })
+      .catch((e) => errorRef.current(e));
   }, [api, shown, kind]);
 }
