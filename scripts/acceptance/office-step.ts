@@ -26,7 +26,9 @@ export const OFFICE_PICTURES_STEP = "office: a picture in a .docx, an .xlsx and 
 export const OFFICE_OPEN_SAVE_STEP = "office: a second file opened over an edited one is either shown by the editor and saved as itself, or answers \"wasn't opened\" with the first still the one saved: neither file is ever written with the other's content (Documents, Sheets, Slides); and a Save while the editor shows a document Office didn't open is refused, writing nothing";
 export const OFFICE_REOPEN_EARLY_STEP = "office: a panel that was closed opens again before any file is opened: Sheets, Slides and Documents are each closed and opened again, twice round, from the bar or the Other panels menu, and the panel's frame answers each time";
 export const OFFICE_REOPEN_STEP = "office: a panel that was closed opens again and its editor starts (Slides, Sheets, Documents): each panel is closed, opened again from the bar or the Other panels menu, and its frame answers ready";
-export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_OPEN_SAVE_STEP, OFFICE_REOPEN_STEP] as const;
+export const OFFICE_GUARD_STEP = "office: a file whose content the editor can't keep (a Strict .xlsx, a .pptx with an equation, a .docx with a 3D model, an .xlsx with a slicer) is never written over: the bot's OfficeSave says the line and what is missing, the panel's Save shows the line with a Save as… offer, and the file on disk is byte-identical";
+export const OFFICE_SAVE_AS_STEP = "office: Save as writes the new file and leaves the original untouched: a Strict .xlsx refused in place is written by the panel's Save as… offer and by the bot's OfficeSave with a path, and the original on disk is byte-identical";
+export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_OPEN_SAVE_STEP, OFFICE_REOPEN_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP] as const;
 
 export const PLUGIN_ID = "office";
 export const SKIPPED_OFF_GITHUB = "office: runs on GitHub's runners only (the engine downloads the editor)";
@@ -691,7 +693,7 @@ export function xlsxWithPicture(png: Uint8Array): Uint8Array {
 }
 
 /** A one-slide .pptx with a picture on the slide (ppt/media/image1.png). */
-export function pptxWithPicture(png: Uint8Array): Uint8Array {
+export function pptxWithPicture(png: Uint8Array, extraShapes = ""): Uint8Array {
   const P = `${NS}/presentationml/2006/main`;
   const ns = `xmlns:a="${A_NS}" xmlns:r="${R_NS}" xmlns:p="${P}"`;
   const tree = (inner: string) => `<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>${inner}</p:spTree></p:cSld>`;
@@ -707,7 +709,7 @@ export function pptxWithPicture(png: Uint8Array): Uint8Array {
     "ppt/slideMasters/_rels/slideMaster1.xml.rels": RELS([["rId1", "slideLayout", "../slideLayouts/slideLayout1.xml"], ["rId2", "theme", "../theme/theme1.xml"]]),
     "ppt/slideLayouts/slideLayout1.xml": `${XML}<p:sldLayout ${ns} type="blank">${tree("")}</p:sldLayout>`,
     "ppt/slideLayouts/_rels/slideLayout1.xml.rels": RELS([["rId1", "slideMaster", "../slideMasters/slideMaster1.xml"]]),
-    "ppt/slides/slide1.xml": `${XML}<p:sld ${ns}>${tree(`<p:pic><p:nvPicPr><p:cNvPr id="2" name="Picture 1"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="914400" y="914400"/><a:ext cx="2743200" cy="2743200"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`)}</p:sld>`,
+    "ppt/slides/slide1.xml": `${XML}<p:sld ${ns}>${tree(`<p:pic><p:nvPicPr><p:cNvPr id="2" name="Picture 1"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="914400" y="914400"/><a:ext cx="2743200" cy="2743200"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>${extraShapes}`)}</p:sld>`,
     "ppt/slides/_rels/slide1.xml.rels": RELS([["rId1", "slideLayout", "../slideLayouts/slideLayout1.xml"], ["rId2", "image", "../media/image1.png"]]),
     "ppt/theme/theme1.xml": theme,
     "ppt/media/image1.png": png,
@@ -1120,4 +1122,207 @@ export async function officeReopenEarlyStep(ctx: ExampleCtx): Promise<string> {
     }
   }
   return `office ${osName()}: each panel closed and opened again twice round before any file was opened (${notes.join(", ")}), code ${code}`;
+}
+
+// ---- Rows 8 and 9: a file whose content the editor can't keep is never written over; Save as writes a new file ----
+
+/** What the panel and a bot's save say when the editor can't keep something (plugins/office/shared/save.ts). */
+export const SAVE_REFUSED_LINE = "This document has content the editor can't keep: use Save as";
+/** What a save refused after the editor's round trip couldn't be made starts with (the save is compared with the original instead). */
+export const SAVE_REMOVES_START = "This save would remove content the original has";
+/** Whether a text is one of the two refusals: the line, or (when the round trip fell back) the one that names what the save removes. */
+const refusedText = (t: string): boolean => t.includes(SAVE_REFUSED_LINE) || t.includes(SAVE_REMOVES_START);
+
+/** A package with parts added: each reached by a relationship of `type` from the part `from` (its relationships file is made when it has none). */
+export function addParts(base: Uint8Array, parts: { path: string; data: string | Uint8Array; type: string; ct: string; from: string }[]): Uint8Array {
+  const files: Record<string, string | Uint8Array> = {};
+  const text = new TextDecoder();
+  for (const e of listEntries(base)) if (!e.isDir) files[e.name] = entryData(base, e, (d) => Bun.hash.crc32(d), e.size);
+  let types = text.decode(files["[Content_Types].xml"] as Uint8Array);
+  const relsFile = (from: string) => `${from.slice(0, from.lastIndexOf("/") + 1)}_rels/${from.slice(from.lastIndexOf("/") + 1)}.rels`;
+  for (const [i, p] of parts.entries()) {
+    files[p.path] = p.data;
+    types = types.replace("</Types>", `<Override PartName="/${p.path}" ContentType="${p.ct}"/></Types>`);
+    const rels = relsFile(p.from);
+    const dir = p.from.slice(0, p.from.lastIndexOf("/") + 1);
+    const up = dir.split("/").filter(Boolean).length;
+    const target = `${"../".repeat(up)}${p.path}`;
+    const item = `<Relationship Id="rIdGuard${i + 1}" Type="${p.type}" Target="${target}"/>`;
+    const have = files[rels];
+    files[rels] = have === undefined ? `${XML}<Relationships xmlns="${NS}/package/2006/relationships">${item}</Relationships>` : text.decode(have as Uint8Array).replace("</Relationships>", `${item}</Relationships>`);
+  }
+  files["[Content_Types].xml"] = types;
+  return storedZip(files);
+}
+
+/** A one-sheet .xlsx written as Strict Open XML (the `purl.oclc.org/ooxml` namespaces and relationship types). */
+export function strictXlsx(): Uint8Array {
+  const S = "http://purl.oclc.org/ooxml";
+  return storedZip({
+    "[Content_Types].xml": CT(`<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`),
+    "_rels/.rels": `${XML}<Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${S}/officeDocument/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    "xl/workbook.xml": `${XML}<workbook xmlns="${S}/spreadsheetml/main" xmlns:r="${S}/officeDocument/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    "xl/_rels/workbook.xml.rels": `${XML}<Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${S}/officeDocument/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    "xl/worksheets/sheet1.xml": `${XML}<worksheet xmlns="${S}/spreadsheetml/main"><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>`,
+  });
+}
+
+/** A .docx with a picture and a 3D model (WordCraft's docs: "Dropped on read, not preserved on save"). */
+export function docxWithModel(png: Uint8Array, model: Uint8Array): Uint8Array {
+  return addParts(docxWithPictures([{ name: "p1.png", bytes: png }]), [{ path: "word/media/model1.glb", data: model, type: "http://schemas.microsoft.com/office/2017/06/relationships/model3d", ct: "model/gltf.binary", from: "word/document.xml" }]);
+}
+
+/** An .xlsx with a slicer part (GridCraft's docs: "Not preserved: slicers and slicer caches"). */
+export function xlsxWithSlicer(): Uint8Array {
+  return addParts(minimalXlsx(), [{ path: "xl/slicers/slicer1.xml", data: `${XML}<slicers xmlns="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"/>`, type: "http://schemas.microsoft.com/office/2007/relationships/slicer", ct: "application/vnd.ms-excel.slicer+xml", from: "xl/worksheets/sheet1.xml" }]);
+}
+
+/** A .pptx whose slide holds an equation (OMML in an `a14:m`; DeckCraft's docs: "equations (OMML) not kept"). */
+export function pptxWithEquation(png: Uint8Array): Uint8Array {
+  const shape = (inner: string) => `<p:sp><p:nvSpPr><p:cNvPr id="3" name="Equation"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="914400" y="4000000"/><a:ext cx="2743200" cy="500000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p>${inner}</a:p></p:txBody></p:sp>`;
+  const math = `<a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main"><m:oMathPara xmlns:m="${NS}/officeDocument/2006/math"><m:oMath><m:r><m:t>x+1</m:t></m:r></m:oMath></m:oMathPara></a14:m>`;
+  return pptxWithPicture(png, `<mc:AlternateContent xmlns:mc="${NS}/markup-compatibility/2006"><mc:Choice Requires="a14">${shape(math)}</mc:Choice><mc:Fallback>${shape(`<a:r><a:t>x+1</a:t></a:r>`)}</mc:Fallback></mc:AlternateContent>`);
+}
+
+const same = (a: Uint8Array, b: Uint8Array): boolean => Buffer.from(a).equals(Buffer.from(b));
+
+/** A tool call whose error is an answer here, not a failure of the row. */
+async function toolAnswer(ctx: ExampleCtx, name: string, input: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
+  const session = run.session ?? fail("no coding session");
+  const r = await callTurn(ctx, session, name, input);
+  out(`${name} session=${session} called=${r.called} isError=${r.result.isError} text=${r.result.text.slice(0, 400)}`);
+  return r.result;
+}
+
+const noteOf = async (ctx: ExampleCtx, p: PanelSel) => (await inLayer<string>(ctx, `(document.querySelector('${p.root} [data-office-note]') || {}).textContent || ''`))?.value ?? "";
+
+/** Row 8: each file is opened by the bot, saved by the bot (OfficeSave) and by the panel's own Save. A file whose content the open scan says the
+ *  editor can't keep (a Strict .xlsx, an equation in a .pptx) must be refused with the file byte-identical; a file the editor's own record
+ *  decides (a 3D model in a .docx, a slicer in an .xlsx) is either refused the same way (the editor's round trip of the untouched document lacks the part, which OfficeOpen says), or, if the editor kept the part, saved with the
+ *  part still in the package. Every variant prints what it found; the row fails at the end if any was written over with content lost. */
+export async function officeGuardStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (run.failed !== undefined || run.folder === undefined) fail(`needs the first row (${run.failed ?? "not run"})`);
+  const bad: string[] = [];
+  const good: string[] = [];
+  const nameShown = (p: PanelSel, name: string) => until(`${name} in the ${p.title} panel`, 60_000, async () => ((await inLayer<boolean>(ctx, `(document.querySelector('${p.root} .office__name') || {}).textContent === ${JSON.stringify(name)}`))?.value === true ? true : undefined));
+  const png = noisePng(64, 64, 2);
+  const model = new Uint8Array(4096);
+  crypto.getRandomValues(model);
+  const probe = async (label: string, p: PanelSel, app: string, file: string, bytes: Uint8Array, must: "refused" | "refused-or-kept", partOf: (zip: Uint8Array) => boolean) => {
+    try {
+      const path = join(run.folder!, file);
+      writeFileSync(path, bytes);
+      const before = new Uint8Array(readFileSync(path));
+      const opened = await tool(ctx, "OfficeOpen", { path: await treePath(ctx, file), app, discard: true });
+      if (!opened.text.startsWith("Opened")) fail(`OfficeOpen: ${opened.text.slice(0, 200)}`);
+      await nameShown(p, file);
+      // OfficeOpen waits for the editor's round trip of the untouched document and says what the editor failed to take in.
+      const said = opened.text.includes(SAVE_REFUSED_LINE);
+      out(`guard ${label} fixture bytes=${before.length} sha=${sha(before)} parts=${listEntries(before).map((e) => e.name).join("|")} open_says_the_line=${said} opened_says=${opened.text.slice(0, 400)}`);
+      if (must === "refused" && !said) fail(`OfficeOpen didn't say the line: ${opened.text.slice(0, 200)}`);
+      // The bot's save.
+      const saved = await toolAnswer(ctx, "OfficeSave", { app });
+      const afterBot = new Uint8Array(readFileSync(path));
+      out(`guard ${label} bot_save isError=${saved.isError} text=${saved.text.slice(0, 300)} disk_sha=${sha(afterBot)} bytes=${afterBot.length} identical=${same(before, afterBot)}`);
+      if (saved.isError) {
+        if (!refusedText(saved.text)) fail(`the bot's save failed, but not with the line: ${saved.text.slice(0, 200)}`);
+        if (must === "refused" && !saved.text.includes(SAVE_REFUSED_LINE)) fail(`the bot's save was refused, but not with the exact line: ${saved.text.slice(0, 200)}`);
+        if (!same(before, afterBot)) fail(`the save was refused but the file on disk changed (${sha(before)} → ${sha(afterBot)})`);
+      } else {
+        if (must === "refused") fail(`the bot's save wasn't refused: ${saved.text.slice(0, 200)}`);
+        if (!partOf(afterBot)) fail(`the editor saved the file and the part is gone from it (${listEntries(afterBot).map((e) => e.name).join("|")})`);
+        out(`guard ${label} editor_kept_the_part=true`);
+        return void good.push(`${label}: saved with the part kept (${afterBot.length} bytes)`);
+      }
+      // The panel's own Save: the line, the Save as… offer and what is missing, the file still identical.
+      await pressInLayer(ctx, "the panel's Save", `${p.root} [data-office-save]`);
+      const note = await until("the Save's note", 60_000, async () => {
+        const n = await noteOf(ctx, p);
+        return /^(Saved|Not saved|This document has content|This save would remove)/.test(n) ? n : undefined;
+      });
+      const offer = (await inLayer<boolean>(ctx, `!!document.querySelector('${p.root} [data-office-saveas-offer]')`))?.value === true;
+      const missing = (await inLayer<string>(ctx, `(document.querySelector('${p.root} [data-office-missing]') || {}).textContent || ''`))?.value ?? "";
+      const afterPanel = new Uint8Array(readFileSync(path));
+      out(`guard ${label} panel_save note=${JSON.stringify(note)} saveas_offer=${offer} missing=${JSON.stringify(missing)} disk_sha=${sha(afterPanel)} identical=${same(before, afterPanel)}`);
+      const wording = note === SAVE_REFUSED_LINE ? "the line" : note.startsWith(SAVE_REMOVES_START) ? "the save-would-remove line (the editor's round trip fell back)" : undefined;
+      out(`guard ${label} wording=${wording ?? "neither"}`);
+      if (wording === undefined) fail(`the panel's note is ${JSON.stringify(note)}, not the line`);
+      if (must === "refused" && note !== SAVE_REFUSED_LINE) fail(`the panel's note is ${JSON.stringify(note)}, not the exact line`);
+      if (!offer) fail("the panel offers no Save as…");
+      if (!same(before, afterPanel)) fail(`the panel's Save was refused but the file on disk changed (${sha(before)} → ${sha(afterPanel)})`);
+      good.push(`${label}: refused, the line shown with Save as…, ${missing || "no kinds"}, disk identical (${sha(before)})`);
+    } catch (e) {
+      bad.push(`${label}: ${(e as Error).message.slice(0, 240)}`);
+      out(`guard ${label} ERROR ${(e as Error).message.slice(0, 300)}`);
+    }
+  };
+  // Documents: a picture and a 3D model.
+  if ((await inLayer<boolean>(ctx, `!!document.querySelector('${DOCS.root}')`))?.value !== true) await editorUp(ctx, DOCS);
+  await probe("docx_3d_model", DOCS, "documents", "Guard-model.docx", docxWithModel(png, model), "refused-or-kept", (z) => listEntries(z).some((e) => !e.isDir && e.size === model.length && sha(entryData(z, e, (d) => Bun.hash.crc32(d), e.size)) === sha(model)));
+  // Sheets: a Strict workbook (refused whatever the editor writes), and a slicer.
+  await closePanel(ctx, DOCS);
+  await editorUp(ctx, SHEETS);
+  await probe("xlsx_strict", SHEETS, "sheets", GUARD_STRICT, strictXlsx(), "refused", () => false);
+  await probe("xlsx_slicer", SHEETS, "sheets", "Guard-slicer.xlsx", xlsxWithSlicer(), "refused-or-kept", (z) => listEntries(z).some((e) => /slicer/i.test(e.name)));
+  // Slides: an equation.
+  await closePanel(ctx, SHEETS);
+  await editorUp(ctx, DECKS);
+  await probe("pptx_equation", DECKS, "slides", "Guard-equation.pptx", pptxWithEquation(png), "refused", () => false);
+  out(`guard summary ok=[${good.map((f) => f.split(":")[0]).join(",")}] failed=[${bad.map((f) => f.split(":")[0]).join(",")}]`);
+  if (bad.length > 0) fail(`a file was written over, or its refusal wasn't said: ${bad.join(" | ")}`);
+  return `office ${osName()}: ${good.join("; ")}`;
+}
+
+/** The Strict workbook the guard row and the Save as row both use. */
+export const GUARD_STRICT = "Guard-strict.xlsx";
+
+/** Row 9: the Strict workbook is opened, the panel's Save refuses, and its Save as… offer writes a new file where the person picks; the bot's
+ *  OfficeSave with a path writes another; the original stays byte-identical, and the new file is a package with its main part. */
+export async function officeSaveAsStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (run.failed !== undefined || run.folder === undefined) fail(`needs the first row (${run.failed ?? "not run"})`);
+  const path = join(run.folder!, GUARD_STRICT);
+  if (!existsSync(path)) fail(`${GUARD_STRICT} isn't there: the guard row before this one writes it`);
+  const before = new Uint8Array(readFileSync(path));
+  await closePanel(ctx, DECKS);
+  if ((await inLayer<boolean>(ctx, `!!document.querySelector('${SHEETS.root}')`))?.value !== true) await editorUp(ctx, SHEETS);
+  const opened = await tool(ctx, "OfficeOpen", { path: await treePath(ctx, GUARD_STRICT), app: "sheets", discard: true });
+  if (!opened.text.startsWith("Opened")) fail(`OfficeOpen: ${opened.text.slice(0, 200)}`);
+  await until(`${GUARD_STRICT} in the Sheets panel`, 60_000, async () => ((await inLayer<boolean>(ctx, `(document.querySelector('${SHEETS.root} .office__name') || {}).textContent === ${JSON.stringify(GUARD_STRICT)}`))?.value === true ? true : undefined));
+  out(`save_as original sha=${sha(before)} bytes=${before.length} opened_says=${opened.text.slice(0, 300)}`);
+  await pressInLayer(ctx, "the panel's Save", `${SHEETS.root} [data-office-save]`);
+  const note = await until("the line", 60_000, async () => { const n = await noteOf(ctx, SHEETS); return /^(Saved|Not saved|This document has content)/.test(n) ? n : undefined; });
+  out(`save_as panel_save note=${JSON.stringify(note)}`);
+  if (note !== SAVE_REFUSED_LINE) fail(`the panel's Save said ${JSON.stringify(note)}, not the line`);
+  // The Save as… offer: the person picks where (the test build's picker answers from the unit's answers file).
+  const copy = join(run.folder!, "Guard-strict-copy.xlsx");
+  const answers = join(ctx.root, UNIT_FILE_PICKS);
+  writeFileSync(answers, `save=${copy}\n`);
+  try {
+    await pressInLayer(ctx, "the Save as… offer", `${SHEETS.root} [data-office-saveas-offer]`);
+    await until("the new file on disk", 60_000, async () => (existsSync(copy) && readFileSync(copy).length > 4 ? true : undefined)).catch(() => undefined);
+  } finally {
+    writeFileSync(answers, "");
+  }
+  const after = new Uint8Array(readFileSync(path));
+  const saveAsNote = await noteOf(ctx, SHEETS);
+  out(`save_as panel_save_as note=${JSON.stringify(saveAsNote)} copy_exists=${existsSync(copy)} original_sha=${sha(after)} identical=${same(before, after)}`);
+  if (!existsSync(copy)) fail(`the Save as… offer wrote nothing at ${copy} (the panel said: ${saveAsNote})`);
+  const made = new Uint8Array(readFileSync(copy));
+  const facts = xlsxFacts(made, "");
+  out(`save_as copy sha=${sha(made)} bytes=${made.length} zip=${facts.zip} workbook=${facts.workbook} parts=${facts.parts}`);
+  if (!facts.zip || !facts.workbook) fail(`the Save as… file isn't a workbook package (zip=${facts.zip}, workbook=${facts.workbook})`);
+  if (!same(before, after)) fail(`the original changed after Save as… (${sha(before)} → ${sha(after)})`);
+  // The bot's Save as: OfficeSave with a path of its own.
+  const botCopy = join(run.folder!, "Guard-strict-bot.xlsx");
+  const botSaved = await tool(ctx, "OfficeSave", { app: "sheets", path: await treePath(ctx, "Guard-strict-bot.xlsx") });
+  if (!botSaved.text.startsWith("Saved")) fail(`OfficeSave with a path: ${botSaved.text.slice(0, 200)}`);
+  const botMade = new Uint8Array(readFileSync(botCopy));
+  const final = new Uint8Array(readFileSync(path));
+  const botFacts = xlsxFacts(botMade, "");
+  out(`save_as bot_copy sha=${sha(botMade)} bytes=${botMade.length} zip=${botFacts.zip} workbook=${botFacts.workbook} original_sha=${sha(final)} identical=${same(before, final)}`);
+  if (!botFacts.zip || !botFacts.workbook) fail("the bot's Save as file isn't a workbook package");
+  if (!same(before, final)) fail(`the original changed after the bot's Save as (${sha(before)} → ${sha(final)})`);
+  return `office ${osName()}: ${GUARD_STRICT} (${before.length} bytes, ${sha(before)}) refused in place with the line; the panel's Save as… wrote ${copy.split(/[\\/]/).pop()} (${made.length} bytes, a workbook package) and the bot's OfficeSave with a path wrote ${botCopy.split(/[\\/]/).pop()} (${botMade.length} bytes); the original on disk is byte-identical (${sha(final)})`;
 }
