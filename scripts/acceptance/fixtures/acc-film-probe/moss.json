@@ -12,7 +12,8 @@
     "runtime": "bun"
   },
   "client": {
-    "entry": "client/index.tsx"
+    "entry": "client/index.tsx",
+    "isolated": true
   },
   "downloads": {
     "filmcraft": {

@@ -370,6 +370,7 @@ export interface ProbeResult {
   fcproj?: string;
   exportBytes?: number;
   exportMs?: number;
+  framesDecoded?: number;
   hidden?: boolean;
   nonce?: string;
 }
@@ -405,7 +406,7 @@ const b64 = (b: Uint8Array): string => Buffer.from(b).toString("base64");
 
 // ---- the run's state, kept between the two rows ----
 
-interface ProbeRun { clip?: { name: string; bytes: Uint8Array; tool: string }; fcproj?: string; matrixDone?: boolean; lastShot?: Buffer; session?: string; installed?: boolean; failed?: string; tree: Partial<Record<Kind, TreeFacts>>; disk: Partial<Record<Kind, ReturnType<typeof readDisk>>> }
+interface ProbeRun { pageRenderer?: { id: number; text: string }; clip?: { name: string; bytes: Uint8Array; tool: string }; fcproj?: string; matrixDone?: boolean; lastShot?: Buffer; session?: string; installed?: boolean; failed?: string; tree: Partial<Record<Kind, TreeFacts>>; disk: Partial<Record<Kind, ReturnType<typeof readDisk>>> }
 const run: ProbeRun = { tree: {}, disk: {} };
 
 const emit0 = (app: string) => (line: string): void => emit(app, line);
@@ -428,8 +429,29 @@ export function makeClip(say: (l: string) => void, run: (cmd: string, args: stri
   }
 }
 
+/** The renderer that runs the plugin's page: the page blocks its thread for 1.5 s while the browser's own per-process CPU time is read before and after, and the renderer that used about that time is the page's. */
+export function pickBusiest(before: { id: number; type: string; cpuTime: number }[], after: { id: number; type: string; cpuTime: number }[], spentSeconds: number): { id?: number; text: string } {
+  const was = new Map(before.map((x) => [x.id, x.cpuTime]));
+  const deltas = after.filter((x) => x.type === "renderer" && was.has(x.id)).map((x) => ({ id: x.id, d: x.cpuTime - was.get(x.id)! })).sort((a, b) => b.d - a.d);
+  const top = deltas[0], next = deltas[1];
+  if (top === undefined) return { text: "no renderer in the process list" };
+  const sure = top.d >= spentSeconds * 0.7 && (next === undefined || top.d - next.d >= spentSeconds * 0.4);
+  const txt = `renderer cpu deltas over ${spentSeconds} s of the page's own busy loop: ${deltas.slice(0, 4).map((x) => `#${x.id}=+${x.d.toFixed(2)}s`).join(" ")}`;
+  return sure ? { id: top.id, text: txt } : { text: `${txt} (not clear enough to name the page's renderer)` };
+}
+
+async function identifyPageRenderer(ctx: ExampleCtx, kind: Kind): Promise<{ id?: number; text: string }> {
+  const list = async () => ((await ctx.cdp.send("SystemInfo.getProcessInfo")) as { processInfo?: { id: number; type: string; cpuTime: number }[] }).processInfo ?? [];
+  try {
+    const a = await list();
+    await inLayer<string>(ctx, probeExpr(kind, "a.spin(1500)"));
+    const b = await list();
+    return pickBusiest(a, b, 1.5);
+  } catch (e) { return { text: `ERROR ${String((e as Error).message ?? e).slice(0, 140)}` }; }
+}
+
 /** The app's processes by type with their resident memory, from the browser's own process list; nothing but the type, the id and the size is printed. */
-export async function sampleProcesses(ctx: ExampleCtx, ps: (pid: number) => number | undefined = (pid) => { const r = spawnSync("ps", ["-o", "rss=", "-p", String(pid)], { encoding: "utf8" }); const n = Number(String(r.stdout).trim()); return Number.isFinite(n) && n > 0 ? n : undefined; }): Promise<string> {
+export async function sampleProcesses(ctx: ExampleCtx, page: number | undefined, ps: (pid: number) => number | undefined = (pid) => { const r = spawnSync("ps", ["-o", "rss=", "-p", String(pid)], { encoding: "utf8" }); const n = Number(String(r.stdout).trim()); return Number.isFinite(n) && n > 0 ? n : undefined; }): Promise<string> {
   let list: { type: string; id: number }[] = [];
   try { list = ((await ctx.cdp.send("SystemInfo.getProcessInfo")) as { processInfo?: { type: string; id: number }[] }).processInfo ?? []; } catch { /* the browser's list is not offered here: the process table is read for renderers instead */ }
   if (list.length === 0) {
@@ -441,10 +463,11 @@ export async function sampleProcesses(ctx: ExampleCtx, ps: (pid: number) => numb
     }
   }
   const rows = list.map((x) => ({ type: x.type, id: x.id, kib: ps(x.id) }));
-  const fmt = (x: { type: string; id: number; kib?: number }): string => `${x.type}#${x.id}=${x.kib === undefined ? "?" : `${Math.round(x.kib / 1024)} MiB`}`;
+  const fmt = (x: { type: string; id: number; kib?: number }): string => `${x.id === page ? "PAGE-RENDERER " : ""}${x.type}#${x.id}=${x.kib === undefined ? "?" : `${Math.round(x.kib / 1024)} MiB`}`;
   const renderers = rows.filter((x) => x.type === "renderer");
   const biggest = [...renderers].sort((a, b) => (b.kib ?? 0) - (a.kib ?? 0))[0];
-  return `${rows.map(fmt).join(" ")} | largest renderer: ${biggest ? fmt(biggest) : "none"} | all processes: ${Math.round(rows.reduce((n, x) => n + (x.kib ?? 0), 0) / 1024)} MiB`;
+  const mine = rows.find((x) => x.id === page);
+  return `${mine ? `THE PAGE'S OWN RENDERER: ${fmt(mine)} | ` : "the page's renderer is not identified | "}${rows.map(fmt).join(" ")} | largest renderer: ${biggest ? fmt(biggest) : "none"} | all processes: ${Math.round(rows.reduce((n, x) => n + (x.kib ?? 0), 0) / 1024)} MiB`;
 }
 
 const emit = (app: string, line: string): void => {
@@ -700,7 +723,8 @@ async function drive(ctx: ExampleCtx, kind: Kind, pass: Pass): Promise<ProbeResu
     // A photograph the probe asks for (an editor with no API shows only in pixels): the window's, summarised, and the pixels changed since the last one.
     if (snap.want !== undefined && snap.want.startsWith("mem:") && !answered.has(snap.want)) {
       answered.add(snap.want);
-      const text = await sampleProcesses(ctx).catch((e: unknown) => `ERROR ${String((e as Error).message ?? e).slice(0, 160)}`);
+      if (run.pageRenderer === undefined) { const id = await identifyPageRenderer(ctx, kind); run.pageRenderer = { id: id.id ?? -1, text: id.text }; emit(kind, `${label}.process_memory.identify=${id.text}`); }
+      const text = await sampleProcesses(ctx, run.pageRenderer.id > 0 ? run.pageRenderer.id : undefined).catch((e: unknown) => `ERROR ${String((e as Error).message ?? e).slice(0, 160)}`);
       emit(kind, `${label}.process_memory.${snap.want.slice(4)}=${text}`);
       await inLayer<string>(ctx, probeExpr(kind, `(a.gotShot(${JSON.stringify(snap.want)}, ${JSON.stringify(JSON.stringify({ text, changed: -1 }))}), "ok")`));
     } else if (snap.want !== undefined && snap.want !== "" && !answered.has(snap.want)) {

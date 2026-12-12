@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
 import { validateManifest } from "../../packages/plugin-sdk/src/index";
-import { DOWNLOADS, FILMCRAFT_PROBE_STEPS, PLUGIN_ID, judge, needleScan, onRunner, osName, passesFor, pieces, probeBmp, probeOra, makeClip, sampleProcesses, probePixel, probePng, probePngOf, probePsd, probeTiff, shotSummary, summarizeTree } from "./filmcraft-probe-step";
+import { DOWNLOADS, FILMCRAFT_PROBE_STEPS, PLUGIN_ID, judge, needleScan, onRunner, osName, passesFor, pieces, probeBmp, probeOra, makeClip, pickBusiest, sampleProcesses, probePixel, probePng, probePngOf, probePsd, probeTiff, shotSummary, summarizeTree } from "./filmcraft-probe-step";
 import { findChrome } from "./filmcraft-outside";
 import { parseIndex } from "./fixtures/acc-film-probe/shared/names";
 import { commandIds, comparePx, fcprojDiff, fcprojFacts, magicOf, oraLayerFiles, pixelsOf, pick, psdLayerCount, summarize, toBytes, zipNames } from "./fixtures/acc-film-probe/client/probe";
@@ -334,10 +334,22 @@ describe("the test clip and the process memory", () => {
   test("processes are listed by type with their size, the renderer that is largest named, and nothing else printed", async () => {
     const ctx = { cdp: { send: async () => ({ processInfo: [{ type: "browser", id: 1 }, { type: "renderer", id: 2 }, { type: "renderer", id: 3 }, { type: "gpu", id: 4 }] }) } } as unknown as Parameters<typeof sampleProcesses>[0];
     const sizes: Record<number, number> = { 1: 200 * 1024, 2: 900 * 1024, 3: 300 * 1024 };
-    const text = await sampleProcesses(ctx, (pid) => sizes[pid]);
+    const text = await sampleProcesses(ctx, 3, (pid) => sizes[pid]);
     expect(text).toContain("renderer#2=900 MiB");
+    expect(text).toContain("THE PAGE'S OWN RENDERER: PAGE-RENDERER renderer#3=300 MiB");
     expect(text).toContain("gpu#4=?");
     expect(text).toContain("largest renderer: renderer#2=900 MiB");
     expect(text).toContain("all processes: 1400 MiB");
+  });
+});
+
+describe("naming the page's own renderer", () => {
+  const p = (id: number, cpuTime: number, type = "renderer") => ({ id, type, cpuTime });
+  test("the renderer that spent the page's busy time is named; a tie or an idle table is not", () => {
+    expect(pickBusiest([p(1, 10), p(2, 5), p(3, 7)], [p(1, 10.05), p(2, 6.5), p(3, 7.1)], 1.5).id).toBe(2);
+    expect(pickBusiest([p(1, 10), p(2, 5)], [p(1, 11.4), p(2, 6.4)], 1.5).id).toBeUndefined();
+    expect(pickBusiest([p(1, 10)], [p(1, 10.1)], 1.5).id).toBeUndefined();
+    expect(pickBusiest([p(1, 1, "gpu"), p(2, 1)], [p(1, 5, "gpu"), p(2, 2.6)], 1.5).id).toBe(2);
+    expect(pickBusiest([], [], 1.5).text).toContain("no renderer");
   });
 });

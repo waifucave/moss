@@ -231,14 +231,18 @@ export function fcprojFacts(bytes: Uint8Array): { ok: boolean; text: string; pat
   const kinds = new Map<string, number>();
   const paths = new Set<string>();
   let clips = 0, tracks = 0;
+  const arrays = new Map<string, number>();
+  const clipSample: string[] = [];
   const walk = (v: any, key: string, depth: number): void => {
     if (depth > 40 || v === null || typeof v !== "object") {
       if (typeof v === "string" && /(^|_)(path|file|uri|url)$/i.test(key) && v.length < 400 && /[/\\]|\.[a-z0-9]{2,4}$/i.test(v)) paths.add(v);
       return;
     }
     if (Array.isArray(v)) {
+      if (v.length > 0 && key !== "") arrays.set(key, (arrays.get(key) ?? 0) + v.length);
+      if (/clip|track_?item/i.test(key) && clipSample.length < 3 && v[0] !== null && typeof v[0] === "object") clipSample.push(`${key}[0]=${clip(JSON.stringify(v[0]), 260)}`);
       if (/^tracks?$|^video_tracks$|^audio_tracks$/i.test(key)) tracks += v.length;
-      if (/^clips?$|^track_items$|^items_on_track$/i.test(key)) clips += v.length;
+      if (/^clips?$|^track_?items?$|^items_on_track$|^video_clips$|^audio_clips$/i.test(key)) clips += v.length;
       v.forEach((x) => walk(x, key, depth + 1));
       return;
     }
@@ -250,7 +254,7 @@ export function fcprojFacts(bytes: Uint8Array): { ok: boolean; text: string; pat
   const sav = j?.project?.saved_media_paths;
   return {
     ok: true, paths: [...paths], clips, tracks, items: items.length,
-    text: `format=${json(j?.format, 40)} schema=${json(j?.schema_version, 10)} name=${json(j?.project?.name, 60)} items=${items.length} by_kind={${[...kinds].map(([k, n]) => `${k}:${n}`).join(",")}} tracks=${tracks} clips=${clips} media_paths=[${[...paths].slice(0, 6).join(" | ")}] saved_media_paths=${sav === undefined ? "absent" : json(sav, 200)}`,
+    text: `format=${json(j?.format, 40)} schema=${json(j?.schema_version, 10)} name=${json(j?.project?.name, 60)} items=${items.length} by_kind={${[...kinds].map(([k, n]) => `${k}:${n}`).join(",")}} tracks=${tracks} clips=${clips} media_paths=[${[...paths].slice(0, 6).join(" | ")}] saved_media_paths=${sav === undefined ? "absent" : json(sav, 200)} arrays={${[...arrays].slice(0, 14).map(([k, n]) => `${k}:${n}`).join(",")}} clip_samples=[${clipSample.join(" ; ")}]`,
   };
 }
 
@@ -483,6 +487,13 @@ export class Probe {
     return JSON.stringify({ app: this.cfg.kind, want: this.want, state: this.state, nonce: docRecord().nonce, done: this.done, n: this.lines.length, lines: this.lines.slice(from), result: this.done ? this.result : undefined, error: this.error });
   }
 
+  /** Blocks this page's thread for `ms`: the step reads the process table around it, and the renderer that spent the time is the page's own. */
+  spin(ms: number): string {
+    const t = performance.now();
+    while (performance.now() - t < ms) { /* busy on purpose */ }
+    return "ok";
+  }
+
   /** The step's answer to a photograph asked for with `shot`. */
   gotShot(label: string, text: string): void {
     this.shots[label] = text;
@@ -563,6 +574,7 @@ export class Probe {
     if (this.base === undefined) throw new Error("the download isn't ready");
     const base = new URL(this.base, location.href).href;
     this.fact("document.nonce", docRecord().nonce);
+    this.fact("document.isolation", `crossOriginIsolated=${String((window as any).crossOriginIsolated)} SharedArrayBuffer=${typeof (window as any).SharedArrayBuffer} (the manifest's client.isolated asks the app for isolation)`);
     this.fact("document.hidden", `${doc.hidden} visibility=${doc.visibilityState} focus=${doc.hasFocus()}`);
     r.hidden = doc.hidden;
     const u = new URL(location.href);
@@ -1262,25 +1274,74 @@ export class Probe {
     const itemIds: (number | string)[] = (Array.isArray(imported?.items) ? imported.items : []).map((x: any) => (typeof x === "object" && x !== null ? x.id ?? x.item : x)).filter((x: unknown) => typeof x === "number" || typeof x === "string");
     f("import.item_ids", json(itemIds, 200));
 
-    // Put the clip on a timeline: the commands that look like placing, with the parameters they accept.
-    const before = await ex("sequence.inspect");
-    f("sequence.before", before.ok ? json(before.res, 500) : `ERROR ${before.err}`);
-    const placers = ids.filter((c) => /(insert|overwrite|append|fromClip|fromMedia|fromItem|newSequence|sequence\.(new|create)|placeClip|addClip)/i.test(c)).slice(0, 12);
-    f("place.candidates", placers.join(" ") || "none in the command list");
-    let placed = false;
+    await mem("clip_imported");
+    // Put the clip on a timeline: a sequence made from the clip, checked by the clips the project then holds (a copy is saved to read them).
     const item = itemIds[0];
-    for (const cmd of placers) {
-      if (placed || item === undefined) break;
-      for (const p of [{ item }, { items: [item] }, { item, time: 0 }, { item, track: 0, time: 0 }, { clip: item }, { source: item }]) {
-        const x = await ex(cmd, p as Record<string, unknown>, 20_000);
-        f(`place.try`, `${cmd} ${json(p, 80)} -> ${x.ok ? json(x.res, 160) : `ERROR ${x.err}`}`);
-        if (x.ok) { const a = await ex("sequence.inspect"); if (a.ok && json(a.res, 4000) !== json(before.res, 4000)) { placed = true; break; } }
+    const clipsOnTimeline = async (tag: string): Promise<number> => {
+      const c = await ex("file.saveCopy", { path: `/probe-check/${tag}.fcproj` });
+      if (!c.ok) { f(`place.check.${tag}`, `ERROR ${c.err}`); return -1; }
+      await sleep(600);
+      const bytes = await fileBytes(`/probe-check/${tag}.fcproj`);
+      if (bytes === undefined) { f(`place.check.${tag}`, "no bytes"); return -1; }
+      const fx = fcprojFacts(bytes);
+      f(`place.check.${tag}`, fx.text);
+      return fx.clips;
+    };
+    f("place.candidates", ids.filter((c) => /(insert|overwrite|append|fromClip|fromMedia|fromItem|newSequence|placeClip|addClip)/i.test(c)).slice(0, 12).join(" ") || "none in the command list");
+    let placed = false;
+    if (item !== undefined) {
+      for (const [cmd, p] of [["file.newSequenceFromClip", { item }], ["file.newSequenceFromClip", { items: [item] }], ["file.newSequenceFromClip", { clip: item }], ["file.newSequenceFromClip", { item, name: "Probe sequence" }]] as [string, Record<string, unknown>][]) {
+        if (placed) break;
+        const x = await ex(cmd, p, 30_000);
+        f("place.try", `${cmd} ${json(p, 80)} -> ${x.ok ? json(x.res, 300) : `ERROR ${x.err}`}`);
+        if (!x.ok) continue;
+        await sleep(1200);
+        if ((await clipsOnTimeline("after-newSequenceFromClip")) > 0) placed = true;
+      }
+      for (const cmd of placed ? [] : ["source.insert", "source.overwrite"]) {
+        for (const p of [{ item }, { item, time: 0 }, {}] as Record<string, unknown>[]) {
+          const x = await ex(cmd, p, 20_000);
+          f("place.try", `${cmd} ${json(p, 80)} -> ${x.ok ? json(x.res, 300) : `ERROR ${x.err}`}`);
+          if (x.ok && (await clipsOnTimeline(`after-${cmd}`)) > 0) { placed = true; break; }
+        }
+        if (placed) break;
       }
     }
-    f("place.result", placed ? "a command changed the sequence" : "NOT placed: no candidate changed the sequence (the project holds the imported media, not a timeline clip)");
-    await sleep(1500);
+    f("place.result", placed ? "the project holds at least one clip on its timeline" : "NOT placed: the saved project shows no clip on a track");
+    const seq = await ex("sequence.inspect"); f("sequence.after", seq.ok ? json(seq.res, 1500) : `ERROR ${seq.err}`);
+    await sleep(1000);
+
+    // Play it so frames decode, and count them (the editor's own webcodecs counters and perf.stats).
+    const decoded = async (): Promise<number> => { try { const i: any = await Promise.resolve(ed.info()); return Number(i?.webcodecsStats?.framesDecoded ?? 0); } catch { return -1; } };
+    const d0 = await decoded();
+    const playIds = ids.filter((c) => /^(playback|transport|program)\.[A-Za-z.]*(play|toggle)/i.test(c) || /^(play|playback)[A-Za-z.]*$/i.test(c)).slice(0, 6);
+    f("play.candidates", `${playIds.join(" ") || "none matching in the list"} (all with 'play' in the id: ${ids.filter((c) => /play/i.test(c) && !/display|replay|playlist/i.test(c)).slice(0, 10).join(" ") || "none"})`);
+    let playedBy = "";
+    for (const cmd of playIds) {
+      const x = await ex(cmd, {}, 15_000);
+      f("play.try", `${cmd} -> ${x.ok ? json(x.res, 200) : `ERROR ${x.err}`}`);
+      if (!x.ok) continue;
+      await sleep(4000);
+      const d1 = await decoded();
+      f("play.decoded", `after ${cmd}: framesDecoded ${d0} -> ${d1}`);
+      const st = await ex("perf.stats"); f("play.perf_stats", st.ok ? json(st.res, 800) : `ERROR ${st.err}`);
+      await ex(cmd, {}, 15_000);
+      if (d1 > d0) { playedBy = cmd; break; }
+    }
+    // Frames can also be asked for by name when playing is not a command here.
+    if (playedBy === "") {
+      for (const cmd of ids.filter((c) => /(render\.frame|renderFrame|exportFrame|frame\.render|preview\.render)/i.test(c)).slice(0, 3)) {
+        const x = await ex(cmd, { seconds: 1 }, 30_000);
+        f("play.frame_try", `${cmd} {"seconds":1} -> ${x.ok ? json(x.res, 200) : `ERROR ${x.err}`}`);
+        await sleep(1000);
+        if ((await decoded()) > d0) { playedBy = cmd; break; }
+      }
+    }
+    const d2 = await decoded();
+    f("play.result", `framesDecoded ${d0} -> ${d2}${playedBy ? ` (by ${playedBy})` : " (no command made the editor decode a frame)"}`);
+    r.framesDecoded = d2 - d0;
     await info("with_clip");
-    await mem("project_with_clip");
+    await mem("timeline_with_clip");
 
     // Save: the project to a virtual path (the browser has a virtual file table, not a disk), then what the host heard.
     const n0 = seen.saves.length;
@@ -1348,18 +1409,38 @@ export class Probe {
         for (const p of [{ format, path, range: "entire", width: 320, height: 240 }, { format, path }, { preset: format, path }, { path }] as Record<string, unknown>[]) {
           e1 = await ex("file.exportMedia", p, 180_000);
           f(`export.${tr.label}.attempt`, `file.exportMedia ${json(p, 120)} -> ${e1.ok ? json(e1.res, 300) : `ERROR ${e1.err}`}`);
-          if (e1.ok) break;
+          if (e1.ok || /thread pool/i.test(e1.err ?? "")) break;
         }
         const took = Math.round(performance.now() - tx);
-        await sleep(1500);
+        const jobId = e1.ok ? (e1.res?.job ?? e1.res?.id) : undefined;
+        if (jobId !== undefined) {
+          // The export is a background job: timed from the command to the moment `jobs.list` no longer shows it running.
+          const states: string[] = [];
+          let last = "", done = false, appeared: number | undefined;
+          for (let i = 0; i < 1500 && !done; i++) {
+            const jl = await ex("jobs.list", {}, 10_000);
+            const txt = jl.ok ? json(jl.res, 400) : `ERROR ${jl.err}`;
+            if (txt !== last) { states.push(`${Math.round(performance.now() - tx)}ms ${txt}`); last = txt; }
+            if (appeared === undefined && (await fileBytes(path)) !== undefined) appeared = Math.round(performance.now() - tx);
+            const arr: any = Array.isArray(jl.res) ? jl.res : jl.res?.jobs;
+            const mine = Array.isArray(arr) ? arr.find((j: any) => j?.id === jobId || j?.job === jobId) : undefined;
+            done = !jl.ok || mine === undefined || /done|finish|complete|success|fail|error|cancel/i.test(String(mine?.state ?? mine?.status ?? ""));
+            if (!done) await sleep(100);
+          }
+          f(`export.${tr.label}.job`, `job ${json(jobId, 20)}: from the command to done ${Math.round(performance.now() - tx)} ms; the file first read back at ${appeared ?? "never"} ms; jobs.list states: ${states.slice(0, 8).join(" | ")}`);
+          r.exportMs = Math.round(performance.now() - tx);
+          await mem("after_job");
+        }
+        await sleep(300);
         const out = (await fileBytes(path)) ?? seen.saves.filter((x) => new RegExp(`\\.${tr.ext}$`, "i").test(x.name)).map((x) => x.bytes)[0];
-        if (out !== undefined && out.length > 0) { f(`export.${tr.label}`, `PRODUCED ${out.length} bytes in about ${took} ms, magic=${JSON.stringify(ascii(out, 12))} format=${magicOf(out) || "unknown"}`); exportedAny = true; r.exportBytes = out.length; r.exportMs = took; break; }
+        if (out !== undefined && out.length > 0) { f(`export.${tr.label}`, `PRODUCED ${out.length} bytes in about ${took} ms, magic=${JSON.stringify(ascii(out, 12))} format=${magicOf(out) || "unknown"}`); exportedAny = true; r.exportBytes = out.length; r.exportMs = (r.exportMs as number | undefined) ?? took; break; }
       }
       if (!exportedAny) f(`export.${tr.label}`, "NOT produced");
     }
     f("files.at_end", (await listing()).slice(0, 14).join(" | ") || "none");
     await info("at_end");
-    await mem("after_export");
+    await sleep(3000);
+    await mem("idle_at_end");
   }
   /** An editor with no JS API: what it does with a file given to its picker (or dropped on its canvas) and with its own save is measured through the page's doors. */
   async #viaInterception(first: HTMLCanvasElement, canvasId: string, o: RunOptions, r: Record<string, unknown>, seen: { saves: { name: string }[]; dirty: string[] }): Promise<void> {
