@@ -468,19 +468,34 @@ describe("the mount manager: a session-scoped mount's life", () => {
     expect(live.points()).toEqual([]);
   });
 
-  test("a mount that ends by itself: unlisted, told once, not restarted until something changes", async () => {
+  test("a mount that ends by itself while its computer is still online: unlisted at once, made again at the next command (once, not on every command)", async () => {
     const scratch = scratchDir();
     let n = 0;
     const hs: FakeHandle[] = [];
-    const { m, live, others } = make({ support: { scope: "session" }, starter: { start: async () => { n++; const h = new FakeHandle(); hs.push(h); return h; } } });
+    const lines: string[] = [];
+    const { m, live } = make({ support: { scope: "session" }, log: (l) => lines.push(l), starter: { start: async () => { n++; const h = new FakeHandle(); hs.push(h); return h; } } });
     m.attach("s1", scratch);
     await m.prepare("s1");
     hs[0]!.die("the link was lost");
     await Bun.sleep(1);
     expect(live.points()).toEqual([]);
+    expect(lines.some((l) => l.includes("ended by itself: the link was lost"))).toBe(true);
+    expect((await m.prepare("s1")).map((p) => p.computer)).toEqual(["Studio"]);
+    expect(n).toBe(2);
+    expect(live.points()).toEqual([join(scratch, "home", "Studio")]);
+    await m.prepare("s1");
+    expect(n).toBe(2);
+  });
+
+  test("a start that fails stays unavailable: told once, not tried again until something changes", async () => {
+    const scratch = scratchDir();
+    let n = 0;
+    const { m, others } = make({ support: { scope: "session" }, starter: { start: async () => { n++; throw new Error("no helper answered"); } } });
+    m.attach("s1", scratch);
+    await m.prepare("s1");
     await m.prepare("s1");
     expect(n).toBe(1);
-    expect(m.notes("s1")).toEqual([expect.stringContaining("the live folder ended: the link was lost")]);
+    expect(m.notes("s1")).toEqual([expect.stringContaining("no helper answered")]);
     others[0]!.online = false; await m.computersChanged();
     others[0]!.online = true; await m.computersChanged();
     await m.prepare("s1");
@@ -761,3 +776,109 @@ if (process.platform === "linux") describe("the mount manager: the point is walk
   });
 });
 
+
+describe("the mount manager: an end says why, and a command that meets one waits for it", () => {
+  test("every end writes one line with its reason: a live mount, one still starting, one not live", async () => {
+    const scratch = scratchDir();
+    const lines: string[] = [];
+    const { m, others } = make({ support: { scope: "session" }, others: [{ name: "Studio", online: true }, { name: "Laptop", online: true }], log: (l) => lines.push(l), starter: { start: async (o) => { if (o.computer === "Laptop") await new Promise(() => {}); return new FakeHandle(); } } });
+    m.attach("s1", scratch);
+    void m.prepare("s1");
+    await Bun.sleep(20);
+    const point = join(scratch, "home", "Studio");
+    others[0]!.online = false;
+    others[1]!.online = false;
+    await m.computersChanged();
+    expect(lines).toContain(`mount: ending Studio at ${point}: Studio is off`);
+    expect(lines).toContain("mount: Laptop ended before it was live: Laptop is off");
+    // A place that is neither live nor starting (unavailable) is dropped with its reason too.
+    const b = make({ support: { scope: "session" }, log: (l) => lines.push(l), starter: { start: async () => { throw new Error("no helper answered"); } } });
+    b.m.attach("s2", scratchDir());
+    await b.m.prepare("s2");
+    await b.m.detach("s2");
+    expect(lines).toContain("mount: Studio (unavailable) dropped: the session ended");
+  });
+
+  test("main moving away ends the mount with its own reason in the line", async () => {
+    const scratch = scratchDir();
+    const lines: string[] = [];
+    const { m } = make({ support: { scope: "session" }, log: (l) => lines.push(l), starter: { start: async () => new FakeHandle() } });
+    m.attach("s1", scratch);
+    await m.prepare("s1");
+    await m.endAll("this computer is no longer main");
+    expect(lines).toContain(`mount: ending Studio at ${join(scratch, "home", "Studio")}: this computer is no longer main`);
+  });
+
+  test("a command that arrives while the place is ending waits for the end and makes it again", async () => {
+    const scratch = scratchDir();
+    const hs: FakeHandle[] = [];
+    const { m, live } = make({ support: { scope: "session" }, starter: { start: async () => { const h = new FakeHandle(); h.hold = hs.length === 0; hs.push(h); return h; } } });
+    m.attach("s1", scratch);
+    await m.prepare("s1");
+    const ending = m.endAll("the helper's link was reset");
+    await Bun.sleep(1);
+    expect(m.state("s1").get("Studio")?.kind).toBe("ending");
+    let done = false;
+    const command = m.before("s1", scratch).then(() => { done = true; });
+    await Bun.sleep(30);
+    expect(done).toBe(false); // it waits: the old mount is still going away
+    hs[0]!.release();
+    await ending;
+    await command;
+    expect(hs.length).toBe(2);
+    expect(m.state("s1").get("Studio")?.kind).toBe("live");
+    expect(live.points()).toEqual([join(scratch, "home", "Studio")]);
+  });
+
+  test("two ends of one place are one: the second waits for the first, nothing is dropped from under it", async () => {
+    const scratch = scratchDir();
+    const h = new FakeHandle();
+    h.hold = true;
+    const { m, live } = make({ support: { scope: "session" }, starter: { start: async () => h } });
+    m.attach("s1", scratch);
+    await m.prepare("s1");
+    const first = m.endAll("one");
+    await Bun.sleep(1);
+    let second = false;
+    const again = m.endAll("two").then(() => { second = true; });
+    await Bun.sleep(20);
+    expect(second).toBe(false);
+    expect(live.points().length).toBe(1);
+    h.release();
+    await Promise.all([first, again]);
+    expect(live.points()).toEqual([]);
+    expect(h.ended).toEqual(["one"]);
+  });
+
+  test("a place that is ending for a computer that is off is never waited for", async () => {
+    const scratch = scratchDir();
+    const h = new FakeHandle();
+    h.hold = true;
+    const { m, others } = make({ support: { scope: "session" }, starter: { start: async () => h } });
+    m.attach("s1", scratch);
+    await m.prepare("s1");
+    others[0]!.online = false;
+    const ending = m.computersChanged();
+    await Bun.sleep(1);
+    const t0 = Date.now();
+    expect(await m.prepare("s1")).toEqual([]);
+    expect(Date.now() - t0).toBeLessThan(200);
+    h.release();
+    await ending;
+  });
+
+  test("a place that went away with its folder moved and the computer online is made again at the next command", async () => {
+    if (!POSIX) return;
+    const scratch = scratchDir();
+    const hs: FakeHandle[] = [];
+    let alive = true;
+    const { m } = make({ support: { scope: "session" }, verify: () => true, starter: { start: async () => { const h = new FakeHandle(); (h as MountHandle).alive = () => alive; hs.push(h); return h; } } });
+    m.attach("s1", scratch);
+    await m.prepare("s1");
+    alive = false;
+    expect(await m.prepare("s1")).toEqual([]); // ended: its helper stopped
+    alive = true;
+    expect((await m.prepare("s1")).map((p) => p.computer)).toEqual(["Studio"]);
+    expect(hs.length).toBe(2);
+  });
+});

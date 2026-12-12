@@ -45,6 +45,7 @@ import type { EmbeddedPerCommand } from "../embedded";
 import type { Caller, Level, Os, TurnOrigin } from "@waifucave/moss-protocol";
 import { remoteReadsFolder, withOwnRemoteReads } from "../../fence/sandbox-settings";
 import { HOME_HELD_LINE, touchesScratchHome, type SessionMounts } from "../../mount/manager";
+import { liveFolderOf } from "../../fence/live-mounts";
 import type { MountWrites } from "../../mount/writes";
 import { namedPaths } from "../../mount/grant-folders";
 import { strictestLevel } from "../../contracts/approval-broker";
@@ -614,6 +615,8 @@ const PAUSE_POLL_MS = 1_000;
 
 /** The events the host projects itself; the runtime's echoes of them are dropped. */
 const HOST_OWNED = new Set(["user_message", "turn_started", "turn_completed"]);
+/** The file tools whose path can be in a live folder's place (`#liveFoldersBefore`). */
+const LIVE_FOLDER_FILE_TOOLS: ReadonlySet<string> = new Set(["Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "Glob", "Grep"]);
 
 /** How long the runtime lets the model-turn hold run (seconds): the longest a timer can wait, about 24.8 days. A pause
  *  that outlasts it ends the held turn blocked, never started. */
@@ -1542,6 +1545,72 @@ export class BotSessionDriver implements SessionDriver {
     await this.#dropCopy(callId);
   }
 
+  /** A call on another computer's path (the route says so): answered by the last hook (`#treeHandOff`), once every other
+   *  hook has had its say, and never without the tree's tools, nor for a call with no id to know it by (it would fall
+   *  through to the runtime's own tool, on a path in this computer's scratch folder: refused, never misfiled). */
+  #toOtherComputer(route: Extract<TreeRoute, { kind: "other" }>, r: { ask?: string; askBy?: string; input: unknown }, input: ToolUseInput, callId: string): Record<string, unknown> {
+    if (this.#d.tree?.tools === undefined || callId === "") {
+      const why = callId === "" ? `${route.computer} holds that path, and this call has no id to run it there by; try it again`
+        : route.online ? `${route.computer} holds that path, and this computer can't reach another's tree` : `computer offline: ${route.computer} is offline`;
+      return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } };
+    }
+    // The plugins' say goes with the call (the review's blocker 1): their ask makes the holder ask the user for it
+    // (`#treeHandOff`, level "ask"), and their rewritten input is what the later hooks see and what runs there.
+    this.#markRemote(callId, r.ask, r.askBy);
+    const rewritten = r.input !== input.tool_input && r.input !== null && typeof r.input === "object" && !Array.isArray(r.input);
+    return rewritten ? { hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: r.input as Record<string, unknown> } } : {};
+  }
+
+  /** The ONE rule for when a call needs this session's live folders made, or waited for while they are made or ended, and
+   *  the one place `mounts.before` is called for it:
+   *   * a command that runs here (Bash, PowerShell): always, as before;
+   *   * a file tool whose path is in a paired computer's live folder place (`<scratch>/home/<Computer>/…` by its text,
+   *     whatever the mount's state): only then, so an ordinary file tool does no mount work. A computer that is off is
+   *     never waited for: the call fails at once as any call on an off computer does.
+   *  `ran`: `before` was called (a file tool's route is then read again: the mount is listed once made). */
+  async #liveFoldersBefore(name: string, toolInput: unknown): Promise<{ offline: string } | { ran: boolean }> {
+    const mounts = this.#d.mounts;
+    if (mounts === undefined) return { ran: false };
+    const { sessionId, paths } = this.#ctx;
+    if (name === "Bash" || name === "PowerShell") {
+      await mounts.before(sessionId, paths.scratch);
+      return { ran: true };
+    }
+    const computer = mounts.canMount() ? this.#liveFolderNamed(name, toolInput) : undefined;
+    if (computer === undefined) return { ran: false };
+    if (this.#d.tree?.directory.get(computer)?.online !== true) return { offline: `computer offline: ${computer} is offline` };
+    await mounts.before(sessionId, paths.scratch, { forFileTool: true });
+    return { ran: true };
+  }
+
+  /** The paired computer whose live folder place a file tool's path (or a search pattern's fixed folder) is in, by text. */
+  #liveFolderNamed(name: string, toolInput: unknown): string | undefined {
+    if (!LIVE_FOLDER_FILE_TOOLS.has(name) || this.#d.tree === undefined) return undefined;
+    const args = (toolInput ?? {}) as Record<string, unknown>;
+    const paths: string[] = [];
+    for (const key of ["file_path", "notebook_path", "path"]) if (typeof args[key] === "string" && args[key].trim() !== "") paths.push((args[key] as string).trim());
+    // A pattern starts in a fixed folder (the part before its first wildcard), judged as a path is.
+    for (const g of [name === "Glob" ? args["pattern"] : undefined, name === "Grep" ? args["glob"] : undefined]) {
+      if (typeof g !== "string") continue;
+      const fixed: string[] = [];
+      for (const part of g.split(/[\\/]/)) { if (/[*?[{]/.test(part)) break; fixed.push(part); }
+      if (fixed.length > 0 && fixed.join("/") !== "") paths.push(fixed.join("/"));
+    }
+    if (paths.length === 0) return undefined;
+    let names: readonly string[];
+    try { names = this.#d.tree.names?.() ?? []; } catch { return undefined; }
+    const self = this.#d.tree.directory.self().toLowerCase();
+    const others = names.filter((n) => n.toLowerCase() !== self && n.toLowerCase() !== "memory");
+    const scratch = this.#ctx.paths.scratch;
+    let real = scratch;
+    try { real = realpathSync.native(scratch); } catch { /* as the session names it */ }
+    for (const p of paths) {
+      const found = liveFolderOf(p, real === scratch ? [scratch] : [scratch, real], this.#hostOs(), others);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+
   async #preToolInLine(raw: unknown, input: ToolUseInput, name: string, callId: string, signal: AbortSignal, turn: Promise<void>): Promise<Record<string, unknown>> {
     this.#dropsBefore(name, callId);
     const stop = await this.#gate(signal);
@@ -1575,23 +1644,10 @@ export class BotSessionDriver implements SessionDriver {
     }
     // The folder tree (lane XC): a tree path this computer holds becomes its real path, judged below as any local path;
     // one on another computer doesn't run here. A call that names no tree path is untouched.
-    const route = this.#route(name, r.input !== input.tool_input && r.input !== null && typeof r.input === "object" && !Array.isArray(r.input) ? r.input : input.tool_input);
+    const routedInput = r.input !== input.tool_input && r.input !== null && typeof r.input === "object" && !Array.isArray(r.input) ? r.input : input.tool_input;
+    let route = this.#route(name, routedInput);
     if (route.kind === "refused") return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: route.reason } };
-    if (route.kind === "other") {
-      // Another computer's path: answered by the last hook (`#treeHandOff`), once every other hook has had its say, and
-      // never without the tree's tools, nor for a call with no id to know it by (it would fall through to the runtime's
-      // own tool, on a path in this computer's scratch folder: refused, never misfiled).
-      if (this.#d.tree?.tools === undefined || callId === "") {
-        const why = callId === "" ? `${route.computer} holds that path, and this call has no id to run it there by; try it again`
-          : route.online ? `${route.computer} holds that path, and this computer can't reach another's tree` : `computer offline: ${route.computer} is offline`;
-        return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } };
-      }
-      // The plugins' say goes with the call (the review's blocker 1): their ask makes the holder ask the user for it
-      // (`#treeHandOff`, level "ask"), and their rewritten input is what the later hooks see and what runs there.
-      this.#markRemote(callId, r.ask, r.askBy);
-      const rewritten = r.input !== input.tool_input && r.input !== null && typeof r.input === "object" && !Array.isArray(r.input);
-      return rewritten ? { hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: r.input as Record<string, unknown> } } : {};
-    }
+    if (route.kind === "other") return this.#toOtherComputer(route, r, input, callId);
     if (route.kind === "here") r = { ...r, input: route.input };
     // The MOSS home's default-deny for the session's own file tools, on the input a plugin's hook may have changed.
     const changedInput = r.input !== input.tool_input && r.input !== null && typeof r.input === "object" && !Array.isArray(r.input);
@@ -1603,10 +1659,18 @@ export class BotSessionDriver implements SessionDriver {
     const fenced = this.#fileFenceRefusal({ tool_name: name, tool_input: writtenInput })
       ?? (openedInput === undefined ? undefined : this.#fileFenceRefusal({ tool_name: name, tool_input: openedInput }));
     if (fenced !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: fenced } };
-    // A command that runs here: the other computers' live folders in the scratch folder made first (lane XC's mount;
-    // never throws: what can't be had is told once after the command).
+    // A command that runs here, or a file tool on a live folder's own path: the other computers' live folders in the
+    // scratch folder made first (lane XC's mount; never throws: what can't be had is told once after the command), or
+    // waited for while they are made or ended. One rule for both (`#liveFoldersBefore`); the fence above decided first.
+    const live = await this.#liveFoldersBefore(name, writtenInput);
+    if ("offline" in live) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: live.offline } };
+    if (live.ran && name !== "Bash" && name !== "PowerShell") {
+      // The folder's mount is listed again now: the same path goes to its computer through the tree, as with a live mount.
+      route = this.#route(name, routedInput);
+      if (route.kind === "refused") return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: route.reason } };
+      if (route.kind === "other") return this.#toOtherComputer(route, r, input, callId);
+    }
     if (name === "Bash" || name === "PowerShell") {
-      await this.#d.mounts?.before(this.#ctx.sessionId, this.#ctx.paths.scratch);
       // Its write grants on the other computers, asked now, where a card may wait for the person (never in the
       // runtime's per-command callback); for exactly this call's command text.
       const command = (writtenInput as { command?: unknown } | null)?.command;

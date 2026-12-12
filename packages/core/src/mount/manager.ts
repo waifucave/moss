@@ -156,6 +156,8 @@ interface Entry {
   state: PlaceState;
   /** The in-flight start, shared by the place's sessions. */
   starting?: Promise<void>;
+  /** The in-flight end (`#end`): a command that meets the entry ending waits for it, then starts the place again. */
+  ending?: Promise<void>;
   handle?: MountHandle;
   /** A change of this computer's (online, pairing) since it became unavailable: tried again at the next command. */
   retry?: boolean;
@@ -246,8 +248,10 @@ export function offlineLine(computer: string): string {
 export interface SessionMounts {
   /** Whether a live folder can be had on this computer at all (the prompt is keyed on it). */
   canMount(): boolean;
-  /** Before a Bash command of `session` that runs here: its scratch folder's places made (never throws). */
-  before(session: string, scratch: string): Promise<void>;
+  /** Before a Bash or PowerShell command of `session` that runs here, or a file tool on a live folder's own path
+   *  (`forFileTool`: no command runs, so no "ended during this command" word follows it): its scratch folder's places
+   *  made, or waited for while they are being made or ended and then made again (never throws). */
+  before(session: string, scratch: string, o?: { forFileTool?: boolean }): Promise<void>;
   /** The lines `session` hasn't been told yet. */
   notes(session: string): string[];
   /** The computers whose live folder `session`'s shell has now. */
@@ -392,10 +396,18 @@ export class MountManager implements SessionMounts {
         if (!("why" in again)) { if (again.expect !== undefined) e.expect = again.expect; return; }
         const moved = again.why;
         await this.#end(place, c.name, moved);
-        place.computers.set(c.name, { state: { kind: "unavailable", why: moved } });
+        // The computer is online: its place is made again at the next command (a helper that stopped, a folder put back);
+        // one that is still in the way comes out unavailable again, told once.
+        place.computers.set(c.name, { state: { kind: "unavailable", why: moved }, retry: true });
         return;
       }
-      if (e !== undefined) {
+      if (e !== undefined && e.state.kind === "ending") {
+        // The place is being ended (the computer's link flapped, its helper stopped): wait for the end, then make it
+        // again if the computer is still wanted: never a command with no live folder because it met the end half way.
+        await e.ending;
+        if (place.computers.get(c.name) !== undefined || !this.#places.has(pathKey(place.scratch, this.#o.os))) return place.computers.get(c.name)?.starting;
+        if (!this.#o.others().some((o) => this.#fold(o.name) === this.#fold(c.name) && o.online)) return;
+      } else if (e !== undefined) {
         if (e.state.kind === "unavailable" && e.retry) place.computers.delete(c.name);
         else return e.starting;
       }
@@ -411,8 +423,8 @@ export class MountManager implements SessionMounts {
     return out;
   }
 
-  async before(session: string, scratch: string): Promise<void> {
-    this.#inCommand.add(session);
+  async before(session: string, scratch: string, o: { forFileTool?: boolean } = {}): Promise<void> {
+    if (o.forFileTool !== true) this.#inCommand.add(session);
     try {
       this.attach(session, scratch);
       await this.prepare(session);
@@ -645,6 +657,8 @@ export class MountManager implements SessionMounts {
       this.#o.live.remove(point);
       entry.handle = undefined;
       entry.state = { kind: "unavailable", why: `the live folder ended: ${why}` };
+      // Its computer is still online (an offline one is `computersChanged`'s): made again at the next command or file tool.
+      entry.retry = true;
       this.#o.log?.(`mount: ${computer} at ${point} ended by itself: ${why}`);
       // A command that wrote through it may have lost what the kernel still held: never a success with no word.
       const now = Date.now();
@@ -655,30 +669,45 @@ export class MountManager implements SessionMounts {
     });
   }
 
+  /** Ends `computer`'s place, and says why in one line, whatever state it was in. A place already ending is waited for. */
   async #end(place: Place, computer: string, reason: string): Promise<void> {
     const e = place.computers.get(computer);
     if (e === undefined) return;
+    if (e.state.kind === "ending") {
+      this.#o.log?.(`mount: ${computer} is already ending; ${reason} waits for it`);
+      await e.ending;
+      return;
+    }
     if (e.state.kind === "starting") {
       // The start sees the change and ends what it made.
+      this.#o.log?.(`mount: ${computer} ended before it was live: ${reason}`);
       e.state = { kind: "unavailable", why: reason };
       place.computers.delete(computer);
       return;
     }
-    if (e.state.kind !== "live") { place.computers.delete(computer); return; }
+    if (e.state.kind !== "live") {
+      this.#o.log?.(`mount: ${computer} (${e.state.kind}) dropped: ${reason}`);
+      place.computers.delete(computer);
+      return;
+    }
     const point = e.state.point;
     const handle = e.handle;
+    this.#o.log?.(`mount: ending ${computer} at ${point}: ${reason}`);
     e.unregister?.();
     e.state = { kind: "ending", point };
-    try {
-      if (handle !== undefined) await handle.end(reason);
-    } catch (err) {
-      this.#o.log?.(`mount: ending ${computer} at ${point}: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      // Removed in the same step as the mount's end: the engine's walkers never meet a dead mount listed as live, nor
-      // a live one unlisted.
-      this.#o.live.remove(point);
-      if (place.computers.get(computer) === e) place.computers.delete(computer);
-    }
+    e.ending = (async () => {
+      try {
+        if (handle !== undefined) await handle.end(reason);
+      } catch (err) {
+        this.#o.log?.(`mount: ending ${computer} at ${point}: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        // Removed in the same step as the mount's end: the engine's walkers never meet a dead mount listed as live, nor
+        // a live one unlisted.
+        this.#o.live.remove(point);
+        if (place.computers.get(computer) === e) place.computers.delete(computer);
+      }
+    })();
+    await e.ending;
   }
 
   /** Why a live place's point is no longer where it was made (a part renamed, a link put in), or undefined. A
