@@ -2,11 +2,14 @@
 // session, in the recorded folder, with an environment built whole; output cut to the Bash tool's size with the whole of it
 // copied into the bot's scratch folder; a fence held to the bot's own reach. A fake spawner records what it was given.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SandboxPolicy } from "../../contracts/fence";
 import type { FencedRun, FencedRunResult, FencedSpawner } from "../../fence/spawn";
-import { APPROVED_RUN_MAX_MS, OUTPUT_MAX, approvedRunner, reachFence, reachPolicy, type ApprovedRunJob } from "../approved-run";
+import { APPROVED_RUN_MAX_MS, OUTPUT_MAX, approvedRunFence, approvedRunner, reachFence, reachPolicy, type ApprovedRunJob } from "../approved-run";
+import { MossFence } from "../../fence/fence";
+import { botSandboxSettings } from "../../fence/sandbox-settings";
+import { botPaths } from "../paths";
 import { removeTemps, tempDir } from "./fixtures";
 
 afterEach(() => removeTemps());
@@ -128,5 +131,29 @@ describe("the fence an allowed command is drawn from is held to the bot's own re
     expect(view.policy().allowWrite).toEqual(["/only"]);
     expect(view.home).toBe("/home");
     expect(view.other()).toBe(true);
+  });
+});
+
+describe("the fence the daemon draws an allowed command's run from", () => {
+  test("at ask-risky its write roots are the bot's own reach, never the home; the person's read rules and the reach's denies are applied", () => {
+    const user = realpathSync(tempDir());
+    const moss = join(user, ".moss");
+    mkdirSync(moss, { recursive: true });
+    const fence = new MossFence({ os: "macos", home: user, mossHome: moss, temp: tempDir() });
+    const caller = { kind: "session", sessionId: "b_alpha", sessionKind: "bot", bot: "alpha" } as const;
+    const paths = botPaths(moss, "alpha");
+    // The reach the bot's own Bash is drawn with (the daemon's `sandboxOf`, before its floors).
+    const reach = botSandboxSettings(fence.forCaller(caller as never).policy(), { mossHome: moss, userHome: user, level: "ask-risky", ownFolders: [paths.scratch, paths.root], os: "macos", pathFolders: [] });
+    const secret = join(user, "private-notes");
+    const reads = () => ({ held: [], denyRead: [secret], literal: [secret], patterns: [], unmapped: [] }) as never;
+    const policy = approvedRunFence(fence, reach, reads, "macos").policy(fence.contextFor?.(caller as never));
+    expect(policy.allowWrite).toEqual([...(reach.filesystem?.allowWrite ?? [])]);
+    expect(policy.allowWrite).not.toContain(user);
+    // Its own scratch folder stays its own (the caller's places, which the sandbox adds for the bot's session).
+    expect(policy.allowWrite.some((w) => w === user || user.startsWith(`${w}/`))).toBe(false);
+    expect(policy.denyRead).toContain(secret);
+    for (const d of reach.filesystem?.denyRead ?? []) expect(policy.denyRead).toContain(d);
+    // The plain fence the node's own runner uses writes the whole home: wider than the bot's reach.
+    expect(fence.policy(fence.contextFor?.(caller as never)).allowWrite).toContain(user);
   });
 });

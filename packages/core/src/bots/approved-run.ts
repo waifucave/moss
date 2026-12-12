@@ -20,6 +20,8 @@ import type { Caller, Os } from "@waifucave/moss-protocol";
 import type { Fence, FenceContext, SandboxPolicy } from "../contracts/fence";
 import { fencedPath } from "../computers/fenced-executor";
 import { mkdirNoLinks } from "../fence/fenced-process";
+import { withPersonReads } from "../fence/person-fence";
+import type { PersonReadRules } from "../fence/person-reads";
 import type { FencedRun, FencedSpawner } from "../fence/spawn";
 import { WIN_SHELL_BACKGROUND_MAX_MS } from "../fence/win-shell-tools";
 import { sessionFileStem } from "../sessions/ids";
@@ -108,6 +110,12 @@ export function reachFence<F extends Pick<Fence, "policy">>(fence: F, reach: San
       return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
     },
   });
+}
+
+/** The fence an allowed command's run is drawn from on macOS and Linux: `fence` with the person's read rules
+ *  (`withPersonReads`, as the node's own spawner has them), its every policy then held to the bot's own reach. */
+export function approvedRunFence<F extends Pick<Fence, "policy">>(fence: F, reach: SandboxSettingsConfig | undefined, personReads: () => PersonReadRules | undefined, os: Os): F {
+  return reachFence(withPersonReads(fence, personReads, os), reach, os);
 }
 
 /** The start and the end of a long output, cut to `OUTPUT_MAX` characters with a line between. */
