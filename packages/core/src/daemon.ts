@@ -5533,7 +5533,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           }));
         }
         const sessionMounts: SessionMounts | undefined = mounts === undefined ? undefined : {
-          canMount: () => mounts.canMount(), before: (s, scratch) => mounts.before(s, scratch), notes: (s) => mounts.notes(s),
+          canMount: () => mounts.canMount(), before: (s, scratch, o) => mounts.before(s, scratch, o), notes: (s) => mounts.notes(s),
           folders: (s) => mounts.folders(s), homeHeld: () => mounts.homeHeld(),
           close: async (s) => { mountSessions.delete(s); await mounts.close(s); },
         };

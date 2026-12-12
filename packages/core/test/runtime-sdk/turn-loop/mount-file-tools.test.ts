@@ -30,8 +30,9 @@ function make(o: { betaOnline?: boolean; listed?: boolean; before?: (calls: stri
   const state = { betaOnline: o.betaOnline ?? true, listed: o.listed ?? false };
   const calls: string[] = [];
   const ran: string[] = [];
+  const probes = { canMount: 0, names: 0 };
   const mounts: SessionMounts = {
-    canMount: () => true, homeHeld: () => false, folders: () => (state.listed ? ["Beta"] : []),
+    canMount: () => { probes.canMount++; return true; }, homeHeld: () => false, folders: () => (state.listed ? ["Beta"] : []),
     before: async (s, scratch, how) => {
       calls.push(`before ${s} ${scratch === ctx.paths.scratch} ${how?.forFileTool === true ? "file tool" : "command"}`);
       if (o.before !== undefined) await o.before(calls);
@@ -52,13 +53,13 @@ function make(o: { betaOnline?: boolean; listed?: boolean; before?: (calls: stri
         if (m?.[1] === "Beta") return { computer: "Beta", path: `/beta${m[2] ?? ""}` };
         throw new Error(`no such place ${p}`);
       },
-      names: () => ["Alpha", "Beta"],
+      names: () => { probes.names++; return ["Alpha", "Beta"]; },
       // The live folder's own path is Beta's while the folder is listed (`LiveMounts.treePathOf`).
       mountTreePath: (p: string) => (state.listed && p.startsWith(`${point}/`) ? `home/Beta${p.slice(point.length)}` : undefined),
       tools: { run: async (tool: string) => { ran.push(tool); return { output: `${tool} answered by Beta`, isError: false, computer: "Beta" }; } } as never,
     },
   });
-  return { d, h: d.treeHooksForTest(), ctx, calls, ran, state, point };
+  return { d, h: d.treeHooksForTest(), ctx, calls, ran, state, point, probes };
 }
 
 const pre = (h: ReturnType<typeof make>["h"], tool: string, input: Record<string, unknown>, id = "t1") =>
@@ -114,6 +115,15 @@ test("an ordinary file tool calls nothing: a path in the scratch folder, one els
     await pre(t.h, tool, input, `o${i}`);
   }
   expect(t.calls).toEqual([]);
+  // An ordinary file tool asks nothing of the mounts' support or the computers' names (no file system or mount work).
+  const before = { ...t.probes };
+  for (const [i, [tool, input]] of ([
+    ["Read", { file_path: join(own, "notes.md") }],
+    ["Write", { file_path: join(own, "out", "a.txt"), content: "x" }],
+    ["Glob", { pattern: "*.md", path: own }],
+    ["Grep", { pattern: "x" }],
+  ] as [string, Record<string, unknown>][]).entries()) await pre(t.h, tool, input, `p${i}`);
+  expect(t.probes).toEqual(before);
   // A Bash command still makes the folders first, as before.
   await pre(t.h, "Bash", { command: "ls home/Beta" }, "b1");
   expect(t.calls).toEqual(["before b_luna true command"]);

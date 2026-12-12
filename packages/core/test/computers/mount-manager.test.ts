@@ -789,7 +789,7 @@ describe("the mount manager: an end says why, and a command that meets one waits
     others[0]!.online = false;
     others[1]!.online = false;
     await m.computersChanged();
-    expect(lines).toContain(`mount: ending Studio at ${point}: Studio is off`);
+    expect(lines).toContain(`mount: ended Studio at ${point}: Studio is off`);
     expect(lines).toContain("mount: Laptop ended before it was live: Laptop is off");
     // A place that is neither live nor starting (unavailable) is dropped with its reason too.
     const b = make({ support: { scope: "session" }, log: (l) => lines.push(l), starter: { start: async () => { throw new Error("no helper answered"); } } });
@@ -806,7 +806,7 @@ describe("the mount manager: an end says why, and a command that meets one waits
     m.attach("s1", scratch);
     await m.prepare("s1");
     await m.endAll("this computer is no longer main");
-    expect(lines).toContain(`mount: ending Studio at ${join(scratch, "home", "Studio")}: this computer is no longer main`);
+    expect(lines).toContain(`mount: ended Studio at ${join(scratch, "home", "Studio")}: this computer is no longer main`);
   });
 
   test("a command that arrives while the place is ending waits for the end and makes it again", async () => {
@@ -880,5 +880,30 @@ describe("the mount manager: an end says why, and a command that meets one waits
     alive = true;
     expect((await m.prepare("s1")).map((p) => p.computer)).toEqual(["Studio"]);
     expect(hs.length).toBe(2);
+  });
+
+  test("a mount that ends after a file tool's wait or re-make is told as ending just after, never during a command", async () => {
+    const scratch = scratchDir();
+    const hs: FakeHandle[] = [];
+    const { m } = make({ support: { scope: "session" }, starter: { start: async () => { const h = new FakeHandle(); hs.push(h); return h; } } });
+    await m.before("s1", scratch, { forFileTool: true });
+    hs[0]!.die("the helper's link closed");
+    await Bun.sleep(1);
+    await m.before("s1", scratch, { forFileTool: true });
+    const notes = m.notes("s1");
+    expect(notes).toContain(endedAfterLine("Studio"));
+    expect(notes).not.toContain(endedDuringLine("Studio"));
+  });
+
+  test("an end whose helper fails is one line carrying the reason and the error", async () => {
+    const scratch = scratchDir();
+    const lines: string[] = [];
+    const h = new FakeHandle();
+    (h as MountHandle).end = () => Promise.reject(new Error("unmount refused"));
+    const { m } = make({ support: { scope: "session" }, log: (l) => lines.push(l), starter: { start: async () => h } });
+    m.attach("s1", scratch);
+    await m.prepare("s1");
+    await m.endAll("the engine stops");
+    expect(lines.filter((l) => l.includes("the engine stops"))).toEqual([`mount: ended Studio at ${join(scratch, "home", "Studio")}: the engine stops; the helper's end failed: unmount refused`]);
   });
 });

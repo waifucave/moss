@@ -5539,8 +5539,9 @@ async function computersRun(): Promise<void> {
       const r0 = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note" });
       if (r0 === undefined || r0.isError || !r0.text.includes(BETA_NOTE)) fail(`not read through home/Beta before the drop (${r0?.text.slice(0, 300) ?? "no result"})`);
       const from = readLog(alpha.log).length;
-      const ended = () => /mount: ending Beta at /.test(readLog(alpha.log).slice(from));
+      const ended = () => /mount: ended Beta at /.test(readLog(alpha.log).slice(from));
       const sidecar = (who: string, root: number | undefined): number => {
+        if (bin === undefined || bin === "") fail("the link process's binary isn't named (no MOSS_ACCEPTANCE_LINK_BIN, no packaged moss-link): its process can't be found");
         const found = root === undefined ? [] : linkSidecarsUnder(root, bin!);
         if (found.length !== 1) fail(`${who}'s engine (pid ${root}) has ${found.length} link process(es) under it, not one`);
         return found[0]!;
@@ -5558,7 +5559,7 @@ async function computersRun(): Promise<void> {
         seen = await until("Alpha's engine to end Beta's live folder", 60_000, () => (ended() ? true : undefined), 250).then(() => true, () => false);
       }
       if (!seen) fail(`Alpha's engine never ended Beta's live folder after the link's process was ended (${by}); its lines since: ${readLog(alpha.log).slice(from).split(/\r?\n/).filter((l) => /mount|links:/.test(l)).slice(-12).join(" | ")}`);
-      const endLine = readLog(alpha.log).slice(from).split(/\r?\n/).find((l) => /mount: ending Beta at /.test(l)) ?? "";
+      const endLine = readLog(alpha.log).slice(from).split(/\r?\n/).find((l) => /mount: ended Beta at /.test(l)) ?? "";
       await until("Beta online on Alpha again", 120_000, async () => {
         const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
         return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;

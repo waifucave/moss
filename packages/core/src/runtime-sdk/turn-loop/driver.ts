@@ -1576,16 +1576,21 @@ export class BotSessionDriver implements SessionDriver {
       await mounts.before(sessionId, paths.scratch);
       return { ran: true };
     }
-    const computer = mounts.canMount() ? this.#liveFolderNamed(name, toolInput) : undefined;
+    // An ordinary file tool does no file system or mount work: a plain string test first, and only a path that could be
+    // in a live folder's place goes on to the mounts' support, the computers' names and the scratch folder's real path.
+    const candidates = this.#couldBeLiveFolder(name, toolInput);
+    if (candidates.length === 0 || !mounts.canMount()) return { ran: false };
+    const computer = this.#liveFolderNamed(candidates);
     if (computer === undefined) return { ran: false };
     if (this.#d.tree?.directory.get(computer)?.online !== true) return { offline: `computer offline: ${computer} is offline` };
     await mounts.before(sessionId, paths.scratch, { forFileTool: true });
     return { ran: true };
   }
 
-  /** The paired computer whose live folder place a file tool's path (or a search pattern's fixed folder) is in, by text. */
-  #liveFolderNamed(name: string, toolInput: unknown): string | undefined {
-    if (!LIVE_FOLDER_FILE_TOOLS.has(name) || this.#d.tree === undefined) return undefined;
+  /** The paths of a file tool's call (its path fields, and a search pattern's fixed folder) that could be in a live folder's
+   *  place: the ones with a `home` folder in them (a plain string test, never the disk). None for any other call. */
+  #couldBeLiveFolder(name: string, toolInput: unknown): string[] {
+    if (!LIVE_FOLDER_FILE_TOOLS.has(name) || this.#d.tree === undefined) return [];
     const args = (toolInput ?? {}) as Record<string, unknown>;
     const paths: string[] = [];
     for (const key of ["file_path", "notebook_path", "path"]) if (typeof args[key] === "string" && args[key].trim() !== "") paths.push((args[key] as string).trim());
@@ -1596,7 +1601,12 @@ export class BotSessionDriver implements SessionDriver {
       for (const part of g.split(/[\\/]/)) { if (/[*?[{]/.test(part)) break; fixed.push(part); }
       if (fixed.length > 0 && fixed.join("/") !== "") paths.push(fixed.join("/"));
     }
-    if (paths.length === 0) return undefined;
+    return paths.filter((p) => p.split(/[\\/]/).some((seg) => seg.toLowerCase() === "home"));
+  }
+
+  /** The paired computer whose live folder place one of `paths` is in, by text. */
+  #liveFolderNamed(paths: readonly string[]): string | undefined {
+    if (this.#d.tree === undefined) return undefined;
     let names: readonly string[];
     try { names = this.#d.tree.names?.() ?? []; } catch { return undefined; }
     const self = this.#d.tree.directory.self().toLowerCase();

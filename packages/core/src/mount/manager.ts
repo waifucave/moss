@@ -431,6 +431,9 @@ export class MountManager implements SessionMounts {
     } catch (err) {
       this.#o.log?.(`mount: preparing ${session}'s live folders failed: ${err instanceof Error ? err.message : String(err)}`);
     }
+    // A file tool's call is over once its folder is made (or waited for): no command runs through it, so a mount that ends
+    // from here is told as ending just after, never during a command that isn't there.
+    if (o.forFileTool === true && !this.#inCommand.has(session)) this.#commandEnded.set(session, Date.now());
   }
 
   homeHeld(): boolean {
@@ -692,19 +695,20 @@ export class MountManager implements SessionMounts {
     }
     const point = e.state.point;
     const handle = e.handle;
-    this.#o.log?.(`mount: ending ${computer} at ${point}: ${reason}`);
     e.unregister?.();
     e.state = { kind: "ending", point };
     e.ending = (async () => {
+      let failed = "";
       try {
         if (handle !== undefined) await handle.end(reason);
       } catch (err) {
-        this.#o.log?.(`mount: ending ${computer} at ${point}: ${err instanceof Error ? err.message : String(err)}`);
+        failed = `; the helper's end failed: ${err instanceof Error ? err.message : String(err)}`;
       } finally {
         // Removed in the same step as the mount's end: the engine's walkers never meet a dead mount listed as live, nor
-        // a live one unlisted.
+        // a live one unlisted. One line for the end, with its reason (and the helper's error, if it had one).
         this.#o.live.remove(point);
         if (place.computers.get(computer) === e) place.computers.delete(computer);
+        this.#o.log?.(`mount: ended ${computer} at ${point}: ${reason}${failed}`);
       }
     })();
     await e.ending;
