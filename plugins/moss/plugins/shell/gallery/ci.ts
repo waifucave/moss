@@ -28,11 +28,11 @@ run(["bun", "gallery/build.ts", join(out, "site")]);
 run(["node", "node_modules/playwright/cli.js", "install", "--with-deps", "chromium"]);
 run(["node", "gallery/shoot.mjs", join(out, "site"), join(out, "png")]);
 
-// The job's artifact can't be downloaded, so the one screen the owner looks at (the main computer can't be reached) is also
+// The job's artifact can't be downloaded, so the screens the owner looks at (the main computer can't be reached; a send the engine refused) are also
 // printed into the log, in the format of pictures-code.yml's PRINT_PICTURES: a manifest, then per picture a BEGIN line
 // (label, name, bytes, sha256), its base64 in `@@D ` lines of 3000 characters, and an END line; and DONE.
 const label = "shell-gallery";
-const shown = ["light", "dark"].map((theme) => ({ name: `${theme}_screen--main-unreachable-1440.png`, path: join(out, "png", theme, "screen--main-unreachable-1440.png") })).filter((f) => existsSync(f.path));
+const shown = ["main-unreachable", "send-refused"].flatMap((screen) => ["light", "dark"].map((theme) => ({ name: `${theme}_screen--${screen}-1440.png`, path: join(out, "png", theme, `screen--${screen}-1440.png`) }))).filter((f) => existsSync(f.path));
 console.log(`@@MANIFEST ${label} ${shown.length}`);
 for (const f of shown) {
   const bytes = readFileSync(f.path);

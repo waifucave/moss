@@ -92,6 +92,35 @@ describe("the composer entry", () => {
     }
   });
 
+  test("a refusal the engine gave a sentence for shows that sentence, and the draft stays", async () => {
+    const sentences = [
+      "Not delivered: Studio's MOSS is older and can't take a message from another computer; update MOSS on Studio, then send it again",
+      "Not delivered: Studio is off",
+    ];
+    for (const sentence of sentences) {
+      cleanup();
+      // As the frame gets it over Electron's IPC: the remote method's name, the error's name, then the app's mark and the sentence.
+      await mount(session({}), { refuse: `Error invoking remote method 'moss:user-send': LayerError: the engine said: ${sentence}` });
+      const box = screen.getByRole("textbox", { name: "Message to Alpha" }) as HTMLTextAreaElement;
+      fireEvent.change(box, { target: { value: "Hello" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await act(() => settle());
+      expect(box.value).toBe("Hello");
+      expect(screen.getByRole("alert").textContent).toBe(`${sentence}. It is still here.`);
+    }
+  });
+
+  test("a failure the app did not mark shows the general line", async () => {
+    cleanup();
+    await mount(session({}), { refuse: "Error invoking remote method 'moss:user-send': Error: Not delivered: Studio is off" });
+    const box = screen.getByRole("textbox", { name: "Message to Alpha" }) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Hello" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await act(() => settle());
+    expect(box.value).toBe("Hello");
+    expect(screen.getByRole("alert").textContent).toBe("Your message wasn't sent. It is still here.");
+  });
+
   test("the theme's composer.controls.inside sets the row under the text inside the box", async () => {
     await mount(session({}), { tokens: { "composer.controls.inside": 1 } });
     expect(document.querySelector(".cl-composer__box > .cl-composer__under[data-inside]")).toBeTruthy();

@@ -108,8 +108,8 @@ describe("the gallery", () => {
   });
 
   test("every whole-window screen holds the sidebar; every tab's, the toggles, the conversation and the composer", () => {
-    expect(screenStories.length).toBe(36);
-    expect(M2_SCREENS).toHaveLength(13);
+    expect(screenStories.length).toBe(37);
+    expect(M2_SCREENS).toHaveLength(14);
     expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(3);
     for (const story of screenStories) expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window .cl-sidebar`) !== null]).toEqual([story.id, true]);
     for (const story of tabScreens) {
@@ -167,7 +167,7 @@ describe("the gallery", () => {
       }
     }
     const kinds = (k: string) => screenStories.filter((s) => root!.querySelector(`[data-story="${s.id}"] .cl-panel-toggles[data-kind="${k}"]`)).length;
-    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 29]);
+    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 30]);
   });
 
   test("the card-under-bar screen has a waiting card with more of the transcript after it", () => {
@@ -254,6 +254,14 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
   test("the main computer can't be reached: the real sidebar says so and names it; the other screens show no such banner", () => {
     expect(frame("main-unreachable").querySelector(".cl-sidebar")?.textContent).toContain("Can't reach your main computer, Studio");
     expect(frame("code").querySelector(".cl-sidebar")?.textContent).not.toContain("Can't reach your main computer");
+  });
+
+  test("a refused send: the real composer shows the engine's own sentence under the message and keeps the words; the other screens show no such notice", async () => {
+    const f = () => frame("send-refused");
+    await until(() => f().querySelector('.cl-composer [role="alert"]') !== null, 5_000);
+    expect(f().querySelector('.cl-composer [role="alert"]')?.textContent).toBe("Not delivered: Studio is off. It is still here.");
+    expect(f().querySelector<HTMLTextAreaElement>(".cl-composer textarea")?.value).toBe("Run the tests again on the new branch");
+    expect(frame("code").querySelector('.cl-composer [role="alert"]')).toBeNull();
   });
 
   test("add-ons: reactions under answers, a status line and an app button, beside the parts", () => {

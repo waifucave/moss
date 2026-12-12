@@ -41,6 +41,10 @@ export const S = {
   sendRefusedGesture: "Your message wasn't sent: press Send, or Enter, again.",
   sendRefusedStopped: "MOSS isn't running, so your message wasn't sent. It is still here.",
   sendRefused: "Your message wasn't sent. It is still here.",
+  /** What the app puts in front of a sentence the engine gave for a refused send (apps/desktop/src/main/ui/engine-send.ts says the same text). */
+  engineSaid: "the engine said: ",
+  /** The engine's own sentence for a refused send, with the line that says the message is still in the box. */
+  sendRefusedBecause: (sentence: string) => `${/[.!?…]$/.test(sentence) ? sentence : `${sentence}.`} It is still here.`,
   modelRefused: "The model wasn't changed.",
   dropHere: "Drop files to attach them",
   slashMenu: "Plugin commands",
