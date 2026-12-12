@@ -998,7 +998,7 @@ async function editorHolds(ctx: ExampleCtx, p: PanelSel, file: string): Promise<
   const list = await docsRead(ctx, p);
   if (typeof list === "string") return list;
   const stem = (s: string) => s.replace(/\.[a-z]+$/i, "").toLowerCase();
-  return list.some((d) => [d.title, d.path].some((t) => t !== undefined && stem(t.split("/").pop()!) === stem(file)));
+  return list.some((d) => [d.title, d.path].some((t) => typeof t === "string" && stem(t.split(/[\\/]/).pop()!) === stem(file)));
 }
 
 /** Row 8: with one document open and edited, a second is opened over it (OfficeOpen). Either the editor shows the second and Save
