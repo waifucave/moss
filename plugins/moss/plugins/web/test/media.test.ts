@@ -6,13 +6,18 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { fileDuration, IMAGE_MAX_BYTES, videoCapBytes, videoLimitBytes, WEB_FETCH_TOTAL_MS } from "../src/media";
 import type { ResourceLinkItem } from "../src/core-contract";
+import { JobManager } from "../src/jobs";
 import { webTools, type CoreFetch, type ToolResult } from "../src/tools";
 
 const noSearch = { search: async () => ({ ok: true as const, results: [], tier: "anonymous" as const, tool: "web_search_exa", rawText: "", truncated: false }), close: async () => {} };
 
 let dir: string;
+const opened: JobManager[] = [];
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "web-media-test-")); });
-afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+afterEach(async () => {
+  for (const j of opened.splice(0)) await j.close();
+  rmSync(dir, { recursive: true, force: true });
+});
 
 const bytes = (n: number, v = 7) => new Uint8Array(n).fill(v);
 const ok = (body: BodyInit | Buffer | null, type: string, extra: Record<string, string> = {}) => new Response(Buffer.isBuffer(body) ? new Uint8Array(body) : body, { headers: { "content-type": type, ...extra } });
@@ -28,8 +33,10 @@ function fake(table: Record<string, () => Response>, free = 100 * 1024 ** 3, mor
     const make = table[url];
     return make === undefined ? new Response("nope", { status: 404, statusText: "Not Found" }) : make();
   };
-  const tools = webTools({ fetch, search: noSearch, tmpDir: () => dir, freeBytes: async () => free, ...more });
-  return { tools, calls };
+  const jobs = new JobManager({ pollMs: 20, log: () => {} });
+  opened.push(jobs);
+  const tools = webTools({ fetch, search: noSearch, tmpDir: () => dir, freeBytes: async () => free, video: { jobs }, ...more });
+  return { tools, calls, jobs };
 }
 const links = (r: ToolResult) => r.content.filter((c): c is ResourceLinkItem => c.type === "resource_link");
 const textOf = (r: ToolResult) => r.content.filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n");
@@ -126,35 +133,84 @@ describe("WebFetch on a media address", () => {
     expect(textOf(r)).toContain("over the 25.0 MB limit");
   });
 
-  test("low disk refuses before starting", async () => {
-    const { tools } = fake({ "https://v.example/clip.mp4": () => ok(mp4(true), "video/mp4", { "content-length": "5300" }) }, 2 * 1024 ** 3 + 1000);
+  test("a video that wouldn't fit is refused before a byte is fetched, naming the size and the free space", async () => {
+    const { tools, calls } = fake({ "https://v.example/clip.mp4": () => ok(mp4(true), "video/mp4", { "content-length": "5300" }) }, 1000);
     const r = await tools.call("WebFetch", { url: "https://v.example/clip.mp4" }, plain);
     expect(r.isError).toBe(true);
-    expect(textOf(r)).toContain("under 2.0 GB free");
+    expect(textOf(r)).toContain("needs 5.2 KB; 1000 bytes free on the disk");
+    expect(calls.filter((c) => c.download)).toEqual([]);
     expect(files()).toEqual([]);
   });
 
-  test("a cancelled call removes its partial file", async () => {
+  test("a direct link over two Range requests is one whole file, saved as the bytes the server holds", async () => {
+    const whole = mp4(true);
+    const ranges: string[] = [];
+    const jobs = new JobManager({ pollMs: 20, rangeBytes: 3000, log: () => {} });
+    opened.push(jobs);
+    const fetch: CoreFetch = async (_url, init, opts) => {
+      if (opts?.download !== true) return ok(whole, "video/mp4", { "content-length": String(whole.length) });
+      const range = new Headers(init?.headers).get("range") ?? "";
+      ranges.push(range);
+      const [a, b] = /bytes=(\d+)-(\d+)/.exec(range)!.slice(1).map(Number) as [number, number];
+      const end = Math.min(b, whole.length - 1);
+      return new Response(new Uint8Array(whole.subarray(a, end + 1)), { status: 206, headers: { "content-type": "video/mp4", "content-range": `bytes ${a}-${end}/${whole.length}`, "content-length": String(end - a + 1) } });
+    };
+    const tools = webTools({ fetch, search: noSearch, tmpDir: () => dir, freeBytes: async () => 100 * 1024 ** 3, video: { jobs } });
+    const r = await tools.call("WebFetch", { url: "https://v.example/clip.mp4" }, plain);
+    expect(r.isError).toBeUndefined();
+    expect(ranges).toEqual([`bytes=0-2999`, `bytes=3000-5999`]);
+    const [link] = links(r);
+    expect(readFileSync(pathOf(link!)).equals(whole)).toBe(true);
+    expect(textOf(r)).toContain("0:10 long");
+    expect(files().filter((n) => n.startsWith("job-"))).toEqual([]);
+  });
+
+  test("a server that ignores Range and has more than 2 GiB to send is refused plainly, naming the size", async () => {
+    const jobs = new JobManager({ pollMs: 20, log: () => {} });
+    opened.push(jobs);
+    let downloads = 0;
+    const big = String(3 * 1024 ** 3);
+    const fetch: CoreFetch = async (_url, _init, opts) => {
+      if (opts?.download === true) downloads += 1;
+      return new Response(new ReadableStream<Uint8Array>({ pull() { return new Promise(() => {}); } }), { status: 200, headers: { "content-type": "video/mp4", "content-length": big } });
+    };
+    const tools = webTools({ fetch, search: noSearch, tmpDir: () => dir, freeBytes: async () => 100 * 1024 ** 3, video: { jobs } });
+    const r = await tools.call("WebFetch", { url: "https://v.example/huge.mp4" }, plain);
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toContain("the server sends the whole of its 3.0 GB file in one go (it doesn't answer a range)");
+    expect(downloads).toBe(1);
+    expect(files()).toEqual([]);
+  });
+
+  test("a call that is cancelled leaves its download going in the job's own folder; the idle hour removes it", async () => {
+    let clock = 1_000_000;
     const ac = new AbortController();
     let sent = 0;
     const body = () => new ReadableStream<Uint8Array>({ pull(c) { sent += 1; if (sent === 1) { c.enqueue(bytes(1000)); return; } return new Promise(() => {}); } });
-    const { tools } = fake({ "https://v.example/slow.mp4": () => new Response(body(), { headers: { "content-type": "video/mp4" } }) });
+    const jobs = new JobManager({ pollMs: 20, now: () => clock, log: () => {} });
+    opened.push(jobs);
+    const { tools } = fake({ "https://v.example/slow.mp4": () => new Response(body(), { headers: { "content-type": "video/mp4" } }) }, undefined, { video: { jobs } });
     const call = tools.call("WebFetch", { url: "https://v.example/slow.mp4" }, ac.signal);
     for (let i = 0; i < 100 && sent < 2; i++) await new Promise((r) => setTimeout(r, 10));
-    expect(files().length).toBe(1);
     ac.abort();
     const r = await call;
     expect(textOf(r)).toBe("Cancelled.");
+    const [folder, ...rest] = files();
+    expect(rest).toEqual([]);
+    expect(folder).toMatch(/^job-[0-9a-f]{24}$/);
+    expect(readdirSync(join(dir, folder!)).sort()).toEqual([".moss-job.json", "slow.mp4.part"]);
+    clock += 61 * 60_000;
+    await jobs.sweep();
     expect(files()).toEqual([]);
   });
 
-  test("the call's own time limit ends it and leaves no file", async () => {
+  test("the call's own time limit ends the call, not the download", async () => {
     const body = () => new ReadableStream<Uint8Array>({ pull(c) { c.enqueue(bytes(10)); return new Promise(() => {}); } });
-    const { tools } = fake({ "https://v.example/stall.mp4": () => new Response(body(), { headers: { "content-type": "video/mp4" } }) }, undefined, { totalMs: 150 });
+    const { tools, jobs } = fake({ "https://v.example/stall.mp4": () => new Response(body(), { headers: { "content-type": "video/mp4" } }) }, undefined, { totalMs: 150 });
     const r = await tools.call("WebFetch", { url: "https://v.example/stall.mp4" }, plain);
     expect(r.isError).toBe(true);
     expect(textOf(r)).toContain(`${WEB_FETCH_TOTAL_MS / 60_000}-minute limit`);
-    expect(files()).toEqual([]);
+    expect(jobs.jobs.size).toBe(1);
   });
 
   test("maxVideoMB is no limit by default; a number is the person's own limit, and the core's 2 GiB still holds a direct save", () => {

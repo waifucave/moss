@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { serveMcp, type McpServerTransport } from "../src/server";
 import type { HostPluginApi, SettingsApi } from "@waifucave/moss-plugin-sdk";
+import { closeSharedJobs } from "../src/jobs";
 import { WEB_TOOLS, webTools } from "../src/tools";
 
 /** The parts of the plugin API this half uses. Each call goes to the daemon and answers later. */
@@ -40,6 +41,8 @@ export async function stop(_reason?: "reload" | "stop" | "removed"): Promise<voi
   const all = [...servers];
   servers.clear();
   await Promise.allSettled(all.map((s) => s.close()));
+  // A download in progress stops with this host half; its partial file stays, and the next host half continues it.
+  await closeSharedJobs();
 }
 
 export const mcp = {

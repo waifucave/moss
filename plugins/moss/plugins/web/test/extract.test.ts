@@ -1,7 +1,7 @@
 // WebFetch's video half against a fake yt-dlp: the arguments it is given, the size check between the two runs, what
 // falls back to the page path, and what is never started. No network; the helper programs are test scripts.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,6 +9,7 @@ import type { ResourceLinkItem } from "../src/core-contract";
 import { helperPaths, programs, setProgramsForTest, stagedPrograms, type Programs } from "../src/extract/programs";
 import { KNOWN_VIDEO_HOSTS, isKnownVideoHost, isWeChatHost, pageShowsVideo } from "../src/extract/resolve/index";
 import { NOT_AVAILABLE_YET, type SignInSeam } from "../src/extract/seam";
+import { JobManager } from "../src/jobs";
 import { webTools, type CoreFetch, type ToolResult } from "../src/tools";
 import { makeFake, type Fake, type FakeConfig } from "./fake-ytdlp";
 
@@ -20,18 +21,21 @@ const GiB = 1024 ** 3;
 let root: string; // the test's own folder
 let tmp: string; // the plugin's temp folder
 let fake: Fake;
+let jobs: JobManager;
 beforeEach(() => {
+  jobs = new JobManager({ pollMs: 20, log: () => {} });
   root = mkdtempSync(join(tmpdir(), "web-extract-test-"));
   tmp = join(root, "tmp");
   mkdirSync(tmp, { recursive: true });
 });
-afterEach(() => {
+afterEach(async () => {
+  await jobs.close();
   setProgramsForTest(undefined);
   rmSync(root, { recursive: true, force: true });
 });
 
 /** The video options a test hands in: the fake script, run through Bun, reading its config from its environment. */
-const vopts = (env: NodeJS.ProcessEnv = {}, more: { signIn?: SignInSeam } = {}) => ({ programs: progs, env: { FAKE_YTDLP_CFG: join(root, "fake", "fake-ytdlp.json"), FAKE_YTDLP_LOG: join(root, "fake", "fake-ytdlp.log"), ...env }, interpreter: process.execPath, ...more });
+const vopts = (env: NodeJS.ProcessEnv = {}, more: { signIn?: SignInSeam } = {}) => ({ programs: progs, env: { FAKE_YTDLP_CFG: join(root, "fake", "fake-ytdlp.json"), FAKE_YTDLP_LOG: join(root, "fake", "fake-ytdlp.log"), ...env }, interpreter: process.execPath, jobs, ...more });
 const progs = (): Programs => ({ ytDlp: fake.exe, jsRuntime: { kind: "deno", path: "/staged/deno" }, ffmpegDir: "/staged/ffmpeg" });
 const info = (over: Record<string, unknown> = {}) => ({
   _type: "video", id: "abc123", title: "A video", uploader: "Someone", extractor_key: "Youtube", duration: 125, width: 3840, height: 2160, fps: 60, ext: "webm",
@@ -40,8 +44,7 @@ const info = (over: Record<string, unknown> = {}) => ({
 
 const ok = (body: string, type = "text/html") => new Response(body, { headers: { "content-type": type } });
 const page = (body: string, head = "") => ok(`<html><head><title>Post</title>${head}</head><body>${body}</body></html>`);
-function tools(cfg: FakeConfig, table: Record<string, () => Response> = {}, more: Partial<Parameters<typeof webTools>[0]> = {}, withPrograms = true) {
-  fake = makeFake(join(root, "fake"), cfg);
+function host(table: Record<string, () => Response> = {}, more: Partial<Parameters<typeof webTools>[0]> = {}, withPrograms = true) {
   const fetched: string[] = [];
   const fetch: CoreFetch = async (url) => {
     fetched.push(url);
@@ -54,6 +57,10 @@ function tools(cfg: FakeConfig, table: Record<string, () => Response> = {}, more
     ...more,
   });
   return { t, fetched };
+}
+function tools(cfg: FakeConfig, table: Record<string, () => Response> = {}, more: Partial<Parameters<typeof webTools>[0]> = {}, withPrograms = true) {
+  fake = makeFake(join(root, "fake"), cfg);
+  return host(table, more, withPrograms);
 }
 const textOf = (r: ToolResult) => r.content.filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n");
 const links = (r: ToolResult) => r.content.filter((c): c is ResourceLinkItem => c.type === "resource_link");
@@ -154,7 +161,7 @@ describe("a known video site", () => {
     const path = fileURLToPath(link!.uri);
     expect(dirname(path)).toBe(tmp);
     expect(statSync(path).size).toBe(4096);
-    expect(readdirSync(tmp).filter((n) => n.startsWith("ytdlp-"))).toEqual([]);
+    expect(readdirSync(tmp).filter((n) => n.startsWith("job-"))).toEqual([]);
     const text = textOf(r);
     expect(text).toContain("2160p 60 fps");
     expect(text).toContain("A video");
@@ -205,13 +212,12 @@ describe("a known video site", () => {
     const { t } = tools({ info: info({ requested_formats: [{ filesize: 600 * MiB }, { filesize: 100 * MiB }] }) }, {}, { freeBytes: async () => 1 * GiB });
     const r = await t.call("WebFetch", { url: YT }, plain);
     const text = textOf(r);
-    expect(text).toContain("about 700.0 MB");
-    expect(text).toContain("1.0 GB free");
+    expect(text).toContain("needs 1.4 GB (its parts and the merged file); 1.0 GB free on the disk");
     expect(text).toContain("wasn't downloaded");
     expect(text).toContain("lower maxHeight");
     expect(links(r)).toHaveLength(0);
     expect(fake.runs()).toHaveLength(1); // only the `-J` run
-    expect(readdirSync(tmp).filter((n) => n.startsWith("ytdlp-"))).toEqual([]);
+    expect(readdirSync(tmp).filter((n) => n.startsWith("job-"))).toEqual([]);
   });
 
   test("what fits is not refused, whatever its quality: a 1.5 GB 4K file with room for it", async () => {
@@ -221,12 +227,12 @@ describe("a known video site", () => {
     expect(fake.runs()).toHaveLength(2);
   });
 
-  test("bigger than the core hands back at once is refused with both sizes, never quietly lowered", async () => {
-    const { t } = tools({ info: info({ requested_formats: [{ filesize: 3 * GiB }, { filesize: 10 * MiB }] }) });
+  test("a video over 2 GiB is not refused for its size: there is no cap, and the quality is not lowered", async () => {
+    const { t } = tools({ info: info({ requested_formats: [{ filesize: 3 * GiB }, { filesize: 10 * MiB }] }), fileBytes: 1000 }, {}, { freeBytes: async () => 100 * GiB });
     const r = await t.call("WebFetch", { url: YT }, plain);
-    expect(textOf(r)).toContain("about 3.0 GB");
-    expect(textOf(r)).toContain("more than the 2.0 GB MOSS can hand over");
-    expect(fake.runs()).toHaveLength(1);
+    expect(links(r)).toHaveLength(1);
+    expect(textOf(r)).not.toContain("more than");
+    expect(fake.downloads()[0]!.args).not.toContain("-S");
   });
 
   test("the maxVideoMB setting is the person's own limit; unset holds nothing back", async () => {
@@ -303,7 +309,7 @@ describe("a known video site", () => {
     expect(await withEnv({ HTTP_PROXY: "http://not-this.invalid:1" })).toEqual([undefined, undefined]);
   });
 
-  test("a call that is cancelled stops the tool it started and leaves no folder", async () => {
+  test("a call that is cancelled leaves the download going: the tool is not tied to the call", async () => {
     const { t } = tools({ info: info(), hangMs: 60_000 });
     const ac = new AbortController();
     setTimeout(() => ac.abort(), 300);
@@ -311,7 +317,9 @@ describe("a known video site", () => {
     const r = await t.call("WebFetch", { url: YT }, ac.signal);
     expect(Date.now() - started).toBeLessThan(10_000);
     expect(textOf(r)).toBe("Cancelled.");
-    expect(readdirSync(tmp).filter((n) => n.startsWith("ytdlp-"))).toEqual([]);
+    expect(jobs.jobs.size).toBe(1);
+    await jobs.close(); // stops the tool it started
+    expect(fake.runs()).toHaveLength(1);
   });
 });
 
@@ -478,5 +486,130 @@ describe("the sign-in code is not run in this slice", () => {
     expect(files).toContain(join("src", "extract", "resolve", "ytdlp.ts"));
     expect(files).toContain(join("src", "extract", "resolve", "wechat.ts"));
     expect(files.filter((f) => /extract[\\/]signin[\\/]|cookies|browsers|signInPage|siteSignIn|wechatSession/.test(f))).toEqual([]);
+  });
+});
+
+describe("download jobs: one per address and options, in the background", () => {
+  const HOLD: FakeConfig = { fileBytes: 5000, partBytes: 1000, hold: true };
+  const quick = (more: ConstructorParameters<typeof JobManager>[0] = {}) => { jobs = new JobManager({ waitMs: 250, pollMs: 20, log: () => {}, ...more }); };
+  const jobFolders = () => readdirSync(tmp).filter((n) => n.startsWith("job-"));
+  const sizeOf = (r: ToolResult) => statSync(fileURLToPath(links(r)[0]!.uri)).size;
+  const AGAIN = "Call WebFetch again with the same URL and options to keep waiting; it does not restart or lower the quality.";
+
+  test("a second call attaches to the running job: one launch, no restart; the first says started, the second still downloading", async () => {
+    quick();
+    const { t } = tools({ info: info({ requested_formats: [{ filesize: 5000 }] }), ...HOLD });
+    const r1 = await t.call("WebFetch", { url: YT }, plain);
+    expect(r1.isError).toBeUndefined();
+    expect(textOf(r1)).toMatch(/^Download started: 1000 bytes of 4\.9 KB \(\d+%\)/);
+    expect(textOf(r1)).toContain(AGAIN);
+    expect(links(r1)).toHaveLength(0);
+    const r2 = await t.call("WebFetch", { url: YT }, plain);
+    expect(textOf(r2)).toMatch(/^Still downloading: 1000 bytes of 4\.9 KB/);
+    expect(textOf(r2)).toContain(AGAIN);
+    expect(fake.downloads()).toHaveLength(1);
+    expect(fake.runs().filter((r) => r.args.includes("-J"))).toHaveLength(1);
+    // The same address with other options is another job; the same options in another order are the same job.
+    fake.set({ info: info({ requested_formats: [{ filesize: 5000 }] }), fileBytes: 5000 }); // let it go
+    const r3 = await t.call("WebFetch", { url: YT }, plain);
+    expect(links(r3)).toHaveLength(1);
+    expect(sizeOf(r3)).toBe(5000);
+    expect(fake.downloads()).toHaveLength(1);
+    // Handed back: the job's folder is gone, the file is in the temp folder.
+    expect(jobFolders()).toEqual([]);
+    expect(readdirSync(tmp).some((n) => n.endsWith("Some_title-abc123.mp4"))).toBe(true);
+  });
+
+  test("a restart of the host half continues the partial file: the new run is given --continue and the .part grows from its old size", async () => {
+    quick();
+    const cfg = { info: info({ requested_formats: [{ filesize: 5000 }] }), ...HOLD };
+    const { t } = tools(cfg);
+    expect(textOf(await t.call("WebFetch", { url: YT }, plain))).toStartWith("Download started");
+    const [folder] = jobFolders();
+    const part = join(tmp, folder!, "Some_title-abc123.mp4.part");
+    expect(statSync(part).size).toBe(1000);
+    await jobs.close(); // the host half goes: its tool stops, its files stay
+    expect(existsSync(part)).toBe(true);
+    quick(); // a new host half
+    fake.set({ info: cfg.info, fileBytes: 5000 });
+    const { t: again } = host();
+    const r = await again.call("WebFetch", { url: YT }, plain);
+    expect(links(r)).toHaveLength(1);
+    expect(sizeOf(r)).toBe(5000);
+    expect(fake.downloads()).toHaveLength(2);
+    expect(fake.downloads()[1]!.args).toContain("--continue");
+    expect(fake.resumes()).toEqual([0, 1000]);
+    expect(jobFolders()).toEqual([]);
+  });
+
+  test("after the engine restarts (the temp folder is emptied) the same call starts again from zero and says it started", async () => {
+    quick();
+    const cfg = { info: info({ requested_formats: [{ filesize: 5000 }] }), ...HOLD };
+    const { t } = tools(cfg);
+    expect(textOf(await t.call("WebFetch", { url: YT }, plain))).toStartWith("Download started");
+    await jobs.close();
+    for (const n of readdirSync(tmp)) rmSync(join(tmp, n), { recursive: true, force: true }); // clearPluginTemp
+    quick();
+    const { t: again } = host();
+    const r = await again.call("WebFetch", { url: YT }, plain);
+    expect(textOf(r)).toStartWith("Download started");
+    expect(r.isError).toBeUndefined();
+    expect(fake.resumes()).toEqual([0, 0]); // no .part to carry on from
+    expect(fake.downloads()).toHaveLength(2);
+  });
+
+  test("the progress answer carries the rate and the time left", async () => {
+    quick({ waitMs: 500 });
+    const { t } = tools({ info: info({ requested_formats: [{ filesize: 3_000_000 }] }), fileBytes: 3_000_000, stepBytes: 100_000, stepMs: 40 });
+    const r = await t.call("WebFetch", { url: YT }, plain);
+    const text = textOf(r);
+    expect(text).toMatch(/^Download started: [\d.]+ (KB|MB|bytes) of 2\.9 MB \(\d+%\), [\d.]+ (KB|MB)\/s, about (under a minute|\d+ minutes?) left\. /);
+    expect(text).toContain("it does not restart or lower the quality");
+  });
+
+  test("the hour clean-up removes exactly what was recorded and leaves a file nobody recorded, with a log line", async () => {
+    let clock = 5_000_000;
+    const logs: string[] = [];
+    quick({ now: () => clock, log: (l) => logs.push(l) });
+    const { t } = tools({ info: info({ requested_formats: [{ filesize: 5000 }] }), ...HOLD });
+    expect(textOf(await t.call("WebFetch", { url: YT }, plain))).toStartWith("Download started");
+    const [folder] = jobFolders();
+    const dir = join(tmp, folder!);
+    writeFileSync(join(dir, "someone-elses.txt"), "kept");
+    expect(readdirSync(dir).sort()).toEqual([".moss-job.json", "Some_title-abc123.mp4.part", "someone-elses.txt"]);
+    clock += 30 * 60_000;
+    await jobs.sweep(); // half an hour: still there
+    expect(readdirSync(dir)).toHaveLength(3);
+    clock += 31 * 60_000;
+    await jobs.sweep(); // an hour with no call for the key
+    expect(readdirSync(dir)).toEqual(["someone-elses.txt"]);
+    expect(logs.some((l) => l.includes("was left"))).toBe(true);
+    expect(jobs.jobs.size).toBe(0);
+  });
+
+  test("a job that gets no new byte for the stall limit is ended, with where it got to", async () => {
+    quick({ stallMs: 150, waitMs: 5000 });
+    const { t } = tools({ info: info({ requested_formats: [{ filesize: 5000 }] }), fileBytes: 5000, partBytes: 100, hold: true });
+    const r = await t.call("WebFetch", { url: YT }, plain);
+    expect(textOf(r)).toContain("No video was saved: no new data came for a moment, so the download was ended at 100 bytes of 4.9 KB");
+    expect(jobFolders()).toEqual([]);
+  });
+
+  test("the disk is looked at before a byte is fetched: a download that can't fit starts nothing, and a resume counts what is already there", async () => {
+    quick();
+    const cfg = { info: info({ requested_formats: [{ filesize: 5000 }] }), ...HOLD };
+    const { t } = tools(cfg, {}, { freeBytes: async () => 100 });
+    const r = await t.call("WebFetch", { url: YT }, plain);
+    expect(textOf(r)).toContain("needs 4.9 KB; 100 bytes free on the disk");
+    expect(fake.downloads()).toHaveLength(0);
+    expect(jobFolders()).toEqual([]);
+  });
+
+  test("with no size given the download starts anyway, and a disk that fills says how far it got", async () => {
+    quick();
+    const { t } = tools({ info: info({ requested_formats: [{}], filesize: null, filesize_approx: null }), dlExit: 1, dlStderr: "ERROR: unable to write data: [Errno 28] No space left on device\n" });
+    const r = await t.call("WebFetch", { url: YT }, plain);
+    expect(textOf(r)).toContain("the disk filled up at 0 bytes, so the download stopped");
+    expect(fake.downloads()).toHaveLength(1);
   });
 });

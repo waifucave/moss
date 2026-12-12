@@ -2,8 +2,8 @@
 // classifier is ported as it was; the run is MOSS's (two runs, a size check between them, no quality cap, no captions,
 // no cookies). The caption fetching, the manual-subtitle retry, the range retry and the cookie retry served the dropped
 // transcript half, or ran as the person, and are not carried over.
-import { mkdir, readdir, rm, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readdir, stat } from 'node:fs/promises';
+import { isAbsolute, join } from 'node:path';
 import { run } from '../util/run';
 import { rangePastEnd } from '../util/range';
 import type { Programs } from '../programs';
@@ -92,8 +92,11 @@ export function formatArgs(w: Wanted): string[] {
   ];
 }
 
+/** What a progress line of the download run starts with: the final and the partial file's paths follow, tab-separated. */
+export const PROGRESS_TAG = 'MOSSPROG';
+
 /** The arguments every run has, whatever it does. */
-export function baseArgs(p: Programs, env: NodeJS.ProcessEnv): string[] {
+export function baseArgs(p: Programs, env: NodeJS.ProcessEnv, progress = false): string[] {
   const proxy = (env.HTTPS_PROXY ?? env.https_proxy ?? '').trim();
   return [
     '--ignore-config', '--no-playlist', '-I', '1', '--match-filters', '!is_live',
@@ -103,7 +106,13 @@ export function baseArgs(p: Programs, env: NodeJS.ProcessEnv): string[] {
     '--downloader', 'native',
     ...(proxy === '' ? [] : ['--proxy', proxy]),
     '--socket-timeout', '30', '--retries', '3', '--fragment-retries', '3', '-N', '4',
-    '--no-warnings', '--no-progress', '--color', 'no_color',
+    '--no-warnings', '--color', 'no_color',
+    // The download run reports each file it writes (the job records them and watches their size); the info run is silent.
+    ...(progress
+      ? ['--newline', '--progress', '--progress-delta', '2', '--progress-template', `download:${PROGRESS_TAG}\t%(progress.filename)s\t%(progress.tmpfilename)s`]
+      : ['--no-progress']),
+    // A partial file from an earlier run of this same download is continued, never started again.
+    '--continue',
   ];
 }
 
@@ -137,19 +146,34 @@ export function plannedSize(v: YtDlpInfo): { bytes: number | undefined; merged: 
   return { bytes: total > 0 ? total : undefined, merged: parts.length > 1 };
 }
 
+/** What the job this run belongs to offers: it records what yt-dlp writes (and so can remove exactly that later) and knows
+ *  how far the download got. */
+export interface JobHooks {
+  /** A path yt-dlp says it writes. */
+  record(path: string): void;
+  /** The size the chosen streams will have, once known. */
+  planned(bytes: number | undefined): void;
+  /** Bytes already in the job's folder from an earlier run of the same download (a resume). */
+  have(): Promise<number>;
+  /** How far it got, in words ("1.2 GB of 3.4 GB"), for a line that says where a stop happened. */
+  where(): string;
+  /** Set when the job's signal was raised because no new byte came for too long: how long (ms). */
+  stalledFor(): number | undefined;
+}
+
 export interface YtDlpDeps {
   programs: Programs;
-  /** The plugin's own temp folder: the helpers' caches live under it, and the finished file goes in it. */
+  /** The plugin's own temp folder: the helpers' caches live under it. */
   tmpDir: string;
-  /** A folder for this call alone (made here, removed by the caller). */
+  /** The job's own folder (made, and removed, by the job): partial and finished files are written here. */
   workDir: string;
   env: NodeJS.ProcessEnv;
+  /** The job's signal: raised to stop the run (the job's end, or a stall). Never the call's. */
   signal: AbortSignal;
   freeBytes: (dir: string) => Promise<number>;
   /** The person's own limit (the `maxVideoMB` setting) in bytes; `undefined` is none. */
   videoLimit: number | undefined;
-  /** The most the core hands back from a tool at once. */
-  handoffLimit: number;
+  hooks: JobHooks;
   signIn?: SignInSeam;
   fmtBytes: (n: number) => string;
   /** Test seam: a program that runs yt-dlp as a script (`<launcher> <ytDlp> <args>`), for a fake that is a script. */
@@ -164,11 +188,16 @@ export type YtDlpOutcome =
   /** It can't be saved, and why, as the model should read it. */
   | { kind: 'stopped'; text: string; failure?: ResolveFailure };
 
-/** Each yt-dlp run is stopped at this, under WebFetch's own 9-minute limit for the whole call. */
-export const YT_DLP_RUN_MS = 8 * 60_000;
+/** How long a download was quiet, in words. */
+export function quietFor(ms: number): string {
+  if (ms >= 60_000) return `${Math.round(ms / 60_000)} minutes`;
+  if (ms >= 1_000) return `${Math.round(ms / 1_000)} seconds`;
+  return 'a moment';
+}
 
-/** Slack kept free after a download, over the planned size. */
-const SLACK_BYTES = 256 * 1024 * 1024;
+/** The info run is stopped at this. The download run has no time limit: a job that gets no new byte for too long is ended
+ *  by the job (`JobHooks.stalledFor`). */
+export const YT_DLP_INFO_MS = 3 * 60_000;
 
 function failureText(f: ResolveFailure, url: string, signIn: SignInSeam): string {
   let host = url;
@@ -193,14 +222,21 @@ export async function ytDlpFetch(url: string, want: Wanted, d: YtDlpDeps): Promi
   await mkdir(d.workDir, { recursive: true, mode: 0o700 });
   const env: NodeJS.ProcessEnv = { ...d.env, DENO_DIR: join(cache, 'deno'), XDG_CACHE_HOME: join(cache, 'xdg') };
   const base = [...baseArgs(d.programs, d.env), ...formatArgs(want)];
-  const exec = (args: string[]) => {
-    const opts = { env, signal: d.signal, cwd: d.workDir, timeoutMs: YT_DLP_RUN_MS };
+  const exec = (args: string[], more: { timeoutMs?: number; onStdout?: (c: string) => void } = {}) => {
+    const opts = { env, signal: d.signal, cwd: d.workDir, ...more };
     return d.launcher === undefined ? run(d.programs.ytDlp, args, opts) : run(d.launcher, [d.programs.ytDlp, ...args], opts);
+  };
+  /** The job's signal was raised: for a stall the outcome says so with what yt-dlp last said; otherwise the job is over. */
+  const stoppedBy = (r: { stdout: string; stderr: string }): YtDlpOutcome => {
+    const ms = d.hooks.stalledFor();
+    if (ms === undefined) throw new Error('stopped');
+    const said = diagnostics(r).trim().split('\n').filter((l) => l.trim() !== '').slice(-2).join(' ').slice(-300);
+    return { kind: 'stopped', text: `no new data came for ${quietFor(ms)}, so the download was ended at ${d.hooks.where()}${said === '' ? '' : `. yt-dlp said: ${said}`}` };
   };
 
   // 1. Ask what it would take, without taking it.
-  const info = await exec([...base, '-J', '--', url]);
-  if (d.signal.aborted) throw new Error('stopped');
+  const info = await exec([...base, '-J', '--', url], { timeoutMs: YT_DLP_INFO_MS });
+  if (d.signal.aborted) return stoppedBy(info);
   if (info.code !== 0) {
     const f = classifyYtDlpError(diagnostics(info));
     if (f.status === 'unsupported' && f.reason === 'extractor_unsupported') return { kind: 'not_video' };
@@ -217,36 +253,58 @@ export async function ytDlpFetch(url: string, want: Wanted, d: YtDlpDeps): Promi
   if (v === undefined) return { kind: 'not_video' };
   if (v.is_live === true) return { kind: 'stopped', text: 'it is a live stream, which has no end to save' };
 
-  // 2. Does it fit? Refuse only what would not, with the sizes.
+  // 2. Does it fit? Before a byte is fetched: refuse only what could not, naming both sizes. No size given: go on, and
+  // if the disk fills, say how far it got.
   const { bytes, merged } = plannedSize(v);
-  const free = await d.freeBytes(d.tmpDir);
+  d.hooks.planned(bytes);
   if (bytes !== undefined) {
     const shape = [v.height ? `${v.height}p` : '', v.fps ? `${Math.round(v.fps)} fps` : ''].filter(Boolean).join(' ');
-    const what = `the video${shape === '' ? '' : ` (${shape})`} is about ${d.fmtBytes(bytes)}`;
+    const what = `the video${shape === '' ? '' : ` (${shape})`}`;
     const askLess = want.audioOnly === true ? '' : ' Ask for a lower maxHeight, or audioOnly, for something smaller.';
     if (d.videoLimit !== undefined && bytes > d.videoLimit) {
-      return { kind: 'stopped', text: `${what}, over the ${d.fmtBytes(d.videoLimit)} limit set in the plugin's settings (Largest video WebFetch saves), so it wasn't saved.${askLess}` };
+      return { kind: 'stopped', text: `${what} is about ${d.fmtBytes(bytes)}, over the ${d.fmtBytes(d.videoLimit)} limit set in the plugin's settings (Largest video WebFetch saves), so it wasn't saved.${askLess}` };
     }
-    if (bytes > d.handoffLimit) {
-      return { kind: 'stopped', text: `${what}, more than the ${d.fmtBytes(d.handoffLimit)} MOSS can hand over from one tool call, so it wasn't saved.${askLess}` };
+    // Merging writes the merged file while the parts are still there; what an earlier run of this download already
+    // holds is not needed again.
+    const need = Math.max(0, bytes * (merged ? 2 : 1) - (await d.hooks.have()));
+    const free = await d.freeBytes(d.workDir);
+    if (need > free) {
+      return { kind: 'stopped', text: `${what} needs ${d.fmtBytes(need)}${merged ? ' (its parts and the merged file)' : ''}; ${d.fmtBytes(free)} free on the disk, so it wasn't downloaded.${askLess}` };
     }
-    const need = bytes * (merged ? 2 : 1) + SLACK_BYTES;
-    if (free < need) {
-      return { kind: 'stopped', text: `${what}, and the temp folder's disk has ${d.fmtBytes(free)} free${merged ? ' (a download needs room for its parts as well as the merged file)' : ''}, so it wasn't downloaded.${askLess}` };
-    }
-  } else if (free < SLACK_BYTES) {
-    return { kind: 'stopped', text: `the temp folder's disk has only ${d.fmtBytes(free)} free, so nothing was downloaded` };
   }
 
-  // 3. Take it. The file's path is what yt-dlp itself says it wrote.
-  const out = await exec([...base, '--no-simulate', '--print', 'after_move:filepath', '--restrict-filenames', '-P', d.workDir, '-o', '%(title).60B-%(id).24B.%(ext)s', '--', url]);
-  if (d.signal.aborted) throw new Error('stopped');
+  // 3. Take it. Each file it writes is reported as it goes (the job records them); the final path is what it prints last.
+  const printed: string[] = [];
+  const onLine = (line: string) => {
+    const t = line.trim();
+    if (t === '') return;
+    if (t.startsWith(PROGRESS_TAG + '\t')) {
+      for (const p of t.split('\t').slice(1)) if (isAbsolute(p)) d.hooks.record(p);
+      return;
+    }
+    const dest = /^\[download\] Destination: (.+)$/.exec(t) ?? /^\[download\] (.+) has already been downloaded$/.exec(t);
+    if (dest !== null) { if (isAbsolute(dest[1]!)) d.hooks.record(dest[1]!); return; }
+    if (isAbsolute(t)) printed.push(t);
+  };
+  let pending = '';
+  const onStdout = (chunk: string) => {
+    pending += chunk;
+    let at: number;
+    while ((at = pending.indexOf('\n')) >= 0) { onLine(pending.slice(0, at)); pending = pending.slice(at + 1); }
+  };
+  const dl = [...baseArgs(d.programs, d.env, true), ...formatArgs(want)];
+  const out = await exec([...dl, '--no-simulate', '--print', 'after_move:filepath', '--restrict-filenames', '-P', d.workDir, '-o', '%(title).60B-%(id).24B.%(ext)s', '--', url], { onStdout });
+  onLine(pending);
+  if (d.signal.aborted) return stoppedBy(out);
   if (out.code !== 0) {
-    const f = classifyYtDlpError(diagnostics(out));
+    const said = diagnostics(out);
+    if (/no space left on device|errno 28|\bENOSPC\b/i.test(said)) return { kind: 'stopped', text: `the disk filled up at ${d.hooks.where()}, so the download stopped` };
+    const f = classifyYtDlpError(said);
     return { kind: 'stopped', text: failureText(f, url, signIn), failure: f };
   }
-  const file = await producedFile(out.stdout, d.workDir);
+  const file = await producedFile(printed, d.workDir);
   if (file === undefined) return { kind: 'stopped', text: 'the video tool finished but wrote no file' };
+  d.hooks.record(file);
   const ext = file.slice(file.lastIndexOf('.') + 1).toLowerCase();
   return {
     kind: 'saved', file, ext, audioOnly: want.audioOnly === true,
@@ -262,8 +320,8 @@ export async function ytDlpFetch(url: string, want: Wanted, d: YtDlpDeps): Promi
 
 /** The finished file: the last path yt-dlp printed that is a file in the work folder, else the largest finished file
  *  there (leftovers of a run are never taken for one). */
-async function producedFile(stdout: string, workDir: string): Promise<string | undefined> {
-  for (const line of stdout.split('\n').map((l) => l.trim()).filter((l) => l !== '').reverse()) {
+async function producedFile(printed: string[], workDir: string): Promise<string | undefined> {
+  for (const line of [...printed].reverse()) {
     try {
       if ((await stat(line)).isFile()) return line;
     } catch { /* not a file */ }
@@ -276,9 +334,4 @@ async function producedFile(stdout: string, workDir: string): Promise<string | u
     if (s?.isFile() === true && (best === undefined || s.size > best.size)) best = { path, size: s.size };
   }
   return best?.path;
-}
-
-/** Removes a call's work folder (by its exact path). */
-export async function removeWork(dir: string): Promise<void> {
-  await rm(dir, { recursive: true, force: true }).catch(() => {});
 }
