@@ -339,9 +339,27 @@ describe("CI for the lanes", () => {
     expect(ci.concurrency.group).toContain("github.head_ref || github.ref");
     // A manual run of the acceptance alone is its own group.
     expect(ci.concurrency.group).toContain("github.event.inputs.only");
+    // A re-run (attempt 2 on) is a group of its own, one per run: it never takes the branch's waiting place or cancels the newer run in it.
+    expect(ci.concurrency.group).toEndWith("${{ github.run_attempt != '1' && format('-rerun-{0}', github.run_id) || '' }}");
     expect(Object.keys(ci.on.workflow_dispatch?.inputs ?? {})).toEqual(["only", "units", "scope", "base", "parked"]);
     // The scope input defaults to everything: only `scripts/ci/lane start` asks for a scoped run, with the base it counts from.
     expect((ci.on.workflow_dispatch!.inputs!.scope as { default: string }).default).toBe("all");
+  });
+
+  test("a push run's lane gate names the merges it covers since the branch's last completed full run, read only, and never fails for it", () => {
+    const lane = ci.jobs["lane-gate"] as Job & { permissions?: Record<string, string>; steps?: Array<{ name?: string; if?: string; "continue-on-error"?: boolean; env?: Record<string, string>; run?: string }> };
+    expect(lane.permissions).toEqual({ contents: "read", actions: "read" });
+    const step = lane.steps?.find((x) => x.name === "Merges this run covers");
+    expect(step?.if).toBe("${{ github.event_name == 'push' }}");
+    expect(step?.["continue-on-error"]).toBe(true);
+    // The previous run is the newest completed one (success or failure, never cancelled) started before this one.
+    expect(step?.run).toContain("status=completed");
+    expect(step?.run).toContain(".id < $RUN_ID");
+    expect(step?.run).toContain('.conclusion == \\"success\\" or .conclusion == \\"failure\\"');
+    expect(step?.env?.RUN_ID).toBe("${{ github.run_id }}");
+    // It runs before the gate's own verdict, so its lines are in the summary of a red run too.
+    const names = (lane.steps ?? []).map((x) => x.name);
+    expect(names.indexOf("Merges this run covers")).toBeLessThan(names.indexOf("Every job passed, or was not needed"));
   });
 
   test("the parity workflow and its scripts start the parity job (it runs on the core's Linux area)", () => {
