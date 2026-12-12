@@ -70,7 +70,7 @@ public final class ConversationModel {
             case .session(let s): page = try await client.history(session: s.id, before: nil, limit: 60)
             }
             sessionID = page.session
-            messages = page.messages
+            messages = AgentReport.named(page.messages)
             hasEarlier = page.hasMore
             errorText = nil
             if case .bot(let b) = source { try? await client.markRead(bot: b.id) }
@@ -88,7 +88,7 @@ public final class ConversationModel {
             case .bot(let b): page = try await client.conversation(bot: b.id, before: first.at, limit: 60)
             case .session(let s): page = try await client.history(session: s.id, before: first.at, limit: 60)
             }
-            messages = page.messages + messages
+            messages = AgentReport.named(page.messages + messages)
             hasEarlier = page.hasMore
         } catch { errorText = "Can't reach your computer." }
     }
@@ -110,7 +110,7 @@ public final class ConversationModel {
     public func apply(_ event: EngineEvent) {
         switch event {
         case .message(let subject, let m) where subject == sessionID:
-            if !messages.contains(where: { $0.id == m.id }) { messages.append(m) }
+            if !messages.contains(where: { $0.id == m.id }) { messages.append(m); messages = AgentReport.named(messages) }
         case .statusLine(let subject, let line) where subject == sessionID:
             statusLine = line
             // A turn starting or ending is when a tab opens or closes.

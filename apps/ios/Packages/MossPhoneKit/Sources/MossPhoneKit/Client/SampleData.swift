@@ -55,6 +55,14 @@ public enum SampleData {
                 ChatMessage(id: "m6", role: .bot, text: "One approval is waiting: I would like to clear the old build folder.", at: ago(150)),
                 ChatMessage(id: "m7", role: .bot, text: "The release notes are written up at https://example.com/notes", at: ago(140)),
                 ChatMessage(id: "m8", role: .bot, text: "", at: ago(130), file: ChatFile(name: "Release notes.pdf", detail: "12 pages · 1.2 MB")),
+                // A background agent's message while it works, then each way an agent's end is told.
+                AgentReport.message(id: "m9", backend: nil, text: "Tests pass; opening the PR next.", at: ago(125), agent: "s_agent_1")!,
+                AgentReport.finished(id: "m10", backend: "codex", end: .finished, text: "Fixed the login bug; PR #12.\n\n- 3 files changed\n- the tests pass", at: ago(120), agent: "s_agent_1"),
+                AgentReport.finished(id: "m11", backend: "claude-code", end: .finished, text: "", at: ago(115)),
+                AgentReport.finished(id: "m12", backend: "opencode", end: AgentEnd(reason: "stopped"), text: "", at: ago(110)),
+                AgentReport.finished(id: "m13", backend: "gemini", end: AgentEnd(reason: "sign-in"), text: "", at: ago(105)),
+                AgentReport.finished(id: "m14", backend: "codex", end: AgentEnd(reason: "crashed"), text: "It ran out of memory while building.", at: ago(100)),
+                AgentReport.finished(id: "m15", backend: "claude-code", end: AgentEnd(reason: "a-new-end"), text: "", at: ago(95)),
             ]
         case "luna":
             return [
@@ -271,7 +279,10 @@ public enum SampleData {
                                   defaultModel: "gpt-5-codex", defaultEffort: "medium")
         case "moss-code":
             return BackendOptions(backend: backend, models: [ModelOption(id: "kimi-k3", name: "Kimi K3", efforts: ["medium", "high"], defaultEffort: "medium"),
-                                                             ModelOption(id: "gpt-5", name: "GPT-5", efforts: ["low", "medium", "high"], defaultEffort: "medium")],
+                                                             ModelOption(id: "gpt-5", name: "GPT-5", efforts: ["low", "medium", "high"], defaultEffort: "medium"),
+                                                             // A faster mode is its own row with `variantOf`; one whose base isn't listed shows as a row of its own.
+                                                             ModelOption(id: "gpt-5-fast", name: "GPT-5 Fast", efforts: ["low", "medium", "high"], defaultEffort: "medium", variantOf: ModelVariant(model: "gpt-5", label: "fast")),
+                                                             ModelOption(id: "kimi-k3-turbo", name: "Kimi K3 Turbo", efforts: ["medium"], defaultEffort: "medium", variantOf: ModelVariant(model: "kimi-k3-base", label: "turbo"))],
                                   defaultModel: "kimi-k3", defaultEffort: "medium")
         default:
             // An agent whose models are unknown until it starts.

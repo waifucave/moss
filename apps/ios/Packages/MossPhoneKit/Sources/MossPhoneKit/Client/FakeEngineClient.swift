@@ -234,7 +234,7 @@ public actor FakeEngineClient: EngineClient {
             let row = sessionList.first { $0.id == session }
             let backend = row?.backend ?? "claude-code"
             let options = SampleData.options(for: backend)
-            let choices = options.models.map { ModelChoice(id: $0.id, name: $0.name, efforts: $0.efforts) }
+            let choices = options.models.map { ModelChoice(id: $0.id, name: $0.name, efforts: $0.efforts, variantOf: $0.variantOf) }
             let current = models[session] ?? row?.model ?? choices.first?.id
             let levels = choices.first { $0.id == current }?.efforts ?? choices.first?.efforts ?? []
             return ComposerOffers(pictures: true, commands: [PluginCommand(id: "tests.run", title: "Run the tests"), PluginCommand(id: "review.diff", title: "Review the diff")],
@@ -270,7 +270,7 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var botsCreated: [(name: String, model: String?)] = []
     public func newBotOptions() async throws -> NewBotOptions {
         try await maybeFail()
-        let models = SampleData.options(for: "moss-code").models.map { ModelChoice(id: $0.id, name: $0.name, efforts: $0.efforts) }
+        let models = SampleData.options(for: "moss-code").models.map(\.choice)
         return NewBotOptions(models: models, defaultModel: models.first?.id)
     }
     /// How many bots this phone has made today; the engine allows 5 a day per device and says so in its own words.

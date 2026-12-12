@@ -51,7 +51,7 @@ export function composerOffersMethods(deps: ComposerOffersDeps): Record<string, 
         ...(mayStage ? { files: { maxBytes: STAGE_FILE_MAX_BYTES, perMessage: STAGE_FILES_PER_MESSAGE_MAX, chunkBytes: STAGE_FILE_CHUNK_BYTES } } : {}),
         commands: deps.commands().slice(0, MAX_COMMANDS).map((c) => ({ name: c.name, description: c.description })),
         // A bot's model and effort are its user layer, which a phone doesn't set: no row (`session.setModel` refuses a bot's conversation).
-        models: bot || !here ? [] : listed.filter((m) => m.signedIn).slice(0, MAX_MODELS).map((m) => ({ id: m.id, name: m.name, efforts: [...m.efforts] })),
+        models: bot || !here ? [] : listed.filter((m) => m.signedIn).slice(0, MAX_MODELS).map((m) => ({ id: m.id, name: m.name, efforts: [...m.efforts], ...(m.variantOf === undefined ? {} : { variantOf: { model: m.variantOf.model, label: m.variantOf.label } }) })),
         ...(bot || !here || model === undefined ? {} : { model }),
         efforts: bot || !here ? [] : [...(current?.efforts ?? [])],
         ...(bot || !here ? {} : (v.effort ?? current?.defaultEffort) === undefined ? {} : { effort: (v.effort ?? current?.defaultEffort)! }),
