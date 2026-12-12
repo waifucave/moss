@@ -1,0 +1,39 @@
+{
+  "manifest": 1,
+  "id": "acc-film-probe",
+  "name": "Acceptance filmcraft probe",
+  "description": "The acceptance run's probe for one more ArtCraft web build (a video editor) in a top-level plugin's own panel frame: the panel downloads its pinned release through the engine on the person's press, starts the editor in page host mode, and prints what it can do (its API, a picture, the file types it opens and writes, an edit, a save, how its worker and font files resolve). Nothing here is a product.",
+  "version": "0.0.1",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun"
+  },
+  "client": {
+    "entry": "client/index.tsx"
+  },
+  "downloads": {
+    "filmcraft": {
+      "url": "https://github.com/storytold/filmcraft/releases/download/v0.21.1/filmcraft-web-0.21.1.zip",
+      "sha256": "76ac2218397c3a1452dd3b9c7f434be1040820e9d4eff0d6c25f272276200854",
+      "size": 23528275,
+      "unpack": "zip",
+      "root": "filmcraft-web-0.21.1",
+      "title": "FilmCraft 0.21.1 (video editor)"
+    }
+  },
+  "contributes": {
+    "ui": [
+      {
+        "spot": "panel",
+        "id": "film",
+        "key": "film",
+        "title": "Film probe",
+        "icon": "assets/film.svg",
+        "component": "FilmPanel"
+      }
+    ]
+  }
+}
