@@ -12,7 +12,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { BUILD_FILE, downloadPinned, FETCH_STAMP, parseBuildFile, unpackFetched, type FetchDecl } from "../../../../../scripts/release/plugin-staging";
+import { BUILD_FILE, downloadPinned, FETCH_STAMP, parseBuildFile, unpackFetched, type FetchDecl } from "../../../../../scripts/release/plugin-staging.ts";
 
 export const PLUGIN_ROOT = resolve(import.meta.dir, "..");
 export const RUNTIME_DIR = join(PLUGIN_ROOT, "runtime");

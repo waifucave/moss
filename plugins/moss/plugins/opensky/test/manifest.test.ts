@@ -7,8 +7,8 @@ import { join } from "node:path";
 
 import { describeOk, validateManifest } from "@waifucave/moss-plugin-sdk";
 import { archiveCommit, BUILD_FILE_PATH, runtimeFetch } from "../scripts/fetch-runtime";
-import { parseBuildFile } from "../../../../../scripts/release/plugin-staging";
-import { pluginSigningPlan } from "../../../../../scripts/release/plugin-signing";
+import { parseBuildFile } from "../../../../../scripts/release/plugin-staging.ts";
+import { pluginSigningPlan } from "../../../../../scripts/release/plugin-signing.ts";
 import { buildArgs, HELPER_DIR, parse } from "../scripts/build-helper";
 
 const root = join(import.meta.dir, "..");

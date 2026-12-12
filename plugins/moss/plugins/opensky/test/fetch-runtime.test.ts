@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { fetchRuntime, RUNTIME_STAMP, runtimeFetch } from "../scripts/fetch-runtime";
-import type { FetchDecl } from "../../../../../scripts/release/plugin-staging";
+import type { FetchDecl } from "../../../../../scripts/release/plugin-staging.ts";
 
 /** The build file's runtime fetch, pinned to `commit` of the public repository. */
 const at = (commit: string, sha256?: string): FetchDecl => ({ ...runtimeFetch(), url: `https://github.com/waifucave/opensky/archive/${commit}.tar.gz`, ...(sha256 !== undefined ? { sha256 } : {}) });
