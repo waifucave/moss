@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { acceptChannels, type DownloadStatus } from "@waifucave/moss-plugin-sdk";
 import { fakeApi, fakeFiles, fakeStreams, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { CreativePanel, CreativePreview } from "../client/index";
+import { CreativePanel, CreativePreview, VectorOpen } from "../client/index";
 import { glueLoaderOf, installFontsShim, NO_LOADER, PdfEditor, VectorEditor, type EditorLike, type EditorStatus } from "../client/editor";
 import { appById, type CreativeApp } from "../shared/apps";
 import { FakePdf, FakeVector } from "./world";
@@ -161,6 +161,19 @@ describe("the Files preview", () => {
     render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePreview props={{ path: "home/S/A.pdf", mediaType: "application/pdf" }} /></TestLayer>);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Open in PDF" })); await settle(); await new Promise((r) => setTimeout(r, 20)); });
     expect(calls[0]).toEqual(["open", { path: "home/S/A.pdf", app: "pdfcraft", mediaType: "application/pdf" }]);
+  });
+  test("Files' way in (file.open) carries its own marker, a preview does not: \"Open in Vector\" sends the .ai to the Vector editor", async () => {
+    const calls: unknown[] = [];
+    const a = api(pdf, { state: "absent", size: 1 });
+    (a.host as { call: unknown }).call = async (m: string, args: unknown) => { calls.push([m, args]); return { delivered: true }; };
+    const { container } = render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><VectorOpen props={{ path: "home/S/Art.ai", extension: "ai" }} /></TestLayer>);
+    expect(container.querySelector("[data-creative-preview=vectorcraft][data-creative-open]")).not.toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Open in Vector" })); await settle(); await new Promise((r) => setTimeout(r, 20)); });
+    expect(calls[0]).toEqual(["open", { path: "home/S/Art.ai", app: "vectorcraft" }]);
+    cleanup();
+    const p = render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePreview props={{ path: "home/S/A.pdf", mediaType: "application/pdf" }} /></TestLayer>);
+    expect(p.container.querySelector("[data-creative-preview]")).not.toBeNull();
+    expect(p.container.querySelector("[data-creative-open]")).toBeNull();
   });
   test("an unknown media type says no Creative editor opens it", async () => {
     const a = api(pdf, { state: "absent", size: 1 });

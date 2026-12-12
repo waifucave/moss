@@ -114,13 +114,13 @@ export function CreativePreview({ props }: { props: { path: string; mediaType: s
 
 /** The Files panel's `file.open` ways in: "Open in Vector" for the files Vector opens, "Open in PDF" for a .pdf. */
 export function VectorOpen({ props }: { props: { path: string; extension?: string } }) {
-  return <OpenIn app={appById("vectorcraft")} path={props.path} />;
+  return <OpenIn app={appById("vectorcraft")} path={props.path} wayIn />;
 }
 export function PdfOpen({ props }: { props: { path: string; extension?: string } }) {
-  return <OpenIn app={appById("pdfcraft")} path={props.path} />;
+  return <OpenIn app={appById("pdfcraft")} path={props.path} wayIn />;
 }
 
-function OpenIn({ app, path, mediaType }: { app: CreativeApp | undefined; path: string; mediaType?: string }) {
+function OpenIn({ app, path, mediaType, wayIn }: { app: CreativeApp | undefined; path: string; mediaType?: string; wayIn?: boolean }) {
   const api = usePluginApi();
   const props = { path, ...(mediaType !== undefined ? { mediaType } : {}) };
   const [said, setSaid] = useState<{ text: string; error?: boolean } | undefined>(undefined);
@@ -159,7 +159,7 @@ function OpenIn({ app, path, mediaType }: { app: CreativeApp | undefined; path: 
     })();
   };
   return (
-    <section className="creative__preview" data-creative-preview={app.id}>
+    <section className="creative__preview" data-creative-preview={app.id} {...(wayIn === true ? { "data-creative-open": "" } : {})}>
       <p className="creative__name">{baseName(props.path)}</p>
       <button type="button" className="creative__primary" onClick={press}>Open in {app.title}</button>
       {said !== undefined ? <p className={`creative__line${said.error === true ? " creative__line--error" : ""}`} role="status">{said.text}</p> : null}

@@ -511,15 +511,15 @@ export async function creativePreviewStep(ctx: ExampleCtx): Promise<string> {
     await selectInFiles(ctx, LOGO);
     await sleep(2000);
     // The stock preview stays: no plugin PREVIEW draws for an .svg (a way in from `file.open` sits in its own row).
-    const svg = (await inLayer<boolean>(ctx, "[...document.querySelectorAll('[data-creative-preview]')].some((e) => !e.closest('[data-open-with]'))")) !== undefined;
+    const svg = (await inLayer<boolean>(ctx, "!!document.querySelector('[data-creative-preview]:not([data-creative-open])')")) !== undefined;
     out(`svg_preview_from_creative=${svg}`);
     if (svg) fail("the plugin offers a preview for an .svg (the stock preview must stay)");
     // An .ai has no preview of the plugin's, but Files offers its way in: "Open in Vector", pressed.
     await selectInFiles(ctx, ART_AI);
-    const aiPreview = (await inLayer<boolean>(ctx, "[...document.querySelectorAll('[data-creative-preview]')].some((e) => !e.closest('[data-open-with]'))")) !== undefined;
+    const aiPreview = (await inLayer<boolean>(ctx, "!!document.querySelector('[data-creative-preview]:not([data-creative-open])')")) !== undefined;
     out(`ai_preview_from_creative=${aiPreview}`);
     if (aiPreview) fail("the plugin offers a preview for an .ai (only the PDF has one)");
-    await pressInLayer(ctx, "the Files panel's Open in Vector for the .ai", "[data-open-with] [data-creative-preview=vectorcraft] button", "Open in Vector", 30_000);
+    await pressInLayer(ctx, "the Files panel's Open in Vector for the .ai", "[data-creative-open][data-creative-preview=vectorcraft] button", "Open in Vector", 30_000);
     out("ai_open_with=Open in Vector pressed");
     await editorUp(ctx, VECTOR);
     await named(ctx, VECTOR, ART_AI);
