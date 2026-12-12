@@ -3,7 +3,7 @@
 /** The kind of session (lane B's `SessionKind`): the column is a coding session's in full, a bot's slim. */
 export type SessionKind = "bot" | "side-thread" | "agent" | "coding";
 
-export type SessionAgentStatus = "running" | "needs-you" | "completed" | "failed" | "stopped" | "stalled";
+export type SessionAgentStatus = "running" | "needs-you" | "completed" | "failed" | "crashed" | "sign-in" | "stopped" | "stalled";
 
 /** The column beside the conversation. In a code session, what it runs on and what it has made. In a bot's
  *  tab, the slim column: the bot's agents and tasks, its context and its outputs, and nothing about a

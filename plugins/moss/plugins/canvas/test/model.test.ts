@@ -29,6 +29,10 @@ describe("how a session moves", () => {
     expect(statusLine({ status: "failed", failure: "crashed" })).toBe("Crashed");
     expect(statusLine({ status: "failed", failure: "sign-in" })).toBe("Needs sign-in");
     expect(statusLine({ status: "failed", failure: "stalled" })).toBe("Stalled");
+    // A new turn runs with the old failure kept: it reads running, not the failure.
+    expect(statusLine({ status: "prompting", failure: "crashed" })).toBe("Running");
+    expect(statusLine({ status: "starting", failure: "sign-in" })).toBe("Starting");
+    expect(statusLine({ status: "ready", failure: "sign-in" })).toBe("Needs sign-in");
     expect(statusLine({ status: "idle", failure: "sign-in" })).toBe("Needs sign-in");
     expect(statusLine({ status: "idle", failure: "crashed" })).toBe("Crashed");
     expect(statusLine({ status: "idle", failure: "stalled" })).toBe("Stalled");

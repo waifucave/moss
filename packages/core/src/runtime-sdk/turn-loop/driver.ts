@@ -218,19 +218,21 @@ export function droppedRootsNote(response: unknown): unknown {
  *  `RunCommandResult.writeRootsLeftOut`, in Bash's note: `[sandbox: left out of this command's writable folders (read-only
  *  to it): <path> (<why>), ...]`). The host gets only the tool's text, so the note is what is read. */
 const RUNTIME_LEFT_OUT = /\[sandbox: left out of this command's writable folders \(read-only to it\): ([^\n]+)\]/;
-const LEFT_OUT_REASONS: Record<string, "missing" | "appeared" | "not-a-folder"> = {
+const LEFT_OUT_REASONS: Record<string, "missing" | "appeared" | "not-a-folder" | "too-many-mounts"> = {
   "not there, and it could not be made": "missing",
   "it appeared from elsewhere while the sandbox was drawn": "appeared",
   "not a folder": "not-a-folder",
+  // 0.0.111: roots left out so the command's sandbox fits its limit (bubblewrap's arguments, Seatbelt's path filters).
+  "too many protected paths for one command's sandbox": "too-many-mounts",
 };
 
 /** The roots a Bash result says were left out of its command's sandbox, with the runtime's reason; none when it says nothing. */
-export function writeRootsLeftOut(response: unknown): { path: string; reason: "missing" | "appeared" | "not-a-folder" }[] {
+export function writeRootsLeftOut(response: unknown): { path: string; reason: "missing" | "appeared" | "not-a-folder" | "too-many-mounts" }[] {
   const text = typeof response === "string" ? response : response !== null && typeof response === "object" ? [(response as Record<string, unknown>).stdout, (response as Record<string, unknown>).stderr].map((x) => (typeof x === "string" ? x : "")).join("\n") : "";
   const m = RUNTIME_LEFT_OUT.exec(text);
   if (m === null) return [];
-  const out: { path: string; reason: "missing" | "appeared" | "not-a-folder" }[] = [];
-  for (const item of m[1]!.matchAll(/(.+?) \((not there, and it could not be made|it appeared from elsewhere while the sandbox was drawn|not a folder)\)(?:, |$)/g)) {
+  const out: { path: string; reason: "missing" | "appeared" | "not-a-folder" | "too-many-mounts" }[] = [];
+  for (const item of m[1]!.matchAll(/(.+?) \((not there, and it could not be made|it appeared from elsewhere while the sandbox was drawn|not a folder|too many protected paths for one command's sandbox)\)(?:, |$)/g)) {
     out.push({ path: item[1]!.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?").slice(0, 300), reason: LEFT_OUT_REASONS[item[2]!]! });
     if (out.length === 20) break;
   }
@@ -2545,6 +2547,9 @@ export class BotSessionDriver implements SessionDriver {
     }
     // Stopped meanwhile: nothing is pushed to the runtime that just opened (it is closed below by the stop's own path, and its exit gives its hold back).
     if (this.#stopped) return { reason: "stopped" };
+    // The person's Stop while it opened (a reopen after an install, a sandbox or an instructions change): the turn ends
+    // there, before its observers and hooks run and before anything is pushed.
+    if (ctl.signal.aborted) return { reason: "interrupted" };
     try {
       this.#d.observe?.turn?.(this.#ctx, ctl.origin);
       this.#d.observe?.input?.(this.#ctx, input);
@@ -2571,6 +2576,8 @@ export class BotSessionDriver implements SessionDriver {
   /** A host turn once its input went through the hooks: its runtime turns, then its end. */
   async #hostTurn(ctl: TurnControl, inc: Incarnation, book: InputBook, notes: readonly { label: string; text: string; pluginId: string; hook: string }[], first: string, loading: readonly string[] = []): Promise<TurnEnd> {
     const hs = this.#hookSession;
+    // Interrupted while its input went through the hooks: nothing is pushed, and what a reopen carried waits for the next turn.
+    if (ctl.signal.aborted) return { reason: "interrupted" };
     const nowServers = this.#promptServers(keptServers(this.#mcpServers(), this.#reservedNames()));
     const mcpNote = mcpChangesSince(this.#builtMcp, nowServers);
     const carried = this.#carry.splice(0);
@@ -2585,7 +2592,6 @@ export class BotSessionDriver implements SessionDriver {
       ...carried,
     ];
     const text = lead.length === 0 ? first : `${lead.join("\n\n")}\n\n${first}`;
-    if (ctl.signal.aborted) return { reason: "interrupted" };
     this.#continueWith = undefined;
     // What the lead says is said when the runtime takes it; not taken, the next turn says it again.
     const onTaken = () => {

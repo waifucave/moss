@@ -14,6 +14,14 @@ test("the note's paths and reasons are read, each reason as the runtime's field 
   ]);
 });
 
+test("0.0.111's reason: roots left out so the sandbox fits its limit are read as too-many-mounts", () => {
+  const text = note("/h/a (too many protected paths for one command's sandbox), /h/b (not a folder)");
+  expect(writeRootsLeftOut(text)).toEqual([
+    { path: "/h/a", reason: "too-many-mounts" },
+    { path: "/h/b", reason: "not-a-folder" },
+  ]);
+});
+
 test("a result with no note, a structured one with the note in stderr, and a path with a comma and parentheses", () => {
   expect(writeRootsLeftOut("hello\n[exit 0]")).toEqual([]);
   expect(writeRootsLeftOut(undefined)).toEqual([]);

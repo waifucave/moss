@@ -81,6 +81,11 @@ describe("the sidebar entry", () => {
     // A coding session whose turn failed stays open (idle) and reads failed, not done, until a turn ends well.
     expect(agentStatus(s("x", { status: "idle", failure: "error" }))).toBe("failed");
     expect(agentStatus(s("x", { status: "idle", failure: "stalled" }))).toBe("stalled");
+    // The failure is kept while the next turn runs: it reads running then, and still names itself when no turn runs.
+    expect(agentStatus(s("x", { status: "prompting", failure: "crashed" }))).toBe("running");
+    expect(agentStatus(s("x", { status: "ready", failure: "sign-in" }))).toBe("sign-in");
+    expect(agentStatus(s("x", { status: "ready" }))).toBe("running");
+    expect(agentStatus(s("x", { status: "idle", failure: "crashed" }))).toBe("crashed");
     expect(agentStatus(s("x", { status: "idle" }))).toBe("completed");
     expect(agentStatus(s("x", { status: "idle", failure: "sign-in" }))).toBe("sign-in");
     expect(agentStatus(s("x", { status: "failed", failure: "crashed" }))).toBe("crashed");

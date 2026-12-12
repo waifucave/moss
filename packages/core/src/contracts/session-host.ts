@@ -198,9 +198,11 @@ export interface SessionDriver {
   readonly canFold: boolean;
   /** Set when the driver says how many of a turn's inputs its model took (`TurnControl.inputsTaken`). Then the folds a turn
    *  didn't take go back in line however it ends, and its starting input too when the turn was cut off (`interrupted`: a
-   *  release, an engine stop, the user's interrupt, a restart that finds the turn cut off), first, each recorded with
-   *  `requeues` so no client shows it twice. A turn that ended on its own or failed answered its starting input: putting it
-   *  back would run it again at once. Without it, only the folds no listener was handed go back. */
+   *  release, an engine stop, the lease going, the person's new message, a restart that finds the turn cut off), first, each
+   *  recorded with `requeues` so no client shows it twice. A turn that ended on its own or failed answered its starting
+   *  input: putting it back would run it again at once. A turn the person stopped (`interrupt(id, { by: "user" })`) puts
+   *  back none of the person's own messages, and another session's wait for the next turn instead of starting one. Without
+   *  it, only the folds no listener was handed go back (with the same rule for a turn the person stopped). */
   readonly acksInputs?: true;
   /** Set for a session an outside ACP client drives (its name): MOSS's own surfaces don't message it; a sender is told to
    *  message it there. */
@@ -261,8 +263,8 @@ export interface SessionHost {
    *  delivery is accepted, never from anything a model wrote), for the session's life: what the reach rule reads as "that bot has
    *  messaged it first" (§9.5). A session that is not known, or has none, answers none. */
   botsThatWrote(id: string): readonly string[];
-  /** The user's interrupt of this session's current step. */
-  interrupt(id: string): Promise<void>;
+  /** Interrupts this session's current step. `by: "user"`: the person's Stop, which the stopped turn's own messages don't undo. */
+  interrupt(id: string, o?: { by?: "user" }): Promise<void>;
   /** `TaskStop`, or the session ending. A session another computer runs (a synced copy, no driver here) is stopped there,
    *  never in the copy; refused when that computer can't be reached. */
   stop(id: string, reason?: string): Promise<void>;

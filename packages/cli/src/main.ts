@@ -6,7 +6,7 @@ import { migrateEarlierLayout, parseServerArgs, profileNote, serverBinary, serve
 import { basename, dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { existsSync, readFileSync, mkdirSync, realpathSync } from "node:fs";
-import { resolveMossHome, isDefaultMossHome, OtherInstallHomeRefused, KeychainSecretStore, startDaemon, stopWithin, TOKEN_NAMES, loadSettings, CORE_VERSION, runWorkflowSubprocess, runAutomationWorker, AUTOMATION_WORKER_ARG, processSatisfiesRequirement, runRuntimeWorkflowWorker, RUNTIME_WORKFLOW_WORKER_ARG, runRuntimeStateProbe, runRuntimesProbe, keychainUnlocked, processStartSecondsViaSysctl, runEmbeddedProbe, runDevKeychainAdopt, DEV_KEYCHAIN_ADOPT_ARG, resolveMossProfile, splitTag, sdkLocalMcpServers, installMossProcessIdentity, hostExecutable, loginEnable, loginDisable, loginRemove, loginStatus, enableWouldChangeNothing, disableWouldChangeNothing, liveLoginOsDeps, superviseLoop, UPDATE_RESTART_EXIT_CODE, readInstallMarker, writeInstallMarker, removeInstallMarker, updatesItself, startDaemonThroughOs, windowsUserSid, windowsProfilePath, stopDaemonCleanly, stopThroughOs, mossCall, checkDaemonServer, processImage, spawnDisclaimed, bunRunner, resolveEndpoint, endpointPresent, endpointAnswers, tlsEnvRefusal, TLS_ENV_REFUSAL_EXIT, DIST_BUILD, rawEnvironment, homeRefusal, homeItemLinksWin, linkAdvice, type LoginSpec, type LoginOsDeps, type Runner, type DaemonRun, type DaemonStartResult, dyldRefusal, testBuildStartRefusal, testKeychainRefusal, loadBundledManifest, loadPrebuiltHostBundles, runEngineInstall, runEngineReset, ENGINE_INSTALL_USAGE, ENGINE_RESET_USAGE, ENGINE_BUILD, runErase, dropMossOsItems, openMossSecretStore, keychainService, tombstoneProblem, printAndOpenUrl, installUnhandledRejectionGuard } from "@waifucave/moss-core";
+import { resolveMossHome, isDefaultMossHome, OtherInstallHomeRefused, KeychainSecretStore, startDaemon, stopWithin, TOKEN_NAMES, loadSettings, CORE_VERSION, runWorkflowSubprocess, runAutomationWorker, AUTOMATION_WORKER_ARG, processSatisfiesRequirement, runRuntimeWorkflowWorker, RUNTIME_WORKFLOW_WORKER_ARG, runRuntimeStateProbe, runRuntimesProbe, keychainUnlocked, processStartSecondsViaSysctl, runEmbeddedProbe, runDevKeychainAdopt, DEV_KEYCHAIN_ADOPT_ARG, resolveMossProfile, splitTag, sdkLocalMcpServers, installMossProcessIdentity, hostExecutable, loginEnable, loginDisable, loginRemove, loginStatus, enableWouldChangeNothing, disableWouldChangeNothing, liveLoginOsDeps, superviseLoop, UPDATE_RESTART_EXIT_CODE, readInstallMarker, writeInstallMarker, removeInstallMarker, updatesItself, startDaemonThroughOs, windowsUserSid, windowsProfilePath, stopDaemonCleanly, stopThroughOs, mossCall, checkDaemonServer, processImage, spawnDisclaimed, bunRunner, resolveEndpoint, endpointPresent, endpointAnswers, tlsEnvRefusal, TLS_ENV_REFUSAL_EXIT, DIST_BUILD, rawEnvironment, homeRefusal, homeItemLinksWin, linkAdvice, type LoginSpec, type LoginStatus, type LoginOsDeps, type Runner, type DaemonRun, type DaemonStartResult, dyldRefusal, testBuildStartRefusal, testKeychainRefusal, loadBundledManifest, loadPrebuiltHostBundles, runEngineInstall, runEngineReset, ENGINE_INSTALL_USAGE, ENGINE_RESET_USAGE, ENGINE_BUILD, runErase, dropMossOsItems, openMossSecretStore, keychainService, tombstoneProblem, printAndOpenUrl, installUnhandledRejectionGuard } from "@waifucave/moss-core";
 import type { CredentialRow, SecretStore, Settings } from "@waifucave/moss-core";
 import { endHostTask, existsOutside, loginRefresh } from "@waifucave/moss-core";
 import { METHODS, type ApprovalPolicy, type Task } from "@waifucave/moss-protocol";
@@ -1608,6 +1608,20 @@ export function linuxEngineLine(unitState: string, answering: boolean): string {
   return `engine: ${f.starting ? `starting (the unit is ${unitState}, the engine does not answer yet)` : answering ? `answering (the unit is ${unitState})` : `not running (the unit is ${unitState})`}`;
 }
 
+/** The lines `autostart status [--json]` prints for a login status. `running` is whether the engine answers on its socket. Linux adds what the
+ *  service manager says of the unit and the two together: a unit can be active while the engine under it is still starting (or waiting on
+ *  something), which `running` alone does not tell. With no user service manager (`st.note`) it says when the engine starts instead. */
+export function autostartStatusOutput(st: LoginStatus, o: { json: boolean; answering: boolean; unchanged?: boolean }): string[] {
+  const installed = st.state !== "not-installed";
+  if (o.json) {
+    return [JSON.stringify({ state: st.state, registered: installed, loginStart: st.state === "enabled", running: o.answering, label: st.label, ...(st.unitPath ? { unit: st.unitPath } : {}), ...(o.unchanged !== undefined ? { unchanged: o.unchanged } : {}), ...linuxEngineFacts(st.unitState, o.answering), ...(st.note !== undefined ? { note: st.note } : {}) })];
+  }
+  const lines = [`autostart: ${st.state}${st.unitPath ? ` (${st.unitPath})` : ""}${installed ? " [registered]" : ""}`];
+  if (st.unitState !== undefined) lines.push(linuxEngineLine(st.unitState, o.answering));
+  if (st.note !== undefined) lines.push(`login start: ${st.note}`);
+  return lines;
+}
+
 async function runAutostartCommand(sub: string | undefined, rest: readonly string[] = []): Promise<void> {
   // A test-marked build (scripts/test-build.ts) never registers a login item or starts anything through the OS.
   if (typeof __MOSS_TEST_BUILD__ === "string") { console.error(TEST_BUILD_NO_OS_START); process.exitCode = 1; return; }
@@ -1646,6 +1660,7 @@ async function runAutostartCommand(sub: string | undefined, rest: readonly strin
       }
       const st = await loginEnable(spec, os);
       console.log(st.registered ? `autostart enabled (${st.label})` : `autostart: wrote the unit but the OS did not register it (${st.label})`);
+      if (st.note !== undefined) console.log(`login start: ${st.note}`);
       if (!st.registered) process.exitCode = 1;
       break;
     }
@@ -1681,18 +1696,10 @@ async function runAutostartCommand(sub: string | undefined, rest: readonly strin
       // choice and stays.
       const st = await loginStatus(spec, os);
       const installed = st.state !== "not-installed";
-      if (rest.includes("--json")) {
-        // `unchanged`: an `enable` run now from this binary would write nothing new (macOS and Linux; Windows can't say), so an
-        // app that finds the item registered and unchanged doesn't run it at every start.
-        const unchanged = installed && isDefaultMossHome(spec.home, spec.profile) ? enableWouldChangeNothing(spec) : undefined;
-        // `running` is whether the engine answers on its socket. Linux adds what the service manager says of the unit and the two together:
-        // a unit can be active while the engine under it is still starting (or waiting on something), which `running` alone does not tell.
-        const answering = await endpointAnswers(socketPath());
-        console.log(JSON.stringify({ state: st.state, registered: installed, loginStart: st.state === "enabled", running: answering, label: st.label, ...(st.unitPath ? { unit: st.unitPath } : {}), ...(unchanged !== undefined ? { unchanged } : {}), ...linuxEngineFacts(st.unitState, answering) }));
-      } else {
-        console.log(`autostart: ${st.state}${st.unitPath ? ` (${st.unitPath})` : ""}${installed ? " [registered]" : ""}`);
-        if (st.unitState !== undefined) console.log(linuxEngineLine(st.unitState, await endpointAnswers(socketPath())));
-      }
+      // `unchanged`: an `enable` run now from this binary would write nothing new (macOS and Linux; Windows can't say), so an
+      // app that finds the item registered and unchanged doesn't run it at every start.
+      const unchanged = installed && isDefaultMossHome(spec.home, spec.profile) ? enableWouldChangeNothing(spec) : undefined;
+      for (const line of autostartStatusOutput(st, { json: rest.includes("--json"), answering: await endpointAnswers(socketPath()), ...(unchanged !== undefined ? { unchanged } : {}) })) console.log(line);
       break;
     }
     default:

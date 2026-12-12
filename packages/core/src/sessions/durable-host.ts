@@ -376,6 +376,9 @@ interface Running {
   taken: number;
   /** The seq of the turn's `turn_started` record: what names its report. */
   startedSeq: number;
+  /** The person pressed Stop on it (`interrupt(id, { by: "user" })`): at its end none of their own messages go back in
+   *  line, and another session's wait for the next turn instead of starting one. */
+  stoppedByUser?: true;
 }
 
 interface Hosted {
@@ -1232,11 +1235,17 @@ export class DurableSessionHost implements SessionHost {
     this.graph.tasksGone(id);
   }
 
-  async interrupt(id: string): Promise<void> {
+  /** Interrupts the session's current step. `by: "user"`: the person's Stop (`session.interrupt`), which the turn's own
+   *  inputs don't undo: its start and its untaken folds that were the person's stay in the conversation as sent, not run
+   *  again, and another session's wait for the next turn (`#ended`). Without it (the lease going, the person's new
+   *  message) a cut-off turn's inputs go back in line as before. */
+  async interrupt(id: string, o: { by?: "user" } = {}): Promise<void> {
     const s = this.#live(id);
     // The user's interrupt stops any compaction between turns, forced ones too (their message alone doesn't).
     s.compacting?.abort.abort("interrupted");
-    if (s.running) await this.#interruptStep(s);
+    if (!s.running) return;
+    if (o.by === "user") s.running.stoppedByUser = true;
+    await this.#interruptStep(s);
   }
 
   /** `TaskStop`, or the session ending. A synced copy of a session another computer runs is stopped there
@@ -2341,10 +2350,11 @@ export class DurableSessionHost implements SessionHost {
   }
 
   /** Puts inputs back in line, each recorded so (`requeues`: the record repeats an earlier one, so no client is shown it
-   *  twice, and a restart keeps it): notes and posted routine results wait for the next turn, the rest get turns. */
-  #putBack(s: Hosted, items: QueueItem[]): void {
+   *  twice, and a restart keeps it): notes and posted routine results wait for the next turn, the rest get turns.
+   *  `o.wait`: every one waits for the next turn (a turn the person stopped). */
+  #putBack(s: Hosted, items: QueueItem[], o: { wait?: boolean } = {}): void {
     for (const item of items) {
-      const waits = waitsForTurn(item.input, s.meta.kind);
+      const waits = o.wait === true || waitsForTurn(item.input, s.meta.kind);
       let seq = item.seq;
       try {
         seq = this.#record(s, { type: "input", input: item.input, disposition: waits ? "note" : "queued", requeues: orderOf(item) }).seq;
@@ -2357,14 +2367,17 @@ export class DurableSessionHost implements SessionHost {
 
   #ended(s: Hosted, running: Running, end: TurnEnd): void {
     if (s.running !== running) return;
-    const back = this.#untaken(s, running, end);
+    // A turn the person stopped puts none of their own messages back (they stay in the conversation as sent, not run
+    // again: the Stop holds), and what other sessions sent waits for the next turn instead of starting one.
+    const stopped = running.stoppedByUser === true;
+    const back = this.#untaken(s, running, end).filter((i) => !stopped || i.input.from !== "user");
     running.folds.close();
     // A call still open when the turn ended (its agent stopped, or failed, without saying the call ended) ended with it:
     // recorded interrupted, so it never reads as running or as done.
     this.#closeOpenCalls(s, running.openCalls);
     // What the turn didn't take goes back in line before its end is recorded: a crash between the two leaves the turn
     // running in the log, and the next start puts back only what isn't back yet.
-    this.#putBack(s, back);
+    this.#putBack(s, back, { wait: stopped });
     // An agent's report of this turn, owed before the turn's end is recorded (a crash between the two delivers it at the
     // next start): one per turn end, named by the turn's start, so a retry is taken once. A stop reports on its own.
     // A turn that ended by itself while a stop was on its way (it finished first) still reports, before the stop's own.
