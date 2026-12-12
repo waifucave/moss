@@ -22,10 +22,12 @@ function Page({ children }: { children: ReactNode }): ReactElement {
 }
 
 const COMMAND = "/Users/sam/.moss/bin/daemon/moss-core";
+// A home moved to another disk: a long path with a space, to show the lines wrap and the shell lines quote it.
+const LONG_COMMAND = "/Volumes/Work Disk/home-folders/sam/.moss/bin/daemon/moss-core";
 
 export const DELEGATION_STORIES: DelegationStory[] = [
-  { id: "delegation/settings-light", title: "Settings → Other apps, with the engine's command, light", width: 720, height: 1180, theme: "base-light", render: () => <Page><DelegationView command={COMMAND} copy={() => undefined} /></Page> },
-  { id: "delegation/settings-dark", title: "Settings → Other apps, with the engine's command, dark", width: 720, height: 1180, theme: "base-dark", render: () => <Page><DelegationView command={COMMAND} copy={() => undefined} /></Page> },
-  { id: "delegation/settings-plain-light", title: "Settings → Other apps, no command reported (plain moss), light", width: 720, height: 1180, theme: "base-light", render: () => <Page><DelegationView copy={() => undefined} /></Page> },
-  { id: "delegation/settings-plain-dark", title: "Settings → Other apps, no command reported (plain moss), dark", width: 720, height: 1180, theme: "base-dark", render: () => <Page><DelegationView copy={() => undefined} /></Page> },
+  { id: "delegation/settings-light", title: "Settings → Other apps, with the engine's command, light", width: 720, height: 1720, theme: "base-light", render: () => <Page><DelegationView command={COMMAND} copy={() => undefined} /></Page> },
+  { id: "delegation/settings-dark", title: "Settings → Other apps, with the engine's command (a long path with a space), dark", width: 720, height: 1720, theme: "base-dark", render: () => <Page><DelegationView command={LONG_COMMAND} copy={() => undefined} /></Page> },
+  { id: "delegation/settings-plain-light", title: "Settings → Other apps, no command reported (plain moss), light", width: 720, height: 1720, theme: "base-light", render: () => <Page><DelegationView copy={() => undefined} /></Page> },
+  { id: "delegation/settings-plain-dark", title: "Settings → Other apps, no command reported (plain moss), dark", width: 720, height: 1720, theme: "base-dark", render: () => <Page><DelegationView copy={() => undefined} /></Page> },
 ];

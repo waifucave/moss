@@ -12,19 +12,21 @@ export interface DelegationViewProps {
   copy?: (text: string) => void | Promise<void>;
 }
 
+// Only tokens of the SDK's catalogue (a test holds it); each fallback is the catalogue's light value.
 const color = {
-  text: "var(--moss-color-text, #1C1B22)",
-  muted: "var(--moss-color-text-muted, #6B6A73)",
+  text: "var(--moss-color-text, #1F1F1F)",
+  muted: "var(--moss-color-text-muted, #6B6B6B)",
   surface: "var(--moss-color-surface, #FFFFFF)",
-  field: "var(--moss-color-surface-raised, #F3F3F5)",
-  line: "var(--moss-color-border, #D9D9DE)",
+  field: "var(--moss-color-raised, #F7F7F7)",
+  rim: "var(--moss-color-hairline-raised, #DCDCDC)",
+  line: "var(--moss-color-hairline, #E8E8E8)",
 };
 const sans = "var(--moss-font-sans, system-ui, sans-serif)";
 const mono = "var(--moss-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)";
 
 const box: CSSProperties = { font: `400 13px/1.5 ${sans}`, color: color.text, display: "grid", gap: 16, maxWidth: 680 };
 const h: CSSProperties = { margin: "0 0 6px", font: `600 13px ${sans}` };
-const pre: CSSProperties = { margin: 0, padding: "8px 10px", background: color.field, border: `1px solid ${color.line}`, borderRadius: 6, font: `400 12px/1.45 ${mono}`, whiteSpace: "pre-wrap", overflowWrap: "anywhere" };
+const pre: CSSProperties = { margin: 0, padding: "8px 10px", background: color.field, border: `1px solid ${color.rim}`, borderRadius: 6, font: `400 12px/1.45 ${mono}`, whiteSpace: "pre-wrap", overflowWrap: "anywhere" };
 const btn: CSSProperties = { font: `400 12px ${sans}`, color: color.text, background: color.surface, border: `1px solid ${color.line}`, borderRadius: 6, padding: "2px 10px", cursor: "pointer" };
 const row: CSSProperties = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 4 };
 

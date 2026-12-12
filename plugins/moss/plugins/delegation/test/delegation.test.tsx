@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { LocaleSchema } from "@waifucave/moss-plugin-sdk";
+import { LocaleSchema, TOKEN_NAMES } from "@waifucave/moss-plugin-sdk";
 import en from "../locales/en.json" with { type: "json" };
 import manifest from "../moss.json" with { type: "json" };
 import { EN, setTranslator } from "../src/strings";
@@ -115,5 +115,18 @@ describe("the words", () => {
     expect(container.textContent).toContain("«traduit»");
     expect(container.textContent).toContain("Add MOSS to an app");
     setTranslator(null);
+  });
+});
+
+describe("the look", () => {
+  test("every theme property it names is a token of the SDK's catalogue, so dark sets it too", () => {
+    const known = new Set([...TOKEN_NAMES].map((name) => `--moss-${name.replaceAll(".", "-")}`));
+    const root = join(import.meta.dir, "..");
+    const named: string[] = [];
+    for (const file of ["src/DelegationView.tsx", "src/gallery.tsx", "client/index.tsx", "client/entries.tsx"]) {
+      for (const [, prop] of readFileSync(join(root, file), "utf8").matchAll(/var\(\s*(--moss-[a-z0-9-]+)/g)) named.push(prop!);
+    }
+    expect(named).toContain("--moss-color-raised");
+    expect(named.filter((prop) => !known.has(prop))).toEqual([]);
   });
 });
