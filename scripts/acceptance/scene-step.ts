@@ -57,9 +57,20 @@ const PLAIN_APPROVE = ".seal-button[data-kind=approve]:not(.quiet):not([data-rem
  *  honest way. Says where it pressed, or fails with what it found. */
 async function pressInWindow(s: SceneRowCtx, card: Card): Promise<string> {
   const prefix = `moss-sealed://card/${encodeURIComponent(card.id)}/button:`;
-  const page = await s.until(`the ${card.kind} card's Approve button drawn in the window`, 30_000, async () => {
+  // Only the sealed frames inside her conversation's own card (`.cl-conv-approval`), as run.ts's pressInConversation finds them: the
+  // island and the fallback card draw frames of their own, which a person in this tab doesn't see.
+  const mine = async (): Promise<Set<string>> => {
+    const srcs = new Set<string>();
     for (const d of await s.cdp.documents()) {
-      if (!decodeURIComponent(d.url).startsWith(decodeURIComponent(prefix)) && !d.url.startsWith(prefix)) continue;
+      const v = await s.cdp.evaluate(d.session, "JSON.stringify([...document.querySelectorAll('.cl-conv-approval iframe')].map((f) => f.src))").catch(() => "[]");
+      for (const u of JSON.parse(String(v)) as string[]) if (decodeURIComponent(u).startsWith(decodeURIComponent(prefix))) srcs.add(decodeURIComponent(u));
+    }
+    return srcs;
+  };
+  const page = await s.until(`the ${card.kind} card's Approve button in her conversation (a sealed frame inside the conversation's own card)`, 30_000, async () => {
+    const srcs = await mine();
+    for (const d of await s.cdp.documents()) {
+      if (!srcs.has(decodeURIComponent(d.url))) continue;
       if ((await s.cdp.evaluate(d.session, `!!document.querySelector(${JSON.stringify(PLAIN_APPROVE)})`).catch(() => false)) === true) return d;
     }
     return undefined;
