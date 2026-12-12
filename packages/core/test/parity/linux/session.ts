@@ -7,12 +7,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Subprocess } from "bun";
 import { endpointAnswers } from "../../../src/platform/transport";
+import { USAGE_INERT_ENV } from "../../../src/usage/wiring";
 
 /** The rows run only here: Linux on a GitHub-hosted runner (a throwaway bus and keyring of their own, never a person's). */
 export const KEYRING_ROWS = process.platform === "linux" && process.env.GITHUB_ACTIONS === "true";
 
 const CORE = join(import.meta.dir, "..", "..", "..");
 const CLI_MAIN = join(CORE, "..", "cli", "src", "main.ts");
+const REPO = join(CORE, "..", "..");
 export const PASSWORD = "dummy-keyring-password-1";
 
 const LOG = (line: string) => console.log(`[parity] keyring: ${line}`);
@@ -39,6 +41,8 @@ export class Session {
   /** What a process on this bus sees. The engine's own environment is `engineEnv()`: never a display, never a test marker. */
   readonly base: Record<string, string>;
   #procs: Subprocess[] = [];
+  /** The throwaway test keychain service of this session's chain engine (one per session, so a second start on the home has the same). */
+  readonly testService = `com.waifucave.moss.core.test.parity-${Math.random().toString(16).slice(2, 10)}`;
   #keyring: Subprocess | null = null;
 
   private constructor(root: string) {
@@ -64,11 +68,28 @@ export class Session {
   }
 
   /** A session bus of its own. `keyring`: the stock session config, whose activation files start a Secret Service (gnome-keyring) when a
-   *  client asks for one; `none`: a bus with no activation at all, so no Secret Service can ever appear on it. `display`: a virtual display
-   *  the bus's own children (the keyring's prompter) see, which the engine does not. */
-  static async open(o: { secretService: "keyring" | "none"; display?: string }): Promise<Session> {
+   *  client asks for one; `none`: a bus with no activation at all, so no Secret Service can ever appear on it; `nobus`: no session bus at
+   *  all (no address in the environment, none in the runtime folder). `display`: a virtual display the bus's own children (the keyring's
+   *  prompter) see, which the engine does not. */
+  static async open(o: { secretService: "keyring" | "none" | "nobus" | "inherit"; display?: string }): Promise<Session> {
     if (!KEYRING_ROWS) throw new Error("the keyring rows run only on a GitHub-hosted Linux runner");
     const s = new Session(mkdtempSync(join(tmpdir(), "moss-keyring-row-")));
+    if (o.secretService === "inherit") {
+      // The private bus and unlocked keyring scripts/with-private-secret-service.sh gave this process (the acceptance chain's own wrapper):
+      // its bus, runtime folder and the keyring's data folder; HOME and MOSS_HOME stay this session's.
+      const bus = process.env.DBUS_SESSION_BUS_ADDRESS;
+      if (bus === undefined || process.env.MOSS_PRIVATE_SECRET_SERVICE !== bus) throw new Error("not inside scripts/with-private-secret-service.sh");
+      const base = s.base as Record<string, string>;
+      base.DBUS_SESSION_BUS_ADDRESS = bus;
+      for (const k of ["XDG_RUNTIME_DIR", "XDG_DATA_HOME"]) if (process.env[k] !== undefined) base[k] = process.env[k]!;
+      LOG(`the wrapper's private bus and keyring`);
+      return s;
+    }
+    if (o.secretService === "nobus") {
+      delete (s.base as Record<string, string | undefined>).DBUS_SESSION_BUS_ADDRESS;
+      LOG("no session bus");
+      return s;
+    }
     let config = "/usr/share/dbus-1/session.conf";
     if (o.secretService === "none") {
       config = join(s.root, "no-service.conf");
@@ -184,6 +205,41 @@ export class Session {
   }
   outFile = "";
 
+  /** The engine from source as the acceptance run starts it (scripts/acceptance/daemon.ts: `startDaemon` with the run's `app` caller seam,
+   *  links on an in-memory wire, no network), with the run's markers: a throwaway test keychain service and file, the dev profile, and,
+   *  when this session has a bus, that bus named as the private one (`MOSS_PRIVATE_SECRET_SERVICE`), so the engine's named secrets go to
+   *  the Secret Service on it as they did in the acceptance chain. The dev bundled plugins must be in the home first (`seedBundled`). */
+  startChainEngine(extraEnv: Record<string, string> = {}): Subprocess {
+    const out = join(this.root, `engine-${this.#procs.length}.out`);
+    mkdirSync(join(this.root, "kc"), { recursive: true, mode: 0o700 });
+    mkdirSync(join(this.root, "plugin-world"), { recursive: true, mode: 0o700 });
+    const bus = this.base.DBUS_SESSION_BUS_ADDRESS;
+    const env = this.engineEnv({
+      MOSS_PROFILE: "dev",
+      MOSS_KEYCHAIN_SERVICE: this.testService,
+      MOSS_TEST_KEYCHAIN: join(this.root, "kc", "parity.keychain-db"),
+      ...USAGE_INERT_ENV,
+      SHELL: "/bin/bash",
+      MOSS_ACCEPTANCE_RUN_PID: String(process.pid),
+      MOSS_ACCEPTANCE_USER_HOME: this.home,
+      MOSS_ACCEPTANCE_PLUGIN_WORLD: join(this.root, "plugin-world"),
+      MOSS_ACCEPT_DIAGNOSE: "1",
+      ...(bus !== undefined ? { MOSS_PRIVATE_SECRET_SERVICE: bus } : {}),
+      ...extraEnv,
+    });
+    const p = Bun.spawn([process.execPath, join(REPO, "scripts", "acceptance", "daemon.ts")], { env, cwd: REPO, stdin: "ignore", stdout: Bun.file(out), stderr: Bun.file(out) });
+    this.#procs.push(p);
+    this.outFile = out;
+    return p;
+  }
+
+  /** The dev bundled plugins built once (`buildBundledTemplate`), copied into this session's home as the acceptance run builds them there. */
+  seedBundled(template: string): void {
+    mkdirSync(join(this.mossHome, "run"), { recursive: true, mode: 0o700 });
+    const r = Bun.spawnSync(["cp", "-R", join(template, "run", "dev-bundled"), join(this.mossHome, "run", "dev-bundled")], { stdout: "pipe", stderr: "pipe" });
+    if (r.exitCode !== 0) throw new Error(`the bundled plugins weren't copied: ${r.stderr.toString().slice(0, 300)}`);
+  }
+
   /** Seconds until the engine answers on its socket (the connect succeeds), or throws with what it said. */
   async answers(engine: Subprocess, ms: number): Promise<number> {
     try {
@@ -226,4 +282,24 @@ export function headerByte(mossHome: string): number | null {
   const f = join(mossHome, "secrets.enc");
   if (!existsSync(f)) return null;
   return readFileSync(f).subarray(1, 2)[0] ?? null;
+}
+
+/** The dev bundled plugins built once from this checkout's `plugins/` into a home of their own (as scripts/acceptance/run.ts builds them
+ *  for a source run, `buildDevBundledPlugins`), for `seedBundled` to copy into each session's home. Returns that home. */
+export function buildBundledTemplate(): string {
+  const home = mkdtempSync(join(tmpdir(), "moss-bundled-template-"));
+  const sources = join(REPO, "plugins");
+  const r = Bun.spawnSync([process.execPath, "-e", `
+    const { buildDevBundledPlugins } = await import(${JSON.stringify(join(CORE, "src", "registry", "bundled-stage.ts"))});
+    const { readdirSync, existsSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const sources = ${JSON.stringify(sources)};
+    const ids = readdirSync(sources).filter((id) => existsSync(join(sources, id, "moss.json"))).sort();
+    const built = await buildDevBundledPlugins({ sources, ids, mossHome: ${JSON.stringify(home)} });
+    console.log("built " + built.built.join(",") + " in " + built.ms + " ms");
+  `], { cwd: REPO, env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: home, MOSS_HOME: home, TMPDIR: home, LANG: "C.UTF-8" }, stdout: "pipe", stderr: "pipe", timeout: 600_000 });
+  const said = `${r.stdout.toString()}${r.stderr.toString()}`.trim();
+  if (r.exitCode !== 0) throw new Error(`building the dev bundled plugins failed: ${said.split("\n").slice(-5).join(" | ").slice(0, 600)}`);
+  LOG(`the dev bundled plugins: ${said.split("\n").pop()}`);
+  return home;
 }
