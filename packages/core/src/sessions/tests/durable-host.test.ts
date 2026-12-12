@@ -2003,3 +2003,183 @@ describe("DurableSessionHost: an agent's report and the engine's notice are neve
     expect(sent).toEqual(["Half done.", "Half done.", "Stopped."]);
   });
 });
+
+describe("DurableSessionHost: the person's Stop (lead L10, M17)", () => {
+  const botSpec = { id: "b_alpha", kind: "bot" as const, bot: "alpha", computer: "Studio" };
+  const requeued = (host: DurableSessionHost, id: string) => host.history(id).filter((r) => r.type === "input" && r.requeues !== undefined);
+  const firstSeqOf = (host: DurableSessionHost, id: string, text: string) =>
+    host.history(id).find((r) => r.type === "input" && r.requeues === undefined && textOf(r.input) === text)!.seq;
+
+  test("a bot turn interrupted before the model took its starting message ends, and does not start again with that message", async () => {
+    const { home, clock, host } = durable();
+    const d = new AckingDriver();
+    host.open(botSpec, d);
+    await host.sendUser("b_alpha", user("hello"));
+    await flush();
+    expect(d.turns).toHaveLength(1);
+    await host.interrupt("b_alpha", { by: "user" });
+    // The driver never ends it here: the host does, after its grace.
+    await advanceAndSettle(clock, INTERRUPT_GRACE_MS + 1);
+    expect(d.turns).toHaveLength(1);
+    expect(host.get("b_alpha")?.status).toBe("idle");
+    expect(host.waiting("b_alpha")).toBe(0);
+    expect(requeued(host, "b_alpha")).toEqual([]);
+    // The message stays in the conversation as sent, once.
+    expect(projectRecords(host.history("b_alpha"), { kind: "bot" }).filter((e) => e.type === "user_message")).toHaveLength(1);
+    await host.close();
+    // Nor does a restart bring it back.
+    const again = new DurableSessionHost({ home, clock });
+    const d2 = new AckingDriver();
+    again.open(botSpec, d2);
+    await flush();
+    expect(d2.turns).toHaveLength(0);
+    expect(again.get("b_alpha")?.status).toBe("idle");
+  });
+
+  test("the person's Stop that the driver answers by ending the turn: the starting message is not run again", async () => {
+    const { host } = durable();
+    const d = new AckingDriver();
+    host.open(botSpec, d);
+    await host.sendUser("b_alpha", user("hello"));
+    await flush();
+    await host.interrupt("b_alpha", { by: "user" });
+    d.last.end({ reason: "interrupted" });
+    await flush();
+    expect(d.turns).toHaveLength(1);
+    expect(host.get("b_alpha")?.status).toBe("idle");
+  });
+
+  test("an agent's report that started the stopped turn is delivered with the person's next message, once", async () => {
+    const { home, clock, host } = durable();
+    const d = new AckingDriver();
+    host.open(botSpec, d);
+    const report: DeliveredInput = { from: "task-notification", agent: "a_one", backend: "fake", stopReason: "end_turn", text: "The build passed.", transcript: "t", deliveryId: "report:a_one:3" };
+    const first = await host.deliver("b_alpha", report);
+    await flush();
+    expect(d.turns).toHaveLength(1);
+    await host.interrupt("b_alpha", { by: "user" });
+    d.last.end({ reason: "interrupted" });
+    await flush();
+    // It starts no turn by itself after the Stop.
+    expect(d.turns).toHaveLength(1);
+    expect(host.get("b_alpha")?.status).toBe("idle");
+    expect(host.waiting("b_alpha")).toBe(0);
+    // The same delivery sent again adds nothing.
+    expect(await host.deliver("b_alpha", { ...report })).toEqual(first);
+    await host.close();
+
+    // It still waits after a restart, and starts nothing there either.
+    const again = new DurableSessionHost({ home, clock });
+    const d2 = new AckingDriver();
+    again.open(botSpec, d2);
+    await flush();
+    expect(d2.turns).toHaveLength(0);
+    await again.sendUser("b_alpha", user("what happened?"));
+    await flush();
+    // It runs in the person's next turn, handed with it.
+    expect(d2.turns.map((t) => textOf(t.input))).toEqual(["what happened?"]);
+    expect(d2.last.folded.map(textOf)).toEqual(["The build passed."]);
+    const events = projectRecords(again.history("b_alpha"), { kind: "bot" });
+    expect(events.filter((e) => e.type === "agent_finished")).toHaveLength(1);
+    expect(events.filter((e) => e.type === "turn_started").at(-1)!.messages).toEqual([firstSeqOf(again, "b_alpha", "what happened?"), first.seq]);
+    const withId = again.history("b_alpha").filter((r) => r.type === "input" && r.requeues === undefined && (r.input as { deliveryId?: string }).deliveryId === "report:a_one:3");
+    expect(withId).toHaveLength(1);
+    d2.last.ctl.inputsTaken!(2);
+    d2.last.end({ reason: "end_turn" });
+    await flush();
+    // Taken there, it is not delivered a second time.
+    expect(d2.turns).toHaveLength(1);
+    expect(again.waiting("b_alpha")).toBe(0);
+  });
+
+  test("another bot's message folded into the stopped turn and not taken waits for the next turn", async () => {
+    const { host } = durable();
+    const d = new AckingDriver();
+    host.open(botSpec, d);
+    await host.sendUser("b_alpha", user("hello"));
+    await flush();
+    expect(await host.deliver("b_alpha", fromBot)).toMatchObject({ disposition: "folded" });
+    d.last.ctl.inputsTaken!(1);
+    await host.interrupt("b_alpha", { by: "user" });
+    d.last.end({ reason: "interrupted" });
+    await flush();
+    expect(d.turns).toHaveLength(1);
+    expect(host.get("b_alpha")?.status).toBe("idle");
+    await host.sendUser("b_alpha", user("next"));
+    await flush();
+    expect(d.turns.map((t) => textOf(t.input))).toEqual(["hello", "next"]);
+    expect(d.last.folded.map(textOf)).toEqual([fromBot.text]);
+  });
+
+  test("a restart puts a cut-off bot turn's untaken starting message back, the person's too, and it runs once", async () => {
+    const { home, clock, host } = durable();
+    const d1 = new AckingDriver();
+    host.open(botSpec, d1);
+    await host.sendUser("b_alpha", user("hello"));
+    await flush();
+    // The engine dies here, with the turn running.
+    const again = new DurableSessionHost({ home, clock });
+    const d2 = new AckingDriver();
+    again.open(botSpec, d2);
+    await flush();
+    expect(d2.turns.map((t) => textOf(t.input))).toEqual(["hello"]);
+    d2.last.ctl.inputsTaken!(1);
+    d2.last.end({ reason: "end_turn" });
+    await flush();
+    expect(d2.turns).toHaveLength(1);
+  });
+
+  test("an interrupt that isn't the person's (the lease going) puts the untaken starting message back, and it runs again", async () => {
+    const { host } = durable();
+    const d = new AckingDriver();
+    host.open(botSpec, d);
+    await host.sendUser("b_alpha", user("hello"));
+    await flush();
+    await host.interrupt("b_alpha");
+    d.last.end({ reason: "interrupted" });
+    await flush();
+    expect(d.turns.map((t) => textOf(t.input))).toEqual(["hello", "hello"]);
+    expect(requeued(host, "b_alpha")).toHaveLength(1);
+  });
+
+  test("the person's new message interrupts a bot turn, and the cut start runs after it", async () => {
+    const { clock, host } = durable();
+    const d = new AckingDriver();
+    host.open(botSpec, d);
+    await host.deliver("b_alpha", plugin("a"));
+    await flush();
+    expect(await host.sendUser("b_alpha", user("now"))).toMatchObject({ disposition: "interrupted" });
+    await advanceAndSettle(clock, INTERRUPT_GRACE_MS + 1);
+    expect(textOf(d.last.input)).toBe("now");
+    d.last.ctl.inputsTaken!(1);
+    d.last.end({ reason: "end_turn" });
+    await flush();
+    expect(d.turns.map((t) => textOf(t.input))).toEqual(["a", "now", "a"]);
+  });
+
+  test("a side thread behaves like a bot: the person's Stop holds and its start waits; another interrupt runs it again", async () => {
+    const { host } = durable();
+    host.open(botSpec, new FakeSessionDriver());
+    const side = { id: "s_side", kind: "side-thread" as const, bot: "alpha", parent: "b_alpha", computer: "Studio" };
+    const d = new AckingDriver();
+    host.open(side, d);
+    await host.deliver("s_side", { from: "bot", bot: "alpha", session: "b_alpha", text: "work" });
+    await flush();
+    await host.interrupt("s_side", { by: "user" });
+    d.last.end({ reason: "interrupted" });
+    await flush();
+    expect(d.turns).toHaveLength(1);
+    expect(host.get("s_side")?.status).toBe("idle");
+    // The next message's turn is handed it.
+    await host.deliver("s_side", { from: "bot", bot: "alpha", session: "b_alpha", text: "more" });
+    await flush();
+    expect(d.turns.map((t) => textOf(t.input))).toEqual(["work", "more"]);
+    expect(d.last.folded.map(textOf)).toEqual(["work"]);
+    // An interrupt that isn't the person's puts what the turn didn't take back as turns, in the order it first came.
+    await host.interrupt("s_side");
+    d.last.end({ reason: "interrupted" });
+    await flush();
+    expect(d.turns.map((t) => textOf(t.input))).toEqual(["work", "more", "work"]);
+    expect(host.waiting("s_side")).toBe(1);
+  });
+});

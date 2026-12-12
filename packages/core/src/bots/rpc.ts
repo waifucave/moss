@@ -465,7 +465,8 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     [M.sessionInterrupt.name]: handler(M.sessionInterrupt, async ({ id }, ctx) => {
       requireUser(ctx, "interrupt a session");
       view(id);
-      await host.interrupt(id);
+      // The person's Stop: the stopped turn's messages don't start it again (`DurableSessionHost.interrupt`).
+      await host.interrupt(id, { by: "user" });
       return { ok: true as const };
     }),
 

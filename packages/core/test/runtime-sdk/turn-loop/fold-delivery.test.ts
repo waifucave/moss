@@ -12,6 +12,8 @@ import type { BotSessionContext, EffectiveBot } from "../../../src/bots/service"
 import { botPaths } from "../../../src/bots/paths";
 import { BotSessionDriver, type BotDriverDeps } from "../../../src/runtime-sdk/turn-loop/driver";
 import { NO_HOOKS, type TurnHooks } from "../../../src/runtime-sdk/turn-loop/hooks";
+import { DurableSessionHost } from "../../../src/sessions/durable-host";
+import { FakeClock } from "../../../src/contracts/fakes/clock";
 import type { CoreToolDef } from "../../../src/runtime-sdk/turn-loop/servers";
 
 const temps: string[] = [];
@@ -620,3 +622,35 @@ test("the person's interrupt whose clear answers late (past the driver's grace) 
   console.log(`[slow-clear] the turn ended ${(end as { reason: string }).reason} after ${Date.now() - t0} ms; given back to the host: ${ctl.untaken().length}`);
   await d.stop();
 }, 20_000);
+
+test("a Stop during a reopen stops the turn: nothing reaches the runtime, no turn starts again, and the bot is idle", async () => {
+  const home = tempHome();
+  const rt = new ScriptedRuntime();
+  // The old runtime takes a while to end, so the reopen is still running when the person presses Stop.
+  rt.closeDelayMs = 400;
+  let cold = false;
+  const d = bot(home, rt, undefined, "b_luna", { ctx: { cacheCold: () => cold } });
+  // The host on a clock of its own: the driver ends the stopped turn itself, well inside the host's grace.
+  const host = new DurableSessionHost({ home: tempHome(), clock: new FakeClock(), warn: () => {} });
+  host.open({ id: "b_luna", kind: "bot", bot: "luna", computer: "Alpha" }, d);
+  const send = (text: string) => host.sendUser("b_luna", { text, device: "d_1", sentAt: Date.now(), clientMessageId: `m-${text}` });
+  const records = (type: string) => host.history("b_luna").filter((r) => r.type === type);
+  await send("hello");
+  await until("the first turn starts", () => rt.seen.length === 1);
+  rt.finish();
+  await until("the first turn ends", () => records("turn_ended").length === 1 && host.get("b_luna")?.status === "idle");
+  cold = true;
+  await send("second message");
+  await new Promise((r) => setTimeout(r, 60));
+  expect(rt.opened).toBe(1);
+  expect(host.get("b_luna")?.status).toBe("prompting");
+  await host.interrupt("b_luna", { by: "user" });
+  await until("the stopped turn ends", () => records("turn_ended").length === 2);
+  // Past the reopen: whatever opened has had time to be given the message.
+  await new Promise((r) => setTimeout(r, 900));
+  expect(times(rt.seen, "second message")).toBe(0);
+  expect(records("turn_started")).toHaveLength(2);
+  expect(host.get("b_luna")?.status).toBe("idle");
+  console.log(`[stop-during-reopen] runtimes opened ${rt.opened}; the model saw ${rt.seen.length} input(s); turns started ${records("turn_started").length}`);
+  await host.close();
+}, 10_000);

@@ -2545,6 +2545,9 @@ export class BotSessionDriver implements SessionDriver {
     }
     // Stopped meanwhile: nothing is pushed to the runtime that just opened (it is closed below by the stop's own path, and its exit gives its hold back).
     if (this.#stopped) return { reason: "stopped" };
+    // The person's Stop while it opened (a reopen after an install, a sandbox or an instructions change): the turn ends
+    // there, before its observers and hooks run and before anything is pushed.
+    if (ctl.signal.aborted) return { reason: "interrupted" };
     try {
       this.#d.observe?.turn?.(this.#ctx, ctl.origin);
       this.#d.observe?.input?.(this.#ctx, input);
@@ -2571,6 +2574,8 @@ export class BotSessionDriver implements SessionDriver {
   /** A host turn once its input went through the hooks: its runtime turns, then its end. */
   async #hostTurn(ctl: TurnControl, inc: Incarnation, book: InputBook, notes: readonly { label: string; text: string; pluginId: string; hook: string }[], first: string, loading: readonly string[] = []): Promise<TurnEnd> {
     const hs = this.#hookSession;
+    // Interrupted while its input went through the hooks: nothing is pushed, and what a reopen carried waits for the next turn.
+    if (ctl.signal.aborted) return { reason: "interrupted" };
     const nowServers = this.#promptServers(keptServers(this.#mcpServers(), this.#reservedNames()));
     const mcpNote = mcpChangesSince(this.#builtMcp, nowServers);
     const carried = this.#carry.splice(0);
@@ -2585,7 +2590,6 @@ export class BotSessionDriver implements SessionDriver {
       ...carried,
     ];
     const text = lead.length === 0 ? first : `${lead.join("\n\n")}\n\n${first}`;
-    if (ctl.signal.aborted) return { reason: "interrupted" };
     this.#continueWith = undefined;
     // What the lead says is said when the runtime takes it; not taken, the next turn says it again.
     const onTaken = () => {
