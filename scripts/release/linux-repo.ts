@@ -6,6 +6,9 @@
 //   bun scripts/release/linux-repo.ts metadata --from <dir>[,…] --channel latest|beta --out <dir>   (Linux, CI)
 //       the repositories' unsigned layout and metadata from the release's debs and rpms: apt's pool and
 //       dists/<suite> (apt-ftparchive), dnf's packages and repodata (createrepo_c)
+//   bun scripts/release/linux-repo.ts promote --from <the version's beta tree> --out <dir> --version <x.y.z>   (the owner's Mac, `publish.ts --promote`'s next step)
+//       the `stable` suite and `rpm/stable` from that version's own beta tree (the run's `moss-linux-repo-beta`), refused unless every package is
+//       the version; the tree is unsigned: sign and upload it
 //   bun scripts/release/linux-repo.ts sign --dir <dir>                                            (the owner's Mac)
 //       signs apt's Release (InRelease, Release.gpg) and dnf's repomd.xml (repomd.xml.asc) with the Keychain's key,
 //       after checking it is the one committed in packaging/linux/moss-archive-keyring.asc
@@ -19,10 +22,11 @@
 //   bun scripts/release/linux-repo.ts key --generate | --check                                    (the owner's Mac)
 //       makes the key (the private half to the Keychain, the public half into the keyring file) or checks it
 //
-// Suites: `stable` holds latest releases, `beta` beta ones. The rpm repository's metadata is signed and lists each
+// Suites: `stable` holds latest releases, `beta` beta ones AND latest ones (a full release fills both, `suitesServed`: a beta user takes
+// the newer full release; `publish.ts --promote` fills `stable` from a beta, `promote`). The rpm repository's metadata is signed and lists each
 // package's SHA-256 (dnf's repo_gpgcheck), so the packages need no signature of their own.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as openpgp from "openpgp";
@@ -51,6 +55,12 @@ export function keyringProblem(root: string): string | undefined {
 
 export function suiteFor(channel: Channel): "stable" | "beta" {
   return channel === "latest" ? "stable" : "beta";
+}
+
+/** The suites a run of `channel` writes: a full release fills `stable` AND `beta` (a beta user takes the newer full release too,
+ *  through the apt and dnf `beta` suite); a beta run fills `beta` alone. */
+export function suitesServed(channel: Channel): Array<"stable" | "beta"> {
+  return channel === "latest" ? ["stable", "beta"] : ["beta"];
 }
 
 /** How long a signed Release stays valid (30 days, the controller's ruling, pending the owner): apt refuses it after, so the owner re-signs and
@@ -197,33 +207,110 @@ export function archOf(name: string): { kind: "deb" | "rpm"; arch: string } | un
   return { kind: pkg.kind, arch: arch[pkg.kind] };
 }
 
-/** The unsigned layout and metadata (Linux: apt-ftparchive, createrepo_c); `now` dates the Release. */
+/** The unsigned layout and metadata (Linux: apt-ftparchive, createrepo_c); `now` dates the Release. The apt pool is shared by the suites. */
 export function metadata(from: string[], channel: Channel, out: string, now: Date = new Date()): void {
   // The tools below run with another working folder: a relative --out (the release workflow's `linux-repo`) must not follow them there.
   out = resolve(out);
-  const suite = suiteFor(channel);
+  const suites = suitesServed(channel);
   for (const dir of from) {
     for (const name of readdirSync(dir)) {
       const k = archOf(name);
       if (k === undefined) continue;
-      const to = k.kind === "deb" ? join(out, "apt", "pool", "main", "c", "moss") : join(out, "rpm", suite, k.arch, "packages");
-      mkdirSync(to, { recursive: true });
-      copyFileSync(join(dir, name), join(to, name));
+      const to = k.kind === "deb" ? [join(out, "apt", "pool", "main", "c", "moss")] : suites.map((suite) => join(out, "rpm", suite, k.arch, "packages"));
+      for (const t of to) {
+        mkdirSync(t, { recursive: true });
+        copyFileSync(join(dir, name), join(t, name));
+      }
     }
   }
   const apt = join(out, "apt");
+  // Packages lists pool/ paths, which every suite shares: written once, to each suite's folder.
   for (const arch of ["amd64", "arm64"]) {
-    const bin = join(apt, "dists", suite, "main", `binary-${arch}`);
-    mkdirSync(bin, { recursive: true });
     const packages = run(["apt-ftparchive", "--arch", arch, "packages", "pool"], apt);
-    writeFileSync(join(bin, "Packages"), packages);
-    writeFileSync(join(bin, "Packages.gz"), Bun.gzipSync(new TextEncoder().encode(packages)));
+    for (const suite of suites) {
+      const bin = join(apt, "dists", suite, "main", `binary-${arch}`);
+      mkdirSync(bin, { recursive: true });
+      writeFileSync(join(bin, "Packages"), packages);
+      writeFileSync(join(bin, "Packages.gz"), Bun.gzipSync(new TextEncoder().encode(packages)));
+    }
   }
-  writeFileSync(join(apt, "dists", suite, "Release"), stampRelease(run(["apt-ftparchive", ...releaseConfig(suite, now), "release", join("dists", suite)], apt), now));
-  for (const arch of ["x86_64", "aarch64"]) {
-    const repo = join(out, "rpm", suite, arch);
-    if (existsSync(repo)) run(["createrepo_c", "--quiet", repo], out);
+  for (const suite of suites) {
+    writeFileSync(join(apt, "dists", suite, "Release"), stampRelease(run(["apt-ftparchive", ...releaseConfig(suite, now), "release", join("dists", suite)], apt), now));
+    for (const arch of ["x86_64", "aarch64"]) {
+      const repo = join(out, "rpm", suite, arch);
+      if (existsSync(repo)) run(["createrepo_c", "--quiet", repo], out);
+    }
   }
+}
+
+/** The `Version:` of every stanza of a Packages file. */
+function packageVersions(text: string): string[] {
+  return text.split(/\n\n+/).filter((st) => /^Package:/m.test(st)).map((st) => /^Version:[ \t]*(.*?)\s*$/m.exec(st)?.[1] ?? "(none)");
+}
+
+/**
+ * `--promote`'s Linux half: the `stable` suite of apt and dnf from the version's OWN beta repository tree (the release run's
+ * `moss-linux-repo-beta`; nothing is downloaded here). `betaTree`'s `apt/dists/beta/main/binary-<arch>/Packages and Packages.gz` go to `dists/stable`,
+ * its Release is rewritten (Suite, Codename) and given a new Date and Valid-Until (refreshRelease; every hash in it still holds: the
+ * files are the same bytes), and `rpm/beta/<arch>/{packages,repodata}` go to `rpm/stable/<arch>` (repodata's hrefs are relative to
+ * the repository, so they hold at the new place). The apt pool is copied beside it. Refuses unless every package of the beta tree is
+ * `version` (a Debian revision after it, `1.2.3-1`, is the same version), and does every check before the first write. Pure TypeScript; unsigned: the owner signs `out` next. Returns what it wrote.
+ */
+export function promoteSuite(betaTree: string, out: string, version: string, now: Date = new Date()): { debs: number; rpms: number } {
+  betaTree = resolve(betaTree);
+  out = resolve(out);
+  const betaDists = join(betaTree, "apt", "dists", "beta");
+  if (!existsSync(join(betaDists, "Release"))) throw new Error(`${betaTree} holds no apt/dists/beta/Release: it is not a beta repository tree`);
+  const archs = readdirSync(join(betaDists, "main")).filter((n) => /^binary-[a-z0-9]+$/.test(n)).sort();
+  if (archs.length === 0) throw new Error(`${betaDists} holds no main/binary-<arch>`);
+  // Every package is checked before anything is written.
+  const problems: string[] = [];
+  let debs = 0;
+  for (const bin of archs) {
+    const text = readFileSync(join(betaDists, "main", bin, "Packages"), "utf8");
+    const gz = join(betaDists, "main", bin, "Packages.gz");
+    if (!existsSync(gz)) problems.push(`${bin}/Packages.gz is missing`);
+    else if (new TextDecoder().decode(Bun.gunzipSync(new Uint8Array(readFileSync(gz)))) !== text) problems.push(`${bin}/Packages.gz is not Packages`);
+    for (const v of packageVersions(text)) { debs++; if (v !== version && !v.startsWith(`${version}-`)) problems.push(`a package in ${bin}/Packages is ${v}, not ${version}`); }
+  }
+  const rpmRoot = join(betaTree, "rpm", "beta");
+  const rpmArchs = existsSync(rpmRoot) ? readdirSync(rpmRoot).sort() : [];
+  let rpms = 0;
+  const versioned = new RegExp(`[-_]${version.replace(/[.*+?^$|()[\]\\{}]/g, "\\$&")}[-_.]`);
+  for (const arch of rpmArchs) {
+    if (!existsSync(join(rpmRoot, arch, "repodata", "repomd.xml"))) problems.push(`rpm/beta/${arch} has no repodata/repomd.xml`);
+    const dir = join(rpmRoot, arch, "packages");
+    for (const n of existsSync(dir) ? readdirSync(dir) : []) { rpms++; if (!versioned.test(n)) problems.push(`rpm/beta/${arch}/packages/${n} is not ${version}`); }
+    // The repodata's package locations are relative to the repository (`packages/<file>`), so they hold in a copy.
+    for (const f of existsSync(join(rpmRoot, arch, "repodata")) ? readdirSync(join(rpmRoot, arch, "repodata")).filter((n) => /primary\.xml(\.gz)?$/.test(n)) : []) {
+      const raw = new Uint8Array(readFileSync(join(rpmRoot, arch, "repodata", f)));
+      const xml = new TextDecoder().decode(f.endsWith(".gz") ? Bun.gunzipSync(raw) : raw);
+      for (const m of xml.matchAll(/<location\b[^>]*\bhref="([^"]*)"/g)) {
+        if (/^([a-z]+:|\/)/i.test(m[1]!) || m[1]!.split("/").includes("..")) problems.push(`rpm/beta/${arch}'s ${f} has the location ${m[1]}, not a path inside the repository`);
+      }
+    }
+  }
+  if (debs + rpms === 0) problems.push("the beta tree holds no package");
+  const release = readFileSync(join(betaDists, "Release"), "utf8");
+  if (!/^Suite:.*$/m.test(release) || !/^Codename:.*$/m.test(release)) problems.push("the beta Release has no Suite and Codename to rewrite");
+  if (problems.length > 0) throw new Error(`not promoting ${betaTree}: ${problems.join("; ")}`);
+  // The new Release is made (it can still throw on its dates) before anything is written.
+  const stableRelease = refreshRelease(release.replace(/^Suite:.*$/m, "Suite: stable").replace(/^Codename:.*$/m, "Codename: stable"), now);
+  if (out !== betaTree) {
+    cpSync(join(betaTree, "apt", "pool"), join(out, "apt", "pool"), { recursive: true });
+  }
+  const stable = join(out, "apt", "dists", "stable");
+  for (const bin of archs) {
+    mkdirSync(join(stable, "main", bin), { recursive: true });
+    for (const f of ["Packages", "Packages.gz"]) copyFileSync(join(betaDists, "main", bin, f), join(stable, "main", bin, f));
+  }
+  writeFileSync(join(stable, "Release"), stableRelease);
+  for (const arch of rpmArchs) {
+    for (const part of ["packages", "repodata"]) {
+      if (existsSync(join(rpmRoot, arch, part))) cpSync(join(rpmRoot, arch, part), join(out, "rpm", "stable", arch, part), { recursive: true });
+    }
+  }
+  return { debs, rpms };
 }
 
 // ---- the key and the signatures (openpgp.js, in memory: the private key never touches the disk) ----
@@ -406,7 +493,14 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
       const out = value("--out");
       if (from.length === 0 || out === undefined) throw new Error("metadata takes --from <dir>[,…] and --out <dir>");
       metadata(from, parseChannel(value("--channel")), out);
-      console.log(`linux-repo: the ${suiteFor(parseChannel(value("--channel")))} repositories' metadata is in ${out} (unsigned)`);
+      console.log(`linux-repo: the ${suitesServed(parseChannel(value("--channel"))).join(" and ")} repositories' metadata is in ${out} (unsigned)`);
+      return 0;
+    }
+    if (cmd === "promote") {
+      const beta = value("--from"), out = value("--out"), version = value("--version");
+      if (beta === undefined || out === undefined || version === undefined) throw new Error("promote takes --from <the version's beta repository tree> --out <dir> --version <x.y.z>");
+      const n = promoteSuite(beta, out, version);
+      console.log(`linux-repo: the stable suite (${n.debs} deb entries, ${n.rpms} rpms) of ${version} is in ${out} (unsigned): sign --dir ${out}, then upload --dir ${out}`);
       return 0;
     }
     if (cmd === "sign" || cmd === "refresh" || cmd === "upload" || cmd === "key") {
@@ -463,7 +557,7 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
         return 0;
       }
     }
-    console.error("usage: linux-repo metadata --from <dirs> --channel latest|beta --out <dir> | sign --dir <dir> | refresh --dir <dir> | upload --dir <dir> [--yes] | key --generate|--check");
+    console.error("usage: linux-repo promote --from <beta tree> --out <dir> --version <x.y.z> | metadata --from <dirs> --channel latest|beta --out <dir> | sign --dir <dir> | refresh --dir <dir> | upload --dir <dir> [--yes] | key --generate|--check");
     return 2;
   } catch (err) {
     console.error(`linux-repo: ${(err as Error).message}`);

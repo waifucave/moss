@@ -331,6 +331,20 @@ export function planListing(plan: ReleasePlan): string[] {
  * WHERE each file of the release would go, and by whose hand: the dry run's second half. Only the first line is this script's own
  * (`--create-draft`); the rest are the owner's steps, each named with the command or the place, so a dry run shows the whole release.
  */
+/** The full release's notes once a beta is promoted: no "(beta)". */
+export const promotedNotes = (version: string): string => `MOSS ${version}.`;
+
+/** What the owner does next for the apt and dnf repositories after `--promote` (this script touches no repository): the beta tree is the
+ *  release run's own `moss-linux-repo-beta`, which the owner already has. */
+export function promoteNextSteps(version: string): string[] {
+  return [
+    `next, the apt and dnf stable suite of ${version} (a beta user on apt or dnf gets the full release only through it):`,
+    `  1. bun scripts/release/linux-repo.ts promote --from <${version}'s moss-linux-repo-beta tree> --out <new dir> --version ${version}`,
+    "  2. bun scripts/release/linux-repo.ts sign --dir <new dir>",
+    "  3. bun scripts/release/linux-repo.ts upload --dir <new dir> --yes",
+  ];
+}
+
 export function uploadListing(plan: ReleasePlan): string[] {
   const feedSigs = plan.feeds.map((f) => `${f}${SIGNATURE_SUFFIX}`);
   const debs = plan.assets.filter((x) => /\.(deb|rpm)$/.test(x.name)).map((x) => x.name);
@@ -339,6 +353,8 @@ export function uploadListing(plan: ReleasePlan): string[] {
     `Homebrew ${TAP_REPO}: ${APP_KEYS.map((k) => `Casks/${CASKS[k].token}.rb`).join(", ")}, from the release's dmgs' checksums [by hand: copy from --render-to's casks/]`,
     `winget microsoft/winget-pkgs: ${APP_KEYS.map((k) => `manifests/w/waifucave/${WINGET_PACKAGE[k].split(".")[1]}/${plan.version}/ (${WINGET_PACKAGE[k]}: version, installer and locale files)`).join("; ")} [by hand: a pull request of --render-to's winget/]`,
     `apt and dnf repositories ${REPO_BASE_URL} (R2 bucket ${REPO_BUCKET}): ${debs.length} packages (${debs.join(", ")}) [linux-repo.ts metadata, sign, upload: the owner's Mac]`,
+    // A full release also fills the beta suite (a beta user takes it); `--promote` fills stable from the beta tree.
+    `apt and dnf suites: ${plan.channel === "latest" ? "stable and beta (a full release is both)" : "beta (stable is filled by --promote, `linux-repo.ts promote`, once the owner makes it a full release)"}`,
   ];
   return lines;
 }
@@ -395,7 +411,7 @@ export async function main(argv: readonly string[], root: string, deps: { proveS
     const unsigned = betas.filter((n) => !info.assets.some((x) => x.name === `${n}${SIGNATURE_SUFFIX}`));
     if (unsigned.length > 0) { console.error(`release/publish: ${tag} has no signature for ${unsigned.join(", ")}`); return 1; }
     console.log(`release/publish: promote ${tag}: upload ${betas.map(promotedName).join(", ")} and their signatures, then make it a full release and the latest`);
-    if (!a.yes) { console.log("release/publish: nothing done (add --yes)"); return 0; }
+    if (!a.yes) { console.log("release/publish: nothing done (add --yes)"); for (const line of promoteNextSteps(a.version)) console.log(`release/publish: ${line}`); return 0; }
     const dir = mkdtempSync(join(tmpdir(), "moss-promote-"));
     try {
       const privateKey = await signingKey(keychain);
@@ -415,9 +431,11 @@ export async function main(argv: readonly string[], root: string, deps: { proveS
       });
       const up = gh(["gh", "release", "upload", tag, "--repo", REPO, "--clobber", ...files]);
       if (up.status !== 0) throw new Error(`the upload failed: ${up.out.trim()}`);
-      const edit = gh(["gh", "release", "edit", tag, "--repo", REPO, "--prerelease=false", "--latest"]);
+      // The body said "(beta)": the notes become the full release's.
+      const edit = gh(["gh", "release", "edit", tag, "--repo", REPO, "--prerelease=false", "--latest", "--notes", promotedNotes(a.version)]);
       if (edit.status !== 0) throw new Error(`the release edit failed: ${edit.out.trim()}`);
       console.log(`release/publish: ${tag} is the latest release`);
+      for (const line of promoteNextSteps(a.version)) console.log(`release/publish: ${line}`);
       return 0;
     } catch (err) {
       console.error(`release/publish: ${(err as Error).message}`);
