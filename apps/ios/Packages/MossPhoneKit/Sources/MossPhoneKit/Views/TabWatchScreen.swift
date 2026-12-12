@@ -9,6 +9,7 @@ extension TabWatchModel: Identifiable {
 public struct TabWatchScreen: View {
     @Bindable var model: TabWatchModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
 
     public init(model: TabWatchModel) { self.model = model }
 
@@ -34,9 +35,13 @@ public struct TabWatchScreen: View {
                 .aspectRatio(aspect, contentMode: .fit)
                 .background(Theme.softButton, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                // Touches and typing reach the tab only while the person holds it.
+                .overlay { TabTouchSurface(active: model.held) { g, size in model.handle(g, in: size) } }
+                .background { TabKeyboard(active: model.held, onText: { model.type($0) }, onReturn: { model.pressReturn() }, onBackspace: { model.pressBackspace() }).frame(width: 1, height: 1).accessibilityHidden(true) }
                 .accessibilityIdentifier("tab-picture")
 
             status
+            control
             if model.tab.heldByUser {
                 Text("You are using this tab on your computer.").font(.footnote).foregroundStyle(Theme.subtle)
             }
@@ -47,6 +52,7 @@ public struct TabWatchScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
         .task { model.start() }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { model.resume() } }
         .onDisappear { model.stop() }
     }
 
@@ -79,6 +85,30 @@ public struct TabWatchScreen: View {
                 .accessibilityLabel("Live view of \(model.tab.name)")
         } else {
             Color.clear
+        }
+    }
+
+    /// Take over, and while it is held the line that says so and Give back.
+    @ViewBuilder private var control: some View {
+        VStack(spacing: 8) {
+            if model.held {
+                Text(TabWatchModel.holdingWords).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
+                    .accessibilityIdentifier("tab-holding-note")
+                Button("Give back") { Task { await model.giveBack() } }
+                    .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)
+                    .accessibilityIdentifier("tab-give-back")
+            } else if model.canTakeOver {
+                Button("Take over") { Task { await model.takeOver() } }
+                    .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)
+                    .accessibilityIdentifier("tab-take-over")
+            }
+            if let said = model.inputNote {
+                Text(said).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
+                    .accessibilityIdentifier("tab-input-note")
+            }
+            if let note = model.controlNote {
+                Text(note).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
+            }
         }
     }
 

@@ -41,6 +41,28 @@ final class TabWatchTests: XCTestCase {
         XCTAssertNil(quiet.browserTab, "nothing to watch, no button")
     }
 
+    func testOnlyATurnStartingOrEndingLooksAtTheTabsAgain() async throws {
+        let c = fake()
+        let bot = SampleData.bots[0]
+        let m = ConversationModel(source: .bot(bot), client: c)
+        let before = await c.watchableCalls
+        // A turn starts: one look. Many status lines while it runs: none. It ends: one.
+        m.apply(.statusLine(subject: bot.mainSession, line: "Alpha is working"))
+        for i in 0..<20 { m.apply(.statusLine(subject: bot.mainSession, line: "Step \(i)")) }
+        try await Task.sleep(for: .milliseconds(300))
+        let during = await c.watchableCalls
+        XCTAssertEqual(during - before, 1)
+        m.apply(.statusLine(subject: bot.mainSession, line: nil))
+        try await Task.sleep(for: .milliseconds(300))
+        let after = await c.watchableCalls
+        XCTAssertEqual(after - before, 2)
+        // A status line with no turn running, repeated, is not a start.
+        m.apply(.statusLine(subject: bot.mainSession, line: nil))
+        try await Task.sleep(for: .milliseconds(200))
+        let still = await c.watchableCalls
+        XCTAssertEqual(still, after)
+    }
+
     func testAnEngineWithoutTheDoorShowsNoButton() async {
         let c = fake()
         await c.setOffersWatching(false)
@@ -101,6 +123,164 @@ final class TabWatchTests: XCTestCase {
         await until("pictures shown") { plain.framesShown == 3 }
         XCTAssertFalse(plain.relayed)
         plain.stop()
+    }
+
+    // MARK: Taking over
+
+    /// A live model on the fake, with its watch.
+    private func liveModel(_ c: FakeEngineClient) async -> (TabWatchModel, FakeTabWatch) {
+        let m = TabWatchModel(tab: SampleData.alphaTab, client: c)
+        m.start()
+        await until("pictures shown") { m.framesShown == 3 }
+        let w = await c.watches
+        return (m, w[0])
+    }
+
+    func testTakingOverHoldsTheTabAndGivingBackLetsGo() async {
+        let c = fake()
+        let (m, w) = await liveModel(c)
+        XCTAssertTrue(m.canTakeOver)
+        XCTAssertFalse(m.held)
+        await m.takeOver()
+        XCTAssertTrue(m.held)
+        XCTAssertEqual(w.takes, 1)
+        XCTAssertFalse(m.canTakeOver)
+        XCTAssertEqual(TabWatchModel.holdingWords, "You're controlling this tab. The bot waits until you give it back.")
+        await m.giveBack()
+        XCTAssertFalse(m.held)
+        XCTAssertEqual(w.giveBacks, 1)
+        XCTAssertTrue(m.canTakeOver, "it can be taken again")
+        m.stop()
+    }
+
+    func testALeftScreenWhileTheComputerAnswersTheTakeGivesTheTabBack() async throws {
+        let c = fake()
+        let (m, w) = await liveModel(c)
+        w.gateTake()
+        let taking = Task { await m.takeOver() }
+        try await Task.sleep(for: .milliseconds(150))
+        // The person leaves the screen while the computer is still answering.
+        m.stop()
+        w.releaseTake()
+        await taking.value
+        XCTAssertFalse(m.held, "a hold that arrived after the screen was left is not kept")
+        await until("given back") { w.giveBacks >= 1 && !w.held }
+        XCTAssertEqual(w.takes, 1)
+    }
+
+    func testARefusedTakeOverSaysSoAndHoldsNothing() async {
+        let c = fake()
+        await c.setTakeRefused(true)
+        let (m, w) = await liveModel(c)
+        await m.takeOver()
+        XCTAssertFalse(m.held)
+        XCTAssertEqual(m.controlNote, "This tab can't be taken over right now.")
+        m.handle(.tap(CGPoint(x: 10, y: 10)), in: CGSize(width: 100, height: 100))
+        XCTAssertTrue(w.inputs.isEmpty)
+        m.stop()
+    }
+
+    func testATapIsAPressAndARelease_ScaledToTheTabsOwnPixels() async {
+        let c = fake()
+        let (m, w) = await liveModel(c)
+        // Nothing goes to the tab before it is held.
+        m.handle(.tap(CGPoint(x: 160, y: 100)), in: CGSize(width: 320, height: 200))
+        XCTAssertTrue(w.inputs.isEmpty)
+        await m.takeOver()
+        // The tab is 640 x 400 (the stream's config); the picture is drawn 320 x 200 points: a point counts twice.
+        m.handle(.tap(CGPoint(x: 160, y: 100)), in: CGSize(width: 320, height: 200))
+        XCTAssertEqual(w.inputs, [.mouse(.down, x: 320, y: 200, clicks: 1), .mouse(.up, x: 320, y: 200, clicks: 1)])
+        // A point outside the picture is kept inside the tab.
+        m.handle(.tap(CGPoint(x: -5, y: 500)), in: CGSize(width: 320, height: 200))
+        XCTAssertEqual(Array(w.inputs.suffix(2)), [.mouse(.down, x: 0, y: 400, clicks: 1), .mouse(.up, x: 0, y: 400, clicks: 1)])
+        m.stop()
+    }
+
+    func testADragIsAPressMovesAndARelease_AndTwoFingersAreTheWheel() async {
+        let c = fake()
+        let (m, w) = await liveModel(c)
+        await m.takeOver()
+        let surface = CGSize(width: 320, height: 200)
+        m.handle(.dragBegan(CGPoint(x: 10, y: 10)), in: surface)
+        m.handle(.dragMoved(CGPoint(x: 20, y: 30)), in: surface)
+        m.handle(.dragEnded(CGPoint(x: 30, y: 40)), in: surface)
+        XCTAssertEqual(w.inputs, [
+            .mouse(.move, x: 20, y: 20, clicks: nil), .mouse(.down, x: 20, y: 20, clicks: 1),
+            .mouse(.move, x: 40, y: 60, clicks: nil),
+            .mouse(.move, x: 60, y: 80, clicks: nil), .mouse(.up, x: 60, y: 80, clicks: 1),
+        ])
+        // The engine's sign (MOSS Code's view's): fingers dragged up by 10 points are dy -10, in the tab's pixels -20, and the
+        // engine scrolls the page DOWN for a negative dy. Dragged down is positive and scrolls the page up.
+        m.handle(.scroll(at: CGPoint(x: 160, y: 100), dx: 0, dy: -10), in: surface)
+        XCTAssertEqual(w.inputs.last, .wheel(x: 320, y: 200, dx: 0, dy: -20))
+        m.handle(.scroll(at: CGPoint(x: 160, y: 100), dx: 5, dy: 10), in: surface)
+        XCTAssertEqual(w.inputs.last, .wheel(x: 320, y: 200, dx: 10, dy: 20))
+        m.stop()
+    }
+
+    func testTypingSendsTextAndReturnAndBackspaceAsKeys() async {
+        let c = fake()
+        let (m, w) = await liveModel(c)
+        m.type("hello")
+        XCTAssertTrue(w.inputs.isEmpty, "not held: nothing is typed into the tab")
+        await m.takeOver()
+        m.type("héllo")
+        m.type("\n")
+        m.pressBackspace()
+        XCTAssertEqual(w.inputs, [.ime("héllo"), .key(.down, key: "Enter"), .key(.up, key: "Enter"), .key(.down, key: "Backspace"), .key(.up, key: "Backspace")])
+        m.stop()
+    }
+
+    func testTheComputersInputErrorSentenceIsShownBrieflyAndTheHoldStays() async throws {
+        let c = fake()
+        let (m, w) = await liveModel(c)
+        // Not held: nothing is shown.
+        w.failInput("The page isn't taking your input right now.")
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertNil(m.inputNote)
+        await m.takeOver()
+        w.failInput("The page isn't taking your input right now.")
+        await until("the sentence") { m.inputNote == "The page isn't taking your input right now." }
+        XCTAssertTrue(m.held, "the tab stays held: the person can try again or give it back")
+        // The person's next input takes it away.
+        m.type("a")
+        XCTAssertNil(m.inputNote)
+        // An unknown code still shows the computer's sentence.
+        w.failInput("Try again in a moment.", code: "something_new")
+        await until("the second sentence") { m.inputNote == "Try again in a moment." }
+        XCTAssertEqual(TabWatchModel.inputNoteSeconds, 5)
+        await m.giveBack()
+        m.stop()
+    }
+
+    func testLeavingTheScreenGivesTheTabBack() async {
+        let c = fake()
+        let (m, w) = await liveModel(c)
+        await m.takeOver()
+        XCTAssertTrue(w.held)
+        m.stop()
+        XCTAssertFalse(m.held)
+        await until("given back and stopped") { w.giveBacks == 1 && w.stopped }
+        XCTAssertFalse(w.held)
+        // Not held: leaving only stops the watch.
+        let (m2, w2) = await liveModel(fake())
+        m2.stop()
+        await until("stopped") { w2.stopped }
+        XCTAssertEqual(w2.giveBacks, 0)
+    }
+
+    func testTheEndOfTheWatchEndsTheHold() async {
+        let c = fake()
+        await c.setTabScript([.config(codec: .jpeg, width: 640, height: 400, codecString: "jpeg"), .frame(key: true, timestamp: 1, data: SampleData.tabJPEG(shade: 0.9))])
+        let m = TabWatchModel(tab: SampleData.alphaTab, client: c)
+        m.start()
+        await until("a picture") { m.framesShown == 1 }
+        await m.takeOver()
+        XCTAssertTrue(m.held)
+        let w = await c.watches
+        w[0].end(.closed)
+        await until("ended") { m.state == .ended("The tab was closed.") }
+        XCTAssertFalse(m.held, "the computer gives the tab back when the watch ends")
     }
 
     func testVP8IsSaidPlainlyAndTheStreamIsLetGo() async {
@@ -233,6 +413,38 @@ final class TabWatchTests: XCTestCase {
         XCTAssertNotNil(next)
         // A picture of the decoded frame can be put on the display layer's queue.
         if let image = next { XCTAssertNotNil(TabPictureSample.make(image, timestampUs: frames[1].timestamp)) }
+    }
+
+    func testASessionTheSystemInvalidatedIsDroppedAndTheNextKeyframeBuildsANewOne() async throws {
+        let frames = try encodeSamples(frames: 3)
+        let decoder = H264TabDecoder()
+        let first = await decoder.decode(annexB: frames[0].data, key: true, timestampUs: frames[0].timestamp)
+        XCTAssertNotNil(first)
+        // The system invalidates the session in the background: the next frame fails, and the decoder waits for a keyframe.
+        decoder.invalidateSessionForTest()
+        let lost = await decoder.decode(annexB: frames[1].data, key: false, timestampUs: frames[1].timestamp)
+        XCTAssertNil(lost)
+        XCTAssertTrue(decoder.needsKey)
+        // The keyframe carries the same parameter sets as before, and still builds a new session: the video goes on.
+        let again = await decoder.decode(annexB: frames[0].data, key: true, timestampUs: frames[0].timestamp + 1_000_000)
+        XCTAssertNotNil(again)
+        XCTAssertFalse(decoder.needsKey)
+        // Coming back to the front drops the session the same way.
+        decoder.reset()
+        XCTAssertTrue(decoder.needsKey)
+        let resumed = await decoder.decode(annexB: frames[0].data, key: true, timestampUs: frames[0].timestamp + 2_000_000)
+        XCTAssertNotNil(resumed)
+    }
+
+    func testComingBackToTheFrontAsksForAKeyframe() async {
+        let c = fake()
+        let m = TabWatchModel(tab: SampleData.alphaTab, client: c)
+        m.start()
+        await until("pictures shown") { m.framesShown == 3 }
+        let w = await c.watches
+        m.resume()
+        XCTAssertEqual(w[0].keyframeRequests, 1)
+        m.stop()
     }
 
     func testTheModelShowsH264VideoAndAcknowledgesEveryFrame() async throws {

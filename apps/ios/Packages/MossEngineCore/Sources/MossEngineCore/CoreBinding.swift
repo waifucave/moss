@@ -317,6 +317,14 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         }
     }
     func runCommand(name: String) async throws { try await mapped { try await c.runCommand(name: name) } }
+    func nextPhoneItem() async -> PhoneLinkItem? {
+        switch await c.nextPhoneItem() {
+        case .request(let json): return .request(json)
+        case .streamEnded: return .streamEnded
+        case nil: return nil
+        }
+    }
+    func sendPhoneMessage(_ json: String) throws { do { try c.sendPhoneMessage(json: json) } catch { throw linkError(error) } }
     func watchable() async throws -> [MossPhoneKit.ViewableTab] { try await mapped { try await c.watchable().map(Records.tab) } }
     func watchTab(id: String, maxKbps: Int?) async throws -> TabWatching {
         try await mapped { TabWatchImpl(try await c.watchTab(tab: id, maxKbps: maxKbps.map { UInt32(max(0, $0)) })) }
@@ -363,6 +371,8 @@ final class TabWatchImpl: TabWatching, @unchecked Sendable {
             return .config(codec: c, width: Int(width), height: Int(height), codecString: codecString)
         case .frame(let key, let timestampUs, let data):
             return .frame(key: key, timestamp: timestampUs, data: data)
+        case .inputFailed(let message, let code):
+            return .inputFailed(message: message, code: code)
         case .ended(let reason, let message):
             let r: TabEndReason
             switch reason { case .stopped: r = .stopped; case .closed: r = .closed; case .failed: r = .failed; case .linkLost: r = .linkLost; case .broken: r = .broken }
@@ -372,6 +382,26 @@ final class TabWatchImpl: TabWatching, @unchecked Sendable {
     func ack(timestamp: Int64) { try? w.ack(timestampUs: timestamp) }
     func requestKeyframe() { w.requestKeyframe() }
     var relayed: Bool { w.relayed() }
+    func take() async throws { try await mapped { try await w.take() } }
+    func giveBack() async throws { try await mapped { try await w.giveBack() } }
+    func sendInput(_ event: MossPhoneKit.TabInput) throws {
+        let core: MossPhoneCore.TabInput
+        switch event {
+        case .mouse(let action, let x, let y, let clicks):
+            let a: MouseAction
+            switch action { case .down: a = .down; case .up: a = .up; case .move: a = .move; case .enter: a = .enter; case .leave: a = .leave }
+            core = .mouse(action: a, x: x, y: y, button: (action == .down || action == .up) ? .left : nil, clicks: clicks.map { UInt8(clamping: $0) }, modifiers: [])
+        case .wheel(let x, let y, let dx, let dy):
+            core = .wheel(x: x, y: y, dx: dx, dy: dy)
+        case .key(let action, let key):
+            let a: KeyAction
+            switch action { case .down: a = .down; case .up: a = .up; case .char: a = .char }
+            core = .key(action: a, key: key, code: key, modifiers: [])
+        case .ime(let text):
+            core = .ime(text: text)
+        }
+        do { try w.sendInput(event: core) } catch { throw linkError(error) }
+    }
     func stop() { w.stop() }
 }
 
@@ -381,7 +411,7 @@ public enum MossEngine {
     public static let service = "com.waifucave.moss.phone"
 
     /// `relays: false` dials only the addresses the pairing gave (tests on one machine).
-    public static func client(app: MossPhoneKit.PhoneApp, service: String = MossEngine.service, deviceName: String? = nil, relays: Bool = true) -> CoreEngineClient {
+    public static func client(app: MossPhoneKit.PhoneApp, service: String = MossEngine.service, deviceName: String? = nil, relays: Bool = true, phoneBrowser: PhoneBrowserBackend? = nil) -> CoreEngineClient {
         let items = KeychainItems(service: service)
         let name = deviceName ?? "iPhone"
         let factory = CoreFactory(
@@ -395,6 +425,6 @@ public enum MossEngine {
             visible: { visibleText(text: $0, name: false) },
             visibleName: { visibleText(text: $0, name: true) }
         )
-        return CoreEngineClient(factory: factory, app: app)
+        return CoreEngineClient(factory: factory, app: app, phoneBrowser: phoneBrowser, phoneName: name)
     }
 }

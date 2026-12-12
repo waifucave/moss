@@ -383,6 +383,7 @@ import { CORE_VERSION } from "./version";
 import { applyLoginShellPath, describeLoginShellPath, profileDigest, profileStamps, startLoginShellRefresh, type LoginShellPathDeps } from "./login-shell-path";
 import { zshenvZdotdir } from "./fence/run-later";
 import { describeDeadLegacyFiles, findDeadLegacyFiles } from "./migration/dead-legacy-files";
+import { installUnhandledRejectionGuard } from "./unhandled-rejections";
 
 export { CORE_VERSION } from "./version";
 
@@ -6424,6 +6425,8 @@ export function stopOnSignals(daemon: RunningDaemon): void {
 }
 
 if (import.meta.main) {
+  // A source run of this file is an engine's own entry: a stray rejection is logged and counted, not the end of every session.
+  installUnhandledRejectionGuard();
   const daemon = await startDaemon();
   stopOnSignals(daemon);
 }

@@ -39,7 +39,8 @@ export interface EditorLike {
    *  editor counts it as saved), else as a copy. */
   save(format: string): Promise<{ name: string; bytes: Uint8Array }>;
   /** The document's bytes in `format` as a copy named `name`: the document keeps its own file. */
-  copy(format: string, name: string): Promise<{ name: string; bytes: Uint8Array }>;
+  /** A copy of the shown document under `name`. With `confirm`, the shown document must first be the one Office opened. */
+  copy(format: string, name: string, confirm?: boolean): Promise<{ name: string; bytes: Uint8Array }>;
   /** Tells the editor the file was stored under `name` (the shared contract's `saved`). */
   saved(name: string): void;
   onChange(fn: () => void): () => void;
@@ -466,10 +467,10 @@ export class Editor implements EditorLike {
     });
   }
 
-  copy(format: string, name: string): Promise<{ name: string; bytes: Uint8Array }> {
+  copy(format: string, name: string, confirm = false): Promise<{ name: string; bytes: Uint8Array }> {
     return this.#inLine(async () => {
       // A copy under the open document's own name may be written over its file: the shown document must be that one.
-      if (this.#bound?.names.has(nameKey(name))) await this.#assertBound();
+      if (confirm || this.#bound?.names.has(nameKey(name))) await this.#assertBound();
       return this.#copy(format, name);
     });
   }

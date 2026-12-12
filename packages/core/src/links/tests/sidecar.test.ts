@@ -140,7 +140,10 @@ describe.skipIf(!built)("link sidecar (iroh on loopback)", () => {
 
     // A restart: the same key and pairing, a new sidecar on a new port, and the link comes back.
     const id = b.key.id;
+    const before = await a.transport.connect(id);
     await b.close();
+    // The old connection has gone down here before the new one is waited for, so the request below never goes out on it.
+    await waitFor(() => !before.view().up, 15_000);
     b = await start(1, "Laptop");
     expect(b.key.id).toBe(id);
     expect(b.registry.get(a.key.id)?.revokedAt).toBeUndefined();
@@ -461,6 +464,11 @@ describe.skipIf(!built)("link sidecar (iroh on loopback)", () => {
         await Bun.sleep(25);
       }
     })();
+    // The two loops are awaited only after the transfer. From the moment they run each has a handler, so a link that drops
+    // mid-transfer fails the row once, with the write's error below, and is not also reported as a rejection nobody handled:
+    // each loop's own failure still comes back at the `Promise.all` after it.
+    asking.catch(() => undefined);
+    sampling.catch(() => undefined);
     await writing;
     done = true;
     await Promise.all([asking, sampling]);

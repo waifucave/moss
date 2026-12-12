@@ -10,7 +10,7 @@
 //!   other stream is reset as before. The computer opens the stream before its answer reaches the phone, so a
 //!   `browser.stream` stream that arrives while a `watch_tab` call is in flight waits for that answer (a few seconds, a
 //!   few streams at most); with no call in flight it is reset at once.
-//! * What the computer sends is bounded and never trusted: a link frame is at most `net::MAX_FRAME`, a stream frame's
+//! * What the computer sends is bounded and never trusted: a link frame is at most a stream frame's header and `MAX_PAYLOAD`, a stream frame's
 //!   own length is checked against it and against `MAX_PAYLOAD`, a config and an end are at most `SMALL_PAYLOAD`, and
 //!   what is read but not yet taken by the app is at most `QUEUE_FRAMES` frames and `QUEUE_BYTES` bytes (the reader
 //!   stops reading, and the stream's own flow control stops the computer). A frame that isn't one ends that watch and
@@ -32,7 +32,8 @@ use iroh::endpoint::{RecvStream, SendStream, VarInt};
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot, watch, Notify, OwnedSemaphorePermit, Semaphore};
 
-use super::{Inner, Session, DIAL_TIMEOUT, HELLO_TIMEOUT};
+use super::{tab_input, Inner, Session, DIAL_TIMEOUT, HELLO_TIMEOUT};
+use super::tab_input::{parse_replies, InputQueue, TabInput, LINE_MAX};
 use crate::{
     cbor::Cbor,
     error::CoreError,
@@ -47,6 +48,8 @@ const FRAME_VERSION: u8 = 1;
 const HEADER: usize = 16;
 /// The most a stream frame's payload may be (`STREAM_MAX_PAYLOAD`: 16 MiB).
 pub const MAX_PAYLOAD: usize = 16 * 1024 * 1024;
+/// The most one link frame holding a stream frame may be: its header and the largest payload.
+const FRAME_MAX: usize = HEADER + MAX_PAYLOAD;
 /// A config's or an ended frame's JSON is small; anything longer than this is not one.
 const SMALL_PAYLOAD: usize = 64 * 1024;
 /// A picture's sides and area (`MAX_VIEWPORT_PIXELS`, 7680x4320), as the engine holds them.
@@ -67,6 +70,7 @@ const PARK_MAX: Duration = Duration::from_secs(15);
 const PARKED_MAX: usize = 4;
 const ARRIVE_MAX: Duration = Duration::from_secs(15);
 const STOP_CALL: Duration = Duration::from_secs(5);
+const TAKE_CALL: Duration = Duration::from_secs(30);
 
 // ---------------------------------------------------------------------------------------------------------------
 // What the app sees
@@ -102,6 +106,9 @@ pub enum TabEnd {
 pub enum TabFrame {
     /// The encoder's settings. For `Jpeg` the width and height are the tab's viewport; the picture's own size is the one to draw at.
     Config { codec: TabCodec, width: u32, height: u32, codec_string: String },
+    /// The computer says the page isn't taking the person's input right now (a line it wrote back on the input stream, once
+    /// for a run of failures): show its sentence. The tab stays taken; the person can try again or give it back.
+    InputFailed { computers_message: String, code: String },
     /// One encoded frame; acknowledge it with `ack(timestamp_us)` once it is decoded or dropped.
     Frame { key: bool, timestamp_us: i64, data: Vec<u8> },
     /// The last thing a watch brings; `next_frame` returns None after it.
@@ -270,6 +277,9 @@ pub(super) struct WatchShared {
     arrived: StdMutex<Option<oneshot::Sender<()>>>,
     /// What the answer and the stream's meta said about the path (a relay, stills).
     path: StdMutex<PathNote>,
+    /// The person holds the tab (`take`), and the stream of their input to it (`tab_input.rs`).
+    held: AtomicBool,
+    input: StdMutex<Option<Arc<InputQueue>>>,
 }
 
 struct AckState {
@@ -299,6 +309,8 @@ impl WatchShared {
             acks: StdMutex::new(AckState { outstanding: VecDeque::new(), newest: 0, out: Some(out), out_rx: Some(out_rx) }),
             arrived: StdMutex::new(Some(arrived)),
             path: StdMutex::new(PathNote::default()),
+            held: AtomicBool::new(false),
+            input: StdMutex::new(None),
         });
         (w, arrived_rx)
     }
@@ -307,8 +319,17 @@ impl WatchShared {
         *self.stop_rx.borrow()
     }
 
+    /// The person's input stream ends (what was queued is still written) and the tab is no longer held from here.
+    fn drop_input(&self) {
+        self.held.store(false, Ordering::Release);
+        if let Some(q) = self.input.lock().unwrap_or_else(PoisonError::into_inner).take() {
+            q.close();
+        }
+    }
+
     /// Stops the watch for the app and every task of it, and closes its ack queue.
     fn stop(&self) {
+        self.drop_input();
         let _ = self.stop_tx.send(true);
         self.acks.lock().unwrap_or_else(PoisonError::into_inner).out = None;
     }
@@ -449,15 +470,25 @@ impl Drop for CallGuard {
 struct StopOnDrop {
     s: Arc<Session>,
     tab: String,
+    shared: Arc<WatchShared>,
     armed: bool,
 }
 
 impl Drop for StopOnDrop {
     fn drop(&mut self) {
         if self.armed {
+            // The watch never came to be held: its entry goes too, so the tab can be watched again and a late stream
+            // finds nobody to claim it.
+            release_watch(&self.s.watches, &self.shared);
             stop_call(self.s.clone(), std::mem::take(&mut self.tab));
         }
     }
+}
+
+/// A watch that is given up before the app holds it: unregistered, and every task of it told to stop.
+fn release_watch(book: &WatchBook, shared: &WatchShared) {
+    book.remove(&shared.stream);
+    shared.stop();
 }
 
 /// `browser.stream` with `on: false`, best effort, on the core's runtime.
@@ -492,11 +523,10 @@ impl Inner {
         // second call for the same tab and device with the same stream).
         s.watches.register(&shared)?;
         drop(call);
-        let mut guard = StopOnDrop { s: s.clone(), tab: tab.to_string(), armed: true };
+        let mut guard = StopOnDrop { s: s.clone(), tab: tab.to_string(), shared: shared.clone(), armed: true };
         let arrived = tokio::time::timeout(ARRIVE_MAX, arrived).await;
         if !matches!(arrived, Ok(Ok(()))) {
-            s.watches.remove(&stream);
-            shared.stop();
+            // The guard, dropped here, unregisters it and tells the computer to stop.
             return Err(CoreError::offline("the computer didn't open the stream"));
         }
         guard.armed = false;
@@ -537,6 +567,8 @@ impl Inner {
             let _ = recv.stop(VarInt::from_u32(RESET_ABORTED));
             stop_call(s.clone(), w.tab.clone());
         }
+        // The watch is over: the computer gives the tab back by itself, and the input stream ends.
+        w.drop_input();
         // Closing the sender ends the receiver after the frames queued; the app's `ack` writes nothing after this.
         w.tx.lock().unwrap_or_else(PoisonError::into_inner).take();
         w.acks.lock().unwrap_or_else(PoisonError::into_inner).out = None;
@@ -553,7 +585,7 @@ async fn pump(s: &Session, w: &WatchShared, recv: &mut RecvStream) -> (Option<Ta
             return (None, false);
         }
         let read = tokio::select! {
-            r = net::read_frame(recv, net::MAX_FRAME) => r,
+            r = net::read_frame(recv, FRAME_MAX) => r,
             _ = stop.changed() => return (None, false),
         };
         let f = match read {
@@ -578,6 +610,32 @@ async fn pump(s: &Session, w: &WatchShared, recv: &mut RecvStream) -> (Option<Ta
             Err(_) => return broken(),
         }
     }
+}
+
+/// Reads what the computer writes back on the input stream until it ends or the watch stops: one link frame of at most
+/// `LINE_MAX` bytes at a time, each reply handed to the app. A frame longer than that is refused, and nothing more is read
+/// from this stream (the input itself goes on being written).
+async fn input_replies(w: Arc<WatchShared>, mut recv: RecvStream) {
+    let mut stop = w.stop_rx.clone();
+    loop {
+        let read = tokio::select! {
+            r = net::read_frame(&mut recv, LINE_MAX) => r,
+            _ = stop.changed() => return,
+        };
+        match read {
+            Ok(Some(f)) => {
+                let Some(replies) = parse_replies(&f) else { break };
+                for r in replies {
+                    if !w.deliver(TabFrame::InputFailed { computers_message: r.computers_message, code: r.code }).await {
+                        return;
+                    }
+                }
+            }
+            Ok(None) | Err(CoreError::Offline { .. }) => return,
+            Err(_) => break,
+        }
+    }
+    let _ = recv.stop(VarInt::from_u32(RESET_ABORTED));
 }
 
 /// What a stream the computer broke ends with.
@@ -670,6 +728,82 @@ impl TabWatch {
         self.shared.request_keyframe();
     }
 
+    // Taking over the tab (tab_input.rs): a "tab watch" section of its own.
+
+    /// Whether the tab is held from here (`take` worked and it wasn't given back or the watch ended).
+    pub fn is_held(&self) -> bool {
+        self.shared.held.load(Ordering::Acquire)
+    }
+
+    /// Takes the tab over (`browser.take`): the bot pauses, and `send_input` reaches the tab. Opens the input stream. The
+    /// watch must be running. Taking a tab already held from here is a no-op.
+    pub async fn take(&self) -> Result<(), CoreError> {
+        let (shared, session) = (self.shared.clone(), self.session.clone());
+        crate::runtime::spawn(async move {
+            if shared.stopped() || shared.over.load(Ordering::Acquire) {
+                return Err(CoreError::Closed { reason: "the watch has ended".into() });
+            }
+            if shared.held.swap(true, Ordering::AcqRel) {
+                return Ok(());
+            }
+            let r = session.request("browser.take", json!({ "id": shared.tab, "stream": shared.stream }), Some(TAKE_CALL)).await;
+            let taken = match r {
+                Ok(v) if v.is_object() && v.get("ok").and_then(Value::as_bool) != Some(false) => Ok(()),
+                Ok(_) => Err(CoreError::refused("the computer didn't let this phone take the tab")),
+                Err(e) => Err(e),
+            };
+            if let Err(e) = taken {
+                shared.held.store(false, Ordering::Release);
+                return Err(e);
+            }
+            match tab_input::open(&session, &shared.stream).await {
+                Ok((q, recv)) => {
+                    tokio::spawn(input_replies(shared.clone(), recv));
+                    *shared.input.lock().unwrap_or_else(PoisonError::into_inner) = Some(q);
+                    // Given back, or the watch ended, while the stream opened.
+                    if !shared.held.load(Ordering::Acquire) || shared.stopped() {
+                        shared.drop_input();
+                    }
+                    Ok(())
+                }
+                Err(e) => {
+                    shared.held.store(false, Ordering::Release);
+                    let tab = shared.tab.clone();
+                    let _ = session.request("browser.giveBack", json!({ "id": tab }), Some(TAKE_CALL)).await;
+                    Err(e)
+                }
+            }
+        })
+        .await
+    }
+
+    /// Gives the tab back (`browser.giveBack`): what was queued is written first, then the bot goes on. A tab not held
+    /// from here is a no-op. The computer also gives it back by itself when the watch ends.
+    pub async fn give_back(&self) -> Result<(), CoreError> {
+        let (shared, session) = (self.shared.clone(), self.session.clone());
+        crate::runtime::spawn(async move {
+            if !shared.held.swap(false, Ordering::AcqRel) {
+                return Ok(());
+            }
+            let q = shared.input.lock().unwrap_or_else(PoisonError::into_inner).take();
+            if let Some(q) = q {
+                q.finish().await;
+            }
+            session.request("browser.giveBack", json!({ "id": shared.tab }), Some(TAKE_CALL)).await.map(|_| ())
+        })
+        .await
+    }
+
+    /// The person's input to the tab, in the tab's own coordinates (the stream config's width and height). Refused while
+    /// the tab isn't held from here. Moves and wheel steps may be dropped when the link is slow; clicks and keys never are.
+    pub fn send_input(&self, event: TabInput) -> Result<(), CoreError> {
+        let q = self.shared.input.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        match q {
+            Some(q) if self.shared.held.load(Ordering::Acquire) => q.push(&event),
+            _ => Err(CoreError::refused("the tab isn't taken over from this phone")),
+        }
+    }
+
     /// Stops watching: the computer is told (unless the watch ended by itself), the stream is reset, and `next_frame`
     /// returns None. Safe to call again.
     pub fn stop(&self) {
@@ -720,6 +854,14 @@ mod tests {
         assert_eq!(parse_frame(&end, true), Ok(Some(TabFrame::Ended { reason: TabEnd::Closed, computers_message: Some("the tab closed".into()) })));
         let odd = frame(3, 0, 0, br#"{"reason":"something new"}"#);
         assert_eq!(parse_frame(&odd, true), Ok(Some(TabFrame::Ended { reason: TabEnd::Failed, computers_message: None })));
+    }
+
+    #[test]
+    fn the_largest_legal_frame_parses_and_the_read_cap_holds_it() {
+        let biggest = frame(2, 1, 9, &vec![7u8; MAX_PAYLOAD]);
+        assert!(biggest.len() <= FRAME_MAX, "the cap on a link frame leaves room for the header");
+        assert_eq!(FRAME_MAX, MAX_PAYLOAD + 16);
+        assert!(matches!(parse_frame(&biggest, true), Ok(Some(TabFrame::Frame { key: true, timestamp_us: 9, .. }))));
     }
 
     #[test]
@@ -829,6 +971,17 @@ mod tests {
         let (w2, _a) = WatchShared::new("bs_2".into(), "tab1".into());
         assert!(book.register(&w2).is_err());
         drop(w);
+    }
+
+    #[tokio::test]
+    async fn a_watch_given_up_before_it_is_held_is_unregistered_and_its_stream_goes_unclaimed() {
+        let (w, book, _out) = watch_for_test();
+        release_watch(&book, &w);
+        assert!(w.stopped());
+        // Nobody claims its stream any more, and the tab can be watched again.
+        assert!(book.claim("bs_1", "tab1").await.is_none());
+        let (w2, _a) = WatchShared::new("bs_2".into(), "tab1".into());
+        assert!(book.register(&w2).is_ok());
     }
 
     #[tokio::test]

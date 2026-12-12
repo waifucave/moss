@@ -17,6 +17,7 @@ import { ACTIVE_IDS, ACTIVE_NAMES, ACTIVE_POINT, ACTIVE_TITLE, activeWrong, writ
 import { FIGURE_PACK_STEP, FIGURE_REACTS_STEP, FIGURE_RENDERER_STEP, GENERAL_POINTS_STEP, figurePackStep, figureReactsStep, figureRendererStep, generalPointsStep, type FigureCtx } from "./figure-steps";
 import { cardLogLines, laterPictures, loadNote, sealedFrameLine } from "./card-diagnosis";
 import { cardShownJs } from "./island-shown";
+import { retakeUntilPainted } from "./paint-retry";
 import { holdCard } from "./hold-card";
 import { linesSince } from "./log-since";
 import { scaled } from "./time-scale";
@@ -844,11 +845,15 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       if (raw !== null) fail(`the island's card shows raw JSON: "${words.slice(Math.max(0, raw.index - 20), raw.index + 40).replace(/\n/g, " ")}"`);
       // The picture of the island: more than one colour in it (a black or empty rectangle is one), measured over the whole
       // page the app drew (the island's window, which is transparent outside the card).
+      // Taken again until it is painted, within 10 s times the scale (the card's frames are painted a moment after their words on a loaded runner); a picture still under 3 colours then fails.
       await sleep(600);
-      const shot = (await cdp.send("Page.captureScreenshot", { format: "png" }, surfacePage.session)) as { data: string };
-      const { colours, width, height } = distinctColours(Buffer.from(shot.data, "base64"));
+      const painted = await retakeUntilPainted(async () => {
+        const shot = (await cdp.send("Page.captureScreenshot", { format: "png" }, surfacePage.session)) as { data: string };
+        return distinctColours(Buffer.from(shot.data, "base64"));
+      }, { min: 3, withinMs: scaled(10_000), everyMs: 500 });
+      const { colours, width, height } = painted.shot;
       if (colours < 3) fail(`the island's picture (${width}x${height}) has ${colours} colour(s): an empty or one-colour card [plugins/moss/plugins/island/src/ui/CardContent.tsx, apps/desktop/src/layer/moss/hosts.tsx APP_KIT]${await diagnose()}`);
-      said = `${frames} sealed frames, words "${words.replace(/\s+/g, " ").slice(0, 70)}", ${colours} colours in a ${width}x${height} picture; idle ${idle} surface requests in ${IDLE_MS / 1000} s`;
+      said = `${frames} sealed frames, words "${words.replace(/\s+/g, " ").slice(0, 70)}", ${colours} colours in a ${width}x${height} picture (first full paint after ${painted.waitedMs + 600} ms from the words); idle ${idle} surface requests in ${IDLE_MS / 1000} s`;
       } finally { await hold.stop(); }
     });
     if (/window: shown while headless/.test(ctx.appLog())) fail("a window was shown while headless");

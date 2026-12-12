@@ -311,13 +311,19 @@ public actor FakeEngineClient: EngineClient {
     /// The next watches are over a slow relay (stills only).
     private var relayedWatches = false
     public func setRelayed(_ on: Bool) { relayedWatches = on }
+    /// The next watches refuse a take-over.
+    private var takeRefused = false
+    public func setTakeRefused(_ on: Bool) { takeRefused = on }
     /// The watches started, in order: tests read what each was acknowledged with.
     public private(set) var watches: [FakeTabWatch] = []
     /// A computer that offers no watching (an older engine): the next `watchableTabs` throws.
     public private(set) var offersWatching = true
     public func setOffersWatching(_ on: Bool) { offersWatching = on }
 
+    /// How many times the tabs were listed.
+    public private(set) var watchableCalls = 0
     public func watchableTabs() async throws -> [ViewableTab] {
+        watchableCalls += 1
         // Not through `maybeFail`: a screen asks this on its own and must not spend a failure meant for another call.
         guard offersWatching else { throw Failure("no such door") }
         if case .unreachable = connection { throw Failure("unreachable") }
@@ -327,6 +333,7 @@ public actor FakeEngineClient: EngineClient {
         try await maybeFail()
         guard scenario == .browserTab, id == SampleData.alphaTab.id else { throw Failure("no such tab") }
         let w = FakeTabWatch(pieces: tabScript ?? SampleData.tabPieces, relayed: relayedWatches)
+        w.refusesTake = takeRefused
         watches.append(w)
         return w
     }
@@ -500,6 +507,12 @@ public final class FakeTabWatch: TabWatching, @unchecked Sendable {
     private var _acked: [Int64] = []
     private var _stopped = false
     private var _keyframeRequests = 0
+    private var _held = false
+    private var _inputs: [TabInput] = []
+    private var _takes = 0
+    private var _giveBacks = 0
+    /// The next `take` is refused.
+    public var refusesTake = false
     /// Whether this scripted watch is over a slow relay.
     public let relayed: Bool
 
@@ -517,7 +530,37 @@ public final class FakeTabWatch: TabWatching, @unchecked Sendable {
     public var keyframeRequests: Int { lock.withLock { _keyframeRequests } }
     public func requestKeyframe() { lock.withLock { _keyframeRequests += 1 } }
 
+    private var takeGate: AsyncStream<Void>.Continuation?
+    private var takeWaiting: AsyncStream<Void>?
+    /// The next `take` waits until `releaseTake()` (the computer is slow to answer).
+    public func gateTake() {
+        let (s, c) = AsyncStream<Void>.makeStream()
+        lock.withLock { takeWaiting = s; takeGate = c }
+    }
+    public func releaseTake() { let c = lock.withLock { takeGate }; c?.yield(); c?.finish() }
+
+    public struct TakeRefused: Error, Equatable { public init() {} }
+    public struct NotHeld: Error, Equatable { public init() {} }
+    public var held: Bool { lock.withLock { _held } }
+    public var takes: Int { lock.withLock { _takes } }
+    public var giveBacks: Int { lock.withLock { _giveBacks } }
+    /// The input sent while held, in order.
+    public var inputs: [TabInput] { lock.withLock { _inputs } }
+    public func take() async throws {
+        if let waiting = lock.withLock({ takeWaiting }) { lock.withLock { takeWaiting = nil }; for await _ in waiting { break } }
+        if refusesTake { throw TakeRefused() }
+        lock.withLock { _held = true; _takes += 1 }
+    }
+    public func giveBack() async throws { lock.withLock { if _held { _giveBacks += 1 }; _held = false } }
+    public func sendInput(_ event: TabInput) throws {
+        try lock.withLock { guard _held else { throw NotHeld() }; _inputs.append(event) }
+    }
+
     public func nextPiece() async -> TabPiece? { await iterator.next() }
+    /// The computer says the page isn't taking the input.
+    public func failInput(_ message: String, code: String = "input_failed") { continuation.yield(.inputFailed(message: message, code: code)) }
+    /// The computer ends the watch (the tab closed, ...): the next piece is the end.
+    public func end(_ reason: TabEndReason) { continuation.yield(.ended(reason: reason, message: nil)) }
     public func ack(timestamp: Int64) { lock.withLock { _acked.append(timestamp) } }
     public func stop() {
         lock.withLock { _stopped = true }
