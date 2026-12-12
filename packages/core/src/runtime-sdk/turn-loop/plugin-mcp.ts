@@ -338,7 +338,7 @@ export const MCP_FIRST_TURN_BUNDLED_WAIT_MS = 3_000;
 
 /** The one line a first turn that went ahead without some bundled plugins' tools carries: which are still loading. */
 export function toolsLoadingNote(names: readonly string[]): string {
-  return `${names.join(", ")}'s tools are still loading; they will be available from your next turn.`;
+  return `Tools still loading: ${names.join(", ")}. They will be available from your next turn.`;
 }
 
 /** The plugins' `host` MCP servers for bots: listed, placed and called through the plugin host. */
@@ -378,6 +378,8 @@ export class PluginMcp {
   readonly #startingGaveUp = new Set<string>();
   /** The first turn after this start has been held (or not needed holding) for the bundled plugins' listings. */
   #firstTurnHeld = false;
+  /** The bundled plugins' ids the first turn's hold ended without, until a session's turn takes them (`takeFirstTurnLeft`). */
+  #firstTurnLeft: string[] = [];
   readonly #off: Unsubscribe;
   /** Told when what the servers list changed (a listing published, a server dropped or stopped): `watchListing`. */
   readonly #listingWatchers = new Listeners<void>();
@@ -837,18 +839,29 @@ export class PluginMcp {
   /** Waits, at most `timeoutMs`, for the first listing of every server wanted but not yet listed (one just installed
    *  or enabled), so a turn that starts right after it sees its tools. A server whose last listing failed isn't
    *  waited for. */
-  async settled(timeoutMs: number, signal?: AbortSignal): Promise<string[]> {
-    if (signal?.aborted) return [];
+  async settled(timeoutMs: number, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) return;
     const began = Date.now();
     await this.#startingSettled(Math.min(timeoutMs, MCP_STARTING_PLUGIN_WAIT_MS), signal);
-    if (signal?.aborted) return [];
+    if (signal?.aborted) return;
     await this.#settledListings(timeoutMs, signal);
     // The first turn after the start only: the bundled plugins' lists, inside what is left of the first-turn bound.
     if (!this.#firstTurnHeld) {
       this.#firstTurnHeld = true;
-      return this.#bundledFirstTurn(MCP_FIRST_TURN_BUNDLED_WAIT_MS - (Date.now() - began), signal);
+      await this.#bundledFirstTurn(MCP_FIRST_TURN_BUNDLED_WAIT_MS - (Date.now() - began), signal);
     }
-    return [];
+  }
+
+  /** The display names of the bundled plugins the first turn went ahead without that are still unlisted now, handed out once:
+   *  a session's turn takes them, and a second call (or a turn after they are all listed) gets none. */
+  takeFirstTurnLeft(): string[] {
+    const ids = this.#firstTurnLeft;
+    this.#firstTurnLeft = [];
+    const unlisted = new Set(this.#bundledUnlisted().map((x) => x.pluginId));
+    return ids.filter((id) => unlisted.has(id)).map((id) => {
+      const name = this.#o.registry.get(id)?.manifest?.name;
+      return typeof name === "string" ? name : name?.en ?? id;
+    });
   }
 
   async #settledListings(timeoutMs: number, signal?: AbortSignal): Promise<void> {
@@ -881,9 +894,9 @@ export class PluginMcp {
   }
 
   /** The first turn after a start: waits, at most `boundMs`, until every bundled server is listed, then goes ahead and says so once.
-   *  Answers the display names of the plugins still unlisted when it goes ahead (empty when all are listed). */
-  async #bundledFirstTurn(boundMs: number, signal?: AbortSignal): Promise<string[]> {
-    if (this.#closed || boundMs <= 0 || this.#bundledUnlisted().length === 0) return [];
+   *  The plugins still unlisted when it goes ahead are kept for `takeFirstTurnLeft`. */
+  async #bundledFirstTurn(boundMs: number, signal?: AbortSignal): Promise<void> {
+    if (this.#closed || boundMs <= 0 || this.#bundledUnlisted().length === 0) return;
     // A server not wanted yet (the first refresh has not run) starts listing now; one already listing is joined.
     if (this.#bundledUnlisted().some(({ key }) => !this.#want.has(key))) this.refresh().catch((err: unknown) => this.#o.log?.(`plugin MCP: the first turn's listing failed: ${err instanceof Error ? err.message : String(err)}`));
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -897,13 +910,10 @@ export class PluginMcp {
     });
     clearTimeout(timer);
     for (const off of offs) off();
-    if (signal?.aborted || this.#closed) return [];
+    if (signal?.aborted || this.#closed) return;
     const left = [...new Set(this.#bundledUnlisted().map((x) => x.pluginId))];
     if (left.length > 0) this.#o.log?.(`plugin MCP: the first turn after the start went ahead without the tools of ${left.join(", ")} (not listed after ${MCP_FIRST_TURN_BUNDLED_WAIT_MS} ms); the session opens again with them once they are listed`);
-    return left.map((id) => {
-      const name = this.#o.registry.get(id)?.manifest?.name;
-      return typeof name === "string" ? name : name?.en ?? id;
-    });
+    this.#firstTurnLeft = left;
   }
 
   /** Servers this computer serves that hold no listing, whose plugin the host says is starting (`HostedState`). */

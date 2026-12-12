@@ -1380,7 +1380,8 @@ test("the first turn after a start waits for a bundled plugin whose tools list l
     expect(names(mcp)).toEqual([]);
     const t0 = Date.now();
     // Every bundled plugin listed inside the bound: nothing is still loading, so the turn carries no line.
-    expect(await mcp.settled(5_000)).toEqual([]);
+    await mcp.settled(5_000);
+    expect(mcp.takeFirstTurnLeft()).toEqual([]);
     const took = Date.now() - t0;
     expect(took).toBeGreaterThanOrEqual(600);
     expect(took).toBeLessThan(MCP_FIRST_TURN_BUNDLED_WAIT_MS);
@@ -1403,9 +1404,13 @@ test("the first turn goes ahead at the bound when a bundled plugin lists later, 
   try {
     const t0 = Date.now();
     // The turn that went ahead is told which plugins are still loading, once: later turns are told nothing.
-    const loading = await mcp.settled(1_000);
+    await mcp.settled(1_000);
+    const loading = mcp.takeFirstTurnLeft();
     expect(loading).toEqual(["moss/web"]);
-    expect(toolsLoadingNote(loading)).toBe("moss/web's tools are still loading; they will be available from your next turn.");
+    expect(toolsLoadingNote(loading)).toBe("Tools still loading: moss/web. They will be available from your next turn.");
+    expect(toolsLoadingNote(["Web", "Browser"])).toBe("Tools still loading: Web, Browser. They will be available from your next turn.");
+    // Handed out once.
+    expect(mcp.takeFirstTurnLeft()).toEqual([]);
     const took = Date.now() - t0;
     expect(took).toBeGreaterThanOrEqual(MCP_FIRST_TURN_BUNDLED_WAIT_MS - 100);
     expect(took).toBeLessThan(MCP_FIRST_TURN_BUNDLED_WAIT_MS + 1_500);
@@ -1413,9 +1418,40 @@ test("the first turn goes ahead at the bound when a bundled plugin lists later, 
     expect(lines.filter((l) => l.includes("first turn after the start went ahead without the tools of moss/web"))).toHaveLength(1);
     // The next turn is not held by this rule (its own wait is the caller's 100 ms, for the listing still going).
     const t1 = Date.now();
-    expect(await mcp.settled(100)).toEqual([]);
+    await mcp.settled(100);
+    expect(mcp.takeFirstTurnLeft()).toEqual([]);
     expect(Date.now() - t1).toBeLessThan(1_000);
     expect(lines.filter((l) => l.includes("first turn after the start"))).toHaveLength(1);
+  } finally {
+    mcp.close();
+  }
+}, 20_000);
+
+test("the plugins left behind are named by their manifest name, kept until a session takes them, and only those still unlisted then", async () => {
+  const registry = fakeRegistry([entry("moss/web", "web", { type: "host" })], { "moss/web": "/nonexistent" }, { "moss/web": { name: { en: "Web", de: "Netz" } } });
+  const fake = fakeHost();
+  fake.gate((_p, server) => (server === "web" ? new Promise<void>((r) => setTimeout(r, 4_000)) : undefined));
+  const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio", log: () => {}, listTimeoutMs: 20_000 });
+  try {
+    // A caller that never takes them (the agents' bridge) leaves them for the next session turn.
+    await mcp.settled(1_000);
+    await mcp.settled(100);
+    expect(mcp.takeFirstTurnLeft()).toEqual(["Web"]);
+    expect(mcp.takeFirstTurnLeft()).toEqual([]);
+  } finally {
+    mcp.close();
+  }
+}, 20_000);
+
+test("plugins listed by the time a session takes them are not named", async () => {
+  const registry = fakeRegistry([entry("moss/web", "web", { type: "host" })], { "moss/web": "/nonexistent" }, { "moss/web": { name: "Web" } });
+  const fake = fakeHost();
+  fake.gate((_p, server) => (server === "web" ? new Promise<void>((r) => setTimeout(r, 4_000)) : undefined));
+  const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio", log: () => {}, listTimeoutMs: 20_000 });
+  try {
+    await mcp.settled(1_000);
+    await new Promise<void>((r) => { const t = setInterval(() => { if (names(mcp).length > 0) { clearInterval(t); r(); } }, 50); });
+    expect(mcp.takeFirstTurnLeft()).toEqual([]);
   } finally {
     mcp.close();
   }
