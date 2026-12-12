@@ -3,13 +3,15 @@
 // after a crash:
 //   macOS:   launchctl kickstart gui/<uid>/<label>; if the job isn't loaded (login start off, or after
 //            a bootout), launchctl bootstrap from the login item or the parked plist
-//   Linux:   systemctl --user start moss-core.service
+//   Linux:   systemctl --user start moss-core.service; with no user service manager to reach (no systemctl, no user bus: a
+//            container, WSL without systemd), the engine's own `supervise`, started directly in a session of its own
 //   Windows: schtasks /Run /TN \MOSS\moss-core
 // The app's side calls this as `moss-core daemon start` when no daemon answers, and so does the CLI.
-import { existsSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { launchdPlistToLoad } from "./manager";
-import { launchdDomain, schtasksExe, type Runner } from "./live";
-import { LAUNCHD_PROCESS_TYPE, loginLabel, loginUnitPath, schtasksTaskName, systemdUnitName, type LoginSpec } from "./render";
+import { hasUserManager, launchdDomain, schtasksExe, type Runner } from "./live";
+import { LAUNCHD_PROCESS_TYPE, SUPERVISE_ARGS, loginLabel, loginUnitPath, schtasksTaskName, systemdUnitName, type LoginSpec } from "./render";
 
 export type DaemonStartResult = "started" | "not-installed" | "failed";
 
@@ -25,7 +27,37 @@ function itemSaysType(plist: string): boolean {
   try { return readFileSync(plist, "utf8").includes(`<key>ProcessType</key><string>${LAUNCHD_PROCESS_TYPE}</string>`); } catch { return false; }
 }
 
-export async function startDaemonThroughOs(spec: LoginSpec, run: Runner): Promise<DaemonStartResult> {
+/** Starts the engine's own entry detached from the caller and returns its pid. A seam: a test records the start instead of making it. */
+export type EngineSpawner = (argv: readonly string[], env: Record<string, string>, logFile: string) => number | undefined;
+
+/** The environment the engine's unit would give it: the caller's, without the app shell's own variables, and `MOSS_HOME` (and the dev
+ *  profile) set as the unit sets them. */
+export function directEngineEnv(spec: LoginSpec, base: Record<string, string | undefined> = process.env): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(base)) {
+    if (v === undefined || k.startsWith("ELECTRON_") || k === "NODE_OPTIONS" || k === "MOSS_PROFILE") continue;
+    env[k] = v;
+  }
+  env.MOSS_HOME = spec.home;
+  if (spec.profile === "dev") env.MOSS_PROFILE = "dev";
+  return env;
+}
+
+/** The live spawner: the engine in its own session and process group (so it outlives the app or the terminal that started it), no stdin,
+ *  its output appended to its own log file. */
+export const detachedEngine: EngineSpawner = (argv, env, logFile) => {
+  mkdirSync(join(logFile, ".."), { recursive: true });
+  const fd = openSync(logFile, "a");
+  try {
+    const proc = Bun.spawn([...argv], { env, stdin: "ignore", stdout: fd, stderr: fd, detached: true });
+    proc.unref();
+    return proc.pid;
+  } finally {
+    closeSync(fd);
+  }
+};
+
+export async function startDaemonThroughOs(spec: LoginSpec, run: Runner, spawnEngine: EngineSpawner = detachedEngine): Promise<DaemonStartResult> {
   if (spec.os === "darwin") {
     const domain = await launchdDomain(run);
     // A job loaded from an older item (another ProcessType: launchd keeps a loaded job's definition until it is booted out) is
@@ -45,7 +77,15 @@ export async function startDaemonThroughOs(spec: LoginSpec, run: Runner): Promis
   if (spec.os === "linux") {
     if ((await run(["systemctl", "--user", "start", systemdUnitName(spec.profile)])).ok) return "started";
     const unit = loginUnitPath(spec);
-    return unit !== null && existsSync(unit) ? "failed" : "not-installed";
+    if (unit === null || !existsSync(unit)) return "not-installed";
+    // The unit is there but `systemctl --user` cannot be reached (no systemctl, no user bus): the engine is started directly.
+    if (!(await hasUserManager(run)) && existsSync(spec.bin)) {
+      try {
+        spawnEngine([spec.bin, ...SUPERVISE_ARGS], directEngineEnv(spec), join(spec.logsDir, "supervise.out.log"));
+        return "started";
+      } catch { return "failed"; }
+    }
+    return "failed";
   }
   if ((await run([schtasksExe(), "/Run", "/TN", schtasksTaskName(spec.profile)])).ok) return "started";
   return (await run([schtasksExe(), "/Query", "/TN", schtasksTaskName(spec.profile)])).ok ? "failed" : "not-installed";
