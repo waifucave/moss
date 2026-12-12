@@ -85,6 +85,12 @@ export async function directFetch(job: Job, url: string, d: DirectDeps): Promise
     }
     let whole = false;
     if (res.status === 206) {
+      // The bytes are appended at what we have, so the range the server answered must start there.
+      const start = /bytes\s+(\d+)-/.exec(res.headers.get("content-range") ?? "")?.[1];
+      if (start === undefined || Number(start) !== have) {
+        void res.body?.cancel().catch(() => {});
+        return { kind: "stopped", keep: true, text: `the server answered a different part of the file than the one asked for (it began at ${start === undefined ? "an unstated place" : fmtBytes(Number(start))}, not at ${fmtBytes(have)}), so nothing more was added` };
+      }
       total = totalOf(res.headers.get("content-range")) ?? total;
     } else {
       // A server that ignores Range sends the whole file from its first byte.

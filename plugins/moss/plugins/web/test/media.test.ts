@@ -1,6 +1,6 @@
 // WebFetch's media: addresses and pages saved as files through a fake core fetch, in a temp folder of the test's own.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
@@ -201,6 +201,25 @@ describe("WebFetch on a media address", () => {
     expect(r2.isError).toBe(true);
     expect(textOf(r2)).toContain("this server doesn't answer a range, so the file can't be carried on");
     expect(links(r2)).toEqual([]);
+  });
+
+  test("a server that answers a different range than asked is not appended to the file, and nothing is passed off as whole", async () => {
+    const whole = mp4(true);
+    const jobs = new JobManager({ pollMs: 20, rangeBytes: 3000, log: () => {} });
+    opened.push(jobs);
+    const fetch: CoreFetch = async (_url, _init, opts) => {
+      if (opts?.download !== true) return ok(whole, "video/mp4", { "content-length": String(whole.length) });
+      // Whatever is asked, it answers the first 3000 bytes again.
+      return new Response(new Uint8Array(whole.subarray(0, 3000)), { status: 206, headers: { "content-type": "video/mp4", "content-range": `bytes 0-2999/${whole.length}` } });
+    };
+    const tools = webTools({ fetch, search: noSearch, tmpDir: () => dir, freeBytes: async () => 100 * 1024 ** 3, video: { jobs } });
+    const r = await tools.call("WebFetch", { url: "https://v.example/wrong.mp4" }, plain);
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toContain("answered a different part of the file than the one asked for (it began at 0 bytes, not at 2.9 KB)");
+    expect(links(r)).toEqual([]);
+    // What was kept is the 3000 bytes it had, never more (the next call asks again from there).
+    const [folder] = files();
+    expect(statSync(join(dir, folder!, "wrong.mp4.part")).size).toBe(3000);
   });
 
   test("a server that ignores Range and has more than 2 GiB to send is refused plainly, naming the size", async () => {

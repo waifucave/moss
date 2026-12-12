@@ -73,7 +73,13 @@ export function writePeerFile(folder: string, name: string, file: { base64: bool
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EXDEV") throw e;
       checkRoomToCopy(lstatSync(file.from).size, folder);
-      copyFileSync(file.from, to, constants.COPYFILE_EXCL);
+      try {
+        copyFileSync(file.from, to, constants.COPYFILE_EXCL);
+      } catch (err) {
+        // A failed copy (the disk filled after the check) leaves no half file under a name the engine made.
+        try { unlinkSync(to); } catch { /* not there */ }
+        throw err;
+      }
     }
     unlinkSync(file.from);
     return;
