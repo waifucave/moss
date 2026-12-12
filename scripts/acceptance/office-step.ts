@@ -23,8 +23,9 @@ export const OFFICE_DOCS_STEP = "office: the Documents panel's editor fetched an
 export const OFFICE_BIG_SAVE_STEP = "office: a document over 16 MB saves through MOSS's files: a .docx with a large picture of random noise, opened by the bot and saved by OfficeSave in pieces, is on disk over 16 MB and still a package with its main part";
 export const OFFICE_PICTURES_STEP = "office: a picture in a .docx, an .xlsx and a .pptx is kept when its editor saves the file: each is opened (the editor's own list of documents shows it), saved in place by OfficeSave, and the media part is on disk with the same bytes";
 export const OFFICE_OPEN_SAVE_STEP = "office: a second file opened over an edited one is either shown by the editor and saved as itself, or answers \"wasn't opened\" with the first still the one saved: neither file is ever written with the other's content (Documents, Sheets, Slides); and a Save while the editor shows a document Office didn't open is refused, writing nothing";
+export const OFFICE_REOPEN_EARLY_STEP = "office: a panel that was closed opens again before any file is opened: Sheets, Slides and Documents are each closed and opened again, twice round, from the bar or the Other panels menu, and the panel's frame answers each time";
 export const OFFICE_REOPEN_STEP = "office: a panel that was closed opens again and its editor starts (Slides, Sheets, Documents): each panel is closed, opened again from the bar or the Other panels menu, and its frame answers ready";
-export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_OPEN_SAVE_STEP, OFFICE_REOPEN_STEP] as const;
+export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_OPEN_SAVE_STEP, OFFICE_REOPEN_STEP] as const;
 
 export const PLUGIN_ID = "office";
 export const SKIPPED_OFF_GITHUB = "office: runs on GitHub's runners only (the engine downloads the editor)";
@@ -301,6 +302,8 @@ async function openPanel(ctx: ExampleCtx, p: PanelSel): Promise<string> {
       return await until(`the ${p.title} panel's frame`, 20_000, async () => (await stateOf(ctx, p))?.value);
     } catch (e) {
       why = String((e as Error).message ?? e).slice(0, 600);
+      // What the window held when the panel didn't stand: its view, its frame's state, the bar, the plugin's documents.
+      out(`${p.key} open_attempt_${attempt}_failed view=${await isOpen(ctx, p)} frame_state=${(await stateOf(ctx, p))?.value ?? "none"} bar=${await ownBarFacts(ctx)} plugin_documents=${(await layerDocs(ctx.cdp, PLUGIN_ID)).length}`);
     }
   }
   return fail(`the ${p.title} panel didn't open (${why})`);
@@ -785,7 +788,8 @@ export async function officePicturesStep(ctx: ExampleCtx): Promise<string> {
   await probe("docx_rgb_big", DOCS, "documents", "Pic-big.docx", docxWithPictures([{ name: "big.png", bytes: noisePng(2048, 3400, 2) }]));
   // The editor's own picture insert, saved: printed for the record, not judged (its parameters are the editor's own).
   await attempt("docx_own_insert", async () => {
-    const png = Buffer.from(small(2)).toString("base64");
+    // A few bytes: the scripted turn that carries the call reads a line of a limited length.
+    const png = Buffer.from(noisePng(4, 4, 2)).toString("base64");
     const answer = await toolSoft(ctx, "OfficeExecute", { app: "documents", command: "insert.picture", params: { data: png, alt: "probe" } });
     out(`picture_probe docx_own_insert insert.picture=${answer.slice(0, 300)}`);
     const saved = await tool(ctx, "OfficeSave", { app: "documents" }).then((r) => r.text, (e: Error) => `error ${e.message}`);
@@ -1002,4 +1006,26 @@ export async function officeReopenStep(ctx: ExampleCtx): Promise<string> {
     notes.push(`${p.title} closed and opened again, ready in ${ms} ms`);
   }
   return `office ${osName()}: ${notes.join("; ")}`;
+}
+
+/** Row 2: before any file is opened (no OfficeOpen, no save, no editor started beyond Sheets' from the row before), each panel is
+ *  opened, closed and opened again, twice round: the shell's bar and menu and the panel's frame, with none of this lane's open or
+ *  save path in the way. A frame says what it holds (the editor's state) without the editor being fetched. Prints the code it ran. */
+export async function officeReopenEarlyStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (run.failed !== undefined || run.folder === undefined) fail(`needs the first row (${run.failed ?? "not run"})`);
+  const code = (process.env.GITHUB_SHA ?? "unknown").slice(0, 9);
+  const notes: string[] = [];
+  for (let round = 1; round <= 2; round++) {
+    for (const p of [SHEETS, DECKS, DOCS]) {
+      const first = await openPanel(ctx, p);
+      await closePanel(ctx, p);
+      if (await isOpen(ctx, p)) fail(`round ${round}: the ${p.title} panel didn't close (the panel bar: ${await ownBarFacts(ctx)})`);
+      const again = await openPanel(ctx, p);
+      out(`reopen_early code=${code} round=${round} ${p.key} first_state=${first} state_after_reopen=${again} bar=${await ownBarFacts(ctx)}`);
+      notes.push(`${p.key}${round}:${again}`);
+      await closePanel(ctx, p);
+    }
+  }
+  return `office ${osName()}: each panel closed and opened again twice round before any file was opened (${notes.join(", ")}), code ${code}`;
 }

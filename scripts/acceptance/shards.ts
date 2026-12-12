@@ -143,8 +143,10 @@ const OTHERS: readonly Unit[] = [
   { id: "canvas-app", rows: CANVAS_APP_STEPS, phase: "parallel", estimate: 180, ownHome: true },
   // Lane XC: two engines of their own (Alpha on the unit's home, Beta beside it), each with its link sidecar.
   { id: "computers", rows: [...COMPUTERS_STEPS, ...MOUNT_STEPS, ...COMPUTERS_LAST_STEPS], phase: "parallel", estimate: 150, ownHome: true },
-  // The Office plugin (office-step.ts): the engine downloads its spreadsheet editor on the runner, so it keeps to a unit of its own.
-  { id: "office", rows: OFFICE_STEPS, phase: "parallel", estimate: 300 },
+  // The Office plugin (office-step.ts): the engine downloads its three editors on the runner, so it keeps to a unit of its own.
+  // Measured at 520 s over rows 177 to 184 (run 48898670614, the second-open and picture rows failing early), and the row for a
+  // second file over an edited one and the two for a panel opened again add to it: 650.
+  { id: "office", rows: OFFICE_STEPS, phase: "parallel", estimate: 650 },
   { id: "cold", rows: [COLD_START_STEP], phase: "serial", estimate: 16 },
   { id: "idle", rows: [IDLE_STEP], phase: "serial", estimate: 45 },
   // lane HS: the background host's rows start their own daemon (and the host) on a home no other unit has used: beside other
