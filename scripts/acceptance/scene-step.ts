@@ -190,6 +190,10 @@ function middleChange(a: ReturnType<typeof stats>, b: ReturnType<typeof stats>):
 
 /** The variance a canvas showing a shape must pass (luminance, 0-255 squared) and the change its middle must show when the shape comes. */
 export const MIN_VARIANCE = 20;
+/** The Linux runner's window capture never answers (Page.captureScreenshot: no answer, the setup pictures' lines too): there the
+ *  row checks what runs without a capture and says so; macOS keeps the full picture proof. */
+const NO_CAPTURE = process.platform === "linux";
+const NOT_ON_LINUX = "NOT ON LINUX: the window capture does not answer on the Linux runner, so the canvas's pixels, the figure drawn and the pose's change on screen are not read there";
 export const MIN_MIDDLE_CHANGE = 2;
 
 export async function sceneRow(s: SceneRowCtx): Promise<string> {
@@ -245,7 +249,7 @@ export async function sceneRow(s: SceneRowCtx): Promise<string> {
   // the scene has a node).
   await cdp.evaluate(facts0.session, "(() => { for (const e of document.querySelectorAll('.moss-scene__overlay')) e.style.visibility = 'hidden'; return true; })()").catch(() => undefined);
   await sleep(300);
-  const before = await capture();
+  const before = NO_CAPTURE ? undefined : await capture();
   // Add a box from the panel's own Add list (a native <select>: its value set and its change sent in the frame, as a choice does).
   const added = await cdp.evaluate(facts0.session, `(() => { const sel = document.querySelector('.moss-scene__bar select'); if (!sel) return 'no Add list'; const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(sel, 'box'); sel.dispatchEvent(new Event('change', { bubbles: true })); return 'ok'; })()`);
   if (added !== "ok") s.fail(`the 3D panel's Add list couldn't be used: ${String(added)}`);
@@ -255,12 +259,21 @@ export async function sceneRow(s: SceneRowCtx): Promise<string> {
   if (fit !== undefined) await cdp.click(facts0.session, fit.x, fit.y);
   await sleep(1_500);
   const f1 = (await cdp.evaluate(facts0.session, FACTS_JS)) as Facts;
+  if (NO_CAPTURE) {
+    const boxedL = `${id}'s 3D panel opened from the session's ${where === "bar" ? "panel bar" : "Other panels menu"}, a box added from its Add list showed in its list; graphics: ${graphics}`;
+    try {
+      return `${NOT_ON_LINUX}; checked here: ${await figureHalf(s, { cdp, session: facts0.session, capture, region, dpr, boxed: boxedL, noCapture: true })}`;
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      s.fail(`the figure half failed: ${why} (the box half passed, without pictures on Linux: ${boxedL})`);
+    }
+  }
   const after = await capture();
   // The pictures first: a blank canvas is printed too.
   const pictures = await s.picture("scene-panel");
   const shot = s.keep("scene-panel-after.png", after);
   const r = region(f1);
-  const a = stats(after, r, dpr), b = stats(before, region(f0), dpr);
+  const a = stats(after, r, dpr), b = stats(before!, region(f0), dpr);
   const change = middleChange(b, a);
   const measured = `canvas region ${Math.round(r.w)}x${Math.round(r.h)} css at ${Math.round(r.x)},${Math.round(r.y)} (frames: ${off.path.join(" < ") || "top"}, dpr ${dpr}): luminance mean ${a.mean.toFixed(1)}, variance ${a.variance.toFixed(1)} (before the box ${b.variance.toFixed(1)}), ${a.colours} colours, middle change ${change.toFixed(1)}`;
   console.error(`acceptance: scene panel pixels: ${measured}`);
@@ -280,7 +293,7 @@ export async function sceneRow(s: SceneRowCtx): Promise<string> {
   }
 }
 
-interface FigureCtx { cdp: Cdp; session: string; capture(): Promise<Buffer>; region(f: Facts): Rect; dpr: number; boxed: string }
+interface FigureCtx { cdp: Cdp; session: string; capture(): Promise<Buffer>; region(f: Facts): Rect; dpr: number; boxed: string; /** Linux: no window capture, so no pixel clauses. */ noCapture?: boolean }
 
 /** How much of two same-sized regions changed: the share of pixels whose luminance moved more than 16, and the changed pixels'
  *  bounding box as shares of the region's width and height. */
@@ -310,6 +323,19 @@ async function figureHalf(s: SceneRowCtx, k: FigureCtx): Promise<string> {
     if (at === undefined) s.fail(`the panel has no ${what}`);
     await cdp.click(facts0.session, at!.x, at!.y);
   };
+  // Selected in the list, Pose mode on: the Pose bar's pins, as text.
+  const poseBar = async (): Promise<string> => {
+    const item = await cdp.centerOf(facts0.session, ".moss-scene__tree [role=treeitem] .moss-scene__name", "Figure").catch(() => undefined)
+      ?? await cdp.centerOf(facts0.session, ".moss-scene__tree [role=treeitem]", "Figure").catch(() => undefined);
+    if (item === undefined) s.fail("the figure has no row to select in the panel's list");
+    await cdp.click(facts0.session, item!.x, item!.y);
+    await sleep(400);
+    await press("Pose button", ".moss-scene__bar button", "=Pose");
+    return s.until("the Pose bar with its pins", 20_000, async () => {
+      const v = await inFrame("(() => { const b = document.querySelector('.moss-scene__pose'); if (!b) return null; return [...b.querySelectorAll('button[aria-pressed]')].map((x) => x.textContent).join(', '); })()");
+      return typeof v === "string" && v !== "" ? v : undefined;
+    }, 300);
+  };
   // The box goes first, so the figure is the scene's only thing: whatever changes from here is the figure's.
   await press("Remove button for the box", ".moss-scene__tree [role=treeitem] .moss-scene__icon", "=Remove box");
   await s.until("the box gone from the panel's list", 10_000, async () => ((await inFrame("document.querySelectorAll('.moss-scene__tree [role=treeitem]').length")) === 0 ? true : undefined), 300);
@@ -318,6 +344,13 @@ async function figureHalf(s: SceneRowCtx, k: FigureCtx): Promise<string> {
   const added2 = await callTool(s, "scene_add_model", { path: `${s.treeFolder}/alpha.vrm`, name: "Figure", position: [1.4, 0, 0] });
   if (added2.isError) s.fail(`scene_add_model refused the figure: ${added2.output.slice(0, 300)}`);
   await s.until("the figure in the panel's list, loaded", 90_000, async () => ((await inFrame("[...document.querySelectorAll('.moss-scene__tree [role=treeitem]')].some((e) => /Figure/.test(e.textContent || '')) && !document.querySelector('.moss-scene__overlay[role=status]')")) === true ? true : undefined), 500);
+  // Linux: no capture, so the figure is added and posed and the tool results and the Pose bar are what is checked.
+  if (k.noCapture === true) {
+    const posedL = await callTool(s, "scene_pose", { node: "Figure", targets: { rightHand: [1.2, 1.45, 0.3], leftHand: [1.75, 1.05, 0.35] }, pins: { leftFoot: true, rightFoot: true }, balance: true });
+    if (posedL.isError) s.fail(`scene_pose refused: ${posedL.output.slice(0, 300)}`);
+    const barL = await poseBar();
+    return `${k.boxed}; the box removed, the figure (the alpha VRM) added by scene_add_model${added2.pressed.length > 0 ? ` (${added2.pressed.join("; ")})` : ""} and loaded in the list, posed by scene_pose ("${posedL.output.slice(0, 160)}"), and the Pose bar shown for it (${barL})`;
+  }
   // Nothing selected, so Fit to view frames the whole scene: the figure.
   await press("Fit to view button", ".moss-scene__bar button", "Fit to view");
   await sleep(1_500);
@@ -345,17 +378,7 @@ async function figureHalf(s: SceneRowCtx, k: FigureCtx): Promise<string> {
   const posedFile = s.keep("scene-figure-posed.png", posedNow);
   if (drawn.share < MIN_FIGURE_SHARE || drawn.h < MIN_FIGURE_HEIGHT) s.fail(`the figure isn't drawn: hiding it hardly changed the canvas (${figureMeasured}; captures ${restShot}, logs/scene-figure-hidden.png)`);
   if (moved.share < MIN_POSE_SHARE) s.fail(`scene_pose didn't change the picture (${figureMeasured}; captures ${restShot}, ${posedFile})`);
-  // Selected in the list, Pose mode on, framed.
-  const item = await cdp.centerOf(facts0.session, ".moss-scene__tree [role=treeitem] .moss-scene__name", "Figure").catch(() => undefined)
-    ?? await cdp.centerOf(facts0.session, ".moss-scene__tree [role=treeitem]", "Figure").catch(() => undefined);
-  if (item === undefined) s.fail("the figure has no row to select in the panel's list");
-  await cdp.click(facts0.session, item!.x, item!.y);
-  await sleep(400);
-  await press("Pose button", ".moss-scene__bar button", "=Pose");
-  const bar = await s.until("the Pose bar with its pins", 20_000, async () => {
-    const v = await inFrame("(() => { const b = document.querySelector('.moss-scene__pose'); if (!b) return null; return [...b.querySelectorAll('button[aria-pressed]')].map((x) => x.textContent).join(', '); })()");
-    return typeof v === "string" && v !== "" ? v : undefined;
-  }, 300);
+  const bar = await poseBar();
   // The Pose bar takes room above the view; framed again on the selected figure for the picture.
   await sleep(500);
   await press("Fit to view button", ".moss-scene__bar button", "Fit to view");
