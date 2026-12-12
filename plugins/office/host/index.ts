@@ -10,8 +10,8 @@
 import { acceptChannels, type Channel, type ChannelAcceptHandle, type HostPluginApi } from "@waifucave/moss-plugin-sdk";
 import type { McpServerTransport } from "@waifucave/moss-plugin-sdk";
 import { appById, appForFile, appForMediaType, baseName } from "../shared/apps";
-import { CHANNEL, type ToHost } from "../shared/wire";
-import { readWhole, writeDocument, type FileCalls } from "./files";
+import { CHANNEL, type ToHost, type WriteAnswer } from "../shared/wire";
+import { readWhole, writeDocument, writeInPlace, SaveGuards, type FileCalls } from "./files";
 import { Frames } from "./frames";
 import { serveMcp } from "./mcp";
 import { runTool, TOOLS } from "./tools";
@@ -19,6 +19,8 @@ import { runTool, TOOLS } from "./tools";
 let api: HostPluginApi | undefined;
 let accepting: ChannelAcceptHandle | undefined;
 let frames: Frames | undefined;
+/** What each open document held when it was opened: a write back to its file is checked against it. */
+const guards = new SaveGuards();
 
 const filesOf = (a: HostPluginApi | undefined): FileCalls => {
   const f = a?.files;
@@ -27,15 +29,25 @@ const filesOf = (a: HostPluginApi | undefined): FileCalls => {
 };
 
 /** A panel's own requests over its channel: a write of a document it saved (to the file it came from, or a file the
- *  person picked with Save as…). Made as the plugin, from the person's own Save. */
-export function servePanel(channel: Channel, files: () => FileCalls): void {
+ *  person picked with Save as…). Made as the plugin, from the person's own Save. A write back to the file the document
+ *  was opened from is refused, with the file left as it was, when the editor's package lacks content the opened one had
+ *  (the answer says what: save-guard.ts); a file the person picked is the person's choice and is written as it is. */
+export function servePanel(channel: Channel, files: () => FileCalls, held: SaveGuards = guards): void {
   channel.on(async (msg, bytes, reply) => {
     const m = msg as ToHost;
+    if (m?.op === "checked" && typeof m.path === "string") {
+      held.settle(m.path, m.id, m.result);
+      return void (await reply?.({ ok: true }));
+    }
     if (m?.op !== "write" || reply === undefined) return;
     if (bytes === undefined) return void reply.fail("no bytes to write");
-    const to = m.to.kind === "path" ? m.to.path : m.to.token;
-    await writeDocument(files(), to, bytes);
-    await reply({ ok: true, bytes: bytes.length });
+    if (m.to.kind === "path") {
+      const w = await writeInPlace(files(), held, m.to.path, bytes);
+      const answer: WriteAnswer = w.written ? { ok: true, bytes: bytes.length } : { ok: false, refused: w.refused };
+      return void (await reply(answer));
+    }
+    await writeDocument(files(), m.to.token, bytes);
+    await reply({ ok: true, bytes: bytes.length } satisfies WriteAnswer);
   });
 }
 
@@ -73,7 +85,10 @@ export const ui = {
     const app = (typeof a.app === "string" ? appById(a.app) : undefined) ?? (typeof a.mediaType === "string" ? appForMediaType(a.mediaType) : undefined) ?? appForFile(a.path);
     if (app === undefined) throw new Error(`${baseName(a.path)}: no Office editor opens it`);
     const bytes = await readWhole(filesOf(api), a.path);
-    const r = await ready().open(app, { name: baseName(a.path), path: a.path, bytes }, undefined, a.discard === true);
+    // Kept as the document's baseline only once the panel has taken the open.
+    const prep = await guards.prepare(a.path, bytes);
+    const { notes, blocked } = prep.opened;
+    const r = await ready().open(app, { name: baseName(a.path), path: a.path, bytes, ...(notes.length > 0 ? { notes } : {}), ...(blocked !== undefined ? { blocked } : {}), guard: { id: prep.id, accept: prep.accept } }, undefined, a.discard === true);
     if ("refused" in r) return { delivered: false, app: app.id, unsaved: r.refused };
     if ("failed" in r) return { delivered: false, app: app.id, failed: r.failed };
     // Where it went: the session whose tab holds the panel that took it, for the preview to say.
@@ -88,6 +103,6 @@ export const mcp = {
       name: "office",
       version: "1.0.0",
       tools: TOOLS,
-      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), downloads: a.downloads }, name, args),
+      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), guards, downloads: a.downloads }, name, args),
     }),
 };

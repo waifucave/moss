@@ -11,8 +11,9 @@ export interface Frame {
   state?: PanelState;
 }
 
-/** A file to open in an editor once its panel's editor is up: the latest one per editor. */
-export interface PendingOpen { name: string; path?: string; bytes: Uint8Array; at: number }
+/** A file to open in an editor once its panel's editor is up: the latest one per editor. `guard`: what is known of the file's
+ *  content (host/files.ts `Prepared`): its `id` goes with the open, and `accept` is called once the panel has taken the open. */
+export interface PendingOpen { name: string; path?: string; bytes: Uint8Array; at: number; notes?: string[]; blocked?: string; guard?: { id: string; accept(): void } }
 
 /** What came of an open: handed to a frame and opened (the editor showed it), refused by it (unsaved work), not opened (the
  *  editor didn't show it: nothing in the panel changed), or kept for the panel. */
@@ -101,10 +102,14 @@ export class Frames {
   }
 
   async #send(frame: Frame, file: Omit<PendingOpen, "at">, o: { discard?: boolean; at?: number }): Promise<OpenAnswer> {
-    const msg: ToPanel = { op: "open", name: file.name, ...(file.path !== undefined ? { path: file.path } : {}), ...(o.discard === true ? { discard: true } : {}), ...(o.at !== undefined ? { at: o.at } : {}) };
+    const msg: ToPanel = { op: "open", name: file.name, ...(file.path !== undefined ? { path: file.path } : {}), ...(o.discard === true ? { discard: true } : {}), ...(o.at !== undefined ? { at: o.at } : {}), ...(file.notes !== undefined && file.notes.length > 0 ? { notes: file.notes } : {}), ...(file.blocked !== undefined ? { blocked: file.blocked } : {}), ...(file.guard !== undefined ? { openId: file.guard.id } : {}) };
     const a = (await frame.channel.request(msg, file.bytes, { timeoutMs: OPEN_RELAY_MS })).msg as { opened?: unknown; reason?: unknown; unsaved?: unknown } | null;
     // Only the panel's own word that its editor shows the file counts as an open.
-    if (a?.opened === true) return { opened: true };
+    if (a?.opened === true) {
+      // The panel has it: from here on a save back to its file is checked against what it was given.
+      file.guard?.accept();
+      return { opened: true };
+    }
     return { opened: false, reason: typeof a?.reason === "string" ? a.reason : "the panel didn't confirm it", ...(a?.unsaved === true ? { unsaved: true as const } : {}) };
   }
 

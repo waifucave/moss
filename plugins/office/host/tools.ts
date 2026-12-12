@@ -5,8 +5,9 @@ import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
 import { APPS, appForFile, appNamed, baseName, extOf, samePath, type OfficeApp } from "../shared/apps";
 import { copyFormat, looksLike } from "../shared/save";
 import type { SaveAnswer, ToPanel } from "../shared/wire";
-import { lastWrite, readWhole, writeDocument, type FileCalls } from "./files";
+import { lastWrite, readWhole, sameFile, writeDocument, type FileCalls, type SaveGuards } from "./files";
 import { RELAY_TIMEOUT_MS, type Frame, type Frames } from "./frames";
+import { isRefusalText } from "../shared/save-guard";
 
 export interface ToolDef { name: string; description: string; inputSchema: Record<string, unknown>; annotations?: Record<string, unknown> }
 export type ToolContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
@@ -15,7 +16,11 @@ export interface ToolResult { content: ToolContent[]; isError?: boolean }
 export interface ToolDeps {
   frames: Frames;
   files: FileCalls;
+  /** What each open document held when it was opened (a write back to its file is checked against it). */
+  guards: SaveGuards;
   downloads: { status(name: string): Promise<DownloadStatus> };
+  /** How long OfficeOpen waits for the editor's round trip of the document, to say what it can't keep (tests shorten it). */
+  checkWaitMs?: number;
   /** The relay's limit (tests shorten it). */
   timeoutMs?: number;
   /** The limit of a relayed save or copy, which takes longer than any other call (tests shorten it). */
@@ -27,6 +32,8 @@ export const ANSWER_MAX = 100_000;
 /** How long OfficeSave waits for the panel: above its worst case, every step of which is bounded (the editor's save and
  *  a fallback copy, EDITOR_SAVE_MAX_MS 74 s, then its write, WRITE_MS 40 s), so the panel always answers first. */
 export const SAVE_RELAY_MS = 150_000;
+/** How long OfficeOpen waits for the editor's round trip of the opened document. */
+export const CHECK_WAIT_MS = 15_000;
 /** How long OfficeStatus asks an editor for a document's name it hasn't been told. */
 export const STATUS_ASK_MS = 3_000;
 
@@ -170,6 +177,9 @@ async function askedName(d: ToolDeps, f: Frame): Promise<string | null> {
   return null;
 }
 
+/** What was said at open about the file a panel's document saves to. */
+const noted = (d: ToolDeps, f: Frame): string[] => d.guards.notes(f.state?.target);
+
 export async function status(d: ToolDeps): Promise<unknown> {
   const out: Record<string, unknown> = {};
   for (const app of APPS) {
@@ -185,6 +195,7 @@ export async function status(d: ToolDeps): Promise<unknown> {
         file: f.state?.name ?? (await askedName(d, f)),
         savesTo: f.state?.target ?? null,
         unsaved: f.state?.dirty ?? false,
+        ...(noted(d, f).length > 0 ? { notes: noted(d, f) } : {}),
         ...(f.state?.held !== undefined ? { waitingForSaveAs: f.state.held } : {}),
       }))),
       ...(p !== undefined ? { waitingToOpen: p.path ?? p.name } : {}),
@@ -200,24 +211,40 @@ async function open(d: ToolDeps, args: Record<string, unknown>): Promise<string>
   const app = typeof args.app === "string" && args.app !== "" ? appOf(args) : appForFile(path) ?? refuse(`${baseName(path)}: no Office editor opens .${extOf(path) || "(no extension)"} files`);
   if (![...app.writes, ...app.importOnly].includes(extOf(path))) refuse(`${app.title} doesn't open .${extOf(path) || "(no extension)"} files`);
   const bytes = await readWhole(d.files, path);
+  // What the file holds is read now; it is kept as the document's baseline only once the panel has taken the open (a
+  // refused open leaves the open document's own baseline alone).
+  const prep = await d.guards.prepare(path, bytes);
+  const { notes: found, blocked } = prep.opened;
   const frame = await d.frames.choose(app.id);
-  const r = await d.frames.open(app, { name: baseName(path), path, bytes }, frame, args.discard === true);
-  const notes = `${app.importOnly.includes(extOf(path)) ? ` ${app.title} can't write .${extOf(path)}: saving it needs OfficeSave with a path ending .${app.native}.` : ""}`;
-  if (r.delivered) return `Opened ${baseName(path)} in ${app.title}.${notes}`;
+  const r = await d.frames.open(app, { name: baseName(path), path, bytes, ...(found.length > 0 ? { notes: found } : {}), ...(blocked !== undefined ? { blocked } : {}), guard: { id: prep.id, accept: prep.accept } }, frame, args.discard === true);
+  const notes = `${app.importOnly.includes(extOf(path)) ? ` ${app.title} can't write .${extOf(path)}: saving it needs OfficeSave with a path ending .${app.native}.` : ""}${found.length > 0 ? ` ${found.join(" ")}` : ""}`;
+  if (r.delivered) {
+    // The panel round-trips the opened document through the editor, unchanged, to see what it fails to take in: said here once it has.
+    const waiting = d.guards.has(path) && !(await d.guards.settled(path, d.checkWaitMs ?? CHECK_WAIT_MS));
+    const said = d.guards.notes(path);
+    const late = said.filter((n) => !found.includes(n));
+    return `Opened ${baseName(path)} in ${app.title}.${notes}${late.length > 0 ? ` ${late.join(" ")}` : ""}${waiting ? ` ${app.title} is still checking what the editor keeps of it; OfficeStatus lists what it found.` : ""}`;
+  }
   if ("refused" in r) return refuse(`${baseName(path)} wasn't opened: ${r.refused}. Save it first, or pass discard: true to replace it.`);
   // The editor didn't show the file as a document of its own: the panel's open document and its save target are as they were.
   if ("failed" in r) return refuse(`${baseName(path)} wasn't opened: ${r.failed}. The panel's file name and where it saves are unchanged.`);
-  if (r.frame?.state?.ready === true && r.frame.state.hidden === true) return `${baseName(path)} will open in ${app.title} when its panel is showing. Ask the person to bring it into view (${button(app)}).`;
-  if (r.frame === undefined) return `${baseName(path)} will open in ${app.title} when its panel opens. Ask the person to open the ${app.title} panel (${button(app)}).`;
-  if (r.frame.state?.fetched !== "ready") return `${baseName(path)} will open once ${app.title}'s editor is downloaded. Ask the person to press "Get the editor" in the ${app.title} panel.`;
-  return `${baseName(path)} will open in ${app.title} as soon as its editor has started.`;
+  if (r.frame?.state?.ready === true && r.frame.state.hidden === true) return `${baseName(path)} will open in ${app.title} when its panel is showing. Ask the person to bring it into view (${button(app)}).${notes}`;
+  if (r.frame === undefined) return `${baseName(path)} will open in ${app.title} when its panel opens. Ask the person to open the ${app.title} panel (${button(app)}).${notes}`;
+  if (r.frame.state?.fetched !== "ready") return `${baseName(path)} will open once ${app.title}'s editor is downloaded. Ask the person to press "Get the editor" in the ${app.title} panel.${notes}`;
+  return `${baseName(path)} will open in ${app.title} as soon as its editor has started.${notes}`;
 }
+
+/** What a bot does with a refused save. */
+const SAVE_AS_HINT = " The original file is unchanged. OfficeSave with a path of its own writes a copy, or tell the person to use Save as.";
 
 async function save(d: ToolDeps, args: Record<string, unknown>): Promise<string> {
   const app = appOf(args);
   const frame = await readyFrame(d, app);
-  // A path that is the open document's own file is its Save (checked against the document the editor shows), not a copy.
-  const own = typeof args.path === "string" && frame.state?.target !== undefined && samePath(args.path, frame.state.target);
+  // A path that is the open document's own file (the same path spelled another way, or the same file by the files API's own
+  // id: a link) is its Save, not a copy: checked against the document the editor shows, and by the guard, inside the panel's
+  // one line of opens, saves and copies, so a refusal writes nothing and a pass writes once.
+  const target = frame.state?.target;
+  const own = typeof args.path === "string" && target !== undefined && (samePath(args.path, target) || await sameFile(d.files, target, args.path));
   if (typeof args.path === "string" && args.path !== "" && !own) {
     const path = args.path;
     const f = copyFormat(app, path);
@@ -227,6 +254,8 @@ async function save(d: ToolDeps, args: Record<string, unknown>): Promise<string>
     if (!looksLike(f.format, got.bytes!)) refuse(`the editor's file isn't a .${f.format} file, so nothing was written`);
     try {
       await writeDocument(d.files, path, got.bytes!);
+      // The file at this path is something else now: what was kept of a document read from it doesn't apply.
+      d.guards.forget(path);
     } catch (e) {
       return refuse(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -234,10 +263,13 @@ async function save(d: ToolDeps, args: Record<string, unknown>): Promise<string>
     if (frame.state?.target === undefined && app.writes.includes(f.format)) {
       const adopted = await relay(d, frame, { op: "adopt", path }).then(() => true, () => false);
       after = adopted ? " The document's Save now writes there." : " The open document still has no file of its own (the panel didn't take the path).";
+      // The editor wrote that whole file: the person's later deletions in it are theirs.
+      if (adopted) d.guards.adopted(path);
     }
     return `Saved ${baseName(path)} (${got.bytes!.length} bytes) at ${path}.${after}`;
   }
   const answer = (await relay(d, frame, { op: "save" }, d.saveTimeoutMs ?? SAVE_RELAY_MS)).msg as SaveAnswer;
   if (answer?.saved === true) return `Saved ${answer.name} to ${answer.to}.`;
-  return refuse(`Not saved: ${answer?.reason ?? "the panel didn't say why"}`);
+  const why = (answer as { reason?: string } | null)?.reason;
+  return refuse(`Not saved: ${why ?? "the panel didn't say why"}${why !== undefined && isRefusalText(why) ? `.${SAVE_AS_HINT}` : ""}`);
 }

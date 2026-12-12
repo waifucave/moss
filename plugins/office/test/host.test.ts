@@ -5,11 +5,19 @@ import { describe, expect, test } from "bun:test";
 import { channelPair, fakePiecedWrites } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { Channel, DownloadStatus, FileStat } from "@waifucave/moss-plugin-sdk";
 import { Frames } from "../host/frames";
-import { lastWrite } from "../host/files";
+import { keyOf, lastWrite, sameFile, SaveGuards } from "../host/files";
 import { servePanel } from "../host/index";
+import { FALLBACK_NOTE, refusalLine, refusalText, SAVE_REFUSED_LINE, UNCHECKED_LINE, UNREADABLE_NOTE } from "../shared/save-guard";
 import { runTool, type ToolDeps, type ToolResult } from "../host/tools";
 import { appById, WRITE_ONE_MAX, type AppId } from "../shared/apps";
 import { WHO_EVENT, type PanelState, type ToPanel } from "../shared/wire";
+import { CT, makePackage, noise, type Part } from "./package";
+
+/** A real package of a format, padded with a picture of zeros to about `size` bytes: what OfficeOpen reads without a word about its content. */
+const pkg = (format: "docx" | "xlsx" | "pptx", size = 0): Promise<Uint8Array> => {
+  const dir = { docx: "word", xlsx: "xl", pptx: "ppt" }[format];
+  return makePackage({ format, parts: size > 0 ? [{ path: `${dir}/media/pad.png`, rel: "image", ct: CT.png, data: new Uint8Array(size) }] : [] });
+};
 
 const zipBytes = (n: number) => { const b = new Uint8Array(n); b.set([0x50, 0x4b, 0x03, 0x04]); return b; };
 
@@ -65,7 +73,7 @@ async function panel(frames: Frames, app: AppId, o: { session?: string; state?: 
 
 const downloads = (states: Partial<Record<AppId, DownloadStatus["state"]>> = {}) => ({ status: async (name: string): Promise<DownloadStatus> => ({ state: states[name as AppId] ?? "absent", size: 1 }) });
 const textOf = (r: ToolResult) => (r.content[0] as { text: string }).text;
-const deps = (frames: Frames, files = fakeFiles(), extra: Partial<ToolDeps> = {}): ToolDeps => ({ frames, files, downloads: downloads({ gridcraft: "ready" }), ...extra });
+const deps = (frames: Frames, files = fakeFiles(), extra: Partial<ToolDeps> = {}): ToolDeps => ({ frames, files, guards: new SaveGuards(), checkWaitMs: 0, downloads: downloads({ gridcraft: "ready" }), ...extra });
 
 describe("the office tools", () => {
   test("OfficeStatus: what is downloaded, which panels are open, their file and unsaved state", async () => {
@@ -220,7 +228,7 @@ describe("opening and saving", () => {
 
   test("OfficeOpen with no panel keeps the file and asks for the panel; the panel takes it once its editor is up", async () => {
     const frames = new Frames();
-    const files = fakeFiles({ "home/S/p/Budget.xlsx": big(1000) });
+    const files = fakeFiles({ "home/S/p/Budget.xlsx": await pkg("xlsx") });
     const r = await runTool(deps(frames, files), "OfficeOpen", { path: "home/S/p/Budget.xlsx" });
     expect(textOf(r)).toBe(`Budget.xlsx will open in Sheets when its panel opens. Ask the person to open the Sheets panel (its "Sheets" button in the session's bar).`);
     expect(frames.pending("gridcraft")?.path).toBe("home/S/p/Budget.xlsx");
@@ -236,11 +244,11 @@ describe("opening and saving", () => {
 
   test("a file over 3 MB is read in pieces and reaches the panel whole", async () => {
     const frames = new Frames();
-    const bytes = big(5 * 1024 * 1024 + 123);
+    const bytes = await pkg("pptx", 5 * 1024 * 1024);
     const files = fakeFiles({ "home/S/p/Big.pptx": bytes });
     const p = await panel(frames, "deckcraft");
     const r = await runTool(deps(frames, files), "OfficeOpen", { path: "home/S/p/Big.pptx" });
-    expect(textOf(r)).toBe("Opened Big.pptx in Slides.");
+    expect(textOf(r)).toStartWith("Opened Big.pptx in Slides.");
     expect(files.reads.length).toBe(6);
     expect(files.reads.every((x) => (x.length ?? 0) <= 1024 * 1024)).toBe(true);
     expect(p.asked[0]!.bytes!.length).toBe(bytes.length);
@@ -281,12 +289,12 @@ describe("opening and saving", () => {
   });
 
   test("a pieced write that fails part way leaves the original and says Not saved: with the reason", async () => {
-    const old = new TextEncoder().encode("OLD");
+    const old = await pkg("xlsx");
     const files = fakeFiles({ "home/S/big.xlsx": old }, { failPiece: 3 });
     const pair = await channelPair("office", { app: "gridcraft" });
     servePanel(pair.host, () => files);
-    const err = await pair.ui.request({ op: "write", to: { kind: "path", path: "home/S/big.xlsx" } }, new Uint8Array(17 * 1024 * 1024)).then(() => "", (e: Error) => e.message);
-    console.log(`failed save: ${JSON.stringify(err)}, disk ${new TextDecoder().decode(files.store.get("home/S/big.xlsx"))}, open ${files.pieced.open.size}`);
+    const err = await pair.ui.request({ op: "write", to: { kind: "path", path: "home/S/big.xlsx" } }, await pkg("xlsx", 17 * 1024 * 1024)).then(() => "", (e: Error) => e.message);
+    console.log(`failed save: ${JSON.stringify(err)}, disk ${files.store.get("home/S/big.xlsx")!.length} bytes (the old file), open ${files.pieced.open.size}`);
     expect(err).toBe("the fake disk failed writePiece #3");
     expect(files.store.get("home/S/big.xlsx")).toEqual(old);
     expect(files.pieced.open.size).toBe(0);
@@ -408,12 +416,12 @@ describe("the review's rules", () => {
 
   test("OfficeOpen over unsaved work is refused by the file's name; discard: true replaces it", async () => {
     const frames = new Frames();
-    const files = fakeFiles({ "home/S/New.xlsx": zip() });
+    const files = fakeFiles({ "home/S/New.xlsx": await pkg("xlsx") });
     const p = await panel(frames, "gridcraft", { state: { name: "Budget.xlsx", dirty: true }, answer: (m) => (m.op === "open" ? (m.discard === true ? { opened: true } : { opened: false, reason: "Budget.xlsx has unsaved changes", unsaved: true }) : undefined) });
     const r = await runTool(deps(frames, files), "OfficeOpen", { path: "home/S/New.xlsx" });
     expect(r.isError).toBe(true);
     expect(textOf(r)).toBe("New.xlsx wasn't opened: Budget.xlsx has unsaved changes. Save it first, or pass discard: true to replace it.");
-    expect(textOf(await runTool(deps(frames, files), "OfficeOpen", { path: "home/S/New.xlsx", discard: true }))).toBe("Opened New.xlsx in Sheets.");
+    expect(textOf(await runTool(deps(frames, files), "OfficeOpen", { path: "home/S/New.xlsx", discard: true }))).toStartWith("Opened New.xlsx in Sheets.");
     expect(p.asked.map((a) => (a.m as { discard?: boolean }).discard ?? false)).toEqual([false, true]);
   });
 
@@ -433,7 +441,7 @@ describe("the review's rules", () => {
 
   test("only the panel's own word is an open: an answer without opened: true is not one", async () => {
     const frames = new Frames();
-    const files = fakeFiles({ "home/S/New.xlsx": zip() });
+    const files = fakeFiles({ "home/S/New.xlsx": await pkg("xlsx") });
     await panel(frames, "gridcraft", { answer: (m) => (m.op === "open" ? { ok: true } : undefined) });
     const r = await runTool(deps(frames, files), "OfficeOpen", { path: "home/S/New.xlsx" });
     expect(r.isError).toBe(true);
@@ -442,7 +450,7 @@ describe("the review's rules", () => {
 
   test("a panel that isn't showing can't confirm an open: the file waits for it, and is handed over once it shows", async () => {
     const frames = new Frames();
-    const files = fakeFiles({ "home/S/New.xlsx": zip() });
+    const files = fakeFiles({ "home/S/New.xlsx": await pkg("xlsx") });
     const p = await panel(frames, "gridcraft", { state: { hidden: true } });
     const r = await runTool(deps(frames, files), "OfficeOpen", { path: "home/S/New.xlsx" });
     expect(textOf(r)).toBe(`New.xlsx will open in Sheets when its panel is showing. Ask the person to bring it into view (its "Sheets" button in the session's bar).`);
@@ -469,7 +477,7 @@ describe("the review's rules", () => {
   test("a waiting open expires after 10 minutes, and is never handed over unsaved work", async () => {
     let now = 1_000_000;
     const frames = new Frames({ now: () => now });
-    const files = fakeFiles({ "home/S/A.xlsx": zip() });
+    const files = fakeFiles({ "home/S/A.xlsx": await pkg("xlsx") });
     await runTool(deps(frames, files), "OfficeOpen", { path: "home/S/A.xlsx" });
     expect(frames.pending("gridcraft")?.at).toBe(1_000_000);
     const dirty = await panel(frames, "gridcraft", { state: { dirty: true } });
@@ -481,7 +489,7 @@ describe("the review's rules", () => {
 
   test("a waiting open carries when it was asked for, so the panel can refuse it over a document opened since", async () => {
     const frames = new Frames({ now: () => 5_000 });
-    const files = fakeFiles({ "home/S/A.xlsx": zip() });
+    const files = fakeFiles({ "home/S/A.xlsx": await pkg("xlsx") });
     await runTool(deps(frames, files), "OfficeOpen", { path: "home/S/A.xlsx" });
     const p = await panel(frames, "gridcraft", { state: { ready: false } });
     await p.tell({ ready: true });
@@ -523,9 +531,11 @@ describe("the review's rules", () => {
 
   test("a file over 16 MB opens with no word about saving", async () => {
     const frames = new Frames();
-    const files = fakeFiles({ "home/S/Huge.xlsx": zipBytes(17 * 1024 * 1024) });
+    const files = fakeFiles({ "home/S/Huge.xlsx": await pkg("xlsx", 17 * 1024 * 1024) });
     await panel(frames, "gridcraft");
-    expect(textOf(await runTool(deps(frames, files), "OfficeOpen", { path: "home/S/Huge.xlsx" }))).toBe("Opened Huge.xlsx in Sheets.");
+    const said = textOf(await runTool(deps(frames, files), "OfficeOpen", { path: "home/S/Huge.xlsx" }));
+    expect(said).toStartWith("Opened Huge.xlsx in Sheets.");
+    expect(said).not.toContain("MB");
   });
 
   test("OfficeStatus asks the editor for a document's name the panel hasn't said", async () => {
@@ -533,5 +543,411 @@ describe("the review's rules", () => {
     await panel(frames, "gridcraft", { answer: (m) => (m.op === "call" && m.method === "docInspect" ? { result: { path: "/x/y/Remounted.xlsx" } } : undefined) });
     const s2 = JSON.parse(textOf(await runTool(deps(frames), "OfficeStatus", {})));
     expect(s2.sheets.panels[0].file).toBe("Remounted.xlsx");
+  });
+});
+
+describe("the save guard on the host half", () => {
+  const pic = (name: string, seed: number): Part => ({ path: `word/media/${name}`, rel: "image", ct: CT.png, data: noise(seed) });
+  const comments: Part = { path: "word/comments.xml", rel: "comments", ct: CT.comments, data: "<c/>" };
+  const PATH = "home/S/p/Report.docx";
+
+  /** A .docx on "disk" opened by a bot into a Documents panel, and the host half's end of a panel channel. */
+  async function opened(original: Uint8Array, o: { target?: boolean } = {}) {
+    const files = fakeFiles({ [PATH]: original });
+    const guards = new SaveGuards();
+    const frames = new Frames();
+    const p = await panel(frames, "wordcraft", { state: o.target === false ? {} : { target: PATH, name: "Report.docx" }, answer: (m) => (m.op === "copy" ? new Uint8Array() : undefined) });
+    const d = deps(frames, files, { guards });
+    const r = await runTool(d, "OfficeOpen", { path: PATH });
+    const pair = await channelPair("office", { app: "wordcraft" });
+    servePanel(pair.host, () => files, guards);
+    return { files, guards, frames, p, d, r, write: (bytes: Uint8Array) => pair.ui.request({ op: "write", to: { kind: "path", path: PATH } }, bytes).then((a) => a.msg), pair };
+  }
+
+  test("a save that lacks a picture the file had is refused, and the file on disk is byte-identical", async () => {
+    const original = await makePackage({ format: "docx", parts: [pic("image1.png", 1), pic("image2.png", 2), comments] });
+    const w = await opened(original);
+    expect(textOf(w.r)).toStartWith("Opened Report.docx in Documents.");
+    const lossy = await makePackage({ format: "docx", parts: [pic("image1.png", 1)] });
+    expect(await w.write(lossy)).toEqual({ ok: false, refused: { kinds: "comments, pictures", how: "removed" } });
+    expect(w.files.store.get(PATH)).toBe(original);
+    expect(Buffer.from(w.files.store.get(PATH)!).equals(Buffer.from(original))).toBe(true);
+    console.log(`refused save: original ${original.length} bytes, the editor's file ${lossy.length} bytes, on disk after ${w.files.store.get(PATH)!.length} bytes, kinds "comments, pictures"`);
+  });
+
+  test("a save that keeps every picture and the comments, under new names, is written, and is the next save's original", async () => {
+    const original = await makePackage({ format: "docx", parts: [pic("image1.png", 1), comments] });
+    const w = await opened(original);
+    const kept = await makePackage({ format: "docx", parts: [pic("rId7.png", 1), { ...comments, path: "word/annotations.xml" }] });
+    expect(await w.write(kept)).toMatchObject({ ok: true });
+    expect(w.files.store.get(PATH)).toEqual(kept);
+    // What the file holds now is what the next save is compared with: it had no `image1.png` name to keep, and still has its bytes.
+    const bare = await makePackage({ format: "docx", parts: [{ ...comments, path: "word/annotations.xml" }] });
+    expect(await w.write(bare)).toEqual({ ok: false, refused: { kinds: "pictures", how: "removed" } });
+    expect(w.files.store.get(PATH)).toEqual(kept);
+  });
+
+  test("a write that fails leaves the old file and the old baseline: the same save is still refused after", async () => {
+    const original = await makePackage({ format: "docx", parts: [pic("image1.png", 1)] });
+    const files = fakeFiles({ [PATH]: original }, { failBegin: new Error("disk full") });
+    const guards = new SaveGuards();
+    await guards.record(PATH, original);
+    const pair = await channelPair("office", { app: "wordcraft" });
+    servePanel(pair.host, () => files, guards);
+    const kept = await makePackage({ format: "docx", parts: [pic("image1.png", 1), comments] });
+    const err = await pair.ui.request({ op: "write", to: { kind: "path", path: PATH } }, kept).then(() => "", (e: Error) => e.message);
+    expect(err).toContain("disk full");
+    expect(files.store.get(PATH)).toBe(original);
+    const lossy = await makePackage({ format: "docx", parts: [] });
+    expect((await pair.ui.request({ op: "write", to: { kind: "path", path: PATH } }, lossy)).msg).toEqual({ ok: false, refused: { kinds: "pictures", how: "removed" } });
+  });
+
+  test("a file the person picked (Save as…) is written as it is; so is a file that was never opened", async () => {
+    const original = await makePackage({ format: "docx", parts: [pic("image1.png", 1)] });
+    const w = await opened(original);
+    const lossy = await makePackage({ format: "docx", parts: [] });
+    const a = (await w.pair.ui.request({ op: "write", to: { kind: "grant", token: "grant:new" } }, lossy)).msg;
+    expect(a).toMatchObject({ ok: true });
+    expect(w.files.store.get("grant:new")).toEqual(lossy);
+    expect(w.files.store.get(PATH)).toBe(original);
+    const b = (await w.pair.ui.request({ op: "write", to: { kind: "path", path: "home/S/p/Other.docx" } }, lossy)).msg;
+    expect(b).toMatchObject({ ok: true });
+  });
+
+  test("a bot's OfficeSave with no path says the line and what is missing, and that the original is unchanged", async () => {
+    const frames = new Frames();
+    const reason = refusalText("pictures (2), comments");
+    await panel(frames, "wordcraft", { answer: (m) => (m.op === "save" ? { saved: false, reason } : undefined) });
+    const r = await runTool(deps(frames), "OfficeSave", { app: "documents" });
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toStartWith(`Not saved: ${SAVE_REFUSED_LINE} (missing: pictures (2), comments).`);
+    expect(textOf(r)).toContain("OfficeSave with a path of its own writes a copy");
+  });
+
+  test("a bot's OfficeSave with the open file's own path is the panel's own Save: the host writes nothing itself, and a refusal says what the save would remove", async () => {
+    const original = await makePackage({ format: "docx", parts: [pic("image1.png", 1), pic("image2.png", 2)] });
+    const files = fakeFiles({ [PATH]: original });
+    const frames = new Frames();
+    const reason = refusalLine({ kinds: "pictures", how: "removed" });
+    const p = await panel(frames, "wordcraft", { state: { target: PATH, name: "Report.docx" }, answer: (m) => (m.op === "save" ? { saved: false, reason } : undefined) });
+    const d = deps(frames, files);
+    const r = await runTool(d, "OfficeSave", { app: "documents", path: "home/S/p/./Report.docx" });
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toStartWith(`Not saved: ${reason}.`);
+    expect(textOf(r)).toContain("tell the person to use Save as");
+    expect(p.asked.map((a) => a.m.op)).toEqual(["save"]);
+    expect(files.store.get(PATH)).toBe(original);
+  });
+
+  test("Save as with a path of its own writes the new file and leaves the open file's original untouched", async () => {
+    const original = await makePackage({ format: "docx", parts: [pic("image1.png", 1), comments] });
+    const lossy = await makePackage({ format: "docx", parts: [pic("image1.png", 1)] });
+    const files = fakeFiles({ [PATH]: original });
+    const guards = new SaveGuards();
+    const frames = new Frames();
+    await panel(frames, "wordcraft", { state: { target: PATH, name: "Report.docx" }, answer: (m) => (m.op === "copy" ? lossy : undefined) });
+    const d = deps(frames, files, { guards });
+    await runTool(d, "OfficeOpen", { path: PATH });
+    const r = await runTool(d, "OfficeSave", { app: "documents", path: "home/S/p/Report-copy.docx" });
+    expect(textOf(r)).toBe(`Saved Report-copy.docx (${lossy.length} bytes) at home/S/p/Report-copy.docx. The open document keeps its own file.`);
+    expect(files.store.get("home/S/p/Report-copy.docx")).toEqual(lossy);
+    expect(files.store.get(PATH)).toBe(original);
+  });
+
+  test("OfficeOpen says what a Strict .xlsx and a .pptx with an equation can't keep, to the bot and to the panel; OfficeStatus keeps saying it", async () => {
+    const strict = await makePackage({ format: "xlsx", strict: true });
+    const slide: Part = { path: "ppt/slides/slide1.xml", rel: "slide", ct: CT.slide, data: `<p:sld xmlns:p="x" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:oMath/></p:sld>` };
+    const eq = await makePackage({ format: "pptx", parts: [slide] });
+    const files = fakeFiles({ "home/S/Plan.xlsx": strict, "home/S/Deck.pptx": eq });
+    const frames = new Frames();
+    const sheets = await panel(frames, "gridcraft", { state: { target: "home/S/Plan.xlsx", name: "Plan.xlsx" } });
+    const slides = await panel(frames, "deckcraft");
+    const d = deps(frames, files, { downloads: downloads({ gridcraft: "ready", deckcraft: "ready" }) });
+    expect(textOf(await runTool(d, "OfficeOpen", { path: "home/S/Plan.xlsx" }))).toBe(`Opened Plan.xlsx in Sheets. ${SAVE_REFUSED_LINE} (Strict Open XML).`);
+    expect(textOf(await runTool(d, "OfficeOpen", { path: "home/S/Deck.pptx" }))).toBe(`Opened Deck.pptx in Slides. ${SAVE_REFUSED_LINE} (equations).`);
+    expect(sheets.asked[0]!.m).toMatchObject({ op: "open", notes: [`${SAVE_REFUSED_LINE} (Strict Open XML).`], blocked: "Strict Open XML" });
+    expect(slides.asked[0]!.m).toMatchObject({ op: "open", notes: [`${SAVE_REFUSED_LINE} (equations).`], blocked: "equations" });
+    const status = JSON.parse(textOf(await runTool(d, "OfficeStatus", {})));
+    expect(status.sheets.panels[0].notes).toEqual([`${SAVE_REFUSED_LINE} (Strict Open XML).`]);
+  });
+
+  test("a Strict .docx opens with a warning only, and its notes wait with a file kept for a panel that isn't there", async () => {
+    const strict = await makePackage({ format: "docx", strict: true, parts: [pic("image1.png", 1)] });
+    const files = fakeFiles({ [PATH]: strict });
+    const frames = new Frames();
+    const d = deps(frames, files);
+    expect(textOf(await runTool(d, "OfficeOpen", { path: PATH }))).toContain("This is a Strict Open XML file: Documents saves it as ordinary Open XML.");
+    expect(frames.pending("wordcraft")?.notes).toEqual(["This is a Strict Open XML file: Documents saves it as ordinary Open XML."]);
+    const w = await panel(frames, "wordcraft", { state: { ready: false, fetched: "absent" } });
+    await w.tell({ ready: true, fetched: "ready" });
+    for (let i = 0; i < 50 && w.asked.length === 0; i++) await new Promise((r) => setTimeout(r, 5));
+    expect(w.asked[0]!.m).toMatchObject({ op: "open", notes: ["This is a Strict Open XML file: Documents saves it as ordinary Open XML."] });
+    // A warning refuses nothing: Documents' own save, with the picture, is written.
+    const pair = await channelPair("office", { app: "wordcraft" });
+    const guards = d.guards;
+    servePanel(pair.host, () => files, guards);
+    const out = await makePackage({ format: "docx", parts: [pic("rId9.png", 1)] });
+    expect((await pair.ui.request({ op: "write", to: { kind: "path", path: PATH } }, out)).msg).toMatchObject({ ok: true });
+  });
+});
+
+describe("the editor's round trip decides what a save may write", () => {
+  const pic = (name: string, seed: number): Part => ({ path: `word/media/${name}`, rel: "image", ct: CT.png, data: noise(seed) });
+  const comments: Part = { path: "word/comments.xml", rel: "comments", ct: CT.comments, data: "<c/>" };
+  const PATH = "home/S/p/Report.docx";
+
+  async function served(original: Uint8Array) {
+    const files = fakeFiles({ [PATH]: original });
+    const guards = new SaveGuards();
+    await guards.record(PATH, original);
+    const pair = await channelPair("office", { app: "wordcraft" });
+    servePanel(pair.host, () => files, guards);
+    return {
+      files, guards,
+      checked: (result: unknown) => pair.ui.request({ op: "checked", path: PATH, result }),
+      write: (bytes: Uint8Array) => pair.ui.request({ op: "write", to: { kind: "path", path: PATH } }, bytes).then((a) => a.msg),
+    };
+  }
+
+  test("a document the editor kept whole on its round trip: the person's own deletion of a picture is saved in place", async () => {
+    const original = await makePackage({ format: "docx", parts: [pic("image1.png", 1), pic("image2.png", 2), comments] });
+    const w = await served(original);
+    await w.checked({ passed: true });
+    const deleted = await makePackage({ format: "docx", parts: [pic("image1.png", 1)] });
+    expect(await w.write(deleted)).toMatchObject({ ok: true });
+    expect(w.files.store.get(PATH)).toEqual(deleted);
+    console.log(`round trip passed: the person deleted a picture and a comment, ${original.length} → ${deleted.length} bytes written in place`);
+  });
+
+  test("a part the editor dropped on the round trip refuses the in-place save, whatever the editor writes later; the file is untouched", async () => {
+    const original = await makePackage({ format: "docx", parts: [pic("image1.png", 1), comments] });
+    const w = await served(original);
+    await w.checked({ kinds: "comments" });
+    expect(w.guards.notes(PATH)).toEqual([`${SAVE_REFUSED_LINE} (comments).`]);
+    const all = await makePackage({ format: "docx", parts: [pic("image1.png", 1), comments] });
+    expect(await w.write(all)).toEqual({ ok: false, refused: { kinds: "comments" } });
+    expect(w.files.store.get(PATH)).toBe(original);
+  });
+
+  test("a round trip that couldn't be made falls back to comparing the save with the original", async () => {
+    const original = await makePackage({ format: "docx", parts: [pic("image1.png", 1), comments] });
+    const w = await served(original);
+    await w.checked({ fallback: true });
+    expect(w.guards.notes(PATH)).toEqual([FALLBACK_NOTE]);
+    const deleted = await makePackage({ format: "docx", parts: [pic("image1.png", 1)] });
+    expect(await w.write(deleted)).toEqual({ ok: false, refused: { kinds: "comments", how: "removed" } });
+    expect(w.files.store.get(PATH)).toBe(original);
+    expect(await w.write(await makePackage({ format: "docx", parts: [pic("rId3.png", 1), { ...comments, path: "word/c2.xml" }] }))).toMatchObject({ ok: true });
+  });
+
+  test("a document refused at open stays refused: a round trip's word doesn't clear it", async () => {
+    const strict = await makePackage({ format: "xlsx", strict: true });
+    const files = fakeFiles({ "home/S/Plan.xlsx": strict });
+    const guards = new SaveGuards();
+    await guards.record("home/S/Plan.xlsx", strict);
+    guards.settle("home/S/Plan.xlsx", undefined, { passed: true });
+    const pair = await channelPair("office", { app: "gridcraft" });
+    servePanel(pair.host, () => files, guards);
+    expect((await pair.ui.request({ op: "write", to: { kind: "path", path: "home/S/Plan.xlsx" } }, strict)).msg).toEqual({ ok: false, refused: { kinds: "Strict Open XML" } });
+  });
+
+  test("OfficeOpen waits for the round trip and says what the editor kept of the document; OfficeStatus keeps saying it", async () => {
+    const original = await makePackage({ format: "docx", parts: [pic("image1.png", 1), comments] });
+    const files = fakeFiles({ [PATH]: original });
+    const guards = new SaveGuards();
+    const frames = new Frames();
+    const pair = await channelPair("office", { app: "wordcraft" });
+    frames.add(pair.host, pair.host.meta);
+    servePanel(pair.host, () => files, guards);
+    // The panel: ready, takes the open, and some time later says what its round trip found.
+    pair.ui.on(async (msg, _b, reply) => {
+      if ((msg as ToPanel).op !== "open") return;
+      await reply?.({ opened: true });
+      setTimeout(() => void pair.ui.request({ op: "checked", path: PATH, result: { kinds: "comments" } }), 20);
+    });
+    await pair.ui.request({ op: "state", state: state("wordcraft", { target: PATH, name: "Report.docx" }) });
+    const d = deps(frames, files, { guards, checkWaitMs: 2000 });
+    const r = await runTool(d, "OfficeOpen", { path: PATH });
+    expect(textOf(r)).toBe(`Opened Report.docx in Documents. ${SAVE_REFUSED_LINE} (comments).`);
+    const s = JSON.parse(textOf(await runTool(d, "OfficeStatus", {})));
+    expect(s.documents.panels[0].notes).toEqual([`${SAVE_REFUSED_LINE} (comments).`]);
+    // With no answer in time it says it is still checking.
+    const quiet = await runTool(deps(frames, files, { guards: new SaveGuards(), checkWaitMs: 5 }), "OfficeOpen", { path: PATH, discard: true });
+    expect(textOf(quiet)).toContain("Documents is still checking what the editor keeps of it");
+  });
+});
+
+describe("a document with no baseline is never written unchecked", () => {
+  const pic = (name: string, seed: number): Part => ({ path: `word/media/${name}`, rel: "image", ct: CT.png, data: noise(seed) });
+  const comments: Part = { path: "word/comments.xml", rel: "comments", ct: CT.comments, data: "<c/>" };
+  const PATH = "home/S/p/Report.docx";
+
+  async function writer(files: ReturnType<typeof fakeFiles>, guards: SaveGuards, path = PATH) {
+    const pair = await channelPair("office", { app: "wordcraft" });
+    servePanel(pair.host, () => files, guards);
+    return (bytes: Uint8Array) => pair.ui.request({ op: "write", to: { kind: "path", path } }, bytes).then((a) => a.msg);
+  }
+
+  test("a host half that started after the open reads the original from the file: a save that drops a picture is refused, one that keeps it is written", async () => {
+    const original = await makePackage({ format: "docx", parts: [pic("image1.png", 1), comments] });
+    const files = fakeFiles({ [PATH]: original });
+    const write = await writer(files, new SaveGuards());
+    const lossy = await makePackage({ format: "docx", parts: [comments] });
+    expect(await write(lossy)).toEqual({ ok: false, refused: { kinds: "pictures", how: "removed" } });
+    expect(files.store.get(PATH)).toBe(original);
+    const kept = await makePackage({ format: "docx", parts: [pic("rId5.png", 1), comments] });
+    expect(await write(kept)).toMatchObject({ ok: true });
+    expect(files.store.get(PATH)).toEqual(kept);
+  });
+
+  test("a baseline let go after more than 64 open documents is read from the file again", async () => {
+    const original = await makePackage({ format: "docx", parts: [pic("image1.png", 1)] });
+    const files = fakeFiles();
+    const guards = new SaveGuards();
+    for (let i = 0; i < 70; i++) {
+      files.store.set(`home/S/p/D${i}.docx`, original);
+      await guards.record(`home/S/p/D${i}.docx`, original);
+    }
+    expect(guards.has("home/S/p/D0.docx")).toBe(false);
+    expect(guards.has("home/S/p/D69.docx")).toBe(true);
+    const write = await writer(files, guards, "home/S/p/D0.docx");
+    expect(await write(await makePackage({ format: "docx", parts: [] }))).toEqual({ ok: false, refused: { kinds: "pictures", how: "removed" } });
+    expect(files.store.get("home/S/p/D0.docx")).toBe(original);
+  });
+
+  test("an original that can't be read is never written over: the refusal says it couldn't be checked", async () => {
+    const junk = new TextEncoder().encode("this is not a package");
+    const files = fakeFiles({ [PATH]: junk });
+    const write = await writer(files, new SaveGuards());
+    expect(await write(await makePackage({ format: "docx", parts: [pic("image1.png", 1)] }))).toEqual({ ok: false, refused: { kinds: "", how: "unchecked" } });
+    expect(files.store.get(PATH)).toBe(junk);
+    expect(refusalText({ kinds: "", how: "unchecked" })).toBe(UNCHECKED_LINE);
+  });
+
+  test("a file that isn't a package, opened, says so at open and its in-place save is refused", async () => {
+    const junk = new TextEncoder().encode("this is not a package");
+    const files = fakeFiles({ [PATH]: junk });
+    const frames = new Frames();
+    const p = await panel(frames, "wordcraft", { state: { target: PATH, name: "Report.docx" } });
+    const guards = new SaveGuards();
+    const r = await runTool(deps(frames, files, { guards }), "OfficeOpen", { path: PATH });
+    expect(textOf(r)).toBe(`Opened Report.docx in Documents. ${UNREADABLE_NOTE}`);
+    expect(p.asked[0]!.m).toMatchObject({ op: "open", notes: [UNREADABLE_NOTE] });
+    const write = await writer(files, guards);
+    expect(await write(await makePackage({ format: "docx", parts: [] }))).toEqual({ ok: false, refused: { kinds: "", how: "unchecked" } });
+    // A round trip's word doesn't clear it.
+    guards.settle(PATH, undefined, { passed: true });
+    expect(await write(await makePackage({ format: "docx", parts: [] }))).toEqual({ ok: false, refused: { kinds: "", how: "unchecked" } });
+  });
+
+  test("a file that doesn't exist yet is written; what the editor wrote is then the person's to change", async () => {
+    const files = fakeFiles();
+    const guards = new SaveGuards();
+    const write = await writer(files, guards);
+    const first = await makePackage({ format: "docx", parts: [pic("image1.png", 1), comments] });
+    expect(await write(first)).toMatchObject({ ok: true });
+    const fewer = await makePackage({ format: "docx", parts: [pic("image1.png", 1)] });
+    expect(await write(fewer)).toMatchObject({ ok: true });
+    expect(files.store.get(PATH)).toEqual(fewer);
+  });
+
+  test("a round trip's word with no baseline held stands in for one: passed lets the person's deletion through, a lost kind refuses", async () => {
+    const original = await makePackage({ format: "docx", parts: [pic("image1.png", 1), comments] });
+    const files = fakeFiles({ [PATH]: original });
+    const guards = new SaveGuards();
+    guards.settle(PATH, "open-7", { passed: true });
+    const write = await writer(files, guards);
+    const deleted = await makePackage({ format: "docx", parts: [pic("image1.png", 1)] });
+    expect(await write(deleted)).toMatchObject({ ok: true });
+    const other = new SaveGuards();
+    other.settle(PATH, "open-8", { kinds: "comments" });
+    const w2 = await writer(fakeFiles({ [PATH]: original }), other);
+    expect(await w2(original)).toEqual({ ok: false, refused: { kinds: "comments" } });
+  });
+
+  test("a document is a baseline only once the panel has taken the open; a round trip that comes first waits for it", async () => {
+    const original = await makePackage({ format: "docx", parts: [pic("image1.png", 1), comments] });
+    const guards = new SaveGuards();
+    const prep = await guards.prepare(PATH, original);
+    expect(guards.has(PATH)).toBe(false);
+    guards.settle(PATH, prep.id, { passed: true });
+    prep.accept();
+    const files = fakeFiles({ [PATH]: original });
+    const write = await writer(files, guards);
+    expect(await write(await makePackage({ format: "docx", parts: [pic("image1.png", 1)] }))).toMatchObject({ ok: true });
+  });
+
+  test("a round trip's word for another open is not applied to this one", async () => {
+    const original = await makePackage({ format: "docx", parts: [pic("image1.png", 1), comments] });
+    const guards = new SaveGuards();
+    const prep = await guards.prepare(PATH, original);
+    prep.accept();
+    guards.settle(PATH, "an-older-open", { passed: true });
+    const files = fakeFiles({ [PATH]: original });
+    const write = await writer(files, guards);
+    expect(await write(await makePackage({ format: "docx", parts: [pic("image1.png", 1)] }))).toEqual({ ok: false, refused: { kinds: "comments", how: "removed" } });
+  });
+
+  test("an OfficeOpen the panel refuses leaves the open document's baseline alone: the person's deletion is still saved", async () => {
+    const original = await makePackage({ format: "docx", parts: [pic("image1.png", 1), pic("image2.png", 2)] });
+    const files = fakeFiles({ [PATH]: original });
+    const guards = new SaveGuards();
+    const frames = new Frames();
+    let opens = 0;
+    await panel(frames, "wordcraft", { state: { target: PATH, name: "Report.docx" }, answer: (m) => (m.op === "open" ? (++opens === 1 ? { opened: true } : { opened: false, reason: "Report.docx has unsaved changes" }) : undefined) });
+    const d = deps(frames, files, { guards });
+    await runTool(d, "OfficeOpen", { path: PATH });
+    guards.settle(PATH, undefined, { passed: true });
+    const refused = await runTool(d, "OfficeOpen", { path: PATH });
+    expect(refused.isError).toBe(true);
+    const write = await writer(files, guards);
+    const deleted = await makePackage({ format: "docx", parts: [pic("image1.png", 1)] });
+    expect(await write(deleted)).toMatchObject({ ok: true });
+    expect(files.store.get(PATH)).toEqual(deleted);
+  });
+
+  test("a bot's OfficeSave to another path that is the open file (a link, by the files API's id) is the panel's own Save too", async () => {
+    const original = await makePackage({ format: "docx", parts: [pic("image1.png", 1), comments] });
+    const LINK = "home/S/p/Link.docx";
+    const files = fakeFiles({ [PATH]: original, [LINK]: original });
+    const plain = files.stat;
+    files.stat = async (path: string) => {
+      const s = await plain(path);
+      return s === null ? null : ({ ...s, id: "42" } as FileStat);
+    };
+    const frames = new Frames();
+    const reason = refusalLine({ kinds: "comments", how: "removed" });
+    const p = await panel(frames, "wordcraft", { state: { target: PATH, name: "Report.docx" }, answer: (m) => (m.op === "save" ? { saved: false, reason } : undefined) });
+    const r = await runTool(deps(frames, files), "OfficeSave", { app: "documents", path: LINK });
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toStartWith(`Not saved: ${reason}.`);
+    expect(p.asked.map((a) => a.m.op)).toEqual(["save"]);
+    expect(files.store.get(LINK)).toBe(original);
+    expect(files.store.get(PATH)).toBe(original);
+  });
+
+  test("the files API's own id says two spellings of a path are one file; without ids only the folded paths are compared", async () => {
+    expect(keyOf("home/S/./p//Report.docx")).toBe(keyOf("HOME/s/p/report.docx"));
+    expect(keyOf("home/S/p/q/../Report.docx")).toBe(keyOf("home/S/p/Report.docx"));
+    expect(keyOf("home/S/p/Report.docx")).not.toBe(keyOf("home/S/p/Other.docx"));
+    const stat = (ids: Record<string, string | undefined>) => ({ stat: async (p: string) => ({ path: p, type: "file", size: 1, modifiedAt: 0, executable: false, ...(ids[p] !== undefined ? { id: ids[p] } : {}) }) as FileStat });
+    const f = fakeFiles();
+    expect(await sameFile({ ...f, ...stat({ a: "9", b: "9" }) }, "a", "b")).toBe(true);
+    expect(await sameFile({ ...f, ...stat({ a: "9", b: "10" }) }, "a", "b")).toBe(false);
+    expect(await sameFile({ ...f, ...stat({}) }, "a", "b")).toBe(false);
+    expect(await sameFile({ ...f, stat: async () => { throw new Error("gone"); } }, "a", "b")).toBe(false);
+  });
+
+  test("a document made in the editor and saved by a bot to a new path is the person's to change afterwards", async () => {
+    const files = fakeFiles();
+    const guards = new SaveGuards();
+    const frames = new Frames();
+    const made = await makePackage({ format: "docx", parts: [pic("image1.png", 1), comments] });
+    await panel(frames, "wordcraft", { answer: (m) => (m.op === "copy" ? made : undefined) });
+    const d = deps(frames, files, { guards });
+    expect(textOf(await runTool(d, "OfficeSave", { app: "documents", path: PATH }))).toContain("The document's Save now writes there.");
+    const write = await writer(files, guards);
+    const fewer = await makePackage({ format: "docx", parts: [pic("image1.png", 1)] });
+    expect(await write(fewer)).toMatchObject({ ok: true });
   });
 });

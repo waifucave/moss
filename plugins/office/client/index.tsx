@@ -92,6 +92,10 @@ function Header({ app, view, ctl }: { app: OfficeApp; view: PanelView; ctl: Pane
       {view.busy !== undefined || view.note !== undefined ? (
         <p className={`office__note${view.note?.error === true ? " office__note--error" : ""}`} role="status" data-office-note="">{view.busy ?? view.note?.text}</p>
       ) : null}
+      {view.busy === undefined && view.note?.saveAs === true ? (
+        <button type="button" className="office__primary" disabled={!ready} onClick={() => void ctl.saveAs()} data-office-saveas-offer="">Save as…</button>
+      ) : null}
+      {view.busy === undefined && view.note?.missing !== undefined ? <p className="office__note office__note--detail" data-office-missing="">Missing: {view.note.missing}</p> : null}
     </header>
   );
 }
