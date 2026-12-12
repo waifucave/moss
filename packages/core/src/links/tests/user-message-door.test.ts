@@ -1,0 +1,117 @@
+// The person's message to a bot whose conversation runs on another computer: the sending computer relays it over the link
+// (`linkBotRelay.sendUser`) and the computer running the bot takes it at the door `mountPeerUserMessageDoor` mounts, the
+// same handler as its IPC door. Rows are ordinary: "X arrives once", "Y is refused", "Z is read as such".
+import { afterEach, describe, expect, test } from "bun:test";
+import { SystemClock } from "../../clock/system-clock";
+import { boot, ALPHA_FOLDER, pluginFromFolder, removeTemps, tempDir } from "../../bots/tests/fixtures";
+import { mountPeerUserMessageDoor, peerSessionMethods } from "../../bots/rpc";
+import { FakeSessionDriver } from "../../contracts/fakes/session-host";
+import { ContractError, isContractError } from "../../contracts/common";
+import { linkBotRelay, mountSessionDelivery } from "../bot-relay";
+import { makeLinkCluster } from "../testing";
+
+const clock = new SystemClock();
+let stops: (() => unknown)[] = [];
+afterEach(async () => {
+  for (const s of stops.reverse()) await s();
+  stops = [];
+  removeTemps();
+});
+
+/** Studio runs Alpha's conversation (`b_alpha`) and a coding session (`s_code`); Laptop is where the person types. */
+async function setup(opts: { updateGate?: Parameters<typeof peerSessionMethods>[0]["updateGate"]; door?: boolean } = {}) {
+  const c = await makeLinkCluster(["Studio", "Laptop"], { clock });
+  stops.push(() => c.close());
+  const studio = c.devices.get("Studio")!;
+  const laptop = c.devices.get("Laptop")!;
+  const b = await boot({ home: tempDir(), plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs });
+  stops.push(() => b.shutdown());
+  b.host.open({ id: "s_code", kind: "coding", computer: "Studio", backend: "codex" }, new FakeSessionDriver({ canFold: false }));
+  const methods = peerSessionMethods({ bots: b.bots, host: b.host, clock: b.clock, devices: studio.registry, ...(opts.updateGate ? { updateGate: opts.updateGate } : {}) });
+  if (opts.door !== false) stops.push(mountPeerUserMessageDoor(studio.transport, studio.registry, methods));
+  const relay = linkBotRelay({ transport: laptop.transport, registry: laptop.registry, self: () => "Laptop" });
+  const send = (session: string, message: { text: string; clientMessageId: string; images?: { n: number; path: string }[] }) => {
+    const sentAt = b.clock.now();
+    return relay.sendUser("Studio", session, { message: { ...message, sentAt }, device: laptop.id, sentAt });
+  };
+  const userInputs = (id: string) => b.host.history(id).filter((r) => r.type === "input" && r.input.from === "user");
+  return { b, studio, laptop, relay, send, userInputs, c };
+}
+
+describe("the person's message to a bot that runs on another computer", () => {
+  test("it is taken once at the computer running the bot, and a resend with the same id lands nothing new", async () => {
+    const t = await setup();
+    const first = await t.send("b_alpha", { text: "ship it", clientMessageId: "m-ship" });
+    expect(first.seq).toBeGreaterThanOrEqual(0);
+    const again = await t.send("b_alpha", { text: "ship it", clientMessageId: "m-ship" });
+    expect(again).toEqual(first);
+    expect(t.userInputs("b_alpha")).toHaveLength(1);
+    expect(t.b.drivers.for("b_alpha").turns).toHaveLength(1);
+    expect(t.userInputs("b_alpha")[0]).toMatchObject({ input: { text: "ship it", device: t.laptop.id, relayed: { by: t.laptop.id } } });
+  });
+
+  test("a session that is not a bot's conversation refuses it in its own words, never as asleep, and takes nothing", async () => {
+    const t = await setup();
+    const err = await t.send("s_code", { text: "hello", clientMessageId: "m-code" }).catch((e: unknown) => e);
+    expect(isContractError(err, "refused")).toBe(true);
+    expect((err as ContractError).message).toContain("reaches only a bot's main conversation");
+    expect(t.userInputs("s_code")).toHaveLength(0);
+    const missing = await t.send("b_nobody", { text: "hello", clientMessageId: "m-none" }).catch((e: unknown) => e);
+    expect(isContractError(missing, "not_found")).toBe(true);
+  });
+
+  test("a message the receiver finds badly formed is refused as invalid (final), not as a failure that is tried again", async () => {
+    const t = await setup();
+    const err = await t.send("b_alpha", { text: "look", clientMessageId: "m-img", images: [{ n: 1, path: "/tmp/a.png" }] }).catch((e: unknown) => e);
+    expect(isContractError(err, "invalid")).toBe(true);
+    expect((err as ContractError).message).toContain("can't carry images");
+    expect(t.userInputs("b_alpha")).toHaveLength(0);
+  });
+
+  test("while that computer restarts for an update it answers busy with its reason, and nothing is taken", async () => {
+    const gate = {
+      register: () => () => {}, onReopen: () => () => {},
+      beforeTurn() { throw Object.assign(new Error("MOSS is restarting for an update"), { code: "daemon_shutting_down", reason: "update-restarting", retry: true }); },
+    };
+    const t = await setup({ updateGate: gate });
+    const err = await t.send("b_alpha", { text: "now", clientMessageId: "m-upd" }).catch((e: unknown) => e);
+    expect(isContractError(err, "busy")).toBe(true);
+    expect((err as ContractError).detail).toMatchObject({ reason: "update-restarting" });
+    expect(t.userInputs("b_alpha")).toHaveLength(0);
+  });
+
+  test("from a device that isn't registered, or was revoked, or runs no core, the door refuses and takes nothing", async () => {
+    const b = await boot({ home: tempDir(), plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs });
+    stops.push(() => b.shutdown());
+    const methods = peerSessionMethods({ bots: b.bots, host: b.host, clock: b.clock });
+    let door: ((raw: unknown, from: string) => Promise<unknown>) | undefined;
+    const transport = { handle: (_m: string, fn: (raw: unknown, from: string) => Promise<unknown>) => { door = fn; return () => {}; } };
+    const records: Record<string, { revokedAt?: number; runsCore: boolean }> = {
+      paired: { runsCore: true }, revoked: { runsCore: true, revokedAt: 5 }, phone: { runsCore: false },
+    };
+    mountPeerUserMessageDoor(transport as never, { get: (id: string) => records[id] as never }, methods);
+    const raw = { id: "b_alpha", message: { text: "hi", clientMessageId: "m-door", sentAt: b.clock.now() }, device: "dev00000000000000", sentAt: b.clock.now() };
+    for (const from of ["stranger", "revoked", "phone"]) {
+      const err = await door!(raw, from).catch((e: unknown) => e);
+      expect(isContractError(err, "refused")).toBe(true);
+    }
+    expect(b.host.history("b_alpha").some((r) => r.type === "input" && r.input.from === "user")).toBe(false);
+    // The paired computer's own message is taken.
+    expect(await door!(raw, "paired")).toMatchObject({ seq: expect.any(Number) });
+    expect(b.host.history("b_alpha").filter((r) => r.type === "input" && r.input.from === "user")).toHaveLength(1);
+  });
+
+  test("a computer on an older MOSS (it has the delivery door, not this one) is read as older: refused in plain words, never asleep", async () => {
+    const t = await setup({ door: false });
+    stops.push(mountSessionDelivery(t.studio.transport, t.studio.registry, async () => ({ disposition: "folded", seq: 1 })));
+    const err = await t.send("b_alpha", { text: "hi", clientMessageId: "m-old" }).catch((e: unknown) => e);
+    expect(isContractError(err, "refused")).toBe(true);
+    expect((err as ContractError).message).toBe("Not delivered: Studio's MOSS is older and can't take a message from another computer; update MOSS on Studio, then send it again");
+  });
+
+  test("a computer with no doors up at all is still asleep, with the draft kept", async () => {
+    const t = await setup({ door: false });
+    const err = await t.send("b_alpha", { text: "hi", clientMessageId: "m-down" }).catch((e: unknown) => e);
+    expect(isContractError(err, "bot_asleep")).toBe(true);
+  });
+});

@@ -100,7 +100,7 @@ import { computerNodeLinks, fencingLease, type DeviceLinks } from "./links/node"
 import { linkBotRelay, linkDeliverySender, mountSessionDoors, outboxRelay, peerAgentsOf } from "./links/bot-relay";
 import { LinkOutbox } from "./links/outbox";
 import { leaseFence } from "./tree/fencing";
-import { peerSessionMethods } from "./bots/rpc";
+import { mountPeerUserMessageDoor, peerSessionMethods } from "./bots/rpc";
 import { hostForSync } from "./daemon-session-sync";
 import { SessionRecordSync } from "./sync/session-records";
 
@@ -753,11 +753,14 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           ...(agents ? { peerAgents: peerAgentsOf(agents.manager) } : {}),
           ...(links.main ? { isStale: (epoch: number, scope?: string) => links.main!.lease.isStale(epoch, scope) } : {}),
         }));
-        Object.assign(input.handlers, laneMethodHandlers(peerSessionMethods({
+        const peerMethods = peerSessionMethods({
           bots: s.bots, host: s.host, clock: input.clock, devices: links.registry, ...(s.routines ? { routines: s.routines } : {}),
           ...(input.updateGate ? { updateGate: input.updateGate } : {}),
           ...(links.main ? { computerOf: (device: string) => links.main!.computerOf(device) } : {}),
-        })));
+        });
+        Object.assign(input.handlers, laneMethodHandlers(peerMethods));
+        // The person's message to a bot's conversation this computer runs, from the computer they sent it on.
+        closers.push(mountPeerUserMessageDoor(links.transport, links.registry, peerMethods));
       }
       if (links?.main) {
         const handle = links.main;

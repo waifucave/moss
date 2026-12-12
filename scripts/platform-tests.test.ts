@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  configProblems, endLine, gatesOnDarwin, isClearCrash, isDarwinTest, macosFiles, parseArgs, parseConfig, parseJunit, runProblems, select, shardOf, slowestTests,
+  configProblems, endLine, gatesOnDarwin, isClearCrash, isDarwinTest, macosFiles, parseArgs, parseConfig, parseJunit, runProblems, runsElsewhere, select, shardOf, slowestTests,
   skipProblems, testFiles, usesDarwinOnly,
 } from "./platform-tests";
 
@@ -191,6 +191,17 @@ describe("platform-tests", () => {
     expect(configProblems(cfg, linux, (f) => readFileSync(join(root, f), "utf8"))).toEqual([]);
     // Each Linux known failure names its owner lane and its cause.
     for (const e of Object.values(cfg.linuxKnownFailures)) expect(e.owner).toMatch(/^[A-M]$/);
+  });
+
+  test("a file under a run-elsewhere folder is in no Linux shard, and an entry for a folder with no files is stale", () => {
+    expect(() => parseConfig(JSON.stringify({ runElsewhereFolders: { "test/parity/windows": "r" } }))).toThrow(/ending in \//);
+    expect(() => parseConfig(JSON.stringify({ runElsewhereFolders: { "test/parity/windows/": "" } }))).toThrow(/reason/);
+    const cfg = parseConfig(JSON.stringify({ runElsewhereFolders: { "test/parity/windows/": "r", "test/parity/gone/": "r" } }));
+    expect(runsElsewhere("test/parity/windows/a.test.ts", cfg)).toBe(true);
+    expect(runsElsewhere("test/parity/windows-user/a.test.ts", cfg)).toBe(false);
+    const files = ["test/parity/windows/a.test.ts", "test/other.test.ts"];
+    expect(files.filter((f) => !runsElsewhere(f, cfg))).toEqual(["test/other.test.ts"]);
+    expect(configProblems(cfg, files, () => "")).toEqual(["runElsewhereFolders lists test/parity/gone/, which holds no test file: remove the entry"]);
   });
 
   test("the end line says how a shard ended: bun's exit and signal, the counts it parsed, and the checks that made the script fail", () => {

@@ -22,7 +22,10 @@ import { openQuestionsOf } from "./open-questions";
 import { DELIVERY_ID_MAX, verifyUserMessage, type DeliveredInput } from "../contracts/session-host";
 import { StageImageRefusal, stageSessionImage, validateImageRefs, type StageImageMediaType } from "../agent/stage-image";
 import type { Clock } from "../contracts/clock";
-import { ContractError, isContractError, RPC_ERROR_OF, type Unsubscribe } from "../contracts/common";
+import { CONTRACT_ERROR_CODES, ContractError, isContractError, RPC_ERROR_OF, type ContractErrorCode, type Unsubscribe } from "../contracts/common";
+import type { LinkTransport } from "../contracts/link-transport";
+import type { FileDeviceRegistry } from "../devices/registry";
+import { mountUserMessageRelay } from "../links/relay";
 import type { DurableSessionHost } from "../sessions/durable-host";
 import { projectRecord, projectRecords, readsSealed, transientFor, type WireEvent } from "../sessions/wire";
 import { listMemory, readMemory } from "./memory";
@@ -609,4 +612,41 @@ export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string,
       return { seq };
     }),
   };
+}
+
+/** The link's answer for what a method handler threw: a `ContractError` with the refusal's own code and detail, since the
+ *  link carries only a `ContractError`'s code (anything else crosses as `failed`, which a sender tries again). A code the
+ *  handler's error names is kept; otherwise the JSON-RPC code says it (bad params are `invalid`, an update's restart is
+ *  `busy`, a refusal is `refused`). */
+export function contractErrorOf(err: unknown): unknown {
+  if (!(err instanceof MethodError)) return err;
+  const { code: named, ...detail } = err.data ?? {};
+  const known = (CONTRACT_ERROR_CODES as readonly unknown[]).includes(named) ? (named as ContractErrorCode) : undefined;
+  const code: ContractErrorCode = known
+    ?? (detail["reason"] === "update-restarting" ? "busy"
+      : err.code === ERR.INVALID_PARAMS ? "invalid"
+      : err.code === ERR.NOT_FOUND ? "not_found"
+      : err.code === ERR.INTERNAL ? "failed"
+      : "refused");
+  return new ContractError(code, err.message, { ...detail, rpc: err.code });
+}
+
+/** `peer.session.send` as another computer's link request: the one door `peerSessionMethods` has for the person's message
+ *  to a bot's conversation this computer runs, mounted on the link. A request comes only from a paired, unrevoked
+ *  computer that runs MOSS (`mountUserMessageRelay`), and is answered by the same handler as the IPC door, with the
+ *  relaying computer as its `peer` caller; its refusals cross with their own codes (`contractErrorOf`). */
+export function mountPeerUserMessageDoor(
+  transport: Pick<LinkTransport, "handle">,
+  registry: Pick<FileDeviceRegistry, "get">,
+  methods: Record<string, MethodHandler>,
+): Unsubscribe {
+  const send = methods[DEVICES_METHODS.peerSessionDeliver.name];
+  if (send === undefined) throw new Error(`${DEVICES_METHODS.peerSessionDeliver.name} has no handler to mount`);
+  return mountUserMessageRelay(transport, registry, async (params, from) => {
+    try {
+      return (await send(params, { caller: { kind: "peer", device: from } })) as { seq: number };
+    } catch (err) {
+      throw contractErrorOf(err);
+    }
+  });
 }

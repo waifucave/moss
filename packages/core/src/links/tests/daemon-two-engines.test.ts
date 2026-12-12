@@ -10,7 +10,7 @@ import { createSocket } from "node:dgram";
 import { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS, type WritableSocket } from "@waifucave/moss-protocol";
 import { catalogPointDecl } from "../../../../plugin-sdk/src/catalogs/index";
 import { FileSecretStore } from "../../auth/secret-store";
-import { Drivers } from "../../bots/tests/fixtures";
+import { ALPHA_FOLDER, Drivers, pluginFromFolder } from "../../bots/tests/fixtures";
 import { FakePluginRegistry } from "../../contracts/fakes/plugin-registry";
 import { isContractError } from "../../contracts/common";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
@@ -91,7 +91,8 @@ function keptSecrets(home: string): MossSecretStore {
   return new MossSecretStore({ home, values: new KeychainValues(memoryVault()), status: { backend: "memory", plaintext: false, state: "unlocked" } });
 }
 
-async function engine(root: string, name: string, port = 0, contractSecrets?: MossSecretStore): Promise<{ daemon: RunningDaemon; home: string; user: string; app: Conn; terminal: Conn }> {
+/** `bot`: the engine also holds Alpha (the bots' plugin source), its sessions run on these drivers. */
+async function engine(root: string, name: string, port = 0, contractSecrets?: MossSecretStore, bot?: Drivers): Promise<{ daemon: RunningDaemon; home: string; user: string; app: Conn; terminal: Conn }> {
   const home = join(root, name);
   const user = join(root, `${name}-user`);
   mkdirSync(user, { recursive: true });
@@ -106,7 +107,7 @@ async function engine(root: string, name: string, port = 0, contractSecrets?: Mo
     parts: {
       userHome: user,
       node: { terminals: { launch: () => ({ cmd: ["/bin/cat"], env: {} }) } },
-      bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: () => new Drivers().factory, defaultModel: () => ({ model: "winter-test/calls" }) },
+      bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: bot === undefined ? [] : (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs }), drivers: () => (bot ?? new Drivers()).factory, defaultModel: () => ({ model: "winter-test/calls" }) },
       agents: false,
     },
   });
@@ -163,6 +164,49 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
       });
       expect(JSON.stringify(data)).toContain("PROBE-ON-BETA");
       void last;
+    } finally {
+      for (const e of [a, b]) { e.app.close(); e.terminal.close(); }
+    }
+  });
+
+  test("the person's message to a bot whose conversation runs on the other engine arrives there once, and the engine they sent it through starts no turn for it", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-m12-door-")));
+    // The bots come from plugins here, as the bot side's own rows have them (the engines read the source as they start).
+    const was = process.env["MOSS_BOT_SOURCE"];
+    process.env["MOSS_BOT_SOURCE"] = "plugins";
+    const driversA = new Drivers();
+    const driversB = new Drivers();
+    let a: Engine | undefined;
+    let b: Engine | undefined;
+    try {
+      a = await engine(root, "Alpha", 0, undefined, driversA);
+      b = await engine(root, "Beta", 0, undefined, driversB);
+    } finally {
+      if (was === undefined) delete process.env["MOSS_BOT_SOURCE"]; else process.env["MOSS_BOT_SOURCE"] = was;
+    }
+    try {
+      await pairEngines(a, b);
+      const sideA = await until("Alpha's bot side", () => a!.daemon.mossParts.bots());
+      const sideB = await until("Beta's bot side", () => b!.daemon.mossParts.bots());
+      // Beta is the main computer: it runs Alpha's conversation, and Alpha's engine learns that.
+      await b.daemon.mossParts.links()!.main!.coordinator.chooseSelf();
+      await until("Beta running the bot and Alpha not", () => (sideB.bots.botsRunHere().includes("alpha") && !sideA.bots.botsRunHere().includes("alpha") ? true : undefined), 90_000);
+      // Sent through Alpha's own IPC, as the person's app sends it.
+      const sent = await until("the message sent through Alpha", async () => {
+        const r = await a!.app.request("session.send", { id: "b_alpha", message: { text: "hello from the other computer", clientMessageId: "m-m12-1" } });
+        if (r["error"] !== undefined) { lastSeenText = JSON.stringify(r["error"]); return undefined; }
+        return r["result"] as { seq: number };
+      });
+      expect(sent.seq).toBeGreaterThanOrEqual(0);
+      const userInputs = (side: typeof sideB) => side.host.history("b_alpha").filter((x) => x.type === "input" && x.input.from === "user" && (x.input as { text?: string }).text === "hello from the other computer");
+      expect(userInputs(sideB)).toHaveLength(1);
+      // A resend with the same id lands nothing new there.
+      const again = await ok<{ seq: number }>(a.app, "session.send", { id: "b_alpha", message: { text: "hello from the other computer", clientMessageId: "m-m12-1" } });
+      expect(again.seq).toBe(sent.seq);
+      await Bun.sleep(1_000);
+      expect(userInputs(sideB)).toHaveLength(1);
+      // Alpha's engine started no turn of its own for it.
+      expect(driversA.made.flatMap((m) => m.driver.turns)).toHaveLength(0);
     } finally {
       for (const e of [a, b]) { e.app.close(); e.terminal.close(); }
     }
