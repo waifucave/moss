@@ -69,7 +69,7 @@ import { readJson as readJsonFile } from "../sessions/atomic-file";
 import { defaultBotForMove } from "./default-bot";
 import { refreshDefaultBot } from "./default-bot-refresh";
 import { moveInputs, pendingPluginBots } from "./move";
-import { readMarkFile, type BotRecordStore } from "./records";
+import { readMarkFile, type BotRecordStore, type SyncedBotFields } from "./records";
 import type { BotSource } from "./source";
 import { hostOs } from "../tree/names";
 import type { OutboxHooks } from "../links/outbox";
@@ -340,6 +340,9 @@ export class BotService {
   readonly #events = new Listeners<BotServiceEvent>();
   /** Bots being archived now: let go of before their record leaves the store. */
   readonly #lettingGo = new Set<string>();
+  /** Record bots whose conversation another computer runs and this one doesn't hold yet: opened when the runner's copy
+   *  of it arrives (`#add`). */
+  readonly #awaitingCopy = new Set<string>();
   readonly #warn: (message: string) => void;
   #offs: Unsubscribe[] = [];
   #sync: Promise<void> = Promise.resolve();
@@ -780,6 +783,35 @@ export class BotService {
     return this.#need().archived();
   }
 
+  /**
+   * A bot's definition from another of the person's computers (`sync/bots.ts`), one at a time with every other change to
+   * the bots: a bot new here is adopted under its own id, one archived here comes back first (a later version of it was
+   * written there), and one held here takes the new fields and instructions. A model this computer doesn't offer is
+   * kept (the record's turn falls back, `#recordEffective`). Returns the instructions it replaced, when they differed.
+   */
+  async applySyncedBot(id: string, value: SyncedBotFields): Promise<{ replaced?: string }> {
+    const store = this.#need();
+    return this.#serial(async () => {
+      if (!store.has(id) && store.archived().some((a) => a.id === id)) {
+        await store.restore(id);
+        this.#o.host.rescan();
+      }
+      if (!store.has(id)) {
+        store.adopt(id, value);
+        return {};
+      }
+      const { replaced } = store.takeSynced(id, value);
+      return replaced === undefined ? {} : { replaced };
+    });
+  }
+
+  /** A bot removed on another of the person's computers: archived here, as `bot.remove` archives (its sessions let go
+   *  first), and never deleted, so the person can bring it back. A bot not held here is nothing to do. */
+  async archiveSyncedBot(id: string): Promise<void> {
+    if (!this.#need().has(id)) return;
+    await this.archiveBot(id);
+  }
+
   /** `bot.move.status`: the journal, and the plugin bots that have no record. */
   moveStatus(): { journal?: BotMoveJournal; pending: string[]; held?: { reason: string } } {
     const store = this.#records;
@@ -858,6 +890,7 @@ export class BotService {
 
   async #syncRecords(store: BotRecordStore): Promise<void> {
     const found = new Set(store.list().map((v) => v.id));
+    for (const id of [...this.#awaitingCopy]) if (!found.has(id)) this.#awaitingCopy.delete(id);
     for (const [id, live] of [...this.#bots]) if (!found.has(id)) await this.#remove(id, live, "archived");
     for (const id of found) {
       const live = this.#bots.get(id);
@@ -1020,6 +1053,8 @@ export class BotService {
     this.#ranHere = runsNow;
     this.#lastRunner = runner;
     for (const live of this.#bots.values()) this.#emitBot(live);
+    // A bot that waited for the runner's copy of its conversation opens now if this computer runs it.
+    if (this.#awaitingCopy.size > 0) void this.#queueSync();
   }
 
   /** Resolves once no bot's conversation runs a turn or a compaction. */
@@ -1097,6 +1132,15 @@ export class BotService {
     // Only the computer running the bot writes its memory (§6.5); the others get copies.
     if (plugin !== undefined && this.#o.gate.main.runsHere()) this.#seed(plugin);
     const host = this.#o.host;
+    // A record bot another computer runs, whose conversation this computer doesn't hold yet (made here, or come from
+    // another computer, while the runner is elsewhere): its conversation is the runner's, and comes here as its copy. Opening
+    // it here first would write this computer's own opening (its ready, its greeting) where the runner writes its own, and
+    // the two logs would part there. So it opens when the copy arrives (`#onSession`), or when this computer runs the bots.
+    if (plugin === undefined && this.#remoteRunner() !== undefined && host.get(live.mainSession) === undefined) {
+      this.#awaitingCopy.add(id);
+      return;
+    }
+    this.#awaitingCopy.delete(id);
     const eff = this.#effective(live);
     const runner = this.#runner();
     try {
@@ -1112,7 +1156,8 @@ export class BotService {
     // A conversation that holds nothing yet but its opening: the greeting goes first, once (a log picked up again
     // after its meta was lost holds more, and gets none).
     const greeting = plugin?.greeting ?? this.#o.records?.get(id)?.greeting;
-    if (host.length(live.mainSession) <= 1 && greeting !== undefined) {
+    // A record bot's greeting is the runner's to write: a copy here takes the runner's.
+    if (host.length(live.mainSession) <= 1 && greeting !== undefined && (plugin !== undefined || this.#remoteRunner() === undefined)) {
       host.recordCore(live.mainSession, { type: "assistant_message", threadId: live.mainSession, text: greeting, greeting: true });
     }
     if (plugin === undefined) this.#followSummary(live);
@@ -1442,6 +1487,11 @@ export class BotService {
   #onSession(view: SessionView): void {
     this.#events.emit({ type: "session_changed", ts: this.#o.clock.now(), session: view });
     if (view.kind !== "bot" || view.bot === undefined) return;
+    // The runner's copy of a conversation this computer waited for (`#add`): the bot opens on it.
+    if (this.#awaitingCopy.has(view.bot) && view.id === mainSessionIdFor(view.bot)) {
+      this.#awaitingCopy.delete(view.bot);
+      void this.#queueSync();
+    }
     const live = this.#bots.get(view.bot);
     if (live && live.mainSession === view.id) this.#emitBot(live);
   }

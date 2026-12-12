@@ -3,8 +3,9 @@
 // in the fenced set (`userLayersDir`), and the core changes it only for the user (`bot.setUserLayer` is `userOnly`).
 // A bot changes itself by editing its plugin folder, which sits under the layer. Owner: lane D.
 //
-// One file per bot, `<home>/user-layers/<bot>.json`, rewritten whole (atomic-file.ts). The layer syncs with the
-// account's settings once lane H's sync exists (§8.5 "bots' user layers … sync").
+// One file per bot, `<home>/user-layers/<bot>.json`, rewritten whole (atomic-file.ts). It stays on this computer: the
+// layer doesn't sync. What crosses the person's computers is a record bot's definition (sync/bots.ts: its record's fields
+// and its instructions), never this file.
 import { UserLayerPatch, type Text } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import { readJson, removeFileDurably, writeJsonAtomic } from "../sessions/atomic-file";

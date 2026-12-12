@@ -188,6 +188,7 @@ import { PluginSecretFiles } from "./registry/secret-files";
 import { pluginStdioPrepare, reapStdioMcpLeftovers, StdioMcpLauncher, stdioMcpRecordsDir, stdioStderrLog } from "./computers/stdio-mcp";
 import { filePluginSettings } from "./plugin-host/api/settings";
 import { startSettingsSync, type SettingsSync } from "./sync/settings";
+import { startBotSync, type BotSync } from "./sync/bots";
 import { PluginReviews } from "./registry/plugin-review";
 import { pluginDataFolder } from "./plugin-host/paths";
 import { crashNotices } from "./plugin-host/crash-notice";
@@ -4040,6 +4041,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // the plugin registry are both up, in the background, closed before the links. A record that arrives is never an OK
   // here: what it installs lands found, behind this computer's own OK card.
   let pluginListSync: PluginListSync | undefined;
+  /** The record bots' definitions on the person's computers (sync/bots.ts): started in the background once the bot side is
+   *  up (its record store lives there), stopped before the bot side closes. */
+  let botSync: BotSync | undefined;
   /** A synced delete removes the plugin here as `plugin.remove` does, its data kept: set once the plugins are up. */
   let pluginSyncRemove: ((id: string) => Promise<void>) | undefined;
   /** The names of the person's computers (the synced list's own rule, `isSyncComputer`), this one included, as the folder
@@ -5682,6 +5686,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     await closeAllPiecedWrites().catch((err: unknown) => { console.error(`[files] ending the pieced writes failed: ${(err as Error).message}`); });
     offScreenDoors?.();
     offScreenDoors = undefined;
+    // The bots' definitions' sync stops before the bot side whose records it follows.
+    botSync?.stop();
+    botSync = undefined;
     if (parts !== undefined) await tracked("the parts' close (the approval broker, the sync, the bot side and its agents, the node)", parts.close());
     offBotKeysWatch?.();
     offBotKeysWatch = undefined;
@@ -6088,6 +6095,20 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The lease is read now: a `host.start: "main"` host half starts here when this computer is the main (no lease
       // here: it is its own).
       setPluginMain(daemonParts.main);
+      // The record bots' definitions on the person's other computers: in the background, never on the start path (its first
+      // look and each catch-up run without being waited for); never fatal to the rest.
+      const syncedService = daemonParts.bots?.bots;
+      const syncedRecords = syncedService?.records;
+      if (syncedService !== undefined && syncedRecords !== undefined) {
+        void startBotSync({
+          home: mossHome, records: syncedRecords, bots: syncedService, self: links.key.id, key: links.key, secrets: contractSecrets,
+          transport: links.transport, devices: links.registry, now: () => links.clock.now(), notices: engineNotices,
+          log: (line) => console.error(`[bots sync] ${line}`),
+        }).then((started) => {
+          if (partsStopping || daemonLinks?.links !== links || daemonParts?.bots?.bots !== syncedService) return void started.stop();
+          botSync = started;
+        }, (err: unknown) => console.error(`[bots sync] not started (${err instanceof Error ? err.name : "error"})`));
+      }
       // A bot's commands that were waiting for the person when MOSS last stopped: their cards raised again, and an answer
       // recorded but not yet told sent now (bots/deferred-commands.ts). Never awaited: a paused bot's message only waits.
       const waitingSide = daemonParts.bots;
