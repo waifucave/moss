@@ -2582,9 +2582,10 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await until("design.acme in the Files tree", 20_000, async () => ((await clickIn("[role=treeitem]", "design.acme")) ? true : undefined), () => dumpFrames(cdp));
       const offered = await until("the plugin's way in for design.acme", 20_000, async () => layerRead('[data-acceptance-open="acme"]'), () => dumpFrames(cdp));
       if (offered !== "Open in Acceptance panel") fail(`the way in for design.acme reads ${JSON.stringify(offered)}, not "Open in Acceptance panel"`);
-      const ways = (await inTree<number>(cdp, "document.querySelectorAll('.cl-files__open [data-open-with]').length"))?.value;
+      // inTree answers with the first document whose value is not null or false, so a document with no Files panel must answer null, not 0.
+      const ways = (await inTree<number>(cdp, "(() => { const n = document.querySelectorAll('.cl-files__open [data-open-with]').length; return n > 0 ? n : null; })()"))?.value;
       const text = (await inTree<boolean>(cdp, "!!document.querySelector('.cl-files__code')"))?.value;
-      if (ways !== 1 || text === true) fail(`design.acme shows ${ways} way(s) in and ${text === true ? "its text" : "no text"}; expected exactly one way in and no text`);
+      if (ways !== 1 || text === true) fail(`design.acme shows ${ways ?? 0} way(s) in and ${text === true ? "its text" : "no text"}; expected exactly one way in and no text (the Files panel: ${JSON.stringify((await inTree<string>(cdp, "(() => { const v = document.querySelector('.cl-files__viewer'); return v ? v.innerHTML.replace(/<svg.*?<\\/svg>/g, '').slice(0, 400) : null; })()"))?.value ?? "not in the tree")})`);
       const pressAt = await until("the way in's button", 20_000, async () => {
         for (const d of (await cdp.documents()).filter((x) => x.url.startsWith(`moss-plugin://${id}/`))) {
           const c = await cdp.centerOf(d.session, '[data-acceptance-open="acme"]').catch(() => undefined);
