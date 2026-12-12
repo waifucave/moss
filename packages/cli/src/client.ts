@@ -519,7 +519,7 @@ export class MossClient {
   /** Dashboard read methods (Phase 2f Task 6 — CLI riders over Task 3's new methods). */
   async daemonStatus(): Promise<{
     version: string; uptimeMs: number; socketPath: string;
-    provider: { id: string; model: string } | null; sessionsCount: number; pluginsCount: number;
+    provider: { id: string; model: string } | null; sessionsCount: number; pluginsCount: number; unhandledErrors?: number | undefined;
   }> {
     return this.validated(DaemonStatusResult, await this.request(METHODS.daemonStatus, {}), METHODS.daemonStatus);
   }

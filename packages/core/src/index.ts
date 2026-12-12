@@ -355,6 +355,7 @@ export {
 } from "./migration/project-files";
 
 export { sandboxBindModeLine } from "./runtime-sdk/mode-options";
+export { installUnhandledRejectionGuard, uninstallUnhandledRejectionGuard, unhandledErrorCount, describeUnhandledRejection } from "./unhandled-rejections";
 export { installDaemonLogFile, daemonLogPathFor, DAEMON_LOG_FILE, DAEMON_LOG_MAX_BYTES, type DaemonLogFileHandle } from "./daemon-log-file";
 export { MossSecretStore, openMossSecretStore, secretStoreWarning, probeSystemdCreds, systemdCredsKey, KeychainValues, EncryptedFileValues, bunVault, memoryVault, vaultKey, keyFileKey, type Vault, type ValueBackend } from "./secrets/moss-secret-store";
 export * as registry from "./registry/index";
