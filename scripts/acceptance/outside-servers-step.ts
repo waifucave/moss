@@ -173,7 +173,13 @@ export async function outsideServersStep(ctx: ExampleCtx): Promise<string> {
         await clickTree(cdp, "its app button in the sidebar", SIDEBAR_ITEMS, "Servers page", 10_000).catch(() => undefined);
       }
       return undefined;
-    }, async () => `serve said ${JSON.stringify(report === undefined ? null : { url: report.url, error: report.error })}; documents: ${(await cdp.documents()).map((d) => d.url.split("?")[0]!.slice(0, 60)).join(" | ")}`).catch((err: unknown) => { dump = ` (${(err as Error).message.slice(0, 600)})`; return undefined; });
+    }, async () => {
+      // What the window showed instead (an error page's own words) and what the app logged about a refused request: no query, so no token.
+      const docs = await cdp.documents();
+      const errors = docs.filter((d) => d.url.startsWith("chrome-error:")).map((d) => d.text.replace(/\s+/g, " ").slice(0, 160));
+      const logged = ctx.appLog().split("\n").filter((l) => /layers: (refused|cancelled|a frame tried)|127\.0\.0\.1|localhost/.test(l)).slice(-6).map((l) => l.replace(/^\S+\s+/, "").replace(/([?&](token|tkn)=)[^&\s]*/g, "$1…").slice(0, 200));
+      return `serve said ${JSON.stringify(report === undefined ? null : { url: report.url, error: report.error })}; documents: ${docs.map((d) => d.url.split("?")[0]!.slice(0, 60)).join(" | ")}; error pages say: ${errors.join(" | ") || "none"}; the app log: ${logged.join(" || ") || "nothing"}`;
+    }).catch((err: unknown) => { dump = ` (${(err as Error).message.slice(0, 600)})`; return undefined; });
     const wrong = serversWrong({ card: text, report, frame });
     if (wrong.length > 0) fail(`${wrong.join("; ")}${dump}`);
     done.push(`outside.serve answered ${report!.url} and a ${report!.token}-character token; a frame on it drew the server's page`);

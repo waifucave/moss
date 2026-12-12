@@ -327,8 +327,14 @@ export function installUiSession(ses: Session, runtime: UiRuntime, dirs: { core:
     if (isServerPageUrl(details.url)) {
       const f = details.frame;
       const frame = f === undefined || f === null || f.detached ? undefined : f;
-      // A navigation is held by the navigating frame's parent (none for a window's own page); any other request by its frame.
-      const holder = frame === undefined ? undefined : details.resourceType === "mainFrame" ? null : details.resourceType === "subFrame" ? frame.parent : frame;
+      // Who holds the page. A window's own page has no holder; any other request is held by the frame that makes it. For a frame's
+      // navigation Electron's `details.frame` is the REQUESTING frame, which for an iframe the layer's document puts in itself is
+      // the layer's own frame (the page's holder), not the new iframe (about:blank until it commits, whose holder is its parent).
+      // Both readings are handled by what main knows: a frame bound to a layer is the requester and holds the page itself; any
+      // other frame is the navigating iframe, and its parent holds it. A non-serving plugin's frame nested in a serving layer is
+      // a layer frame, so it holds its own page and is refused, never judged by the layer above it.
+      const bound = frame !== undefined && runtime.layerOfFrame({ processId: frame.processId, routingId: frame.routingId }) !== undefined;
+      const holder = frame === undefined ? undefined : details.resourceType === "mainFrame" ? null : details.resourceType === "subFrame" && !bound ? frame.parent : frame;
       if (serverFrame(holder as FrameLink | null | undefined, details.url)) return callback({});
     }
     let protocolName = "";

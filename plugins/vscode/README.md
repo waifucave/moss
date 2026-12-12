@@ -4,6 +4,8 @@ MOSS Editor is a build of Code - OSS (the open-source editor behind VS Code) in 
 session's folder. Turn on the panel from the session's right-hand buttons; the first time, MOSS fetches the editor
 (about 90 MB, pinned by hash in `moss.json`; the linux-x64 archive unpacks to 3,874 files, 285.5 MB, well under the engine's unpack caps).
 
+For now, unsaved text and the editor's own settings, keybindings and layout do not survive quitting MOSS.
+
 ## How it works
 
 - The editor is a small web server that runs on this computer, as you. The plugin declares one server for each system

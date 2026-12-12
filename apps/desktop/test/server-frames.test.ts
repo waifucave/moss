@@ -119,6 +119,24 @@ describe("a declaring plugin's frames load its loopback pages; nothing else does
     expect(await ask("http://127.0.0.1:41234/", nav(v.notes), "subFrame")).toBe(false);
     expect(await ask("http://127.0.0.1:41234/", v.root, "mainFrame")).toBe(false);
     expect(await ask("http://example.com/", nav(v.editor), "subFrame")).toBe(false);
+    // Electron hands the requesting frame for a frame's navigation: the layer's own frame holds the page it makes.
+    expect(await ask("http://127.0.0.1:41234/", v.editor, "subFrame")).toBe(true);
+    expect(await ask("http://127.0.0.1:41234/", v.notes, "subFrame")).toBe(false);
+    expect(await ask("http://example.com/", v.editor, "subFrame")).toBe(false);
+    // A page the layer shows, making a request of its own: held by its frame (a loopback page inside the layer).
+    const page = frame("http://127.0.0.1:41234/", v.editor);
+    expect(await ask("http://127.0.0.1:41234/app.js", page, "script")).toBe(true);
+    expect(await ask("http://127.0.0.1:41234/inner", nav(page), "subFrame")).toBe(true);
+    // A non-serving plugin's frame nested inside a serving layer is a layer frame of its own: it holds its page itself, so it
+    // is refused, whichever frame Electron names; and a serving layer's frame nested in a non-serving one is allowed.
+    const notesInEditor = frame("moss-plugin://notes/?mount=z", v.editor, "notes");
+    const editorInNotes = frame("moss-plugin://editor/?mount=w", v.notes, "editor");
+    v.all.push(notesInEditor, editorInNotes);
+    expect(await ask("http://127.0.0.1:41234/", notesInEditor, "subFrame")).toBe(false);
+    expect(await ask("http://127.0.0.1:41234/", nav(notesInEditor), "subFrame")).toBe(false);
+    expect(await ask("http://127.0.0.1:41234/", notesInEditor, "xhr")).toBe(false);
+    expect(await ask("http://127.0.0.1:41234/", editorInNotes, "subFrame")).toBe(true);
+    expect(await ask("http://127.0.0.1:41234/", nav(editorInNotes), "subFrame")).toBe(true);
     const handlers: Record<string, (e: unknown) => void> = {};
     guardContents({ setWindowOpenHandler: () => {}, setWebRTCIPHandlingPolicy: () => {}, on: (name: string, fn: (e: unknown) => void) => { handlers[name] = fn; } } as never, () => {});
     const goes = (url: string, f: Frame | null, isMainFrame = false) => {
