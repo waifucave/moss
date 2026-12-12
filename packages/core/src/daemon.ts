@@ -59,6 +59,7 @@ import { applyStagedCopy } from "./migration/old-home/swap";
 import { manifestFileState, manifestPath } from "./migration/manifest";
 import { TOKEN_NAMES, TokenAuthority } from "./auth/tokens";
 import { ensureTokensOrWait } from "./secrets/boot-tokens";
+import { asRecheck } from "./secrets/keyring-ask";
 import { appTokenAclBootTrust, migrateAppTokenAcl, prepareAppTokenAccess, recoverAppTokenShadows, type AppTokenAccess, type AppTokenKeychain, type AppTokenTrust } from "./auth/app-token-acl";
 import { applicationPathsForBundleId, keychainUnlocked, withKeychainUserInteractionDisabled } from "./auth/keychain-ffi";
 import { loginKeychain } from "./auth/login-keychain";
@@ -3999,7 +4000,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let liveDeviceId = createDeviceHash("sha256").update(`moss-local-device\0${dirs.home}`).digest("hex").slice(0, 32);
   const loadDeviceId = async (): Promise<boolean> => {
     try {
-      liveDeviceId = (await DeviceKey.loadOrCreate(contractSecrets)).id;
+      // The boot and its retries only read the keyring's state: a prompt is the first USE's to raise (`keyring-ask.ts`), never the start's.
+      liveDeviceId = (await asRecheck(() => DeviceKey.loadOrCreate(contractSecrets))).id;
       return true;
     } catch (err) {
       console.error(`[links] this device's key can't be read yet (${(err as Error).message}): its links start once the secret store answers`);

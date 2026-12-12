@@ -16,10 +16,11 @@ import { join } from "node:path";
 import { ContractError } from "../contracts/common";
 import { MIGRATION_B_SECRET_NAMES } from "../auth/legacy-secret-names";
 import { osSecretsBackend } from "../auth/secret-store";
-import { chooseFileStore, defaultServiceState, EncryptedFileValues, type BatchValues, type CredsRunner, type SystemdCreds, type Vault } from "./moss-secret-store";
+import { chooseFileStore, defaultKeyringAsker, defaultServiceState, EncryptedFileValues, type BatchValues, type CredsRunner, type SystemdCreds, type Vault } from "./moss-secret-store";
 import type { PrivateFileStep } from "./private-file";
 import { SECRETS_FILE_NAME } from "./secret-files";
 import type { SecretServiceState } from "./secret-service-state";
+import { KEYS_LOCKED, type KeyringAsker } from "./keyring-ask";
 
 export type SecretsBackend = Pick<typeof Bun.secrets, "get" | "set" | "delete">;
 /** The file's backend also reads, or makes and writes, an item in one hold of the file's lock. */
@@ -116,6 +117,8 @@ export interface FileBackendOptions {
   credsRunner?: CredsRunner;
   /** Linux: the keyring's state, read without asking it for anything that prompts (tests; the session bus's own answer by default). */
   serviceState?: () => Promise<SecretServiceState>;
+  /** Linux: what a use of a locked keyring asks through (tests; `defaultKeyringAsker` by default). */
+  keyringAsk?: KeyringAsker;
   /** What the one-time move reads: the raw OS store by default; null for no move (a home that never had one). */
   moveFrom?: SecretsBackend | null;
   names?: () => readonly string[];
@@ -144,12 +147,16 @@ export function fileSecretsBackend(o: FileBackendOptions): FileSecretsBackend {
   const log = o.log ?? ((l: string) => console.error(l));
   interface Open { values: EncryptedFileValues; pending: Set<string>; osStore: "absent" | "locked" | "unlocked" | undefined; headless: "fresh" | "kept" | undefined; retryAt: number }
   let ready: Promise<Open> | undefined;
+  // Linux: the keyring's state without a prompt, and the one asker a USE of a shut keyring goes through (`keyring-ask.ts`).
+  const serviceState = o.serviceState ?? defaultServiceState({ vault: o.vault });
+  const asker = (): KeyringAsker => o.keyringAsk ?? defaultKeyringAsker({ service: o.service, ...(o.vault ? { vault: o.vault } : {}), serviceState });
+  const choose = () => chooseFileStore({ home: o.home, service: o.service, os, serviceState, ...(o.vault ? { vault: o.vault } : {}), ...(o.interactive !== undefined ? { interactive: o.interactive } : {}), ...(o.systemdCreds !== undefined ? { systemdCreds: o.systemdCreds } : {}), ...(o.credsRunner ? { credsRunner: o.credsRunner } : {}) });
   const runMove = async (st: Open): Promise<void> => {
     const from = o.moveFrom === undefined ? osSecretsBackend() : o.moveFrom;
     if (from === null) return;
     // Linux: the OS store is read only while it is seen open. A read of a shut keyring starts an unlock prompt (nobody may be there to answer
     // it), and the older logins it may hold are waited for exactly as when the read gave no answer.
-    const shut = os === "linux" && o.moveFrom === undefined && o.vault === undefined && ["locked", "absent"].includes(await (o.serviceState ?? defaultServiceState({}))());
+    const shut = os === "linux" && o.moveFrom === undefined && o.vault === undefined && ["locked", "absent"].includes(await serviceState());
     const r = await moveOsStoreItems({ values: st.values, from, service: o.service, names: (o.names ?? osStoreItemNames)(), log, pending: st.pending, ...(shut ? { skipRead: true } : {}), ...(o.probeMs !== undefined ? { probeMs: o.probeMs } : {}) })
       .catch((e: unknown) => { if (e instanceof ContractError) throw e; st.pending.clear(); return "nothing" as MoveResult; /* any other failure: the file works without the move */ });
     // No Secret Service at all (a headless computer): nothing was ever there to move, and nothing waits. The same where the keyring is
@@ -165,12 +172,24 @@ export function fileSecretsBackend(o: FileBackendOptions): FileSecretsBackend {
   /** A name that may still be in the OS store, and is not in the file, is neither "missing" nor "deleted": `locked`. */
   const refuseWhilePending = async (st: Open, name: string): Promise<void> => {
     if (!st.pending.has(name)) return;
-    if (Date.now() >= st.retryAt) await runMove(st);
-    if (st.pending.has(name)) throw new ContractError("locked", WAIT_NOTE);
+    let refused = false;
+    if (os === "linux" && (await serviceState()) === "locked") {
+      // The older logins sit in a keyring that is shut: this use asks it once, as any other use of a key only it holds.
+      const r = await asker().ask();
+      if (r === "answered") await runMove(st); else refused = r !== "recheck";
+    } else if (Date.now() >= st.retryAt) await runMove(st);
+    if (st.pending.has(name)) throw new ContractError("locked", refused ? KEYS_LOCKED : WAIT_NOTE);
   };
   const open = (): Promise<Open> => {
     ready ??= (async () => {
-      const c = await chooseFileStore({ home: o.home, service: o.service, os, ...(o.serviceState ? { serviceState: o.serviceState } : {}), ...(o.vault ? { vault: o.vault } : {}), ...(o.interactive !== undefined ? { interactive: o.interactive } : {}), ...(o.systemdCreds !== undefined ? { systemdCreds: o.systemdCreds } : {}), ...(o.credsRunner ? { credsRunner: o.credsRunner } : {}) });
+      let c = await choose();
+      // A use that needs the key and finds the keyring shut asks it once (a desktop session only, 60 s at most, then not for 10 minutes): the
+      // engine's start never does, since its token read is raced against the start limit (`boot-tokens.ts`) and the re-checks run `asRecheck`.
+      if (c.locked !== undefined && os === "linux" && c.osStore === "locked" && (await serviceState()) === "locked") {
+        const r = await asker().ask();
+        if (r === "answered") c = await choose();
+        else if (r !== "recheck") throw new ContractError("locked", KEYS_LOCKED);
+      }
       if (c.locked !== undefined) throw new ContractError("locked", `the secrets file is locked: ${c.locked}`);
       const st: Open = { values: new EncryptedFileValues(join(o.home, SECRETS_FILE_NAME), c.key, c.source, undefined, { log, ...(o.step ? { step: o.step } : {}), ...(c.headless !== undefined ? { headless: c.headless } : {}) }), pending: new Set(), osStore: c.osStore, headless: c.headless, retryAt: 0 };
       await runMove(st);

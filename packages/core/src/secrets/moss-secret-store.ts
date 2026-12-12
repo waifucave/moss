@@ -19,6 +19,7 @@ import { ContractError, Listeners } from "../contracts/common";
 import { osSecretsBackend } from "../auth/secret-store";
 import { privateBus, underTest } from "../auth/test-isolation";
 import { secretServiceState, type SecretServiceState } from "./secret-service-state";
+import { KEYS_LOCKED, keyringAsker, sharedKeyringAsker, type KeyringAsk, type KeyringAsker } from "./keyring-ask";
 import { flushFile, present, readFileRetrying, renameDurably, withSecretsLock, writePrivateFile, type PrivateFileDeps } from "./private-file";
 import {
   SECRETS_BACKUP_SEGMENTS, SECRETS_FILE_NAME, SECRETS_INDEX_COPY_SEGMENTS, SECRETS_INDEX_LOCK_SEGMENTS, SECRETS_INDEX_MADE_SEGMENTS,
@@ -324,6 +325,8 @@ export interface MossSecretStoreOptions {
   locked?: string;
   /** Linux: asks again whether the key can be reached now; the values and status of a store that can be used, or undefined while it can't. */
   reopen?: () => Promise<{ values: ValueBackend; status: SecretStoreStatus } | undefined>;
+  /** Linux: what a USE of a locked store does first (`keyring-ask.ts`): "not-needed" when the keyring is not the thing that is shut. */
+  askKeyring?: () => Promise<KeyringAsk | "not-needed">;
   /** Says when the index was read from its second copy (the daemon's log by default). */
   log?: (line: string) => void;
 }
@@ -459,6 +462,16 @@ export class MossSecretStore implements SecretStore {
     if (!present(this.#madePath)) await writePrivateFile(this.#madePath, "an index of saved items was made here\n", this.#disk);
   }
 
+  /** A use of a store that is locked on a keyring: asks the keyring once (it may show the system's unlock prompt on a desktop), with a time limit,
+   *  and takes the key when it opened. Never from a re-check (`retryUnlock`), and never with no display: the use is then told the keys are locked. */
+  async #usable(): Promise<void> {
+    if (this.#status.state !== "locked" || this.#o.reopen === undefined || this.#o.askKeyring === undefined) return;
+    const r = await this.#o.askKeyring();
+    if (r === "not-needed") return;
+    if (r === "answered") await this.retryUnlock();
+    if (this.#status.state === "locked" && r !== "recheck") throw new ContractError("locked", KEYS_LOCKED);
+  }
+
   #unlocked(): void {
     if (this.#status.state === "locked") throw new ContractError("locked", `the secret store is locked${this.#status.reason ? `: ${this.#status.reason}` : ""}`);
   }
@@ -469,6 +482,7 @@ export class MossSecretStore implements SecretStore {
   }
 
   async get(ref: SecretRef): Promise<SecretValue | null> {
+    await this.#usable();
     this.#unlocked();
     const key = secretRefKey(ref);
     // The value is the authority; the index only gives its generation (0 when it can't).
@@ -479,7 +493,8 @@ export class MossSecretStore implements SecretStore {
     return { value: new Secret(value), generation };
   }
 
-  set(ref: SecretRef, value: string | Secret, opts: { synced?: boolean } = {}): Promise<SecretMeta> {
+  async set(ref: SecretRef, value: string | Secret, opts: { synced?: boolean } = {}): Promise<SecretMeta> {
+    await this.#usable();
     return this.#serial(() => this.#setHeld(ref, value, opts));
   }
 
@@ -487,7 +502,8 @@ export class MossSecretStore implements SecretStore {
    *  this user's processes, so two processes starting on a fresh home never each make one and the second overwrite the
    *  first (review should-fix 4). What everything that makes an item when it finds none uses (the device key, the box
    *  key, a routine's webhook key, the registry's key). */
-  getOrCreate(ref: SecretRef, make: () => string | Secret, opts: { synced?: boolean } = {}): Promise<SecretValue> {
+  async getOrCreate(ref: SecretRef, make: () => string | Secret, opts: { synced?: boolean } = {}): Promise<SecretValue> {
+    await this.#usable();
     return this.#serial(async () => {
       const found = await this.get(ref);
       if (found !== null) return found;
@@ -516,7 +532,8 @@ export class MossSecretStore implements SecretStore {
     return { ...meta };
   }
 
-  delete(ref: SecretRef): Promise<boolean> {
+  async delete(ref: SecretRef): Promise<boolean> {
+    await this.#usable();
     return this.#serial(async () => {
       this.#unlocked();
       const key = secretRefKey(ref);
@@ -574,6 +591,21 @@ const PROBE_LIMIT_MS = 8_000;
 export function defaultServiceState(o: { vault?: unknown }): () => Promise<SecretServiceState> {
   if (o.vault !== undefined || (underTest() && !privateBus())) return async () => "unknown";
   return () => secretServiceState();
+}
+
+/** The asker a use of a locked keyring goes through (`keyring-ask.ts`): the normal read of the file's key, and for a keyring that holds none yet
+ *  (a fresh home) the write that makes it, either of which raises the system's unlock prompt on a shut keyring. One per keyring service in the
+ *  process, so the contract store and the flat-name store share one prompt and one back-off; a caller that injects a vault gets its own. */
+export function defaultKeyringAsker(o: { service: string; vault?: (service: string) => Vault; serviceState: () => Promise<SecretServiceState>; limitMs?: number }): KeyringAsker {
+  const make = () => {
+    const keys = (o.vault ?? bunVault)(`${o.service}.key`);
+    return keyringAsker({
+      read: async () => { if ((await keys.get("secrets-file-key")) === null) { await keys.set("probe", "1"); await keys.delete("probe"); } },
+      stateAfter: o.serviceState,
+      ...(o.limitMs !== undefined ? { limitMs: o.limitMs } : {}),
+    });
+  };
+  return o.vault === undefined && o.limitMs === undefined ? sharedKeyringAsker(o.service, make) : make();
 }
 
 export interface FileStoreOptions {
@@ -722,6 +754,8 @@ export async function openMossSecretStore(o: {
   credsRunner?: CredsRunner;
   /** Linux: the keyring's state (tests; read off the session bus without a prompt by default). */
   serviceState?: () => Promise<SecretServiceState>;
+  /** Linux: what a use of a locked keyring asks through (tests; `defaultKeyringAsker` by default). */
+  keyringAsk?: KeyringAsker;
 }): Promise<MossSecretStore> {
   const os = o.os ?? (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
   const vault = o.vault ?? bunVault;
@@ -736,9 +770,12 @@ export async function openMossSecretStore(o: {
   const reopen = os === "linux" && c.locked !== undefined
     ? async () => { const again = await chooseFileStore({ ...o, os, vault, serviceState }); return again.locked === undefined ? { values: valuesFor(again) as ValueBackend, status: fileStoreStatus(again) } : undefined; }
     : undefined;
+  // A use of the shut keyring asks it once (a desktop session only); the start and every re-check never do.
+  const asker = reopen !== undefined ? (o.keyringAsk ?? defaultKeyringAsker({ service: o.service, ...(o.vault ? { vault: o.vault } : {}), serviceState })) : undefined;
+  const askKeyring = asker !== undefined ? async () => ((await serviceState()) === "locked" ? asker.ask() : "not-needed" as const) : undefined;
   return new MossSecretStore({
     home: o.home, values: valuesFor(c), status: fileStoreStatus(c),
-    ...(c.locked !== undefined ? { locked: c.locked } : {}), ...(reopen !== undefined ? { reopen } : {}), ...clock,
+    ...(c.locked !== undefined ? { locked: c.locked } : {}), ...(reopen !== undefined ? { reopen } : {}), ...(askKeyring !== undefined ? { askKeyring } : {}), ...clock,
   });
 }
 

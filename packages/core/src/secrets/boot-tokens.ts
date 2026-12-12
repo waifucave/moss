@@ -11,6 +11,7 @@
 //     wake-up every five minutes in the end and none once the tokens were read. No secret, key or key path is ever in a line.
 import { ContractError } from "../contracts/common";
 import type { TokenAuthority } from "../auth/tokens";
+import { asRecheck } from "./keyring-ask";
 
 export type BootTokens = { harness: string; admin: string; remote: string };
 
@@ -51,7 +52,9 @@ export async function ensureTokensOrWait(authority: TokenAuthority, o: TokenWait
   const take = (r: { tokens: BootTokens; minted: string[] }) => { Object.assign(tokens, r.tokens); minted.push(...r.minted); };
   const locked = (e: unknown): e is ContractError => e instanceof ContractError && e.code === "locked";
   const LATE = Symbol("late");
-  const firstRead = authority.ensureTokensReporting();
+  // The boot read and the later asks are re-checks: they read the keyring's state and never ask it to unlock (`keyring-ask.ts`). The first USE that needs
+  // a key (a saved login, a pairing) is what asks, off the boot.
+  const firstRead = asRecheck(() => authority.ensureTokensReporting());
   let limit: ReturnType<typeof setTimeout> | undefined;
   try {
     take(o.startLimitMs === undefined ? await firstRead : await Promise.race([
@@ -79,7 +82,7 @@ export async function ensureTokensOrWait(authority: TokenAuthority, o: TokenWait
   const ask = (delay: number): void => {
     if (stopped || !waiting) return;
     timer = setTimeout(() => {
-      void authority.ensureTokensReporting().then((r) => {
+      void asRecheck(() => authority.ensureTokensReporting()).then((r) => {
         if (!waiting) return;
         take(r);
         waiting = false;
