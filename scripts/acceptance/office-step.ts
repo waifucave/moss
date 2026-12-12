@@ -1288,6 +1288,10 @@ export async function officeGuardStep(ctx: ExampleCtx): Promise<string> {
   // Documents: a picture the person (or a bot, through the editor) deletes is the person's own deletion: with the editor's round trip
   // passed, the save is written in place, the picture gone from the file, and nothing is refused.
   try {
+    if ((await inLayer<boolean>(ctx, `!!document.querySelector('${DOCS.root}')`))?.value !== true) {
+      await closePanel(ctx, SHEETS);
+      await editorUp(ctx, DOCS);
+    }
     const file = "Guard-delete.docx";
     const path = join(run.folder!, file);
     writeFileSync(path, docxWithPictures([{ name: "p1.png", bytes: png }]));
