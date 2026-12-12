@@ -26,7 +26,7 @@ import type { MainComputerOptions } from "../../lease/main";
 import { KeychainValues, memoryVault, MossSecretStore } from "../../secrets/moss-secret-store";
 import { HANDSHAKE_AUDIENCE, HandshakeClient } from "../handshake";
 import { startFakeHandshake, type FakeHandshake } from "../handshake-fake";
-import { HandshakeRendezvous } from "../handshake-rendezvous";
+import { MemoryRendezvous } from "../pairing";
 
 setDefaultTimeout(120_000);
 
@@ -170,7 +170,7 @@ async function pairEngines(a: Engine, b: Engine): Promise<void> {
 interface EngineMore {
   timings?: MainComputerOptions["timings"];
   handshakeClient?: HandshakeClient;
-  account?: { account: AccountClient; rendezvous: HandshakeRendezvous };
+  account?: { account: AccountClient; rendezvous: MemoryRendezvous };
 }
 
 /** The lease rows' timings: a 12 s lease (the handshake stand-in grants 10 s at least), renewed every 4 s and acted on until
@@ -213,7 +213,8 @@ async function accountStack() {
       more: {
         timings: LEASE_TIMINGS,
         handshakeClient: new HandshakeClient({ baseUrl: hs.url, clock: { now: () => Date.now() }, fetch: checking }),
-        account: { account, rendezvous: new HandshakeRendezvous({ baseUrl: hs.url, fetch: checking }) },
+        // Short codes' slots in memory: these rows pair by the QR, and the stand-in serves no rendezvous.
+        account: { account, rendezvous: new MemoryRendezvous() },
       },
     };
   };
