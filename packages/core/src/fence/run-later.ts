@@ -11,6 +11,7 @@ import type { Os } from "@waifucave/moss-protocol";
 import { autoRunEntries, HOME_PATH_FOLDERS, type RunLaterEntry, type RunLaterExtras } from "../contracts/fence";
 import { otherInstallPlaces } from "../other-installs";
 import { quoted } from "./quarantine-log";
+import { blocking } from "../loop-watch";
 
 export interface RunLaterSources {
   env: Readonly<Record<string, string | undefined>>;
@@ -315,9 +316,9 @@ export function runLaterExtras(os: Os, home: string): RunLaterExtras {
       if (documentsCache.has(home)) return documentsCache.get(home);
       let value: string | undefined;
       try {
-        const r = spawnSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "reg.exe"),
+        const r = blocking("reg query (child process)", () => spawnSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "reg.exe"),
           ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders", "/v", "Personal"],
-          { encoding: "utf8", windowsHide: true, timeout: 5000 });
+          { encoding: "utf8", windowsHide: true, timeout: 5000 }));
         value = r.status === 0 ? parseRegValue(r.stdout, "Personal") : undefined;
       } catch { value = undefined; }
       documentsCache.set(home, value);

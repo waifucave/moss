@@ -9,9 +9,9 @@
 // opens in the panel as a live tab of its own (the owner's item 90).
 import { Spot } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryComponent } from "../client/local";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ConversationItem } from "../../conversation/client/types";
-import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, at, bot, tool, user } from "../../conversation/gallery/fixtures";
+import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
 import type { ShellStart } from "../client/Shell";
 import type { Story } from "./story";
 import { TestLayer, computerView } from "@waifucave/moss-plugin-sdk/ui/testing";
@@ -30,6 +30,12 @@ const CODE_ITEMS: ConversationItem[] = [
     at(0, 15, 6),
     "Done. The host now holds at most two views, one above the other, and each panel is a plugin of its own:\n\n- **Terminal**, **Changes** and **Files** each fill the `panel` spot, keyed by their name.\n- The session column stays beside the conversation, apart from the two.\n\nThe panel's tests pass. Want me to open a pull request?",
   ),
+];
+
+/** A coding session whose last reply carries a choice in OpenUI (two buttons): a press sends the button's words. */
+const CHOICE_ITEMS: ConversationItem[] = [
+  ...CODE_ITEMS.slice(0, -1),
+  bot(at(0, 15, 6), `Done: the host and the panels are split. Which should I do next?\n\n${openuiBlock(`root = Card([Buttons([Button("Open the pull request"), Button("Add the panel tests")])])`)}`),
 ];
 
 /** A longer session, laid out like the reference shots: enough to scroll under the title bar. */
@@ -118,6 +124,13 @@ const TAROT: NonNullable<WorldOptions["extra"]>[number] = {
 interface ScreenConfig {
   start: ShellStart;
   world?: WorldOptions;
+  /** Words typed into the composer and sent with its Send button once the screen has drawn: the screen then shows what the real
+   *  composer does with the refusal the world gives (the page that takes the pictures can't press anything itself). */
+  pressSend?: string;
+  /** The label of a button in a reply's interface that the picture-taker presses with a real click before the shot (shoot.mjs; a reply's
+   *  button acts only on the person's own input, which the page itself can't make): the screen then shows what the real conversation
+   *  does with the refusal the world gives. Named on the screen's holder as `data-press-choice`. */
+  pressChoice?: string;
 }
 
 const CODE_TAB = { route: "agent", params: { session: "session-panels" } };
@@ -125,10 +138,32 @@ const code = (panels: string[], items: readonly ConversationItem[] = CODE_ITEMS)
 function Screen({ config }: { config: ScreenConfig }) {
   // One world per screen for its life: a new one each render would start every part's loads again.
   const [runtime] = useState(() => world(config.world));
+  const holder = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const words = config.pressSend;
+    if (words === undefined) return;
+    let press: ReturnType<typeof setTimeout> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // The composer comes when its plugin has drawn: looked for every 200 ms (for up to 10 s), then typed into and sent once.
+    const attempt = (left: number): void => {
+      timer = setTimeout(() => {
+        const box = holder.current?.querySelector<HTMLTextAreaElement>(".cl-composer textarea");
+        if (!box) { if (left > 0) attempt(left - 1); return; }
+        // The same typing and the same click a person makes: React hears the input event, and Send is the composer's own button.
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(box, words);
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+        press = setTimeout(() => holder.current?.querySelector<HTMLButtonElement>('.cl-composer button[aria-label="Send"]')?.click(), 50);
+      }, 200);
+    };
+    attempt(50);
+    return () => { if (timer !== undefined) clearTimeout(timer); if (press !== undefined) clearTimeout(press); };
+  }, [config.pressSend]);
   return (
-    <TestLayer runtime={runtime}>
-      <Spot name="app.root" props={{ translucent: true, start: config.start }} />
-    </TestLayer>
+    <div ref={holder} style={{ display: "contents" }} {...(config.pressChoice !== undefined ? { "data-press-choice": config.pressChoice } : {})}>
+      <TestLayer runtime={runtime}>
+        <Spot name="app.root" props={{ translucent: true, start: config.start }} />
+      </TestLayer>
+    </div>
   );
 }
 
@@ -199,6 +234,26 @@ const M2: { id: string; title: string; notes: string; config: ScreenConfig }[] =
           computerView("Laptop", { device: "dev_laptop", level: "ask", link: "self", agents: ["opencode"] }),
         ],
       },
+    },
+  },
+  {
+    id: "send-refused",
+    title: "A send the engine refused, with its reason",
+    notes: "Under the message, the engine's own sentence for why it wasn't sent (here: the computer the agent runs on is off), and the words stay in the box. The gallery's world refuses the send as the app hands a refusal to the composer; the composer is the real one.",
+    config: {
+      start: { route: CODE_TAB, panels: ["session"] },
+      world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, sendRefusedBecause: "Not delivered: Laptop is off" },
+      pressSend: "Run the tests again on the new branch",
+    },
+  },
+  {
+    id: "choice-refused",
+    title: "A choice the engine refused, with its reason",
+    notes: "Under the conversation, the engine's own sentence for why the choice wasn't sent (here: the computer the agent runs on is off), and the choice can be pressed again. The gallery's world refuses the send as the app hands a refusal to the conversation; the conversation is the real one.",
+    config: {
+      start: { route: CODE_TAB, panels: ["session"] },
+      world: { transcripts: { "session-panels": { items: CHOICE_ITEMS } }, sendRefusedBecause: "Not delivered: Laptop is off" },
+      pressChoice: "Open the pull request",
     },
   },
   {

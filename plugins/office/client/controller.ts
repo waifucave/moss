@@ -12,7 +12,8 @@ import { glueLoaderOf, type EditorLike, type HeldFile } from "./editor";
 import { DIFFERENT_DOCUMENT } from "./identity";
 
 export interface PanelView {
-  fetched: PanelState["fetched"];
+  /** "checking": the download's status has not answered yet (what the panel shows is the same as for a start, never the button). */
+  fetched: PanelState["fetched"] | "checking";
   got?: number;
   size: number;
   fetchError?: string;
@@ -90,7 +91,7 @@ export class PanelController {
   #check: Check | undefined;
   #editedMeanwhile = false;
   #openId: string | undefined;
-  #verdict: { path: string; result: { kinds: string } | { passed: true } | { fallback: true } } | undefined;
+  #verdict: { path: string; result: { kinds: string } | { passed: true } | { fallback: true; why?: string } } | undefined;
   /** What a Save back over the opened file can't keep whatever the editor writes (the host half found it at open). */
   #blocked: string | undefined;
   readonly #undo: (() => void)[] = [];
@@ -99,7 +100,7 @@ export class PanelController {
     this.#o = o;
     this.#session = o.session;
     this.#activeAt = (o.now ?? Date.now)();
-    this.view = { fetched: "absent", size: o.app.size, editor: o.editor.status, dirty: o.editor.dirty };
+    this.view = { fetched: "checking", size: o.app.size, editor: o.editor.status, dirty: o.editor.dirty };
     this.#undo.push(o.editor.onChange(() => this.#fromEditor()));
     this.#undo.push(o.editor.onHeld((f) => this.#update({ held: f, note: { text: `${o.app.title} made ${f.name}: use Save as… to keep it.` } })));
     const doc = o.doc ?? (typeof document === "undefined" ? undefined : document);
@@ -146,7 +147,7 @@ export class PanelController {
     const hidden = (this.#o.doc ?? (typeof document === "undefined" ? undefined : document))?.hidden ?? false;
     return {
       app: this.#o.app.id, ...(this.#session !== undefined ? { session: this.#session } : {}),
-      fetched: v.fetched, ready: v.editor === "ready", hidden, dirty: v.dirty,
+      fetched: v.fetched === "checking" ? "absent" : v.fetched, ready: v.editor === "ready", hidden, dirty: v.dirty,
       ...(v.name !== undefined ? { name: v.name } : {}),
       ...(v.target !== undefined ? { target: v.target.kind === "path" ? v.target.path : `${v.target.name} (picked${v.target.writable ? "" : ", read-only"})` } : {}),
       ...(v.held !== undefined ? { held: v.held.name } : {}),
@@ -335,34 +336,37 @@ export class PanelController {
 
   async #runCheck(c: Check): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<{ fallback: true }>((r) => (timer = setTimeout(() => r({ fallback: true }), CHECK_MAX_MS)));
+    const late = new Promise<{ fallback: true; why: string }>((r) => (timer = setTimeout(() => r({ fallback: true, why: "the editor took too long to hand over a copy" }), CHECK_MAX_MS)));
     try {
       const result = await Promise.race([this.#roundTrip(c.bytes, c.path, c.id), late]);
       c.state = "done";
       this.#judged(c.path, c.id, result);
-    } catch {
+    } catch (e) {
       c.state = "done";
-      this.#judged(c.path, c.id, { fallback: true });
+      this.#judged(c.path, c.id, { fallback: true, why: e instanceof Error ? e.message : String(e) });
     } finally {
       clearTimeout(timer);
     }
   }
 
-  async #roundTrip(bytes: Uint8Array, path: string, id: number): Promise<{ kinds: string } | { passed: true } | { fallback: true }> {
+  async #roundTrip(bytes: Uint8Array, path: string, id: number): Promise<{ kinds: string } | { passed: true } | { fallback: true; why?: string }> {
     const original = await buildManifest(bytes);
-    if (original === undefined || original.partial || this.#editedMeanwhile || id !== this.#checkId) return { fallback: true };
-    // A copy under the open document's own name is made of the document the editor shows, which must be the one confirmed.
-    const trip = await this.#o.editor.copy(extOf(path), baseName(path));
-    if (id !== this.#checkId || this.#editedMeanwhile) return { fallback: true };
+    if (original === undefined || original.partial) return { fallback: true, why: "the opened file can't be read as a package" };
+    if (this.#editedMeanwhile || id !== this.#checkId) return { fallback: true, why: "the document was changed or replaced before the copy was made" };
+    // The copy is made of the document the editor shows, which must be the one confirmed; it has a name of its own, so the
+    // editor never takes it for a save of the open file.
+    const stem = baseName(path).replace(/\.[^.]*$/, "");
+    const trip = await this.#o.editor.copy(extOf(path), `${stem} (check).${extOf(path)}`, true);
+    if (id !== this.#checkId || this.#editedMeanwhile) return { fallback: true, why: "the document was changed or replaced while the copy was made" };
     const made = await buildManifest(trip.bytes);
-    if (made === undefined || made.partial) return { fallback: true };
+    if (made === undefined || made.partial) return { fallback: true, why: "the editor's copy can't be read as a package" };
     const kinds = lostInRoundTrip(original, made);
     return kinds === "" ? { passed: true } : { kinds };
   }
 
   /** The round trip's result: said in the note, kept for the Save that refuses, and told to the host half. A result for an
    *  open that has been replaced is dropped. */
-  #judged(path: string, id: number, result: { kinds: string } | { passed: true } | { fallback: true }): void {
+  #judged(path: string, id: number, result: { kinds: string } | { passed: true } | { fallback: true; why?: string }): void {
     if (id !== this.#checkId || this.#disposed) return;
     if ("kinds" in result) {
       this.#blocked = result.kinds;

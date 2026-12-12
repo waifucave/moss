@@ -187,6 +187,7 @@ import { loadManifest, requiredConsentClasses } from "../agent/plugin-manifest";
 import { pluginSkillsFor } from "../plugins/plugin-skills";
 import { sdkPluginsRoot, sdkSettingsPath } from "../agent/paths";
 import type { MossConn, MossServer } from "./moss";
+import { unhandledErrorCount } from "../unhandled-rejections";
 
 interface ConnState {
   /** Chat Slice D task 2: a process-unique id for this socket, minted at `open`. The first key of
@@ -4788,6 +4789,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
           // "pluginsCount" (installed plugins, mirroring skills.list/mcp.list which report
           // everything discovered, not just currently-active entries).
           pluginsCount: opts.plugins?.list().length ?? 0,
+          unhandledErrors: unhandledErrorCount(),
         };
       }
       case METHODS.engineActivity: {

@@ -10,7 +10,7 @@
 // Pure apart from the client it is given: the tests drive it under Bun.
 import { orderProviders } from "@waifucave/moss-protocol/provider-order";
 import {
-  ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, PICTURE_FRAME_NOTIFICATION,
+  ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, PICTURE_FRAME_NOTIFICATION, STREAM_EVENT_NOTIFICATION,
   type ActivityState, type ActivityView, type BotRecordView, type BotSummary, type MessageDisposition, type MossSessionEvent, type PictureView, type RoutineView,
 } from "@waifucave/moss-protocol";
 import { CLIENT_ERR, RpcCallError } from "./client";
@@ -304,6 +304,9 @@ export class MossEngine {
   private pictureOf = new Map<string, { bot: string; publisher: string }>();
   /** The tab events (`tab_changed`, `tab_closed`) the engine sends the app, for the take-over. */
   private tabListeners = new Set<(e: TabEvent) => void>();
+  /** The engine's `stream.event` notifications for the streams this window opened (a remote screen's), and the connection's end. */
+  private streamEventListeners = new Set<(method: string, params: unknown) => void>();
+  private connectionLostListeners = new Set<() => void>();
   /** The engine's own views of tabs this window opened for the take-over: their pictures are not the window's. */
   private viewStreams = new Set<string>();
   /** A stream's latest frame that came before `picture.open`'s answer named it (the engine sends the picture's latest frame
@@ -441,6 +444,18 @@ export class MossEngine {
     return this.pictureOf.get(id);
   }
 
+  /** The engine's notifications of the streams this window opened (`stream.event`). */
+  onStreamEvent(fn: (method: string, params: unknown) => void): () => void {
+    this.streamEventListeners.add(fn);
+    return () => this.streamEventListeners.delete(fn);
+  }
+
+  /** The connection to the engine ended (a reconnect is a new one: the streams of the old are gone). */
+  onConnectionLost(fn: () => void): () => void {
+    this.connectionLostListeners.add(fn);
+    return () => this.connectionLostListeners.delete(fn);
+  }
+
   onTab(fn: (e: TabEvent) => void): () => void {
     this.tabListeners.add(fn);
     return () => this.tabListeners.delete(fn);
@@ -477,7 +492,11 @@ export class MossEngine {
   setConnection(kind: ConnectionKind, reason?: string, engine?: string): void {
     this.connection = { kind, ...(reason !== undefined ? { reason } : {}) };
     if (engine !== undefined) this.engineRelease = engine;
-    if (kind !== "connected") this.client = undefined;
+    if (kind !== "connected") {
+      const had = this.client !== undefined;
+      this.client = undefined;
+      if (had) for (const l of [...this.connectionLostListeners]) l();
+    }
     this.changed();
   }
 
@@ -758,6 +777,7 @@ export class MossEngine {
   /** The engine's notifications on MOSS's connection: core events and picture frames. */
   notification(method: string, params: unknown): void {
     if (method === PICTURE_FRAME_NOTIFICATION) return this.frame(params);
+    if (method === STREAM_EVENT_NOTIFICATION) { for (const l of [...this.streamEventListeners]) l(method, params); return; }
     if (method === "event") return this.sessionEvent(params);
     if (method !== CORE_EVENT_NOTIFICATION) return;
     const e = params as Record<string, unknown>;
@@ -1121,7 +1141,7 @@ export class MossEngine {
     return {
       account: account === undefined ? "waiting" : { signedIn: account.signedIn, ...(account.user?.name !== undefined ? { name: account.user.name } : {}), ...(account.user?.email !== undefined ? { email: account.user.email } : {}) },
       signIns,
-      computers: computers === undefined ? "waiting" : computers.computers.map((c) => ({ name: c.name, level: String(c.level) })),
+      computers: computers === undefined ? "waiting" : computers.computers.map((c) => ({ name: c.name, level: String(c.level), ...(c.self === true ? { self: true as const } : {}) })),
       devices: devices === undefined ? "waiting" : devices.devices.map((d) => ({ id: d.id, name: d.name, kind: d.kind, ...(d.isThis === true ? { here: true } : {}), ...(d.online === true ? { online: true } : {}), ...(typeof d.lastSeenAt === "number" ? { lastSeen: d.lastSeenAt } : {}) })),
     };
   }

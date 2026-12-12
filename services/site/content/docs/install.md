@@ -46,6 +46,8 @@ MOSS supports Ubuntu 26.04 LTS and current Fedora, on x64 and arm64.
 
 The `.deb` and `.rpm` are the ones to prefer: they also install the security profile that the app's sandbox needs on Ubuntu, which an AppImage can't. Only they give a bot the [folders of your other computers](/docs/computers/) in its commands. On Wayland, the island that shows cards at the top of the screen is an ordinary window, since Wayland doesn't let a window stay on top.
 
+On Ubuntu 24.04 and later, which limit what programs may do in a user namespace, the `.deb` and `.rpm` also install two more AppArmor profiles, removed with the last MOSS package: `moss-bwrap` lets the bots' sandbox (`bwrap`) set itself up while everything it starts runs without special privileges (remove it with `sudo apparmor_parser -R /etc/apparmor.d/moss-bwrap && sudo rm /etc/apparmor.d/moss-bwrap`), and `moss-browser` lets only the bots' headless browser under `~/.moss/browser/run/` keep Chromium's own sandbox on and limits nothing else (remove it with `sudo apparmor_parser -R /etc/apparmor.d/moss-browser && sudo rm /etc/apparmor.d/moss-browser`).
+
 An AppImage needs FUSE. On a system without it, start the AppImage with `--appimage-extract-and-run`: MOSS itself works, but its background helper, the part that shows the island, can't start. MOSS tries a few times, stops, and tells you once that the island couldn't start; a bot's cards then show in the window while it is in front.
 
 ## Updates

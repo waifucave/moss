@@ -24,7 +24,10 @@ export const MOUNT_SLOW_STEP = "live folders: the engine answers while the other
 
 export const MOUNT_BIG_STEP = "live folders: a large file is read and written through the live folder while the other computer answers slowly (a bot's command reads a file of Beta's whole and writes one back: 10 MiB at 100 ms and at 2 s a call, 10 and 100 MiB at no delay; on Windows, where the mount moves a file in small pieces, 10 and 30 MiB at no delay, 10 MiB at 100 ms and 1 MiB at 2 s a call; the bytes compared on both sides)";
 
-export const MOUNT_STEPS = [MOUNT_NONE_STEP, MOUNT_FILES_STEP, MOUNT_CD_STEP, MOUNT_TOOLS_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_LIFE_STEP, MOUNT_END_STEP, MOUNT_SLOW_STEP, MOUNT_BIG_STEP, ENGINE_NO_LIVE_OPEN_STEP] as const;
+export const MOUNT_DROP_STEP = "live folders: after the link between the engines drops and comes back (the link's own process ended by its pid, the engine starts it again; Beta's engine keeps running), Read, Glob and Write on the live folder's own path work with no command in between";
+export const MOUNT_OFF_STEP = "live folders: with Beta's engine stopped, Read, Glob and Write on the live folder's own path fail at once with \"computer offline\", nothing waited for";
+
+export const MOUNT_STEPS = [MOUNT_NONE_STEP, MOUNT_FILES_STEP, MOUNT_CD_STEP, MOUNT_TOOLS_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_LIFE_STEP, MOUNT_END_STEP, MOUNT_SLOW_STEP, MOUNT_BIG_STEP, ENGINE_NO_LIVE_OPEN_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP] as const;
 
 /** The packaged form of the unit (lane MNM): both engines are the built, test-marked engine as a person's install lays it
  *  out (`MOSS_ACCEPTANCE_PACKAGED_DAEMON`: the folder holding moss-core and moss-link; the mount helper (macOS) or

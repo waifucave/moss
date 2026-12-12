@@ -1836,6 +1836,8 @@ export const DaemonStatusResult = z.object({
   provider: z.object({ id: z.string(), model: ModelTagSchema }).nullable(),
   sessionsCount: z.number().int().nonnegative(),
   pluginsCount: z.number().int().nonnegative(),
+  /** Promises rejected with nothing to handle them since the engine started (the engine says each once in its log and goes on). */
+  unhandledErrors: z.number().int().nonnegative().optional(),
 });
 
 // Sparkle T2: the update idle gate's poll — how many sessions have a turn executing right now

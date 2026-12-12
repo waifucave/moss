@@ -22,6 +22,7 @@ import { MountError, MountLink, type MountRequests } from "./link";
 import type { MountHandle, MountStarter } from "./manager";
 import { mountTrace, mountTraceOn } from "./trace";
 import { ACCOUNT_SID_RE } from "./windows-leases";
+import { blocking } from "../loop-watch";
 
 /** What a person reads when WinFsp isn't on this computer (the bot passes it on). */
 export const WINFSP_MISSING = "WinFsp isn't installed on this computer; install it from https://winfsp.dev (the free installer, as it comes), and the other computers' folders appear here at the next command";
@@ -41,7 +42,7 @@ export function winfspInstallDirOf(regOut: string): string | null {
 function readInstallDir(): string | null {
   if (process.platform !== "win32") return null;
   const reg = win32.join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "reg.exe");
-  const r = spawnSync(reg, ["query", "HKLM\\SOFTWARE\\WinFsp", "/v", "InstallDir", "/reg:32"], { encoding: "utf8", timeout: 5_000, windowsHide: true });
+  const r = blocking("reg query (child process)", () => spawnSync(reg, ["query", "HKLM\\SOFTWARE\\WinFsp", "/v", "InstallDir", "/reg:32"], { encoding: "utf8", timeout: 5_000, windowsHide: true }));
   return r.status === 0 ? winfspInstallDirOf(r.stdout ?? "") : null;
 }
 

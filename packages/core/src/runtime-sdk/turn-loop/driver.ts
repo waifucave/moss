@@ -45,6 +45,7 @@ import type { EmbeddedPerCommand } from "../embedded";
 import type { Caller, Level, Os, TurnOrigin } from "@waifucave/moss-protocol";
 import { remoteReadsFolder, withOwnRemoteReads } from "../../fence/sandbox-settings";
 import { HOME_HELD_LINE, touchesScratchHome, type SessionMounts } from "../../mount/manager";
+import { liveFolderOf } from "../../fence/live-mounts";
 import type { MountWrites } from "../../mount/writes";
 import { namedPaths } from "../../mount/grant-folders";
 import { strictestLevel } from "../../contracts/approval-broker";
@@ -63,6 +64,7 @@ import { modelProviderKey } from "../model-plugins";
 import { mossSessions } from "../sessions";
 import { NO_HOOKS, turnOutcomeOf, type HookSession, type TurnHooks } from "./hooks";
 import { harnessPrompt, mcpChangesSince, mcpFingerprint, type PromptComputer, type PromptMcpServer } from "./prompt";
+import { toolsLoadingNote } from "./plugin-mcp";
 import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
 import { formatTurnInput, TASK_NOTIFICATION_FRAME } from "./input";
 import { botPageCalls, type PageCallDoors } from "./page-calls";
@@ -81,6 +83,7 @@ import { TreeRouter, bashFailed, elsewhereHint, treeBashFailed, type TreeRoute, 
 import type { TreeToolResult, TreeTools } from "../../tree/tools";
 import { mintHereJudge, type HereJudge, type HereJudgeOp } from "../../tree/here-judge";
 import type { ShellGrantWatch } from "../../approvals/shell-grant-watch";
+import { blocking } from "../../loop-watch";
 
 /** The runtime's built-in tools a bot's session is offered (spec §6.7). The runtime's own `SendMessage`, `ListAgents`,
  *  `TaskStop` and `Agent` are not: the core's take those names. Nor are `Skill` and `ToolSearch` (retired for
@@ -95,8 +98,9 @@ export const BOT_BUILTIN_TOOLS: readonly string[] = [
 
 /** What the runtime was given of the plugins' servers: each server's name and each of its tools with how it loads. A tool turned
  *  off, preloaded or put behind `Glossary` by the user's tool setting (§6.7) changes it, so the next turn opens the runtime
- *  again with the list as it is now (the agent SDK takes `mcpServers` only when a runtime opens). */
-function serversSignature(servers: readonly BotMcpServer[]): string {
+ *  again with the list as it is now (the agent SDK takes `mcpServers` only when a runtime opens). A tool's description is not in it,
+ *  so a change of the session's level (a plugin's `moss/descriptionByLevel`) never reopens a runtime by itself. */
+export function serversSignature(servers: readonly BotMcpServer[]): string {
   return ["moss_core", ...servers.filter((s) => s.server !== "moss_core").map((s) => `${s.server}\u0001${s.tools.map((t) => `${t.name}:${t.load ?? "on-demand"}`).sort().join("\u0002")}`)].sort().join("\u0000");
 }
 
@@ -344,7 +348,12 @@ export interface BotDriverDeps {
    *  (`ComputerNode.mcp`), which runs each call where its server is. */
   /** `settled`: waits (briefly) for the first listing of a server just installed or enabled, so the turn that starts
    *  right after sees its tools (`PluginMcp.settled`). */
-  mcp?: { servers(ctx: BotSessionContext): readonly BotMcpServer[]; runner: McpRunner; settled?(signal?: AbortSignal): Promise<void>;
+  mcp?: { servers(ctx: BotSessionContext): readonly BotMcpServer[]; runner: McpRunner;
+    /** The session's approval level now (a routine's, else its computer's): told to a plugin's server in each call's
+     *  `_meta` (`moss/level`). Left out: calls carry none. */
+    level?(ctx: BotSessionContext): Level | undefined; settled?(signal?: AbortSignal): Promise<void>;
+    /** The bundled plugins the first turn went ahead without, still unlisted, handed out once (`PluginMcp.takeFirstTurnLeft`). */
+    takeFirstTurnLeft?(): readonly string[];
     /** MCP Apps: every tool of a server with the page it names (even an app-only one), and `resources/read` of a page on the
      *  connection that serves the tool (`PluginMcp.uiTools`, `readUi`). */
     ui?: { tools(server: string, tool: string): { name: string; ui?: { resourceUri?: string; visibility: readonly ("model" | "app")[] } }[]; read(server: string, tool: string, uri: string, as: Caller, o?: { signal?: AbortSignal }): Promise<UiResourceContent[]> } };
@@ -616,6 +625,8 @@ const PAUSE_POLL_MS = 1_000;
 
 /** The events the host projects itself; the runtime's echoes of them are dropped. */
 const HOST_OWNED = new Set(["user_message", "turn_started", "turn_completed"]);
+/** The file tools whose path can be in a live folder's place (`#liveFoldersBefore`). */
+const LIVE_FOLDER_FILE_TOOLS: ReadonlySet<string> = new Set(["Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "Glob", "Grep"]);
 
 /** How long the runtime lets the model-turn hold run (seconds): the longest a timer can wait, about 24.8 days. A pause
  *  that outlasts it ends the held turn blocked, never started. */
@@ -1544,6 +1555,87 @@ export class BotSessionDriver implements SessionDriver {
     await this.#dropCopy(callId);
   }
 
+  /** A call on another computer's path (the route says so): answered by the last hook (`#treeHandOff`), once every other
+   *  hook has had its say, and never without the tree's tools, nor for a call with no id to know it by (it would fall
+   *  through to the runtime's own tool, on a path in this computer's scratch folder: refused, never misfiled). */
+  #toOtherComputer(route: Extract<TreeRoute, { kind: "other" }>, r: { ask?: string; askBy?: string; input: unknown }, input: ToolUseInput, callId: string): Record<string, unknown> {
+    if (this.#d.tree?.tools === undefined || callId === "") {
+      const why = callId === "" ? `${route.computer} holds that path, and this call has no id to run it there by; try it again`
+        : route.online ? `${route.computer} holds that path, and this computer can't reach another's tree` : `computer offline: ${route.computer} is offline`;
+      return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } };
+    }
+    // The plugins' say goes with the call (the review's blocker 1): their ask makes the holder ask the user for it
+    // (`#treeHandOff`, level "ask"), and their rewritten input is what the later hooks see and what runs there.
+    this.#markRemote(callId, r.ask, r.askBy);
+    const rewritten = r.input !== input.tool_input && r.input !== null && typeof r.input === "object" && !Array.isArray(r.input);
+    return rewritten ? { hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: r.input as Record<string, unknown> } } : {};
+  }
+
+  /** The ONE rule for when a call needs this session's live folders made, or waited for while they are made or ended, and
+   *  the one place `mounts.before` is called for it:
+   *   * a command that runs here (Bash, PowerShell): always, as before;
+   *   * a file tool whose path is in a paired computer's live folder place (`<scratch>/home/<Computer>/…` by its text,
+   *     whatever the mount's state): only then, so an ordinary file tool does no mount work. A computer that is off is
+   *     never waited for: the call fails at once as any call on an off computer does.
+   *  `ran`: `before` was called (a file tool's route is then read again: the mount is listed once made). */
+  async #liveFoldersBefore(name: string, toolInput: unknown): Promise<{ offline: string } | { ran: boolean }> {
+    const mounts = this.#d.mounts;
+    if (mounts === undefined) return { ran: false };
+    const { sessionId, paths } = this.#ctx;
+    if (name === "Bash" || name === "PowerShell") {
+      await mounts.before(sessionId, paths.scratch);
+      return { ran: true };
+    }
+    // An ordinary file tool does no file system or mount work: a plain string test first, and only a path that could be
+    // in a live folder's place goes on to the mounts' support, the computers' names and the scratch folder's real path.
+    const candidates = this.#couldBeLiveFolder(name, toolInput);
+    if (candidates.length === 0 || !mounts.canMount()) return { ran: false };
+    const computer = this.#liveFolderNamed(candidates);
+    if (computer === undefined) return { ran: false };
+    if (this.#d.tree?.directory.get(computer)?.online !== true) return { offline: `computer offline: ${computer} is offline` };
+    await mounts.before(sessionId, paths.scratch, { forFileTool: true });
+    return { ran: true };
+  }
+
+  /** The paths of a file tool's call (its path fields, and a search pattern's fixed folder) that could be in a live folder's
+   *  place: the ones that start at the scratch folder's `home` (a plain string test, never the disk). None for any other call. */
+  #couldBeLiveFolder(name: string, toolInput: unknown): string[] {
+    if (!LIVE_FOLDER_FILE_TOOLS.has(name) || this.#d.tree === undefined) return [];
+    const args = (toolInput ?? {}) as Record<string, unknown>;
+    const paths: string[] = [];
+    for (const key of ["file_path", "notebook_path", "path"]) if (typeof args[key] === "string" && args[key].trim() !== "") paths.push((args[key] as string).trim());
+    // A pattern starts in a fixed folder (the part before its first wildcard), judged as a path is.
+    for (const g of [name === "Glob" ? args["pattern"] : undefined, name === "Grep" ? args["glob"] : undefined]) {
+      if (typeof g !== "string") continue;
+      const fixed: string[] = [];
+      for (const part of g.split(/[\\/]/)) { if (/[*?[{]/.test(part)) break; fixed.push(part); }
+      if (fixed.length > 0 && fixed.join("/") !== "") paths.push(fixed.join("/"));
+    }
+    // Only a path that starts at this session's scratch folder's `home` can be in a live folder's place: a relative
+    // `home/…` (or `home\\…`), or an absolute one with `<the scratch folder's name>/home/` in it. Any other path, however
+    // many `home` folders it has, is ordinary.
+    const plain = (x: string) => x.replace(/\\/g, "/").toLowerCase();
+    const base = plain(this.#ctx.paths.scratch).replace(/\/+$/, "").split("/").pop() ?? "";
+    return paths.filter((p) => { const q = plain(p); return /^(\.\/)?home\//.test(q) || (base !== "" && q.includes(`/${base}/home/`)); });
+  }
+
+  /** The paired computer whose live folder place one of `paths` is in, by text. */
+  #liveFolderNamed(paths: readonly string[]): string | undefined {
+    if (this.#d.tree === undefined) return undefined;
+    let names: readonly string[];
+    try { names = this.#d.tree.names?.() ?? []; } catch { return undefined; }
+    const self = this.#d.tree.directory.self().toLowerCase();
+    const others = names.filter((n) => n.toLowerCase() !== self && n.toLowerCase() !== "memory");
+    const scratch = this.#ctx.paths.scratch;
+    let real = scratch;
+    try { real = realpathSync.native(scratch); } catch { /* as the session names it */ }
+    for (const p of paths) {
+      const found = liveFolderOf(p, real === scratch ? [scratch] : [scratch, real], this.#hostOs(), others);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+
   async #preToolInLine(raw: unknown, input: ToolUseInput, name: string, callId: string, signal: AbortSignal, turn: Promise<void>): Promise<Record<string, unknown>> {
     this.#dropsBefore(name, callId);
     const stop = await this.#gate(signal);
@@ -1577,23 +1669,10 @@ export class BotSessionDriver implements SessionDriver {
     }
     // The folder tree (lane XC): a tree path this computer holds becomes its real path, judged below as any local path;
     // one on another computer doesn't run here. A call that names no tree path is untouched.
-    const route = this.#route(name, r.input !== input.tool_input && r.input !== null && typeof r.input === "object" && !Array.isArray(r.input) ? r.input : input.tool_input);
+    const routedInput = r.input !== input.tool_input && r.input !== null && typeof r.input === "object" && !Array.isArray(r.input) ? r.input : input.tool_input;
+    let route = this.#route(name, routedInput);
     if (route.kind === "refused") return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: route.reason } };
-    if (route.kind === "other") {
-      // Another computer's path: answered by the last hook (`#treeHandOff`), once every other hook has had its say, and
-      // never without the tree's tools, nor for a call with no id to know it by (it would fall through to the runtime's
-      // own tool, on a path in this computer's scratch folder: refused, never misfiled).
-      if (this.#d.tree?.tools === undefined || callId === "") {
-        const why = callId === "" ? `${route.computer} holds that path, and this call has no id to run it there by; try it again`
-          : route.online ? `${route.computer} holds that path, and this computer can't reach another's tree` : `computer offline: ${route.computer} is offline`;
-        return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } };
-      }
-      // The plugins' say goes with the call (the review's blocker 1): their ask makes the holder ask the user for it
-      // (`#treeHandOff`, level "ask"), and their rewritten input is what the later hooks see and what runs there.
-      this.#markRemote(callId, r.ask, r.askBy);
-      const rewritten = r.input !== input.tool_input && r.input !== null && typeof r.input === "object" && !Array.isArray(r.input);
-      return rewritten ? { hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: r.input as Record<string, unknown> } } : {};
-    }
+    if (route.kind === "other") return this.#toOtherComputer(route, r, input, callId);
     if (route.kind === "here") r = { ...r, input: route.input };
     // The MOSS home's default-deny for the session's own file tools, on the input a plugin's hook may have changed.
     const changedInput = r.input !== input.tool_input && r.input !== null && typeof r.input === "object" && !Array.isArray(r.input);
@@ -1602,13 +1681,28 @@ export class BotSessionDriver implements SessionDriver {
     // Both spellings are judged, the one written and the one opened: either refused is refused.
     const writtenInput = changedInput ? r.input : input.tool_input;
     const openedInput = windowsFileToolInput(name, writtenInput, this.#ctx.paths.scratch);
+    const shell = name === "Bash" || name === "PowerShell";
+    // A file tool on a live folder's own path: the folder made (or waited for) BEFORE the fence looks at the path, so the
+    // fence meets it as it meets a live mount's (listed: it is the other computer's, which its holder judges) and the engine
+    // never looks into the folder on this disk; a computer that is off is refused at once. One rule with the shell's
+    // (`#liveFoldersBefore`), whose own call comes after the fence below, as it always did.
+    if (!shell) {
+      const live = await this.#liveFoldersBefore(name, writtenInput);
+      if ("offline" in live) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: live.offline } };
+      if (live.ran) {
+        // The folder's mount is listed again now: the same path goes to its computer through the tree, as with a live mount.
+        route = this.#route(name, routedInput);
+        if (route.kind === "refused") return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: route.reason } };
+        if (route.kind === "other") return this.#toOtherComputer(route, r, input, callId);
+      }
+    }
     const fenced = this.#fileFenceRefusal({ tool_name: name, tool_input: writtenInput })
       ?? (openedInput === undefined ? undefined : this.#fileFenceRefusal({ tool_name: name, tool_input: openedInput }));
     if (fenced !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: fenced } };
-    // A command that runs here: the other computers' live folders in the scratch folder made first (lane XC's mount;
-    // never throws: what can't be had is told once after the command).
+    // A command that runs here: the other computers' live folders in the scratch folder made first (lane XC's mount; never
+    // throws: what can't be had is told once after the command), or waited for while they are made or ended.
+    if (shell) await this.#liveFoldersBefore(name, writtenInput);
     if (name === "Bash" || name === "PowerShell") {
-      await this.#d.mounts?.before(this.#ctx.sessionId, this.#ctx.paths.scratch);
       // Its write grants on the other computers, asked now, where a card may wait for the person (never in the
       // runtime's per-command callback); for exactly this call's command text.
       const command = (writtenInput as { command?: unknown } | null)?.command;
@@ -1860,6 +1954,7 @@ export class BotSessionDriver implements SessionDriver {
           here: (command, signal) => this.#hereFor(ctx, origin, command, signal),
           apps: this.#appsFor(ctx, origin, server, apps),
           ...(this.#d.epoch === undefined ? {} : { epoch: () => this.#d.epoch!() }),
+          ...(this.#d.mcp.level === undefined ? {} : { level: () => this.#d.mcp?.level?.(ctx) }),
         });
       }
     }
@@ -2014,7 +2109,7 @@ export class BotSessionDriver implements SessionDriver {
           pluginId: server.plugin, server: server.server, tool: call.tool, resourceUri, input: call.input, result: call.result,
           listTools: async () => ui.tools(server.server, call.tool).map((t) => ({ name: t.name, ...(t.ui === undefined ? {} : { _meta: { ui: t.ui } }) })),
           readResource: (uri) => ui.read(server.server, call.tool, uri, ctx.caller),
-          ...botPageCalls({ ctx, server, runner, doors }),
+          ...botPageCalls({ ctx, server, runner, doors, ...(this.#d.mcp?.level === undefined ? {} : { level: () => this.#d.mcp?.level?.(ctx) }) }),
         };
         apps.put(callId, svc.bind(ctx.sessionId, callId, site));
       },
@@ -2325,7 +2420,7 @@ export class BotSessionDriver implements SessionDriver {
    *  `BOT_SANDBOX`). A host that has a sandbox and answers undefined fails closed: it throws, never "floor only". */
   #hostSandbox(): SandboxSettingsConfig | undefined {
     if (this.#d.sandbox === undefined) return undefined;
-    const settings = this.#d.sandbox(this.#ctx);
+    const settings = blocking("bot sandbox settings", () => this.#d.sandbox!(this.#ctx));
     if (settings === undefined) throw new Error("the host gave no sandbox for this session");
     // This session's own folder of copies allowed inside the whole `remote-reads/` deny (lane XC's pictures): the
     // runtime's Read of a copy, and its shell, are checked against these settings. Writes stay denied there.
@@ -2443,6 +2538,7 @@ export class BotSessionDriver implements SessionDriver {
     let inc: Incarnation;
     // A server just installed or enabled is listed first (briefly), so the open below gives the runtime its tools.
     await this.#d.mcp?.settled?.(ctl.signal).catch(() => {});
+    const loading = this.#d.mcp?.takeFirstTurnLeft?.() ?? [];
     try {
       inc = await this.#ensureOpen();
     } catch (err) {
@@ -2467,7 +2563,7 @@ export class BotSessionDriver implements SessionDriver {
       this.#messageIn(formatTurnInput(folded, this.#ctx.kind), ctl.signal, (text) => this.#foldIn(book, { text, index }), () => book.closed);
     });
     try {
-      return await this.#hostTurn(ctl, inc, book, notes, await firstIn);
+      return await this.#hostTurn(ctl, inc, book, notes, await firstIn, loading);
     } finally {
       book.closed = true;
       offFold();
@@ -2475,7 +2571,7 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   /** A host turn once its input went through the hooks: its runtime turns, then its end. */
-  async #hostTurn(ctl: TurnControl, inc: Incarnation, book: InputBook, notes: readonly { label: string; text: string; pluginId: string; hook: string }[], first: string): Promise<TurnEnd> {
+  async #hostTurn(ctl: TurnControl, inc: Incarnation, book: InputBook, notes: readonly { label: string; text: string; pluginId: string; hook: string }[], first: string, loading: readonly string[] = []): Promise<TurnEnd> {
     const hs = this.#hookSession;
     const nowServers = this.#promptServers(keptServers(this.#mcpServers(), this.#reservedNames()));
     const mcpNote = mcpChangesSince(this.#builtMcp, nowServers);
@@ -2486,6 +2582,7 @@ export class BotSessionDriver implements SessionDriver {
     const lead = [
       ...(cut.length === 0 ? [] : [formatTurnInput({ from: "notice", label: "Background tasks cut off", text: cutTasksNote(cut) }, this.#ctx.kind)]),
       ...(mcpNote === undefined ? [] : [mcpNote]),
+      ...(loading.length === 0 ? [] : [formatTurnInput({ from: "notice", label: "Tools loading", text: toolsLoadingNote(loading) }, this.#ctx.kind)]),
       ...notes.map((n) => formatTurnInput({ from: "note", label: n.label, text: n.text, by: { kind: "hook", pluginId: n.pluginId, hook: n.hook } }, this.#ctx.kind)),
       ...carried,
     ];

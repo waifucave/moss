@@ -84,6 +84,24 @@ await page.evaluate(async () => {
 });
 
 const ids = await page.$$eval("[data-story]", (els) => els.map((e) => e.getAttribute("data-story")));
+
+// A screen that shows what happens after a press in a reply's interface names the button (`data-press-choice`): it is clicked here,
+// once, with a real click (the page's own events are not the person's, and a reply's button acts only on the person's), and the
+// screen must then show the notice under its conversation (a `status` line), or the run fails instead of shooting a screen without it.
+const presses = await page.$$eval("[data-story] [data-press-choice]", (els) => els.map((e) => [e.closest("[data-story]").getAttribute("data-story"), e.getAttribute("data-press-choice")]));
+for (const [id, label] of presses) {
+  const story = page.locator(`[data-story="${id}"]`);
+  const button = story.locator("button", { hasText: label }).first();
+  try {
+    await button.waitFor({ state: "visible", timeout: 10_000 });
+    await button.scrollIntoViewIfNeeded();
+    await button.click();
+    await story.locator('[role="status"]', { hasText: "Not delivered" }).first().waitFor({ state: "visible", timeout: 10_000 });
+    console.log(`  ${id}: pressed "${label}"`);
+  } catch (e) {
+    problems.push(`${id}: pressing "${label}" showed no notice (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
+  }
+}
 const broken = await page.$$eval("[data-story-error]", (els) => els.map((e) => e.getAttribute("data-story-error")));
 console.log(`${ids.length} stories`);
 

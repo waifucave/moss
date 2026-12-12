@@ -223,7 +223,11 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         void send({ session: props.session }, { text: message.text }).then(() => setDraft(""), (err: unknown) => {
           // The send was refused: the draft stays, and the person is told why in a few words (the reason is in the app's log).
           const text = err instanceof Error ? err.message : "";
-          setNotice(/isn't running/.test(text) ? S.sendRefusedStopped : /key press or click/.test(text) ? S.sendRefusedGesture : S.sendRefused);
+          // The engine's own sentence, when the app marked one (a computer that is off, an older MOSS…): shown as it is. Anything else is
+          // the app's own wording, which keeps its lines below (the stopped one, the gesture one) or the general one.
+          const at = text.indexOf(S.engineSaid);
+          const said = at < 0 ? "" : text.slice(at + S.engineSaid.length).trim();
+          setNotice(said !== "" ? S.sendRefusedBecause(said) : /isn't running/.test(text) ? S.sendRefusedStopped : /key press or click/.test(text) ? S.sendRefusedGesture : S.sendRefused);
         });
       }}
       notice={notice}

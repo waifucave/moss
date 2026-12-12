@@ -278,7 +278,7 @@ export function outsideApi(o: {
 }
 
 /** `outside.serve` and `outside.stop`, served by the engine's supervisor of plugins' servers (`outside-servers.ts`). The
- *  plugin host composes them beside `outsideApi` (until it does, the catalog marks both not served yet). */
+ *  plugin host composes them beside `outsideApi` (`daemon-host.ts`). */
 export function outsideServersApi(servers: Pick<PluginServers, "serve" | "stop">): ApiHandlers {
   return {
     "outside.serve": (ctx, args) => servers.serve(ctx, args[0], args[1], args[2]),

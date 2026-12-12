@@ -84,9 +84,29 @@ final class H264TabDecoder: @unchecked Sendable {
             return nil
         }
         let image = await Self.decode(sample, in: session)
-        if image == nil { needsKey = true } else { needsKey = false }
+        if image == nil {
+            // The session failed (iOS invalidates one while the app is in the background, `kVTInvalidSessionErr`): it is
+            // let go, so the next keyframe builds a new one even when its parameter sets are the same.
+            dropSession()
+        } else {
+            needsKey = false
+        }
         return image
     }
+
+    /// Lets go of the decoding session; the next keyframe rebuilds it.
+    private func dropSession() {
+        if let s = session { VTDecompressionSessionInvalidate(s) }
+        session = nil; format = nil
+        needsKey = true
+    }
+
+    /// The app came back to the front: the session may have been invalidated while away. A new one is built at the next
+    /// keyframe.
+    func reset() { dropSession() }
+
+    /// For tests: invalidates the session as the system does in the background.
+    func invalidateSessionForTest() { if let s = session { VTDecompressionSessionInvalidate(s) } }
 
     private func rebuild(sps: Data, pps: Data) {
         if let s = session { VTDecompressionSessionInvalidate(s) }

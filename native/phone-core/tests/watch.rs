@@ -65,6 +65,12 @@ struct Computer {
     opened: tokio::sync::Mutex<mpsc::UnboundedReceiver<Opened>>,
     /// The connection to the phone once its hello is answered, to open streams of the test's own.
     conn: Arc<Mutex<Option<Connection>>>,
+    /// While set, the computer answers `browser.stream` without opening the stream (the phone's call waits for it).
+    silent: Arc<std::sync::atomic::AtomicBool>,
+    /// The `browser.input` streams the phone opened: each one's meta stream id, and the lines it wrote.
+    inputs: Arc<Mutex<Vec<(String, Vec<String>)>>>,
+    /// The computer's halves of the input streams, to write replies on.
+    reply_ends: Arc<tokio::sync::Mutex<Vec<SendStream>>>,
 }
 
 fn meta(stream: &str, tab: &str) -> Cbor {
@@ -103,19 +109,22 @@ impl Computer {
             calls: Arc::default(),
             opened: tokio::sync::Mutex::new(rx),
             conn: Arc::default(),
+            silent: Arc::default(),
+            inputs: Arc::default(),
+            reply_ends: Arc::default(),
             _ep: ep.clone(),
         };
-        let (id, calls, slot) = (c.id.clone(), c.calls.clone(), c.conn.clone());
+        let (id, calls, slot, silent, inputs, reply_ends) = (c.id.clone(), c.calls.clone(), c.conn.clone(), c.silent.clone(), c.inputs.clone(), c.reply_ends.clone());
         tokio::spawn(async move {
             let next = Arc::new(Mutex::new(0u32));
             while let Some(inc) = ep.accept().await {
                 let Ok(conn) = inc.accept().unwrap().await else { continue };
                 *slot.lock().unwrap() = Some(conn.clone());
-                let (id, calls, tx, next) = (id.clone(), calls.clone(), tx.clone(), next.clone());
+                let (id, calls, tx, next, silent, inputs, reply_ends) = (id.clone(), calls.clone(), tx.clone(), next.clone(), silent.clone(), inputs.clone(), reply_ends.clone());
                 tokio::spawn(async move {
                     let lanes: Arc<tokio::sync::Mutex<Vec<SendStream>>> = Arc::default();
                     while let Ok((send, recv)) = conn.accept_bi().await {
-                        tokio::spawn(serve_stream(conn.clone(), send, recv, id.clone(), calls.clone(), lanes.clone(), tx.clone(), next.clone()));
+                        tokio::spawn(serve_stream(conn.clone(), send, recv, id.clone(), calls.clone(), lanes.clone(), tx.clone(), next.clone(), silent.clone(), inputs.clone(), reply_ends.clone()));
                     }
                 });
             }
@@ -168,6 +177,9 @@ async fn serve_stream(
     lanes: Arc<tokio::sync::Mutex<Vec<SendStream>>>,
     opened: mpsc::UnboundedSender<Opened>,
     next: Arc<Mutex<u32>>,
+    silent: Arc<std::sync::atomic::AtomicBool>,
+    inputs: Arc<Mutex<Vec<(String, Vec<String>)>>>,
+    reply_ends: Arc<tokio::sync::Mutex<Vec<SendStream>>>,
 ) {
     let Ok(Some(first)) = read_frame(&mut recv, 1 << 24).await else { return };
     let head = decode_with(&first, LOOSE).unwrap();
@@ -186,6 +198,20 @@ async fn serve_stream(
                 }
             }
         }
+        Some("S") if head.as_array().and_then(|a| a.get(1)).and_then(Cbor::as_str) == Some("browser.input") => {
+            // The phone's input stream: its meta's stream id, then one line per frame.
+            assert_eq!(head.as_array().and_then(|a| a.get(2)).and_then(Cbor::as_str), Some("control"));
+            let stream = head.as_array().and_then(|a| a.get(3)).and_then(|m| m.get("stream")).and_then(Cbor::as_str).unwrap_or("").to_string();
+            let at = {
+                let mut g = inputs.lock().unwrap();
+                g.push((stream, vec![]));
+                g.len() - 1
+            };
+            reply_ends.lock().await.push(send);
+            while let Ok(Some(f)) = read_frame(&mut recv, 1 << 20).await {
+                inputs.lock().unwrap()[at].1.push(String::from_utf8(f).unwrap());
+            }
+        }
         Some("S") => {
             while let Ok(Some(f)) = read_frame(&mut recv, 1 << 24).await {
                 let msg: Value = serde_json::from_slice(&f).unwrap();
@@ -202,9 +228,11 @@ async fn serve_stream(
                             *g
                         };
                         let stream = format!("bs_{n}");
-                        let (mut tx, rx) = conn.open_bi().await.unwrap();
-                        write_frame(&mut tx, &header("browser.stream", meta(&stream, params["id"].as_str().unwrap()))).await.unwrap();
-                        let _ = opened.send(Opened { stream: stream.clone(), send: tx, recv: rx });
+                        if !silent.load(std::sync::atomic::Ordering::SeqCst) {
+                            let (mut tx, rx) = conn.open_bi().await.unwrap();
+                            write_frame(&mut tx, &header("browser.stream", meta(&stream, params["id"].as_str().unwrap()))).await.unwrap();
+                            let _ = opened.send(Opened { stream: stream.clone(), send: tx, recv: rx });
+                        }
                         if params["id"] == json!("tab_relayed") {
                             json!({ "stream": stream, "window": params["window"], "relayed": true, "mode": "stills" })
                         } else {
@@ -440,4 +468,187 @@ async fn ended_closes_the_watch_and_the_tab_can_be_watched_again() {
     w2.stop();
     assert_eq!(next(&w2).await, None);
     c.wait_call("browser.stream", |p| p["on"] == json!(false) && p["id"] == json!("tab1")).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancelled_watch_call_frees_the_tab_and_tells_the_computer_to_stop() {
+    if !on_github() {
+        return;
+    }
+    let c = Computer::start().await;
+    let (_core, conn) = connect(&c).await;
+    // The computer answers but never opens the stream; the app gives up (a cancelled coroutine aborts the call).
+    c.silent.store(true, std::sync::atomic::Ordering::SeqCst);
+    let gave_up = tokio::time::timeout(Duration::from_millis(600), conn.watch_tab("tab1".into(), None)).await;
+    assert!(gave_up.is_err(), "the call was still waiting for the stream when it was cancelled");
+    // The computer was told to stop that stream, and the tab can be watched again (it is not "already being watched").
+    c.wait_call("browser.stream", |p| p["on"] == json!(false) && p["id"] == json!("tab1")).await;
+    c.silent.store(false, std::sync::atomic::Ordering::SeqCst);
+    let w = conn.watch_tab("tab1".into(), None).await.expect("the tab is free again");
+    let mut o = c.next_opened().await;
+    write_frame(&mut o.send, &config_frame("jpeg")).await.unwrap();
+    assert!(matches!(next(&w).await, Some(TabFrame::Config { .. })));
+    w.stop();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn taking_over_sends_input_on_a_stream_the_phone_opens_and_giving_back_ends_it() {
+    if !on_github() {
+        return;
+    }
+    use moss_phone_core::{KeyAction, MouseAction, MouseButton, TabInput};
+    let c = Computer::start().await;
+    let (_core, conn) = connect(&c).await;
+    let w = conn.watch_tab("tab1".into(), None).await.unwrap();
+    let _o = c.next_opened().await;
+    // Not taken yet: input is refused.
+    let click = |a| TabInput::Mouse { action: a, x: 10.5, y: 20.0, button: Some(MouseButton::Left), clicks: Some(1), modifiers: vec![] };
+    assert!(matches!(w.send_input(click(MouseAction::Down)), Err(CoreError::Refused { .. })));
+    assert!(!w.is_held());
+
+    w.take().await.unwrap();
+    assert!(w.is_held());
+    let taken = &c.calls_of("browser.take")[0];
+    assert_eq!((taken["id"].clone(), taken["stream"].clone()), (json!("tab1"), json!("bs_1")));
+    w.send_input(click(MouseAction::Down)).unwrap();
+    w.send_input(click(MouseAction::Up)).unwrap();
+    w.send_input(TabInput::Key { action: KeyAction::Down, key: "Enter".into(), code: Some("Enter".into()), modifiers: vec![] }).unwrap();
+    w.send_input(TabInput::Ime { text: "hi".into() }).unwrap();
+    // A second take is a no-op.
+    w.take().await.unwrap();
+    assert_eq!(c.calls_of("browser.take").len(), 1);
+
+    // Giving back writes what was queued first, then tells the computer.
+    w.give_back().await.unwrap();
+    assert!(!w.is_held());
+    c.wait_call("browser.giveBack", |p| p["id"] == json!("tab1")).await;
+    let mut lines = vec![];
+    for _ in 0..100 {
+        lines = c.inputs.lock().unwrap().first().map(|(_, l)| l.clone()).unwrap_or_default();
+        if lines.len() == 4 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(c.inputs.lock().unwrap()[0].0, "bs_1", "the input stream's meta names the watch");
+    assert_eq!(lines.len(), 4, "every queued event was written before the give-back");
+    let parsed: Vec<Value> = lines.iter().map(|l| { assert!(l.ends_with('\n') && l.len() <= 4096); serde_json::from_str(l).unwrap() }).collect();
+    assert_eq!((parsed[0]["kind"].clone(), parsed[0]["type"].clone(), parsed[0]["x"].clone(), parsed[0]["clicks"].clone()), (json!("mouse"), json!("down"), json!(10.5), json!(1)));
+    assert_eq!(parsed[1]["type"], json!("up"));
+    assert_eq!((parsed[2]["kind"].clone(), parsed[2]["key"].clone()), (json!("key"), json!("Enter")));
+    assert_eq!((parsed[3]["kind"].clone(), parsed[3]["text"].clone()), (json!("ime"), json!("hi")));
+    assert!(matches!(w.send_input(click(MouseAction::Down)), Err(CoreError::Refused { .. })), "given back: refused again");
+    // A second give-back is a no-op, and the tab can be taken again on a new input stream.
+    w.give_back().await.unwrap();
+    assert_eq!(c.calls_of("browser.giveBack").len(), 1);
+    w.take().await.unwrap();
+    w.send_input(click(MouseAction::Down)).unwrap();
+    // The watch ending lets the input go with it.
+    w.stop();
+    assert!(!w.is_held());
+    assert!(w.send_input(click(MouseAction::Up)).is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_computers_browser_stream_is_served_and_what_is_not_a_request_ends_only_that_stream() {
+    if !on_github() {
+        return;
+    }
+    let c = Computer::start().await;
+    let (_core, conn) = connect(&c).await;
+    conn.watchable().await.unwrap();
+    let live = c.conn.lock().unwrap().clone().expect("the phone is connected");
+    // Nothing to send to before the computer opens its stream.
+    assert!(matches!(conn.send_phone_message(r#"{"id":1,"ok":true}"#.into()), Err(CoreError::Offline { .. })));
+
+    let (mut send, mut recv) = live.open_bi().await.unwrap();
+    write_frame(&mut send, &header("browser.phone", Cbor::Null)).await.unwrap();
+    // The phone says ready first.
+    let ready = tokio::time::timeout(Duration::from_secs(20), read_frame(&mut recv, 1 << 20)).await.expect("ready in time").unwrap().unwrap();
+    assert_eq!(serde_json::from_slice::<Value>(&ready).unwrap(), json!({ "ev": "ready", "v": 1 }));
+    write_frame(&mut send, br#"{"id":1,"method":"tab.list","params":{}}"#).await.unwrap();
+    write_frame(&mut send, br#"{"id":2,"method":"tab.open","params":{"url":"https://example.com/"}}"#).await.unwrap();
+    let request = |item: Option<moss_phone_core::PhoneBrowserItem>| match item {
+        Some(moss_phone_core::PhoneBrowserItem::Request { json }) => json,
+        other => panic!("a request, got {other:?}"),
+    };
+    let first = request(tokio::time::timeout(Duration::from_secs(20), conn.next_phone_item()).await.expect("a request in time"));
+    let second = request(tokio::time::timeout(Duration::from_secs(20), conn.next_phone_item()).await.expect("a request in time"));
+    assert_eq!(serde_json::from_str::<Value>(&first).unwrap()["method"], json!("tab.list"));
+    assert_eq!(serde_json::from_str::<Value>(&second).unwrap()["id"], json!(2));
+
+    // The app's answer reaches the computer on the same stream, one object a frame.
+    for _ in 0..100 {
+        if conn.send_phone_message(r#"{"id":1,"ok":true,"value":{"tabs":[]}}"#.into()).is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let f = tokio::time::timeout(Duration::from_secs(20), read_frame(&mut recv, 1 << 20)).await.expect("an answer in time").unwrap().unwrap();
+    assert_eq!(serde_json::from_slice::<Value>(&f).unwrap()["ok"], json!(true));
+    assert!(conn.send_phone_message("[1]".into()).is_err(), "an answer is a JSON object");
+
+    // Something that isn't a request ends that stream and nothing else.
+    write_frame(&mut send, b"not json").await.unwrap();
+    for _ in 0..100 {
+        if conn.send_phone_message(r#"{"id":3,"ok":true}"#.into()).is_err() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(conn.send_phone_message(r#"{"id":3,"ok":true}"#.into()).is_err(), "the broken stream was let go");
+    // The app is told the stream ended, so it closes the bot's tabs.
+    let ended = tokio::time::timeout(Duration::from_secs(20), conn.next_phone_item()).await.expect("the end in time");
+    assert_eq!(ended, Some(moss_phone_core::PhoneBrowserItem::StreamEnded));
+    assert_eq!(conn.state(), LinkState::Up);
+    assert!(conn.watchable().await.is_ok(), "the link still carries calls");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_input_error_line_from_the_computer_reaches_the_app_and_a_too_long_reply_is_refused() {
+    if !on_github() {
+        return;
+    }
+    use moss_phone_core::{MouseAction, MouseButton, TabInput};
+    let c = Computer::start().await;
+    let (_core, conn) = connect(&c).await;
+    let w = conn.watch_tab("tab1".into(), None).await.unwrap();
+    let mut o = c.next_opened().await;
+    write_frame(&mut o.send, &config_frame("jpeg")).await.unwrap();
+    assert!(matches!(next(&w).await, Some(TabFrame::Config { .. })));
+    w.take().await.unwrap();
+    // The computer's half of the input stream, once it has seen the phone's header.
+    let mut reply = None;
+    for _ in 0..100 {
+        if let Some(r) = c.reply_ends.lock().await.pop() {
+            reply = Some(r);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let mut reply = reply.expect("the phone opened its input stream");
+    // The page isn't taking the input: one line back, which reaches the app, and the tab stays held.
+    write_frame(&mut reply, br#"{"error":"The page isn't taking your input right now.","code":"input_failed"}"#).await.unwrap();
+    assert_eq!(next(&w).await, Some(TabFrame::InputFailed { computers_message: "The page isn't taking your input right now.".into(), code: "input_failed".into() }));
+    assert!(w.is_held());
+    // An unknown code still shows its sentence.
+    write_frame(&mut reply, b"{\"error\":\"Try again in a moment.\",\"code\":\"something_new\"}\n").await.unwrap();
+    assert_eq!(next(&w).await, Some(TabFrame::InputFailed { computers_message: "Try again in a moment.".into(), code: "something_new".into() }));
+    // A reply longer than a line may be is refused: nothing reaches the app, nothing more is read from that stream, the
+    // input still goes on, and the link stays.
+    let long = format!("{{\"error\":\"{}\",\"code\":\"input_failed\"}}", "x".repeat(5000));
+    write_frame(&mut reply, long.as_bytes()).await.unwrap();
+    let after = tokio::time::timeout(Duration::from_millis(800), w.next_frame()).await;
+    assert!(after.is_err(), "an over-long reply is not shown");
+    let click = TabInput::Mouse { action: MouseAction::Down, x: 1.0, y: 2.0, button: Some(MouseButton::Left), clicks: Some(1), modifiers: vec![] };
+    w.send_input(click).unwrap();
+    for _ in 0..100 {
+        if c.inputs.lock().unwrap().first().is_some_and(|(_, l)| l.len() == 1) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(c.inputs.lock().unwrap()[0].1.len(), 1, "the person's input still reaches the computer");
+    assert_eq!(conn.state(), LinkState::Up);
+    w.stop();
 }

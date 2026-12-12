@@ -48,7 +48,7 @@ beforeAll(async () => {
     plugin("notes", []),
   ];
   const { installUiSession } = await import("../src/main/ui/electron");
-  const ses = { protocol: { handle: (scheme: string, h: typeof handler) => { if (scheme === "moss-plugin") handler = h; } }, webRequest: { onBeforeRequest: () => {} } };
+  const ses = { protocol: { handle: (scheme: string, h: typeof handler) => { if (scheme === "moss-plugin") handler = h; } }, webRequest: { onBeforeRequest: () => {}, onHeadersReceived: () => {} } };
   installUiSession(ses as never, { registry } as never, { core: dir, layer: dir }, () => {}, {} as never);
 });
 

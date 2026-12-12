@@ -37,6 +37,7 @@ import { resolveMossHome } from "../moss-dir";
 import { resolveMossProfile } from "../profile";
 import { checkRunFiles, sha256Hex, writeRunFile, type RunFileCheck } from "../plugin-host/run-file";
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
+import { blocking } from "../loop-watch";
 
 /** MOSS's bunfig for plugin processes: nothing installed at run time. */
 export const PLUGIN_BUNFIG = `# MOSS's own config for plugin processes; a plugin's bunfig.toml never applies.\n[install]\nauto = "disable"\n`;
@@ -415,7 +416,7 @@ function lockFolderToUser(folder: string): void {
   if (lockedFolders.has(folder)) return;
   const sid = currentUserSid();
   if (sid === null) throw new Error(`plugin processes can't start: no user SID to lock ${folder} to`);
-  const r = spawnSync(`${systemDirectory()}\\icacls.exe`, [folder, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`], { stdio: "ignore", windowsHide: true });
+  const r = blocking("icacls.exe (child process)", () => spawnSync(`${systemDirectory()}\\icacls.exe`, [folder, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`], { stdio: "ignore", windowsHide: true }));
   if (r.status !== 0) throw new Error(`plugin processes can't start: icacls refused to lock ${folder} to this user`);
   // And look: the guard's whole Windows case is this ACL, so what icacls said is not taken for what is there. The owner must be the
   // user, Administrators or SYSTEM and nobody else allowed (the Windows sandbox's own check, fence/win-sandbox.ts).

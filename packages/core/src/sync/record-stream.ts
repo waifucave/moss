@@ -44,7 +44,7 @@
 //   `scan`, `catchUp` or `forget` from them (that waits on itself); call them without waiting instead.
 // * **Caps, at the receiver:** entries per push, bytes per value, records per stream. A push over any is refused whole.
 //
-// Exported API: `RecordStream.start(options)`, `changed(id)`, `scan()`, `catchUp()`, `catchUpFrom(peer)`,
+// Exported API: `RecordStream.start(options)`, `changed(id)`, `removedUnoffered(id)`, `scan()`, `catchUp()`, `catchUpFrom(peer)`,
 // `meta(id)`, `ids()`, `watch(fn)`, `forget(ids)`, `close()`; the types `RecordSource`, `RecordFrom`, `RecordMeta`,
 // `RecordStreamOptions`, `RecordLimits`, `RecordEntry`, `RecordPushResult`, `RecordSkip`; `isSyncComputer`,
 // `recordStatement` (what a writer signs) and `recordWinner` (the order above).
@@ -84,6 +84,9 @@ export const RECORD_LIMITS: RecordLimits = { pushEntries: 64, valueBytes: 64 * 1
 export interface RecordFrom {
   writer: string;
   via: string;
+  /** A first meeting: this computer holds no version of the item, or only versions it wrote itself (no other computer's
+   *  in its context) and this one was made without seeing them. Always given by the stream. */
+  firstMeeting?: boolean;
 }
 
 /** What a stream's user gives it. `list` and `read` THROW while the items can't be read (a locked store). */
@@ -100,6 +103,11 @@ export interface RecordSource<V> {
   decode(text: string, id: string): V | undefined;
   /** Whether this id syncs at all; checked on every read, write and receipt. */
   accepts(id: string): boolean;
+  /** Whether this computer's own value of an id it holds may become a new version (none: always). False, while the stream
+   *  holds no version of the id: the item only takes what other computers wrote, and a look here makes none of it (a
+   *  default the build made, untouched). Once the stream holds one (a removal made here, or a version taken), it syncs
+   *  as any item. */
+  offers?(id: string): boolean;
 }
 
 /** A record's current version, without its value. */
@@ -233,6 +241,22 @@ export class RecordStream<V> {
   changed(id: string): Promise<void> {
     if (this.#closed) return Promise.resolve();
     return this.#serial(() => this.#look([id])).catch((e: unknown) => this.#log(`looking at ${id}: ${errCode(e)}`));
+  }
+
+  /** The source removed an item it never offered (`offers` was false, so this computer holds no version of it): a removal
+   *  of this computer's is made all the same, so it reaches the other computers as any removal does. An item the stream
+   *  holds a version of is looked at as `changed` does; one the source still has is left. */
+  removedUnoffered(id: string): Promise<void> {
+    if (this.#closed) return Promise.resolve();
+    return this.#serial(async () => {
+      if (this.#records.has(id)) return this.#look([id]);
+      if (!(await this.#ready()) || !validId(id) || !this.#o.source.accepts(id)) return;
+      if ((await this.#o.source.read(id)) !== undefined) return;
+      this.#version(id, undefined);
+      this.#save();
+      this.#mark(id, undefined);
+      this.#emit([id]);
+    }).catch((e: unknown) => this.#log(`looking at ${id}: ${errCode(e)}`));
   }
 
   /** Looks at every item of the source (and every record), and sends what changed. */
@@ -476,17 +500,18 @@ export class RecordStream<V> {
     const t = this.#records.get(c.id);
     if (t && leq(c.v.vv, t.ctx)) return "old";
     const mac = c.text === undefined ? undefined : this.#mac(c.text);
+    const firstMeeting = !t || (!leq(t.cur.vv, c.v.vv) && Object.keys(t.ctx).every((w) => w === this.#o.self));
     const put = async (): Promise<"locked" | "failed" | undefined> => {
       try {
-        await this.#o.source.apply(c.id, c.value, { writer: c.v.by, via });
+        await this.#o.source.apply(c.id, c.value, { writer: c.v.by, via, firstMeeting });
         return undefined;
       } catch (e) {
         return isLocked(e) ? "locked" : "failed";
       }
     };
     if (!t) {
-      // Nothing here to remove when this computer never had the record.
-      if (!c.v.deleted) {
+      // Nothing here to remove when this computer never had the record, but an item it holds and never offered (`offers`).
+      if (!c.v.deleted || this.#o.source.offers?.(c.id) === false) {
         const bad = await put();
         if (bad) return bad;
       }
@@ -533,7 +558,8 @@ export class RecordStream<V> {
     const made: string[] = [];
     try {
       for (const id of ids) {
-        if (!validId(id) || !this.#o.source.accepts(id)) continue;
+        // An item the source doesn't offer is looked at only once the stream holds a version of it (it then syncs as any).
+        if (!validId(id) || !this.#o.source.accepts(id) || (this.#o.source.offers?.(id) === false && !this.#records.has(id))) continue;
         let value: V | undefined;
         try {
           value = await this.#o.source.read(id);

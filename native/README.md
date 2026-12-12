@@ -10,6 +10,7 @@ MOSS's per-OS helpers (plan §7), one area per folder. Each area is built by its
 | `link-sidecar/` | the link's transport, if Bun can't load iroh | H |
 | `link/` | `moss-link`, the link sidecar the core ships with (iroh, spike S1's choice) | H |
 | `conpty/` | `moss-conpty`, the terminal's pseudo-console helper on Windows (ConPTY), shipped beside the core | CT |
+| `win-launch/` | `moss-win-launch`, the Windows logon task's window-less launcher: starts the engine with no console window, in a job that ends with it | L1 |
 | `mount/` | `moss-mount`, the cross-computer mount helper: another computer's folder inside a bot's command (Linux FUSE launcher, macOS NFS loopback) | FS |
 | `phone-core/` | the phone apps' shared core: keys, pairing, the link and its RPC, card answers (Swift and Kotlin bindings) | PC |
 | `screen/` | `moss-screen`, the built-in remote-control host (capture, encode, input; macOS first) | L9 |

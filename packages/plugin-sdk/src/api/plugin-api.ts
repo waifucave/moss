@@ -1157,7 +1157,7 @@ export interface PluginApi {
   /** Only in a process of the plugin's own (§5.2). */
   readonly secrets?: SecretsApi;
   /** In host halves: the programs its manifest names, run outside the sandbox (P5). */
-  readonly outside?: NotYet<OutsideApi, "serve" | "stop">;
+  readonly outside?: OutsideApi;
   /** The `moss` process's per-computer keys: the plugin's own X25519 pairs, whose private half stays in the core. */
   readonly keys?: KeysApi;
   readonly settings: SettingsApi;

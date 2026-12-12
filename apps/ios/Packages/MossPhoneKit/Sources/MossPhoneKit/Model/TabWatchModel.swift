@@ -28,6 +28,16 @@ public final class TabWatchModel {
     public private(set) var size: CGSize?
     /// The link goes through a slow relay: the computer sends pictures at a low rate, no video.
     public private(set) var relayed = false
+    /// The person holds the tab: the bot waits, and touches and typing go to the tab.
+    public private(set) var held = false
+    /// A plain line about taking over that didn't work (shown under the picture).
+    public private(set) var controlNote: String?
+    /// The computer's sentence when the page isn't taking the person's input: shown briefly, gone at the next input or after
+    /// a few seconds. The tab stays held; the person can try again or give it back.
+    public private(set) var inputNote: String?
+    @ObservationIgnored private var inputNoteTask: Task<Void, Never>?
+    /// How long the sentence stays.
+    public static let inputNoteSeconds = 5
     /// Frames shown so far.
     public private(set) var framesShown = 0
 
@@ -53,11 +63,124 @@ public final class TabWatchModel {
         task = Task { [weak self] in await self?.run(g) }
     }
 
-    /// Stops watching: the computer is told, the stream ends.
+    /// Stops watching: a tab held from here is given back first, the computer is told, the stream ends.
     public func stop() {
         generation += 1
         task?.cancel(); task = nil
-        watch?.stop(); watch = nil
+        let w = watch; watch = nil
+        let wasHeld = held; held = false
+        guard let w else { return }
+        if wasHeld {
+            // Leaving the screen gives the tab back: what was typed is written first, then the bot goes on.
+            Task { try? await w.giveBack(); w.stop() }
+        } else {
+            w.stop()
+        }
+    }
+
+    // MARK: Taking over
+
+    /// The tab can be taken over: it is being shown, and not already held.
+    public var canTakeOver: Bool { state == .live && !held && watch != nil }
+
+    /// Taking over: the bot pauses until the person gives the tab back.
+    public func takeOver() async {
+        guard let w = watch, !held, state == .live else { return }
+        controlNote = nil
+        let g = generation
+        do {
+            try await w.take()
+            // The watch ended or the screen was left while the computer was answering: the tab is not ours to hold any more,
+            // so it is given back at once (nothing else would).
+            guard g == generation, watch === w else {
+                try? await w.giveBack()
+                return
+            }
+            held = true
+        } catch {
+            controlNote = "This tab can't be taken over right now."
+        }
+    }
+
+    /// Giving back: the bot goes on.
+    public func giveBack() async {
+        guard let w = watch, held else { return }
+        held = false
+        do { try await w.giveBack() } catch { controlNote = "Your computer didn't hear that the tab was given back." }
+    }
+
+    private func showInputNote(_ text: String) {
+        inputNote = text
+        inputNoteTask?.cancel()
+        inputNoteTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.inputNoteSeconds))
+            if !Task.isCancelled { self?.inputNote = nil }
+        }
+    }
+
+    /// The person's next input is taken: the sentence goes.
+    private func clearInputNote() {
+        guard inputNote != nil else { return }
+        inputNote = nil
+        inputNoteTask?.cancel(); inputNoteTask = nil
+    }
+
+    /// The point on the picture (in the touch surface's points) as the tab's own point: scaled to the stream config's width
+    /// and height (the tab's CSS pixels), and kept inside the tab.
+    func tabPoint(_ p: CGPoint, in surface: CGSize) -> (x: Double, y: Double)? {
+        guard let s = size, surface.width > 0, surface.height > 0 else { return nil }
+        let x = min(max(Double(p.x / surface.width) * Double(s.width), 0), Double(s.width))
+        let y = min(max(Double(p.y / surface.height) * Double(s.height), 0), Double(s.height))
+        return (x, y)
+    }
+
+    /// A touch on the picture while the tab is held: a tap is a press and a release, a drag a stream of moves between
+    /// them, a two-finger pan the wheel. Nothing is sent unless the tab is held.
+    public func handle(_ g: TabGesture, in surface: CGSize) {
+        guard held, let w = watch else { return }
+        clearInputNote()
+        func send(_ e: TabInput) { do { try w.sendInput(e) } catch { controlNote = "That didn't reach the tab." } }
+        switch g {
+        case .tap(let p):
+            guard let t = tabPoint(p, in: surface) else { return }
+            send(.mouse(.down, x: t.x, y: t.y, clicks: 1))
+            send(.mouse(.up, x: t.x, y: t.y, clicks: 1))
+        case .dragBegan(let p):
+            guard let t = tabPoint(p, in: surface) else { return }
+            send(.mouse(.move, x: t.x, y: t.y, clicks: nil))
+            send(.mouse(.down, x: t.x, y: t.y, clicks: 1))
+        case .dragMoved(let p):
+            guard let t = tabPoint(p, in: surface) else { return }
+            send(.mouse(.move, x: t.x, y: t.y, clicks: nil))
+        case .dragEnded(let p):
+            guard let t = tabPoint(p, in: surface) else { return }
+            send(.mouse(.move, x: t.x, y: t.y, clicks: nil))
+            send(.mouse(.up, x: t.x, y: t.y, clicks: 1))
+        case .scroll(let p, let dx, let dy):
+            guard let t = tabPoint(p, in: surface), let s = size else { return }
+            // The engine's sign is the fingers' own: dragged up (negative) the page scrolls down. In the tab's own pixels.
+            let k = surface.width > 0 ? Double(s.width) / Double(surface.width) : 1
+            send(.wheel(x: t.x, y: t.y, dx: dx * k, dy: dy * k))
+        }
+    }
+
+    /// Text from the system keyboard while the tab is held.
+    public func type(_ text: String) {
+        guard held, let w = watch, !text.isEmpty else { return }
+        clearInputNote()
+        // Return is a key, not text.
+        if text == "\n" { pressReturn(); return }
+        do { try w.sendInput(.ime(text)) } catch { controlNote = "That didn't reach the tab." }
+    }
+    public func pressReturn() { press("Enter") }
+    public func pressBackspace() { press("Backspace") }
+    private func press(_ key: String) {
+        guard held, let w = watch else { return }
+        clearInputNote()
+        do {
+            try w.sendInput(.key(.down, key: key))
+            try w.sendInput(.key(.up, key: key))
+        } catch { controlNote = "That didn't reach the tab." }
     }
 
     /// Watches again after an end or a failure.
@@ -65,6 +188,13 @@ public final class TabWatchModel {
         stop()
         picture = nil; showsVideo = false; framesShown = 0
         start()
+    }
+
+    /// The app came back to the front: the decoder's session may be gone, so it is dropped, and the computer is asked for a
+    /// keyframe to start again from.
+    public func resume() {
+        decoder.reset()
+        watch?.requestKeyframe()
     }
 
     private func run(_ g: Int) async {
@@ -95,6 +225,9 @@ public final class TabWatchModel {
                 await show(codec: codec, key: key, timestamp: timestamp, data: data, watch: w)
                 // Shown or dropped, it is answered: the computer sends no more than a few frames ahead of these.
                 w.ack(timestamp: timestamp)
+            case .inputFailed(let message, _):
+                // The computer's own sentence, whatever its code: shown while the tab is held.
+                if held { showInputNote(message) }
             case .ended(let reason, _):
                 state = .ended(Self.words(reason))
                 finish()
@@ -106,7 +239,7 @@ public final class TabWatchModel {
         finish()
     }
 
-    private func finish() { watch = nil; task = nil }
+    private func finish() { watch = nil; task = nil; held = false; inputNote = nil; inputNoteTask?.cancel() }
 
     private func show(codec: TabVideoCodec?, key: Bool, timestamp: Int64, data: Data, watch: TabWatching) async {
         switch codec {
@@ -135,6 +268,9 @@ public final class TabWatchModel {
         framesShown += 1
         if state != .live { state = .live }
     }
+
+    /// Said while the person holds the tab.
+    public static let holdingWords = "You're controlling this tab. The bot waits until you give it back."
 
     /// Said above the picture while the link is a slow relay.
     public static let relayWords = "Connected through a slow relay: video is not available"

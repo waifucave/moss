@@ -713,6 +713,8 @@ describe("the editor's round trip decides what a save may write", () => {
     const original = await makePackage({ format: "docx", parts: [pic("image1.png", 1), pic("image2.png", 2), comments] });
     const w = await served(original);
     await w.checked({ passed: true });
+    expect(w.guards.roundTrip(PATH)).toBe("made");
+    expect(w.guards.why(PATH)).toBeUndefined();
     const deleted = await makePackage({ format: "docx", parts: [pic("image1.png", 1)] });
     expect(await w.write(deleted)).toMatchObject({ ok: true });
     expect(w.files.store.get(PATH)).toEqual(deleted);
@@ -723,6 +725,7 @@ describe("the editor's round trip decides what a save may write", () => {
     const original = await makePackage({ format: "docx", parts: [pic("image1.png", 1), comments] });
     const w = await served(original);
     await w.checked({ kinds: "comments" });
+    expect(w.guards.roundTrip(PATH)).toBe("made");
     expect(w.guards.notes(PATH)).toEqual([`${SAVE_REFUSED_LINE} (comments).`]);
     const all = await makePackage({ format: "docx", parts: [pic("image1.png", 1), comments] });
     expect(await w.write(all)).toEqual({ ok: false, refused: { kinds: "comments" } });
@@ -732,8 +735,11 @@ describe("the editor's round trip decides what a save may write", () => {
   test("a round trip that couldn't be made falls back to comparing the save with the original", async () => {
     const original = await makePackage({ format: "docx", parts: [pic("image1.png", 1), comments] });
     const w = await served(original);
-    await w.checked({ fallback: true });
+    expect(w.guards.roundTrip(PATH)).toBe("checking");
+    await w.checked({ fallback: true, why: "the editor handed no copy" });
     expect(w.guards.notes(PATH)).toEqual([FALLBACK_NOTE]);
+    expect(w.guards.why(PATH)).toBe("the editor handed no copy");
+    expect(w.guards.roundTrip(PATH)).toBe("not made");
     const deleted = await makePackage({ format: "docx", parts: [pic("image1.png", 1)] });
     expect(await w.write(deleted)).toEqual({ ok: false, refused: { kinds: "comments", how: "removed" } });
     expect(w.files.store.get(PATH)).toBe(original);
@@ -749,6 +755,12 @@ describe("the editor's round trip decides what a save may write", () => {
     const pair = await channelPair("office", { app: "gridcraft" });
     servePanel(pair.host, () => files, guards);
     expect((await pair.ui.request({ op: "write", to: { kind: "path", path: "home/S/Plan.xlsx" } }, strict)).msg).toEqual({ ok: false, refused: { kinds: "Strict Open XML" } });
+    // No round trip is made for it, and nothing reports one as made.
+    expect(guards.roundTrip("home/S/Plan.xlsx")).toBe("skipped");
+    const unreadable = new SaveGuards();
+    await unreadable.record("home/S/Bad.xlsx", new Uint8Array(40));
+    expect(unreadable.roundTrip("home/S/Bad.xlsx")).toBe("skipped");
+    expect(unreadable.roundTrip("home/S/Never-opened.xlsx")).toBeUndefined();
   });
 
   test("OfficeOpen waits for the round trip and says what the editor kept of the document; OfficeStatus keeps saying it", async () => {

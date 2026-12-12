@@ -1,0 +1,161 @@
+/* The screen panel: the computers and displays to pick from, then the live view of the other computer's screen. Every colour, face and size
+   is a theme token; the header row is the panel's 45 px, as the Browser panel's. */
+
+.cl-screen-panel {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  background: var(--moss-color-surface);
+  color: var(--moss-color-text);
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-screen-panel button {
+  font: inherit;
+}
+
+.cl-screen-panel :focus-visible {
+  outline: 2px solid var(--moss-color-focus);
+  outline-offset: -2px;
+}
+
+.cl-screen-panel__head {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: var(--moss-plugin-moss-bar-height);
+  padding: 0 var(--moss-space-m);
+  border-bottom: 1px solid var(--moss-color-hairline-raised);
+}
+
+.cl-screen__title {
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-body);
+}
+
+.cl-screen__picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--moss-space-m);
+  padding: var(--moss-space-m);
+}
+
+.cl-screen__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--moss-space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cl-screen__list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--moss-space-s);
+}
+
+.cl-screen__computer,
+.cl-screen__button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--moss-space-s);
+  padding: var(--moss-space-xs) var(--moss-space-s);
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-raised);
+  color: var(--moss-color-text);
+  cursor: pointer;
+}
+
+.cl-screen__computer {
+  width: 100%;
+}
+
+.cl-screen__computer[aria-pressed="true"] {
+  background: var(--moss-color-selected);
+}
+
+.cl-screen__computer:hover:not(:disabled),
+.cl-screen__button:hover:not(:disabled) {
+  background: var(--moss-color-hover);
+}
+
+.cl-screen__computer:disabled,
+.cl-screen__button:disabled {
+  color: var(--moss-color-text-placeholder);
+  cursor: default;
+}
+
+.cl-screen__state,
+.cl-screen__note {
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
+}
+
+.cl-screen__note {
+  margin: 0;
+  padding: var(--moss-space-s) var(--moss-space-m);
+}
+
+.cl-screen__note--error {
+  color: var(--moss-color-danger);
+}
+
+.cl-screen__displays {
+  display: flex;
+  flex-direction: column;
+  gap: var(--moss-space-s);
+}
+
+.cl-screen__view {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  background: var(--moss-color-surface);
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: var(--moss-radius-small);
+  cursor: default;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.cl-screen__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.cl-screen__cursor {
+  position: absolute;
+  pointer-events: none;
+}
+
+.cl-screen__over {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--moss-space-m);
+  color: var(--moss-color-text-secondary);
+  text-align: center;
+  pointer-events: none;
+}
+
+.cl-screen__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--moss-space-s);
+  padding: var(--moss-space-s) var(--moss-space-m);
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
+}
