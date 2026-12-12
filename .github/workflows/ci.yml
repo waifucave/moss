@@ -570,6 +570,11 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # Each gallery's ci.ts installs Playwright's browser with its system packages, which runs apt-get update as root: the helper's update sets the
+      # image's third-party apt sources aside for the rest of the job first, so that update reads only the Ubuntu archive.
+      - name: apt reads only the Ubuntu archive (Playwright updates apt for its browser's packages)
+        run: bash scripts/ci/apt-retry.sh update -qq
+
       - name: Build and render every gallery
         env:
           MOSS_GALLERY_OUT: ${{ runner.temp }}/gallery
