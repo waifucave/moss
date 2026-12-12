@@ -16,7 +16,7 @@ export const AccountDeletionStep = z.enum(["hooks", "push", "handshake", "sign-i
 export type AccountDeletionStep = z.infer<typeof AccountDeletionStep>;
 import { SignedCardAnswer } from "./approvals";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
-import { UserMessageInput } from "./sessions";
+import { CommandApprovalNote, UserMessageInput } from "./sessions";
 
 export const DeviceKind = z.enum(["desktop", "server", "cloud", "phone", "browser"]);
 export type DeviceKind = z.infer<typeof DeviceKind>;
@@ -397,7 +397,7 @@ export const DEVICES_METHODS = {
         z.strictObject({ from: z.literal("session"), session: SessionId, text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional() }),
         /** The engine's own word to a session that runs on the receiving computer (a message it sent wasn't delivered):
          *  never the person's; it starts a turn as the engine's notice does. */
-        z.strictObject({ from: z.literal("notice"), label: utf16(120, 1), text: utf16(1_000_000) }),
+        z.strictObject({ from: z.literal("notice"), label: utf16(120, 1), text: utf16(1_000_000), approval: CommandApprovalNote.optional() }),
         z.strictObject({ from: z.literal("routine"), routine: utf16(128, 1), name: utf16(200), sideThread: SessionId, text: utf16(1_000_000), failed: z.boolean().optional() }),
         /** An agent's final report reaching its bot. */
         z.strictObject({
