@@ -48,6 +48,10 @@ class ConversationModel(
         private set
     var isInterrupting by mutableStateOf(false)
         private set
+    /** The tab this conversation drives on the computer, if the computer offers watching and there is one: the Browser button shows only then. */
+    var browserTab by mutableStateOf<ViewableTab?>(null)
+        private set
+    private var turnRunning = false
 
     private var sessionID: String = when (source) {
         is Source.OfBot -> source.bot.mainSession
@@ -107,13 +111,21 @@ class ConversationModel(
     suspend fun run() = listener.run(client, {
         load()
         loadComposer()
+        refreshBrowser()
         autoSend?.let { draft = it; send() }
     }) { apply(it) }
 
     suspend fun apply(event: EngineEvent) {
         when (event) {
             is EngineEvent.Message -> if (event.subject == sessionID && messages.none { it.id == event.message.id }) messages = ChatMessage.named(foldQuestions(messages + event.message))
-            is EngineEvent.StatusLine -> if (event.subject == sessionID) statusLine = event.line
+            is EngineEvent.StatusLine -> if (event.subject == sessionID) {
+                statusLine = event.line
+                // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.
+                if ((event.line != null) != turnRunning) {
+                    turnRunning = event.line != null
+                    refreshBrowser()
+                }
+            }
             // Asked or closed here or on another device: the composer's place shows what is open now.
             is EngineEvent.QuestionChanged -> if (event.subject == sessionID) refreshQuestion()
             else -> {}
@@ -157,6 +169,23 @@ class ConversationModel(
             false
         } finally { pressInFlight = false }
     }
+
+    // Browser
+
+    /** Reads the tabs again: the one this conversation drives (a held tab is still watchable), or none when the computer offers no watching. */
+    suspend fun refreshBrowser() {
+        val tabs = try { client.watchableTabs() } catch (e: CancellationException) { throw e } catch (e: Exception) { browserTab = null; return }
+        val mine = tabs.firstOrNull { t ->
+            when (val s = source) {
+                is Source.OfBot -> (t.owner as? ViewableTab.Owner.Bot)?.id == s.bot.id
+                is Source.OfSession -> (t.owner as? ViewableTab.Owner.Session)?.id == s.session.id
+            }
+        }
+        if (mine != browserTab) browserTab = mine
+    }
+
+    /** The watching of the conversation's tab, for the Browser screen. */
+    fun watchModel(): TabWatchModel? = browserTab?.let { TabWatchModel(it, client) }
 
     // Composer
 

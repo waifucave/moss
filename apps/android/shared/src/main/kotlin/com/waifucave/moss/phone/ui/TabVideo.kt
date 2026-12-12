@@ -1,0 +1,159 @@
+package com.waifucave.moss.phone.ui
+
+import android.graphics.BitmapFactory
+import android.media.MediaCodec
+import android.media.MediaFormat
+import android.os.Build
+import android.view.Surface
+import androidx.compose.ui.graphics.asImageBitmap
+import com.waifucave.moss.phone.model.DecodeResult
+import com.waifucave.moss.phone.model.TabPicture
+import com.waifucave.moss.phone.model.TabVideoDecoder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+
+/**
+ * H.264 (Annex B, the SPS and PPS in band before each keyframe) through the platform's `MediaCodec` onto a surface, in
+ * low-latency mode where the platform has it (Android 11 and newer). The codec runs in its asynchronous mode: its callbacks
+ * hand the free input buffers to [decode] and draw each decoded frame the moment it is out, so a still page's last frame is
+ * on the screen and not waiting for the next one. A frame it cannot take (no free buffer, a codec error) is `lost`, and every
+ * delta frame after it waits for a keyframe.
+ */
+class H264SurfaceDecoder : TabVideoDecoder {
+    private val lock = Any()
+    private var surface: Surface? = null
+    private var width = 1280
+    private var height = 800
+    private var codec: MediaCodec? = null
+    private var inputs = LinkedBlockingQueue<Int>()
+    private var waitingForKey = true
+    @Volatile private var codecError = false
+    private var noDecoder = false
+
+    override fun configure(width: Int, height: Int) {
+        synchronized(lock) {
+            this.width = width
+            this.height = height
+            releaseLocked()
+        }
+    }
+
+    override fun attach(surface: Surface?) {
+        synchronized(lock) {
+            releaseLocked()
+            this.surface = surface?.takeIf { it.isValid }
+        }
+    }
+
+    override fun reset() {
+        synchronized(lock) { releaseLocked() }
+    }
+
+    override fun release() {
+        synchronized(lock) {
+            releaseLocked()
+            surface = null
+        }
+    }
+
+    override suspend fun decode(annexB: ByteArray, key: Boolean, timestampUs: Long): DecodeResult =
+        withContext(Dispatchers.Default) { synchronized(lock) { decodeLocked(annexB, key, timestampUs) } }
+
+    private fun releaseLocked() {
+        val c = codec
+        codec = null
+        inputs = LinkedBlockingQueue()
+        waitingForKey = true
+        codecError = false
+        if (c != null) {
+            try { c.stop() } catch (e: Exception) {}
+            try { c.release() } catch (e: Exception) {}
+        }
+    }
+
+    private fun startLocked(s: Surface): MediaCodec? {
+        val free = LinkedBlockingQueue<Int>()
+        var made: MediaCodec? = null
+        try {
+            val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height)
+            format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, (width * height * 3 / 2).coerceAtLeast(512 * 1024))
+            format.setInteger(MediaFormat.KEY_PRIORITY, 0)
+            if (Build.VERSION.SDK_INT >= 30) format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+            val c = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            made = c
+            c.setCallback(object : MediaCodec.Callback() {
+                override fun onInputBufferAvailable(codec: MediaCodec, index: Int) { free.offer(index) }
+                override fun onOutputBufferAvailable(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
+                    try { codec.releaseOutputBuffer(index, info.size > 0) } catch (e: IllegalStateException) {}
+                }
+                override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) { codecError = true }
+                override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {}
+            })
+            c.configure(format, s, null, 0)
+            c.start()
+            inputs = free
+            return c
+        } catch (e: IOException) {
+            noDecoder = true
+        } catch (e: Exception) {
+            // A surface the platform would not take, or a codec that would not start: this frame is lost, the next keyframe tries again.
+        }
+        made?.let { m ->
+            try { m.release() } catch (e: Exception) {}
+        }
+        return null
+    }
+
+    private fun decodeLocked(annexB: ByteArray, key: Boolean, timestampUs: Long): DecodeResult {
+        val s = surface ?: return DecodeResult.waiting
+        if (codecError) {
+            // The codec failed on its own thread: it is dropped, and a keyframe starts the next one.
+            releaseLocked()
+            if (!key) return DecodeResult.lost
+        }
+        val existing = codec
+        val c: MediaCodec
+        if (existing != null) {
+            c = existing
+        } else {
+            if (!key) return DecodeResult.waiting
+            c = startLocked(s) ?: return if (noDecoder) DecodeResult.unsupported else DecodeResult.lost
+            codec = c
+        }
+        if (waitingForKey && !key) return DecodeResult.waiting
+        return try {
+            val index = inputs.poll(30, TimeUnit.MILLISECONDS)
+            val buffer = index?.let { c.getInputBuffer(it) }
+            if (index == null || buffer == null || buffer.capacity() < annexB.size) {
+                if (index != null) c.queueInputBuffer(index, 0, 0, timestampUs, 0)
+                waitingForKey = true
+                DecodeResult.lost
+            } else {
+                buffer.clear()
+                buffer.put(annexB)
+                c.queueInputBuffer(index, 0, annexB.size, timestampUs, if (key) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
+                if (key) waitingForKey = false
+                DecodeResult.shown
+            }
+        } catch (e: Exception) {
+            releaseLocked()
+            DecodeResult.lost
+        }
+    }
+}
+
+/** The longest side a decoded picture keeps: a larger one is read at a fraction of its size, so a huge viewport cannot fill the memory. */
+private const val PICTURE_SIDE_MAX = 2048
+
+/** One JPEG frame as a picture, decoded off the main thread; `null` when it isn't a picture. */
+suspend fun decodeTabJpeg(data: ByteArray): TabPicture? = withContext(Dispatchers.Default) {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > PICTURE_SIDE_MAX) sample *= 2
+    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    BitmapFactory.decodeByteArray(data, 0, data.size, options)?.let { TabPicture(it.asImageBitmap()) }
+}

@@ -87,6 +87,14 @@ interface EngineClient {
     /** Skips a bot's open question (`session.answer` with `skipped`): nothing chosen; the bot is told it was skipped. */
     suspend fun skipQuestion(session: String, question: AskQuestion)
 
+    /**
+     * The tabs on the computer the person may watch (`browser.watchable`): a bot's, a coding session's, their own. Throws when the
+     * computer's engine doesn't offer it (no Browser button then).
+     */
+    suspend fun watchableTabs(): List<ViewableTab>
+    /** Starts watching a tab (`browser.stream`): H.264 or whole pictures, never VP8. One watch of a tab at a time. */
+    suspend fun watchTab(id: String): TabWatching
+
     /** The state of the link now (`events()` tells the changes), and forgetting this computer. */
     suspend fun connectionState(): ConnectionState
     suspend fun unpair()

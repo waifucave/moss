@@ -1,6 +1,7 @@
 package com.waifucave.moss.phone.client
 
 import com.waifucave.moss.phone.model.*
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.SendChannel
@@ -53,6 +54,8 @@ class FakeEngineClient(
         pluginOk,
         /** Paired; the replies of Alpha and of the coding session c2 hold interfaces (a table and chart, a form, a calculator, a block that can't be drawn, a choice). */
         visualReply,
+        /** Paired; Alpha has a tab open on the computer that the phone may watch (a stream of three pictures). */
+        browserTab,
     }
 
     class Failure(message: String) : Exception(message)
@@ -93,7 +96,7 @@ class FakeEngineClient(
         paired = here
         when (scenario) {
             Scenario.quiet -> cardList = mutableListOf()
-            Scenario.idle, Scenario.loading, Scenario.sendFails -> {}
+            Scenario.idle, Scenario.loading, Scenario.sendFails, Scenario.browserTab -> {}
             Scenario.botLimit, Scenario.tallQuestion, Scenario.severalQuestions -> cardList = mutableListOf()
             Scenario.midTurn -> {
                 statusLines["s_alpha"] = "Alpha is working"
@@ -368,6 +371,42 @@ class FakeEngineClient(
         return id
     }
 
+    // Watching a tab
+
+    private var tabScript: List<TabPiece>? = null
+    /** The pieces the next watches bring (default: [SampleData.tabPieces]). */
+    fun setTabScript(pieces: List<TabPiece>?) { tabScript = pieces }
+    private var relayedWatches = false
+    /** The next watches are over a slow relay (pictures only). */
+    fun setRelayed(on: Boolean) { relayedWatches = on }
+    private var takeRefused = false
+    /** The next watches refuse a take-over. */
+    fun setTakeRefused(on: Boolean) { takeRefused = on }
+    /** The watches started, in order: tests read what each was acknowledged with. */
+    val watches = mutableListOf<FakeTabWatch>()
+    private var offersWatching = true
+    /** A computer that offers no watching (an older engine): the next [watchableTabs] throws. */
+    fun setOffersWatching(on: Boolean) { offersWatching = on }
+    /** How many times the tabs were listed. */
+    var watchableCalls = 0
+        private set
+
+    override suspend fun watchableTabs(): List<ViewableTab> {
+        watchableCalls += 1
+        // Not through `maybeFail`: a screen asks this on its own and must not spend a failure meant for another call.
+        if (!offersWatching) throw Failure("no such door")
+        if (connection is ConnectionState.Unreachable) throw Failure("unreachable")
+        return if (scenario == Scenario.browserTab) listOf(SampleData.alphaTab) else emptyList()
+    }
+    override suspend fun watchTab(id: String): TabWatching {
+        maybeFail()
+        if (scenario != Scenario.browserTab || id != SampleData.alphaTab.id) throw Failure("no such tab")
+        val w = FakeTabWatch(tabScript ?: SampleData.tabPieces(), relayedWatches)
+        w.refusesTake = takeRefused
+        watches.add(w)
+        return w
+    }
+
     // Link
 
     override suspend fun connectionState(): ConnectionState = connection
@@ -386,4 +425,65 @@ class FakeEngineClient(
         for (id in answeredElsewhereIDs) trySend(EngineEvent.CardResolved(id))
         awaitClose { subscribers.remove(channel) }
     }.buffer(Channel.UNLIMITED)
+}
+
+/** A scripted watch: it brings its pieces in order, then waits (the tab goes on being shown) until stopped. */
+class FakeTabWatch(pieces: List<TabPiece>, override val relayed: Boolean = false) : TabWatching {
+    private val channel = Channel<TabPiece>(Channel.UNLIMITED)
+    /** What was acknowledged, in order. */
+    val acked = mutableListOf<Long>()
+    var stopped = false
+        private set
+    /** How many times a keyframe was asked for. */
+    var keyframeRequests = 0
+        private set
+    var held = false
+        private set
+    var takes = 0
+        private set
+    var giveBacks = 0
+        private set
+    /** The input sent while held, in order. */
+    val inputs = mutableListOf<TabInput>()
+    /** The next `take` is refused. */
+    var refusesTake = false
+    private var takeGate: CompletableDeferred<Unit>? = null
+
+    class TakeRefused : Exception("take refused")
+    class NotHeld : Exception("not held")
+
+    init { for (p in pieces) channel.trySend(p) }
+
+    /** The next `take` waits until [releaseTake] (the computer is slow to answer). */
+    fun gateTake() { takeGate = CompletableDeferred() }
+    fun releaseTake() { takeGate?.complete(Unit) }
+
+    override suspend fun take() {
+        takeGate?.let { takeGate = null; it.await() }
+        if (refusesTake) throw TakeRefused()
+        held = true
+        takes += 1
+    }
+    override suspend fun giveBack() {
+        if (held) giveBacks += 1
+        held = false
+    }
+    override fun sendInput(event: TabInput) {
+        if (!held) throw NotHeld()
+        inputs.add(event)
+    }
+
+    override suspend fun nextPiece(): TabPiece? = channel.receiveCatching().getOrNull()
+    /** The computer says the page isn't taking the input. */
+    fun failInput(message: String, code: String = "input_failed") { channel.trySend(TabPiece.InputFailed(message, code)) }
+    /** The computer ends the watch (the tab closed, ...): the next piece is the end. */
+    fun end(reason: TabEndReason) { channel.trySend(TabPiece.Ended(reason, null)) }
+    /** The link drops: the watch ends with nothing said. */
+    fun linkDrops() { channel.close() }
+    override fun ack(timestamp: Long) { acked.add(timestamp) }
+    override fun requestKeyframe() { keyframeRequests += 1 }
+    override fun stop() {
+        stopped = true
+        channel.close()
+    }
 }
