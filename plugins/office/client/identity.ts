@@ -77,7 +77,13 @@ export async function readSnapshot(app: AppId, ask: Ask): Promise<Snapshot> {
     // A workbook may have several windows: the window is what is shown and what is switched to.
     return fromList(list.filter((w) => obj(w)?.hidden !== true), (o) => idOf(o.window) ?? idOf(o.doc), "window.list");
   }
-  const inspected = obj(await ask("docInspect", []));
+  // DeckCraft with nothing open has no document to inspect: its own list of documents (empty) then says so.
+  const inspected = obj(await ask("docInspect", []).catch(async (e: unknown) => {
+    const none = listOf(obj(await ask("uiInspect", []).catch(() => undefined))?.documents, "documents");
+    if (none !== undefined && none.length === 0) return null;
+    throw e;
+  }));
+  if (inspected === undefined) return { docs: [], via: "document.inspect (nothing open)" };
   const path = pathOf(inspected);
   const shown: DocRef = { ...(path !== undefined ? { path, title: baseName(path) } : {}), ...(typeof inspected?.dirty === "boolean" ? { dirty: inspected.dirty } : {}), active: true };
   const listedDocs = listOf(obj(await ask("uiInspect", []).catch(() => undefined))?.documents, "documents") ?? [];
@@ -99,6 +105,22 @@ export function switchCall(app: AppId, d: DocRef): { method: "execute" | "reques
   if (app === "wordcraft") return { method: "execute", args: ["view.switchWindows", { id: Number(d.key) }] };
   if (app === "gridcraft") return { method: "request", args: ["window.activate", { window: Number(d.key) }] };
   return undefined;
+}
+
+/** The editor's own calls that close `d`, each tried only if the one before it threw. `force` closes it though it has unsaved
+ *  work (WordCraft and GridCraft refuse that otherwise; DeckCraft's `file.close` closes the shown document and never asks, so
+ *  its caller closes only a document that is clean or that the open was told to discard). DeckCraft can close only the one it
+ *  shows: it has no id to name another by. */
+export function closeCalls(app: AppId, d: DocRef, force: boolean): { method: "execute" | "request"; args: unknown[] }[] {
+  const f = force ? { force: true } : {};
+  if (app === "wordcraft") return d.key === undefined ? [] : [{ method: "execute", args: ["file.closeDocument", { id: Number(d.key), ...f }] }];
+  if (app === "gridcraft") return d.key === undefined ? [] : [{ method: "request", args: ["window.close", { window: Number(d.key), ...f }] }, { method: "execute", args: ["window.close", { window: Number(d.key), ...f }] }];
+  return [{ method: "execute", args: ["file.close", {}] }, { method: "request", args: ["file.close", {}] }];
+}
+
+/** Whether `d` is no longer among the editor's documents: by its id where it has one, else by the list having shrunk. */
+export function isGone(d: DocRef, before: Snapshot, now: Snapshot): boolean {
+  return d.key !== undefined ? !now.docs.some((x) => x.key === d.key) : now.docs.length < before.docs.length;
 }
 
 const sameIdent = (a: DocRef | undefined, b: DocRef | undefined): boolean => a !== undefined && b !== undefined && a.key === b.key && a.title === b.title && a.path === b.path;

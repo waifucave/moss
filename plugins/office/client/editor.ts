@@ -7,7 +7,7 @@
 import type { DownloadsApi } from "@waifucave/moss-plugin-sdk";
 import { routeSaveEvent, type SaveEvent } from "../shared/save";
 import { nameKey, withExt, type OfficeApp } from "../shared/apps";
-import { bind, DIFFERENT_DOCUMENT, describeSnapshot, isBound, judgeOpen, readSnapshot, switchCall, type Bound, type Snapshot } from "./identity";
+import { bind, closeCalls, DIFFERENT_DOCUMENT, describeSnapshot, isBound, isGone, judgeOpen, readSnapshot, switchCall, type Bound, type DocRef, type Snapshot } from "./identity";
 
 export type EditorStatus = "idle" | "loading" | "ready" | "failed";
 
@@ -263,40 +263,49 @@ export class Editor implements EditorLike {
     } catch (e) {
       return no(`${title} didn't say which documents it holds, so the open couldn't be confirmed and wasn't tried (${msg(e)})`);
     }
+    // The document Office opened before, if the editor still holds it: the one this open replaces.
+    const prev = this.#bound;
+    // (Where the editor gives ids, the document with the bound id; DeckCraft has none, and can close only the one it shows.)
+    const replaced = prev === undefined ? undefined : prev.key !== undefined ? before.docs.find((d) => d.key === prev.key) : isBound(prev, before.active) ? before.active : undefined;
     // WordCraft puts a file it is handed in the place of a blank document nobody has used, and otherwise doesn't show it
     // (a second open beside the first never appeared), so the document Office opened is closed first, by the editor's own
     // close (which refuses unsaved work unless the open was asked to discard it), and a blank one made for the file to take.
-    const held = this.app.id === "wordcraft" && this.#bound?.key !== undefined ? before.docs.find((d) => d.key === this.#bound?.key) : undefined;
-    if (held !== undefined) {
-      const was = held.title ?? held.path ?? "the open document";
-      let threw: string | undefined;
-      let answer = "";
-      try {
-        answer = JSON.stringify(await this.#askWithin("execute", ["file.closeDocument", { id: Number(held.key), ...(discard ? { force: true } : {}) }], CLOSE_MS)) ?? "";
-      } catch (e) {
-        threw = msg(e);
-      }
-      let now: Snapshot | undefined;
-      try {
-        now = await this.#snapshot(left());
-      } catch {
-        now = undefined;
-      }
-      // Still listed, or the close failed and the list can't say: the document is taken to be there.
-      if (now?.docs.some((d) => d.key === held.key) === true || (threw !== undefined && now === undefined)) return no(`${title} didn't close ${was} to make room (${(threw ?? answer).replace(/\s+/g, " ").slice(0, 160)}), so ${name} wasn't opened`);
-      closed = was;
-      // A list that can't be read after the close is an editor with nothing open.
-      before = now ?? { docs: [], via: "after the close" };
-      if (before.docs.length === 0) {
+    // DeckCraft is the same, except that its close never asks (so only a clean document, or one the open discards, is closed)
+    // and that a close it won't do leaves the open to go on: it shows the second one beside the first.
+    if (replaced !== undefined && (this.app.id === "wordcraft" || this.app.id === "deckcraft")) {
+      const strict = this.app.id === "wordcraft";
+      const was = replaced.title ?? replaced.path ?? "the open document";
+      if (!strict && replaced.dirty === true && !discard) {
+        this.#keep(`${was} has unsaved changes, so it was left open in ${title} beside ${name}`);
+      } else {
+        const done = await this.#close(replaced, discard);
+        let now: Snapshot | undefined;
         try {
-          await this.#askWithin("execute", ["file.new", {}], CLOSE_MS);
+          now = await this.#snapshot(left());
         } catch {
-          await this.#askWithin("request", ["file.new", {}], CLOSE_MS).catch(() => undefined);
+          now = undefined;
         }
-        try {
-          before = await this.#snapshot(left());
-        } catch {
-          // The blank one is read as the file lands in it.
+        // Still there, or the close failed and the list can't say: the document is taken to be there.
+        const there = now === undefined ? done.threw !== undefined : !isGone(replaced, before, now);
+        if (there && strict) return no(`${title} didn't close ${was} to make room (${(done.threw ?? done.answer).replace(/\s+/g, " ").slice(0, 160)}), so ${name} wasn't opened`);
+        if (there) {
+          this.#keep(`${title} didn't close ${was} (${(done.threw ?? done.answer).replace(/\s+/g, " ").slice(0, 160)}), so it is left open beside ${name}`);
+        } else {
+          closed = was;
+          // A list that can't be read after the close is an editor with nothing open.
+          before = now ?? { docs: [], via: "after the close" };
+          if (before.docs.length === 0) {
+            try {
+              await this.#askWithin("execute", ["file.new", {}], CLOSE_MS);
+            } catch {
+              await this.#askWithin("request", ["file.new", {}], CLOSE_MS).catch(() => undefined);
+            }
+            try {
+              before = await this.#snapshot(left());
+            } catch {
+              // The blank one is read as the file lands in it.
+            }
+          }
         }
       }
     }
@@ -314,6 +323,9 @@ export class Editor implements EditorLike {
           this.#binding = undefined;
           this.name = name;
           this.#tell();
+          // GridCraft shows a second workbook in a window of its own and keeps the first: the replaced one is closed now, by
+          // its own window, the shown one staying as it is.
+          if (replaced !== undefined && this.app.id === "gridcraft" && replaced.key !== j.confirmed.key) await this.#closeBeside(replaced, j.confirmed, before, discard, name);
           return { opened: true };
         }
         if ("hidden" in j && switches < 3) {
@@ -326,6 +338,47 @@ export class Editor implements EditorLike {
       }
     }
     return no(`${title} didn't show ${name} as a new open document within ${Math.round(total / 1000)} s, so it wasn't opened (before: ${describeSnapshot(before)}; after: ${describeSnapshot(after)}${why !== "" ? `; ${why}` : ""})`);
+  }
+
+  /** Closes `d` by the editor's own close, trying its calls in turn; says what it threw or answered (a refusal reads as either). */
+  async #close(d: DocRef, force: boolean): Promise<{ threw?: string; answer: string }> {
+    let threw: string | undefined;
+    let answer = "";
+    for (const c of closeCalls(this.app.id, d, force)) {
+      try {
+        answer = JSON.stringify(await this.#askWithin(c.method, c.args, CLOSE_MS)) ?? "";
+        threw = undefined;
+        break;
+      } catch (e) {
+        threw = msg(e);
+      }
+    }
+    return { ...(threw !== undefined ? { threw } : {}), answer };
+  }
+
+  /** A document the editor was left holding that Office meant to close: said in the console, and the open goes on. */
+  #keep(why: string): void {
+    console.warn(`[office] ${why}`);
+  }
+
+  /** After GridCraft shows the new workbook: closes the one Office had open (forced only when the open discards unsaved work,
+   *  and never asked of the editor when it has some and the open doesn't), and makes the new one the shown one again if the
+   *  close moved the editor off it. A close the editor won't do leaves both open, the new one shown. */
+  async #closeBeside(old: DocRef, shown: DocRef, before: Snapshot, discard: boolean, name: string): Promise<void> {
+    const was = old.title ?? old.path ?? "the open document";
+    if (old.dirty === true && !discard) return this.#keep(`${was} has unsaved changes, so it was left open in ${this.app.title} beside ${name}`);
+    try {
+      const done = await this.#close(old, discard);
+      const now = await this.#snapshot();
+      if (!isGone(old, before, now)) this.#keep(`${this.app.title} didn't close ${was} (${(done.threw ?? done.answer).replace(/\s+/g, " ").slice(0, 160)}), so it is left open beside ${name}`);
+      if (now.active === undefined || now.active.key !== shown.key) {
+        const call = switchCall(this.app.id, shown);
+        if (call !== undefined) await this.#askWithin(call.method, call.args, SNAPSHOT_MS);
+        await this.#snapshot();
+      }
+    } catch (e) {
+      this.#keep(`${was} was left open in ${this.app.title} beside ${name} (${msg(e)})`);
+    }
   }
 
   saved(name: string): void {

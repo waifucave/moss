@@ -932,6 +932,12 @@ async function cross(ctx: ExampleCtx, c: Crossing, notes: string[]): Promise<voi
   await sleep(1500);
   const shownName = (await inLayer<string>(ctx, `(document.querySelector('${p.root} .office__name') || {}).textContent || ''`))?.value;
   out(`${c.label} second_open=${secondOpened ? "opened" : "refused"} panel_name=${shownName} documents=${await editorList(ctx, p)}`);
+  // The editor's own list holds the one document: a replaced document is closed in the editor, not left beside the new one.
+  const holdsA = await editorHolds(ctx, p, c.a.file);
+  const holdsB = await editorHolds(ctx, p, c.b.file);
+  if (typeof holdsA === "string" || typeof holdsB === "string") fail(`${c.label}: the editor's list of documents couldn't be read after the second open: ${typeof holdsA === "string" ? holdsA : holdsB}`);
+  if (secondOpened && (holdsB !== true || holdsA !== false)) fail(`${c.label}: B was opened over A, but the editor's documents are not just B (holds A=${holdsA}, holds B=${holdsB}): the replaced document was left open`);
+  if (!secondOpened && holdsA !== true) fail(`${c.label}: B wasn't opened, but the editor no longer holds A (holds A=${holdsA}, holds B=${holdsB})`);
   if (secondOpened && shownName !== c.b.file) fail(`${c.label}: OfficeOpen said B opened, but the panel's file is ${shownName}`);
   if (!secondOpened && shownName !== c.a.file) fail(`${c.label}: OfficeOpen said B wasn't opened, but the panel's file is ${shownName}, not ${c.a.file}`);
   const saved = await tool(ctx, "OfficeSave", { app });
@@ -966,19 +972,33 @@ async function cross(ctx: ExampleCtx, c: Crossing, notes: string[]): Promise<voi
   if (afterRefusal !== before) fail(`${c.label}: ${target} changed on disk though the Save was refused`);
 }
 
-/** A compact line of the editor's documents (title, unsaved, shown) read through the bot tools, for the line before a close. */
-async function docsCompact(ctx: ExampleCtx, p: PanelSel): Promise<string> {
+/** The editor's documents (title, unsaved, shown), read through the bot tools; a string says why they couldn't be read. */
+async function docsRead(ctx: ExampleCtx, p: PanelSel): Promise<{ title?: string; path?: string; dirty?: boolean; active?: boolean; hidden?: boolean }[] | string> {
   const raw = p.app === "wordcraft" ? await toolSoft(ctx, "OfficeExecute", { app: p.key, command: "view.switchWindows", params: {} }, 20_000)
     : p.app === "gridcraft" ? await toolSoft(ctx, "OfficeRequest", { app: p.key, method: "window.list", params: {} }, 20_000)
       : await toolSoft(ctx, "OfficeInspect", { app: p.key, what: "ui" }, 20_000);
   try {
     const v = JSON.parse(raw) as unknown;
     const list = Array.isArray(v) ? v : (v as { documents?: unknown[] }).documents;
-    if (!Array.isArray(list)) return `(no list: ${raw.slice(0, 100)})`;
-    return (list as { title?: string; path?: string; dirty?: boolean; active?: boolean; hidden?: boolean }[]).map((d) => `${d.title ?? d.path ?? "?"}${d.dirty === true ? " UNSAVED" : ""}${d.active === true ? " shown" : ""}${d.hidden === true ? " hidden" : ""}`).join(" | ") || "(none)";
+    return Array.isArray(list) ? (list as { title?: string; path?: string }[]) : `(no list: ${raw.slice(0, 100)})`;
   } catch {
     return `(unreadable: ${raw.slice(0, 100)})`;
   }
+}
+
+/** A compact line of the editor's documents (title, unsaved, shown), for the line before a close. */
+async function docsCompact(ctx: ExampleCtx, p: PanelSel): Promise<string> {
+  const list = await docsRead(ctx, p);
+  if (typeof list === "string") return list;
+  return list.map((d) => `${d.title ?? d.path ?? "?"}${d.dirty === true ? " UNSAVED" : ""}${d.active === true ? " shown" : ""}${d.hidden === true ? " hidden" : ""}`).join(" | ") || "(none)";
+}
+
+/** Whether a file is among the editor's documents (by its name, with or without the extension, as the editors title it). */
+async function editorHolds(ctx: ExampleCtx, p: PanelSel, file: string): Promise<boolean | string> {
+  const list = await docsRead(ctx, p);
+  if (typeof list === "string") return list;
+  const stem = (s: string) => s.replace(/\.[a-z]+$/i, "").toLowerCase();
+  return list.some((d) => [d.title, d.path].some((t) => t !== undefined && stem(t.split("/").pop()!) === stem(file)));
 }
 
 /** Row 8: with one document open and edited, a second is opened over it (OfficeOpen). Either the editor shows the second and Save

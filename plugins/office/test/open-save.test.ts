@@ -3,7 +3,7 @@
 // events), and a file store the host half writes. The fakes can show a file as the shown document, put it BESIDE the one
 // shown (as WordCraft does), or ignore it. What is asserted is the store's bytes: a file is never written with another's
 // content, and an open the editor didn't confirm leaves the panel's name and save target as they were.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { acceptChannels, type FilePickResult } from "@waifucave/moss-plugin-sdk";
 import { fakeApi, fakeFiles as fakeSdkFiles, fakePiecedWrites, fakeStreams } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { PanelController } from "../client/controller";
@@ -35,6 +35,8 @@ class FakeCraft {
   /** How long the editor takes to show a file it was handed (ms). */
   openDelay = 2;
   saveEvents: { name: string; saveAs: boolean }[] = [];
+  /** An editor whose close of a document always refuses (whatever the document holds). */
+  refuseClose = false;
   /** An editor that says a document is clean only in its list, never by a `dirty` event (nothing says it after a save). */
   quiet = false;
   #next = 1;
@@ -59,6 +61,7 @@ class FakeCraft {
   close(id: number, force: boolean): void {
     const d = this.docs.find((x) => x.id === id);
     if (d === undefined) throw new Error(`no document ${id}`);
+    if (this.refuseClose) throw new Error("the editor won't close it");
     if (d.dirty && !force) throw new Error("unsaved changes: pass force");
     this.docs = this.docs.filter((x) => x !== d);
     this.active = this.docs.length > 0 ? this.docs[this.docs.length - 1]!.id : 0;
@@ -103,6 +106,9 @@ class FakeCraft {
         return { documents: this.docs.map((d) => ({ id: d.id, title: d.title, path: null, dirty: d.dirty, active: d.id === this.active })) };
       }
       if (command === "file.closeDocument" && a === "wordcraft") return void this.close(typeof params.id === "number" ? params.id : this.active, params.force === true);
+      // DeckCraft's close shows no prompt (it closes the shown document, edited or not); GridCraft's window close refuses unsaved work unless forced.
+      if (command === "file.close" && a === "deckcraft") return void this.close(this.active, true);
+      if (command === "window.close" && a === "gridcraft") return void this.close(Number(params.window), params.force === true);
       if (command === "file.save") return void this.#emit(this.shown.title, this.shown, false);
       if (command === "file.saveAs") return void this.#emit(String(params.path), this.shown, true);
       if (command === "file.saveBytes") return void this.#emit(`copy.${String(params.format)}`, this.shown, false);
@@ -115,13 +121,14 @@ class FakeCraft {
     };
     const request = async (method: string, params: Record<string, unknown> = {}): Promise<unknown> => {
       if (method === "window.list" && a === "gridcraft") return this.docs.map((d, i) => ({ window: d.id, doc: d.id, index: i, title: d.title, dirty: d.dirty, active: d.id === this.active, hidden: false }));
+      if (method === "window.close" && a === "gridcraft") return void this.close(Number(params.window), params.force === true);
       if (method === "window.activate" && a === "gridcraft") return void (this.active = Number(params.window));
       throw new Error(`unknown method ${method}`);
     };
     return {
       execute, request,
       commands: async () => [],
-      docInspect: async () => (a === "deckcraft" ? { path: this.shown?.content === "blank" ? null : this.shown?.title ?? null, dirty: this.shown?.dirty ?? false } : { path: null, dirty: this.shown?.dirty ?? false, text: this.shown?.content ?? "" }),
+      docInspect: async () => (a === "deckcraft" && this.docs.length === 0 ? Promise.reject(new Error("no presentation is open")) : a === "deckcraft" ? { path: this.shown?.content === "blank" ? null : this.shown?.title ?? null, dirty: this.shown?.dirty ?? false } : { path: null, dirty: this.shown?.dirty ?? false, text: this.shown?.content ?? "" }),
       uiInspect: async () => ({ documents: this.docs.map((d) => ({ title: d.title, dirty: d.dirty, path: d.content === "blank" ? null : d.title })) }),
       screenshot: async () => ({}),
     };
@@ -197,6 +204,8 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
   const B = `home/S/B.${ext}`;
   const a0 = file("A-original");
   const b0 = file("B-original");
+  // WordCraft and DeckCraft: the document Office opened is closed before the next is handed over. GridCraft: after it is shown.
+  const closesFirst = appId !== "gridcraft";
 
   describe(`${appId}: an open is confirmed by the editor, a save is of the document opened`, () => {
     test("a confirmed open, an edit and a matching save write the opened file with the editor's content", async () => {
@@ -230,7 +239,7 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       expect(w.ctl.view.target).toEqual({ kind: "path", path: A });
       expect(w.ctl.state().target).toBe(A);
       const saved = await w.tool("OfficeSave", { app: appId });
-      if (appId === "wordcraft") {
+      if (closesFirst) {
         // WordCraft closed A (discarded, as asked) to make room, so the editor shows no document: nothing is written.
         expect(r.text).toContain("was closed in the editor first");
         expect(saved).toEqual({ text: `Not saved: ${DIFFERENT_DOCUMENT}`, error: true });
@@ -243,32 +252,23 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       expect(w.fs.store.get(B)).toEqual(b0);
     });
 
-    test("an open that lands beside the shown document: the editor's own switch shows it (WordCraft, GridCraft); DeckCraft has none, so it is refused. Either way neither file gets the other's content", async () => {
+    test("an open that lands beside the shown document: the editor's own switch shows it (GridCraft) or the first was closed to make room (WordCraft, DeckCraft). Either way neither file gets the other's content", async () => {
       const w = await world(appId, { [A]: a0, [B]: b0 });
       await w.tool("OfficeOpen", { path: A, app: appId });
       w.craft.edit("+edit");
       w.craft.mode = "beside";
       const r = await w.tool("OfficeOpen", { path: B, app: appId, discard: true });
-      if (appId === "deckcraft") {
-        expect(r.error).toBe(true);
-        expect(w.ctl.view.name).toBe(`A.${ext}`);
-        const saved = await w.tool("OfficeSave", { app: appId });
-        expect(saved.text).toStartWith(`Saved A.${ext}`);
-        expect(textOf(w.fs.store.get(A))).toBe("A-original+edit");
-        expect(w.fs.store.get(B)).toEqual(b0);
-        return;
-      }
       expect(r).toEqual({ text: `Opened B.${ext} in ${w.app.title}.`, error: false });
       expect(w.craft.shown.title).toBe(`B.${ext}`);
       expect(w.ctl.view).toMatchObject({ name: `B.${ext}`, target: { kind: "path", path: B } });
       const saved = await w.tool("OfficeSave", { app: appId });
       expect(saved.text).toStartWith(`Saved B.${ext}`);
       expect(textOf(w.fs.store.get(B))).toBe("B-original");
-      // The first document's unsaved edit is still in the editor, never written to either file.
+      // The first document's unsaved edit was discarded as the open asked, never written to either file.
       expect(w.fs.store.get(A)).toEqual(a0);
     });
 
-    test("an editor that takes a file only where nothing is open (WordCraft): the document Office opened is closed first, and the second is shown and saved as itself; the others refuse and keep the first", async () => {
+    test("an editor that takes a file only where nothing is open (WordCraft, DeckCraft): the document Office opened is closed first, and the second is shown and saved as itself; GridCraft refuses and keeps the first", async () => {
       const w = await world(appId, { [A]: a0, [B]: b0 });
       await w.tool("OfficeOpen", { path: A, app: appId });
       w.craft.edit("+edit");
@@ -279,7 +279,7 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       expect(plain.text).toContain("unsaved changes");
       expect(w.craft.docs.map((d) => d.title)).toEqual([`A.${ext}`]);
       const r = await w.tool("OfficeOpen", { path: B, app: appId, discard: true });
-      if (appId === "wordcraft") {
+      if (closesFirst) {
         expect(r).toEqual({ text: `Opened B.${ext} in ${w.app.title}.`, error: false });
         expect(w.craft.docs.map((d) => d.title)).toEqual([`B.${ext}`]);
         expect(w.ctl.view).toMatchObject({ name: `B.${ext}`, target: { kind: "path", path: B } });
@@ -318,7 +318,7 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       await new Promise((r) => setTimeout(r, 60));
       w.craft.mode = "empty-only";
       const r = await w.tool("OfficeOpen", { path: B, app: appId });
-      if (appId === "wordcraft") {
+      if (closesFirst) {
         expect(r).toEqual({ text: `Opened B.${ext} in ${w.app.title}.`, error: false });
         expect(w.craft.docs.map((d) => d.title)).toEqual([`B.${ext}`]);
         expect((await w.tool("OfficeSave", { app: appId })).text).toStartWith(`Saved B.${ext}`);
@@ -328,6 +328,75 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
         expect(w.fs.store.get(B)).toEqual(b0);
       }
       expect(textOf(w.fs.store.get(A))).toBe("A-original+edit");
+    });
+
+    test("the second document replaces the first in the editor's own list: closed forced when the open discards unsaved work, a normal close when it was saved", async () => {
+      const w = await world(appId, { [A]: a0, [B]: b0 });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.edit("+edit");
+      expect((await w.tool("OfficeOpen", { path: B, app: appId, discard: true })).error).toBe(false);
+      expect(w.craft.docs.map((d) => d.title)).toEqual([`B.${ext}`]);
+      expect(w.craft.shown.title).toBe(`B.${ext}`);
+      expect((await w.tool("OfficeSave", { app: appId })).text).toStartWith(`Saved B.${ext}`);
+      expect(textOf(w.fs.store.get(B))).toBe("B-original");
+      expect(w.fs.store.get(A)).toEqual(a0);
+      // A saved document is closed without being forced: back to the first, edited and saved, then the second.
+      expect((await w.tool("OfficeOpen", { path: A, app: appId })).error).toBe(false);
+      w.craft.edit("+kept");
+      expect((await w.tool("OfficeSave", { app: appId })).error).toBe(false);
+      await new Promise((r) => setTimeout(r, 60));
+      expect((await w.tool("OfficeOpen", { path: B, app: appId })).error).toBe(false);
+      expect(w.craft.docs.map((d) => d.title)).toEqual([`B.${ext}`]);
+      expect(textOf(w.fs.store.get(A))).toBe("A-original+kept");
+    });
+
+    test("the person's Open… of a file over unsaved work: WordCraft's close refuses it and the open fails; the others keep the unsaved document open beside the new one, which is shown and saved as itself", async () => {
+      const warn = spyOn(console, "warn").mockImplementation(() => undefined);
+      try {
+        const w = await world(appId, { [A]: a0, [B]: b0 });
+        await w.tool("OfficeOpen", { path: A, app: appId });
+        w.craft.edit("+edit");
+        const r = await w.ctl.openBytes(`B.${ext}`, b0, { kind: "grant", token: "g", name: `B.${ext}`, writable: false });
+        if (appId === "wordcraft") {
+          expect(r.opened).toBe(false);
+          expect(w.craft.docs.map((d) => [d.title, d.dirty])).toEqual([[`A.${ext}`, true]]);
+          expect(w.ctl.view.name).toBe(`A.${ext}`);
+        } else {
+          expect(r.opened).toBe(true);
+          expect(w.craft.docs.map((d) => [d.title, d.dirty])).toEqual([[`A.${ext}`, true], [`B.${ext}`, false]]);
+          expect(w.craft.shown.title).toBe(`B.${ext}`);
+          expect(warn.mock.calls.map((c) => String(c[0])).join("\n")).toContain("has unsaved changes");
+        }
+        expect(w.fs.store.get(A)).toEqual(a0);
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    test("a close the editor refuses: WordCraft refuses the open; the others keep the new document shown, leave the first open and say so", async () => {
+      const warn = spyOn(console, "warn").mockImplementation(() => undefined);
+      try {
+        const w = await world(appId, { [A]: a0, [B]: b0 });
+        await w.tool("OfficeOpen", { path: A, app: appId });
+        w.craft.refuseClose = true;
+        const r = await w.tool("OfficeOpen", { path: B, app: appId });
+        if (appId === "wordcraft") {
+          expect(r.error).toBe(true);
+          expect(w.craft.docs.map((d) => d.title)).toEqual([`A.${ext}`]);
+          expect(w.ctl.view.name).toBe(`A.${ext}`);
+        } else {
+          expect(r.error).toBe(false);
+          expect(w.craft.docs.map((d) => d.title)).toEqual([`A.${ext}`, `B.${ext}`]);
+          expect(w.craft.shown.title).toBe(`B.${ext}`);
+          expect(w.ctl.view.name).toBe(`B.${ext}`);
+          expect(warn.mock.calls.map((c) => String(c[0])).join("\n")).toContain(`didn't close A.${ext}`);
+          expect((await w.tool("OfficeSave", { app: appId })).text).toStartWith(`Saved B.${ext}`);
+          expect(textOf(w.fs.store.get(B))).toBe("B-original");
+        }
+        expect(w.fs.store.get(A)).toEqual(a0);
+      } finally {
+        warn.mockRestore();
+      }
     });
 
     test("the panel is clean once the second document is shown and saved, though the editor never says so by an event: no unsaved-changes prompt for a document Office replaced", async () => {
