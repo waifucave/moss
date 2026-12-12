@@ -30,7 +30,9 @@ concurrency:
 jobs:
   ios:
     runs-on: xcode-27
-    timeout-minutes: 75
+    # Measured on 48898548075: about 59 min to the MOSS Code audits (the card gate 18, the MOSS audits 27 with the
+    # reply-interface screens and UI tests), which then need about 25 more.
+    timeout-minutes: 110
     defaults:
       run:
         working-directory: apps/ios
