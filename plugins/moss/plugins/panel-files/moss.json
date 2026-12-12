@@ -40,6 +40,20 @@
                 }
               }
             }
+          },
+          "file.open": {
+            "shape": "list",
+            "props": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "extension": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }

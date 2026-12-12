@@ -2,7 +2,7 @@
 // app, and the Files panel's preview of an office file, which opens it in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useHoldAwake, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
-import { aboutSize, appById, appForMediaType, baseName, creditOf, type AppId, type OfficeApp } from "../shared/apps";
+import { aboutSize, appById, appForFile, appForMediaType, baseName, creditOf, type AppId, type OfficeApp } from "../shared/apps";
 import { PanelController, type PanelView } from "./controller";
 import { editorFor, type EditorLike } from "./editor";
 
@@ -111,10 +111,11 @@ export const DocumentsPanel = panelFor("wordcraft");
 export const SheetsPanel = panelFor("gridcraft");
 export const SlidesPanel = panelFor("deckcraft");
 
-/** The Files panel's preview of an office file: its name and a button that opens it in its panel. */
-export function OfficePreview({ props }: { props: { path: string; mediaType: string } }) {
+/** The Files panel's preview of an office file, and its `file.open` entry for the formats with no preview: its name and a
+ *  button that opens it in its panel. The preview names the media type; the entry only the file. */
+export function OfficePreview({ props }: { props: { path: string; mediaType?: string; extension?: string } }) {
   const api = usePluginApi();
-  const app = appForMediaType(props.mediaType);
+  const app = props.mediaType !== undefined ? appForMediaType(props.mediaType) : appForFile(props.path);
   const [said, setSaid] = useState<{ text: string; error?: boolean } | undefined>(undefined);
   if (app === undefined) return <p className="office__line">No Office editor opens {baseName(props.path)}.</p>;
   const press = () => {
@@ -127,7 +128,7 @@ export function OfficePreview({ props }: { props: { path: string; mediaType: str
       refusedPanel = panelRefused(e);
       setSaid({ text: refusedPanel, error: true });
     });
-    const send = (discard: boolean) => api.host.call<{ delivered: boolean; unsaved?: string; failed?: string; session?: string }>("open", { path: props.path, mediaType: props.mediaType, ...(discard ? { discard: true } : {}) }, { timeoutMs: 120_000 });
+    const send = (discard: boolean) => api.host.call<{ delivered: boolean; unsaved?: string; failed?: string; session?: string }>("open", { path: props.path, ...(props.mediaType !== undefined ? { mediaType: props.mediaType } : {}), ...(discard ? { discard: true } : {}) }, { timeoutMs: 120_000 });
     setSaid({ text: `Opening in ${app.title}…` });
     void (async () => {
       try {

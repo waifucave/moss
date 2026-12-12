@@ -102,6 +102,19 @@ describe("the window's title bar over the view", () => {
     expect(decl(".cl-conv__footer", "padding-left")).toBe("var(--cl-axis-shift, 0px)");
   });
 
+  test("a refused press's notice starts where the messages start (the reading column's width and side space, the axis shift) and reads as the composer's refused send does", () => {
+    expect(decl(".cl-conv__notice", "padding-left")).toBe("var(--cl-axis-shift, 0px)");
+    expect(decl(".cl-conv__notice > p", "max-width")).toBe(decl(".cl-conv__column", "max-width"));
+    expect(decl(".cl-conv__notice > p", "margin")).toBe("0 auto");
+    expect(decl(".cl-conv__notice > p", "padding")).toMatch(/ 36px$/);
+    expect(decl(".cl-conv__column", "padding")).toMatch(/ 36px /);
+    // The composer's own rule (plugins/moss/plugins/composer/client/styles.css `.cl-composer__error`): the same colour and size.
+    const composer = parseCss(readFileSync(join(import.meta.dir, "../../composer/client/styles.css"), "utf8"));
+    const composerError = (property: string) => composer.find((r) => r.prelude === ".cl-composer__error")?.declarations.find((d) => d.property === property)?.value;
+    expect(decl(".cl-conv__notice > p", "color")).toBe(composerError("color")!);
+    expect(decl(".cl-conv__notice > p", "font-size")).toBe(composerError("font-size")!);
+  });
+
   test("the content starts below the bar, and anything scrolled into view stops below it", () => {
     expect(decl(".cl-conv__column", "padding")).toMatch(/^calc\(var\(--cl-inset-top, 0px\) \+/);
     expect(decl(".cl-conv__viewport", "scroll-padding-top")).toBe("var(--cl-inset-top, 0px)");

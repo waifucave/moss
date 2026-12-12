@@ -145,5 +145,6 @@ Files your pages need that are too big for the plugin's folder, such as a web bu
 | `conversation.message.action` | A small button in a message's row of actions, beside copy and speak: a `title`, an `icon`, and a `call` to a handler of your plugin. |
 | `tool.result` | A tool's result, keyed by the tool's name. |
 | `file.preview` | A file's preview, keyed by its media type: an exact type such as `application/pdf`, or a prefix such as `image/*`. The Files panel sends pictures, PDFs and Office documents here. |
+| `file.open` | A way to open a file in a panel of your own, for the file extensions you name. An entry has a `title`, which is the title of one of your plugin's own panels, and `extensions` (lower case, no dot, such as `ai`). The Files panel offers each matching entry as "Open in" and the title: your component draws the button, opens your panel and hands it the file. A file no preview or text view can show gets these as its only way in. |
 | `island.tab` | A tab of the island. |
 | `pill.target` | Something the Dispatch pill can send a message to. |

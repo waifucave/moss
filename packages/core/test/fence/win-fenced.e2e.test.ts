@@ -2950,4 +2950,51 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     }
     expect(status().code).toBe(0);
   }, 600_000);
+
+  // Windows function gaps (lane l13-win-fence-env): a long command, git in a folder the person owns, the system's variables.
+  test("a bot's 40 KB command runs (a heredoc writes a file of that size)", async () => {
+    const line = `${"0123456789".repeat(9)}abcdefgh`; // 98 characters + a newline
+    const lines = Array.from({ length: 410 }, () => line);
+    const want = lines.length * (line.length + 1);
+    const out = join(scratch, "big-heredoc.txt");
+    rmSync(out, { force: true });
+    const command = `cat > big-heredoc.txt <<'MOSS_EOF'\n${lines.join("\n")}\nMOSS_EOF\nwc -c < big-heredoc.txt`;
+    const r = await call(tools.Bash!, { command, timeout: 120_000 });
+    const size = existsSync(out) ? readFileSync(out).length : -1;
+    console.log(`[e2e] 40 KB command: ${command.length} characters of command, file ${size} bytes (wanted ${want}), tool said ${JSON.stringify(r.text.slice(0, 160))}`);
+    expect(size).toBe(want);
+    expect(r.isError).toBe(false);
+  }, 300_000);
+
+  test("a bot's git status works in a repository the person owns", async () => {
+    const repo = join(scratch, "person-repo");
+    rmSync(repo, { recursive: true, force: true });
+    mkdirSync(repo, { recursive: true });
+    // Made by this process, the person: the folder's owner is not the sandbox's pool account.
+    const made = Bun.spawnSync(["git", "init", "-q", repo], { stdout: "pipe", stderr: "pipe" });
+    expect(made.exitCode).toBe(0);
+    writeFileSync(join(repo, "a.txt"), "hello\n");
+    // GIT_CONFIG_NOSYSTEM: the CI image sets `safe.directory *` in git's system config (Install-Git.ps1), which a normal Git for Windows install does not; the row runs as on a normal machine.
+    const r = await call(tools.Bash!, { command: "cd person-repo && GIT_CONFIG_NOSYSTEM=1 git status --short && echo GIT_STATUS_DONE", timeout: 120_000 });
+    console.log(`[e2e] git status in the person's repo: ${r.isError ? "error" : "ok"}: ${JSON.stringify(r.text.slice(0, 240))}`);
+    expect(r.text).toContain("GIT_STATUS_DONE");
+    expect(r.text).toContain("a.txt");
+    expect(r.text.toLowerCase()).not.toContain("dubious ownership");
+  }, 300_000);
+
+  test("a bot's command sees ProgramFiles, SystemDrive and USERNAME", async () => {
+    // Git Bash (the MSYS runtime) takes a few Windows variables in under upper-case names, ProgramFiles and SystemDrive among
+    // them (as it does PATH and TEMP): the command reads each under either spelling, as a script for Git Bash does.
+    const r = await call(tools.Bash!, { command: 'echo "pf=$(printenv PROGRAMFILES || printenv ProgramFiles)|sd=$(printenv SYSTEMDRIVE || printenv SystemDrive)|un=$USERNAME|arch=$PROCESSOR_ARCHITECTURE|cpus=$NUMBER_OF_PROCESSORS|data=$ProgramData"; whoami', timeout: 120_000 });
+    console.log(`[e2e] system variables in a bot's command: ${JSON.stringify(r.text.slice(0, 300))}`);
+    const m = /pf=([^|]*)\|sd=([^|]*)\|un=([^|]*)\|arch=([^|]*)\|cpus=([^|]*)\|data=([^\r\n]*)/.exec(r.text);
+    expect(m).not.toBeNull();
+    for (let i = 1; i <= 6; i++) expect((m![i] ?? "").trim(), `variable ${i}`).not.toBe("");
+    // USERNAME is the account the command runs as. whoami says it on the last line: Git Bash's own whoami prints the name
+    // alone, Windows' whoami.exe prints DOMAIN\name, so the part after the last backslash is the name either way.
+    const lastLine = r.text.trim().split(/\r?\n/).pop()!.trim();
+    const who = lastLine.slice(lastLine.lastIndexOf("\\") + 1);
+    expect(who).not.toBe("");
+    expect(who.toLowerCase()).toBe(m![3]!.trim().toLowerCase());
+  }, 300_000);
 });
