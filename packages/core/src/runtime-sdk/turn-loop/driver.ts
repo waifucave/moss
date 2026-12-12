@@ -1588,7 +1588,7 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   /** The paths of a file tool's call (its path fields, and a search pattern's fixed folder) that could be in a live folder's
-   *  place: the ones with a `home` folder in them (a plain string test, never the disk). None for any other call. */
+   *  place: the ones that start at the scratch folder's `home` (a plain string test, never the disk). None for any other call. */
   #couldBeLiveFolder(name: string, toolInput: unknown): string[] {
     if (!LIVE_FOLDER_FILE_TOOLS.has(name) || this.#d.tree === undefined) return [];
     const args = (toolInput ?? {}) as Record<string, unknown>;
@@ -1601,7 +1601,12 @@ export class BotSessionDriver implements SessionDriver {
       for (const part of g.split(/[\\/]/)) { if (/[*?[{]/.test(part)) break; fixed.push(part); }
       if (fixed.length > 0 && fixed.join("/") !== "") paths.push(fixed.join("/"));
     }
-    return paths.filter((p) => p.split(/[\\/]/).some((seg) => seg.toLowerCase() === "home"));
+    // Only a path that starts at this session's scratch folder's `home` can be in a live folder's place: a relative
+    // `home/…` (or `home\\…`), or an absolute one with `<the scratch folder's name>/home/` in it. Any other path, however
+    // many `home` folders it has, is ordinary.
+    const plain = (x: string) => x.replace(/\\/g, "/").toLowerCase();
+    const base = plain(this.#ctx.paths.scratch).replace(/\/+$/, "").split("/").pop() ?? "";
+    return paths.filter((p) => { const q = plain(p); return /^(\.\/)?home\//.test(q) || (base !== "" && q.includes(`/${base}/home/`)); });
   }
 
   /** The paired computer whose live folder place one of `paths` is in, by text. */

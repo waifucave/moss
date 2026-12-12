@@ -122,6 +122,10 @@ test("an ordinary file tool calls nothing: a path in the scratch folder, one els
     ["Write", { file_path: join(own, "out", "a.txt"), content: "x" }],
     ["Glob", { pattern: "*.md", path: own }],
     ["Grep", { pattern: "x" }],
+    ["Read", { file_path: "/home/runner/work/project/x.txt" }], // an ordinary path with a home folder in it (Linux's own home)
+    ["Write", { file_path: "C:\\Users\\me\\home\\notes.txt", content: "x" }],
+    ["Glob", { pattern: "/home/runner/**/*.ts", path: "/home/runner/work" }],
+    ["Read", { file_path: "homework/a.txt" }],
   ] as [string, Record<string, unknown>][]).entries()) await pre(t.h, tool, input, `p${i}`);
   expect(t.probes).toEqual(before);
   // A Bash command still makes the folders first, as before.
