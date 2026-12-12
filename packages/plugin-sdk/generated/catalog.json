@@ -3531,6 +3531,9 @@
     "downloads.read": {
       "where": "host"
     },
+    "downloads.program": {
+      "where": "own"
+    },
     "downloads.import": {
       "where": "ui"
     },

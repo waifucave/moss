@@ -257,6 +257,9 @@ describe("the API catalog", () => {
     // `read` is a host half's own read (any kind of file, HTML included), never a component's.
     expect(API_CALLS["downloads.read"]).toEqual({ where: "host" });
     expect(COMPONENT_CALLS.has("downloads.read")).toBe(false);
+    // A program of its own download: a host half in a process of its own (the core refuses one without `programs`).
+    expect(API_CALLS["downloads.program"]).toEqual({ where: "own" });
+    expect(COMPONENT_CALLS.has("downloads.program")).toBe(false);
     // `import` is a component's, made in its layer by the SDK (a host half has `read`).
     expect(API_CALLS["downloads.import"]).toEqual({ where: "ui" });
     expect(COMPONENT_CALLS.has("downloads.import")).toBe(true);
