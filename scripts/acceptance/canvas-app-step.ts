@@ -118,12 +118,13 @@ export async function canvasAppUnit(x: CanvasAppUnitCtx): Promise<void> {
     await row(CANVAS_LINE_STEP, () => lineRow(s, cp));
     await row(CANVAS_BLOCK_STEP, () => blockRow(s, cp));
     await row(CANVAS_GLASS_STEP, () => glassRow(s, cp));
-    await row(SCENE_PANEL_STEP, () => sceneRow({
+    await row(SCENE_PANEL_STEP, async () => sceneRow({
       c, cdp, until: x.until, fail: x.fail,
       openSessionTab: () => openTab(s, cp),
       picture: (name) => picture(s, rootDoc(s), name, name),
       keep: (name, png) => { writeFileSync(join(x.logs, name), png); return `logs/${name}`; },
-      session: cp.made ?? "", home: x.userHome, computer: await computerOf(c),
+      // The session row 5 made works in canvas-work (its preselected folder): the figure goes there.
+      session: cp.made ?? "", folder: join(x.userHome, "canvas-work"), treeFolder: `home/${await computerOf(c)}/canvas-work`,
     }));
   } catch (err) {
     const why = `the canvas unit's app couldn't be started and driven: ${x.why(err)}`;

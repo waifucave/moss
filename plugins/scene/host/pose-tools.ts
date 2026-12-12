@@ -20,7 +20,7 @@ const byEffector = (value: Record<string, unknown>, description: string) => ({
 });
 
 export const POSE_TOOLS: readonly ToolDef[] = [
-  mk("scene_rig", "Rig a humanoid mesh", "Give a model node that is one unrigged humanoid mesh (standing, +Y up, facing +Z, arms out or down) a skeleton of the humanoid bones and automatic skin weights, so it can be posed. The 3D panel must be open. The rigged model is saved as a new glTF file beside the scene and the node shows it.", { node: ref }),
+  mk("scene_rig", "Rig a humanoid mesh", "Give a model node that is one unrigged humanoid mesh (standing, +Y up, facing +Z, arms held out to the sides) a skeleton of the humanoid bones and automatic skin weights, so it can be posed. The 3D panel must be open. The rigged model is saved as a new glTF file beside the scene and the node shows it.", { node: ref }),
   mk("scene_pose", "Pose a humanoid", "Pose a model node that has a humanoid skeleton (a VRM, a Mixamo or similar rig, or one made by scene_rig) by full-body IK: move its hands, feet, head or hips to points, hold others where they are, keep its weight over its feet (balance), or let it settle under gravity onto the ground. Joint limits keep the pose natural; a point out of reach straightens the limb toward it and says how far it fell short. The 3D panel must be open. The pose is saved in the scene.", {
     node: ref,
     targets: byEffector(point, "Where to move each of leftHand, rightHand, leftFoot, rightFoot, head, hips."),

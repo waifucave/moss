@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Group, Vector3, type Object3D } from "three";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
+import { exportObject } from "../client/export";
 import { parseModel } from "../client/model-load";
 import { Poser } from "../client/pose/poser";
 import { docBytes, emptyDoc } from "../shared/doc";
@@ -56,6 +57,36 @@ describe("posing a model", () => {
     applyDocPose(copy, posed.pose);
     expect(worldOf(copy, "rightHand").distanceTo(new Vector3(-0.3, 1.0, 0.4))).toBeLessThan(0.02);
     expect(Poser.canRig(new Group())).toBe(false);
+  });
+
+  test("rigging as the panel does: the mesh inside the node's model is rigged, written as a glb, loaded back, and poses", async () => {
+    const model = new Group();
+    model.add(mannequin());
+    expect(Poser.canRig(model)).toBe(true);
+    const r = Poser.rig(model);
+    if (!r.ok) throw new Error(r.error);
+    // The original is left as it was: the rigged copy is what is saved.
+    expect(model.children[0]!.type).toBe("Mesh");
+    const holder = new Group();
+    holder.add(r.object);
+    const back = await parseModel("home/Mac/rigged.glb", await exportObject(holder, "glb"));
+    expect(Poser.why(back)).toBeUndefined();
+    const root = new Group();
+    root.add(back);
+    const posed = Poser.pose(root, { targets: { rightHand: [-0.3, 1.0, 0.4] }, pins: { leftFoot: true, rightFoot: true } });
+    if (!posed.ok) throw new Error(posed.error);
+    expect(worldOf(root, "rightHand").distanceTo(new Vector3(-0.3, 1.0, 0.4))).toBeLessThan(0.02);
+  });
+
+  test("a model written while posed loads in its written pose, not snapped back to the rest it was posed from", async () => {
+    const root = await alpha();
+    const hand0 = worldOf(root, "leftHand");
+    const r = Poser.pose(root, { targets: { leftHand: [hand0.x, hand0.y + 0.3, hand0.z + 0.2] }, pins: { leftFoot: true, rightFoot: true } });
+    if (!r.ok) throw new Error(r.error);
+    const posedHand = worldOf(root, "leftHand");
+    const back = await parseModel("home/Mac/posed.glb", await exportObject(root, "glb"));
+    applyDocPose(back, undefined);
+    expect(worldOf(back, "leftHand").distanceTo(posedHand)).toBeLessThan(0.002);
   });
 
   test("settle from the bar's button: the free arms come down and the feet stay on the ground", async () => {

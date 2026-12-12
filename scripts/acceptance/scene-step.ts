@@ -31,10 +31,11 @@ export interface SceneRowCtx {
   picture(name: string): Promise<string[]>;
   /** Writes a capture into the unit's logs (a failed row's evidence); its name there. */
   keep(name: string, png: Buffer): string;
-  /** The session whose tab shows the panel, the run's home and its computer's name: the figure is copied there and added by tree path. */
+  /** The session whose tab shows the panel, its own folder (absolute) and that folder's tree path: the figure is copied there and
+   *  added by its tree path. */
   session: string;
-  home: string;
-  computer: string;
+  folder: string;
+  treeFolder: string;
 }
 
 /** The alpha figure's VRM in the repository (a humanoid skeleton of plain nodes). */
@@ -239,9 +240,23 @@ export async function sceneRow(s: SceneRowCtx): Promise<string> {
   const boxed = `${id}'s 3D panel opened from the session's ${where === "bar" ? "panel bar" : "Other panels menu"}, a box added from its Add list showed in its list, and its canvas drew: ${measured}; graphics: ${graphics}${pictures.length > 0 ? `; pictures: ${pictures.length}` : ""}`;
 
   // ---- the posed figure ----------------------------------------------------------------------------------------------
-  mkdirSync(join(s.home, "scene-figure"), { recursive: true });
-  copyFileSync(FIGURE_VRM, join(s.home, "scene-figure", "alpha.vrm"));
-  const added2 = await callTool(s, "scene_add_model", { path: `home/${s.computer}/scene-figure/alpha.vrm`, name: "Figure", position: [1.4, 0, 0] });
+  // Every failure from here says the box half passed, so the picture-path verdict reads from a failed row too.
+  try {
+    return await figureHalf(s, { cdp, session: facts0.session, capture, region, dpr, boxed });
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    s.fail(why.includes(boxed) ? why : `${why} (the box half passed: ${boxed})`);
+  }
+}
+
+interface FigureCtx { cdp: Cdp; session: string; capture(): Promise<Buffer>; region(f: Facts): Rect; dpr: number; boxed: string }
+
+async function figureHalf(s: SceneRowCtx, k: FigureCtx): Promise<string> {
+  const { cdp, capture, region, dpr, boxed } = k;
+  const facts0 = { session: k.session };
+  mkdirSync(s.folder, { recursive: true });
+  copyFileSync(FIGURE_VRM, join(s.folder, "alpha.vrm"));
+  const added2 = await callTool(s, "scene_add_model", { path: `${s.treeFolder}/alpha.vrm`, name: "Figure", position: [1.4, 0, 0] });
   if (added2.isError) s.fail(`scene_add_model refused the figure: ${added2.output.slice(0, 300)} (${boxed})`);
   const inFrame = (js: string) => cdp.evaluate(facts0.session, js).catch(() => undefined);
   await s.until("the figure in the panel's list, loaded", 90_000, async () => ((await inFrame("[...document.querySelectorAll('.moss-scene__tree [role=treeitem]')].some((e) => /Figure/.test(e.textContent || '')) && !document.querySelector('.moss-scene__overlay[role=status]')")) === true ? true : undefined), 500);
@@ -254,7 +269,7 @@ export async function sceneRow(s: SceneRowCtx): Promise<string> {
   if (item === undefined) s.fail(`the figure has no row to select in the panel's list (${boxed})`);
   await cdp.click(facts0.session, item!.x, item!.y);
   await sleep(400);
-  const poseButton = await cdp.centerOf(facts0.session, ".moss-scene__bar button", "Pose").catch(() => undefined);
+  const poseButton = await cdp.centerOf(facts0.session, ".moss-scene__bar button", "=Pose").catch(() => undefined);
   if (poseButton === undefined) s.fail(`the panel has no Pose button (${boxed})`);
   await cdp.click(facts0.session, poseButton!.x, poseButton!.y);
   const bar = await s.until("the Pose bar with its pins", 20_000, async () => {

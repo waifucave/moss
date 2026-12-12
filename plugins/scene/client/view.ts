@@ -248,6 +248,10 @@ export class SceneView {
     const handlesHelper = this.handles?.getHelper();
     const handlesWere = handlesHelper?.visible ?? false;
     const selectionWas = this.selection?.visible ?? false;
+    // The Pose mode's target handles (pose/handles.ts) are left out too.
+    const poseHandles = this.scene.getObjectByName("pose-handles");
+    const poseHandlesWere = poseHandles?.visible ?? false;
+    if (poseHandles !== undefined) poseHandles.visible = false;
     if (handlesHelper !== undefined) handlesHelper.visible = false;
     if (this.selection !== undefined) this.selection.visible = false;
     this.renderer.setClearColor(new Color(0xf2f2f2), 1);
@@ -268,6 +272,7 @@ export class SceneView {
     } finally {
       if (handlesHelper !== undefined) handlesHelper.visible = handlesWere;
       if (this.selection !== undefined) this.selection.visible = selectionWas;
+      if (poseHandles !== undefined) poseHandles.visible = poseHandlesWere;
       this.renderer.setClearColor(0x000000, 0);
       this.camera.position.copy(keep.pos);
       this.orbit.target.copy(keep.target);

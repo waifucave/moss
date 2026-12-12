@@ -43,11 +43,11 @@ function noteOf(r: SolveResult, req: PoseRequest): string {
   for (const e of EFFECTORS) {
     const d = r.residual[e];
     if (d === undefined || req.targets?.[e] === undefined) continue;
-    parts.push(d < 0.01 ? `the ${effectorName(e)} is at its target` : `the ${effectorName(e)} stopped ${d.toFixed(2)} m short of its target (out of reach)`);
+    parts.push(d < 0.01 ? P.atTarget(effectorName(e)) : P.short(effectorName(e), d.toFixed(2)));
   }
-  if (req.settle === true) parts.push("it settled onto its feet");
-  if (req.balance === true || req.settle === true) parts.push(r.inside ? "its weight is over its feet" : "its weight is not over its feet");
-  const s = parts.length > 0 ? parts.join("; ") : "posed";
+  if (req.settle === true) parts.push(P.settled);
+  if (req.balance === true || req.settle === true) parts.push(r.inside ? P.weightOver : P.weightNotOver);
+  const s = parts.length > 0 ? parts.join("; ") : P.posed;
   return `${s[0]!.toUpperCase()}${s.slice(1)}.`;
 }
 
@@ -66,10 +66,10 @@ export class Poser {
   /** Rigs the node's one unrigged mesh: the rigged object to put in its place (a SkinnedMesh with its bones), or why not. */
   static rig(object: Object3D): { ok: true; object: Object3D; note: string } | { ok: false; error: string } {
     const mesh = loneMesh(object);
-    if (mesh === undefined) return { ok: false, error: "there is no single unrigged mesh here to rig" };
+    if (mesh === undefined) return { ok: false, error: P.noMesh };
     const r = rigMesh(mesh);
     if (!r.ok) return { ok: false, error: r.error };
-    const note = `Rigged with ${r.fit.order.length} bones; it can be posed now.`;
+    const note = P.riggedWith(r.fit.order.length);
     if (mesh === object) return { ok: true, object: r.mesh, note };
     // The mesh sits inside the node's object: a copy of the object with the rigged mesh in the mesh's place.
     const path: number[] = [];
@@ -91,7 +91,7 @@ export class Poser {
     for (const e of EFFECTORS) {
       const t = req.targets?.[e];
       if (t === undefined) continue;
-      if (rig.sk.roles[e] === undefined) return { ok: false, error: `this skeleton has no ${effectorName(e)}` };
+      if (rig.sk.roles[e] === undefined) return { ok: false, error: P.noEffector(effectorName(e)) };
       targets[e] = toSpace(rig, t);
     }
     const input: SolveInput = { targets, pins: req.pins, balance: req.balance === true, ground: groundIn(rig) };
@@ -106,6 +106,6 @@ export class Poser {
     const rig = poseRigOf(object);
     if ("error" in rig) return { ok: false, error: rig.error };
     writePose(rig, restPose(rig.sk));
-    return { ok: true, note: "Back in its rest pose." };
+    return { ok: true, note: P.atRest };
   }
 }
