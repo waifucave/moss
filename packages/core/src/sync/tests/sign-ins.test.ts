@@ -39,7 +39,7 @@ import { createHostCredentialBroker } from "../../runtime-sdk/host-credentials";
 import { createOAuthRenewal, oauthKeptRef, type OAuthRenewal } from "../../runtime-sdk/model-plugins/oauth-renewal";
 import { MOSS_METHODS } from "@waifucave/moss-protocol";
 import { gateMossRequest } from "../../auth/moss-caller";
-import { SignInGate, SIGNIN_LINK, signInMethods, startSignInSync, type SignInSync } from "../refresher";
+import { oauthMaterialGrant, SignInGate, SIGNIN_LINK, signInMethods, startSignInSync, type SignInSync } from "../refresher";
 import { notifyingSecretStore } from "../keys";
 import { notifyingMcpStore } from "../sign-ins";
 
@@ -156,7 +156,7 @@ interface Box {
   hooks: { onRefused?: () => void; hold?: Promise<void> };
 }
 
-async function world(names: string[]) {
+async function world(names: string[], o: { codexGrant?: (name: string, named: NamedSecretStore) => ((account: string) => Promise<void>) | undefined } = {}) {
   const ep = new FakeTokenEndpoint();
   endpoints.push(ep);
   // Every row: no refresh token is ever posted twice.
@@ -195,12 +195,12 @@ async function world(names: string[]) {
       home, self: d.id, key: d.key, stores: { named, contract, mcp }, transport: d.transport, registry: d.registry, now: () => Date.now(),
       holdsLease: () => lease.holder === d.id,
       grants: {
-        [CODEX]: async (account) => {
+        [CODEX]: o.codexGrant?.(name, named) ?? (async (account) => {
           if (hooks.hold) await hooks.hold;
           const m = JSON.parse((await named.get(account))!) as { refreshToken: string };
           const t = ep.grant(name, m.refreshToken);
           await named.set(account, JSON.stringify({ ...m, accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: t.expiresAt }));
-        },
+        }),
       },
       refreshMcp,
       more: () => [PLUGIN_ID, MCP_ID],
@@ -825,6 +825,31 @@ describe("Renew here instead (the person's button on a row whose renewing comput
     ev("token endpoint posts", w.ep.posts.length);
     ev("sign-outs on Laptop", laptop.signedOut.length);
     ev("Laptop adopted Studio's newer sign-ins", (await w.codexOf("Laptop"))?.accessToken === again.accessToken);
+  });
+
+  test("Codex through the daemon's own grant (the provider runtime's refresh): a dead token answers sign-in, and a second click posts nothing", async () => {
+    // A token endpoint that refuses every refresh token as dead (400 invalid_grant), counting its posts.
+    let posts = 0;
+    const stub = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: async (req) => { posts++; await req.text(); return Response.json({ error: "invalid_grant" }, { status: 400 }); } });
+    stops.push(() => stub.stop(true));
+    const tokenUrl = `http://127.0.0.1:${stub.port}/oauth/token`;
+    const w = await world(["Studio", "Laptop"], {
+      codexGrant: (name, named) => (name === "Laptop" ? oauthMaterialGrant({ store: credentialStoreOverSecretStore(named), tokenUrl, clientId: "client-dummy" }) : undefined),
+    });
+    await w.link("Studio", "Laptop");
+    const first = await w.codexSignIn("Studio");
+    await waitFor(async () => (await w.codexOf("Laptop"))?.accessToken === first.accessToken);
+    w.off("Studio");
+    await waitFor(() => !w.at("Laptop").d.transport.links().some((l) => l.peer === w.at("Studio").d.id && l.up));
+    w.lease.holder = w.at("Studio").d.id;
+    const laptop = w.at("Laptop");
+    expect(await laptop.sync.router.renewHere(CODEX_ID)).toBe("sign-in");
+    expect(await laptop.sync.router.renewHere(CODEX_ID)).toBe("sign-in");
+    expect(posts).toBe(1);
+    expect(laptop.sync.source.refresherOf(CODEX_ID)).toBe(w.at("Studio").d.id);
+    expect((await w.codexOf("Laptop"))?.accessToken).toBe(first.accessToken);
+    ev("posts to the token endpoint after two clicks", posts);
+    ev("Laptop kept the sign-in", (await w.codexOf("Laptop")) !== null);
   });
 
   test("before the sign-in sync is up, or without it, the click posts nothing", async () => {

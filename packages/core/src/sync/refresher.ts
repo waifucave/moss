@@ -455,6 +455,8 @@ export class SignInRouter {
     }
     const before = textOf(parts);
     this.#before.set(id, before);
+    // What this grant meets is its own (a flag an earlier grant left would misread it).
+    this.#dead.delete(id);
     let outcome: RenewOutcome;
     try {
       outcome = await this.#grant(ref, id, opts, given);
