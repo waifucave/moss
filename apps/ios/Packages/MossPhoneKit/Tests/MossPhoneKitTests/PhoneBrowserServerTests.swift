@@ -69,7 +69,25 @@ final class PhoneBrowserServerTests: XCTestCase {
         await backend.setHeld(false, tab: "t1")
         await until("tab.held false") { wire.messages.contains { $0["ev"] as? String == "tab.held" && $0["held"] as? Bool == false } }
         await s.receive(#"{"id":3,"method":"tab.command","params":{"id":"t1","command":{"kind":"close"}}}"#)
-        await until("tab.closed") { wire.messages.contains { $0["ev"] as? String == "tab.closed" && $0["id"] as? String == "t1" } }
+        // The engine asked for this close: its answer is what it needs, and the tab is gone. It isn't told "closed" besides.
+        XCTAssertEqual(wire.messages.first { ($0["id"] as? Int) == 3 }?["ok"] as? Bool, true)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertFalse(wire.messages.contains { $0["ev"] as? String == "tab.closed" })
+        let left = await backend.listTabs()
+        XCTAssertTrue(left.isEmpty)
+        await s.stop()
+    }
+
+    func testATabThePersonClosesIsToldToTheComputer() async throws {
+        let wire = Wire()
+        let backend = FakePhoneBrowserBackend()
+        let s = server(backend, wire)
+        await s.start()
+        await s.receive(#"{"id":1,"method":"tab.open","params":{"id":"t1","owner":{"kind":"bot","bot":"alpha"}}}"#)
+        try await Task.sleep(for: .milliseconds(100))
+        // Not by the engine's close command: the person's sheet closes the tab.
+        try await backend.closeTab(id: "t1")
+        await until("tab.closed") { wire.messages.contains { $0["ev"] as? String == "tab.closed" && $0["id"] as? String == "t1" && $0["by"] as? String == "user" } }
         await s.stop()
     }
 
@@ -130,8 +148,8 @@ final class PhoneBrowserServerTests: XCTestCase {
         try assertCutWell(String(repeating: "\u{E01}\u{E49}\u{E33}", count: 150_000))
         try assertCutWell(String(repeating: "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}", count: 50_000))
         // Text that grows when escaped: quotes, backslashes and control characters.
-        try assertCutWell(String(repeating: "\"\\\u{1}", count: 150_000))
-        try assertCutWell(String(repeating: "\u{2028}", count: 120_000))
+        try assertCutWell(String(repeating: "\"\\\u{1}", count: 200_000))
+        try assertCutWell(String(repeating: "\u{2028}", count: 200_000))
     }
 
     func testAnAnswerTooLargeToSendIsAnErrorAnswerAndAFailedPieceEndsTheAnswerWithAnError() async throws {
@@ -207,9 +225,10 @@ final class PhoneBrowserServerTests: XCTestCase {
         await s.receive(#"{"id":9,"method":"tab.list","params":{}}"#)
         let list = try XCTUnwrap(wire.messages.first { ($0["id"] as? Int) == 9 }?["value"] as? [String: Any])
         XCTAssertEqual((list["tabs"] as? [[String: Any]])?.count, 0)
+        let heard = wire.raw.count
         await backend.setHeld(false, tab: "b")
         try await Task.sleep(for: .milliseconds(100))
-        XCTAssertFalse(wire.messages.contains { ($0["ev"] as? String)?.hasPrefix("tab.") == true && $0["id"] as? String == "b" })
+        XCTAssertEqual(wire.raw.count, heard, "b's release is not the computer's to hear of")
         // The person leaves its sheet: the tab goes with it.
         let m = await MainActor.run { PhoneBrowserModel(tab: PhoneTab(id: "b", url: "https://example.com/b"), backend: backend) }
         await backend.setHeld(true, tab: "b")

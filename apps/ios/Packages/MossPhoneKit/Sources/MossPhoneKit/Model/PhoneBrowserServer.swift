@@ -123,8 +123,11 @@ public actor PhoneBrowserServer {
         guard owners[id] != nil else { throw PhoneBrowserError.noTab(id) }
         switch kind {
         case "close":
-            try await backend.closeTab(id: id)
+            // The answer is all the engine needs of a close it asked for: the tab is let go first, so the backend's own closed
+            // event is not echoed back as if the person had closed it.
+            let owner = owners[id]
             owners[id] = nil
+            do { try await backend.closeTab(id: id) } catch { owners[id] = owner; throw error }
             return NSNull()
         case "navigate":
             guard let url = c["url"] as? String else { throw PhoneBrowserError("bad_args", "navigate needs a url.") }

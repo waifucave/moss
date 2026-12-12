@@ -29,16 +29,15 @@ extension WebKitBrowserBackend {
             try await load(tab) { $0.reload() }
             return "{}"
         case "Page.getNavigationHistory":
-            let list = tab.web.backForwardList
-            let items = list.backList + (list.currentItem.map { [$0] } ?? []) + list.forwardList
-            let entries = items.enumerated().map { ["id": $0.offset, "url": $0.element.url.absoluteString, "title": $0.element.title ?? ""] as [String: Any] }
-            return try Self.json(["currentIndex": list.backList.count, "entries": entries])
+            let h = history(of: tab)
+            let entries = h.entries.enumerated().map { ["id": $0.offset, "url": $0.element.url, "title": $0.element.title] as [String: Any] }
+            return try Self.json(["currentIndex": h.current, "entries": entries])
         case "Page.navigateToHistoryEntry":
-            let list = tab.web.backForwardList
-            let items = list.backList + (list.currentItem.map { [$0] } ?? []) + list.forwardList
+            let h = history(of: tab)
             let at = Int(num("entryId"))
-            guard items.indices.contains(at) else { throw PhoneBrowserError("app_failed", "There is no such history entry.") }
-            try await load(tab) { $0.go(to: items[at]) }
+            guard h.entries.indices.contains(at) else { throw PhoneBrowserError("app_failed", "There is no such history entry.") }
+            // The page the view shows without a back-forward item of its own (see `history(of:)`) is the page already shown.
+            if let item = h.entries[at].item { try await load(tab) { $0.go(to: item) } }
             return "{}"
         case "Input.dispatchMouseEvent":
             try await mouse(tab, type: p["type"] as? String ?? "", x: num("x"), y: num("y"), clicks: Int(num("clickCount")), dx: num("deltaX"), dy: num("deltaY"))
@@ -50,6 +49,18 @@ extension WebKitBrowserBackend {
             try await key(tab, p)
             return "{}"
         }
+    }
+
+    /// The tab's history as DevTools has it: the back list, the current page, the forward list. A page the view was given as a
+    /// string (or `about:blank`) has no back-forward item, but it is still the one entry the page is at.
+    private func history(of tab: Tab) -> (entries: [(url: String, title: String, item: WKBackForwardListItem?)], current: Int) {
+        let list = tab.web.backForwardList
+        func entry(_ i: WKBackForwardListItem) -> (url: String, title: String, item: WKBackForwardListItem?) { (i.url.absoluteString, i.title ?? "", i) }
+        var entries = list.backList.map(entry)
+        let current = entries.count
+        if let c = list.currentItem { entries.append(entry(c)) } else { entries.append((tab.web.url?.absoluteString ?? "about:blank", tab.web.title ?? "", nil)) }
+        entries += list.forwardList.map(entry)
+        return (entries, current)
     }
 
     /// `Runtime.evaluate`: the expression, in the isolated world when asked, its value by value.
