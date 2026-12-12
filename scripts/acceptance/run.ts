@@ -85,6 +85,7 @@ import { HARNESS_TOKEN_FILE } from "../../packages/core/src/platform/pair/run-fi
 import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
 import { NOT_AVAILABLE_YET } from "../../packages/protocol/src/plugins";
 import { PRESENCE_REFRESH_MS } from "../../packages/protocol/src/surfaces";
+import { diagnoseNoAnswer } from "./rpc-timeout-diagnosis";
 import { MossClient, RpcError, hello, watchSlowRequests } from "./client";
 import { engineLogTailsIn } from "./log-tail";
 import { coreEndpoint, killTree } from "./win";
@@ -5750,7 +5751,9 @@ async function otherUnitsRun(app: { exe: string; args: string[] }, ids: readonly
       }
     }
   } catch (err) {
-    for (const name of mine) if (!rows.some((r) => r.name === name)) record(stepNumber(FULL_STEPS, name), statusOf(err), `shard setup (${ids.join(", ")}): ${why(err)}`);
+    // A call with no answer: what a second call and the engine log's last lines say (rpc-timeout-diagnosis.ts), in the row and the job's log.
+    const diagnosis = await diagnoseNoAnswer(err, c, readLog(join(logs, `daemon-${daemonRun}.log`)), (block) => console.error(block)).catch(() => undefined);
+    for (const name of mine) if (!rows.some((r) => r.name === name)) record(stepNumber(FULL_STEPS, name), statusOf(err), `shard setup (${ids.join(", ")}): ${why(err)}${diagnosis === undefined ? "" : ` [${diagnosis}]`}`);
     return;
   } finally {
     c?.close();
