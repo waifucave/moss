@@ -53,6 +53,7 @@ import { peerFilesDir } from "../bots/paths";
 import { splitTreePath, treeCallBinding, type TreeChange, type TreeData, type TreeReviewer } from "../contracts/tree";
 import { atOps, type AtOps } from "./at";
 import { checkSegment, foldName, foldPath, hostOs, mayBeShortName } from "./names";
+import { holdersOfFile } from "./holders-of";
 import { fdRealPath, isReparsePoint } from "./nofollow";
 import { FolderWatches, type TreeWatchEvent } from "./watch";
 import { MountGrants } from "./mount-grants";
@@ -181,6 +182,8 @@ export interface LocalHolderOptions {
    *  computer's files from every caller but the user and the core: a local bot, a bot on another computer, a copy's
    *  source, a search's hits. Absent: none (a test). */
   personReads?: () => PersonReadRules | undefined;
+  /** Tests only: the waits (ms) between tries of a Windows rename that replaces a file another program has open. */
+  renameWaits?: readonly number[];
   /** A measurement's sink (the speed question; a test's): where each `writeAt`'s and `read`'s time went, phase by
    *  phase. Absent, the phases are measured only under the mount trace seam (`MOSS_TEST_MOUNT_TRACE=1` in a test
    *  build), which logs them as one line each; otherwise not at all. */
@@ -252,6 +255,9 @@ interface Resolved {
 
 const NO_DEVICES: AnswerDevices = { get: () => undefined, verifyAnswer: async () => false };
 const NEVER: AnswerLedger = { claim: () => false };
+
+/** The waits (ms) between the tries of a replacing rename on Windows that the OS refuses with a sharing error: 1.575 s. */
+const RENAME_WAITS: readonly number[] = [25, 50, 100, 200, 400, 800];
 
 /** A Node error as the contract's typed failure. */
 export function diskError(err: unknown, what: string): ContractError {
@@ -898,7 +904,7 @@ export class LocalHolder implements Holder {
     }
     await this.#mkdirs(dst.root, dirname(dst.real), to);
     try {
-      await this.#rename(src, dst, from);
+      await this.#rename(src, dst, from, call.replace === true && dst.exists && !sameName ? to : undefined);
     } catch (e) {
       if (replacedEmptyDir !== undefined) await fsp.mkdir(replacedEmptyDir).catch(() => {});
       throw e;
@@ -908,10 +914,16 @@ export class LocalHolder implements Holder {
     }
   }
 
-  async #rename(src: Resolved, dst: Resolved, from: string): Promise<void> {
+  /** The rename itself. On Windows a replacing one that the OS refuses with a sharing error (EPERM, EACCES, EBUSY: another
+   *  program has the target or the new file open, often a scanner for a moment) is tried again after a short wait
+   *  (`RENAME_WAITS`, about 1.6 s in all); only this one call is repeated, never the judging or the fence before it. Still
+   *  refused, it says the file is open in another program. Never a copy over the target: that would write the target in
+   *  place, and a stop part way would leave it half written. `replacing` is the target's tree path for such a rename. */
+  async #rename(src: Resolved, dst: Resolved, from: string, replacing?: string): Promise<void> {
     const at = this.#at();
     try {
       if (at) at.rename(src.root, this.#rel(src.root, src.real), dst.root, this.#rel(dst.root, dst.real), from);
+      else if (replacing !== undefined && this.os === "windows") await this.#renameOver(src.real, dst.real, replacing);
       else await fsp.rename(src.real, dst.real);
     } catch (e) {
       // Only another disk is copied over (a folder not empty, replaced, is the OS's refusal as it stands).
@@ -927,6 +939,28 @@ export class LocalHolder implements Holder {
       if (dst.exists) throw new ContractError("invalid", `${from} is on another disk than ${dst.real}`, { errno: "EXDEV" });
       await fsp.cp(src.real, dst.real, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false });
       await fsp.rm(src.real, { recursive: true, force: false });
+    }
+  }
+
+  async #renameOver(from: string, to: string, shown: string): Promise<void> {
+    const waits = this.#o.renameWaits ?? RENAME_WAITS;
+    for (let i = 0; ; i++) {
+      try {
+        await fsp.rename(from, to);
+        return;
+      } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code ?? "";
+        if (code !== "EPERM" && code !== "EACCES" && code !== "EBUSY") throw e;
+        if (i >= waits.length) {
+          // A line for the engine log, for whoever reads it to see what held the file. The person's sentence says "open in another
+          // program" only when Windows named a holder: EPERM and EACCES also come from a read-only file or an access list.
+          const holders = holdersOfFile(to);
+          console.error(`tree: replacing ${to} was refused (${code}) after ${waits.length} retries; held by ${holders}`);
+          if (holders === "holder unknown") throw new ContractError("refused", `this computer refused ${shown}`, { errno: code });
+          throw new ContractError("refused", `${shown} is open in another program on this computer (${holders}), so it can't be replaced now; close it there and try again`, { errno: code });
+        }
+        await new Promise((r) => setTimeout(r, waits[i]));
+      }
     }
   }
 
