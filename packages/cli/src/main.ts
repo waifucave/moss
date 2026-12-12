@@ -1596,6 +1596,18 @@ async function runAutostartRefresh(rest: readonly string[]): Promise<void> {
   console.log(st.state === "not-installed" ? `autostart: nothing registered (${spec.profile}); unchanged` : `autostart refreshed (${spec.profile}, ${st.state}); the host: ${spec.host?.bin ?? "none"}`);
 }
 
+/** Linux's `autostart status`: the unit's state as systemd says it, whether the engine answers on its socket, and the two together. */
+export function linuxEngineFacts(unitState: string | undefined, answering: boolean): { unitState?: string; unitActive?: boolean; answering?: boolean; starting?: boolean } {
+  if (unitState === undefined) return {};
+  const unitActive = unitState === "active" || unitState === "activating" || unitState === "reloading";
+  return { unitState, unitActive, answering, starting: unitActive && !answering };
+}
+
+export function linuxEngineLine(unitState: string, answering: boolean): string {
+  const f = linuxEngineFacts(unitState, answering);
+  return `engine: ${f.starting ? `starting (the unit is ${unitState}, the engine does not answer yet)` : answering ? `answering (the unit is ${unitState})` : `not running (the unit is ${unitState})`}`;
+}
+
 async function runAutostartCommand(sub: string | undefined, rest: readonly string[] = []): Promise<void> {
   // A test-marked build (scripts/test-build.ts) never registers a login item or starts anything through the OS.
   if (typeof __MOSS_TEST_BUILD__ === "string") { console.error(TEST_BUILD_NO_OS_START); process.exitCode = 1; return; }
@@ -1673,9 +1685,13 @@ async function runAutostartCommand(sub: string | undefined, rest: readonly strin
         // `unchanged`: an `enable` run now from this binary would write nothing new (macOS and Linux; Windows can't say), so an
         // app that finds the item registered and unchanged doesn't run it at every start.
         const unchanged = installed && isDefaultMossHome(spec.home, spec.profile) ? enableWouldChangeNothing(spec) : undefined;
-        console.log(JSON.stringify({ state: st.state, registered: installed, loginStart: st.state === "enabled", running: await endpointAnswers(socketPath()), label: st.label, ...(st.unitPath ? { unit: st.unitPath } : {}), ...(unchanged !== undefined ? { unchanged } : {}) }));
+        // `running` is whether the engine answers on its socket. Linux adds what the service manager says of the unit and the two together:
+        // a unit can be active while the engine under it is still starting (or waiting on something), which `running` alone does not tell.
+        const answering = await endpointAnswers(socketPath());
+        console.log(JSON.stringify({ state: st.state, registered: installed, loginStart: st.state === "enabled", running: answering, label: st.label, ...(st.unitPath ? { unit: st.unitPath } : {}), ...(unchanged !== undefined ? { unchanged } : {}), ...linuxEngineFacts(st.unitState, answering) }));
       } else {
         console.log(`autostart: ${st.state}${st.unitPath ? ` (${st.unitPath})` : ""}${installed ? " [registered]" : ""}`);
+        if (st.unitState !== undefined) console.log(linuxEngineLine(st.unitState, await endpointAnswers(socketPath())));
       }
       break;
     }

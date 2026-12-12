@@ -227,10 +227,15 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: The dummy keyring's tools and a virtual display
+        run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus dbus-daemon gnome-keyring libsecret-1-0 libsecret-tools xvfb xauth
+
       - name: Where the job runs
         run: |
           echo "kernel $(uname -r); $(lsb_release -ds 2>/dev/null || true)"
           sysctl kernel.apparmor_restrict_unprivileged_userns
+          for t in dbus-daemon gnome-keyring-daemon busctl Xvfb secret-tool; do printf '%s: %s\n' "$t" "$(command -v "$t" || echo missing)"; done
+          gnome-keyring-daemon --version 2>&1 | head -1 || true
 
       - name: Parity rows
         working-directory: packages/core

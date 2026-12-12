@@ -26,6 +26,8 @@ export interface LoginStatus {
   readonly label: string;
   /** Windows and Linux: whether the host's on-demand task or unit is defined (macOS: no such definition). */
   readonly host?: boolean;
+  /** Linux: the service manager's own word for the daemon's unit (`systemctl --user is-active`: active, activating, inactive, failed…). */
+  readonly unitState?: string;
 }
 
 /** A Task Scheduler definition to register (Windows). */
@@ -47,6 +49,8 @@ export interface LoginOsDeps {
   reload?(spec: LoginSpec): Promise<void>;
   /** Windows: whether the host's task is registered (Linux reads its unit file). */
   hostDefined?(spec: LoginSpec): Promise<boolean>;
+  /** Linux: the unit's state as the service manager says it (`is-active`), whether or not the engine under it answers yet. */
+  unitState?(spec: LoginSpec): Promise<string | undefined>;
 }
 
 function write(path: string, text: string): void {
@@ -164,7 +168,8 @@ export async function loginStatus(spec: LoginSpec, os: LoginOsDeps): Promise<Log
   else if (spec.os === "linux") state = !existsSync(unitPath!) ? "not-installed" : q === "on" ? "enabled" : "disabled";
   else state = q === "on" ? "enabled" : q === "off" ? "disabled" : "not-installed";
   const host = spec.os === "linux" ? existsSync(hostUnitPath(spec)!) : spec.os === "win32" ? (await os.hostDefined?.(spec)) === true : undefined;
-  return { state, unitPath, registered: q === "on", label: loginLabel(spec.profile), ...(host !== undefined ? { host } : {}) };
+  const unitState = spec.os === "linux" ? await os.unitState?.(spec) : undefined;
+  return { state, unitPath, registered: q === "on", label: loginLabel(spec.profile), ...(host !== undefined ? { host } : {}), ...(unitState !== undefined ? { unitState } : {}) };
 }
 
 /** Read a written unit back (diagnostics/tests). */
