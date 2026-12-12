@@ -25,6 +25,9 @@ const CONTEXT_SCAN_STEP = 200;
 export interface SessionPanelDeps {
   /** The session's view (its kind, folder, computer, model), undefined for one this computer doesn't know. */
   view(id: string): SessionView | undefined;
+  /** Whether `id` is a bot's conversation listed from its record while the runner's copy is still on the way: the reads
+   *  below answer their empty value for it, not "no session". */
+  awaiting?(id: string): boolean;
   /** Its records (`DurableSessionHost.history`/`length`), for the last measured turn. */
   history(id: string, opts: { afterSeq: number; limit: number }): readonly SessionRecord[];
   length(id: string): number;
@@ -58,13 +61,16 @@ export function sessionPanelMethods(deps: SessionPanelDeps): Record<string, Meth
     if (v === undefined) throw new ContractError("not_found", `no session ${id}`);
     return v;
   };
+  /** Such a conversation: no view here yet, but it is coming. */
+  const waiting = (id: string): boolean => deps.view(id) === undefined && deps.awaiting?.(id) === true;
   return {
     [M.sessionDiff.name]: handler(M.sessionDiff, async ({ id }, ctx): Promise<SessionDiff> => {
       if (ctx.caller.kind === "plugin" && !(deps.grantsOf?.(ctx.caller.pluginId) ?? []).includes(DIFF_PLUGIN_CAPABILITY)) {
         throw new MethodError(MOSS_ERR.CAPABILITY_REFUSED, `${M.sessionDiff.name} needs the capability ${DIFF_PLUGIN_CAPABILITY} as well, which ${ctx.caller.pluginId}'s OK doesn't list`);
       }
-      const v = viewOf(id);
       const none = (notice: string): SessionDiff => ({ base: "", target: "working tree", targets: [], files: [], notice });
+      if (waiting(id)) return none("This conversation's copy is on its way, so it has no changes to show yet.");
+      const v = viewOf(id);
       if (v.root === undefined) return none("This session has no folder, so it has no changes to show.");
       const at = deps.localFolder(v.root);
       if ("reason" in at) return none(at.reason);
@@ -72,6 +78,7 @@ export function sessionPanelMethods(deps: SessionPanelDeps): Record<string, Meth
     }),
 
     [M.sessionOutputs.name]: handler(M.sessionOutputs, async ({ id, limit }) => {
+      if (waiting(id)) return { items: [], more: 0 };
       viewOf(id);
       let dir: string;
       try { dir = outdirPath(deps.home, id); } catch { return { items: [], more: 0 }; }
@@ -87,6 +94,7 @@ export function sessionPanelMethods(deps: SessionPanelDeps): Record<string, Meth
     }),
 
     [M.sessionContext.name]: handler(M.sessionContext, async ({ id }) => {
+      if (waiting(id)) return null;
       const v = viewOf(id);
       // An agent's context is what its agent reports: one that reports none is said to, whatever its model's window.
       const agent = v.kind === "coding" || v.kind === "agent";
@@ -109,6 +117,7 @@ export function sessionPanelMethods(deps: SessionPanelDeps): Record<string, Meth
     }),
 
     [M.sessionConnectors.name]: handler(M.sessionConnectors, async ({ id }) => {
+      if (waiting(id)) return { total: 0, needSignIn: 0 };
       const v = viewOf(id);
       return deps.connectorsOf === undefined ? { total: 0, needSignIn: 0 } : deps.connectorsOf(v);
     }),
