@@ -204,6 +204,10 @@ struct ScreenTouchSurface: UIViewRepresentable {
         secondary.buttonMaskRequired = .secondary
         let pan = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.panned(_:)))
         pan.minimumNumberOfTouches = 1; pan.maximumNumberOfTouches = 1
+        pan.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue), NSNumber(value: UITouch.TouchType.pencil.rawValue)]
+        // An iPad pointer's drag with its button held drags where it points, in both modes.
+        let pointerDrag = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.pointerDragged(_:)))
+        pointerDrag.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
         let scroll = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.scrolled(_:)))
         scroll.minimumNumberOfTouches = 2; scroll.maximumNumberOfTouches = 2
         // A trackpad's or mouse's scrolling on an iPad: scroll events only, no touches.
@@ -213,7 +217,7 @@ struct ScreenTouchSurface: UIViewRepresentable {
         let hold = UILongPressGestureRecognizer(target: c, action: #selector(Coordinator.held(_:)))
         hold.minimumPressDuration = 0.35
         let hover = UIHoverGestureRecognizer(target: c, action: #selector(Coordinator.hovered(_:)))
-        for g in [tap, twoTap, secondary, pan, scroll, wheel, hold, hover] as [UIGestureRecognizer] { v.addGestureRecognizer(g) }
+        for g in [tap, twoTap, secondary, pan, pointerDrag, scroll, wheel, hold, hover] as [UIGestureRecognizer] { v.addGestureRecognizer(g) }
         return v
     }
 
@@ -258,6 +262,16 @@ struct ScreenTouchSurface: UIViewRepresentable {
             let t = r.translation(in: r.view)
             r.setTranslation(.zero, in: r.view)
             report(.pan(phase, at: r.location(in: r.view), delta: CGVector(dx: t.x, dy: t.y)), r.view)
+        }
+        @objc func pointerDragged(_ r: UIPanGestureRecognizer) {
+            let p = r.location(in: r.view)
+            switch r.state {
+            case .began: report(.pointerDown(p, .left), r.view)
+            case .changed: report(.hover(p), r.view)
+            case .ended: report(.pointerUp(p, .left), r.view)
+            case .cancelled, .failed: report(.cancelled, r.view)
+            default: break
+            }
         }
         @objc func scrolled(_ r: UIPanGestureRecognizer) {
             guard r.state == .began || r.state == .changed else { return }

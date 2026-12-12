@@ -207,14 +207,16 @@ public final class ScreenWatchModel {
     public func cancelKeys() {
         let held = keysHeld.sorted { $0.key < $1.key }
         keysHeld = [:]
-        send(held.map { .keyUp(code: $0.key, flags: $0.value) })
+        let ups: [ScreenInput] = held.map { ScreenInput.keyUp(code: $0.key, flags: $0.value) }
+        send(ups)
     }
 
     /// Every button and key the phone holds down, let go.
     private func letGoOfEverything() -> [ScreenInput] {
         let held = keysHeld.sorted { $0.key < $1.key }
         keysHeld = [:]
-        return pointer.releaseAll() + held.map { .keyUp(code: $0.key, flags: $0.value) }
+        let ups: [ScreenInput] = held.map { ScreenInput.keyUp(code: $0.key, flags: $0.value) }
+        return pointer.releaseAll() + ups
     }
 
     // MARK: The cursor
