@@ -66,6 +66,13 @@ export const MaterialSchema = z.object({
 }).strict();
 export type Material = z.infer<typeof MaterialSchema>;
 
+/** A pose on a model node: the rotation of each bone it moved (by the bone's name, a quaternion x, y, z, w in the bone's parent's
+ *  space) and the hips bone's position in its parent's space. Kept small: only bones away from rest, rounded. */
+export interface DocPose {
+  bones: Record<string, [number, number, number, number]>;
+  hips?: [number, number, number];
+}
+
 const PathText = z.string().min(1).max(MAX_PATH);
 
 export const KindSchema = z.discriminatedUnion("type", [
