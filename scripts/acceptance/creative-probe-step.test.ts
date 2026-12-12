@@ -6,17 +6,22 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { validateManifest } from "../../packages/plugin-sdk/src/index";
-import { CREATIVE_PROBE_STEPS, DOWNLOADS, judge, needleScan, onRunner, osName, passesFor, pieces, probePdf, probeSvg, summarizeTree } from "./creative-probe-step";
-import { parseIndex } from "./fixtures/acceptance-creative-probe/shared/names";
-import { commandIds, pick, toBytes } from "./fixtures/acceptance-creative-probe/client/probe";
+import { CREATIVE_PROBE_STEPS, DOWNLOADS, PLUGIN_ID, judge, needleScan, onRunner, osName, passesFor, pieces, probePdf, probeSvg, summarizeTree } from "./creative-probe-step";
+import { parseIndex } from "./fixtures/acc-creative-probe/shared/names";
+import { commandIds, pick, toBytes } from "./fixtures/acc-creative-probe/client/probe";
 
-const FIXTURE = join(import.meta.dir, "fixtures", "acceptance-creative-probe");
+const FIXTURE = join(import.meta.dir, "fixtures", "acc-creative-probe");
 
 describe("the fixture plugin", () => {
   const text = readFileSync(join(FIXTURE, "moss.json"), "utf8");
 
+  test("its id is short enough for the app's log to keep (a run of 24 or more id characters is written as [x])", () => {
+    expect(PLUGIN_ID).toBe("acc-creative-probe");
+    expect(PLUGIN_ID.length).toBeLessThan(24);
+  });
+
   test("its manifest is valid and its two downloads are the pinned ones", () => {
-    const r = validateManifest(text, { folderName: "acceptance-creative-probe" });
+    const r = validateManifest(text, { folderName: "acc-creative-probe" });
     expect(r.issues.filter((i) => i.severity === "error")).toEqual([]);
     expect(r.ok).toBe(true);
     const m = JSON.parse(text) as { downloads: Record<string, { url: string; sha256: string; size: number; unpack: string; root: string }>; contributes: { ui: { key: string; component: string }[] } };

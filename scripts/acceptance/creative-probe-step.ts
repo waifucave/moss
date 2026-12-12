@@ -1,6 +1,6 @@
 // A probe of two more ArtCraft web builds (VectorCraft 0.25.3, an Illustrator-like vector editor; PdfCraft 0.23.2, an
 // Acrobat-like PDF editor) in a TOP-LEVEL plugin's own panel frame, in the real headless app, on a coding session's tab.
-// The plugin is a fixture (fixtures/acceptance-creative-probe): installed from its folder behind its OK card; each of its
+// The plugin is a fixture (fixtures/acc-creative-probe): installed from its folder behind its OK card; each of its
 // two panels downloads its pinned release through the ENGINE on the person's press (the panel's own "Get the editor"
 // button, so the fetch is the engine's, from GitHub, on this runner) and starts the editor in "page host mode". What the
 // editor can then do is printed, one line per fact: `creative-probe <os> <app> <pass>.<fact>=<value>`. It is a probe that
@@ -15,13 +15,13 @@ import { join, relative } from "node:path";
 import { downloadFilesFolder } from "../../packages/core/src/plugin-downloads/paths";
 import { fail, layerDocs, leave, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, toCodingSession } from "./ui-steps";
-import { parseIndex, type IndexNames } from "./fixtures/acceptance-creative-probe/shared/names";
+import { parseIndex, type IndexNames } from "./fixtures/acc-creative-probe/shared/names";
 
 export const CREATIVE_VECTOR_STEP = "creative-probe: the fixture plugin installed behind its OK card; its Vector panel's \"Get the editor\" pressed, the engine fetches VectorCraft 0.25.3 from GitHub; the editor starts in the panel's own frame, answers its API, shows an opened SVG, takes an edit and saves bytes (its worker, font and CSP facts printed)";
 export const CREATIVE_PDF_STEP = "creative-probe: the PDF panel's PdfCraft 0.23.2 fetched by the engine and started with ?control added to the frame's URL: its API answers, an opened one-page PDF shows in its state, and its Save hands over a PDF (also without ?control, and its worker, model and CSP facts printed)";
 export const CREATIVE_PROBE_STEPS = [CREATIVE_VECTOR_STEP, CREATIVE_PDF_STEP] as const;
 
-export const PLUGIN_ID = "acceptance-creative-probe";
+export const PLUGIN_ID = "acc-creative-probe";
 export const SKIPPED_OFF_GITHUB = "creative-probe: runs on GitHub's runners only (the engine downloads the editors)";
 
 export function onRunner(env: Record<string, string | undefined> = process.env): boolean {

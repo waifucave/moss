@@ -1,6 +1,6 @@
 {
   "manifest": 1,
-  "id": "acceptance-creative-probe",
+  "id": "acc-creative-probe",
   "name": "Acceptance creative probe",
   "description": "The acceptance run's probe for two more ArtCraft web builds (a vector editor and a PDF editor) in a top-level plugin's own panel frame: each panel downloads its pinned release through the engine on the person's press, starts the editor in page host mode, and prints what it can do (its API, a picture, an open, an edit, a save, how its worker and font files resolve). Nothing here is a product.",
   "version": "0.0.1",
