@@ -104,7 +104,7 @@ import { BACKGROUND_IDS, writeBackground } from "./manifest-fields-step";
 import { checkPageReport } from "./layer-page-step";
 import { shellDoc, dumpFrames, failureShot, renderNewUser, treeDocs, treeText, UI_STEPS, uiSteps } from "./ui-steps";
 import { FIGURE_PACK_STEP, seedOldFigure } from "./figure-steps";
-import { EXAMPLE_NOTES_STEP, EXAMPLE_WEATHER_STEP, SIDEBAR_ITEMS, exampleNotesStep, exampleWeatherStep, callTurn, type ExampleCtx } from "./example-steps";
+import { EXAMPLE_NOTES_STEP, EXAMPLE_WEATHER_STEP, SIDEBAR_ITEMS, exampleNotesStep, exampleWeatherStep, callTurn, pluginListingLines, waitToolListed, type ExampleCtx } from "./example-steps";
 import { BUNDLED_TOOLS_STEP, bundledToolsStep } from "./bundled-tools-step";
 import { TOOL_SETTING_STEP, toolSettingStep } from "./tool-setting-step";
 import { CODE_TOOLS_STEP, codeToolsStep } from "./code-tools-step";
@@ -1065,16 +1065,16 @@ async function startDaemonProc(extraEnv: Record<string, string> = {}, supervised
 // (`moss/web`, WebSearch and WebFetch; the browser's is per-computer and starts only where a computer ticks it), or
 // it says at once why it can't work in this build (`not served: …`: its tools need net.fetch, which can't cross the
 // plugin host yet; packages/core/src/contracts/plugin-host.ts NET_FETCH_CROSSES_PLUGIN_HOST). A turn waits at most
-// MCP_FIRST_LISTING_WAIT_MS (packages/core/src/runtime-sdk/turn-loop/plugin-mcp.ts) for a first listing, so later
-// than that, the first turns go without the tools. The daemon logs each listing (`plugin MCP <plugin>/<server>: listed
+// MCP_FIRST_TURN_BUNDLED_WAIT_MS (3 s, packages/core/src/runtime-sdk/turn-loop/plugin-mcp.ts) for a bundled server's first
+// listing, so later than that, the first turns go without the tools. The daemon logs each listing (`plugin MCP <plugin>/<server>: listed
 // …`), each server not served, and each failure.
 const BUNDLED_MCP_WAIT_MS = 5_000;
-// What that 5 s protects is a boot's first turn: it waits that long (MCP_FIRST_LISTING_WAIT_MS) at its start for a
+// What that wait protects is a boot's first turn: it waits that long (3 s, MCP_FIRST_TURN_BUNDLED_WAIT_MS) at its start for a
 // first listing, so the owner's first message after a start is offered the tools. A boot with a turn is judged by that
 // turn's request (did it offer them?), on the product's own clock; its listing time is reported. A boot with no turn
 // proves nothing for the owner: it fails only past twice the wait (a regression, not a hot machine). The watch goes on
 // to BUNDLED_MCP_CEILING_MS so a late listing is timed, not lost.
-// Both bounds are the harness's, not the product's (the product's own 5 s is judged by the turn's request): a daemon starting on a
+// Both bounds are the harness's, not the product's (the product's own 3 s is judged by the turn's request): a daemon starting on a
 // loaded runner lists later, so they scale with the run's time scale like every other wait here (45444575911: listed, after 20 s).
 const BUNDLED_MCP_NO_TURN_MS = scaled(2 * BUNDLED_MCP_WAIT_MS);
 const BUNDLED_MCP_CEILING_MS = scaled(20_000);
@@ -1425,7 +1425,7 @@ async function bundledMcpStep(n = stepNo("each boot lists the bundled web tools"
       // Offered under their exact names.
       const web = first.tools.filter((t) => /(^|__)Web(Search|Fetch)$/.test(t));
       const named = [WEB_SEARCH_TOOL, WEB_FETCH_TOOL].every((t) => first.tools.some((x) => isWebTool(x, t)));
-      if (listed && !named) fail(`daemon ${b.run}: the web tools were listed, but its first turn's request didn't offer ${WEB_SEARCH_TOOL} and ${WEB_FETCH_TOOL} (web tools: ${web.join(", ") || "none"}; tools: ${first.tools.join(", ").slice(0, 300)})`);
+      if (listed && !named) fail(`daemon ${b.run}: the web tools were listed, but its first turn's request didn't offer ${WEB_SEARCH_TOOL} and ${WEB_FETCH_TOOL} (web tools: ${web.join(", ") || "none"}; tools: ${first.tools.join(", ").slice(0, 300)}) [judged request #${firstAt}, the boot's requests ${requestsAtBoot[b.run] ?? 0}.., ${b.requestsAtListed === undefined ? "none yet" : `${b.requestsAtListed} requests`} when the web server listed, ${((b.ms ?? 0) / 1000).toFixed(1)} s after the start; the judged turn's log offset ${b.turnLogAt?.get(firstAt) ?? "unknown"} of ${readLog(b.log).length}; the engine's plugin lines: ${pluginListingLines({ daemonLog: () => readLog(b.log) })}]`);
       if (!listed && web.length > 0) fail(`daemon ${b.run}: the web server isn't served, yet its first turn offered ${web.join(", ")}`);
     }
     if (bundledBoots.every((b) => b.listed === undefined)) fail(`no boot listed moss/web/web (${cut.join("; ")})`);
@@ -8528,6 +8528,8 @@ async function uiPhase(app: { exe: string; args: string[] }, daemonUp: boolean, 
       const notRegistered = firstLine(proc.log, /answer key: not registered/);
       if (notRegistered !== undefined) fail(`${notRegistered.replace(/^\[moss-app\] /, "").trim()} [apps/desktop/src/main/index.ts answerKey → fileVault (MOSS_TEST_ANSWER_KEY)]`);
       if (registered !== true) fail('the reopened app never logged "answer key: registered"');
+      // The restarted engine lists its bundled plugins' tools a moment after its socket answers, and a first turn is held for them only a few seconds: this turn goes out once the web tools are listed (row 72 judges the request; a wait that ran out is left to it to report).
+      await waitToolListed({ rpc, daemonLog: () => readLog(join(logs, `daemon-${daemonRun}.log`)) }, "WebSearch").catch(() => undefined);
       const { cards: carded } = await turn(rpc, session!, "ACCEPTANCE-ECHO: call the echo tool", 150_000, { press: { cdp: cdp!, log: proc.log } });
       const pressed = carded.filter((x) => x.includes("pressed in the window"));
       if (pressed.length === 0) fail(`the turn raised no card to press (${carded.join("; ") || "no card"})`);
