@@ -602,18 +602,19 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
     }
   }, 300_000);
 
-  test("two computers with no account, paired into a group, still run the bot on exactly one of them after one signs in to the account", async () => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-m13-signin-")));
+  /** Two computers with no account, each able to sign in to the same one, paired into a group; then the one running the
+   *  bot (`holder`) or the other signs in. Which one signs in is pinned by the bot's place, not by who took the lease. */
+  const signInAfterGroup = (tag: string, who: "holder" | "other") => async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), `moss-m13-signin-${tag}-`)));
     const s = await accountStack();
-    const homeA = join(root, "Alpha");
-    mkdirSync(homeA, { recursive: true });
-    const keysA = keptSecrets(homeA);
-    // Alpha has the account's client but isn't signed in yet.
-    const later = await s.client(keysA, false);
+    for (const n of ["Alpha", "Beta"] as const) mkdirSync(join(root, n), { recursive: true });
+    const keys = { Alpha: keptSecrets(join(root, "Alpha")), Beta: keptSecrets(join(root, "Beta")) };
+    // Each has the account's client but isn't signed in yet.
+    const later = { Alpha: await s.client(keys.Alpha, false), Beta: await s.client(keys.Beta, false) };
     const drivers = { Alpha: new Drivers(), Beta: new Drivers() };
     const [a, b] = await withPluginBots(async () => [
-      await engine(root, "Alpha", 0, keysA, drivers.Alpha, s.hs, later.more),
-      await engine(root, "Beta", 0, undefined, drivers.Beta, s.hs, { timings: LEASE_TIMINGS }),
+      await engine(root, "Alpha", 0, keys.Alpha, drivers.Alpha, s.hs, later.Alpha.more),
+      await engine(root, "Beta", 0, keys.Beta, drivers.Beta, s.hs, later.Beta.more),
     ] as const);
     try {
       await pairEngines(a, b);
@@ -625,17 +626,23 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
       // 1. The group formed on both, the lease on its scope, and exactly one engine runs the bot.
       await wait("both engines on the group's lease scope", () => (sideA.bots.has("alpha") && sideB.bots.has("alpha") && [a, b].every((e) => e.daemon.mossParts.links()!.registry.group() !== undefined && scope(e).startsWith("group:")) ? true : undefined), 90_000);
       await wait("exactly one engine running the bot in the group", () => ([sideA, sideB].filter(runsAlpha).length === 1 ? true : undefined), 90_000);
-      console.log(`[sign-in] the group's lease: ${look()}`);
-      // 2. Alpha signs in to the account.
-      await s.signIn(later.account);
-      await wait("Alpha on the account's lease scope", () => (scope(a) === "account" ? true : undefined), 60_000);
-      console.log(`[sign-in] Alpha signed in: ${look()}`);
+      console.log(`[sign-in ${tag}] the group's lease: ${look()}`);
+      // 2. The engine running the bot (or the other one) signs in to the account.
+      const running = runsAlpha(sideA) ? "Alpha" : "Beta";
+      const signer = who === "holder" ? running : running === "Alpha" ? "Beta" : "Alpha";
+      await s.signIn(later[signer].account);
+      await wait(`${signer} on the account's lease scope`, () => (scope(signer === "Alpha" ? a : b) === "account" ? true : undefined), 60_000);
+      console.log(`[sign-in ${tag}] ${signer} signed in (${running} was running the bot): ${look()}`);
       // 3. Within a bounded wait exactly one engine runs the bot, and it stays one.
       await wait("exactly one engine running the bot after the sign-in", () => ([sideA, sideB].filter(runsAlpha).length === 1 ? true : undefined), 60_000);
       await exactlyOneThroughout(40_000, look, [sideA, sideB]);
-      console.log(`[sign-in] after 40 s: ${look()}`);
+      console.log(`[sign-in ${tag}] after 40 s: ${look()}`);
     } finally {
       for (const e of [a, b]) { e.app.close(); e.terminal.close(); }
     }
-  }, 300_000);
+  };
+
+  test("two computers with no account, paired into a group, still run the bot on exactly one of them after the one running it signs in to the account", signInAfterGroup("holder", "holder"), 300_000);
+
+  test("two computers with no account, paired into a group, still run the bot on exactly one of them after the one not running it signs in to the account", signInAfterGroup("other", "other"), 300_000);
 });
