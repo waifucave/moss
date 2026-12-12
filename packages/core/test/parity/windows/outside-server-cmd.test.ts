@@ -42,16 +42,29 @@ test.skipIf(!win)("a plugin server whose program is an npm `.cmd` on PATH starts
   let pid: number | undefined;
   let answered = false;
   let port = -1;
+  let wrapper = "";
+  let url = "";
+  let closed = false;
   try {
     const answer = await servers.serve({ pluginId: record.id, record }, "parity-npm-server", ["${port}", "${tokenFile}"], { readyLine: "echo listening", name: "web" });
     pid = servers.pidOf(record.id, "web");
     port = Number(new URL(answer.url).port);
+    url = answer.url;
     const ok = await fetch(answer.url, { headers: { "x-token": answer.token } });
     answered = ok.status === 200 && (await ok.text()) === "hello";
-  } finally {
-    console.log(`[parity] windows .cmd server: answered=${answered} port=${port}`);
+    // The supervisor's process is the shim's `cmd.exe`: the row shows that `spawnPlan` was used.
+    const listed = Bun.spawnSync([join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tasklist.exe"), "/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], { stdout: "pipe", stderr: "ignore" });
+    wrapper = listed.stdout.toString().split(",")[0]?.replace(/"/g, "").trim().toLowerCase() ?? "";
+    // `close()` ends the whole tree: the port stops answering within a few seconds.
     servers.close();
-    // The shim's `cmd.exe` is what the supervisor ends; the program under it goes with the tree.
+    closed = true;
+    const gone = await (async () => { for (let i = 0; i < 30; i++) { try { await fetch(url, { headers: { "x-token": answer.token }, signal: AbortSignal.timeout(500) }); } catch { return true; } await Bun.sleep(200); } return false; })();
+    console.log(`[parity] windows .cmd server: answered=${answered} port=${port} supervisor=${wrapper} stoppedAfterClose=${gone}`);
+    expect(wrapper).toBe("cmd.exe");
+    expect(gone).toBe(true);
+  } finally {
+    if (!closed) servers.close();
+    // A safety net only: the tree of a server that did not stop is ended by hand, so the folder is not held.
     if (pid !== undefined) Bun.spawnSync([join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), "/PID", String(pid), "/T", "/F"], { stdout: "ignore", stderr: "ignore" });
   }
   expect(answered).toBe(true);
