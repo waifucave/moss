@@ -5,7 +5,7 @@ import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
 import { APPS, appForFile, appNamed, baseName, extOf, samePath, type OfficeApp } from "../shared/apps";
 import { copyFormat, looksLike } from "../shared/save";
 import type { SaveAnswer, ToPanel } from "../shared/wire";
-import { readWhole, writeDocument, type FileCalls } from "./files";
+import { lastWrite, readWhole, writeDocument, type FileCalls } from "./files";
 import { RELAY_TIMEOUT_MS, type Frame, type Frames } from "./frames";
 
 export interface ToolDef { name: string; description: string; inputSchema: Record<string, unknown>; annotations?: Record<string, unknown> }
@@ -190,6 +190,8 @@ export async function status(d: ToolDeps): Promise<unknown> {
       ...(p !== undefined ? { waitingToOpen: p.path ?? p.name } : {}),
     };
   }
+  const w = lastWrite();
+  if (w !== undefined) out.lastSave = { wrote: `${w.bytes} bytes by ${w.via === "single" ? "one write" : "the pieced write"}` };
   return out;
 }
 

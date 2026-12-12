@@ -530,11 +530,16 @@ export async function officeSaveStep(ctx: ExampleCtx): Promise<string> {
   await tool(ctx, "OfficeExecute", { app: "sheets", command: "cell.set", params: { cell: "A2", input: MARK } });
   const read = await tool(ctx, "OfficeRequest", { app: "sheets", method: "cell.get", params: { cell: "A2" } });
   out(`cell_get_A2_has_mark=${read.text.includes(MARK)}`);
-  const saved = await tool(ctx, "OfficeSave", { app: "sheets" });
-  if (!saved.text.startsWith("Saved")) fail(`OfficeSave: ${saved.text.slice(0, 200)}`);
+  const saved = await callTurn(ctx, run.session!, "OfficeSave", { app: "sheets" });
+  // How the save was written (one files.write, or the pieced write), as the host half says it, whether or not it succeeded.
+  const how = await toolSoft(ctx, "OfficeStatus", {}, 20_000);
+  let wrote = "(none reported)";
+  try { wrote = (JSON.parse(how) as { lastSave?: { wrote?: string } }).lastSave?.wrote ?? wrote; } catch { /* not JSON */ }
+  out(`save_write_path ${wrote}; OfficeSave isError=${saved.result.isError} text=${saved.result.text.slice(0, 200)}`);
+  if (saved.result.isError || !saved.result.text.startsWith("Saved")) fail(`OfficeSave: ${saved.result.text.slice(0, 200)}`);
   const { after, line } = onDisk(run.workbook!, before, MARK, "xl/workbook.xml", CELL_PARTS);
   run.savedSha = sha(after);
-  return `office ${osName()}: with Sheets closed, the Files preview's "Open in Sheets" opened the panel with ${WORKBOOK}; the coding session's OfficeExecute set A2 to ${MARK} and its OfficeSave said "${saved.text.slice(0, 80)}"; on disk ${line}`;
+  return `office ${osName()}: with Sheets closed, the Files preview's "Open in Sheets" opened the panel with ${WORKBOOK}; the coding session's OfficeExecute set A2 to ${MARK} and its OfficeSave said "${saved.result.text.slice(0, 80)}"; on disk ${line}`;
 }
 
 /** Row 3: a PDF export is held; its Save as… writes it where the person picks; the workbook on disk is unchanged. */

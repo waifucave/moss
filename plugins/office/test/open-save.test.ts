@@ -148,6 +148,7 @@ function disk(initial: Record<string, Uint8Array>) {
       const from = o?.offset ?? 0;
       return b.slice(from, o?.length === undefined ? undefined : from + o.length);
     },
+    write: async (path: string, data: string | Uint8Array) => void store.set(path, typeof data === "string" ? enc.encode(data) : data.slice()),
     writeBegin: pieced.writeBegin,
     writePiece: pieced.writePiece,
     writeEnd: pieced.writeEnd,

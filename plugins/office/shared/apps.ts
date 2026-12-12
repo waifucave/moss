@@ -148,6 +148,10 @@ export function creditOf(app: OfficeApp): string {
   return `Based on ${app.editor} ${app.version} by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from its GitHub release.`;
 }
 
+/** The most one `files.write` call carries (MOSS's files write a file in one call of at most 16 MiB). A save up to it is one
+ *  in-place write; a bigger one goes by the pieced write. */
+export const WRITE_ONE_MAX = 16 * 1024 * 1024 - 64 * 1024;
+
 /** The most a document the plugin opens may be: one message on the panel's channel (CHANNEL_MESSAGE_MAX_BYTES). */
 export const OPEN_MAX = 128 * 1024 * 1024 - 64 * 1024;
 /** How long an open waiting for its panel is kept: a later one, or one older than this, never replaces a document. */

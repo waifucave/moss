@@ -5,19 +5,28 @@ import { describe, expect, test } from "bun:test";
 import { channelPair, fakePiecedWrites } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { Channel, DownloadStatus, FileStat } from "@waifucave/moss-plugin-sdk";
 import { Frames } from "../host/frames";
+import { lastWrite } from "../host/files";
 import { servePanel } from "../host/index";
 import { runTool, type ToolDeps, type ToolResult } from "../host/tools";
-import { appById, type AppId } from "../shared/apps";
+import { appById, WRITE_ONE_MAX, type AppId } from "../shared/apps";
 import { WHO_EVENT, type PanelState, type ToPanel } from "../shared/wire";
 
 const zipBytes = (n: number) => { const b = new Uint8Array(n); b.set([0x50, 0x4b, 0x03, 0x04]); return b; };
 
-function fakeFiles(initial: Record<string, Uint8Array> = {}, o: { failBegin?: Error; failPiece?: number } = {}) {
+function fakeFiles(initial: Record<string, Uint8Array> = {}, o: { failBegin?: Error; failPiece?: number; failWrite?: Error } = {}) {
   const store = new Map(Object.entries(initial));
   const pieced = fakePiecedWrites(store, (call, n) => call === "writePiece" && n === o.failPiece);
   const reads: { path: string; offset?: number; length?: number }[] = [];
+  const writes: { path: string; bytes: number }[] = [];
   const files = {
-    store, reads, pieced,
+    store, reads, pieced, writes,
+    // One `files.write` call: the file is the old one or the whole new one.
+    write: async (path: string, data: string | Uint8Array) => {
+      if (o.failWrite !== undefined) throw o.failWrite;
+      const b = typeof data === "string" ? new TextEncoder().encode(data) : data;
+      writes.push({ path, bytes: b.length });
+      store.set(path, b.slice());
+    },
     writeBegin: async (path: string) => { if (o.failBegin !== undefined) throw o.failBegin; return pieced.writeBegin(path); },
     writePiece: pieced.writePiece,
     writeEnd: pieced.writeEnd,
@@ -276,7 +285,7 @@ describe("opening and saving", () => {
     const files = fakeFiles({ "home/S/big.xlsx": old }, { failPiece: 3 });
     const pair = await channelPair("office", { app: "gridcraft" });
     servePanel(pair.host, () => files);
-    const err = await pair.ui.request({ op: "write", to: { kind: "path", path: "home/S/big.xlsx" } }, new Uint8Array(5 * 1024 * 1024)).then(() => "", (e: Error) => e.message);
+    const err = await pair.ui.request({ op: "write", to: { kind: "path", path: "home/S/big.xlsx" } }, new Uint8Array(17 * 1024 * 1024)).then(() => "", (e: Error) => e.message);
     console.log(`failed save: ${JSON.stringify(err)}, disk ${new TextDecoder().decode(files.store.get("home/S/big.xlsx"))}, open ${files.pieced.open.size}`);
     expect(err).toBe("the fake disk failed writePiece #3");
     expect(files.store.get("home/S/big.xlsx")).toEqual(old);
@@ -298,14 +307,61 @@ describe("opening and saving", () => {
     expect(bad.store.get("home/S/bot/Out.xlsx")).toEqual(old);
   });
 
-  test("another computer that must ask the person first: the refusal at begin is said plainly, nothing written", async () => {
-    const refusal = Object.assign(new Error("the other computer refused this"), { code: "refused", detail: { needsAnswer: true, computer: "Studio", method: "files.writeBegin" } });
-    const files = fakeFiles({}, { failBegin: refusal });
+  test("another computer that must ask the person first: the refusal is said plainly, nothing written (a small save at its one write, a big one at the pieced begin)", async () => {
+    const said = "Saving to Studio needs MOSS to ask you first: save it on this computer or raise the level.";
+    const refusal = (method: string) => Object.assign(new Error("the other computer refused this"), { code: "refused", detail: { needsAnswer: true, computer: "Studio", method } });
+    for (const [size, o] of [[20, { failWrite: refusal("files.write") }], [17 * 1024 * 1024, { failBegin: refusal("files.writeBegin") }]] as const) {
+      const files = fakeFiles({}, o);
+      const pair = await channelPair("office", { app: "gridcraft" });
+      servePanel(pair.host, () => files);
+      const err = await pair.ui.request({ op: "write", to: { kind: "path", path: "home/Studio/x.xlsx" } }, new Uint8Array(size)).then(() => "", (e: Error) => e.message);
+      expect(err).toBe(said);
+      expect(files.store.size).toBe(0);
+    }
+  });
+
+  test("a save that fits one write takes the single files.write; one above that takes the pieced write (the panel's Save and a bot's OfficeSave alike)", async () => {
+    const small = new Uint8Array(3 * 1024 * 1024).map((_, i) => (i * 7 + 1) & 0xff);
+    const atCap = new Uint8Array(WRITE_ONE_MAX).fill(9);
+    const over = new Uint8Array(WRITE_ONE_MAX + 1).fill(9);
+    const files = fakeFiles({ "home/S/Small.xlsx": new Uint8Array(4) });
     const pair = await channelPair("office", { app: "gridcraft" });
     servePanel(pair.host, () => files);
-    const err = await pair.ui.request({ op: "write", to: { kind: "path", path: "home/Studio/x.xlsx" } }, new Uint8Array(20)).then(() => "", (e: Error) => e.message);
-    expect(err).toBe("Saving to Studio needs MOSS to ask you first: save it on this computer or raise the level.");
-    expect(files.store.size).toBe(0);
+    // The panel's own Save.
+    expect((await pair.ui.request({ op: "write", to: { kind: "path", path: "home/S/Small.xlsx" } }, small)).msg).toEqual({ ok: true, bytes: small.length });
+    expect(files.writes).toEqual([{ path: "home/S/Small.xlsx", bytes: small.length }]);
+    expect(files.pieced.calls).toEqual({ writeBegin: 0, writePiece: 0, writeEnd: 0 });
+    expect(Buffer.from(files.store.get("home/S/Small.xlsx")!).equals(Buffer.from(small))).toBe(true);
+    expect(lastWrite()).toEqual({ via: "single", bytes: small.length });
+    // The most one write carries is still the single write; one byte more is the pieced one.
+    await pair.ui.request({ op: "write", to: { kind: "path", path: "home/S/Cap.xlsx" } }, atCap);
+    expect(files.writes.map((w) => w.bytes)).toEqual([small.length, atCap.length]);
+    expect(files.pieced.calls.writeBegin).toBe(0);
+    await pair.ui.request({ op: "write", to: { kind: "path", path: "home/S/Over.xlsx" } }, over);
+    expect(files.writes.length).toBe(2);
+    expect(files.pieced.calls.writeBegin).toBe(1);
+    expect(files.store.get("home/S/Over.xlsx")!.length).toBe(over.length);
+    expect(lastWrite()).toEqual({ via: "pieced", bytes: over.length });
+    // A bot's OfficeSave of a copy, and OfficeStatus says how the last one was written.
+    const frames = new Frames();
+    const copy = zipBytes(2 * 1024 * 1024);
+    await panel(frames, "gridcraft", { answer: (m) => (m.op === "copy" ? copy : { ok: true }) });
+    const bot = fakeFiles();
+    expect(textOf(await runTool(deps(frames, bot), "OfficeSave", { app: "sheets", path: "home/S/bot/Out.xlsx" }))).toContain(`Saved Out.xlsx (${copy.length} bytes)`);
+    expect(bot.writes).toEqual([{ path: "home/S/bot/Out.xlsx", bytes: copy.length }]);
+    expect(bot.pieced.calls.writeBegin).toBe(0);
+    const st = JSON.parse(textOf(await runTool(deps(frames, bot), "OfficeStatus", {}))) as { lastSave?: { wrote: string } };
+    expect(st.lastSave?.wrote).toBe(`${copy.length} bytes by one write`);
+  });
+
+  test("a single write that fails leaves the original and says Not saved: with the reason", async () => {
+    const old = new TextEncoder().encode("OLD");
+    const files = fakeFiles({ "home/S/a.xlsx": old }, { failWrite: new Error("this computer refused home/S/a.xlsx") });
+    const pair = await channelPair("office", { app: "gridcraft" });
+    servePanel(pair.host, () => files);
+    const err = await pair.ui.request({ op: "write", to: { kind: "path", path: "home/S/a.xlsx" } }, new Uint8Array(1000)).then(() => "", (e: Error) => e.message);
+    expect(err).toBe("this computer refused home/S/a.xlsx");
+    expect(files.store.get("home/S/a.xlsx")).toEqual(old);
   });
 
   test("OfficeSave with no path: the panel's own Save, reported only when it saved", async () => {
