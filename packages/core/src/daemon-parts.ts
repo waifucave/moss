@@ -105,6 +105,7 @@ import { leaseFence } from "./tree/fencing";
 import { mountPeerUserMessageDoor, peerSessionMethods } from "./bots/rpc";
 import { hostForSync } from "./daemon-session-sync";
 import { SessionRecordSync } from "./sync/session-records";
+import { watchSleep } from "./lease/boot-clock";
 
 /** What the bot side needs that the daemon builds: where the bots come from and what drives their sessions. */
 export interface DaemonBotsInput {
@@ -945,6 +946,7 @@ export function botSideOptions(o: { b: DaemonBotsInput; links: DeviceLinks | nul
     ...(b.routines?.userTimeZone ? { userTimeZone: b.routines.userTimeZone } : {}),
     ...(b.routines?.webhookBase !== undefined ? { webhookBase: b.routines.webhookBase } : {}),
     triggers: b.registry,
+    watchSleep: (onWake) => watchSleep(() => onWake()),
     ...(node ? {
       computers: () => node.registry.list().map((c) => ({ name: c.name, level: c.level })),
       // The tree path names the computer (`home/<computer>/…`), so the tree reaches it from the path alone. It writes as
