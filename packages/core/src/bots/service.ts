@@ -453,6 +453,23 @@ export class BotService {
   }
 
   /**
+   * The conversation of a record bot listed from its record alone (`awaitingConversation`), as `session.get` shows it
+   * while the runner's copy is on the way: what this computer knows already, as `#add` opens it. Idle: nothing runs here,
+   * and the copy brings the real status. Opens and writes nothing; undefined for any other session.
+   */
+  awaitingView(session: string): SessionView | undefined {
+    const id = [...this.#awaitingCopy].find((b) => mainSessionIdFor(b) === session && !this.#bots.has(b) && this.#records?.has(b) === true);
+    const runner = this.#remoteRunner();
+    if (id === undefined || runner === undefined) return undefined;
+    const eff = this.#effective(this.#waitingLive(id));
+    const at = this.#records?.get(id)?.createdAt ?? this.#o.clock.now();
+    return {
+      id: session, kind: "bot", bot: id, computer: runner, title: plainText(eff.name).slice(0, 200), status: "idle", startedAt: at, updatedAt: at,
+      model: eff.model, ...(eff.effort === undefined ? {} : { effort: eff.effort }),
+    };
+  }
+
+  /**
    * The person's message to a record bot whose conversation waits for the runner's copy here (`#add`): waits for it, up to
    * `ms`, so the message then goes as any other; resolves at once for any other session. Still not here by then: the
    * computer running the bots can't be reached, answered as an off runner is (`bot_asleep`).
