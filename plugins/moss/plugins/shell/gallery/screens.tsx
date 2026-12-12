@@ -232,7 +232,7 @@ const M2: { id: string; title: string; notes: string; config: ScreenConfig }[] =
     notes: "Under the message, the engine's own sentence for why it wasn't sent (here: the computer the agent runs on is off), and the words stay in the box. The gallery's world refuses the send as the app hands a refusal to the composer; the composer is the real one.",
     config: {
       start: { route: CODE_TAB, panels: ["session"] },
-      world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, sendRefusedBecause: "Not delivered: Studio is off" },
+      world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, sendRefusedBecause: "Not delivered: Laptop is off" },
       pressSend: "Run the tests again on the new branch",
     },
   },

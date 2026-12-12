@@ -106,7 +106,7 @@ describe("the composer entry", () => {
       fireEvent.click(screen.getByRole("button", { name: "Send" }));
       await act(() => settle());
       expect(box.value).toBe("Hello");
-      expect(screen.getByRole("alert").textContent).toBe(`${sentence}. It is still here.`);
+      expect(screen.getByRole("alert").textContent).toBe(`${sentence}. Your message is still here.`);
     }
   });
 

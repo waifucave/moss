@@ -43,8 +43,9 @@ export const S = {
   sendRefused: "Your message wasn't sent. It is still here.",
   /** What the app puts in front of a sentence the engine gave for a refused send (apps/desktop/src/main/ui/engine-send.ts says the same text). */
   engineSaid: "the engine said: ",
-  /** The engine's own sentence for a refused send, with the line that says the message is still in the box. */
-  sendRefusedBecause: (sentence: string) => `${/[.!?…]$/.test(sentence) ? sentence : `${sentence}.`} It is still here.`,
+  /** The engine's own sentence for a refused send, with the line that says the message is still in the box ("Your message": after the
+   *  engine's sentence a bare "It" would read as the computer it names). */
+  sendRefusedBecause: (sentence: string) => `${/[.!?…]$/.test(sentence) ? sentence : `${sentence}.`} Your message is still here.`,
   modelRefused: "The model wasn't changed.",
   dropHere: "Drop files to attach them",
   slashMenu: "Plugin commands",

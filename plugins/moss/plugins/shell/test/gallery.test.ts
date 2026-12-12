@@ -259,7 +259,7 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
   test("a refused send: the real composer shows the engine's own sentence under the message and keeps the words; the other screens show no such notice", async () => {
     const f = () => frame("send-refused");
     await until(() => f().querySelector('.cl-composer [role="alert"]') !== null, 5_000);
-    expect(f().querySelector('.cl-composer [role="alert"]')?.textContent).toBe("Not delivered: Studio is off. It is still here.");
+    expect(f().querySelector('.cl-composer [role="alert"]')?.textContent).toBe("Not delivered: Laptop is off. Your message is still here.");
     expect(f().querySelector<HTMLTextAreaElement>(".cl-composer textarea")?.value).toBe("Run the tests again on the new branch");
     expect(frame("code").querySelector('.cl-composer [role="alert"]')).toBeNull();
   });
