@@ -14,7 +14,7 @@ import { DelegationView } from "../src/DelegationView";
 // The CLI's usage text is the source of the shapes. The test reads that file's text and runs it (never an import: a bundled plugin
 // imports nothing outside its folder, and never at run time); the file has no imports of its own.
 const usageSource = readFileSync(join(import.meta.dir, "..", "..", "..", "..", "..", "packages", "cli", "src", "mcp-serve", "usage.ts"), "utf8");
-const mcpServeUsage = new Function(`${new Bun.Transpiler({ loader: "ts" }).transformSync(usageSource).replace(/^export function /m, "function ")}\nreturn mcpServeUsage;`)() as (command: string) => string;
+const mcpServeUsage = new Function(`${new Bun.Transpiler({ loader: "ts", ...({ macro: false } as object) }).transformSync(usageSource).replace(/^export function /m, "function ")}\nreturn mcpServeUsage;`)() as (command: string) => string;
 
 const SAMPLE = "/opt/moss/bin/moss-core";
 const byId = (id: string) => appConfigs(SAMPLE).find((c) => c.id === id)!;
