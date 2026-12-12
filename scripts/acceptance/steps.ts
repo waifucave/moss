@@ -37,7 +37,7 @@ import { API_AREAS_STEP } from "./api-areas-step";
 import { FEED_STEP } from "./feed-step";
 import { MANIFEST_FIELDS_STEP } from "./manifest-fields-step";
 import { CODE_ADAPTER_STEP, OAUTH_SIGN_IN_STEP, THIRD_PARTY_MODEL_STEP } from "./code-adapter-step";
-import { BROWSER_STEP } from "./browser-step";
+import { BROWSER_STEP, DEVICE_STEP } from "./browser-step";
 import { SCHEDULED_ROUTINE_STEP } from "./routine-schedule-step";
 import { BOT_RECORDS_STEP } from "./bot-records-step";
 import { MOSS_STEPS } from "./moss-step";
@@ -113,6 +113,7 @@ export const FULL_STEPS = [
   STAGE_COPY_STEP,
   MOCHI_MAKER_STEP,
   BROWSER_STEP,
+  DEVICE_STEP,
   "each boot lists the bundled web tools within 5 s and offers them; an installed plugin's server lists too",
   "the bot's WebSearch reaches the fake search backend; nothing leaves the machine",
   "the bot's WebFetch reads a page the user gave or a search hit with no card, asks for an address it made up or a link it found on a page, and is refused a private address",

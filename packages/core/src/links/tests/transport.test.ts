@@ -443,7 +443,7 @@ describe("the tree protocol in the hello (lane J's noFollow, #225)", () => {
     expect(seen).toEqual([{ path: "home/Old/a.txt" }, { path: "home/Old/a.txt", noFollow: false }, { path: "home/New/a.txt", noFollow: true }]);
     // The link view shows what each peer's hello named.
     expect(old.view().features).toEqual([]);
-    expect(fresh.view().features).toContain("tree/1.3");
+    expect(fresh.view().features).toContain("tree/1.4");
   });
 });
 

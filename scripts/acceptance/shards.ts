@@ -57,7 +57,7 @@ import { ARCHIVE_STEP } from "./archive-step";
 import { ACP_BACKEND_STEP } from "./acp-backend-step";
 import { BUILDER_EXAMPLES_STEP } from "./builder-examples-step";
 import { WORKSHOP_POINTS_STEP } from "./workshop-points-step";
-import { BROWSER_STEP } from "./browser-step";
+import { BROWSER_STEP, DEVICE_STEP } from "./browser-step";
 import { CODE_ADAPTER_STEP, OAUTH_SIGN_IN_STEP, THIRD_PARTY_MODEL_STEP } from "./code-adapter-step";
 import { SCHEDULED_ROUTINE_STEP } from "./routine-schedule-step";
 import { RELEASE_AHEAD_STEP, RELEASE_BEHIND_STEP, RELEASE_INSTALL_STEP } from "./release-step";
@@ -131,7 +131,7 @@ const OTHERS: readonly Unit[] = [
   { id: "workshop-points", rows: [WORKSHOP_POINTS_STEP], phase: "parallel", estimate: 60 },
   { id: "release", rows: [RELEASE_INSTALL_STEP, RELEASE_BEHIND_STEP, RELEASE_AHEAD_STEP], phase: "parallel", estimate: 150 },
   { id: "plugin-app", rows: [CHILD_STEP, NOTIFY_STEP, LISTEN_STEP, WEB_STEP, DRAG_STEP, REVIEW_STEP, SURFACE_COPY_STEP, CONVERSATION_COPY_STEP, STAGE_COPY_STEP, MOCHI_MAKER_STEP], phase: "parallel", estimate: 450 },
-  { id: "browser", rows: [BROWSER_STEP], phase: "parallel", estimate: 60 },
+  { id: "browser", rows: [BROWSER_STEP, DEVICE_STEP], phase: "parallel", estimate: 120 },
   { id: "models", rows: [CODE_ADAPTER_STEP, THIRD_PARTY_MODEL_STEP, OAUTH_SIGN_IN_STEP, SCHEDULED_ROUTINE_STEP], phase: "parallel", estimate: 90 },
   // MOSS, the bots app (moss-step.ts): its own app from source over the shard's engine, the bots as engine data.
   { id: "moss", rows: MOSS_STEPS, phase: "parallel", estimate: 240, ownHome: true },
@@ -145,8 +145,9 @@ const OTHERS: readonly Unit[] = [
   { id: "computers", rows: [...COMPUTERS_STEPS, ...MOUNT_STEPS, ...COMPUTERS_LAST_STEPS], phase: "parallel", estimate: 150, ownHome: true },
   // The Office plugin (office-step.ts): the engine downloads its three editors on the runner, so it keeps to a unit of its own.
   // Measured at 520 s over rows 177 to 184 (run 48898670614, the second-open and picture rows failing early), and the row for a
-  // second file over an edited one and the two for a panel opened again add to it: 650.
-  { id: "office", rows: OFFICE_STEPS, phase: "parallel", estimate: 650 },
+  // second file over an edited one and the two for a panel opened again add to it: 650. The two rows of the save guard (a file
+  // the editor can't keep refused in four editors' fixtures, and Save as) add about 60 s each, not yet measured: 770.
+  { id: "office", rows: OFFICE_STEPS, phase: "parallel", estimate: 770 },
   { id: "cold", rows: [COLD_START_STEP], phase: "serial", estimate: 16 },
   { id: "idle", rows: [IDLE_STEP], phase: "serial", estimate: 45 },
   // lane HS: the background host's rows start their own daemon (and the host) on a home no other unit has used: beside other

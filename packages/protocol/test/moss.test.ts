@@ -699,8 +699,8 @@ describe("the tree protocol version (lane J's noFollow, #225)", () => {
     expect(M.get("tree.stat")!.params.safeParse({ path: "home/Studio/a", noFollow: true }).success).toBe(true);
     expect(M.get("tree.read")!.params.safeParse({ path: "home/Studio/a", noFollow: true }).success).toBe(true);
     expect(M.get("tree.read")!.params.safeParse({ path: "home/Studio/a", noFollow: "yes" }).success).toBe(false);
-    expect(TREE_PROTOCOL).toEqual({ major: 1, minor: 3 });
-    expect(treeFeature()).toBe("tree/1.3");
+    expect(TREE_PROTOCOL).toEqual({ major: 1, minor: 4 });
+    expect(treeFeature()).toBe("tree/1.4");
     expect(treeProtocolOf(undefined)).toEqual({ major: 1, minor: 0 });
     expect(treeProtocolOf(["x", "tree/1.1", "tree/1.0"])).toEqual({ major: 1, minor: 1 });
     expect(treeProtocolOf(["tree/1.x", "tree/"])).toEqual({ major: 1, minor: 0 });
@@ -737,6 +737,21 @@ describe("the tree protocol version (lane J's noFollow, #225)", () => {
     expect(peerTakesTreeCall("tree.grant", { folders: ["home/Studio/a"], command: "make" }, ["tree/1.3"])).toBe(true);
     expect(peerTakesTreeCall("tree.ungrant", { grant: "g" }, ["tree/1.2"])).toBe(true);
     expect(M.get("tree.grant")!.result.safeParse({ grants: [{ grant: "g1", folder: "home/Studio/a", expiresAt: 1 }] }).success).toBe(true);
+  });
+
+  test("tree 1.4: a grant for one file's write takes the file instead of folders and a command, and needs a 1.4 peer", async () => {
+    const { MOSS_METHODS: M, peerTakesTreeCall } = await import("../src/index");
+    const p = (params: Record<string, unknown>) => M.get("tree.grant")!.params.safeParse(params).success;
+    expect(p({ file: "home/Studio/Decks/big.pptx" })).toBe(true);
+    expect(p({ file: "home/Studio/Decks/big.pptx", createDirs: true })).toBe(true);
+    expect(p({ file: "home/Studio/Decks/big.pptx", command: "make" })).toBe(false);
+    expect(p({ file: "home/Studio/Decks/big.pptx", folders: ["home/Studio/Decks"] })).toBe(false);
+    expect(p({ folders: ["home/Studio/a"], command: "make", createDirs: true })).toBe(false);
+    expect(p({ folders: ["home/Studio/a"] })).toBe(false);
+    expect(p({})).toBe(false);
+    expect(peerTakesTreeCall("tree.grant", { file: "home/Studio/a" }, ["tree/1.3"])).toBe(false);
+    expect(peerTakesTreeCall("tree.grant", { file: "home/Studio/a" }, ["tree/1.4"])).toBe(true);
+    expect(peerTakesTreeCall("tree.grant", { folders: ["home/Studio/a"], command: "make" }, ["tree/1.3"])).toBe(true);
   });
 });
 

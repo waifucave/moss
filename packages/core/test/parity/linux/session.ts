@@ -1,0 +1,229 @@
+// Shared set-up of lead L13's Linux keyring rows (parity.yml, "parity · linux"): a throwaway D-Bus session bus, with or without a Secret Service
+// on it, a dummy gnome-keyring in it (never anyone's real one), and the engine started from source on a throwaway HOME and MOSS_HOME with an
+// environment built here from nothing (no test marker, so the engine takes the very path a login's engine does). Everything lives in one folder
+// this module made, and the processes it started are ended by pid. The rows run only on a GitHub-hosted Linux runner.
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Subprocess } from "bun";
+import { endpointAnswers } from "../../../src/platform/transport";
+
+/** The rows run only here: Linux on a GitHub-hosted runner (a throwaway bus and keyring of their own, never a person's). */
+export const KEYRING_ROWS = process.platform === "linux" && process.env.GITHUB_ACTIONS === "true";
+
+const CORE = join(import.meta.dir, "..", "..", "..");
+const CLI_MAIN = join(CORE, "..", "cli", "src", "main.ts");
+export const PASSWORD = "dummy-keyring-password-1";
+
+const LOG = (line: string) => console.log(`[parity] keyring: ${line}`);
+
+export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+export async function waitUntil(what: string, ms: number, cond: () => boolean | Promise<boolean>, every = 250): Promise<number> {
+  const t0 = Date.now();
+  while (!(await cond())) {
+    if (Date.now() - t0 > ms) throw new Error(`timed out after ${ms} ms waiting for ${what}`);
+    await sleep(every);
+  }
+  return Date.now() - t0;
+}
+
+export interface Run { out: string; code: number | null; timedOut: boolean }
+
+export class Session {
+  readonly root: string;
+  readonly home: string;
+  readonly mossHome: string;
+  readonly runtime: string;
+  readonly bus: string;
+  /** What a process on this bus sees. The engine's own environment is `engineEnv()`: never a display, never a test marker. */
+  readonly base: Record<string, string>;
+  #procs: Subprocess[] = [];
+  #keyring: Subprocess | null = null;
+
+  private constructor(root: string) {
+    this.root = root;
+    this.home = join(root, "home");
+    this.mossHome = join(root, "moss");
+    this.runtime = join(root, "run");
+    this.bus = join(root, "bus");
+    for (const d of [this.home, this.mossHome, this.runtime, join(root, "data"), join(root, "config"), join(root, "cache")]) mkdirSync(d, { recursive: true, mode: 0o700 });
+    chmodSync(this.runtime, 0o700);
+    this.base = {
+      PATH: process.env.PATH ?? "/usr/bin:/bin",
+      HOME: this.home,
+      MOSS_HOME: this.mossHome,
+      XDG_RUNTIME_DIR: this.runtime,
+      XDG_DATA_HOME: join(root, "data"),
+      XDG_CONFIG_HOME: join(root, "config"),
+      XDG_CACHE_HOME: join(root, "cache"),
+      DBUS_SESSION_BUS_ADDRESS: `unix:path=${this.bus}`,
+      TMPDIR: root,
+      LANG: "C.UTF-8",
+    };
+  }
+
+  /** A session bus of its own. `keyring`: the stock session config, whose activation files start a Secret Service (gnome-keyring) when a
+   *  client asks for one; `none`: a bus with no activation at all, so no Secret Service can ever appear on it. `display`: a virtual display
+   *  the bus's own children (the keyring's prompter) see, which the engine does not. */
+  static async open(o: { secretService: "keyring" | "none"; display?: string }): Promise<Session> {
+    if (!KEYRING_ROWS) throw new Error("the keyring rows run only on a GitHub-hosted Linux runner");
+    const s = new Session(mkdtempSync(join(tmpdir(), "moss-keyring-row-")));
+    let config = "/usr/share/dbus-1/session.conf";
+    if (o.secretService === "none") {
+      config = join(s.root, "no-service.conf");
+      writeFileSync(config, `<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig><type>session</type><listen>unix:path=${s.bus}</listen><auth>EXTERNAL</auth><policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>\n`);
+    }
+    const env = { ...s.base, ...(o.display !== undefined ? { DISPLAY: o.display } : {}) };
+    const bus = Bun.spawn(["dbus-daemon", `--config-file=${config}`, `--address=unix:path=${s.bus}`, "--nofork", "--nopidfile"], { env, stdout: "ignore", stderr: "inherit" });
+    s.#procs.push(bus);
+    await waitUntil("the session bus", 10_000, () => existsSync(s.bus), 50);
+    LOG(`bus up (${o.secretService}), config ${config}${o.display !== undefined ? `, its children see DISPLAY=${o.display}` : ", no display"}`);
+    return s;
+  }
+
+  /** The environment the engine (and its helpers) run in: this session's, with no display and no marker of a test. */
+  engineEnv(extra: Record<string, string> = {}): Record<string, string> {
+    return { ...this.base, ...extra };
+  }
+
+  /** A virtual display, for the keyring's prompter to try to draw on. Null when there is no Xvfb here. */
+  static async xvfb(num: number): Promise<{ display: string; stop: () => void } | null> {
+    if (Bun.which("Xvfb") === null) return null;
+    const p = Bun.spawn(["Xvfb", `:${num}`, "-nolisten", "tcp", "-screen", "0", "640x480x24"], { stdout: "ignore", stderr: "ignore" });
+    await waitUntil("the virtual display", 10_000, () => existsSync(`/tmp/.X11-unix/X${num}`), 100).catch(() => undefined);
+    return { display: `:${num}`, stop: () => { try { p.kill(); } catch { /* gone */ } } };
+  }
+
+  /** A gnome-keyring of our own on the bus, started the way a login starts one. `unlocked`: its login keyring made (or opened) with the dummy
+   *  password and open. `locked`: running with that keyring closed (made first when there is none, then the daemon is started again without
+   *  the password). Held as a child, so it is ended by pid. */
+  async keyring(mode: "unlocked" | "locked", display?: string): Promise<void> {
+    await this.stopKeyring();
+    const env = { ...this.base, ...(display !== undefined ? { DISPLAY: display } : {}) };
+    const start = async (withPassword: boolean): Promise<Subprocess> => {
+      const args = ["gnome-keyring-daemon", "--foreground", ...(withPassword ? ["--unlock"] : ["--start"]), "--components=secrets"];
+      const p = Bun.spawn(args, { env, stdin: withPassword ? new Blob([PASSWORD]) : "ignore", stdout: "ignore", stderr: "inherit" });
+      this.#procs.push(p);
+      await waitUntil("the keyring's name on the bus", 15_000, async () => (await this.busctl(["list"])).out.includes("org.freedesktop.secrets"), 250).catch(() => undefined);
+      return p;
+    };
+    if (mode === "locked" && !existsSync(join(this.base.XDG_DATA_HOME!, "keyrings", "login.keyring"))) {
+      const first = await start(true);
+      await sleep(500);
+      try { first.kill(); } catch { /* gone */ }
+      await first.exited;
+    }
+    this.#keyring = await start(mode === "unlocked");
+    LOG(`a dummy keyring is running, ${mode}`);
+  }
+
+  async stopKeyring(): Promise<void> {
+    const k = this.#keyring;
+    this.#keyring = null;
+    if (k === null) return;
+    try { k.kill(); } catch { /* gone */ }
+    await Promise.race([k.exited, sleep(5_000)]);
+    await sleep(500);
+  }
+
+  /** The person signs in at the desktop: the login password is handed to the RUNNING keyring, which opens in place (as PAM does at a login).
+   *  Each way is tried until the keyring says it is open; what each said is printed. Returns whether it opened in place. */
+  async unlockInPlace(): Promise<boolean> {
+    const control = join(this.runtime, "keyring");
+    LOG(`the keyring's control folder: ${Bun.spawnSync(["sh", "-c", `ls -la '${control}' 2>&1 | tr '\\n' ' '`]).stdout.toString().slice(0, 300)}`);
+    for (const args of [["--unlock", "--components=secrets"], ["--login", "--components=secrets"]]) {
+      const r = await this.run(["gnome-keyring-daemon", ...args], { ...this.base, GNOME_KEYRING_CONTROL: control }, 15_000, undefined, PASSWORD);
+      const state = await this.keyringLocked();
+      LOG(`gnome-keyring-daemon ${args.join(" ")}: exit ${r.code}${r.timedOut ? " (ended after 15 s)" : ""}; says "${r.out.trim().slice(0, 200)}"; Locked = ${state}`);
+      if (state.includes("false")) return true;
+    }
+    LOG(`keyring daemons now: ${Bun.spawnSync(["sh", "-c", "pgrep -l gnome-keyring | tr '\\n' ' '"]).stdout.toString().trim()}`);
+    return false;
+  }
+
+  async busctl(args: string[]): Promise<Run> {
+    return this.run(["busctl", "--user", ...args], this.engineEnv(), 8_000);
+  }
+
+  /** Whether the dummy keyring says it is locked, read as the headless check reads it. */
+  async keyringLocked(): Promise<string> {
+    const r = await this.busctl(["get-property", "org.freedesktop.secrets", "/org/freedesktop/secrets/collection/login", "org.freedesktop.Secret.Collection", "Locked"]);
+    return r.out.trim().split("\n")[0] ?? "";
+  }
+
+  /** A command to the end (or `ms`, when it is killed): its output, and whether it was killed. */
+  async run(argv: string[], env: Record<string, string>, ms: number, cwd = CORE, stdin?: string): Promise<Run> {
+    const p = Bun.spawn(argv, { env, cwd, stdin: stdin === undefined ? "ignore" : new Blob([stdin]), stdout: "pipe", stderr: "pipe" });
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; try { p.kill("SIGKILL"); } catch { /* gone */ } }, ms);
+    const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+    await p.exited;
+    clearTimeout(timer);
+    return { out: out + err, code: p.exitCode, timedOut };
+  }
+
+  /** A helper script of this folder, run to the end or `ms`. */
+  helper(script: string, args: string[], ms: number): Promise<Run> {
+    return this.run([process.execPath, join(import.meta.dir, script), ...args], this.engineEnv(), ms);
+  }
+
+  get daemonLog(): string { return join(this.mossHome, "logs", "daemon.log"); }
+  get socket(): string { return join(this.mossHome, "run", "core.sock"); }
+  logText(): string { try { return readFileSync(this.daemonLog, "utf8"); } catch { return ""; } }
+  notices(): string { try { return readFileSync(join(this.mossHome, "notices.json"), "utf8"); } catch { return ""; } }
+
+  /** The engine from source, `daemon run`, on this session. Its output goes to a file in the folder. */
+  startEngine(extraEnv: Record<string, string> = {}): Subprocess {
+    const out = join(this.root, `engine-${this.#procs.length}.out`);
+    const p = Bun.spawn([process.execPath, CLI_MAIN, "daemon", "run"], { env: this.engineEnv(extraEnv), cwd: join(CORE, "..", "cli"), stdin: "ignore", stdout: Bun.file(out), stderr: Bun.file(out) });
+    this.#procs.push(p);
+    this.outFile = out;
+    return p;
+  }
+  outFile = "";
+
+  /** Seconds until the engine answers on its socket (the connect succeeds), or throws with what it said. */
+  async answers(engine: Subprocess, ms: number): Promise<number> {
+    try {
+      return await waitUntil(`the engine to answer on ${this.socket}`, ms, async () => {
+        if (engine.exitCode !== null) throw new Error(`the engine ended (exit ${engine.exitCode})`);
+        return endpointAnswers(this.socket, 500);
+      }, 250);
+    } catch (e) {
+      throw new Error(`${(e as Error).message}\n--- the engine's output (tail) ---\n${this.tail(this.outFile)}\n--- daemon.log (tail) ---\n${this.tail(this.daemonLog)}`);
+    }
+  }
+
+  tail(path: string, lines = 40): string {
+    try { return readFileSync(path, "utf8").split("\n").slice(-lines).join("\n"); } catch { return "(none)"; }
+  }
+
+  async stopEngine(engine: Subprocess): Promise<void> {
+    try { engine.kill("SIGTERM"); } catch { /* gone */ }
+    if (await Promise.race([engine.exited.then(() => true), sleep(15_000).then(() => false)])) return;
+    try { engine.kill("SIGKILL"); } catch { /* gone */ }
+    await Promise.race([engine.exited, sleep(5_000)]);
+  }
+
+  /** Ends everything this session started, by pid, and removes its folder. */
+  async dispose(): Promise<void> {
+    for (const p of [...this.#procs].reverse()) {
+      try { p.kill("SIGTERM"); } catch { /* gone */ }
+    }
+    await Promise.race([Promise.all(this.#procs.map((p) => p.exited)), sleep(8_000)]);
+    for (const p of this.#procs) { try { p.kill("SIGKILL"); } catch { /* gone */ } }
+    this.#procs = [];
+    // The folder this module made, by its full path (a keyring's files are read-only until made writable).
+    Bun.spawnSync(["chmod", "-R", "u+w", this.root]);
+    rmSync(this.root, { recursive: true, force: true });
+  }
+}
+
+/** The byte the secrets file's header records its key's source by (2 the keyring, 4 the key file, 6 a key file chosen over a locked keyring), or null. */
+export function headerByte(mossHome: string): number | null {
+  const f = join(mossHome, "secrets.enc");
+  if (!existsSync(f)) return null;
+  return readFileSync(f).subarray(1, 2)[0] ?? null;
+}

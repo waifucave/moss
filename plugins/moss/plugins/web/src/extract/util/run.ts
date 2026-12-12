@@ -10,6 +10,11 @@ export interface RunOpts {
   signal?: AbortSignal;
   /** Each of stdout and stderr is kept to this many bytes (the rest is dropped and `truncated` says so). */
   maxBytes?: number;
+  /** Called with each piece of stdout as it arrives; stdout is then not kept (a long download's progress lines are not
+   *  worth holding), and `stdout` in the result is empty. */
+  onStdout?: (chunk: string) => void;
+  /** Called with each piece of stderr as it arrives (it is still kept). */
+  onStderr?: (chunk: string) => void;
 }
 
 export interface RunResult { stdout: string; stderr: string; code: number; truncated: boolean }
@@ -37,8 +42,8 @@ export async function run(cmd: string, args: string[], opts: RunOpts = {}): Prom
     };
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
-    child.stdout.on('data', (d: string) => { stdout = take(stdout, d); });
-    child.stderr.on('data', (d: string) => { stderr = take(stderr, d); });
+    child.stdout.on('data', (d: string) => { if (opts.onStdout === undefined) stdout = take(stdout, d); else opts.onStdout(d); });
+    child.stderr.on('data', (d: string) => { stderr = take(stderr, d); opts.onStderr?.(d); });
     child.on('error', (e) => { done(); reject(e); });
     child.on('close', (code) => { done(); resolve({ stdout, stderr, code: code ?? -1, truncated }); });
   });

@@ -719,6 +719,109 @@ describe("MOSS's Linux packages (apps/moss/electron-builder.yml and packaging/li
   });
 });
 
+describe("the headless browser's AppArmor profile: one file for the machine, whichever MOSS packages are installed", () => {
+  const BODY_START = "<<'BROWSER_PROFILE'\n";
+  const profileText = (): string => {
+    const install = renderLinux("packaging/linux/after-install.sh");
+    return install.slice(install.indexOf(BODY_START) + BODY_START.length, install.indexOf("\nBROWSER_PROFILE\n"));
+  };
+
+  test("the profile grants user namespaces to the headless shell's one path under the default home, and nothing else", () => {
+    const text = profileText();
+    expect(text).toContain("profile moss-browser @{HOME}.moss/browser/run/shared-*/chrome-headless-shell-linux{64,-arm64}/chrome-headless-shell flags=(unconfined) {");
+    expect(text).toContain("abi <abi/4.0>,");
+    expect(text).toContain("include <tunables/global>");
+    expect(text).toContain("include if exists <local/moss-browser>");
+    expect(text.match(/^\s*userns,/gm)?.length).toBe(1);
+    expect(text.match(/^profile /gm)?.length).toBe(1);
+  });
+
+  test("it is the same text and the same name from MOSS and MOSS Code (no app's macro in it), so the two packages never make two profiles for one path", () => {
+    expect(profileText()).not.toContain("${");
+    const raw = read("packaging/linux/after-install.sh");
+    const forMoss = raw.replaceAll("${executable}", "moss-app").replaceAll("${sanitizedProductName}", "moss");
+    const forCode = raw.replaceAll("${executable}", "moss-code").replaceAll("${sanitizedProductName}", "moss-code");
+    const body = (t: string): string => t.slice(t.indexOf(BODY_START), t.indexOf("\nBROWSER_PROFILE\n"));
+    expect(body(forMoss)).toBe(body(forCode));
+    expect(read("packaging/linux/apparmor-profile")).not.toContain("chrome-headless-shell");
+    expect(renderLinux("packaging/linux/after-install.sh")).toContain("BROWSER_PROFILE_TARGET=\"$APPARMOR_DIR/moss-browser\"");
+  });
+
+  /** The browser part of after-install.sh, run against a throwaway /etc/apparmor.d, a fake sysctl and fake apparmor tools. */
+  function browser(o: { sysctl: "1" | "0" | "none"; parse?: "ok" | "fails"; runs: number; ours?: boolean }) {
+    const install = renderLinux("packaging/linux/after-install.sh");
+    const block = install.slice(install.indexOf("# --- browser_profile begin"), install.indexOf("# --- browser_profile end"));
+    const dir = mkdtempSync(join(tmpdir(), "l1-browser-aa-"));
+    try {
+      const aa = join(dir, "aa"), bin = join(dir, "bin");
+      mkdirSync(aa); mkdirSync(bin);
+      const log = join(dir, "parser.log");
+      writeFileSync(log, "");
+      const tool = (name: string, body: string) => { writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`); chmodSync(join(bin, name), 0o755); };
+      tool("apparmor_status", "exit 0");
+      tool("apparmor_parser", `echo "$*" >> '${log}'; ${o.parse === "fails" ? 'case "$*" in *--skip-kernel-load*) exit 1;; esac;' : ""} exit 0`);
+      const sysctl = join(dir, "sysctl");
+      if (o.sysctl !== "none") writeFileSync(sysctl, `${o.sysctl}\n`);
+      if (o.ours) writeFileSync(join(aa, "moss-browser"), "old\n");
+      const script = `APPARMOR_DIR='${aa}'\nUSERNS_SYSCTL_FILE='${sysctl}'\nBROWSER_PROFILE_TARGET='${aa}/moss-browser'\n${block}\n${"browser_profile_reconcile\n".repeat(o.runs)}`;
+      const r = spawnSync("bash", ["-c", script], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+      const file = join(aa, "moss-browser");
+      return { status: r.status, body: existsSync(file) ? readFileSync(file, "utf8") : undefined, parser: readFileSync(log, "utf8"), left: readdirOf(aa) };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  const readdirOf = (d: string): string[] => (spawnSync("ls", [d], { encoding: "utf8" }).stdout ?? "").split("\n").filter((x) => x !== "").sort();
+
+  test("where the restriction reads 1: one file, whatever number of packages ran the script; loaded with --replace; no leftovers", () => {
+    if (process.platform === "win32") return;
+    const r = browser({ sysctl: "1", runs: 2, ours: true });
+    expect(r.status).toBe(0);
+    expect(r.left).toEqual(["moss-browser"]);
+    expect(r.body).toBe(`${profileText()}\n`);
+    expect(r.parser).toContain("--replace");
+  });
+
+  test("where the restriction reads 0 or is missing nothing is installed and ours is removed; a profile this AppArmor can't parse is skipped", () => {
+    if (process.platform === "win32") return;
+    for (const sysctl of ["0", "none"] as const) {
+      const r = browser({ sysctl, runs: 1, ours: true });
+      expect(r.left, sysctl).toEqual([]);
+      expect(r.parser, sysctl).toContain("--remove");
+      expect(browser({ sysctl, runs: 1 }).left, sysctl).toEqual([]);
+    }
+    const bad = browser({ sysctl: "1", parse: "fails", runs: 1 });
+    expect(bad.status).toBe(0);
+    expect(bad.left).toEqual([]);
+  });
+
+  test("after-remove takes the file with the LAST MOSS package only, and a removal of either app leaves it while the other's daemon is there", () => {
+    if (process.platform === "win32") return;
+    const remove = renderLinux("packaging/linux/after-remove.sh");
+    expect(remove).toContain("BROWSER_PROFILE_DEST='/etc/apparmor.d/moss-browser'");
+    const tail = remove.slice(remove.indexOf("BROWSER_PROFILE_DEST="));
+    const dir = mkdtempSync(join(tmpdir(), "l1-browser-rm-"));
+    try {
+      const bin = join(dir, "bin"), dest = join(dir, "moss-browser"), mine = join(dir, "mine-core"), other = join(dir, "other-core");
+      mkdirSync(bin);
+      for (const t of ["apparmor_status", "apparmor_parser"]) { writeFileSync(join(bin, t), "#!/bin/sh\nexit 0\n"); chmodSync(join(bin, t), 0o755); }
+      const run = (otherThere: boolean): boolean => {
+        writeFileSync(dest, "x\n");
+        rmSync(other, { force: true });
+        if (otherThere) { writeFileSync(other, "#!/bin/sh\n", { mode: 0o755 }); }
+        const text = tail.replace("'/etc/apparmor.d/moss-browser'", `'${dest}'`).replace("/opt/moss-code/resources/daemon/moss-core /opt/moss/resources/daemon/moss-core", `${mine} ${other}`);
+        const r = spawnSync("bash", ["-c", `CLI='${mine}'\n${text}`], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+        expect(r.status).toBe(0);
+        return existsSync(dest);
+      };
+      expect(run(true)).toBe(true);   // the other app is installed: the one file stays
+      expect(run(false)).toBe(false); // the last package: it goes
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("MOSS's Windows installer and Homebrew cask: removing one app leaves the other's engine and login start", () => {
   test("the NSIS installer is per user and carries installer-moss.nsh, whose uninstaller hands login start to MOSS Code while it is installed", () => {
     expect(mossBuilder.nsis.perMachine).toBe(false);

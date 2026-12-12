@@ -3,6 +3,7 @@
 // (the root's CSP), and the daemon only through the main process's checked calls (`mossRoot.call`). A key the user
 // pastes goes from its field to that call and nowhere else: never stored here, never shown again, never logged.
 
+import { relativeTime, renewsKind } from "./key-origin-text";
 import { orderProviders, SEARCH_FROM } from "@waifucave/moss-protocol/provider-order";
 
 export type Translate = (key: string, params?: Record<string, string | number>) => string;
@@ -12,7 +13,7 @@ interface ProviderView {
   id: string;
   name: string;
   terms?: { url: string } | { text: string };
-  auth: { index: number; method: "api-key" | "oauth-pkce" | "custom"; state: string; account?: string; help?: string }[];
+  auth: { index: number; method: "api-key" | "oauth-pkce" | "custom"; state: string; account?: string; help?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[];
   /** The catalog providers it serves: added when the engine's setup counts one (a local server that answers). */
   providers?: string[];
   /** A local server's plugin: whether it answers now. */
@@ -281,10 +282,47 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
           go.disabled = !accepted;
           row.append(go);
         }
+        // Where this key came from, and which computer renews the sign-in (key sync): quiet lines under the row.
+        if (a.from !== undefined) row.append(el("p", { class: "moss-page__note", "data-moss-key-from": `${p.id}#${a.index}` }, t("welcome.added-on", { computer: a.from.computer, when: relativeTime(a.from.at, Date.now()) })));
+        const renews = renewsKind(a.renewsOn);
+        if (renews === "other") row.append(el("p", { class: "moss-page__note", "data-moss-key-renews": `${p.id}#${a.index}` }, t("welcome.renews-on", { computer: a.renewsOn!.computer })));
+        if (renews === "off") {
+          // "Renews on <Computer>, which is off. Renew here instead, or sign in here.": this computer takes the renewing over
+          // (`signins.renewHere`, by the sign-in's record id), or the row's own sign-in action (the Sign in button's call).
+          // An engine that doesn't name the record offers the sign-in alone.
+          const record = a.renewsOn!.id;
+          const here = button(t(record !== undefined ? "welcome.sign-in-here-inline" : "welcome.sign-in-here"), async () => {
+            try {
+              const r = (await call("welcome.signIn", { id: p.id, index: a.index })) as { state: string; opened: boolean };
+              page.status.textContent = r.opened ? t("welcome.waiting") : "";
+              await draw();
+            } catch (err) {
+              page.status.textContent = t("welcome.failed", { error: message(err) });
+            }
+          }, { "data-moss-sign-in-here": `${p.id}#${a.index}` });
+          if (record !== undefined) {
+            const renew = button(t("welcome.renew-here"), async () => {
+              try {
+                const r = (await call("welcome.renewHere", { signIn: record })) as { state: string };
+                // The rows read again first (the line changes), then what came of it.
+                await draw();
+                page.status.textContent = t(r.state === "renewed" ? "welcome.renewed-here" : r.state === "sign-in" ? "welcome.renew-ended" : "welcome.renew-failed");
+              } catch (err) {
+                page.status.textContent = t("welcome.failed", { error: message(err) });
+              }
+            }, { "data-moss-renew-here": `${p.id}#${a.index}` });
+            row.append(el("p", { class: "moss-page__note", "data-moss-key-renews": `${p.id}#${a.index}` }, t("welcome.renews-off-here", { computer: a.renewsOn!.computer }), renew, t("welcome.renew-or"), here, t("welcome.renew-end")));
+          } else row.append(el("p", { class: "moss-page__note", "data-moss-key-renews": `${p.id}#${a.index}` }, t("welcome.renews-off", { computer: a.renewsOn!.computer }), here));
+        }
         box.append(row);
       }
       return row;
     };
+    // A key's origin or a sign-in changed (key sync): the rows read again, unless a key is being typed (it would be lost).
+    host.addEventListener("moss-keys-changed", () => {
+      if ([...host.querySelectorAll<HTMLInputElement>("input")].some((i) => i.type === "password" && i.value !== "")) return;
+      void draw();
+    });
     await draw();
   };
 

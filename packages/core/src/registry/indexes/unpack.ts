@@ -19,6 +19,7 @@ import { gunzipSync } from "node:zlib";
 import { isTreeHashExcluded, MANIFEST_FILE } from "@waifucave/moss-plugin-sdk";
 import { ContractError } from "../../contracts/common";
 import { INSTALL_MAX_BYTES, INSTALL_MAX_FILES } from "../install-folder";
+import { markExecutable } from "../exec-mark";
 
 /** The tar reader's own pieces, which the plugin downloads' streamed reader (`plugin-downloads/tar-stream.ts`) shares, so
  *  both judge a header the same way. */
@@ -141,6 +142,8 @@ export function unpackTarGz(gz: Uint8Array, dest: string, limits: UnpackLimits =
     } finally {
       closeSync(fd);
     }
+    // Windows has no mode to keep the archive's executable bit in; it is kept with the file (`exec-mark.ts`).
+    if (f.exec) markExecutable(join(dest, ...parts));
   }
   return dest;
 }

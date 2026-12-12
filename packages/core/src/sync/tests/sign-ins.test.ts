@@ -37,7 +37,9 @@ import { Settings } from "../../settings";
 import { TokenExchangeError } from "../../providers/pkce";
 import { createHostCredentialBroker } from "../../runtime-sdk/host-credentials";
 import { createOAuthRenewal, oauthKeptRef, type OAuthRenewal } from "../../runtime-sdk/model-plugins/oauth-renewal";
-import { SignInGate, SIGNIN_LINK, startSignInSync, type SignInSync } from "../refresher";
+import { MOSS_METHODS } from "@waifucave/moss-protocol";
+import { gateMossRequest } from "../../auth/moss-caller";
+import { oauthMaterialGrant, SignInGate, SIGNIN_LINK, signInMethods, startSignInSync, type SignInSync } from "../refresher";
 import { notifyingSecretStore } from "../keys";
 import { notifyingMcpStore } from "../sign-ins";
 
@@ -154,7 +156,7 @@ interface Box {
   hooks: { onRefused?: () => void; hold?: Promise<void> };
 }
 
-async function world(names: string[]) {
+async function world(names: string[], o: { codexGrant?: (name: string, named: NamedSecretStore) => ((account: string) => Promise<void>) | undefined } = {}) {
   const ep = new FakeTokenEndpoint();
   endpoints.push(ep);
   // Every row: no refresh token is ever posted twice.
@@ -193,12 +195,12 @@ async function world(names: string[]) {
       home, self: d.id, key: d.key, stores: { named, contract, mcp }, transport: d.transport, registry: d.registry, now: () => Date.now(),
       holdsLease: () => lease.holder === d.id,
       grants: {
-        [CODEX]: async (account) => {
+        [CODEX]: o.codexGrant?.(name, named) ?? (async (account) => {
           if (hooks.hold) await hooks.hold;
           const m = JSON.parse((await named.get(account))!) as { refreshToken: string };
           const t = ep.grant(name, m.refreshToken);
           await named.set(account, JSON.stringify({ ...m, accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: t.expiresAt }));
-        },
+        }),
       },
       refreshMcp,
       more: () => [PLUGIN_ID, MCP_ID],
@@ -404,7 +406,7 @@ describe("the refresher is off", () => {
     w.lease.holder = w.at("Studio").d.id;
     await expect(w.at("Laptop").sync.router.renewAccount(CODEX)).rejects.toThrow("which is off");
     expect(w.ep.posts).toEqual([]);
-    expect(w.at("Laptop").sync.renewsOn({ store: "named", name: CODEX })).toEqual({ computer: "Studio", self: false, waiting: "off" });
+    expect(w.at("Laptop").sync.renewsOn({ store: "named", name: CODEX })).toEqual({ computer: "Studio", self: false, waiting: "off", id: CODEX_ID });
     expect((await w.codexOf("Laptop"))?.accessToken).toBe(first.accessToken);
     ev("posts in all", w.ep.posts.length);
     ev("B shows waiting off", w.at("Laptop").sync.renewsOn({ store: "named", name: CODEX })?.waiting === "off");
@@ -734,6 +736,170 @@ describe("a renewal in the air", () => {
   });
 });
 
+describe("Renew here instead (the person's button on a row whose renewing computer is off)", () => {
+  /** Studio signs in to Codex and the plugin; Laptop has both; then Studio is off and Laptop holds no main lease. */
+  const studioOff = async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    const codex = await w.codexSignIn("Studio");
+    const plugin = await w.pluginSignIn("Studio");
+    await waitFor(async () => (await w.codexOf("Laptop"))?.accessToken === codex.accessToken && (await w.pluginOf("Laptop")).token === plugin.accessToken);
+    w.off("Studio");
+    await waitFor(() => !w.at("Laptop").d.transport.links().some((l) => l.peer === w.at("Studio").d.id && l.up));
+    w.lease.holder = w.at("Studio").d.id;
+    await expect(w.at("Laptop").sync.router.renewAccount(CODEX)).rejects.toThrow("which is off");
+    return { w, codex, plugin };
+  };
+
+  test("the click renews on Laptop, and Laptop renews it from then on (renewsOn self)", async () => {
+    const { w } = await studioOff();
+    const laptop = w.at("Laptop");
+    expect(laptop.sync.renewsOn({ store: "named", name: CODEX })).toEqual({ computer: "Studio", self: false, waiting: "off", id: CODEX_ID });
+    expect(laptop.sync.renewsOn({ store: "plugin", pluginId: PLUGIN, name: PLUGIN_SECRET })?.id).toBe(PLUGIN_ID);
+    expect(await laptop.sync.router.renewHere(CODEX_ID)).toBe("renewed");
+    expect(await laptop.sync.router.renewHere(PLUGIN_ID)).toBe("renewed");
+    expect(w.ep.posts.length).toBe(2);
+    expect(w.ep.grantsBy("Laptop")).toBe(2);
+    expect(laptop.sync.source.refresherOf(CODEX_ID)).toBe(laptop.d.id);
+    expect(laptop.sync.source.refresherOf(PLUGIN_ID)).toBe(laptop.d.id);
+    expect(laptop.sync.renewsOn({ store: "named", name: CODEX })).toEqual({ computer: "Laptop", self: true });
+    expect(laptop.sync.renewsOn({ store: "plugin", pluginId: PLUGIN, name: PLUGIN_SECRET })).toEqual({ computer: "Laptop", self: true });
+    // Its own renewals from now on post here, with no lease.
+    await laptop.sync.router.renewAccount(CODEX);
+    expect(w.ep.grantsBy("Laptop")).toBe(3);
+    ev("grants by Laptop", w.ep.grantsBy("Laptop"));
+    ev("Laptop renews Codex and the plugin", laptop.sync.renewsOn({ store: "named", name: CODEX })?.self === true && laptop.sync.renewsOn({ store: "plugin", pluginId: PLUGIN, name: PLUGIN_SECRET })?.self === true);
+  });
+
+  test("Studio coming back takes the newer record and never renews its old token", async () => {
+    const { w, codex, plugin } = await studioOff();
+    const laptop = w.at("Laptop");
+    expect(await laptop.sync.router.renewHere(CODEX_ID)).toBe("renewed");
+    expect(await laptop.sync.router.renewHere(PLUGIN_ID)).toBe("renewed");
+    const now = { codex: (await w.codexOf("Laptop"))!.accessToken, plugin: (await w.pluginOf("Laptop")).token };
+    w.on("Studio");
+    await w.link("Laptop", "Studio");
+    await waitFor(async () => (await w.codexOf("Studio"))?.accessToken === now.codex && (await w.pluginOf("Studio")).token === now.plugin);
+    const studio = w.at("Studio");
+    expect(studio.sync.source.refresherOf(CODEX_ID)).toBe(laptop.d.id);
+    expect(studio.sync.source.refresherOf(PLUGIN_ID)).toBe(laptop.d.id);
+    // Studio's own seams now go to Laptop: Studio posts nothing, and its old refresh tokens are never posted again.
+    await studio.sync.router.renewAccount(CODEX);
+    expect(await studio.renewal.renew(PLUGIN, PLUGIN_SECRET)).toBe("renewed");
+    expect(w.ep.postsBy("Studio")).toBe(0);
+    expect(w.ep.posts.filter((p) => p.refreshToken === codex.refreshToken || p.refreshToken === plugin.refreshToken).length).toBe(2);
+    expect(studio.signedOut).toEqual([]);
+    ev("posts by Studio after it came back", w.ep.postsBy("Studio"));
+    ev("Studio names Laptop as the refresher", studio.sync.source.refresherOf(CODEX_ID) === laptop.d.id && studio.sync.source.refresherOf(PLUGIN_ID) === laptop.d.id);
+  });
+
+  test("a dead token renews nothing, keeps the sign-in, answers sign-in, and a second click posts nothing", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    const first = await w.codexSignIn("Studio");
+    const firstPlugin = await w.pluginSignIn("Studio");
+    await waitFor(async () => (await w.codexOf("Laptop"))?.accessToken === first.accessToken && (await w.pluginOf("Laptop")).token === firstPlugin.accessToken);
+    w.off("Studio");
+    await waitFor(() => !w.at("Laptop").d.transport.links().some((l) => l.peer === w.at("Studio").d.id && l.up));
+    // Cut off, Studio renewed both meanwhile (a sign-in again here): the tokens Laptop holds are dead.
+    const again = await w.codexSignIn("Studio");
+    const againPlugin = await w.pluginSignIn("Studio");
+    w.ep.kill(first.refreshToken);
+    w.ep.kill(firstPlugin.refreshToken);
+    const laptop = w.at("Laptop");
+    for (let i = 0; i < 2; i++) {
+      expect(await laptop.sync.router.renewHere(CODEX_ID)).toBe("sign-in");
+      expect(await laptop.sync.router.renewHere(PLUGIN_ID)).toBe("sign-in");
+    }
+    // One refused post each, on the first click only; the role stays Studio's and nothing is signed out.
+    expect(w.ep.posts.map((p) => p.ok)).toEqual([false, false]);
+    expect(laptop.signedOut).toEqual([]);
+    expect((await w.codexOf("Laptop"))?.accessToken).toBe(first.accessToken);
+    expect((await w.pluginOf("Laptop")).token).toBe(firstPlugin.accessToken);
+    expect(laptop.sync.source.refresherOf(CODEX_ID)).toBe(w.at("Studio").d.id);
+    expect(laptop.sync.renewsOn({ store: "named", name: CODEX })).toEqual({ computer: "Studio", self: false, waiting: "off", id: CODEX_ID });
+    // Studio back: Laptop takes the newer sign-ins.
+    w.on("Studio");
+    await w.link("Laptop", "Studio");
+    await waitFor(async () => (await w.codexOf("Laptop"))?.accessToken === again.accessToken && (await w.pluginOf("Laptop")).token === againPlugin.accessToken);
+    ev("token endpoint posts", w.ep.posts.length);
+    ev("sign-outs on Laptop", laptop.signedOut.length);
+    ev("Laptop adopted Studio's newer sign-ins", (await w.codexOf("Laptop"))?.accessToken === again.accessToken);
+  });
+
+  test("Codex through the daemon's own grant (the provider runtime's refresh): a dead token answers sign-in, and a second click posts nothing", async () => {
+    // A token endpoint that refuses every refresh token as dead (400 invalid_grant), counting its posts.
+    let posts = 0;
+    const stub = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: async (req) => { posts++; await req.text(); return Response.json({ error: "invalid_grant" }, { status: 400 }); } });
+    stops.push(() => stub.stop(true));
+    const tokenUrl = `http://127.0.0.1:${stub.port}/oauth/token`;
+    const w = await world(["Studio", "Laptop"], {
+      codexGrant: (name, named) => (name === "Laptop" ? oauthMaterialGrant({ store: credentialStoreOverSecretStore(named), tokenUrl, clientId: "client-dummy" }) : undefined),
+    });
+    await w.link("Studio", "Laptop");
+    const first = await w.codexSignIn("Studio");
+    await waitFor(async () => (await w.codexOf("Laptop"))?.accessToken === first.accessToken);
+    w.off("Studio");
+    await waitFor(() => !w.at("Laptop").d.transport.links().some((l) => l.peer === w.at("Studio").d.id && l.up));
+    w.lease.holder = w.at("Studio").d.id;
+    const laptop = w.at("Laptop");
+    expect(await laptop.sync.router.renewHere(CODEX_ID)).toBe("sign-in");
+    expect(await laptop.sync.router.renewHere(CODEX_ID)).toBe("sign-in");
+    expect(posts).toBe(1);
+    expect(laptop.sync.source.refresherOf(CODEX_ID)).toBe(w.at("Studio").d.id);
+    expect((await w.codexOf("Laptop"))?.accessToken).toBe(first.accessToken);
+    ev("posts to the token endpoint after two clicks", posts);
+    ev("Laptop kept the sign-in", (await w.codexOf("Laptop")) !== null);
+  });
+
+  test("before the sign-in sync is up, or without it, the click posts nothing", async () => {
+    const { w } = await studioOff();
+    const laptop = w.at("Laptop");
+    const gate = new SignInGate({ home: laptop.home, self: () => laptop.d.id, waitMs: 50, granted: [CODEX] });
+    expect(await gate.renewHere(CODEX_ID)).toBe("failed");
+    gate.settle(undefined);
+    expect(await gate.renewHere(PLUGIN_ID)).toBe("failed");
+    expect(w.ep.posts.length).toBe(0);
+    // With the sync up it goes through the router.
+    const up = new SignInGate({ home: laptop.home, self: () => laptop.d.id, granted: [CODEX] });
+    up.settle(laptop.sync);
+    expect(await up.renewHere(CODEX_ID)).toBe("renewed");
+    expect(w.ep.grantsBy("Laptop")).toBe(1);
+    ev("posts without the sync", 0);
+    ev("grants by Laptop with the sync up", w.ep.grantsBy("Laptop"));
+  });
+
+  test("a bot, a plugin layer and a link caller are refused; the person's app works", async () => {
+    const { w } = await studioOff();
+    const laptop = w.at("Laptop");
+    const spec = MOSS_METHODS.get("signins.renewHere")!;
+    expect([...spec.roles].sort()).toEqual(["app", "cli"]);
+    expect(spec.userOnly).toBe(true);
+    const user = { kind: "user", client: "app" } as const;
+    const bot = { kind: "session", sessionId: "s_alpha", sessionKind: "bot", bot: "alpha" } as const;
+    const plugin = { kind: "plugin", pluginId: "acme/fish" } as const;
+    const peer = { kind: "peer", device: w.at("Studio").d.id } as const;
+    // The gate: a layer and a link caller may not call it at all, a bot's session on the CLI is not the user.
+    expect(gateMossRequest("layer", plugin as never, spec.name)?.code).toBeDefined();
+    expect(gateMossRequest("peer", peer as never, spec.name)?.code).toBeDefined();
+    expect(gateMossRequest("bridge", { kind: "session", sessionId: "s_agent", sessionKind: "agent" } as never, spec.name)?.code).toBeDefined();
+    expect(gateMossRequest("cli", bot as never, spec.name)?.code).toBeDefined();
+    expect(gateMossRequest("app", user as never, spec.name)).toBeNull();
+    expect(gateMossRequest("cli", { kind: "user", client: "cli" } as never, spec.name)).toBeNull();
+    // The handler itself refuses any caller but the user.
+    const gate = new SignInGate({ home: laptop.home, self: () => laptop.d.id, granted: [CODEX] });
+    gate.settle(laptop.sync);
+    const h = signInMethods(gate)[spec.name]!;
+    for (const caller of [bot, plugin, peer]) await expect(h({ id: CODEX_ID }, { caller: caller as never })).rejects.toThrow("only the user");
+    expect(w.ep.posts.length).toBe(0);
+    await expect(h({ id: "not-a-sign-in" }, { caller: user as never })).rejects.toThrow();
+    expect(await h({ id: CODEX_ID }, { caller: user as never })).toEqual({ state: "renewed" });
+    expect(w.ep.grantsBy("Laptop")).toBe(1);
+    ev("posts by refused callers", 0);
+    ev("grants after the person's click", w.ep.grantsBy("Laptop"));
+  });
+});
+
 describe("the stores tell the stream", () => {
   test("sign-ins made through the stores' own doors (no changed call) reach the other computer: Codex, a plugin's, an MCP server's", async () => {
     const w = await world(["Studio", "Laptop"]);
@@ -795,7 +961,7 @@ describe("before the sign-in sync is up, or without it", () => {
       const seen = decodeMcpOAuthTokenRecord((await gate.mcpStore(laptop.mcp).read(MCP))!).refreshToken;
       if (seen !== MCP_OAUTH_HOST_HELD_REFRESH_TOKEN) readersSawRefreshToken = true;
       expect(seen).toBe(MCP_OAUTH_HOST_HELD_REFRESH_TOKEN);
-      expect(gate.renewsOn({ store: "named", name: CODEX }, () => "Studio")).toEqual({ computer: "Studio", self: false, waiting: "off" });
+      expect(gate.renewsOn({ store: "named", name: CODEX }, () => "Studio")).toEqual({ computer: "Studio", self: false, waiting: "off", id: CODEX_ID });
     }
     expect(w.ep.posts.length).toBe(0);
     ev("local grants tried on B without the sync", localTried);

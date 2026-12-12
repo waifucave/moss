@@ -12,7 +12,7 @@ import { open, rm, statfs, type FileHandle } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isDomainBlocked, mergeDomainLists, unfetchableUrlReason, upgradeToHttps } from "@waifucave/clover-web";
-import { FILE_EXT_BY_TYPE, PUBLIC_DOWNLOAD_MAX_BYTES, TOOL_FILE_MAX_BYTES, type KeyedFetchOptions } from "@waifucave/moss-plugin-sdk";
+import { FILE_EXT_BY_TYPE, PUBLIC_DOWNLOAD_MAX_BYTES, type KeyedFetchOptions } from "@waifucave/moss-plugin-sdk";
 import type { ResourceLinkItem } from "./core-contract";
 
 export type CoreFetch = (url: string, init?: RequestInit, opts?: KeyedFetchOptions) => Promise<Response>;
@@ -41,10 +41,10 @@ export function videoLimitBytes(setting: unknown): number | undefined {
   return Number.isFinite(n) && n >= 1 ? Math.floor(n) * 1024 * 1024 : undefined;
 }
 
-/** What a direct save may write: the person's limit if there is one, and in any case what the core lets a fetch read
- *  (`PUBLIC_DOWNLOAD_MAX_BYTES`) and a tool hand back (`TOOL_FILE_MAX_BYTES`), 2 GiB each. */
+/** What one plain save of a page's media may write: the person's limit if there is one, and in any case what the core lets
+ *  one fetch read (`PUBLIC_DOWNLOAD_MAX_BYTES`, 2 GiB). A direct video link has no such cap: it is a download job. */
 export function videoCapBytes(setting: unknown): number {
-  return Math.min(videoLimitBytes(setting) ?? Infinity, TOOL_FILE_MAX_BYTES, PUBLIC_DOWNLOAD_MAX_BYTES);
+  return Math.min(videoLimitBytes(setting) ?? Infinity, PUBLIC_DOWNLOAD_MAX_BYTES);
 }
 
 /** A reason the media could not be saved; its text goes to the model as it stands. */
@@ -60,6 +60,10 @@ export interface MediaCtx {
   tmpDir: string;
   /** Free bytes on the temp folder's volume. */
   freeBytes: (dir: string) => Promise<number>;
+  /** The address the call was given (https form): what a download job is keyed on, however the page then redirects. */
+  askedUrl?: string;
+  /** When the whole call ends (epoch ms): a download job is waited for up to a little before it. */
+  deadlineAt?: number;
   videoCap: number;
   /** The person's own `maxVideoMB` limit in bytes; `undefined` is none. */
   videoLimit?: number;
@@ -121,7 +125,7 @@ export function kindOf(type: string, url: string): { kind: MediaKind; type: stri
   return undefined;
 }
 
-function extFor(type: string, url: string): string {
+export function extFor(type: string, url: string): string {
   const known = FILE_EXT_BY_TYPE[type];
   if (known !== undefined) return known;
   const sub = type.split("/")[1]?.replace(/[^a-z0-9]/g, "").slice(0, 8);
@@ -130,7 +134,7 @@ function extFor(type: string, url: string): string {
 }
 
 /** A file name from the address: safe characters only. */
-function nameBase(url: string): string {
+export function nameBase(url: string): string {
   let last = "";
   try {
     const u = new URL(url);

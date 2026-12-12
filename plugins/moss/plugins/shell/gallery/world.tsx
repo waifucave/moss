@@ -272,6 +272,9 @@ export interface WorldOptions {
   cards?: CardMeta[];
   /** The computers the core lists, instead of the usual three. */
   computers?: ComputerView[];
+  /** The engine's sentence for a refused send: every send of the user's words is then refused as the app hands it to a part
+   *  (the app's mark, then the sentence; the desktop's engine-send.ts makes it). Without it the gallery gives no send. */
+  sendRefusedBecause?: string;
   /** Plugins beyond MOSS's own: their entries and components. */
   extra?: { pluginId: string; entries: Omit<UiEntry, "pluginId" | "source" | "enabledAt">[]; components: Record<string, EntryComponent>; capabilities?: string[] }[];
 }
@@ -489,6 +492,9 @@ export function world(options: WorldOptions = {}): UiRuntime {
     tokens: () => TOKENS,
     approvals,
     sealedText,
+    ...(options.sendRefusedBecause !== undefined
+      ? { userSend: () => async () => { throw new Error(`Error invoking remote method 'moss:user-send': LayerError: the engine said: ${options.sendRefusedBecause}`); } }
+      : {}),
     os: "macos",
   });
 }

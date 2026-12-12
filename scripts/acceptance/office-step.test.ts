@@ -2,12 +2,12 @@
 // own zip reader), the facts read off a saved file count a value only in the parts it is written in, and off a GitHub
 // runner the rows skip.
 import { describe, expect, test } from "bun:test";
-import { listEntries } from "../../packages/core/src/browser/headless/unzip";
+import { entryData, listEntries } from "../../packages/core/src/browser/headless/unzip";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
-import { bigDocx, docxWithPictures, lostMedia, mediaOf, pptxWithPicture, xlsxWithPicture, CELL_PARTS, DOC_PARTS, minimalDocx, noisePng, minimalXlsx, OFFICE_STEPS, onRunner, osName, pictureOf, storedZip, xlsxFacts, zipFacts } from "./office-step";
+import { addParts, bigDocx, docxWithModel, docxWithPictures, pptxWithEquation, strictXlsx, xlsxWithSlicer, lostMedia, mediaOf, pptxWithPicture, xlsxWithPicture, CELL_PARTS, DOC_PARTS, minimalDocx, noisePng, minimalXlsx, OFFICE_STEPS, onRunner, osName, pictureOf, storedZip, xlsxFacts, zipFacts } from "./office-step";
 
 describe("the office rows' helpers", () => {
   test("the workbook the run writes is a zip the repo's reader lists, with xl/workbook.xml", () => {
@@ -49,6 +49,27 @@ describe("the office rows' helpers", () => {
     expect(lostMedia(before, new Map())).toEqual(["ppt/media/image1.png"]);
   });
 
+  test("the guard rows' fixtures are packages carrying what each editor's own docs say it doesn't keep", () => {
+    const png = noisePng(8, 8, 2);
+    const model = new Uint8Array(64).fill(7);
+    const names = (b: Uint8Array) => listEntries(b).map((e) => e.name);
+    const strict = strictXlsx();
+    expect(names(strict)).toEqual(["[Content_Types].xml", "_rels/.rels", "xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/worksheets/sheet1.xml"]);
+    expect(new TextDecoder().decode(entryData(strict, listEntries(strict).find((e) => e.name === "_rels/.rels")!, (d) => Bun.hash.crc32(d)))).toContain("http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument");
+    const docx = docxWithModel(png, model);
+    expect(names(docx)).toEqual(expect.arrayContaining(["word/media/p1.png", "word/media/model1.glb"]));
+    const text = (b: Uint8Array, name: string) => new TextDecoder().decode(entryData(b, listEntries(b).find((e) => e.name === name)!, (d) => Bun.hash.crc32(d)));
+    expect(text(docx, "word/_rels/document.xml.rels")).toContain(`Type="http://schemas.microsoft.com/office/2017/06/relationships/model3d" Target="../word/media/model1.glb"`);
+    expect(text(docx, "[Content_Types].xml")).toContain(`<Override PartName="/word/media/model1.glb" ContentType="model/gltf.binary"/>`);
+    const slicer = xlsxWithSlicer();
+    expect(names(slicer)).toContain("xl/slicers/slicer1.xml");
+    expect(text(slicer, "xl/worksheets/_rels/sheet1.xml.rels")).toContain(`Type="http://schemas.microsoft.com/office/2007/relationships/slicer" Target="../../xl/slicers/slicer1.xml"`);
+    const deck = pptxWithEquation(png);
+    expect(text(deck, "ppt/slides/slide1.xml")).toContain("<m:oMath>");
+    expect(names(deck)).toContain("ppt/media/image1.png");
+    expect(addParts(minimalDocx(), [{ path: "word/x.bin", data: "x", type: "t", ct: "c", from: "word/document.xml" }]).length).toBeGreaterThan(minimalDocx().length);
+  });
+
   test("a file that isn't a zip, or a value outside the cell parts, says so", () => {
     expect(xlsxFacts(new TextEncoder().encode("%PDF-1.7"), "x")).toEqual({ zip: false, workbook: false, has: false, parts: 0 });
     expect(xlsxFacts(storedZip({ "a.xml": "<a>OFFICE-ROW-42</a>" }), "OFFICE-ROW-42")).toEqual({ zip: true, workbook: false, has: false, parts: 1 });
@@ -61,7 +82,7 @@ describe("the office rows' helpers", () => {
     expect(onRunner({ GITHUB_ACTIONS: "true" })).toBe(true);
     expect(onRunner({})).toBe(false);
     expect([osName("darwin"), osName("linux"), osName("win32")]).toEqual(["macos", "linux", "windows"]);
-    expect(OFFICE_STEPS.length).toBe(10);
+    expect(OFFICE_STEPS.length).toBe(12);
   });
 
   test("a tool's picture is found inline, or as the PNG file a coding session's bridge saved and named", () => {

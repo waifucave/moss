@@ -42,6 +42,7 @@ import {
 import { instructionsEditRule } from "@waifucave/moss-protocol";
 import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
 import { syncDir, syncFile } from "../sessions/durable-io";
+import { renameOverSync } from "../platform/rename-retry";
 import { botSegment, mainSessionIdFor, transcriptsDir } from "../sessions/ids";
 import { BOT_RECORD_MAX_BYTES, plainFolder, readRecordFile } from "./made-by";
 import { seedMemory } from "./memory";
@@ -136,7 +137,7 @@ function writeTextAtomic(path: string, text: string): void {
   }
   closeSync(fd);
   try {
-    renameSync(tmp, path);
+    renameOverSync(tmp, path);
   } catch (err) {
     rmSync(tmp, { force: true });
     throw err;

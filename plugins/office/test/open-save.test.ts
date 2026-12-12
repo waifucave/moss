@@ -10,6 +10,7 @@ import { PanelController } from "../client/controller";
 import { Editor } from "../client/editor";
 import { DIFFERENT_DOCUMENT } from "../client/identity";
 import { Frames } from "../host/frames";
+import { SaveGuards } from "../host/files";
 import { servePanel } from "../host/index";
 import { runTool, type ToolDeps } from "../host/tools";
 import { appById, type OfficeApp } from "../shared/apps";
@@ -162,14 +163,27 @@ afterEach(() => {
 
 const EXT: Record<string, string> = { wordcraft: "docx", gridcraft: "xlsx", deckcraft: "pptx" };
 
+/** What these rows are about is which document an open and a save act on, with files that are plain text, not packages: the
+ *  save guard (host/files.ts) has its own tests (save-guard.test.ts, host.test.ts, panel.test.tsx), so here it holds nothing
+ *  and every save is let through to the file as it is. */
+function noGuard(): SaveGuards {
+  return {
+    prepare: async () => ({ opened: { notes: [] }, id: "none", accept: () => undefined }),
+    record: async () => ({ notes: [] }),
+    notes: () => [], has: () => false, settled: async () => true, settle: () => undefined, forget: () => undefined, adopted: () => undefined,
+    original: () => undefined, rebase: () => undefined, check: async () => ({}),
+  } as unknown as SaveGuards;
+}
+
 /** A panel (real controller and editor) and the host half (real frames and tools), joined by a fake channel. */
 async function world(appId: "wordcraft" | "gridcraft" | "deckcraft", files: Record<string, Uint8Array>) {
   const app = appById(appId)!;
   const streams = fakeStreams();
   const fs = disk(files);
   const frames = new Frames();
+  const guards = noGuard();
   acceptChannels({ streams: streams.host }, "office", (ch, meta) => {
-    if (frames.add(ch, meta ?? ch.meta) !== undefined) servePanel(ch, () => fs);
+    if (frames.add(ch, meta ?? ch.meta) !== undefined) servePanel(ch, () => fs, guards);
   });
   const picks: { save?: FilePickResult } = {};
   const editor = new Editor(app, document, { confirmMs: 700, pollMs: 5 });
@@ -192,7 +206,7 @@ async function world(appId: "wordcraft" | "gridcraft" | "deckcraft", files: Reco
   await ctl.init();
   for (let i = 0; i < 400 && frames.list(appId)[0]?.state?.ready !== true; i++) await new Promise((r) => setTimeout(r, 5));
   expect(frames.list(appId)[0]?.state?.ready).toBe(true);
-  const deps: ToolDeps = { frames, files: fs, downloads: { status: async () => ({ state: "ready", size: 1 }) }, timeoutMs: 3_000, saveTimeoutMs: 3_000 };
+  const deps: ToolDeps = { frames, files: fs, guards, checkWaitMs: 0, downloads: { status: async () => ({ state: "ready", size: 1 }) }, timeoutMs: 3_000, saveTimeoutMs: 3_000 };
   const tool = async (name: string, args: Record<string, unknown>) => {
     const r = await runTool(deps, name, args);
     return { text: (r.content[0] as { text: string }).text, error: r.isError === true };
