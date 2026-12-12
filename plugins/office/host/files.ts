@@ -167,6 +167,15 @@ export class SaveGuards {
     }
   }
 
+  /** Where the editor's round trip of the document read from `path` stands, for OfficeStatus: `checking` until the panel has
+   *  said, then `made` (what it kept is known) or `not made` (the save is compared with the original instead). */
+  roundTrip(path: string | undefined): "checking" | "made" | "not made" | undefined {
+    const b = path === undefined ? undefined : this.#by.get(keyOf(path));
+    if (b === undefined) return undefined;
+    if (!b.settled) return "checking";
+    return b.mode === "passed" || b.mode === "blocked" ? "made" : "not made";
+  }
+
   /** Why the editor's round trip of the document read from `path` couldn't be made, when it couldn't (for OfficeStatus). */
   why(path: string | undefined): string | undefined {
     return path === undefined ? undefined : this.#by.get(keyOf(path))?.why;
