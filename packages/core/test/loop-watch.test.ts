@@ -1,5 +1,10 @@
-import { describe, expect, test } from "bun:test";
-import { createLoopWatch } from "../src/loop-watch";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { FileSecretStore } from "../src/auth/secret-store";
+import { startDaemon, type RunningDaemon } from "../src/daemon";
+import { createLoopWatch, loopWatchRunning, startLoopWatch } from "../src/loop-watch";
 
 const clock = () => {
   const c = { t: 1_000_000, cpu: 0 };
@@ -46,5 +51,45 @@ describe("loop watch", () => {
     w.tick();
     expect(said[1]).toContain("steps that ran in it: fails 1.5 s");
     expect(said[1]).not.toContain("quick");
+  });
+});
+
+// The engine's own watch belongs to whoever started it: a daemon that started it stops it with its own stop, so a test
+// process that ran a daemon prints no [loop] line for its own waits afterwards. Each row compares with the state before
+// it, as another file of the same test process may run a watch of its own; the daemon's row runs first, while nothing in
+// this file has started one.
+describe("the engine's own watch", () => {
+  let daemon: RunningDaemon | undefined;
+  afterEach(async () => {
+    await daemon?.stop();
+    daemon = undefined;
+  });
+
+  test.skipIf(process.platform === "win32")("runs while a daemon runs and stops with its stop", async () => {
+    const before = loopWatchRunning();
+    const home = mkdtempSync(join(tmpdir(), "moss-loopwatch-"));
+    daemon = await startDaemon({
+      home, secrets: new FileSecretStore(join(home, "secrets.json")), agentProvider: null, appPeer: "none",
+      links: { binary: null, handshake: null, publicTime: null, mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: "Studio", os: "macos" } },
+      parts: { userHome: mkdtempSync(join(tmpdir(), "moss-loopwatch-user-")) },
+    });
+    expect(loopWatchRunning()).toBe(true);
+    const d = daemon;
+    daemon = undefined;
+    await d.stop();
+    expect(loopWatchRunning()).toBe(before);
+  }, 60_000);
+
+  test("stops when the call that started it stops it; a second start is not its owner", () => {
+    const before = loopWatchRunning();
+    const first = startLoopWatch();
+    const second = startLoopWatch();
+    expect(loopWatchRunning()).toBe(true);
+    second();
+    expect(loopWatchRunning()).toBe(true);
+    first();
+    expect(loopWatchRunning()).toBe(before);
+    first();
+    expect(loopWatchRunning()).toBe(before);
   });
 });
