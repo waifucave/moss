@@ -29,9 +29,9 @@ class VisualProbeTest {
     private fun draw(name: String, code: String) {
         compose.setContent {
             MossTheme(false) {
-                CompositionLocalProvider(LocalVisualBlock provides VisualBlockApi(live = false, canSend = true) { text, run ->
+                CompositionLocalProvider(LocalVisualBlock provides VisualBlockApi(live = false, canSend = true, press = { text, run ->
                     log.add("armed [$text]"); run(); log.add("run returned")
-                }) {
+                })) {
                     OpenUIView(
                         source = code, isStreaming = false, library = VisualLibrary.library,
                         onAction = { e -> log.add("event ${e::class.simpleName} ${(e as? OpenUIActionEvent.ContinueConversation)?.message ?: (e as? OpenUIActionEvent.OpenUrl)?.url ?: ""}") },
