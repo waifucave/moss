@@ -10,6 +10,20 @@ afterEach(cleanup);
 const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 5))));
 /** Every status line on screen (a loading line may be there beside a note: a slow runner shows both). */
 const notes = () => screen.getAllByRole("status").map((e) => e.textContent).join(" | ");
+/** The status lines' text, or "" while there is none. */
+const notesNow = () => (screen.queryAllByRole("status").length > 0 ? notes() : "");
+/** Flushes until `found` gives something, for at most `ms`: a model load or an export imports its three.js reader or
+ *  writer on first use, which a loaded runner can take longer than a flush or two to do. Rows that wait get SLOW. */
+async function waitFor<T>(found: () => T | undefined | false, ms = 8000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = found();
+    if (v !== undefined && v !== false) return v;
+    if (Date.now() > end) throw new Error(`not within ${ms} ms`);
+    await flush();
+  }
+}
+const SLOW = 20_000;
 const OBJ = "o tri\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
 
 /** A fake of the plugin API's `host`, `points` (the 3D files plugin's `scene.models`, which streams the files) and `shell`: the host half is the real `applyOp` over one document. */
@@ -191,25 +205,22 @@ describe("the 3D panel", () => {
     if ("error" in start) throw new Error(start.error);
     const f = fakes(start.doc);
     mount(f);
-    await flush();
-    await flush();
-    const info = f.calls.find((c) => c.name === "modelInfo")!.args;
+    const info = (await waitFor(() => f.calls.find((c) => c.name === "modelInfo"))).args;
     expect(info).toMatchObject({ scope: { session: "s1" }, path: "home/Mac/t.obj", triangles: 1 });
     expect(info.error).toBeUndefined();
     expect(info.bounds).toEqual({ min: [0, 0, 0], max: [1, 1, 0] });
-  });
+  }, SLOW);
 
   test("a model that can't be read is reported with its error, and the person is told", async () => {
     const start = applyOp(emptyDoc(), { op: "add", kind: { type: "model", path: "home/Mac/missing.obj" } });
     if ("error" in start) throw new Error(start.error);
     const f = fakes(start.doc);
     mount(f);
-    await flush();
-    await flush();
-    const info = f.calls.find((c) => c.name === "modelInfo")!.args;
+    const info = (await waitFor(() => f.calls.find((c) => c.name === "modelInfo"))).args;
     expect(typeof info.error).toBe("string");
+    await waitFor(() => /Couldn't load missing\.obj/.test(notesNow()));
     expect(notes()).toMatch(/Couldn't load missing\.obj/);
-  });
+  }, SLOW);
 
   test("the host's snapshot request is answered with an error when there is no view; its export request is answered with the bytes sent to the host", async () => {
     const start = applyOp(emptyDoc(), { op: "add", kind: { type: "primitive", shape: "box" } });
@@ -218,22 +229,21 @@ describe("the 3D panel", () => {
     mount(f);
     await flush();
     await f.emit("scene-snapshot", { id: "p1", scope: { session: "s1" } });
-    await flush();
-    expect(f.calls.find((c) => c.name === "snapshotDone")!.args).toMatchObject({ id: "p1", error: expect.stringMatching(/graphics acceleration/) });
+    expect((await waitFor(() => f.calls.find((c) => c.name === "snapshotDone"))).args).toMatchObject({ id: "p1", error: expect.stringMatching(/graphics acceleration/) });
     await f.emit("scene-export", { id: "x1", scope: { session: "s1" }, format: "stl", path: "home/Mac/out.stl" });
-    await flush();
-    await flush();
+    // The export ends with exportDone whatever happens; its pieces go before it.
+    await waitFor(() => f.calls.find((c) => c.name === "exportDone" && c.args.id === "x1"));
     // The host's request is always bot-initiated: its bytes go to the host half, never a direct write.
     const piece = f.calls.find((c) => c.name === "exportData")!.args;
     expect(piece).toMatchObject({ id: "x1", path: "home/Mac/out.stl", seq: 0, last: true });
     expect(atob(piece.data).length).toBe(684);
     expect(f.calls.find((c) => c.name === "exportDone")!.args).toEqual({ id: "x1", ok: true, bytes: 684 });
     await f.emit("scene-export", { id: "x2", scope: { session: "s1" }, format: "fbx", path: "home/Mac/out.fbx" });
-    await flush();
+    await waitFor(() => f.calls.find((c) => c.name === "exportDone" && c.args.id === "x2"));
     expect(f.calls.filter((c) => c.name === "exportDone").at(-1)!.args).toMatchObject({ id: "x2", ok: false, error: expect.stringMatching(/can't be saved/) });
     await f.emit("scene-snapshot", { id: "other", scope: { session: "zzz" } });
     expect(f.calls.filter((c) => c.name === "snapshotDone")).toHaveLength(1);
-  });
+  }, SLOW);
 
   test("Clear scene removes everything", async () => {
     const start = applyOp(emptyDoc(), { op: "add", kind: { type: "group" } });
