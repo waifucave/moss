@@ -357,6 +357,10 @@ describe("CI for the lanes", () => {
     expect(step?.run).toContain(".id < $RUN_ID");
     expect(step?.run).toContain('.conclusion == \\"success\\" or .conclusion == \\"failure\\"');
     expect(step?.env?.RUN_ID).toBe("${{ github.run_id }}");
+    // Not this head's own earlier attempt, and only the branch's own line (each commit's first parent), never a lane's sync merges.
+    expect(step?.run).toContain('.head_sha != \\"$HEAD_SHA\\"');
+    expect(step?.run).toContain(".parents[0].sha");
+    expect(step?.run).toContain("c = p[c]");
     // It runs before the gate's own verdict, so its lines are in the summary of a red run too.
     const names = (lane.steps ?? []).map((x) => x.name);
     expect(names.indexOf("Merges this run covers")).toBeLessThan(names.indexOf("Every job passed, or was not needed"));

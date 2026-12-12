@@ -2799,8 +2799,12 @@ jobs:
           fi
           base="${prev%% *}"; run="${prev##* }"
           gh api "repos/$REPO/compare/$base...$HEAD_SHA" --jq '.status' > status.txt 2>/dev/null || echo unknown > status.txt
+          # The branch's own line only: from this head back along each commit's first parent to the base, newest first. A lane's
+          # merge of the branch into itself (inside a merged lane) is not one of the branch's merges.
           gh api --paginate "repos/$REPO/compare/$base...$HEAD_SHA?per_page=100" \
-            --jq '.commits[] | select((.parents | length) > 1) | "\(.sha[0:10]) \(.commit.message | split("\n")[0] | .[0:140])"' > merges.txt 2>/dev/null || true
+            --jq '.commits[] | "\(.sha) \(.parents[0].sha) \(.parents | length) \(.commit.message | split("\n")[0] | .[0:140])"' > commits.txt 2>/dev/null || true
+          awk -v head="$HEAD_SHA" '{ c = $1; p[c] = $2; k[c] = $3; sub(/^[^ ]+ [^ ]+ [^ ]+ ?/, ""); s[c] = $0 }
+            END { c = head; while (c in p) { print substr(c, 1, 10) " " s[c] (k[c] > 1 ? "" : " (a direct commit)"); c = p[c] } }' commits.txt > merges.txt
           n=$(grep -c . merges.txt || true)
           echo "merges covered: $n since ${base:0:10} (run $run, the last completed full run; this head is $(cat status.txt) of it)"
           head -60 merges.txt
