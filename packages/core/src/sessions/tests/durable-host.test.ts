@@ -2340,6 +2340,27 @@ describe("DurableSessionHost: the person's Stop takes their waiting messages out
     expect(again.waiting("b_alpha")).toBe(0);
   });
 
+  test("another session's message queued in an agent session the person stopped still runs, once", async () => {
+    const { host } = durable();
+    host.open(botSpec, new FakeSessionDriver());
+    const d = new FakeSessionDriver({ canFold: false });
+    host.open({ id: "a_one", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", backend: "fake" }, d);
+    await host.sendUser("a_one", user("go"));
+    await flush();
+    expect(await host.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "hello" })).toMatchObject({ disposition: "queued" });
+    await host.interrupt("a_one", { by: "user" });
+    await flush();
+    await host.sendUser("a_one", user("next"));
+    await flush();
+    for (let i = 0; i < 3 && host.get("a_one")?.status === "prompting"; i++) {
+      d.end();
+      await flush();
+    }
+    expect(d.turns.map((t) => textOf(t.input))).toEqual(["go", "hello", "next"]);
+    expect(host.history("a_one").filter((r) => r.type === "driver" && r.event.type === "inputs_dropped")).toEqual([]);
+    expect(host.history("b_alpha").some((r) => r.type === "input" && r.input.from === "notice")).toBe(false);
+  });
+
   test("an interrupt that isn't the person's (the lease going) takes nothing out of line and marks nothing", async () => {
     const { host, d } = await aThenB();
     await host.interrupt("b_alpha");

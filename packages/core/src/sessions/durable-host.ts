@@ -1257,14 +1257,16 @@ export class DurableSessionHost implements SessionHost {
   }
 
   /** The person's Stop on what waits in line: their own messages come out of it, recorded not run; another session's wait
-   *  for the next turn (recorded put back as notes, so a restart agrees). */
+   *  for the next turn (recorded put back as notes, so a restart agrees) where the driver takes what waits as folds. One that
+   *  can't fold (an ACP agent) never takes them: there they stay in line and run as their own turns, as before the Stop. */
   #holdLine(s: Hosted): void {
-    if (s.queue.length === 0) return;
     const mine = s.queue.filter((i) => i.input.from === "user");
+    if (mine.length === 0 && s.driver?.canFold !== true) return;
     const others = s.queue.filter((i) => i.input.from !== "user");
-    s.queue = [];
+    const wait = s.driver?.canFold === true;
+    s.queue = wait ? [] : others;
     this.#dropItems(s, mine, STOPPED_BEFORE_RUN_WHY);
-    this.#putBack(s, others, { wait: true });
+    if (wait) this.#putBack(s, others, { wait: true });
   }
 
   /** `TaskStop`, or the session ending. A synced copy of a session another computer runs is stopped there
@@ -2397,7 +2399,7 @@ export class DurableSessionHost implements SessionHost {
     this.#closeOpenCalls(s, running.openCalls);
     // What the turn didn't take goes back in line before its end is recorded: a crash between the two leaves the turn
     // running in the log, and the next start puts back only what isn't back yet.
-    this.#putBack(s, back, { wait: stopped });
+    this.#putBack(s, back, { wait: stopped && s.driver?.canFold === true });
     // The person's own messages of it the model never took: recorded not run, so the conversation says so.
     if (stopped) this.#dropItems(s, untaken.filter((i) => i.input.from === "user"), STOPPED_BEFORE_RUN_WHY);
     // An agent's report of this turn, owed before the turn's end is recorded (a crash between the two delivers it at the
@@ -2458,7 +2460,8 @@ export class DurableSessionHost implements SessionHost {
   #reportText(s: Hosted, end: Partial<TurnEnd>): string {
     if (end.reason !== "interrupted") return end.text ?? "";
     const why = s.releasing ? "MOSS stopped while it worked (a restart or a shutdown)" : "the person interrupted it";
-    const waiting = s.queue.length > 0 || s.pending.length > 0;
+    // Only what waits in line starts a turn: notes, and what a Stop set to wait, join the next one.
+    const waiting = s.queue.length > 0;
     return `Cut off: ${why}. ${waiting ? "The cut turn was not resumed; a message waiting for it starts its next turn." : "It was not resumed; message it to go on."}${end.text === undefined || end.text === "" ? "" : `\n\n${end.text}`}`;
   }
 
