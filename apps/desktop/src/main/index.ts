@@ -2579,7 +2579,7 @@ function startWindowSeam(): void {
           const b = w.getBounds();
           const d = screen.getDisplayMatching(b);
           const off = w.webContents.isOffscreen();
-          log(`window: the test seam reads the main window: shown ${yes(w.isVisible())}, minimized ${yes(w.isMinimized())}, focused ${yes(w.isFocused())}, offscreen ${yes(off)}, painting ${off ? yes(w.webContents.isPainting()) : "n/a"}, frame rate ${off ? w.webContents.getFrameRate() : "n/a"}, throttled ${yes(w.webContents.getBackgroundThrottling())}, bounds ${b.x},${b.y} ${b.width}x${b.height}, display ${d.bounds.width}x${d.bounds.height} at ${d.bounds.x},${d.bounds.y} scale ${d.scaleFactor}`);
+          log(`window: the test seam reads the main window: shown ${yes(w.isVisible())}, minimized ${yes(w.isMinimized())}, focused ${yes(w.isFocused())}, offscreen ${yes(off)}, painting ${off ? yes(w.webContents.isPainting()) : "n/a"}, frame rate ${off ? w.webContents.getFrameRate() : "n/a"}, throttled ${yes(w.webContents.getBackgroundThrottling())}, bounds ${b.x},${b.y} ${b.width}x${b.height}, display ${d.bounds.width}x${d.bounds.height} at ${d.bounds.x},${d.bounds.y} scale ${Math.round(d.scaleFactor * 100) / 100}`);
         }
       }
     }, 100).unref?.();

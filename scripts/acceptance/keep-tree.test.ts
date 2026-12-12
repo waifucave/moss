@@ -49,6 +49,6 @@ test("past the cap the rest are counted and said, not copied; a link is not foll
   const kept = keepTree(from, join(root, "kept"), 250);
   expect(kept.files).toBe(2);
   expect(kept.bytes).toBe(200);
-  expect(kept.notes).toEqual([`1 file(s) under ${from} not kept: past 0 MiB in all`]);
+  expect(kept.notes).toEqual([`1 file(s) under ${from} not kept: past 250 bytes in all`]);
   expect(existsSync(join(root, "kept", "link.ndjson"))).toBe(false);
 });

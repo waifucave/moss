@@ -48,6 +48,7 @@ export function keepTree(from: string, to: string, maxBytes = 512 * 1024 * 1024)
     }
   };
   walk(from, to);
-  if (over > 0) out.notes.push(`${over} file(s) under ${from} not kept: past ${Math.round(maxBytes / (1024 * 1024))} MiB in all`);
+  const cap = maxBytes >= 1024 * 1024 ? `${Math.round(maxBytes / (1024 * 1024))} MiB` : `${maxBytes} bytes`;
+  if (over > 0) out.notes.push(`${over} file(s) under ${from} not kept: past ${cap} in all`);
   return out;
 }
