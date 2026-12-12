@@ -1,7 +1,7 @@
 // The panel: the frame on the page the host half answers, the line for a session on another computer, a Reload bar when
 // the engine started the server again, the beat while it is open and the release when it closes. A fake plugin API; no
 // server, no editor, no network.
-import { runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { bridgeCalls, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { EditorPanel } from "../client";
@@ -46,6 +46,16 @@ describe("the MOSS Editor panel", () => {
     const frame = document.querySelector('iframe[data-vscode="frame"]') as HTMLIFrameElement;
     expect(frame.getAttribute("src")).toBe(READY.src);
     expect(screen.queryByText("Reload")).toBeNull();
+  });
+
+  test("a shown editor does not hold the window awake: the shell asks about unsaved work for no tab change or close", async () => {
+    const f = fakes(READY);
+    const view = mount(f);
+    await flush();
+    expect(document.querySelector("iframe")).not.toBeNull();
+    expect(bridgeCalls("holdAwake")).toEqual([]);
+    view.unmount();
+    expect(bridgeCalls("holdAwake")).toEqual([]);
   });
 
   test("a session on another computer shows the line and no frame", async () => {

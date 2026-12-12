@@ -3,7 +3,7 @@
 // (`when.session`). The host half starts the server (the first time it fetches the editor), shares it between panels and
 // stops it 15 minutes after the last one closed; this half asks it for the page, says it is still open, and shows a Reload
 // bar when the engine started the server again.
-import { useHoldAwake, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState } from "react";
 import { BEAT_MS, elsewhereLine, RESTARTED_EVENT, type OpenAnswer } from "../shared/protocol";
 
@@ -31,8 +31,6 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
   /** Bumped when a beat finds the server on a new page: the frame is made anew, with no second open. */
   const [frame, setFrame] = useState(0);
   const [restarted, setRestarted] = useState(false);
-  // The editor is a running program (its terminals, its extensions, work not yet saved): while it is shown it isn't put to sleep.
-  useHoldAwake(view.kind === "ready");
 
   useEffect(() => {
     let live = true;
