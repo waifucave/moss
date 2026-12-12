@@ -183,7 +183,7 @@ export class TreeService {
         const parsed = TREE_PEER_PARAMS[method].safeParse(raw);
         if (!parsed.success) throw new ContractError("invalid", `${method}: ${parsed.error.issues[0]?.message ?? "bad params"}`);
         // The calling computer's fencing token, against this computer's own lease (`fencing.ts`).
-        checkActFence(opts.fence, (parsed.data as { fence?: unknown }).fence, method);
+        checkActFence(opts.fence, (parsed.data as { fence?: unknown }).fence, method, from);
         const p = parsed.data as { session?: string; level?: Level; answer?: z.infer<typeof SignedCardAnswer>; grant?: string };
         // The receiver stamps who the call is for (review N2): a peer, for the session it names, never the user.
         const as: Caller = { kind: "peer", device: from, ...(p.session === undefined ? {} : { sessionId: p.session }) };
