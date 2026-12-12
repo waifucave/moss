@@ -567,6 +567,73 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
     }
   }, 300_000);
 
+  test("past the cached record's end with the handshake service down and both links up, the main computer's Read tool reads a file on the other computer, and the other computer's Read of the main's file is still refused not_main", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-m15-window-")));
+    const hs = startFakeHandshake({ registrationsPerMinute: 100 });
+    services.push(hs);
+    const a = await engine(root, "Alpha", 0, undefined, undefined, hs, { timings: LEASE_TIMINGS });
+    const b = await engine(root, "Beta", 0, undefined, undefined, hs, { timings: LEASE_TIMINGS });
+    try {
+      await pairEngines(a, b);
+      const lease = (e: Engine) => e.daemon.mossParts.links()!.main!.lease;
+      const look = () => [["Alpha", a], ["Beta", b]].map(([n, x]) => {
+        const e = x as Engine;
+        const l = lease(e);
+        const k = l.known();
+        return `${n as string}: scope=${l.scopeId()} holds=${l.holds()} canAct=${l.canAct()} known=${k.holder?.slice(0, 6) ?? "-"}@${k.epoch} left=${k.expiresAt === null ? "-" : `${Math.round((k.expiresAt - Date.now()) / 1000)}s`} reachable=${l.reachable} links=[${e.daemon.mossParts.links()!.transport.links().map((v) => (v.up ? "up" : "down")).join(",")}]`;
+      }).join("; ");
+      const wait = <T>(what: string, f: () => T | undefined | Promise<T | undefined>, ms?: number) => until(what, async () => { lastSeenText = look(); return f(); }, ms);
+      // 1. The group formed on both, the lease on its scope, and one engine holds it and acts.
+      await wait("the group's lease scope on both", () => ([a, b].every((e) => e.daemon.mossParts.links()!.registry.group() !== undefined && lease(e).hasScope()) ? true : undefined), 90_000);
+      await wait("exactly one engine holding the lease and acting", () => ([a, b].filter((e) => lease(e).holds() && lease(e).canAct()).length === 1 ? true : undefined), 90_000);
+      const [holder, other, holderName, otherName] = lease(a).holds() ? [a, b, "Alpha", "Beta"] as const : [b, a, "Beta", "Alpha"] as const;
+      console.log(`[window] formed: ${look()}`);
+      writeFileSync(join(other.user, "kept-on-other.md"), "ON-THE-OTHER");
+      writeFileSync(join(holder.user, "kept-on-holder.md"), "ON-THE-HOLDER");
+      // The bot's Read tool, called on an engine for a file on the other computer's disk; what it read, or its refusal.
+      let call = 0;
+      const readThrough = async (from: Engine, path: string): Promise<string> => {
+        const ctx = { session: "b_alpha", sessionKind: "bot" as const, bot: "alpha", callId: `m15-read-${++call}` };
+        try {
+          const r = await from.daemon.mossParts.node()!.tools.run("Read", { file_path: path }, ctx);
+          return `${r.isError ? "error" : "read"} on ${r.computer}: ${JSON.stringify(r.output)}`;
+        } catch (e) {
+          return `${isContractError(e) ? e.code : "error"}: ${e instanceof Error ? e.message : String(e)}`;
+        }
+      };
+      // 2. With the service up, the holder's Read of the other's file is read there.
+      const before = await wait("the holder reading the other's file with the service up", async () => {
+        const r = await readThrough(holder, `home/${otherName}/kept-on-other.md`);
+        lastSeenText = `${lastSeenText} | ${r}`;
+        return r.startsWith("read ") ? r : undefined;
+      }, 30_000);
+      console.log(`[window] with the service up: ${before}`);
+      expect(before).toContain("ON-THE-OTHER");
+      // 3. The handshake service stops answering; the engines' own link stays up.
+      services.splice(services.indexOf(hs), 1);
+      hs.stop();
+      await wait("the holder finding the service out of reach", () => (lease(holder).reachable === false ? true : undefined), 30_000);
+      // 4. Well past the record the holder last renewed, on both engines' cached records.
+      const recordEnd = Math.max(lease(holder).known().expiresAt ?? Date.now(), lease(other).known().expiresAt ?? Date.now());
+      await wait("well past the cached record's end", () => (Date.now() > recordEnd + 8_000 ? true : undefined), 60_000);
+      console.log(`[window] past the record's end: ${look()}`);
+      const linkUp = (e: Engine) => e.daemon.mossParts.links()!.transport.links().some((x) => x.up);
+      expect({ holderLink: linkUp(holder), otherLink: linkUp(other), holderActs: lease(holder).canAct(), otherActs: lease(other).canAct() })
+        .toEqual({ holderLink: true, otherLink: true, holderActs: true, otherActs: false });
+      // 5. The holder's Read of the other's file is read there, in one call.
+      const during = await readThrough(holder, `home/${otherName}/kept-on-other.md`);
+      console.log(`[window] ${holderName} (the holder) reads ${otherName}'s file: ${during}`);
+      expect(during).toStartWith(`read on ${otherName}: `);
+      expect(during).toContain("ON-THE-OTHER");
+      // 6. The other computer's Read of the holder's file is refused, as before this window.
+      const refused = await readThrough(other, `home/${holderName}/kept-on-holder.md`);
+      console.log(`[window] ${otherName} (not the holder) reads ${holderName}'s file: ${refused}`);
+      expect(refused).toStartWith("not_main: ");
+    } finally {
+      for (const e of [a, b]) { e.app.close(); e.terminal.close(); }
+    }
+  }, 300_000);
+
   // Open: the owner decides how a computer signed in to the account and one with no account share the bots (case c)
   test.failing("a computer signed in to the account and one with no account, paired with no restart, run the bot on exactly one of them, and it stays one", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-m13-mixed-")));
