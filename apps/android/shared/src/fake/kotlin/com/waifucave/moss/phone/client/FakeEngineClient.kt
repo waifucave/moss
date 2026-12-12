@@ -456,10 +456,11 @@ class FakeTabWatch(pieces: List<TabPiece>, override val relayed: Boolean = false
 
     /** The next `take` waits until [releaseTake] (the computer is slow to answer). */
     fun gateTake() { takeGate = CompletableDeferred() }
-    fun releaseTake() { takeGate?.complete(Unit) }
+    fun releaseTake() { takeGate?.complete(Unit); takeGate = null }
 
     override suspend fun take() {
-        takeGate?.let { takeGate = null; it.await() }
+        // The gate stays set while the take waits on it, so [releaseTake] finds it; a take after the release does not wait.
+        takeGate?.await()
         if (refusesTake) throw TakeRefused()
         held = true
         takes += 1
