@@ -81,6 +81,8 @@ export interface AgentRows {
   missingProgram?(id: string): Promise<string | undefined>;
   /** Why an agent placed on another computer can't be reached ("Laptop is off", or removed; `AgentManager.placedOff`). */
   placedOff?(id: string): Promise<string | undefined>;
+  /** A stopped agent a message would start again. */
+  resumable?(id: string): boolean;
 }
 
 export interface BotToolsDeps {
@@ -169,10 +171,10 @@ function what(disposition: Disposition, waitingFor?: string, waitingForBackend?:
 }
 
 /** One line of `ListAgents`. */
-export function describeSession(v: SessionView, botName: (id: string) => string | undefined, self: string, waitingForBackend?: (id: string) => string | undefined): string {
+export function describeSession(v: SessionView, botName: (id: string) => string | undefined, self: string, waitingForBackend?: (id: string) => string | undefined, resumable?: (id: string) => boolean): string {
   const parts = [v.id, v.kind];
   if (v.bot !== undefined) parts.push(`bot ${botName(v.bot) ?? v.bot}${botName(v.bot) !== undefined && botName(v.bot) !== v.bot ? ` (${v.bot})` : ""}`);
-  parts.push(v.status + (v.failure ? ` (${v.failure})` : ""));
+  parts.push(v.status + (v.failure ? ` (${v.failure})` : "") + (v.status === "stopped" && resumable?.(v.id) === true ? ", resumable" : ""));
   if (waitingForBackend?.(v.id) !== undefined) parts.push(AGENT_PROGRAM_MISSING.replace(/^waits: /, "a message waits: "));
   parts.push(`on ${v.computer}`);
   if (v.backend) parts.push(`backend ${v.backend}`);
@@ -249,7 +251,7 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
           if (view === undefined) return fail(`No bot or session "${to}". ListAgents shows who is running.`);
           const refused = sendMessageRefusal(from, view, wrote);
           if (refused !== undefined) return fail(refused);
-          if (isEnded(view)) return fail(`The session ${target} has ended (${host.endedWhy?.(target) ?? view.status}); it takes no messages.`);
+          if (isEnded(view) && deps.agents?.resumable?.(target) !== true) return fail(`The session ${target} has ended (${host.endedWhy?.(target) ?? view.status}); it takes no messages.`);
           // A session an outside client drives answers MOSS's messages with a refusal: refused here, before "Sent".
           const client = host.drivenFrom?.(target);
           if (client !== undefined) return fail(`This session is driven from ${client}: message it there.`);
@@ -297,13 +299,13 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
         const agentRows = deps.agents?.list();
         const sessions = agentRows === undefined ? host.list() : [...host.list().filter((v) => v.kind !== "agent"), ...agentRows];
         const all = sessions
-          .filter((v) => !isEnded(v))
+          .filter((v) => !isEnded(v) || (v.status === "stopped" && deps.agents?.resumable?.(v.id) === true))
           .filter((v) => kind === undefined || v.kind === kind)
           .filter((v) => bot === undefined || v.bot === bot)
           .filter((v) => v.kind !== "bot" || (v.bot !== undefined && bots.has(v.bot)))
           .sort((a, b) => rank(a) - rank(b) || a.startedAt - b.startedAt);
         if (all.length === 0) return { text: "No running sessions match.", isError: false };
-        const shown = all.slice(0, LIST_AGENTS_MAX).map((v) => describeSession(v, (id) => names.get(id), sessionId, deps.agents?.waitingForBackend?.bind(deps.agents)));
+        const shown = all.slice(0, LIST_AGENTS_MAX).map((v) => describeSession(v, (id) => names.get(id), sessionId, deps.agents?.waitingForBackend?.bind(deps.agents), deps.agents?.resumable?.bind(deps.agents)));
         if (all.length > LIST_AGENTS_MAX) shown.push(`… and ${all.length - LIST_AGENTS_MAX} more; narrow it with kind or bot.`);
         return { text: shown.join("\n"), isError: false };
       },

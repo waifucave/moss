@@ -68,6 +68,8 @@ export interface EngineMessengerWorld extends Omit<SessionMessengerWorld, "deliv
   missingProgram?(session: string): Promise<string | undefined>;
   /** Why an agent placed on another computer can't be reached ("Laptop is off", or removed; `AgentManager.placedOff`). */
   placedOff?(session: string): Promise<string | undefined>;
+  /** A stopped session a message would start again (`DurableSessionHost.canResume`). */
+  resumable?(session: string): boolean;
 }
 
 /** The refusal for a message to an agent whose program isn't installed: said at send time, never run and failed. */
@@ -207,7 +209,7 @@ export class EngineSessionMessenger implements SessionMessenger {
     if (target === undefined || reachRefusal(me, target, wrote) !== undefined) {
       return { refused: input.data.to === undefined ? "The session that started you can't be messaged now." : `No session you may message is "${input.data.to.trim()}"; ListSessions lists the ones you may.` };
     }
-    if (isEnded(target)) {
+    if (isEnded(target) && this.#world.resumable?.(to) !== true) {
       const why = this.#world.endedWhy?.(to);
       return { refused: `${to} has ended${why === undefined ? "" : ` (${why})`}; it takes no messages.` };
     }
