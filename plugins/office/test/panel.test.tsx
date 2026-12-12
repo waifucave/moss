@@ -407,12 +407,13 @@ describe("a save the host half refuses (content the editor can't keep)", () => {
     const w = world({ refuse: "pictures (2), comments" });
     const { c, editor } = await ready(w);
     await c.openBytes("Budget.xlsx", zip(10), { kind: "path", path: "home/S/p/Budget.xlsx" });
-    editor.dirty = false;
+    editor.dirty = true;
+    editor.tell();
     const r = await c.save(true);
     expect(r).toEqual({ saved: false, reason: `${SAVE_REFUSED_LINE} (missing: pictures (2), comments)` });
     expect(c.view.note).toEqual({ text: "This document has content the editor can't keep: use Save as", error: true, saveAs: true, missing: "pictures (2), comments" });
     expect(editor.savedNames).toEqual([]);
-    // The editor's own Save counted the document as saved; the panel does not.
+    // The editor's own Save counted the document as saved; the panel does not: it was unsaved before, and stays so.
     expect(c.view.dirty).toBe(true);
     editor.tell();
     expect(c.view.dirty).toBe(true);
@@ -430,7 +431,9 @@ describe("a save the host half refuses (content the editor can't keep)", () => {
     expect(refusalLine({ kinds: "pictures (2), comments", how: "removed" })).toBe(line);
     expect(await c.save(true)).toEqual({ saved: false, reason: line });
     expect(c.view.note).toEqual({ text: line, error: true, saveAs: true });
-    expect(c.view.dirty).toBe(true);
+    // A document that was clean before the refused Save is clean after it: no unsaved prompt that wasn't there.
+    expect(c.view.dirty).toBe(false);
+    expect(c.state().dirty).toBe(false);
     c.dispose();
   });
 

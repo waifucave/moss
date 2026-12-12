@@ -145,8 +145,9 @@ const OTHERS: readonly Unit[] = [
   { id: "computers", rows: [...COMPUTERS_STEPS, ...MOUNT_STEPS, ...COMPUTERS_LAST_STEPS], phase: "parallel", estimate: 150, ownHome: true },
   // The Office plugin (office-step.ts): the engine downloads its three editors on the runner, so it keeps to a unit of its own.
   // Measured at 520 s over rows 177 to 184 (run 48898670614, the second-open and picture rows failing early), and the row for a
-  // second file over an edited one and the two for a panel opened again add to it: 650.
-  { id: "office", rows: OFFICE_STEPS, phase: "parallel", estimate: 650 },
+  // second file over an edited one and the two for a panel opened again add to it: 650. The two rows of the save guard (a file
+  // the editor can't keep refused in four editors' fixtures, and Save as) add about 60 s each, not yet measured: 770.
+  { id: "office", rows: OFFICE_STEPS, phase: "parallel", estimate: 770 },
   { id: "cold", rows: [COLD_START_STEP], phase: "serial", estimate: 16 },
   { id: "idle", rows: [IDLE_STEP], phase: "serial", estimate: 45 },
   // lane HS: the background host's rows start their own daemon (and the host) on a home no other unit has used: beside other

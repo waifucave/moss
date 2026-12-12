@@ -443,6 +443,8 @@ export class PanelController {
   /** The save itself, run after any open ahead of it: the plan (name, target, format) is read here, not when Save was pressed. */
   async #save(fromPress: boolean): Promise<SaveAnswer | { saveAs: string }> {
     const a = this.#o.app;
+    // A refused Save leaves the panel as unsaved as it was: the editor's own Save counts the document as saved, but nothing was.
+    const wasDirty = this.view.dirty;
     const plan = planSave(a, { name: this.view.name ?? "", ...(this.view.target !== undefined ? { target: this.view.target } : {}) });
     if (plan.action === "save-as") {
       if (fromPress) return { saveAs: plan.suggestedName };
@@ -465,7 +467,7 @@ export class PanelController {
       this.#update({ note: { text: `Saved to ${to}.` } });
       return { saved: true, name: targetName(plan.target), to };
     } catch (e) {
-      if (e instanceof SaveRefused) return this.#refuse(e.refused, true);
+      if (e instanceof SaveRefused) return this.#refuse(e.refused, wasDirty);
       this.#update({ note: { text: `Not saved: ${message(e)}`, error: true } });
       return { saved: false, reason: message(e) };
     } finally {
@@ -473,11 +475,12 @@ export class PanelController {
     }
   }
 
-  /** A Save refused with the file as it was: the line, what is missing, and Save as… offered. With `asked`, the editor's own
-   *  Save ran and counted the document as saved: it isn't, so it stays unsaved here. */
-  #refuse(r: Refused, asked: boolean): SaveAnswer {
-    if (asked) this.#unwritten = true;
-    this.#update({ ...(asked ? { dirty: true } : {}), note: { text: refusalLine(r), error: true, saveAs: true, ...(r.how === undefined ? { missing: r.kinds } : {}) } });
+  /** A Save refused with the file as it was: the line, what is missing, and Save as… offered. With `stillUnsaved`, the document
+   *  was unsaved before the Save, and the editor's own Save ran and counted it as saved: it isn't, so it stays unsaved here
+   *  (a document that was clean stays clean: no unsaved prompt that wasn't there). */
+  #refuse(r: Refused, stillUnsaved: boolean): SaveAnswer {
+    if (stillUnsaved) this.#unwritten = true;
+    this.#update({ ...(stillUnsaved ? { dirty: true } : {}), note: { text: refusalLine(r), error: true, saveAs: true, ...(r.how === undefined ? { missing: r.kinds } : {}) } });
     return { saved: false, reason: refusalText(r) };
   }
 
