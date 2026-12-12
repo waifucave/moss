@@ -5,7 +5,7 @@ import { runDevice, typedWords, type DeviceConn } from "./device-cli";
 const WORDS = ["amber", "river", "stone", "cloud"];
 
 /** A daemon that answers as the engine does for the `cli` role, and says the pairing's steps as events. */
-function fakeDaemon(o: { joinWords?: boolean; end?: "done" | "failed"; mainHolder?: string } = {}) {
+function fakeDaemon(o: { joinWords?: boolean; end?: "done" | "failed"; mainHolder?: string; main?: string } = {}) {
   const calls: { method: string; params: unknown }[] = [];
   let listener: (ev: Record<string, unknown>) => void = () => {};
   const say = (ev: Record<string, unknown>) => queueMicrotask(() => listener(ev));
@@ -29,7 +29,7 @@ function fakeDaemon(o: { joinWords?: boolean; end?: "done" | "failed"; mainHolde
         case "device.pair.cancel": return { ok: true } as T;
         case "device.list": return { devices: [{ id: "d1", name: "Server", isThis: true, runsCore: true }, { id: "d2", name: "Laptop", runsCore: true }] } as T;
         case "device.revoke": return { applied: true } as T;
-        case "main.get": return { lease: { holder: o.mainHolder === undefined ? null : o.mainHolder } } as T;
+        case "main.get": return { lease: { ...(o.main === undefined ? {} : { main: o.main }), holder: o.mainHolder === undefined ? null : o.mainHolder } } as T;
         // This computer from its own terminal: at once; another computer: its own sealed card there.
         case "main.set": return ((params as { device: string }).device === "d1" ? { applied: true } : { applied: false, card: "card_x" }) as T;
         case "computer.peerFolders": return { unchecked: [{ path: "C:\\Users\\me\\proj", why: "a\u202enote", at: 1 }], readable: true } as T;
@@ -112,6 +112,13 @@ describe("moss device main (lane XC 5c: the person's way back after a main compu
     expect((await runDevice(["main"], fakeDaemon().conn, io([]))).output).toContain("no computer is the main one now");
     expect((await runDevice(["main"], fakeDaemon({ mainHolder: "d1" }).conn, io([]))).output).toBe("Server (this computer) is the main computer");
     expect((await runDevice(["main"], fakeDaemon({ mainHolder: "d2" }).conn, io([]))).output).toBe("Laptop is the main computer");
+  });
+
+  test("a chosen main that can't be confirmed is named; another computer holding the lease is said in one clause", async () => {
+    expect((await runDevice(["main"], fakeDaemon({ main: "d2" }).conn, io([]))).output).toBe("Laptop is the main computer, but it can't be reached right now");
+    expect((await runDevice(["main"], fakeDaemon({ main: "d1" }).conn, io([]))).output).toBe("Server (this computer) is the main computer, but it can't be confirmed right now");
+    expect((await runDevice(["main"], fakeDaemon({ main: "d2", mainHolder: "d1" }).conn, io([]))).output).toBe("Laptop is the main computer; Server (this computer) runs your bots for now");
+    expect((await runDevice(["main"], fakeDaemon({ main: "d2", mainHolder: "d2" }).conn, io([]))).output).toBe("Laptop is the main computer");
   });
 
   test("main set asks y/N; this computer is made the main at once, another waits for its own card; nothing on a no", async () => {
