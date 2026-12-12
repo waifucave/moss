@@ -105,6 +105,72 @@ export async function until<T>(what: string, ms: number, probe: () => Promise<T 
 
 /** The moss tree's documents (the shell, the sidebar, the Plugins page), and Alpha's own frames (her controls). */
 export const treeDocs = async (cdp: Cdp) => (await cdp.documents()).filter((d) => d.url.startsWith("moss-plugin://moss/") || d.url.startsWith("moss-plugin://alpha"));
+/** An added (plugin) panel put open or closed by its title, wherever the bar shows it: the shell gives a button of its own to only
+ *  the first three added panels and puts the rest in its "Other panels" menu, so no step may count on a panel's bar button. The bar
+ *  button is pressed when there is one, else the menu is opened and the title picked. Idempotent (a panel already as asked is left).
+ *  Says which way it went; on failure it names the ways it tried and the toggles it saw. */
+export async function setOwnPanel(cdp: Cdp, title: string, open: boolean, ms = 45_000): Promise<"bar" | "menu" | "already"> {
+  const want = open ? "false" : "true";
+  const bar = `button.cl-panel-toggle[aria-label=${JSON.stringify(title)}]`;
+  const item = "[role=menuitemcheckbox]";
+  const tried: string[] = [];
+  return until(`the ${title} panel ${open ? "opened" : "closed"} (its bar button, else the Other panels menu)`, ms, async () => {
+    for (const d of await treeDocs(cdp)) {
+      const on = await cdp.evaluate(d.session, `(() => { const b = document.querySelector(${JSON.stringify(bar)}); return b ? b.getAttribute('aria-pressed') : null; })()`).catch(() => null);
+      if (on === (open ? "true" : "false")) return "already" as const;
+      const c = on === want ? await cdp.centerOf(d.session, `${bar}[aria-pressed=${want}]`).catch(() => undefined) : undefined;
+      if (c !== undefined) {
+        await cdp.click(d.session, c.x, c.y);
+        await sleep(700);
+        tried.push("bar button");
+        return "bar" as const;
+      }
+    }
+    for (const d of await treeDocs(cdp)) {
+      const checked = await cdp.evaluate(d.session, `(() => { const b = [...document.querySelectorAll(${JSON.stringify(item)})].find((e) => (e.innerText || '').trim() === ${JSON.stringify(title)}); return b ? b.getAttribute('aria-checked') : null; })()`).catch(() => null);
+      if (checked === (open ? "true" : "false")) return "already" as const;
+      const c = checked === (open ? "false" : "true") ? await cdp.centerOf(d.session, item, `=${title}`).catch(() => undefined) : undefined;
+      if (c !== undefined) {
+        await cdp.click(d.session, c.x, c.y);
+        await sleep(700);
+        tried.push("Other panels menu item");
+        return "menu" as const;
+      }
+      const menu = await cdp.centerOf(d.session, "[data-own-menu][aria-expanded=false]").catch(() => undefined);
+      if (menu !== undefined && checked === null) {
+        await cdp.click(d.session, menu.x, menu.y);
+        await sleep(500);
+        tried.push("Other panels menu opened");
+      }
+    }
+    return undefined;
+  }, async () => `tried: ${tried.join(", ") || "nothing found to press"}; the toggles: ${(await Promise.all((await treeDocs(cdp)).map((d) => cdp.evaluate(d.session, "[...document.querySelectorAll('.cl-panel-toggle, [role=menuitemcheckbox]')].map((b) => (b.getAttribute('aria-label') || (b.innerText || '').trim()) + '=' + (b.getAttribute('aria-pressed') ?? b.getAttribute('aria-checked'))).join(',')").catch(() => "")))).filter(Boolean).join(" | ")}`);
+}
+
+/** One press on an added panel's button as it stands (open or closed), wherever the bar shows it: false when it is nowhere to be found. */
+export async function pressOwnPanel(cdp: Cdp, title: string): Promise<boolean> {
+  const bar = `button.cl-panel-toggle[aria-label=${JSON.stringify(title)}]`;
+  for (const d of await treeDocs(cdp)) {
+    const c = await cdp.centerOf(d.session, bar).catch(() => undefined);
+    if (c !== undefined) { await cdp.click(d.session, c.x, c.y); return true; }
+  }
+  for (const d of await treeDocs(cdp)) {
+    let c = await cdp.centerOf(d.session, "[role=menuitemcheckbox]", `=${title}`).catch(() => undefined);
+    if (c === undefined) {
+      const menu = await cdp.centerOf(d.session, "[data-own-menu][aria-expanded=false]").catch(() => undefined);
+      if (menu === undefined) continue;
+      await cdp.click(d.session, menu.x, menu.y);
+      await sleep(500);
+      c = await cdp.centerOf(d.session, "[role=menuitemcheckbox]", `=${title}`).catch(() => undefined);
+    }
+    if (c !== undefined) { await cdp.click(d.session, c.x, c.y); return true; }
+  }
+  return false;
+}
+
+export const openOwnPanel = (cdp: Cdp, title: string, ms?: number) => setOwnPanel(cdp, title, true, ms);
+export const closeOwnPanel = (cdp: Cdp, title: string, ms?: number) => setOwnPanel(cdp, title, false, ms);
+
 /** The window's own sidebar's items: the stock sidebar is beside every tab, Alpha's too (Bots doesn't offer a bot the sidebar). */
 export const SIDEBAR_ITEMS = ".cl-sidebar button, .cl-sidebar a, .cl-sidebar [role=link]";
 export const layerDocs = async (cdp: Cdp, id: string) => (await cdp.documents()).filter((d) => d.url.startsWith(`moss-plugin://${id}/`));
