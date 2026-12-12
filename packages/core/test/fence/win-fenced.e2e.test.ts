@@ -2919,8 +2919,11 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     const m = /pf=([^|]*)\|sd=([^|]*)\|un=([^|]*)\|arch=([^|]*)\|cpus=([^|]*)\|data=([^\r\n]*)/.exec(r.text);
     expect(m).not.toBeNull();
     for (let i = 1; i <= 6; i++) expect((m![i] ?? "").trim(), `variable ${i}`).not.toBe("");
-    // USERNAME is the account the command runs as (whoami says it: DOMAIN\name).
-    const who = /([^\s\\]+\\([^\s\\]+))\s*$/.exec(r.text.trim());
-    expect(who?.[2]?.toLowerCase()).toBe(m![3]!.trim().toLowerCase());
+    // USERNAME is the account the command runs as. whoami says it on the last line: Git Bash's own whoami prints the name
+    // alone, Windows' whoami.exe prints DOMAIN\name, so the part after the last backslash is the name either way.
+    const lastLine = r.text.trim().split(/\r?\n/).pop()!.trim();
+    const who = lastLine.slice(lastLine.lastIndexOf("\\") + 1);
+    expect(who).not.toBe("");
+    expect(who.toLowerCase()).toBe(m![3]!.trim().toLowerCase());
   }, 300_000);
 });
