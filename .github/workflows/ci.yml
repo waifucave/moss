@@ -290,6 +290,13 @@ jobs:
         if: ${{ !cancelled() && env.DAEMON == 'true' }}
         run: bun scripts/build-daemon.ts --target ${{ matrix.target }} --smoke
 
+      # What a compiled program does with a promise nothing handles (Bun's default can differ from `bun run`'s), without and
+      # with the engine's guard: two probes compiled with the engine build's flags, each run once with a throwaway HOME. The
+      # bare one's exit code is printed; the guarded one must run on, say one line and exit 0.
+      - name: Daemon · a compiled program's answer to a promise nobody handles, with and without the engine's guard
+        if: ${{ !cancelled() && env.DAEMON == 'true' }}
+        run: bun scripts/ci/unhandled-rejection-compiled.ts
+
       # The live folders on a Mac, laid out as the release lays them out (lane MNM): the built moss-core and the mount helper
       # (native/mount/macos, built as scripts/release/build.ts builds it) in one `daemon/` folder, each signed ad hoc with the
       # release's identifier and options (scripts/release/lib.ts RESOURCE_BINARIES; not the Developer ID, no notarization).
