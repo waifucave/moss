@@ -198,7 +198,10 @@ export const SyncStream = utf16(256, 1).regex(/^[a-z][a-z-]*(:[A-Za-z0-9._:/-]+)
 /** What a peer's sync entry can never grant by itself (review N7): every §5.5 sensitive change. A plugin's OK, a
  *  computer's level, a saved rule, a raised routine level; adding or revoking a device and choosing the main computer;
  *  a development folder, a trusted repo, a connector permission; the 18+ confirmation; and a replaced provider
- *  credential. */
+ *  credential. The one exception is the owner's ruling of 2026-12-12 ("carry the OK"): the synced plugin list's record may
+ *  carry the person's OK for a plugin's tree (`plugin-ok`, kept here as the label of that card), and a computer counts it
+ *  only for the same tree hash, computed there from its own files, from a record and an OK of computers of the person's
+ *  now. A different or changed tree still asks. */
 export const PEER_STREAM_GRANTS = [
   "plugin-ok", "computer-level", "saved-rule", "routine-level-raise", "device-add", "device-revoke", "main-computer",
   "dev-folder", "repo-trust", "connector-permission", "adult-confirmation", "provider-credential",
