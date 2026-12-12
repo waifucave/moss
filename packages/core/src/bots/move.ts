@@ -13,6 +13,9 @@
 //       each names the bot's id in its `bot` field (`example-notes/bot` in the folder `example-notes--bot`), which must
 //       be the folder's. A bot folder or a user layer alone is not a record of a bot that ran, and neither is the
 //       conversation of an id a record the move didn't make holds (the person's own bot, live or archived).
+//       The move takes only what THIS home wrote: a conversation the sessions' sync copied here from another computer
+//       (`DurableSessionHost.ingest`: its log's first record carries `copiedFrom`) is never a record of a bot of this
+//       home, whatever its date, and is left where the sync put it.
 // A plugin installed after the first completion is none of these: the journal doesn't name it, the first run didn't
 // see it, and with records as the source nothing opens a plugin's bot, so the home holds no conversation or state file
 // of it dated before. It makes no bot (spec decision 101: no plugin ships a bot).
@@ -43,11 +46,12 @@
 // * a user layer that doesn't parse: its fields that do parse are taken (the user layer's own reader), the rest ignored;
 // * an unreadable journal: the move doesn't run, and `bot.move.status` says so (`held`, with the reason).
 // A `moved` or `kept` entry is final: the bot isn't brought back once the person archives it, or removes its files.
-import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { BOT_ARCHIVE_DIR, BOT_MOVE_JOURNAL, BOT_RECORD_FILE, BotMoveJournal, isAnyPluginId, pluginIdFromSegment, topPluginIdOf, type Text } from "@waifucave/moss-protocol";
 import type { PluginRecord, PluginRegistry } from "../contracts/plugin-registry";
 import type { BotEntry } from "../contracts/sdk-types";
+import { MAX_RECORD_BYTES } from "../sessions/event-log";
 import { botSegment, mainSessionIdFor, sessionFileStem, transcriptsDir } from "../sessions/ids";
 import { DEFAULT_BOT_ID } from "./default-bot";
 import { BOT_RECORD_MAX_BYTES, readRecordFile } from "./made-by";
@@ -89,6 +93,43 @@ function readSmallJson(path: string): unknown {
   }
 }
 
+/** Whether a conversation's log starts with a record the sessions' sync copied here from another computer: the first line
+ *  of `<stem>.ndjson` is read whole (a line is no longer than `MAX_RECORD_BYTES`), and it is a copy when it parses with a
+ *  `copiedFrom` that is a string, as `DurableSessionHost` reads the same mark. A log that is missing, a link, a second
+ *  name, empty or whose first line doesn't parse is not a copy. Nothing is written or repaired. */
+function startsWithCopy(path: string): boolean {
+  let fd: number | undefined;
+  try {
+    const st = lstatSync(path);
+    if (!st.isFile() || st.isSymbolicLink() || st.nlink > 1) return false;
+    fd = openSync(path, "r");
+    const size = Math.min(fstatSync(fd).size, MAX_RECORD_BYTES);
+    const chunks: Buffer[] = [];
+    let at = 0;
+    while (at < size) {
+      const buf = Buffer.alloc(Math.min(65536, size - at));
+      const n = readSync(fd, buf, 0, buf.length, at);
+      if (n <= 0) break;
+      const nl = buf.subarray(0, n).indexOf(10);
+      if (nl >= 0) {
+        chunks.push(buf.subarray(0, nl));
+        at = -1;
+        break;
+      }
+      chunks.push(buf.subarray(0, n));
+      at += n;
+    }
+    // No newline: a write that never finished, or a line over the cap: not a record.
+    if (at !== -1) return false;
+    const first = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { copiedFrom?: unknown } | null;
+    return first !== null && typeof first === "object" && typeof first.copiedFrom === "string";
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
 /** The plugin era's record of a bot that ran on this home: its id, when, and the title its conversation had. */
 export interface PreSplitBot {
   id: string;
@@ -117,7 +158,8 @@ export function preSplitBots(home: string, before: number | undefined): Map<stri
     // The conversation's meta, under the id the state file names, else the folder's own.
     const metaId = fromState ?? named(pluginIdFromSegment(seg));
     const meta = metaId === undefined ? undefined : readSmallJson(join(dir, `${sessionFileStem(mainSessionIdFor(metaId))}.meta.json`)) as { kind?: unknown; bot?: unknown; startedAt?: unknown; title?: unknown } | undefined;
-    const metaOk = meta !== undefined && meta.kind === "bot" && named(meta.bot) === metaId;
+    // A conversation the sessions' sync copied here is another computer's: not a record of a bot this home wrote.
+    const metaOk = meta !== undefined && meta.kind === "bot" && named(meta.bot) === metaId && !startsWithCopy(join(dir, `${sessionFileStem(mainSessionIdFor(metaId!))}.ndjson`));
     const id = fromState ?? (metaOk ? metaId : undefined);
     const at = fromState !== undefined && typeof state?.firstSeen === "number" ? state.firstSeen : metaOk && typeof meta.startedAt === "number" ? meta.startedAt : undefined;
     if (id === undefined || at === undefined) continue;

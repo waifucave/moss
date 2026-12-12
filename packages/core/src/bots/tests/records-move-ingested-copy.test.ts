@@ -3,11 +3,11 @@
 // computer's bot, not a bot of this home's plugin era, whatever its start date. A later start of this home leaves it
 // where the sync put it: no record of it is made here, and nothing of it goes into the archive.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BOT_MOVE_JOURNAL, BotMoveJournal } from "@waifucave/moss-protocol";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
-import { botSegment, sessionMetaPath } from "../../sessions/ids";
+import { botSegment, mainSessionIdFor, sessionLogPath, sessionMetaPath } from "../../sessions/ids";
 import { boot, removeTemps, tempDir } from "./fixtures";
 
 afterEach(removeTemps);
@@ -55,6 +55,119 @@ describe("the move on a home that holds another computer's bot conversation", ()
     for (const part of ["bots", "transcripts", "routines"]) expect(existsSync(join(home, "archive", "bots", seg, part))).toBe(false);
     expect(existsSync(join(home, "archive", "bots", seg))).toBe(false);
     await second.shutdown();
+    await laptop.shutdown();
+  });
+
+  // The sender's conversation before this home starts, and its copy here (the sessions' sync), shared by the rows below.
+  async function copiedHere() {
+    const clock = new FakeClock();
+    const laptop = await boot({ home: tempDir(), clock, plugins: [], botSource: "records", computer: "Laptop" });
+    const made = await laptop.bots.createBot({ name: "Field notes", instructions: "You keep field notes." }, { kind: "user" });
+    const session = made.mainSession;
+    await laptop.host.sendUser(session, { text: "hello from the laptop", device: "laptop000000000000", sentAt: clock.now(), clientMessageId: "m-1" });
+    await flush();
+    laptop.drivers.for(session).end({ text: "hi" });
+    await flush();
+    clock.advance(60_000);
+    const home = tempDir();
+    const first = await boot({ home, clock, plugins: [], botSource: "records" });
+    first.host.ingest(laptop.host.get(session)!, laptop.host.history(session), { from: "laptop-device", late: false });
+    await first.shutdown();
+    clock.advance(60_000);
+    return { clock, laptop, made, session, home, seg: botSegment(made.id) };
+  }
+  /** What the laptop wrote after the copy was made, as the sync sends it: the records past what this home holds. */
+  async function laterFromLaptop(c: Awaited<ReturnType<typeof copiedHere>>, held: number) {
+    await c.laptop.host.sendUser(c.session, { text: "a later note", device: "laptop000000000000", sentAt: c.clock.now(), clientMessageId: "m-2" });
+    await flush();
+    c.laptop.drivers.for(c.session).end({ text: "noted" });
+    await flush();
+    return c.laptop.host.history(c.session, { afterSeq: held - 1 });
+  }
+
+  test("the copy is still where the sync put it after that start, and a later change from its writer arrives there", async () => {
+    const c = await copiedHere();
+    const second = await boot({ home: c.home, clock: c.clock, plugins: [], botSource: "records" });
+    const held = second.host.head(c.session);
+    const view = second.host.get(c.session);
+    console.log(`after the start: head ${held}; session known here: ${view !== undefined}; in transcripts: ${existsSync(sessionMetaPath(c.home, c.made.id, c.session))}; in the archive: ${existsSync(join(c.home, "archive", "bots", c.seg))}`);
+    expect(held).toBeGreaterThan(0);
+    expect(view?.bot).toBe(c.made.id);
+    expect(second.host.history(c.session).length).toBe(held);
+    const later = await laterFromLaptop(c, held);
+    expect(later.length).toBeGreaterThan(0);
+    second.host.ingest(c.laptop.host.get(c.session)!, later, { from: "laptop-device", late: false });
+    expect(second.host.head(c.session)).toBe(held + later.length);
+    expect(second.host.history(c.session).length).toBe(held + later.length);
+    expect(existsSync(sessionMetaPath(c.home, c.made.id, c.session))).toBe(true);
+    expect(existsSync(join(c.home, "archive", "bots", c.seg))).toBe(false);
+    await second.shutdown();
+    await c.laptop.shutdown();
+  });
+
+  test("a bot this home's own plugin era recorded, dated before the journal, is moved as before", async () => {
+    const clock = new FakeClock();
+    const home = tempDir();
+    const first = await boot({ home, clock, plugins: [], botSource: "records" });
+    await first.shutdown();
+    const at = journalAt(home);
+    // The plugin era's own conversation: its meta and the first record of its log are this home's, none is a copy.
+    const id = "old-notes";
+    const session = mainSessionIdFor(id);
+    const dir = join(home, "transcripts", botSegment(id));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(sessionMetaPath(home, id, session), JSON.stringify({ meta: 1, id: session, kind: "bot", bot: id, startedAt: at - 5_000, computer: "This", title: "Old notes" }));
+    writeFileSync(sessionLogPath(home, id, session), `${JSON.stringify({ seq: 0, sessionId: session, ts: at - 4_000, epoch: 0, type: "driver", event: { type: "status" } })}\n`);
+    clock.advance(60_000);
+    const second = await boot({ home, clock, plugins: [], botSource: "records" });
+    const archived = second.bots.archivedBots().filter((a) => a.id === id);
+    console.log(`archived: ${JSON.stringify(archived)}; journal: ${JSON.stringify(second.bots.records!.journal()?.bots.filter((b) => b.id === id))}`);
+    expect(archived.length).toBe(1);
+    expect(second.bots.records!.journal()?.bots.find((b) => b.id === id)?.outcome).toBe("moved");
+    await second.shutdown();
+  });
+
+  test("an archived, empty-instruction record an earlier start made is left as it is, with a copy of the same id beside it", async () => {
+    // The record as an earlier start left it: moved, archived, no instructions, made by the move.
+    const clock = new FakeClock();
+    const home = tempDir();
+    const seed = await boot({ home, clock, plugins: [], botSource: "records" });
+    await seed.shutdown();
+    const at = journalAt(home);
+    const id = "field-notes";
+    const session = mainSessionIdFor(id);
+    mkdirSync(join(home, "transcripts", botSegment(id)), { recursive: true });
+    writeFileSync(sessionMetaPath(home, id, session), JSON.stringify({ meta: 1, id: session, kind: "bot", bot: id, startedAt: at - 5_000, computer: "This", title: "Field notes" }));
+    writeFileSync(sessionLogPath(home, id, session), `${JSON.stringify({ seq: 0, sessionId: session, ts: at - 4_000, epoch: 0, type: "driver", event: { type: "status" } })}\n`);
+    clock.advance(60_000);
+    const earlier = await boot({ home, clock, plugins: [], botSource: "records" });
+    expect(earlier.bots.archivedBots().some((a) => a.id === id)).toBe(true);
+    await earlier.shutdown();
+    const recordFile = join(home, "archive", "bots", botSegment(id), "bot", "bot.json");
+    const recordBefore = readFileSync(recordFile, "utf8");
+    console.log(`an archived record from an earlier start: ${recordBefore.replace(/\s+/g, " ").slice(0, 300)}`);
+    // The other computer's conversation of that id arrives afterwards.
+    clock.advance(60_000);
+    const laptop = await boot({ home: tempDir(), clock, plugins: [], botSource: "records", computer: "Laptop" });
+    const made = await laptop.bots.createBot({ name: "Field notes", instructions: "You keep field notes." }, { kind: "user" });
+    expect(made.id).toBe(id);
+    await laptop.host.sendUser(made.mainSession, { text: "hello", device: "laptop000000000000", sentAt: clock.now(), clientMessageId: "m-1" });
+    await flush();
+    laptop.drivers.for(made.mainSession).end({ text: "hi" });
+    await flush();
+    const middle = await boot({ home, clock, plugins: [], botSource: "records" });
+    const copy = laptop.host.get(made.mainSession)!;
+    let outcome = "taken";
+    try { middle.host.ingest(copy, laptop.host.history(made.mainSession), { from: "laptop-device", late: false }); } catch (e) { outcome = String(e).slice(0, 120); }
+    console.log(`the copy arriving beside the archived record: ${outcome}`);
+    await middle.shutdown();
+    clock.advance(60_000);
+    const later = await boot({ home, clock, plugins: [], botSource: "records" });
+    expect(later.bots.archivedBots().filter((a) => a.id === id).length).toBe(1);
+    expect(readFileSync(recordFile, "utf8")).toBe(recordBefore);
+    expect(later.bots.records!.journal()?.bots.filter((b) => b.id === id).length).toBe(1);
+    expect(existsSync(sessionMetaPath(home, id, session))).toBe(true);
+    await later.shutdown();
     await laptop.shutdown();
   });
 });
