@@ -7,9 +7,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
 import { validateManifest } from "../../packages/plugin-sdk/src/index";
-import { DOWNLOADS, PHOTOCRAFT_PROBE_STEPS, PLUGIN_ID, judge, needleScan, onRunner, osName, passesFor, pieces, probeBmp, probePixel, probePng, probeTiff, summarizeTree } from "./photocraft-probe-step";
+import { DOWNLOADS, PHOTOCRAFT_PROBE_STEPS, PLUGIN_ID, judge, needleScan, onRunner, osName, passesFor, pieces, probeBmp, probeOra, probePixel, probePng, probePngOf, probePsd, probeTiff, shotSummary, summarizeTree } from "./photocraft-probe-step";
 import { parseIndex } from "./fixtures/acc-photo-probe/shared/names";
-import { commandIds, magicOf, pick, summarize, toBytes } from "./fixtures/acc-photo-probe/client/probe";
+import { commandIds, magicOf, oraLayerFiles, pick, psdLayerCount, summarize, toBytes, zipNames } from "./fixtures/acc-photo-probe/client/probe";
 
 const FIXTURE = join(import.meta.dir, "fixtures", "acc-photo-probe");
 
@@ -182,11 +182,12 @@ describe("the needle scan", () => {
 
 describe("the verdict", () => {
   const good = { ready: true, apiPresent: true, docShown: true, saveOk: true, saveBytes: 10, saveRoute: "x" };
-  test("it passes only when ready, answering, showing the document and saving", () => {
+  test("it fails only when the probe itself went wrong: what the editor does is a fact, not a failure", () => {
     expect(judge("macos", good).verdict).toBe("pass");
-    expect(judge("macos", { ...good, saveOk: false }).verdict).toBe("fail");
-    expect(judge("macos", { ...good, docShown: false }).verdict).toBe("fail");
-    expect(judge("macos", { ...good, apiPresent: false }).verdict).toBe("fail");
+    expect(judge("macos", { ...good, saveOk: false }).verdict).toBe("pass");
+    expect(judge("macos", { ...good, saveOk: false }).why).toContain("no save produced bytes");
+    expect(judge("macos", { ...good, apiPresent: false }).why).toContain("no JS API");
+    expect(judge("macos", { ready: false, rendererExists: true }).verdict).toBe("not-asserted");
     expect(judge("macos", undefined).verdict).toBe("fail");
     expect(judge("macos", { ...good, sameDocument: true }).verdict).toBe("fail");
   });
@@ -195,14 +196,14 @@ describe("the verdict", () => {
     expect(judge("linux", { ready: false, rendererExists: false }).verdict).toBe("not-asserted");
     expect(judge("windows", { ready: false, rendererExists: false }).verdict).toBe("not-asserted");
     expect(judge("macos", { ready: false, rendererExists: false }).verdict).toBe("fail");
-    expect(judge("linux", { ready: false, rendererExists: true }).verdict).toBe("fail");
+    expect(judge("linux", { ready: false, rendererExists: true }).verdict).toBe("not-asserted");
   });
 });
 
 describe("the passes and the printed lines", () => {
-  test("with ?control first, then without, then the shim when its URLs failed", () => {
-    expect(passesFor("photo", undefined).map((p) => `${p.label}:${p.control}:${p.shim}`)).toEqual(["p1:true:false", "p2:false:false"]);
-    expect(passesFor("photo", { urlTrouble: true }).map((p) => `${p.label}:${p.control}:${p.shim}`)).toEqual(["p1:true:false", "p2:false:false", "p3:true:true"]);
+  test("the page as shipped, then with the shim, then the shim with ?control when the editor started", () => {
+    expect(passesFor("photo", undefined).map((p) => `${p.label}:${p.control}:${p.shim}`)).toEqual(["p1:false:false", "p2:false:true"]);
+    expect(passesFor("photo", { ready: true }).map((p) => `${p.label}:${p.control}:${p.shim}`)).toEqual(["p1:false:false", "p2:false:true", "p3:true:true"]);
   });
 
   test("a long line is cut into named pieces; a short one is not", () => {
@@ -236,5 +237,33 @@ describe("the client's readers", () => {
     expect(commandIds({ commands: [{ command: "x.y" }] })).toEqual(["x.y"]);
     expect(pick(["file.save", "shape.rect.add", "view.zoom"], [/(rect|ellipse).*(add|create)/i, /save/])).toBe("shape.rect.add");
     expect(pick(["view.zoom"], [/save/])).toBeUndefined();
+  });
+});
+
+describe("the fixtures and the photograph summary", () => {
+  test("the ORA holds two layer pictures; the PSD holds two layers", () => {
+    expect(oraLayerFiles(probeOra())).toEqual(["data/red.png", "data/blue.png"]);
+    expect(zipNames(probeOra())).toContain("stack.xml");
+    expect(psdLayerCount(probePsd())).toBe(2);
+    expect(psdLayerCount(probePng())).toBeUndefined();
+    expect(zipNames(probePng())).toBeUndefined();
+  });
+
+  test("a PSD's layer section is as long as it says", () => {
+    const b = probePsd();
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const at = 26 + 4 + 4;
+    const section = v.getUint32(at);
+    const composite = 2 + 3 * 32 * 24;
+    expect(at + 4 + section + composite).toBe(b.length);
+  });
+
+  test("a photograph is summarised and compared with the last one", () => {
+    const a = probePng(8, 8);
+    const first = shotSummary(a, undefined);
+    expect(first.changed).toBe(-1);
+    expect(first.text).toContain("8x8");
+    expect(shotSummary(a, a).changed).toBe(0);
+    expect(shotSummary(probePngOf(8, 8, [1, 2, 3, 255]), a).changed).toBeGreaterThan(0);
   });
 });

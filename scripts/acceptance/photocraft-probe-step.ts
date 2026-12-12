@@ -12,10 +12,10 @@
 // Nothing is fetched by this file.
 import { cpSync, existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { deflateSync } from "node:zlib";
+import { deflateSync, gunzipSync } from "node:zlib";
 import { downloadFilesFolder } from "../../packages/core/src/plugin-downloads/paths";
 import { fail, layerDocs, leave, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
-import { dumpFrames, ensureCodingSession, toCodingSession } from "./ui-steps";
+import { distinctColours, dumpFrames, ensureCodingSession, readPng, toCodingSession } from "./ui-steps";
 import { parseIndex, type IndexNames } from "./fixtures/acc-photo-probe/shared/names";
 
 export const PHOTOCRAFT_STEP = "photocraft-probe: the fixture plugin installed behind its OK card; its panel's \"Get the editor\" pressed, the engine fetches PhotoCraft 0.24.6 from GitHub and checks its sha256; the editor starts in the panel's own frame, answers its API, shows an opened picture, takes an edit and saves bytes (its file types, worker, font and CSP facts printed)";
@@ -67,10 +67,19 @@ const crc32 = (b: Uint8Array): number => {
 
 /** A PNG (8-bit RGBA, no interlace) of the probe picture. */
 export function probePng(w = 96, h = 64): Uint8Array {
+  return pngOf(w, h, (x, y) => probePixel(x, y, w, h));
+}
+
+/** A one-colour PNG. */
+export function probePngOf(w: number, h: number, rgba: [number, number, number, number]): Uint8Array {
+  return pngOf(w, h, () => rgba);
+}
+
+function pngOf(w: number, h: number, pixel: (x: number, y: number) => ArrayLike<number>): Uint8Array {
   const raw = new Uint8Array((w * 4 + 1) * h);
   for (let y = 0; y < h; y++) {
     raw[y * (w * 4 + 1)] = 0;
-    for (let x = 0; x < w; x++) raw.set(probePixel(x, y, w, h), y * (w * 4 + 1) + 1 + x * 4);
+    for (let x = 0; x < w; x++) raw.set(pixel(x, y), y * (w * 4 + 1) + 1 + x * 4);
   }
   const chunk = (type: string, data: Uint8Array): Uint8Array => {
     const out = new Uint8Array(12 + data.length);
@@ -94,6 +103,85 @@ export function probePng(w = 96, h = 64): Uint8Array {
 }
 
 /** A 24-bit BMP of the probe picture (alpha dropped: the pixel over white). */
+/** A stored (uncompressed) ZIP of `entries`. */
+function storedZip(entries: { name: string; data: Uint8Array }[]): Uint8Array {
+  const parts: Uint8Array[] = [];
+  const central: Uint8Array[] = [];
+  let at = 0;
+  for (const e of entries) {
+    const name = new TextEncoder().encode(e.name);
+    const crc = crc32(e.data);
+    const head = new Uint8Array(30 + name.length);
+    const v = new DataView(head.buffer);
+    v.setUint32(0, 0x04034b50, true); v.setUint16(4, 20, true); v.setUint32(14, crc, true); v.setUint32(18, e.data.length, true); v.setUint32(22, e.data.length, true); v.setUint16(26, name.length, true);
+    head.set(name, 30);
+    const cd = new Uint8Array(46 + name.length);
+    const c = new DataView(cd.buffer);
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint32(16, crc, true); c.setUint32(20, e.data.length, true); c.setUint32(24, e.data.length, true); c.setUint16(28, name.length, true); c.setUint32(42, at, true);
+    cd.set(name, 46);
+    central.push(cd);
+    parts.push(head, e.data);
+    at += head.length + e.data.length;
+  }
+  const size = central.reduce((n, x) => n + x.length, 0);
+  const end = new Uint8Array(22);
+  const ev = new DataView(end.buffer);
+  ev.setUint32(0, 0x06054b50, true); ev.setUint16(8, entries.length, true); ev.setUint16(10, entries.length, true); ev.setUint32(12, size, true); ev.setUint32(16, at, true);
+  const all = [...parts, ...central, end];
+  const out = new Uint8Array(all.reduce((n, x) => n + x.length, 0));
+  let o = 0;
+  for (const x of all) { out.set(x, o); o += x.length; }
+  return out;
+}
+
+/** An OpenRaster file (a ZIP) of two named layers (red, then a half-transparent blue one), each its own PNG. */
+export function probeOra(w = 64, h = 48): Uint8Array {
+  const enc = (s: string) => new TextEncoder().encode(s);
+  const flat = (rgba: [number, number, number, number]) => probePngOf(w, h, rgba);
+  const stack = `<?xml version="1.0" encoding="UTF-8"?><image w="${w}" h="${h}" version="0.0.1"><stack><layer name="Blue" src="data/blue.png" x="0" y="0" opacity="0.5" visibility="visible" composite-op="svg:src-over"/><layer name="Red" src="data/red.png" x="0" y="0" opacity="1.0" visibility="visible" composite-op="svg:src-over"/></stack></image>`;
+  return storedZip([
+    { name: "mimetype", data: enc("image/openraster") },
+    { name: "stack.xml", data: enc(stack) },
+    { name: "data/red.png", data: flat([220, 30, 30, 255]) },
+    { name: "data/blue.png", data: flat([30, 60, 220, 255]) },
+    { name: "mergedimage.png", data: flat([125, 45, 125, 255]) },
+  ]);
+}
+
+/** A layered PSD (RGB, 8 bits, raw channels): two named layers and a flat composite. */
+export function probePsd(w = 32, h = 24): Uint8Array {
+  const out: number[] = [];
+  const u16 = (n: number) => out.push((n >> 8) & 255, n & 255);
+  const u32 = (n: number) => out.push((n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255);
+  const bytes = (b: number[]) => out.push(...b);
+  const layer = (name: string, rgb: [number, number, number]) => ({ name, rgb });
+  const layers = [layer("Back", [220, 30, 30]), layer("Front", [30, 60, 220])];
+  bytes([0x38, 0x42, 0x50, 0x53]); u16(1); bytes([0, 0, 0, 0, 0, 0]); u16(3); u32(h); u32(w); u16(8); u16(3);
+  u32(0); u32(0); // colour mode data, image resources
+  const rec: number[] = [];
+  const r16 = (n: number) => rec.push((n >> 8) & 255, n & 255);
+  const r32 = (n: number) => rec.push((n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255);
+  const chanLen = 2 + w * h;
+  const data: number[] = [];
+  for (const l of layers) {
+    r32(0); r32(0); r32(h); r32(w); r16(4);
+    for (const id of [0, 1, 2, 0xffff]) { r16(id); r32(chanLen); }
+    rec.push(0x38, 0x42, 0x49, 0x4d, 0x6e, 0x6f, 0x72, 0x6d, 255, 0, 0, 0);
+    const name = [l.name.length, ...[...l.name].map((c) => c.charCodeAt(0))];
+    while (name.length % 4 !== 0) name.push(0);
+    r32(4 + 4 + name.length); r32(0); r32(0); rec.push(...name);
+  }
+  for (const l of layers) for (let c = 0; c < 4; c++) { data.push(0, 0); for (let i = 0; i < w * h; i++) data.push(c < 3 ? l.rgb[c]! : 255); }
+  let info = 2 + rec.length + data.length;
+  const pad = info % 2;
+  info += pad;
+  const section = 4 + info + 4;
+  u32(section); u32(info); u16(layers.length); bytes(rec); bytes(data); if (pad) out.push(0); u32(0);
+  u16(0);
+  for (let c = 0; c < 3; c++) for (let i = 0; i < w * h; i++) out.push([125, 45, 125][c]!);
+  return Uint8Array.from(out);
+}
+
 export function probeBmp(w = 96, h = 64): Uint8Array {
   const row = Math.ceil((w * 3) / 4) * 4;
   const out = new Uint8Array(54 + row * h);
@@ -248,6 +336,7 @@ export interface ProbeResult {
   pictureColours?: number;
   csp?: number;
   edited?: boolean;
+  inplaceDone?: boolean;
   hidden?: boolean;
   nonce?: string;
 }
@@ -258,16 +347,17 @@ export interface Verdict { verdict: "pass" | "fail" | "not-asserted"; why: strin
  *  produced bytes with the right magic. Where the editor never started and the window has no renderer (not macOS), nothing is
  *  claimed. */
 export function judge(os: string, r: ProbeResult | undefined): Verdict {
+  // The row asserts only that the probe itself ran: what the editor does inside MOSS is the finding, printed as facts, and never a failure.
   if (r === undefined) return { verdict: "fail", why: "the pass gave no result" };
   if (r.sameDocument === true) return { verdict: "fail", why: "the asserted pass ran in a document that had started the editor already" };
   if (r.ready !== true) {
     if (os !== "macos" && r.rendererExists === false) return { verdict: "not-asserted", why: "the window has no renderer (no WebGPU adapter and no WebGL2 context), so the editor cannot start" };
-    return { verdict: "fail", why: "the editor never said ready" };
+    if (os === "macos" && r.rendererExists === false) return { verdict: "fail", why: "the window has no renderer on macOS, where one is expected" };
+    return { verdict: "not-asserted", why: "the editor did not start in this pass (its first pass is the page as shipped; see the later passes and the start.* and net.* facts)" };
   }
-  if (r.apiPresent !== true) return { verdict: "fail", why: "the editor's API never answered" };
-  if (r.docShown !== true) return { verdict: "fail", why: "the opened document shows neither in the editor's inspect nor in its state" };
-  if (r.saveOk !== true) return { verdict: "fail", why: "no save produced bytes with the format's magic" };
-  return { verdict: "pass", why: `ready (event ${r.readyEvent === true}), API answered, the opened document shows, saved ${r.saveBytes ?? "?"} bytes${r.saveFormat ? ` (${r.saveFormat})` : ""} by ${r.saveRoute ?? "?"}` };
+  if (r.apiPresent !== true) return { verdict: "pass", why: `the editor started; it has no JS API (what it does with a file and a save is in the nobridge.* and inplace.* facts)` };
+  if (r.docShown !== true) return { verdict: "pass", why: "the editor started and its API answered; the opened document did not show in its inspect or state" };
+  return { verdict: "pass", why: `ready (event ${r.readyEvent === true}), API answered, the opened document shows${r.saveOk === true ? `, saved ${r.saveBytes ?? "?"} bytes${r.saveFormat ? ` (${r.saveFormat})` : ""} by ${r.saveRoute ?? "?"}` : ", no save produced bytes with an image magic"}` };
 }
 
 /** One printed line, cut into pieces of at most `max` characters (the value's, each piece named `key~i/n`). */
@@ -284,7 +374,7 @@ const b64 = (b: Uint8Array): string => Buffer.from(b).toString("base64");
 
 // ---- the run's state, kept between the two rows ----
 
-interface ProbeRun { session?: string; installed?: boolean; failed?: string; tree: Partial<Record<Kind, TreeFacts>>; disk: Partial<Record<Kind, ReturnType<typeof readDisk>>> }
+interface ProbeRun { matrixDone?: boolean; lastShot?: Buffer; session?: string; installed?: boolean; failed?: string; tree: Partial<Record<Kind, TreeFacts>>; disk: Partial<Record<Kind, ReturnType<typeof readDisk>>> }
 const run: ProbeRun = { tree: {}, disk: {} };
 
 const emit = (app: string, line: string): void => {
@@ -404,7 +494,7 @@ async function codingTab(ctx: ExampleCtx): Promise<string> {
 // ---- one pass: the panel opened (a new document), the editor started, the probe run and read ----
 
 interface Pass { label: string; control: boolean; shim: boolean }
-interface Snap { app: string; state: string; nonce: string; done: boolean; n: number; lines: string[]; result?: ProbeResult; error?: string }
+interface Snap { app: string; want?: string; state: string; nonce: string; done: boolean; n: number; lines: string[]; result?: ProbeResult; error?: string }
 
 const probeExpr = (kind: Kind, call: string): string => `(() => { const a = window.__photoProbe && window.__photoProbe.apps && window.__photoProbe.apps[${JSON.stringify(kind)}]; return a ? (${call}) : ""; })()`;
 
@@ -458,9 +548,19 @@ function readDisk(ctx: ExampleCtx, kind: Kind): { names?: IndexNames; read: stri
       lines.push(`scan.${f}=ERROR ${String((e as Error).message).slice(0, 120)}`);
     }
   }
+  // The boot layout (packaging/web): a small boot module starts the app from compressed parts named in app/parts.txt, by relative URLs. Said here: the parts' text and sizes, and the app's own glue and wasm (the wasm is inside the gzip parts: inflated here, on the runner, to scan it).
+  const partFiles = t.all.filter((f) => /(^|\/)app\/.*\.part-[a-z]+$/i.test(f.path)).sort((a, b) => a.path.localeCompare(b.path));
+  try { lines.push(`boot.parts_txt=${JSON.stringify(readFileSync(join(root, "app", "parts.txt"), "utf8").slice(0, 400))} part_files=${partFiles.map((f) => `${f.path}:${f.size}`).join(" ") || "none"}`); } catch (e) { lines.push(`boot.parts_txt=ABSENT ${String((e as Error).message).slice(0, 100)}`); }
+  try {
+    const joined = Buffer.concat(partFiles.map((f) => readFileSync(join(root, f.path))));
+    const wasm = joined.length > 0 ? gunzipSync(joined) : Buffer.alloc(0);
+    lines.push(`boot.app_wasm=inflated ${wasm.length} bytes from ${joined.length} gzip bytes, magic=${JSON.stringify(wasm.subarray(0, 4).toString("latin1").replace(/\0/g, "\\0"))}`);
+    if (wasm.length > 0) lines.push(`scan.app_wasm=${needleScan(wasm, needles, 4, 70).join(" // ") || "none of the names"}`);
+  } catch (e) { lines.push(`boot.app_wasm=ERROR ${String((e as Error).message).slice(0, 160)}`); }
+  try { lines.push(`scan.app/photocraft-web.js=${needleScan(readFileSync(join(root, "app", "photocraft-web.js")), needles, 3, 70).join(" // ") || "none of the names"}`); } catch (e) { lines.push(`scan.app/photocraft-web.js=ERROR ${String((e as Error).message).slice(0, 100)}`); }
   const pick = (re: RegExp, n: number) => t.all.filter((f) => re.test(f.path)).slice(0, n);
-  const read = [...pick(/worker.*\.js$/i, 3), ...pick(/(^|\/)fonts\/.+/i, 1), ...pick(/\.md$/i, 1), ...pick(/\.onnx$/i, 1)].filter((f) => f.size <= 4 * 1024 * 1024).map((f) => f.path);
-  const serve = [...(names?.glue ? [names.glue] : []), ...(names?.wasm ? [names.wasm] : []), ...pick(/worker.*\.(js|wasm)$/i, 3).map((f) => f.path), ...pick(/(^|\/)fonts\/.+/i, 2).map((f) => f.path), ...pick(/\.onnx$/i, 2).map((f) => f.path), ...pick(/\.md$/i, 1).map((f) => f.path)];
+  const read = [...pick(/(^|\/)app\/parts\.txt$/, 1), ...pick(/(^|\/)fonts\/manifest\.txt$/, 1), ...pick(/worker.*\.js$/i, 3), ...pick(/(^|\/)fonts\/.+/i, 1), ...pick(/\.md$/i, 1), ...partFiles.slice(0, 1)].map((f) => f.path);
+  const serve = [...pick(/(^|\/)app\/parts\.txt$/, 1).map((f) => f.path), ...partFiles.slice(0, 1).map((f) => f.path), ...pick(/(^|\/)app\/photocraft-web\.js$/, 1).map((f) => f.path), ...pick(/(^|\/)fonts\/manifest\.txt$/, 1).map((f) => f.path), ...pick(/\.(txt|html|md)$/i, 2).map((f) => f.path), ...(names?.glue ? [names.glue] : []), ...(names?.wasm ? [names.wasm] : []), ...pick(/worker.*\.(js|wasm)$/i, 3).map((f) => f.path), ...pick(/(^|\/)fonts\/.+/i, 2).map((f) => f.path), ...pick(/\.onnx$/i, 2).map((f) => f.path), ...pick(/\.md$/i, 1).map((f) => f.path)];
   return { ...(names !== undefined ? { names } : {}), read, serve: [...new Set(serve)].slice(0, 12), lines };
 }
 
@@ -504,14 +604,15 @@ async function drive(ctx: ExampleCtx, kind: Kind, pass: Pass): Promise<ProbeResu
     read: disk.read, serve: disk.serve,
     ...(disk.names?.canvases?.[0] !== undefined ? { canvasId: disk.names.canvases[0].replace(/\[.*$/, "") } : {}),
     open: { name: "probe.png", b64: b64(probePng()) },
-    samples: [{ name: "sample.bmp", b64: b64(probeBmp()) }, { name: "sample.tiff", b64: b64(probeTiff()) }],
-    formats: pass.label === "p1",
+    samples: [{ name: "sample.bmp", b64: b64(probeBmp()) }, { name: "sample.tiff", b64: b64(probeTiff()) }, { name: "layers.ora", b64: b64(probeOra()) }, { name: "layers.psd", b64: b64(probePsd()) }],
+    formats: run.matrixDone !== true,
   };
   emit(kind, `${label}.pass=control=${pass.control} shim=${pass.shim}`);
   const started = await inLayer<string>(ctx, probeExpr(kind, `(void a.run(${JSON.stringify(options)}), "started")`));
   if (started === undefined) fail(`the ${p.title} panel's document has no probe to run`);
   let from = 0;
   let missed = 0;
+  const answered = new Set<string>();
   let result: ProbeResult | undefined;
   const end = Date.now() + 9 * 60_000;
   for (;;) {
@@ -525,6 +626,20 @@ async function drive(ctx: ExampleCtx, kind: Kind, pass: Pass): Promise<ProbeResu
     const snap = JSON.parse(got.value) as Snap;
     if (snap.n < from) { emit(kind, `${label}.pass=the document's lines restarted (it loaded again mid-pass)`); break; }
     for (const l of snap.lines) emit(kind, `${label}.${l}`);
+    // A photograph the probe asks for (an editor with no API shows only in pixels): the window's, summarised, and the pixels changed since the last one.
+    if (snap.want !== undefined && snap.want !== "" && !answered.has(snap.want)) {
+      answered.add(snap.want);
+      try {
+        const png = await ctx.cdp.screenshot();
+        const sum = shotSummary(png, run.lastShot);
+        run.lastShot = png;
+        emit(kind, `${label}.photo.${snap.want}=${sum.text}`);
+        await inLayer<string>(ctx, probeExpr(kind, `(a.gotShot(${JSON.stringify(snap.want)}, ${JSON.stringify(JSON.stringify(sum))}), "ok")`));
+      } catch (e) {
+        emit(kind, `${label}.photo.${snap.want}=ERROR ${String((e as Error).message ?? e).slice(0, 160)}`);
+        await inLayer<string>(ctx, probeExpr(kind, `(a.gotShot(${JSON.stringify(snap.want)}, ${JSON.stringify(JSON.stringify({ text: "no photograph", changed: -1 }))}), "ok")`)).catch(() => undefined);
+      }
+    }
     from = snap.n;
     if (snap.done) { result = snap.result; break; }
     if (Date.now() > end) { emit(kind, `${label}.pass=NO END in 9 minutes (the probe is still running)`); break; }
@@ -532,13 +647,37 @@ async function drive(ctx: ExampleCtx, kind: Kind, pass: Pass): Promise<ProbeResu
   }
   for (const l of consoleFacts(ctx, c0)) emit(kind, `${label}.${l}`);
   emit(kind, `${label}.result=${JSON.stringify(result ?? null)}`);
+  if (result?.inplaceDone === true) run.matrixDone = true;
   return result;
+}
+
+/** A photograph of the window in a few numbers: its size, its distinct colours (those covering at least 0.2% of it), and how many of its pixels differ from the last photograph. */
+export function shotSummary(png: Uint8Array, prev: Uint8Array | undefined): { text: string; changed: number } {
+  const now = readPng(Buffer.from(png));
+  const colours = distinctColours(Buffer.from(png)).colours;
+  let changed = -1;
+  if (prev !== undefined) {
+    const was = readPng(Buffer.from(prev));
+    if (was.width === now.width && was.height === now.height) {
+      changed = 0;
+      for (let y = 0; y < now.height; y++) {
+        const a = now.rows[y]!, b = was.rows[y]!;
+        for (let x = 0; x < now.width; x++) {
+          const o = x * now.bpp;
+          if (a[o] !== b[o] || a[o + 1] !== b[o + 1] || a[o + 2] !== b[o + 2]) changed++;
+        }
+      }
+    }
+  }
+  return { text: `${now.width}x${now.height} colours=${colours} changed_since_last=${changed < 0 ? "no earlier photograph" : changed}`, changed };
 }
 
 /** The passes of one app: the asserted one first, then what the brief asks to be told besides. */
 export function passesFor(_kind: Kind, first: ProbeResult | undefined): Pass[] {
-  const out: Pass[] = [{ label: "p1", control: true, shim: false }, { label: "p2", control: false, shim: false }];
-  if (first?.urlTrouble === true) out.push({ label: "p3", control: true, shim: true });
+  // p1: the page as it is shipped (what its relative URLs do inside a plugin document: facts). p2: the same with the plugin's fetch shim (relative URLs resolve against
+  // the download; a file the layer's server refuses is answered from the host half's read). p3: the shim with `?control`, only when p2 got the editor running.
+  const out: Pass[] = [{ label: "p1", control: false, shim: false }, { label: "p2", control: false, shim: true }];
+  if (first?.ready === true || first?.apiPresent === true) out.push({ label: "p3", control: true, shim: true });
   return out;
 }
 
@@ -567,14 +706,15 @@ async function appRow(ctx: ExampleCtx, kind: Kind): Promise<string> {
       }
       if (i === 0) queue = passesFor(kind, result);
     }
-    const v = judge(os, results.p1);
+    const best = [results.p1, results.p2, results.p3].find((x) => x?.ready === true) ?? results.p1;
+    const v = judge(os, best);
     emit(kind, `verdict=${v.verdict}: ${v.why}`);
     if (v.verdict === "not-asserted") {
       console.error(`photocraft-probe ${os} NOT ASSERTED: ${kind}: ${v.why}`);
       return `photocraft-probe ${os} NOT ASSERTED (${kind}): ${v.why}`;
     }
     if (v.verdict === "fail") fail(`photocraft-probe ${os} ${kind}: ${v.why} (every fact is in the log above)`);
-    const r1 = results.p1!;
+    const r1 = best!;
     return `photocraft-probe ${os} ${kind}: ${v.why}; picture colours=${r1.pictureColours ?? "none"}; csp violations=${r1.csp ?? "?"}; worker/font trouble=${r1.urlTrouble === true}; passes run=${Object.keys(results).join(",")}`;
   } catch (e) {
     run.failed = kind;

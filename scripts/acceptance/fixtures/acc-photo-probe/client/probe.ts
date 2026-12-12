@@ -17,7 +17,7 @@ export interface AppCfg {
 }
 
 export const APPS: Record<"photo", AppCfg> = {
-  photo: { id: "photocraft", kind: "photo", download: "photocraft", canvasId: "photocraft" },
+  photo: { id: "photocraft", kind: "photo", download: "photocraft", canvasId: "photocraft_canvas" },
 };
 
 export interface RunOptions {
@@ -76,6 +76,81 @@ export function summarize(x: unknown): string {
   };
   const layers = find(x, /^layers$/i);
   return `title=${json(find(x, /^(fileInfoTitle|title|name|file_name|filename)$/i), 80)} size=${json(find(x, /^(width|w)$/i), 20)}x${json(find(x, /^(height|h)$/i), 20)} layers=${Array.isArray(layers) ? layers.length : layers === undefined ? "?" : json(layers, 40)} raw=${json(x, 240)}`;
+}
+
+
+export interface Px { w: number; h: number; px: Uint8ClampedArray }
+
+/** The pixels of an image file the browser can decode (a 2D canvas read-back: straight RGBA, with the usual rounding of partly transparent pixels). */
+export async function pixelsOf(b: Uint8Array): Promise<Px | undefined> {
+  try {
+    const bmp = await createImageBitmap(new Blob([b as BlobPart]), { colorSpaceConversion: "none" });
+    if (bmp.width * bmp.height > 4_000_000) return undefined;
+    const c = document.createElement("canvas");
+    c.width = bmp.width; c.height = bmp.height;
+    const g = c.getContext("2d", { willReadFrequently: true })!;
+    g.drawImage(bmp, 0, 0);
+    return { w: bmp.width, h: bmp.height, px: g.getImageData(0, 0, bmp.width, bmp.height).data };
+  } catch { return undefined; }
+}
+
+/** Two pictures compared, opaque and partly transparent pixels apart (a read-back through a canvas rounds the colour of a pixel that is not opaque, so a difference there says little). */
+export function comparePx(a: Px | undefined, b: Px | undefined): string {
+  if (a === undefined) return "source not decodable here";
+  if (b === undefined) return "saved file not decodable here (not an image the browser reads)";
+  if (a.w !== b.w || a.h !== b.h) return `SIZE differs ${a.w}x${a.h} -> ${b.w}x${b.h}`;
+  let opaque = 0, opaqueDiff = 0, opaqueMax = 0, soft = 0, softDiff = 0, softMax = 0, alphaDiff = 0;
+  for (let i = 0; i < a.px.length; i += 4) {
+    let d = 0;
+    for (let k = 0; k < 3; k++) d = Math.max(d, Math.abs(a.px[i + k]! - b.px[i + k]!));
+    const alpha = a.px[i + 3]!;
+    const ad = Math.abs(alpha - b.px[i + 3]!);
+    if (ad > 0) alphaDiff++;
+    if (alpha === 255) { opaque++; if (d > 0) opaqueDiff++; opaqueMax = Math.max(opaqueMax, d); } else { soft++; if (d > 0) softDiff++; softMax = Math.max(softMax, d); }
+  }
+  return opaqueDiff === 0 && alphaDiff === 0 && softDiff === 0 ? `identical (${a.w}x${a.h})` : `opaque pixels: ${opaqueDiff}/${opaque} differ (max channel ${opaqueMax}); partly transparent: ${softDiff}/${soft} differ (max channel ${softMax}); alpha differs in ${alphaDiff}`;
+}
+
+
+/** The file names inside a ZIP (its central directory), or undefined when the bytes are no ZIP. */
+export function zipNames(b: Uint8Array): string[] | undefined {
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  let end = -1;
+  for (let i = b.length - 22; i >= Math.max(0, b.length - 70_000); i--) if (v.getUint32(i, true) === 0x06054b50) { end = i; break; }
+  if (end < 0) return undefined;
+  const n = v.getUint16(end + 10, true);
+  let at = v.getUint32(end + 16, true);
+  const out: string[] = [];
+  for (let k = 0; k < n && at + 46 <= b.length; k++) {
+    if (v.getUint32(at, true) !== 0x02014b50) return out;
+    const nl = v.getUint16(at + 28, true), xl = v.getUint16(at + 30, true), cl = v.getUint16(at + 32, true);
+    out.push(new TextDecoder().decode(b.subarray(at + 46, at + 46 + nl)));
+    at += 46 + nl + xl + cl;
+  }
+  return out;
+}
+
+/** The layer pictures of an OpenRaster ZIP: its PNG entries other than the merged image and the thumbnail. */
+export function oraLayerFiles(b: Uint8Array): string[] | undefined {
+  return zipNames(b)?.filter((n) => /\.png$/i.test(n) && !/^(mergedimage\.png|thumbnail\/|Thumbnails\/)/i.test(n));
+}
+
+/** How many layers a PSD or PSB holds (the count in its layer information; negative means the first alpha is the merged result's), or undefined when it is none. */
+export function psdLayerCount(b: Uint8Array): number | undefined {
+  if (b.length < 34 || b[0] !== 0x38 || b[1] !== 0x42 || b[2] !== 0x50 || b[3] !== 0x53) return undefined;
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const big = v.getUint16(4) === 2;
+  let at = 26;
+  at += 4 + v.getUint32(at);
+  at += 4 + v.getUint32(at);
+  if (at + 8 > b.length) return undefined;
+  const sectionLen = big ? Number(v.getBigUint64(at)) : v.getUint32(at);
+  at += big ? 8 : 4;
+  if (sectionLen === 0) return 0;
+  const infoLen = big ? Number(v.getBigUint64(at)) : v.getUint32(at);
+  at += big ? 8 : 4;
+  if (infoLen === 0 || at + 2 > b.length) return 0;
+  return Math.abs(v.getInt16(at));
 }
 
 /** The saving doors, built once the editor's API is known. */
@@ -243,7 +318,12 @@ export class Probe {
   error?: string;
   #stage: () => HTMLElement | null;
   #mark = 0;
-  canvasId = "photocraft";
+  canvasId = "photocraft_canvas";
+  /** What the editor's file picker, download link and file dialogs were asked (see the interceptors in `#run`), and files queued for its next picker. */
+  cap: { downloads: { name: string; type: string; bytes: Uint8Array }[]; pickers: string[]; queue: File[] } = { downloads: [], pickers: [], queue: [] };
+  /** A photograph of the window the probe asks the step for (the page of an editor with no API shows only in pixels), and the answers. */
+  want = "";
+  shots: Record<string, string> = {};
   #nudge: ReturnType<typeof setInterval> | undefined;
 
   /** Keeps an egui editor drawing: it takes a frame when it gets input, and its UI queries wait for a frame. */
@@ -278,7 +358,26 @@ export class Probe {
   }
 
   snapshot(from: number): string {
-    return JSON.stringify({ app: this.cfg.kind, state: this.state, nonce: docRecord().nonce, done: this.done, n: this.lines.length, lines: this.lines.slice(from), result: this.done ? this.result : undefined, error: this.error });
+    return JSON.stringify({ app: this.cfg.kind, want: this.want, state: this.state, nonce: docRecord().nonce, done: this.done, n: this.lines.length, lines: this.lines.slice(from), result: this.done ? this.result : undefined, error: this.error });
+  }
+
+  /** The step's answer to a photograph asked for with `shot`. */
+  gotShot(label: string, text: string): void {
+    this.shots[label] = text;
+  }
+
+  /** Asks the step for a photograph of the window and waits (up to 25 s) for its summary: `{"text": …, "changed": <pixels that differ from the last photograph>}`. */
+  async shot(label: string): Promise<{ text: string; changed: number }> {
+    this.want = label;
+    const got = await waitFor(`shot ${label}`, 25_000, () => this.shots[label] !== undefined);
+    this.want = "";
+    if (!got) return { text: "no answer from the step in 25 s", changed: -1 };
+    try {
+      const x = JSON.parse(this.shots[label]!) as { text: string; changed: number };
+      return x;
+    } catch {
+      return { text: this.shots[label]!, changed: -1 };
+    }
   }
 
   /** Where the download stands (the panel reads it on open and while it fetches). */
@@ -428,6 +527,26 @@ export class Probe {
             arg = new URL(s, base).href;
             net.shimmed++;
             rec.to = arg;
+            // A file the layer's server refuses by its type (a .txt, a .part-aa) is asked of the host half's own read: text as text, bytes as base64 (the host's read stops at its size cap, which is the fact).
+            if (/\.(txt|part-[a-z]+)$/i.test(s.split(/[?#]/)[0]!)) {
+              const rel = s.split(/[?#]/)[0]!.replace(/^(?:\.{0,2}\/)+/, "");
+              const p0 = (async (): Promise<Response> => {
+                const first: Response = await origFetch.call(w, arg, init);
+                rec.status = first.status;
+                if (first.ok) return first;
+                try {
+                  const asText = /\.txt$/i.test(rel);
+                  const x: any = await within(api.host.call("read", { name: cfg.download, path: rel, ...(asText ? { utf8: true } : {}) }), 60_000, `host read ${rel}`);
+                  rec.hostRead = `ok size=${x.size}`;
+                  return new Response(asText ? x.utf8 : (b64ToBytes(x.b64) as BlobPart), { status: 200 });
+                } catch (e) {
+                  rec.hostRead = `ERROR ${errText(e)}`;
+                  return first;
+                }
+              })();
+              if (net.fetches.length < 400) net.fetches.push(rec);
+              return p0;
+            }
           }
         } else rec.url = String(input?.url ?? input);
         const p = origFetch.call(this ?? w, arg, init);
@@ -473,6 +592,45 @@ export class Probe {
     const canvasId = (fromHost?.canvases as string[] | undefined)?.map((c) => c.replace(/\[.*$/, "")).find((c) => c !== "" && c !== "(no id)") ?? o.canvasId ?? cfg.canvasId;
     this.canvasId = canvasId;
     this.fact("start.canvas_id", `${canvasId} (page's own canvases: ${(fromHost?.canvases as string[] | undefined)?.join(" ") ?? "none"})`);
+    // The elements the editor's page has around its canvas: the boot module replaces the loading one with its failure message, the app removes it once it runs.
+    const cap = this.cap;
+    if (!w.__photoIntercepts) {
+      w.__photoIntercepts = true;
+      // The editor has no JS API: it opens through a file picker (an <input type=file> it clicks), saves as a blob download (an <a download> it clicks) and takes files dropped on its canvas.
+      // The probe answers the picker with queued files and keeps the download's bytes; neither is passed on, so no dialog opens and nothing is written on the runner.
+      const urls = new Map<string, Blob>();
+      const origCreate = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = (obj: Blob | MediaSource): string => {
+        const u = origCreate(obj);
+        if (obj instanceof Blob) urls.set(u, obj);
+        return u;
+      };
+      const origAClick = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement): void {
+        const blob = urls.get(this.href);
+        if (this.hasAttribute("download") && blob !== undefined) {
+          const name = this.getAttribute("download") ?? "";
+          void blob.arrayBuffer().then((ab) => { cap.downloads.push({ name, type: blob.type, bytes: new Uint8Array(ab) }); });
+          return;
+        }
+        origAClick.call(this);
+      };
+      const origIClick = HTMLInputElement.prototype.click;
+      HTMLInputElement.prototype.click = function (this: HTMLInputElement): void {
+        if (this.type !== "file") { origIClick.call(this); return; }
+        cap.pickers.push(`accept=${clip(this.accept, 80)} multiple=${this.multiple} queued=${cap.queue.length}`);
+        const files = cap.queue.splice(0, this.multiple ? cap.queue.length : 1);
+        if (files.length === 0) return;
+        const dt = new DataTransfer();
+        for (const f of files) dt.items.add(f);
+        this.files = dt.files;
+        this.dispatchEvent(new Event("input", { bubbles: true }));
+        this.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      for (const n of ["showOpenFilePicker", "showSaveFilePicker", "showDirectoryPicker"]) {
+        if (typeof w[n] === "function") w[n] = (): Promise<never> => { cap.pickers.push(`${n} called`); return Promise.reject(new DOMException("not here", "AbortError")); };
+      }
+    }
     let canvas = doc.createElement("canvas");
     canvas.id = canvasId;
     canvas.setAttribute("data-host", "page");
@@ -480,6 +638,15 @@ export class Probe {
     canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;display:block";
     canvas.addEventListener(`${id}:ready`, () => { seen.readyOnCanvas = true; });
     stage.append(canvas);
+    const loading = doc.createElement("div");
+    loading.id = "photocraft_loading";
+    loading.style.cssText = "position:absolute;inset:0;pointer-events:none;color:#aaa;font:12px system-ui";
+    loading.innerHTML = "<p>Loading PhotoCraft...</p>";
+    const stopped = doc.createElement("div");
+    stopped.id = "photocraft_stopped";
+    stopped.hidden = true;
+    stopped.innerHTML = '<p><strong>PhotoCraft stopped.</strong></p><p id="photocraft_stopped_detail"></p>';
+    stage.append(loading, stopped);
     const firstCanvas = canvas;
     await sleep(100);
     const t0 = performance.now();
@@ -502,8 +669,12 @@ export class Probe {
       }
       return undefined;
     };
-    const readyEvent = started && (await waitFor("ready", 30_000, () => seen.ready > 0 || seen.failed.length > 0)) && seen.ready > 0;
-    const ready = readyEvent || (started && (await waitFor("api", 45_000, () => findApi() !== undefined)));
+    const readyEvent = started && (await waitFor("ready", 10_000, () => seen.ready > 0 || seen.failed.length > 0)) && seen.ready > 0;
+    // No ready event is documented for this build: it is running when its API appears, or when its page's loading note is gone (the app removes it) or its canvas has been sized.
+    const isRunning = (): boolean => doc.getElementById("photocraft_loading") === null || (doc.getElementById(canvasId) as HTMLCanvasElement | null)?.width !== 300 || (doc.getElementById(canvasId) as HTMLCanvasElement | null)?.height !== 150;
+    const ready = readyEvent || (started && (await waitFor("api", 60_000, () => findApi() !== undefined || isRunning())));
+    this.fact("start.running", `loading_note_removed=${doc.getElementById("photocraft_loading") === null} canvas=${(doc.getElementById(canvasId) as HTMLCanvasElement | null)?.width}x${(doc.getElementById(canvasId) as HTMLCanvasElement | null)?.height} api=${findApi() !== undefined}`);
+    this.fact("start.page_notes", `loading=${JSON.stringify(clip(doc.getElementById("photocraft_loading")?.textContent ?? "(gone)", 300))} stopped_hidden=${(doc.getElementById("photocraft_stopped") as HTMLElement | null)?.hidden} detail=${JSON.stringify(clip(doc.getElementById("photocraft_stopped_detail")?.textContent ?? "", 300))}`);
     r.readyEvent = readyEvent;
     r.ready = ready;
     this.fact("start.ready_event", `${readyEvent} (the editor's own ${id}:ready on the window in the capture phase)`);
@@ -522,6 +693,10 @@ export class Probe {
     r.apiPresent = ed !== undefined;
     this.fact("api.present", `${ed !== undefined}${found ? ` at ${found.where}` : ""} (typeof window.${id}=${typeof w[id]}${w[id] instanceof HTMLElement ? " [the canvas element, by its id]" : ""})`);
     if (ed === undefined) {
+      // No JS API (the web build documents none): what the editor does with a dropped file, a file picker and a download is looked at instead.
+      if (ready) await this.guard("nobridge", () => this.#viaInterception(firstCanvas, canvasId, o, r, seen));
+      else this.fact("nobridge", "NOT MEASURED: the editor never ran, so there is nothing to drop a file on");
+      r.pickers = cap.pickers.length;
       this.#tail(r, net, seen);
       return;
     }
@@ -687,7 +862,7 @@ export class Probe {
 
     // Save: the primary row's save (PNG, the format that was opened), then the file types.
     const saveUtil = this.saveTools(ed, exec, seen, has);
-    await this.#savePrimary(saveUtil, seen, r);
+    await this.#savePrimary(saveUtil, seen, r, ids);
     if (o.formats === false) this.fact("fmt", "not run in this pass (the first pass runs the file-type matrix)");
     else await this.#formats(ed, exec, saveUtil, openAny, inspectDoc, ids, o, bytes, has);
     this.#tail(r, net, seen);
@@ -724,10 +899,12 @@ export class Probe {
     return { files, read, attempt, capture: (on: boolean) => { if (has("captureDownloads")) ed.captureDownloads(on); } };
   }
 
-  async #savePrimary(t: SaveTools, seen: { saves: { name: string; bytes: Uint8Array; saveAs: unknown }[]; dirty: string[] }, r: Record<string, unknown>): Promise<void> {
+  async #savePrimary(t: SaveTools, seen: { saves: { name: string; bytes: Uint8Array; saveAs: unknown }[]; dirty: string[] }, r: Record<string, unknown>, ids: string[]): Promise<void> {
     await this.guard("save", async () => {
       t.capture(true);
       const tries: [string, Record<string, unknown>][] = [["file.saveAs", { path: "probe-out.png" }], ["file.saveAs", { path: "probe-out.png", png: {} }], ["file.save", {}], ["file.saveCopy", { path: "probe-copy.png" }], ["document.export", { path: "probe-export.png", format: "png" }], ["file.export", { path: "probe-export.png" }], ["file.exportAs", { path: "probe-export.png" }]];
+      // The editor's own command ids for saving and exporting, when it lists any (the names above are the family's: an `unknown command` answer here says the name is wrong, not that the type is refused).
+      for (const id of ids.filter((c) => /(^|[._-])(save|export)/i.test(c)).slice(0, 6)) tries.unshift([id, {}], [id, { path: "probe-out.png" }]);
       for (const [cmd, params] of tries) {
         const a = await t.attempt(cmd, params);
         const magic = a.bytes === undefined ? "" : magicOf(a.bytes);
@@ -751,31 +928,6 @@ export class Probe {
     const deadline = performance.now() + 5 * 60_000;
     const left = () => deadline - performance.now() > 20_000;
     t.capture(true);
-    const pixels = async (b: Uint8Array): Promise<{ w: number; h: number; px: Uint8ClampedArray } | undefined> => {
-      try {
-        const bmp = await createImageBitmap(new Blob([b as BlobPart]));
-        if (bmp.width * bmp.height > 4_000_000) return undefined;
-        const c = document.createElement("canvas");
-        c.width = bmp.width; c.height = bmp.height;
-        const g = c.getContext("2d", { willReadFrequently: true })!;
-        g.drawImage(bmp, 0, 0);
-        return { w: bmp.width, h: bmp.height, px: g.getImageData(0, 0, bmp.width, bmp.height).data };
-      } catch { return undefined; }
-    };
-    const compare = (a: { w: number; h: number; px: Uint8ClampedArray } | undefined, b: { w: number; h: number; px: Uint8ClampedArray } | undefined): string => {
-      if (a === undefined) return "source not decodable here";
-      if (b === undefined) return "saved file not decodable here (not an image the browser reads)";
-      if (a.w !== b.w || a.h !== b.h) return `SIZE differs ${a.w}x${a.h} -> ${b.w}x${b.h}`;
-      let max = 0; let diff = 0; let alphaDiff = 0;
-      for (let i = 0; i < a.px.length; i += 4) {
-        let d = 0;
-        for (let k = 0; k < 4; k++) d = Math.max(d, Math.abs(a.px[i + k]! - b.px[i + k]!));
-        if (d > 0) diff++;
-        if (a.px[i + 3] !== b.px[i + 3]) alphaDiff++;
-        max = Math.max(max, d);
-      }
-      return diff === 0 ? `identical (${a.w}x${a.h})` : `differs: ${diff}/${a.w * a.h} pixels, max channel diff ${max}, alpha differs in ${alphaDiff}`;
-    };
     const canvasBlob = async (type: string): Promise<Uint8Array | undefined> => {
       try {
         const bmp = await createImageBitmap(new Blob([png as BlobPart]));
@@ -793,7 +945,7 @@ export class Probe {
       else this.fact(`fmt.${ext}.sample`, "the browser cannot make one here");
     }
     for (const s of o.samples ?? []) samples.push({ ext: s.name.replace(/^.*\./, "").toLowerCase(), name: s.name, bytes: b64ToBytes(s.b64) });
-    const srcPx = await pixels(png);
+    const srcPx = await pixelsOf(png);
     const keyOf = (ext: string): string => (ext === "jpg" ? "jpeg" : ext === "tif" ? "tiff" : ext);
     const saveAs = async (name: string, ext: string): Promise<{ answer: string; bytes?: Uint8Array; where?: string }> => {
       let last: { answer: string; bytes?: Uint8Array; where?: string } = { answer: "not tried" };
@@ -817,7 +969,7 @@ export class Probe {
         const out = await saveAs(`out-${s.ext}.${s.ext}`, s.ext);
         this.fact(`fmt.${s.ext}.save_same_type`, `${out.answer}${out.bytes ? ` | ${out.where}: size=${out.bytes.length} format=${magicOf(out.bytes) || "unknown"}` : ""}`);
         if (out.bytes === undefined) { this.fact(`fmt.${s.ext}.inplace`, "no: the editor wrote no file of this type"); return; }
-        const cmp = compare(await pixels(s.bytes), await pixels(out.bytes));
+        const cmp = comparePx(await pixelsOf(s.bytes), await pixelsOf(out.bytes));
         this.fact(`fmt.${s.ext}.pixels_source_vs_saved`, cmp);
         let after = "";
         try { await openAny(`re-${s.ext}.${s.ext}`, out.bytes); await sleep(2500); after = summarize(await inspectDoc().catch((e: unknown) => `ERROR ${errText(e)}`)); } catch (e) { after = `ERROR ${errText(e)}`; }
@@ -839,19 +991,144 @@ export class Probe {
       }
       const withLayers = summarize(await inspectDoc().catch((e: unknown) => `ERROR ${errText(e)}`));
       this.fact("fmt.export.document", `opened: ${before} | added layer: ${layered} | now: ${withLayers}`);
-      for (const ext of ["png", "jpg", "webp", "bmp", "tiff", "gif", "psd", "ora", "xcf", "svg", "pdf", "avif", "heic", "ico", "tga", "exr", "hdr", "jxl", "photocraft", "pcraft"]) {
+      // Every type is written first and its bytes kept: reopening a file makes it the active document, which would change what the next type is written from.
+      const written: { ext: string; bytes: Uint8Array }[] = [];
+      for (const ext of ["png", "jpg", "webp", "bmp", "tiff", "gif", "psd", "ora", "xcf", "svg", "pdf", "avif", "heic", "ico", "tga", "exr", "hdr", "jxl", "pcraft", "photocraft"]) {
         if (!left()) { this.fact(`fmt.export.${ext}`, "NOT MEASURED: out of time"); continue; }
         await this.guard(`fmt.export.${ext}`, async () => {
           const out = await saveAs(`layers-out.${ext}`, ext);
           if (out.bytes === undefined) { this.fact(`fmt.export.${ext}`, `not written: ${out.answer}`); return; }
-          const magic = magicOf(out.bytes);
-          const cmp = await pixels(out.bytes).then((p) => compare(srcPx, p));
-          let reopened = "";
-          try { const how = await openAny(`re-layers.${ext}`, out.bytes); await sleep(2500); reopened = `${how} | ${summarize(await inspectDoc().catch((e: unknown) => `ERROR ${errText(e)}`))}`; } catch (e) { reopened = `ERROR ${errText(e)}`; }
-          this.fact(`fmt.export.${ext}`, `written size=${out.bytes.length} magic=${JSON.stringify(ascii(out.bytes, 8))} format=${magic || "unknown"} | pixels vs source: ${cmp} | reopened: ${reopened}`);
+          written.push({ ext, bytes: out.bytes });
+          const cmp = await pixelsOf(out.bytes).then((p) => comparePx(srcPx, p));
+          this.fact(`fmt.export.${ext}`, `written size=${out.bytes.length} magic=${JSON.stringify(ascii(out.bytes, 8))} format=${magicOf(out.bytes) || "unknown"} | pixels vs source: ${cmp}`);
+        });
+      }
+      for (const w of written) {
+        if (!left()) { this.fact(`fmt.reopen.${w.ext}`, "NOT MEASURED: out of time"); continue; }
+        await this.guard(`fmt.reopen.${w.ext}`, async () => {
+          const how = await openAny(`re-layers.${w.ext}`, w.bytes);
+          await sleep(2500);
+          this.fact(`fmt.reopen.${w.ext}`, `${how} | ${summarize(await inspectDoc().catch((e: unknown) => `ERROR ${errText(e)}`))} (layers before the writes: ${withLayers.replace(/ raw=.*$/, "")})`);
         });
       }
     });
+  }
+
+
+  /** An editor with no JS API: what it does with a file given to its picker (or dropped on its canvas) and with its own save is measured through the page's doors. */
+  async #viaInterception(first: HTMLCanvasElement, canvasId: string, o: RunOptions, r: Record<string, unknown>, seen: { saves: { name: string }[]; dirty: string[] }): Promise<void> {
+    const cap = this.cap;
+    const canvas = (): HTMLCanvasElement => (document.getElementById(canvasId) as HTMLCanvasElement | null) ?? first;
+    this.#startNudge(first);
+    this.fact("nobridge.mode", "the editor has no JS API here: files go in through its own file picker (answered with queued files, no dialog opens) and its Ctrl+O, a drop on its canvas, and come out as its own downloads (kept, nothing written to disk)");
+    const key = (k: string, code: string, mods: { shift?: boolean } = {}): void => {
+      const init = { key: k, code, bubbles: true, cancelable: true, ctrlKey: true, metaKey: true, shiftKey: mods.shift === true };
+      canvas().dispatchEvent(new KeyboardEvent("keydown", init));
+      canvas().dispatchEvent(new KeyboardEvent("keyup", init));
+    };
+    const plain = (k: string, code: string): void => {
+      canvas().dispatchEvent(new KeyboardEvent("keydown", { key: k, code, bubbles: true, cancelable: true }));
+      canvas().dispatchEvent(new KeyboardEvent("keyup", { key: k, code, bubbles: true, cancelable: true }));
+    };
+    const dropOn = (f: File): void => {
+      const dt = new DataTransfer();
+      dt.items.add(f);
+      const c = canvas();
+      for (const t of ["dragenter", "dragover", "drop"]) c.dispatchEvent(new DragEvent(t, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: 150, clientY: 150 }));
+    };
+    const doc = (bytes: Uint8Array, name: string): File => new File([bytes as BlobPart], name, { type: "" });
+    const open = o.open === undefined ? undefined : { name: o.open.name, bytes: b64ToBytes(o.open.b64) };
+    if (open === undefined) { this.fact("nobridge.open", "NOT MEASURED: the step gave no picture"); return; }
+
+    // Open: the picker first, then a drop when the picker was never asked.
+    const shotBefore = await this.shot("before_open");
+    canvas().focus();
+    const pickers0 = cap.pickers.length;
+    cap.queue.push(doc(open.bytes, open.name));
+    key("o", "KeyO");
+    const asked = await waitFor("picker", 8_000, () => cap.pickers.length > pickers0);
+    this.fact("nobridge.open.ctrl_o", `picker asked=${asked} ${cap.pickers.slice(pickers0).join(" | ") || "(not asked)"}`);
+    await sleep(3500);
+    let opened = await this.shot("after_open_picker");
+    this.fact("nobridge.open.picker_photo", `${opened.text} (window before the open: ${shotBefore.text})`);
+    let openedBy = opened.changed > 0 && asked ? "picker" : "";
+    if (!openedBy) {
+      cap.queue.length = 0;
+      dropOn(doc(open.bytes, open.name));
+      await sleep(3500);
+      opened = await this.shot("after_open_drop");
+      this.fact("nobridge.open.drop_photo", opened.text);
+      if (opened.changed > 0) openedBy = "drop";
+    }
+    this.fact("nobridge.open.result", openedBy ? `something changed on the screen after the open by ${openedBy} (a change is not proof of the picture: the save below is)` : "NOT MEASURED as opened: no change on the screen after the picker and the drop");
+    r.openedBy = openedBy;
+
+    // Save: Ctrl+S on the opened document; a dialog the editor shows is answered with Enter (a default).
+    const save = async (shift: boolean, label: string): Promise<{ name: string; type: string; bytes: Uint8Array } | undefined> => {
+      const n = cap.downloads.length;
+      canvas().focus();
+      key("s", "KeyS", { shift });
+      await waitFor(`${label} download`, 6_000, () => cap.downloads.length > n);
+      for (let i = 0; i < 2 && cap.downloads.length === n; i++) {
+        plain("Enter", "Enter");
+        await waitFor(`${label} download after Enter`, 5_000, () => cap.downloads.length > n);
+      }
+      return cap.downloads[n];
+    };
+    const srcPx = await pixelsOf(open.bytes);
+    const out = await save(false, "save");
+    if (out === undefined) this.fact("nobridge.save.ctrl_s", `NOT MEASURED: no download after Ctrl+S (and Enter twice); pickers=[${cap.pickers.join(" | ")}] dirty=[${seen.dirty.join(",")}]`);
+    else {
+      this.fact("nobridge.save.ctrl_s", `download name=${out.name} type=${out.type} size=${out.bytes.length} magic=${JSON.stringify(ascii(out.bytes, 8))} format=${magicOf(out.bytes) || "unknown"} | pixels vs the opened ${open.name}: ${comparePx(srcPx, await pixelsOf(out.bytes))}`);
+      r.saveOk = magicOf(out.bytes) !== "";
+      r.saveBytes = out.bytes.length;
+      r.saveFormat = magicOf(out.bytes);
+      r.saveRoute = "Ctrl+S download";
+    }
+    const saveAs = await save(true, "save-as");
+    const sh = await this.shot("after_save_as");
+    this.fact("nobridge.save_as.ctrl_shift_s", saveAs === undefined ? `no download; ${sh.text}` : `download name=${saveAs.name} type=${saveAs.type} size=${saveAs.bytes.length} format=${magicOf(saveAs.bytes) || "unknown"}; ${sh.text}`);
+
+    if (o.formats === false) return;
+    // In place, per type: each sample opened through the picker, then saved with Ctrl+S. What comes back is judged by its own bytes: the type it writes, the pixels, and for a layered type the layers.
+    const draw = async (type: string): Promise<Uint8Array | undefined> => {
+      const bmp = await createImageBitmap(new Blob([open.bytes as BlobPart]));
+      const c = document.createElement("canvas");
+      c.width = bmp.width; c.height = bmp.height;
+      c.getContext("2d")!.drawImage(bmp, 0, 0);
+      const blob = await new Promise<Blob | null>((res) => c.toBlob(res, type, 0.92));
+      return blob === null || blob.type !== type ? undefined : new Uint8Array(await blob.arrayBuffer());
+    };
+    const items: { name: string; bytes: Uint8Array }[] = [{ name: "sample.png", bytes: open.bytes }];
+    for (const [ext, type] of [["jpg", "image/jpeg"], ["webp", "image/webp"]] as const) {
+      const b = await draw(type).catch(() => undefined);
+      if (b !== undefined) items.push({ name: `sample.${ext}`, bytes: b });
+      else this.fact(`inplace.sample.${ext}`, "NOT MEASURED: this window cannot encode one to open");
+    }
+    for (const sm of o.samples ?? []) items.push({ name: sm.name, bytes: b64ToBytes(sm.b64) });
+    const deadline = performance.now() + 6 * 60_000;
+    for (const it of items) {
+      if (performance.now() > deadline) { this.fact(`inplace.${it.name}`, "NOT MEASURED: out of time"); continue; }
+      await this.guard(`inplace.${it.name}`, async () => {
+        const p0 = cap.pickers.length;
+        canvas().focus();
+        cap.queue.push(doc(it.bytes, it.name));
+        key("o", "KeyO");
+        const got = await waitFor("picker", 8_000, () => cap.pickers.length > p0);
+        await sleep(3500);
+        const back = await save(false, it.name);
+        const inExt = it.name.replace(/^.*\./, "").toLowerCase();
+        if (back === undefined) { this.fact(`inplace.${it.name}`, `NOT SAVED: no download after Ctrl+S (picker asked=${got})`); return; }
+        const outExt = back.name.replace(/^.*\./, "").toLowerCase();
+        const same = outExt === inExt || (inExt === "jpg" && outExt === "jpeg") || (inExt === "tiff" && outExt === "tif");
+        let layers = "";
+        if (inExt === "ora") layers = ` | layer pictures in: ${oraLayerFiles(it.bytes)?.length ?? "?"} out: ${oraLayerFiles(back.bytes)?.length ?? "n/a (not a ZIP)"} [${(zipNames(back.bytes) ?? []).join(",").slice(0, 200)}]`;
+        if (inExt === "psd") layers = ` | layers in: ${psdLayerCount(it.bytes) ?? "?"} out: ${psdLayerCount(back.bytes) ?? "n/a (not a PSD)"}`;
+        const px = ["png", "jpg", "webp", "bmp", "tiff", "tif", "gif"].includes(outExt) ? ` | pixels vs the file opened: ${comparePx(await pixelsOf(it.bytes), await pixelsOf(back.bytes))}` : "";
+        this.fact(`inplace.${it.name}`, `saved as ${back.name} (${back.type || "no type"}) size=${back.bytes.length} format=${magicOf(back.bytes) || "unknown"} same_extension=${same}${layers}${px}`);
+      });
+    }
+    r.inplaceDone = true;
   }
 
   #tail(r: Record<string, unknown>, net: { workers: any[]; fetches: any[]; shimmed: number }, seen: { dirty: string[] }): void {
@@ -860,7 +1137,7 @@ export class Probe {
     const relative = net.fetches.filter((f) => typeof f.url === "string" && !/^[a-z][a-z0-9+.-]*:/i.test(f.url) && !f.url.startsWith("/"));
     this.fact("urls.workers", net.workers.length === 0 ? "never constructed" : net.workers.map((w) => `${w.url}${w.to ? ` -> ${w.to}` : ""} resolved=${w.resolved ?? "?"} error=${w.error ?? "none"}`).slice(0, 6).join(" | "));
     this.fact("urls.fetches", `total=${net.fetches.length} relative=${relative.length} failed=${failed.length} shimmed=${net.shimmed}`);
-    this.fact("urls.relative_fetches", relative.slice(0, 8).map((f) => `${f.url}${f.to ? ` -> ${f.to}` : ""}:${f.status ?? f.error ?? "pending"}`).join(" | ") || "none");
+    this.fact("urls.relative_fetches", relative.slice(0, 8).map((f) => `${f.url}${f.to ? ` -> ${f.to}` : ""}:${f.status ?? f.error ?? "pending"}${f.hostRead ? ` (host read: ${f.hostRead})` : ""}`).join(" | ") || "none");
     this.fact("urls.failed_fetches", failed.slice(0, 6).map((f) => `${clip(f.url, 120)}:${f.status ?? f.error}`).join(" | ") || "none");
     const res = (performance.getEntriesByType("resource") as any[]).filter((e) => e.startTime >= this.#mark);
     const interesting = res.filter((e) => /worker|\/fonts\/|\/models\/|\.onnx|\.ttf|\.otf|\.woff/i.test(e.name));

@@ -51,4 +51,16 @@ export const ui = {
     }
     return { files };
   },
+  /** `downloads.read(name, path)` of one file, handed over as text (utf8) or base64: the plugin's answer for a file the layer's server won't serve. */
+  async read(args: unknown): Promise<{ size: number; utf8?: string; b64?: string }> {
+    const name = nameOf(args);
+    const a = args as { path?: unknown; utf8?: unknown };
+    if (typeof a.path !== "string" || a.path === "") throw new Error("a path is needed");
+    if (a.utf8 === true) {
+      const t = (await need().downloads.read(name, a.path, { encoding: "utf8" })) as string;
+      return { size: t.length, utf8: t };
+    }
+    const b = (await need().downloads.read(name, a.path)) as Uint8Array;
+    return { size: b.length, b64: Buffer.from(b).toString("base64") };
+  },
 };
