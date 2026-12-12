@@ -732,8 +732,9 @@ describe("the editor's round trip decides what a save may write", () => {
   test("a round trip that couldn't be made falls back to comparing the save with the original", async () => {
     const original = await makePackage({ format: "docx", parts: [pic("image1.png", 1), comments] });
     const w = await served(original);
-    await w.checked({ fallback: true });
+    await w.checked({ fallback: true, why: "the editor handed no copy" });
     expect(w.guards.notes(PATH)).toEqual([FALLBACK_NOTE]);
+    expect(w.guards.why(PATH)).toBe("the editor handed no copy");
     const deleted = await makePackage({ format: "docx", parts: [pic("image1.png", 1)] });
     expect(await w.write(deleted)).toEqual({ ok: false, refused: { kinds: "comments", how: "removed" } });
     expect(w.files.store.get(PATH)).toBe(original);

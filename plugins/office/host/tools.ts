@@ -196,6 +196,7 @@ export async function status(d: ToolDeps): Promise<unknown> {
         savesTo: f.state?.target ?? null,
         unsaved: f.state?.dirty ?? false,
         ...(noted(d, f).length > 0 ? { notes: noted(d, f) } : {}),
+        ...(d.guards.why(f.state?.target) !== undefined ? { roundTripFailed: d.guards.why(f.state?.target) } : {}),
         ...(f.state?.held !== undefined ? { waitingForSaveAs: f.state.held } : {}),
       }))),
       ...(p !== undefined ? { waitingToOpen: p.path ?? p.name } : {}),

@@ -36,6 +36,7 @@ class FakeEditor implements EditorLike {
   saves: string[] = [];
   saveSize = 64;
   copies: { format: string; name: string }[] = [];
+  confirms: boolean[] = [];
   savedNames: string[] = [];
   #change = new Set<() => void>();
   #held = new Set<(f: HeldFile) => void>();
@@ -62,7 +63,8 @@ class FakeEditor implements EditorLike {
   copyBytes?: Uint8Array;
   copyFails?: string;
   copyDelay = 0;
-  async copy(format: string, name: string) {
+  async copy(format: string, name: string, confirm = false) {
+    this.confirms.push(confirm);
     this.copies.push({ format, name });
     if (this.copyDelay > 0) await new Promise((r) => setTimeout(r, this.copyDelay));
     if (this.copyFails !== undefined) throw new Error(this.copyFails);
@@ -527,7 +529,8 @@ describe("the editor's round trip of an opened document", () => {
     editor.copyBytes = await makePackage({ format: "docx", parts: [pic("renamed.png", 1), { ...comments, path: "word/c2.xml" }] });
     await c.openBytes("Report.docx", original, { kind: "path", path: PATH });
     await settled(c, w);
-    expect(editor.copies).toEqual([{ format: "docx", name: "Report.docx" }]);
+    expect(editor.copies).toEqual([{ format: "docx", name: "Report (check).docx" }]);
+    expect(editor.confirms).toEqual([true]);
     expect(w.checks).toEqual([{ path: PATH, result: { passed: true } }]);
     expect(c.view.note).toEqual({ text: "Opened Report.docx." });
     editor.copyBytes = await makePackage({ format: "docx", parts: [] });
@@ -571,12 +574,12 @@ describe("the editor's round trip of an opened document", () => {
     editor.copyFails = "the editor didn't hand over a .docx file";
     await c.openBytes("Report.docx", await makePackage({ format: "docx", parts: [pic("a.png", 1)] }), { kind: "path", path: PATH });
     await settled(c, w);
-    expect(w.checks).toEqual([{ path: PATH, result: { fallback: true } }]);
+    expect(w.checks).toEqual([{ path: PATH, result: { fallback: true, why: expect.any(String) } }]);
     expect(c.view.note).toEqual({ text: `Opened Report.docx. ${FALLBACK_NOTE}` });
     w.checks.length = 0;
     await c.openBytes("Other.docx", zip(10), { kind: "path", path: "home/S/Other.docx" });
     await settled(c, w);
-    expect(w.checks).toEqual([{ path: "home/S/Other.docx", result: { fallback: true } }]);
+    expect(w.checks).toEqual([{ path: "home/S/Other.docx", result: { fallback: true, why: expect.any(String) } }]);
     c.dispose();
   });
 
@@ -595,7 +598,7 @@ describe("the editor's round trip of an opened document", () => {
     const { c } = await ready(w);
     await c.openBytes("Report.docx", await makePackage({ format: "docx", parts: [pic("a.png", 1)] }), { kind: "path", path: PATH }, [], undefined, "open-3");
     await settled(c, w);
-    expect(w.checks).toEqual([{ path: PATH, id: "open-3", result: { fallback: true } }]);
+    expect(w.checks).toEqual([{ path: PATH, id: "open-3", result: { fallback: true, why: expect.any(String) } }]);
     c.dispose();
   });
 
@@ -629,7 +632,8 @@ describe("the editor's round trip of an opened document", () => {
     const saving = c.save(true);
     await opening;
     expect((await saving).saved).toBe(true);
-    expect(editor.copies).toEqual([{ format: "docx", name: "Report.docx" }]);
+    expect(editor.copies).toEqual([{ format: "docx", name: "Report (check).docx" }]);
+    expect(editor.confirms).toEqual([true]);
     expect(w.checks).toEqual([{ path: PATH, id: "open-9", result: { passed: true } }]);
     expect(w.writes.filter((x) => (x.to as { kind: string }).kind === "path")).toHaveLength(1);
     c.dispose();
@@ -659,7 +663,7 @@ describe("the editor's round trip of an opened document", () => {
     editor.dirty = true;
     editor.tell();
     await settled(c, w);
-    expect(w.checks).toEqual([{ path: PATH, result: { fallback: true } }]);
+    expect(w.checks).toEqual([{ path: PATH, result: { fallback: true, why: expect.any(String) } }]);
     c.dispose();
   });
 

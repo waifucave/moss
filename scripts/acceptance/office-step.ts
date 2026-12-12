@@ -616,6 +616,8 @@ export async function officeDocsStep(ctx: ExampleCtx): Promise<string> {
   const path = await treePath(ctx, DOCUMENT);
   const opened = await tool(ctx, "OfficeOpen", { path, app: "documents", discard: true });
   if (!opened.text.startsWith("Opened")) fail(`OfficeOpen: ${opened.text.slice(0, 200)}`);
+  // The editor's round trip of the untouched document is made at the open: a plain document's is made, not given up.
+  if (opened.text.includes("couldn't check what the editor kept")) fail(`OfficeOpen says the editor's round trip couldn't be made (${(await tool(ctx, "OfficeStatus", {})).text.match(/"roundTripFailed":\s*"[^"]*"/)?.[0] ?? "no reason given"}): ${opened.text.slice(0, 240)}`);
   await until(`${DOCUMENT} in the Documents panel`, 30_000, async () => ((await inLayer<boolean>(ctx, `(document.querySelector('${DOCS.root} .office__name') || {}).textContent === ${JSON.stringify(DOCUMENT)}`))?.value === true ? true : undefined));
   await tool(ctx, "OfficeExecute", { app: "documents", command: "text.insert", params: { text: ` ${DOC_MARK}` } });
   const saved = await tool(ctx, "OfficeSave", { app: "documents" });
@@ -1217,6 +1219,7 @@ export async function officeGuardStep(ctx: ExampleCtx): Promise<string> {
       const opened = await tool(ctx, "OfficeOpen", { path: await treePath(ctx, file), app, discard: true });
       if (!opened.text.startsWith("Opened")) fail(`OfficeOpen: ${opened.text.slice(0, 200)}`);
       await nameShown(p, file);
+      out(`guard ${label} round_trip=${(await tool(ctx, "OfficeStatus", {})).text.match(/"roundTripFailed":\s*"[^"]*"/)?.[0] ?? "made"}`);
       // OfficeOpen waits for the editor's round trip of the untouched document and says what the editor failed to take in.
       const said = opened.text.includes(SAVE_REFUSED_LINE);
       out(`guard ${label} fixture bytes=${before.length} sha=${sha(before)} parts=${listEntries(before).map((e) => e.name).join("|")} open_says_the_line=${said} opened_says=${opened.text.slice(0, 400)}`);

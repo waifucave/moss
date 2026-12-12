@@ -70,10 +70,10 @@ export async function writeDocument(files: FileCalls, path: string, bytes: Uint8
  *     original is the manifest read at open; with none (the host half started after the open) it is read from the file;
  *   - `unchecked`: the file couldn't be read well enough to compare a write with it: a write back is refused.
  *  `id` says which open it is for (the panel tells it back with its round trip). */
-interface Baseline { id: string; manifest?: Manifest; notes: string[]; mode: "diff" | "passed" | "blocked" | "unchecked"; kinds?: string; settled: boolean }
+interface Baseline { id: string; manifest?: Manifest; notes: string[]; mode: "diff" | "passed" | "blocked" | "unchecked"; kinds?: string; why?: string; settled: boolean }
 
 /** What a panel says of its round trip (`{ op: "checked" }`): what the editor didn't keep, that it kept it all, or that it couldn't be made. */
-export type RoundTrip = { kinds: string } | { passed: true } | { fallback: true };
+export type RoundTrip = { kinds: string } | { passed: true } | { fallback: true; why?: string };
 
 /** What is said at open about a file. */
 export interface Opened { notes: string[]; blocked?: string }
@@ -167,6 +167,11 @@ export class SaveGuards {
     }
   }
 
+  /** Why the editor's round trip of the document read from `path` couldn't be made, when it couldn't (for OfficeStatus). */
+  why(path: string | undefined): string | undefined {
+    return path === undefined ? undefined : this.#by.get(keyOf(path))?.why;
+  }
+
   /** What was said at open about the document read from `path`, if anything. */
   notes(path: string | undefined): string[] {
     return path === undefined ? [] : this.#by.get(keyOf(path))?.notes ?? [];
@@ -177,7 +182,7 @@ export class SaveGuards {
     if (b === undefined || b.mode === "blocked" || b.mode === "unchecked") return;
     if ("kinds" in v) this.#by.set(k, { ...b, mode: "blocked", kinds: v.kinds, notes: [...b.notes, keptNote(v.kinds)], settled: true });
     else if ("passed" in v) this.#by.set(k, { ...b, mode: "passed", settled: true });
-    else this.#by.set(k, { ...b, mode: "diff", notes: [...b.notes, FALLBACK_NOTE], settled: true });
+    else this.#by.set(k, { ...b, mode: "diff", notes: [...b.notes, FALLBACK_NOTE], ...(v.why !== undefined ? { why: v.why } : {}), settled: true });
     for (const wake of this.#waiting.get(k)?.splice(0) ?? []) wake();
   }
 
