@@ -172,8 +172,9 @@ describe("main.set when the lease can't move", () => {
     stop();
     const r = await refusal(b.call("main.set", { device: b.links.key.id }, app));
     console.log(`Laptop's answer: ${JSON.stringify(r)}`);
+    const text = "refused" in r ? r.refused : "";
     expect(r).toMatchObject({ refused: expect.stringContaining("can't reach the handshake service") });
-    expect((r as { refused: string }).refused).toContain("Try again once this computer reaches the service");
+    expect(text).toContain("Try again once this computer reaches the service");
     expect(mainCards(b)).toEqual([]);
     expect(a.links.main!.lease.canAct()).toBe(true);
     expect(b.links.main!.choice.current()).toBe(a.links.key.id);

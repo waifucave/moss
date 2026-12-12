@@ -605,14 +605,17 @@ const mainCard = (name: string): ApprovalRequest => ({
 
 /** Makes this computer the main one: at once from the user's terminal, otherwise once its card is approved. */
 async function chooseHere(main: NonNullable<DevicesMethodsDeps["main"]>, openCard: CardOpener, name: string, terminal: boolean, log?: (line: string) => void): Promise<ChangeResult> {
+  // A choice that can't move the lease here is refused where it was made, with the sentence saying why and what to do,
+  // before any card opens (the person's yes would move nothing).
+  await said(main.coordinator.checkChooseSelf());
   if (terminal) {
-    await main.coordinator.chooseSelf();
+    await said(main.coordinator.chooseSelf());
     return { applied: true };
   }
   const opened = await openCard(mainCard(name));
   if (!opened.card) {
     if (!(await opened.allowed)) throw new MethodError(ERR.INVALID_REQUEST, "refused");
-    await main.coordinator.chooseSelf();
+    await said(main.coordinator.chooseSelf());
     return { applied: true };
   }
   // After the person's yes the call has long answered: when the lease can't move here, the plain line says why.
@@ -620,6 +623,16 @@ async function chooseHere(main: NonNullable<DevicesMethodsDeps["main"]>, openCar
     log?.(`[devices] this computer couldn't become the main computer after the card's yes: ${err instanceof Error ? err.message : String(err)}`);
   });
   return { applied: false, card: opened.card };
+}
+
+/** The lease's own refusal of the choice, as the method's error: its sentence is what the person reads. */
+async function said<T>(p: Promise<T>): Promise<T> {
+  try {
+    return await p;
+  } catch (err) {
+    if (isContractError(err, "offline") || isContractError(err, "refused")) throw new MethodError(ERR.INVALID_REQUEST, err.message);
+    throw err;
+  }
 }
 
 /** Takes another computer's request that this one become the main computer (the user chose it there): this computer

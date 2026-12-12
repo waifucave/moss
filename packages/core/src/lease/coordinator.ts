@@ -289,25 +289,33 @@ export class LeaseCoordinator {
     }
   }
 
-  /** The user made this computer the main one (`main.set` here). When the lease can't move here, it says so and why,
-   *  and nothing changes: not the lease, and not the main computer the others know. */
-  async chooseSelf(): Promise<LeaseState> {
+  /** Whether the user's choice of this computer can move the lease here now. Changes nothing: when it can't, it throws
+   *  the sentence the person reads where they made the choice, saying why and what to do (`main.set` calls it before
+   *  any card opens; `chooseSelf` again, for a change in between). */
+  async checkChooseSelf(): Promise<void> {
     if (!this.lease.hasScope()) {
-      // No account and no group: a lease held here would be this computer's own. Beside a linked computer that runs the
-      // bots on a lease record (an account's or a group's), it would run them a second time.
-      const beside = [...this.#peerScopes.keys()].filter((p) => this.#linkUp(p) && this.#isComputer(p));
-      if (beside.length > 0) {
-        throw new ContractError("refused", `this computer has no account and no group with ${this.#nameOf(beside[0]!)}, so it can't take the main computer's lease from it, and ${this.#nameOf(beside[0]!)} keeps running the bots. Sign this computer in to the same account to choose it.`);
-      }
-    } else {
-      await this.lease.refresh().catch(() => undefined);
-      // The lease moves only through its record at the handshake: out of reach, nothing can move it here now.
-      if (!this.lease.reachable && !this.#holdsLive()) {
-        const holder = this.lease.state().holder ?? this.lease.known().holder;
-        const keeps = holder !== null && holder !== this.#o.self ? `${this.#nameOf(holder)} keeps running the bots` : "the bots stay where they are";
-        throw new ContractError("offline", `the handshake service can't be reached from this computer, so the main computer's lease can't move here now; ${keeps}. Try again once this computer reaches it.`);
-      }
+      // No account and no group: a lease held here would be this computer's own. Beside a linked computer on a lease
+      // record (an account's or a group's), it would run the bots a second time.
+      const beside = [...this.#peerScopes.entries()].filter(([p]) => this.#linkUp(p) && this.#isComputer(p));
+      if (beside.length === 0) return;
+      const [peer, scope] = beside[0]!;
+      const x = this.#nameOf(peer);
+      const on = scope === "account" ? "its account's lease" : "the lease of its group";
+      throw new ContractError("refused", `This computer can't become the main computer: it has no account and no group with ${x}, and ${x} is on ${on}. Sign this computer in to the same account as ${x}, or make ${x} the main computer from ${x}.`);
     }
+    await this.lease.refresh().catch(() => undefined);
+    // The lease moves only through its record at the handshake: out of reach, nothing can move it here now.
+    if (this.lease.reachable || this.#holdsLive()) return;
+    const k = this.lease.known();
+    const live = k.holderRaw !== null && k.expiresAt !== null && this.#o.clock.now() < k.expiresAt;
+    const keeps = live && k.holder !== null && k.holder !== this.#o.self ? ` ${this.#nameOf(k.holder)} keeps running the bots meanwhile.` : "";
+    throw new ContractError("offline", `This computer can't become the main computer now: it can't reach the handshake service, which the main computer's lease moves through.${keeps} Try again once this computer reaches the service.`);
+  }
+
+  /** The user made this computer the main one (`main.set` here). When the lease can't move here, it says so and why
+   *  (`checkChooseSelf`), and nothing changes: not the lease, and not the main computer the others know. */
+  async chooseSelf(): Promise<LeaseState> {
+    await this.checkChooseSelf();
     const rec = this.choice.chooseSelf(this.#o.clock.now());
     for (const l of this.#o.transport.links()) if (l.up) this.#announceTo(l.peer, rec.at);
     // A hand-back to the main this computer had before (one chosen automatically, or by another computer) may be on its
