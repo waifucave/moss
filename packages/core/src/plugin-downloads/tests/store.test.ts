@@ -9,12 +9,13 @@ import { join, relative, sep } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import type { Download } from "@waifucave/moss-plugin-sdk";
 import { tgz } from "../../registry/indexes/tests/tar-fixture";
-import { downloadsApi } from "../api";
+import { downloadsApi, programDownloadFolders } from "../api";
 import { DOWNLOAD_STAMP, downloadFolder, downloadsTmp, pluginDownloadsFolder } from "../paths";
 import { PluginDownloads } from "../store";
 import { unpackDownload, UnpackRefused } from "../unpack";
 import { streamDownload } from "../fetch";
 import { uiPluginViews } from "../../plugin-host/ui";
+import { hostProcessFence } from "../../plugin-host/daemon-host";
 import { UiPluginView } from "@waifucave/moss-protocol";
 
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
@@ -695,5 +696,62 @@ describe("the API", () => {
     const [view] = uiPluginViews(registry, undefined, undefined, store(home));
     expect(view?.downloads).toEqual([{ name: "editor", sha256: d.sha256, folder: join(home, "run", "plugin-downloads", "office", "editor", d.sha256, "files") }]);
     expect(uiPluginViews(registry)[0]?.downloads).toBeUndefined();
+  });
+});
+
+describe("downloads.program", () => {
+  const RUNS = { process: "own", programs: true } as const;
+  const ctxWith = (id: string, downloads: Record<string, Download>, host?: Record<string, unknown>) => ({
+    pluginId: id, process: "own", caller: { kind: "plugin", pluginId: id }, path: "downloads.program",
+    record: { id, enabled: true, state: "running", granted: [], manifest: { manifest: 1, id, name: id, downloads, ...(host !== undefined ? { host } : {}) } },
+  }) as never;
+  const TOOL = zipOf([{ name: "bin/tool", data: "#!/bin/sh\necho hi\n", mode: 0o100644 }, { name: "lib/x.txt", data: "x", mode: 0o100644 }]);
+  files.set("/tool.zip", TOOL);
+
+  test("a host half that runs programs gets its download's program, made executable; any other host half, another platform's download and a changed file are refused", async () => {
+    const home = homeOf();
+    const s = store(home);
+    const api = downloadsApi(s, { platform: "darwin-arm64" });
+    const d = decl("/tool.zip", TOOL);
+    const program = (host: Record<string, unknown> | undefined, args: unknown[], downloads: Record<string, Download> = { tool: d }) =>
+      failure(Promise.resolve().then(() => api["downloads.program"]!(ctxWith("office", downloads, host), args)));
+    await api["downloads.fetch"]!(ctxWith("office", { tool: d }, RUNS), ["tool"]);
+    // Only a process of its own with `programs`.
+    const refusals = [await program(undefined, ["tool", "bin/tool"]), await program({ process: "own" }, ["tool", "bin/tool"]), await program({ programs: true }, ["tool", "bin/tool"])];
+    for (const r of refusals) expect(r).toBe(`office's host half doesn't run programs: its manifest's host needs "process": "own" and "programs": true`);
+    const before = statSync(join(s.filesFolder("office", "tool", d), "bin", "tool")).mode & 0o777;
+    const got = (await api["downloads.program"]!(ctxWith("office", { tool: d }, RUNS), ["tool", "bin/tool"])) as { path: string; dir: string };
+    const dir = realpathSync(s.filesFolder("office", "tool", d));
+    expect(got).toEqual({ path: join(dir, "bin", "tool"), dir });
+    const after = statSync(got.path).mode & 0o777;
+    expect([before, after]).toEqual([0o644, 0o755]);
+    // A second ask passes the same check (a mode change keeps the time it reads).
+    expect(await api["downloads.program"]!(ctxWith("office", { tool: d }, RUNS), ["tool", "bin/tool"])).toEqual(got);
+    // Another platform's download, a path out of it and a file changed since it was placed are refused.
+    const elsewhere = await program(RUNS, ["tool", "bin/tool"], { tool: { ...d, platform: "windows-x64" } });
+    expect(elsewhere).toBe("tool is not for this computer (it is for windows-x64; this is darwin-arm64)");
+    expect(await program(RUNS, ["tool", "../tool"])).toContain("isn't a plain path");
+    writeFileSync(join(dir, "lib", "x.txt"), "changed");
+    expect(await program(RUNS, ["tool", "lib/x.txt"])).toContain("changed since it was checked");
+    console.log(`downloads.program: mode ${before.toString(8)} -> ${after.toString(8)}; refused without own+programs: ${refusals.length}/3; another platform's: ${elsewhere}`);
+  });
+
+  test("a process that runs programs reads its own download folders for this computer, never writes them; others read none", () => {
+    const home = "/home/m";
+    const any = decl("/tool.zip", TOOL);
+    const downloads = { a: any, w: { ...any, platform: "windows-x64" }, m: { ...any, platform: "darwin-arm64" } } as Record<string, Download>;
+    const root = join(home, "run", "plugin-downloads");
+    expect(programDownloadFolders(home, "office", { downloads, host: RUNS } as never, "darwin-arm64")).toEqual([join(root, "office", "a"), join(root, "office", "m")]);
+    expect(programDownloadFolders(home, "moss/kid", { downloads, host: RUNS } as never, "windows-x64")).toEqual([join(root, "moss", "@kid", "a"), join(root, "moss", "@kid", "w")]);
+    expect(programDownloadFolders(home, "office", { downloads, host: { process: "own" } } as never, "darwin-arm64")).toEqual([]);
+    const downloadReads = programDownloadFolders(home, "office", { downloads, host: RUNS } as never, "darwin-arm64");
+    const base = { mossHome: home, userHome: "/home/u", tree: "/home/m/plugins/office", tmp: "/home/m/run/plugin-tmp/own_office", data: "/home/m/plugin-data/office", key: "own:office", reads: [], outsideReads: [], helperReads: [], network: "none" as const, execBun: "/home/m/bin/bun" };
+    const runs = hostProcessFence({ ...base, programs: { read: [], write: [] }, downloadReads });
+    expect(downloadReads.every((f) => runs.read.includes(f))).toBe(true);
+    expect(runs.write.some((w) => w.startsWith(root))).toBe(false);
+    expect(runs.read.filter((r) => r.startsWith(root))).toEqual(downloadReads);
+    const plain = hostProcessFence({ ...base, downloadReads });
+    expect(plain.read.some((r) => r.startsWith(root))).toBe(false);
+    console.log(`the fence of office's own process reads ${JSON.stringify(runs.read.filter((r) => r.startsWith(root)).map((r) => r.slice(root.length + 1)))} of the downloads, writes none; a host that runs no programs reads none`);
   });
 });

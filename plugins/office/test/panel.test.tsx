@@ -73,7 +73,7 @@ function world(o: { status?: DownloadStatus; fetch?: () => Promise<{ base: strin
   const picks: { kind: string; opts: unknown }[] = [];
   const api = fakeApi({
     pluginId: "office",
-    downloads: { status: async () => status, list: async () => [], fetch: o.fetch ?? (async () => ({ base: "/_x/office/gridcraft/" })), read: (async () => { throw new Error("no read in this test"); }) as never, import: (async () => { throw new Error("no import in this test"); }) as never },
+    downloads: { status: async () => status, list: async () => [], fetch: o.fetch ?? (async () => ({ base: "/_x/office/gridcraft/" })), read: (async () => { throw new Error("no read in this test"); }) as never, program: (async () => { throw new Error("no program in this test"); }) as never, import: (async () => { throw new Error("no import in this test"); }) as never },
     host: { call: async () => ({ ok: true }) as never, on: () => () => undefined },
     streams: streams.frame(),
     files: fakeFiles({

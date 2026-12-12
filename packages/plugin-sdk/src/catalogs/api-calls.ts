@@ -193,6 +193,8 @@ export const API_CALLS = {
   "downloads.status": both(), "downloads.fetch": both(), "downloads.list": both(),
   /** A file of its own ready download, read by its host half (a page's `index.html`, up to 4 MiB). */
   "downloads.read": { where: "host" },
+  /** A program file of its own ready download, checked and made executable, for a host half that runs programs. */
+  "downloads.program": { where: "host" },
   /** A component's import of a module of its own ready download, made in the layer by the SDK (its own origin, under the
    *  download's base), never sent to the core: a host half reads files with `read`. */
   "downloads.import": { where: "ui" },

@@ -977,6 +977,13 @@ export interface DownloadsApi {
   read(name: string, path: string, opts: { encoding: "utf8" }): Promise<string>;
   read(name: string, path: string, opts?: { encoding?: undefined }): Promise<Uint8Array>;
   read(name: string, path: string, opts?: { encoding?: "utf8" }): Promise<string | Uint8Array>;
+  /** A program file of its own ready download, for its host half to run itself (`host.process: "own"` with
+   *  `host.programs: true`, whose fence reads its own downloads for this computer, never writes them). `path` is a plain
+   *  path inside the files `base` serves: the file the download placed, still of the size and time it had then, reached
+   *  through no link; it is made executable (0755). Answers its real `path` and `dir`, the download's files folder (a
+   *  program's own folder to run in). Refused with why otherwise: not ready, changed, another platform's, or a host half
+   *  that doesn't run programs. Host halves only. */
+  program(name: string, path: string): Promise<{ path: string; dir: string }>;
   /** A component's import of an ES module (`.js` or `.mjs`) of its own download, once it is ready (waiting as `fetch`
    *  does): a web build's glue code, which a built client can't `import()` by a computed name. `path` is relative to the
    *  download's `base`: no `..`, `.` or empty part, no `\`, `?`, `#` or scheme. The module's own relative imports resolve

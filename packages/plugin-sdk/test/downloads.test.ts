@@ -243,7 +243,7 @@ describe("the SDK's fake API", () => {
     expect(await api.downloads.fetch("editor").then(() => "ok", (e: Error) => e.message)).toBe("the fake API has no downloads.fetch");
     expect(await api.downloads.read("editor", "index.html", { encoding: "utf8" }).then(() => "ok", (e: Error) => e.message)).toBe("the fake API has no downloads.read");
     expect(await api.downloads.import("editor", "glue.js").then(() => "ok", (e: Error) => e.message)).toBe("the fake API has no downloads.import");
-    const mine = fakeApi({ downloads: { list: async () => ["editor"], status: async () => ({ state: "ready", size: 3, base: "/_x/test.plugin/editor/" }), fetch: async () => ({ base: "/_x/test.plugin/editor/" }), read: (async () => "<p>") as never, import: (async () => ({})) as never } });
+    const mine = fakeApi({ downloads: { list: async () => ["editor"], status: async () => ({ state: "ready", size: 3, base: "/_x/test.plugin/editor/" }), fetch: async () => ({ base: "/_x/test.plugin/editor/" }), read: (async () => "<p>") as never, program: async () => ({ path: "/x", dir: "/" }), import: (async () => ({})) as never } });
     expect(await mine.downloads.fetch("editor")).toEqual({ base: "/_x/test.plugin/editor/" });
   });
 });
