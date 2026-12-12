@@ -132,16 +132,13 @@ type Handler = (params: unknown, from: string) => unknown | Promise<unknown>;
 const SAID_KINDS = 8;
 /** How often a link says its liveness check ran late. */
 const LATE_SAID_EVERY_MS = 60_000;
-const offline = (peer: string) => new ContractError("offline", `${peer} can't be reached`, { peer });
-/** A call that was sent when the link was closed as silent: the peer may have run it (`offlineAs`, tree/remote.ts, words it so). */
-/** A promise this transport hands a caller (a request's answer, a stream write) belongs to that caller: the caller that
- *  waits on it gets its rejection, a plain "can't be reached" when the link ends, as before. One that let go of it (a call
- *  made for its side effect) must not turn the link's end into the process's unhandled rejection, so it is marked as
- *  looked at here. This hides nothing from a caller that waits: it adds a handler beside theirs, never in place of it. */
-function owned<T>(p: Promise<T>): Promise<T> {
-  p.catch(() => undefined);
-  return p;
+const offline = (peer: string, extra: Record<string, unknown> = {}) => new ContractError("offline", `${peer} can't be reached`, { peer, ...extra });
+/** The error a link's end gives one request or stream it ended: the same class, code, message and detail, plus what names the one it
+ *  is for (a request's `method`, a stream's `label`; never params or payloads), so a rejection nobody handled says which call it was. */
+function endedFor(err: Error, extra: Record<string, unknown>): Error {
+  return err instanceof ContractError ? new ContractError(err.code, err.message, { ...err.detail, ...extra }) : err;
 }
+/** A call that was sent when the link was closed as silent: the peer may have run it (`offlineAs`, tree/remote.ts, words it so). */
 const lostInFlight = (peer: string) => new ContractError("offline", `the link to ${peer} was lost while a call was in flight`, { peer, lostInFlight: true });
 
 function errorToWire(err: unknown): { code: string; message: string; detail?: unknown } {
@@ -503,7 +500,7 @@ class PeerLink implements Link {
     } catch (err) {
       return Promise.reject(err);
     }
-    return owned(this.ready(opts.signal).then((s) => {
+    return this.ready(opts.signal).then((s) => {
       // A peer on an older protocol would drop what it doesn't know (a `noFollow` read, and follow links): refused here,
       // judged by what the peer's hello named on the connection the call would take, never trusted to the peer.
       if (!peerTakesTreeCall(method, params, s.peerFeatures)) {
@@ -511,7 +508,7 @@ class PeerLink implements Link {
         throw new ContractError("unsupported", `${this.peer} speaks tree protocol ${has.major}.${has.minor}, which can't take ${method} as asked`, { peer: this.peer, method });
       }
       return s.request<R>(method, payload, opts);
-    }));
+    });
   }
 
   notify(method: string, params: unknown, opts: { priority?: LinkPriority } = {}): void {
@@ -769,7 +766,7 @@ export function dialFailureKind(e: unknown): string {
   return dialErrorText(e).toLowerCase().replace(/\[[0-9a-f:.]*\]|[0-9a-f]{16,}|\d+(\.\d+)*/g, "#");
 }
 
-type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer?: TimerHandle };
+type Pending = { method: string; resolve: (v: unknown) => void; reject: (e: Error) => void; timer?: TimerHandle };
 
 /** One wire connection's link protocol: the hello, the lanes, requests, notifications and streams. */
 class Session {
@@ -845,6 +842,7 @@ class Session {
       const hello = { protocolVersion: PEER_PROTOCOL_VERSION_RANGE.current, device: t.self, ...t.epochOf(), features: helloFeatures(t.opts.features, t.opts.treeProtocol), connSeq: proposed };
       const p = this.#send("control", ["q", 0, "peer.hello", hello]);
       this.#pending.set(0, {
+        method: "peer.hello",
         resolve: (v) => {
           this.#pending.delete(0);
           this.#helloAnswered(v);
@@ -1027,10 +1025,10 @@ class Session {
     this.#link.starting.delete(this);
     for (const [, p] of this.#pending) {
       if (p.timer) this.#t.opts.clock.clearTimeout(p.timer);
-      p.reject(err);
+      p.reject(endedFor(err, { method: p.method }));
     }
     this.#pending.clear();
-    for (const s of [...this.#streams]) s.finishWith(err);
+    for (const s of [...this.#streams]) s.finishWith(endedFor(err, { label: s.label }));
     this.#streams.clear();
     this.#rejectReady(err);
     this.#link.dropped(this);
@@ -1098,12 +1096,12 @@ class Session {
   }
 
   request<R>(method: string, payload: Uint8Array, opts: LinkRequestOptions): Promise<R> {
-    if (this.#ended) return owned(Promise.reject(offline(this.#link.peer)));
+    if (this.#ended) return Promise.reject(offline(this.#link.peer, { method }));
     const id = this.#nextId++;
     const priority = opts.priority ?? "control";
-    return owned(new Promise<R>((resolve, reject) => {
+    return new Promise<R>((resolve, reject) => {
       const clock = this.#t.opts.clock;
-      const p: Pending = { resolve: resolve as (v: unknown) => void, reject };
+      const p: Pending = { method, resolve: resolve as (v: unknown) => void, reject };
       const settle = () => {
         if (p.timer) clock.clearTimeout(p.timer);
         this.#pending.delete(id);
@@ -1121,7 +1119,7 @@ class Session {
       opts.signal?.addEventListener("abort", () => p.reject(new ContractError("cancelled", "the request was cancelled")), { once: true });
       this.#pending.set(id, p);
       this.#sendRaw(priority, ["q", id, method], payload).catch((e: unknown) => p.reject(e instanceof Error ? e : offline(this.#link.peer)));
-    }));
+    });
   }
 
   notify(method: string, params: unknown, priority: LinkPriority): void {
@@ -1382,11 +1380,7 @@ class SessionStream implements LinkStream {
     this.#writes = this.#ws.write(frame(header)).catch(() => undefined);
   }
 
-  write(chunk: Uint8Array): Promise<void> {
-    return owned(this.#write(chunk));
-  }
-
-  async #write(chunk: Uint8Array): Promise<void> {
+  async write(chunk: Uint8Array): Promise<void> {
     if (!this.#writeOpen) throw this.#endError ?? new ContractError("closed", "the stream has ended");
     this.#stopLinger();
     const bytes = frame(chunk);
@@ -1454,7 +1448,7 @@ class SessionStream implements LinkStream {
       code === RESET_NOT_FOUND
         ? new ContractError("not_found", `${this.#peer} takes no \`${this.label}\` streams`)
         : code === RESET_CONN_LOST
-          ? offline(this.#peer)
+          ? offline(this.#peer, { label: this.label })
           : new ContractError("closed", "the peer aborted the stream"),
     );
   }

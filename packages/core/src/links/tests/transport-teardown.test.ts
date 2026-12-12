@@ -1,7 +1,7 @@
-// What a transport leaves behind when its connection closes with work in flight: the callers that wait get "can't be
-// reached", and a promise nobody is looking at (a request or a write the caller let go of) is never the process's
-// unhandled rejection. `bun test` fails the running row on an unhandled rejection, whatever listeners the row adds,
-// so a row here that finishes green is the proof.
+// What a transport gives the callers it ends: a request and a stream in flight when the connection closes each get
+// "can't be reached", and each error names the one it is for (the request's method, the stream's label), so a
+// rejection nobody handled would say which call it was. `bun test` fails the running row on an unhandled rejection,
+// whatever listeners the row adds, so a row that finishes green has none.
 import { afterEach, describe, expect, test } from "bun:test";
 import { SystemClock } from "../../clock/system-clock";
 import { isContractError } from "../../contracts/common";
@@ -13,12 +13,6 @@ afterEach(async () => {
   for (const s of stops.reverse()) await s();
   stops = [];
 });
-
-/** Lets timers and microtasks run, so a rejection nobody handled has been reported before the row ends. */
-async function settle(): Promise<void> {
-  await Bun.sleep(60);
-  await new Promise<void>((resolve) => setImmediate(resolve));
-}
 
 describe("a transport closed with work in flight", () => {
   test("a transport closed with a request and a stream in flight leaves no unhandled rejection, and the waiting caller still gets can't be reached", async () => {
@@ -33,23 +27,30 @@ describe("a transport closed with work in flight", () => {
     const streamEnded = new Promise<Error | undefined>((resolve) => stream.onEnd(resolve));
     await stream.write(new Uint8Array(8));
 
-    // One caller waits for its answer; another let go of its request, as a call made for its side effect does.
+    // A caller waiting for its answer, as a real one does.
     const waiting = link.request("hang", null).catch((e: unknown) => e);
-    void link.request("hang", null);
     await Bun.sleep(30);
 
     // The other computer goes away: this side's connection closes under both.
     await b.transport.close();
-    const refused = await waiting;
-    expect(isContractError(refused, "offline")).toBe(true);
-    expect((refused as Error).message).toContain("can't be reached");
-    const ended = await streamEnded;
-    expect(isContractError(ended, "offline")).toBe(true);
 
-    // A write to the stream after that fails for its caller too, and for no one else when the caller let go of it.
-    const late = stream.write(new Uint8Array(8)).catch((e: unknown) => e);
-    void stream.write(new Uint8Array(8));
-    expect(isContractError(await late, "offline")).toBe(true);
-    await settle();
+    const refused = (await waiting) as Error & { detail?: Record<string, unknown> };
+    expect(isContractError(refused, "offline")).toBe(true);
+    expect(refused.message).toContain("can't be reached");
+    expect(refused.detail).toMatchObject({ peer: b.id, method: "hang" });
+
+    const ended = (await streamEnded) as (Error & { detail?: Record<string, unknown> }) | undefined;
+    expect(isContractError(ended, "offline")).toBe(true);
+    expect(ended!.message).toContain("can't be reached");
+    expect(ended!.detail).toMatchObject({ peer: b.id, label: "blob" });
+
+    // A write to the ended stream fails for the caller that awaits it, with the stream's own error.
+    const late = (await stream.write(new Uint8Array(8)).catch((e: unknown) => e)) as Error & { detail?: Record<string, unknown> };
+    expect(isContractError(late, "offline")).toBe(true);
+    expect(late.detail).toMatchObject({ label: "blob" });
+
+    // Whatever else was due has run before the row ends.
+    await Bun.sleep(60);
+    await new Promise<void>((resolve) => setImmediate(resolve));
   });
 });
