@@ -668,6 +668,70 @@ describe("restarts", () => {
   });
 });
 
+describe("an ordinary command asked before allowed commands ran by themselves keeps its grant to run it again", () => {
+  // Its record has no task id: its card and the bot's reply said to run it again once allowed (lane M4).
+  const askedEarlier = async (w: Awaited<ReturnType<typeof world>>, allowed?: boolean): Promise<void> => {
+    await w.call("Bash", cmd("make deploy"));
+    const { taskId: _taskId, ...asked } = w.events(ASKED_EVENT)[0]!;
+    w.b.host.recordCore("b_alpha", { type: WITHDRAWN_EVENT, callId: asked.callId, why: "replaced by the earlier kind of record" });
+    w.b.host.recordCore("b_alpha", { ...asked, type: ASKED_EVENT, callId: "call_earlier", cardId: "card_earlier" });
+    if (allowed !== undefined) w.b.host.recordCore("b_alpha", { type: ANSWERED_EVENT, callId: "call_earlier", allowed, by: "person", at: w.clock.now() });
+  };
+
+  test("allowed and unused at a start: told to run it again, never that MOSS restarted; the rerun runs once with no card and nothing runs by itself", async () => {
+    const home = tempDir();
+    const first = await world({ home });
+    await askedEarlier(first, true);
+    await first.shutdown();
+    const again = await world({ home });
+    expect(await again.deferred.restore("b_alpha")).toEqual({ raised: 0, delivered: 1 });
+    await flush();
+    expect(again.results()).toHaveLength(0);
+    expect(again.events(NOT_RUN_EVENT)).toHaveLength(0);
+    expect(again.notices().map((n) => n.text)).toEqual([answerMessage("Bash", "make deploy", true)]);
+    expect(await again.call("Bash", cmd("make deploy"))).toEqual({ behavior: "allow", updatedInput: cmd("make deploy") });
+    expect(again.jobs).toHaveLength(0);
+    expect(again.events(STARTED_EVENT)).toHaveLength(0);
+    const second = await again.call("Bash", cmd("make deploy"));
+    expect(second.behavior).toBe("deny");
+    expect(again.cards()).toHaveLength(1);
+    await again.shutdown();
+  });
+
+  test("its card answered after a start: the yes is a grant to run it again, and nothing runs by itself", async () => {
+    const home = tempDir();
+    const first = await world({ home });
+    await askedEarlier(first);
+    await first.shutdown();
+    const again = await world({ home });
+    expect(await again.deferred.restore("b_alpha")).toEqual({ raised: 1, delivered: 0 });
+    expect(await again.answer(again.cards()[0]!, "approve")).toBe("accepted");
+    await flush();
+    expect(again.jobs).toHaveLength(0);
+    expect(again.events(STARTED_EVENT)).toHaveLength(0);
+    expect(again.notices().map((n) => n.text)).toEqual([answerMessage("Bash", "make deploy", true)]);
+    expect(again.deferred.hasGrant(again.ctx, "Bash", cmd("make deploy"))).toBe(true);
+    await again.shutdown();
+  });
+
+  test("not run again within its day: it lapses, told once", async () => {
+    const home = tempDir();
+    const clock = new FakeClock();
+    const first = await world({ home, clock });
+    await askedEarlier(first, true);
+    await first.shutdown();
+    const again = await world({ home, clock });
+    await again.deferred.restore("b_alpha");
+    await flush();
+    clock.advance(GRANT_TTL_MS + 2);
+    await flush();
+    expect(again.notices().map((n) => n.text)).toEqual([answerMessage("Bash", "make deploy", true), lapsedMessage("Bash", "make deploy")]);
+    expect(again.deferred.hasGrant(again.ctx, "Bash", cmd("make deploy"))).toBe(false);
+    expect(again.jobs).toHaveLength(0);
+    await again.shutdown();
+  });
+});
+
 describe("answers that can't be kept", () => {
   test("an answer whose record fails: the card is asked again at once; nothing runs or is told on it; the second answer runs it once", async () => {
     const w = await world({ failAnswerOnce: true });

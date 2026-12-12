@@ -278,6 +278,13 @@ function outsideOf(input: string): boolean {
   try { return (JSON.parse(input) as { dangerouslyDisableSandbox?: unknown }).dangerouslyDisableSandbox === true; } catch { return false; }
 }
 
+/** Whether the person's yes to `a` is a grant the bot uses by running the command again (lane M4): a command outside the
+ *  sandbox, or one asked before allowed commands ran by themselves, whose record has no task id (its card and the bot's
+ *  reply said to run it again). Every other allowed command runs by itself. */
+function rerunGrant(a: Pick<Asked, "input" | "taskId">): boolean {
+  return outsideOf(a.input) || a.taskId === undefined;
+}
+
 /** The command of a recorded input. */
 function commandOfInput(input: string): string {
   try { return String((JSON.parse(input) as { command?: unknown }).command ?? ""); } catch { return ""; }
@@ -381,7 +388,7 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
     for (const [callId, answer] of state.answers) {
       if (!answer.allowed || state.used.has(callId) || state.lapsed.has(callId) || now - answer.at > GRANT_TTL_MS) continue;
       const a = state.asked.get(callId);
-      if (a !== undefined && outsideOf(a.input) && a.tool === tool && a.input === input && a.computer === computer) live.push(a);
+      if (a !== undefined && rerunGrant(a) && a.tool === tool && a.input === input && a.computer === computer) live.push(a);
     }
     return live.find((a) => a.cwd === cwd) ?? live.find((a) => !existsSync(a.cwd));
   };
@@ -416,7 +423,7 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
     cards.delete(cardKey(sessionId, callId));
     state.answers.set(callId, { allowed: d.allowed, at });
     const a = state.asked.get(callId);
-    if (d.allowed && a !== undefined && !outsideOf(a.input)) {
+    if (d.allowed && a !== undefined && !rerunGrant(a)) {
       // The person's yes, given now: the only thing that starts an allowed command.
       begin(sessionId, callId);
       return;
@@ -432,7 +439,7 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
     const asked = state.asked.get(callId);
     const answer = state.answers.get(callId);
     if (asked === undefined || answer === undefined || state.delivered.has(callId)) return false;
-    if (answer.allowed && !outsideOf(asked.input)) return false;
+    if (answer.allowed && !rerunGrant(asked)) return false;
     // An approval whose day passed before it could be told (the engine was stopped meanwhile): only its lapse is told.
     if (answer.allowed && (state.lapsed.has(callId) || o.clock.now() - answer.at > GRANT_TTL_MS)) return false;
     state.delivered.add(callId);
@@ -538,7 +545,7 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
     const answer = state.answers.get(callId);
     const k = cardKey(sessionId, callId);
     waiting.delete(k);
-    if (a === undefined || answer?.allowed !== true || outsideOf(a.input)) return;
+    if (a === undefined || answer?.allowed !== true || rerunGrant(a)) return;
     if (state.started.has(callId) || state.results.has(callId) || stopping) return;
     watchGate();
     const why = hold(sessionId, a);
@@ -636,7 +643,7 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
     const state = stateOf(sessionId);
     const asked = state.asked.get(callId);
     const answer = state.answers.get(callId);
-    if (asked === undefined || answer === undefined || !answer.allowed || !outsideOf(asked.input) || state.used.has(callId)) return false;
+    if (asked === undefined || answer === undefined || !answer.allowed || !rerunGrant(asked) || state.used.has(callId)) return false;
     if (!state.lapsed.has(callId)) {
       try { o.host.recordCore(sessionId, { type: LAPSED_EVENT, callId, at: o.clock.now() }); } catch { return false; }
       state.lapsed.add(callId);
@@ -659,7 +666,7 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
     const state = stateOf(sessionId);
     const answer = state.answers.get(callId);
     const asked = state.asked.get(callId);
-    if (answer === undefined || !answer.allowed || asked === undefined || !outsideOf(asked.input) || state.used.has(callId)) return;
+    if (answer === undefined || !answer.allowed || asked === undefined || !rerunGrant(asked) || state.used.has(callId)) return;
     const k = cardKey(sessionId, callId);
     const had = timers.get(k);
     if (had !== undefined) o.clock.clearTimeout(had);
@@ -731,7 +738,7 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
       const key = keyOf(tool, canonical, cwd);
       for (const id of state.open) {
         const a = state.asked.get(id);
-        if (a !== undefined && keyOf(a.tool, a.input, a.cwd) === key) return outside ? ALREADY_WAITING_REPLY_OUTSIDE : ALREADY_WAITING_REPLY;
+        if (a !== undefined && keyOf(a.tool, a.input, a.cwd) === key) return rerunGrant(a) ? ALREADY_WAITING_REPLY_OUTSIDE : ALREADY_WAITING_REPLY;
       }
       if (state.open.size >= WAITING_MAX) return tooManyWaitingReply(state.open.size);
       const sentence = outside ? CARD_SENTENCE_OUTSIDE : CARD_SENTENCE;
@@ -776,7 +783,7 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
       for (const [callId, answer] of [...state.answers]) {
         const a = state.asked.get(callId);
         if (a === undefined) continue;
-        if (!answer.allowed || outsideOf(a.input)) {
+        if (!answer.allowed || rerunGrant(a)) {
           if (await deliver(sessionId, callId)) delivered++;
           // A grant still unused: its lapse is watched again (one already past its time lapses now, and is told once).
           watchLapse(sessionId, callId);
@@ -788,8 +795,6 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
           continue;
         }
         if (runningCalls.has(callId) || waiting.has(cardKey(sessionId, callId))) continue; // this run's own, still going or waiting
-        // A grant of the earlier kind (lane M4: the bot was told to run it again), used or lapsed: nothing more to tell.
-        if (state.used.has(callId) || state.lapsed.has(callId)) continue;
         const started = state.started.get(callId);
         if (started !== undefined) {
           // It was running when MOSS stopped: cut off with the engine, told once with what it printed until then.
