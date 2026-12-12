@@ -45,6 +45,9 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
@@ -396,7 +399,7 @@ private suspend fun PointerInputScope.watchTouches(report: (ScreenGesture, Dim) 
                     when {
                         mode == TouchMode.Pan -> report(ScreenGesture.Pan(GesturePhase.ended, up, Pt(up.x - last.x, up.y - last.y)), surface())
                         mode == TouchMode.Press -> report(ScreenGesture.Press(GesturePhase.ended, up, Pt(up.x - last.x, up.y - last.y)), surface())
-                        twoFingers -> if (!scrolled && System.currentTimeMillis() - startedAt <= 2 * holdMs) report(ScreenGesture.TwoFingerTap(twoStart ?: up), surface())
+                        twoFingers -> { if (!scrolled && System.currentTimeMillis() - startedAt <= 2 * holdMs) report(ScreenGesture.TwoFingerTap(twoStart ?: up), surface()) }
                         else -> report(ScreenGesture.Tap(up), surface())
                     }
                     event.changes.forEach { it.consume() }
