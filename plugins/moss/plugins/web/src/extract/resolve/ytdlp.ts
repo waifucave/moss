@@ -1,8 +1,10 @@
 // MIT License, Copyright (c) 2026 yanlingLabs. Adapted from video-extract-mcp's src/resolve/ytdlp.ts: the error
-// classifier is ported as it was; the run is MOSS's (two runs, a size check between them, no quality cap, no captions,
-// no cookies). The caption fetching, the manual-subtitle retry, the range retry and the cookie retry served the dropped
-// transcript half, or ran as the person, and are not carried over.
-import { mkdir, readdir, stat } from 'node:fs/promises';
+// classifier is ported as it was; the run is MOSS's (two runs, a size check between them, no quality cap, no captions).
+// The caption fetching, the manual-subtitle retry and the range retry served the dropped transcript half and are not
+// carried over. The cookie retry is MOSS's own: only after the site refused without the person's sign-in, once per
+// download, with the one site's cookies the sign-in child (`moss/sign-in`) read from the person's browser, in a jar in
+// this plugin's temp folder that is removed when the run ends and is never logged or handed to the model.
+import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { run } from '../util/run';
 import { rangePastEnd } from '../util/range';
@@ -215,7 +217,33 @@ function diagnostics(r: { stdout: string; stderr: string }): string {
 }
 
 export async function ytDlpFetch(url: string, want: Wanted, d: YtDlpDeps): Promise<YtDlpOutcome> {
+  // The person's cookies for this one site, when a refusal brought them: a jar removed whatever way the run ends.
+  const jar: { dir?: string } = {};
+  try {
+    return await fetchWith(url, want, d, jar);
+  } finally {
+    if (jar.dir !== undefined) await rm(jar.dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+async function fetchWith(url: string, want: Wanted, d: YtDlpDeps, jar: { dir?: string }): Promise<YtDlpOutcome> {
   const signIn = d.signIn ?? NOT_AVAILABLE_YET;
+  let cookieArgs: string[] = [];
+  /** After the site refused without the person's sign-in (never before): its cookies from their browser, once. 'retry'
+   *  when there are some to try; otherwise what to answer. Refused again with them: their browser's sign-in page. */
+  const afterRefusal = async (f: ResolveFailure): Promise<'retry' | Extract<YtDlpOutcome, { kind: 'stopped' }>> => {
+    if (jar.dir !== undefined) {
+      return { kind: 'stopped', text: signIn.signIn !== undefined ? await signIn.signIn(url) : failureText(f, url, signIn), failure: f };
+    }
+    if (signIn.cookies === undefined) return { kind: 'stopped', text: failureText(f, url, signIn), failure: f };
+    const got = await signIn.cookies(url);
+    if (got.kind === 'stopped') return { kind: 'stopped', text: got.text, failure: f };
+    jar.dir = await mkdtemp(join(d.tmpDir, 'signin-'));
+    const file = join(jar.dir, 'cookies.txt');
+    await writeFile(file, got.jar, { mode: 0o600 });
+    cookieArgs = ['--cookies', file];
+    return 'retry';
+  };
   const cache = join(d.tmpDir, 'extract-cache');
   await mkdir(join(cache, 'deno'), { recursive: true, mode: 0o700 });
   await mkdir(join(cache, 'xdg'), { recursive: true, mode: 0o700 });
@@ -234,13 +262,17 @@ export async function ytDlpFetch(url: string, want: Wanted, d: YtDlpDeps): Promi
     return { kind: 'stopped', keep: true, text: `no new data came for ${quietFor(ms)}, so the download was ended at ${d.hooks.where()}${said === '' ? '' : `. yt-dlp said: ${said}`}` };
   };
 
-  // 1. Ask what it would take, without taking it.
-  const info = await exec([...base, '-J', '--', url], { timeoutMs: YT_DLP_INFO_MS });
-  if (d.signal.aborted) return stoppedBy(info);
-  if (info.code !== 0) {
+  // 1. Ask what it would take, without taking it; a refusal for want of the person's sign-in asks again once with it.
+  let info = await exec([...base, '-J', '--', url], { timeoutMs: YT_DLP_INFO_MS });
+  for (;;) {
+    if (d.signal.aborted) return stoppedBy(info);
+    if (info.code === 0) break;
     const f = classifyYtDlpError(diagnostics(info));
     if (f.status === 'unsupported' && f.reason === 'extractor_unsupported') return { kind: 'not_video' };
-    return { kind: 'stopped', text: failureText(f, url, signIn), failure: f };
+    if (f.status !== 'auth_required') return { kind: 'stopped', text: failureText(f, url, signIn), failure: f };
+    const next = await afterRefusal(f);
+    if (next !== 'retry') return next;
+    info = await exec([...base, ...cookieArgs, '-J', '--', url], { timeoutMs: YT_DLP_INFO_MS });
   }
   let parsed: YtDlpInfo | undefined;
   try { parsed = JSON.parse(info.stdout.trim().split('\n').filter((l) => l.startsWith('{')).pop() ?? '') as YtDlpInfo; } catch { /* below */ }
@@ -301,14 +333,26 @@ export async function ytDlpFetch(url: string, want: Wanted, d: YtDlpDeps): Promi
   const fromStdout = lines((t) => { if (t !== '' && !reported(t) && isAbsolute(t)) printed.push(t); });
   const fromStderr = lines((t) => { if (t !== '') reported(t); });
   const dl = [...baseArgs(d.programs, d.env, true), ...formatArgs(want)];
-  const out = await exec([...dl, '--no-simulate', '--print', 'after_move:filepath', '--restrict-filenames', '-P', d.workDir, '-o', '%(title).60B-%(id).24B.%(ext)s', '--', url], { onStdout: (c) => fromStdout.push(c), onStderr: (c) => fromStderr.push(c) });
-  fromStdout.end();
-  fromStderr.end();
-  if (d.signal.aborted) return stoppedBy(out);
-  if (out.code !== 0) {
+  const take = async () => {
+    const r = await exec([...dl, ...cookieArgs, '--no-simulate', '--print', 'after_move:filepath', '--restrict-filenames', '-P', d.workDir, '-o', '%(title).60B-%(id).24B.%(ext)s', '--', url], { onStdout: (c) => fromStdout.push(c), onStderr: (c) => fromStderr.push(c) });
+    fromStdout.end();
+    fromStderr.end();
+    return r;
+  };
+  let out = await take();
+  for (;;) {
+    if (d.signal.aborted) return stoppedBy(out);
+    if (out.code === 0) break;
     const said = diagnostics(out);
     if (/no space left on device|errno 28|\bENOSPC\b/i.test(said)) return { kind: 'stopped', keep: true, text: `the disk filled up at ${d.hooks.where()}, so the download stopped` };
     const f = classifyYtDlpError(said);
+    if (f.status === 'auth_required') {
+      // The site refused the media itself without the person's sign-in: once with it, the partial carried on.
+      const next = await afterRefusal(f);
+      if (next !== 'retry') return { ...next, keep: true };
+      out = await take();
+      continue;
+    }
     // A refusal that comes back later (rate limit, a network failure) leaves a partial worth continuing.
     return { kind: 'stopped', text: failureText(f, url, signIn), failure: f, ...(f.status === 'rate_limited' || f.status === 'extractor_failed' ? { keep: true as const } : {}) };
   }

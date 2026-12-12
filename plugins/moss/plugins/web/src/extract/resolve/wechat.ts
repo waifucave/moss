@@ -10,9 +10,8 @@ import { fetchToFile, MEDIA_DOWNLOAD_TIMEOUT_MS, type DownloadFetch } from '../u
 import { NOT_AVAILABLE_YET, USER_INFO_URL, applyRenewal, type SessionCheck, type SessionSource } from '../seam';
 
 /**
- * WeChat Channels (视频号) headless resolver. Where its yuanbao session comes
- * from -- the environment, or the user's browser for a userCookies call -- is
- * wechatSession.ts's job.
+ * WeChat Channels (视频号) headless resolver. Its yuanbao session comes from
+ * the sign-in seam (`../seam.ts`), which answers "not available yet" for now.
  *
  * Ported from video-extract-mcp's verified clean-room implementation.
  *

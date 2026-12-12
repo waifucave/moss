@@ -9,7 +9,36 @@
     "entry": "host/index.ts",
     "runtime": "bun",
     "process": "own",
-    "programs": true
+    "programs": true,
+    "declares": {
+      "moss.web.signin": {
+        "shape": "list",
+        "private": true,
+        "title": "Sign-in for video sites",
+        "doc": "MOSS's own sign-in part: after a video site refused WebFetch without the person's sign-in, `cookies` answers `{ url }` with `{ jar }` (that one site's cookies from the person's browser, as a Netscape cookie file) or `{ text }` (what to tell the model); `signIn` answers `{ url }` with `{ text }` after it opened the site's sign-in page in the person's browser.",
+        "fields": {
+          "type": "object",
+          "required": [
+            "id",
+            "cookies",
+            "signIn"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "cookies": {
+              "type": "string",
+              "format": "handler"
+            },
+            "signIn": {
+              "type": "string",
+              "format": "handler"
+            }
+          }
+        }
+      }
+    }
   },
   "capabilities": [
     "network:mcp.exa.ai",

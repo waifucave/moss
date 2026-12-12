@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ResourceLinkItem } from "../src/core-contract";
-import { helperPaths, programs, setProgramsForTest, stagedPrograms, type Programs } from "../src/extract/programs";
+import { helperPaths, programs, setProgramsForTest, stagedPrograms, ytDlpStaged, type Programs } from "../src/extract/programs";
 import { KNOWN_VIDEO_HOSTS, isKnownVideoHost, isWeChatHost, pageShowsVideo } from "../src/extract/resolve/index";
 import { NOT_AVAILABLE_YET, type SignInSeam } from "../src/extract/seam";
 import { JobManager } from "../src/jobs";
@@ -80,15 +80,18 @@ describe("the helper seam", () => {
   test("the staged layout, per platform: where each helper is looked for", () => {
     const at = (platform: NodeJS.Platform) => { const { files, ...p } = helperPaths("/p", platform); return { p, files }; };
     const b = (...parts: string[]) => join("/p", "bin", ...parts);
+    // Each helper in a folder of its own at the tree's top (the sign-in child's `staged:` check covers that folder).
     const mac = at("darwin");
-    expect(mac.p).toEqual({ ytDlp: b("yt-dlp", "yt-dlp_macos"), jsRuntime: { kind: "deno", path: b("deno") }, ffmpegDir: b("ffmpeg") });
-    expect(mac.files).toEqual([b("yt-dlp", "yt-dlp_macos"), b("deno"), b("ffmpeg", "ffmpeg"), b("ffmpeg", "ffprobe")]);
+    expect(mac.p).toEqual({ ytDlp: b("yt-dlp", "yt-dlp_macos"), jsRuntime: { kind: "deno", path: b("deno", "deno") }, ffmpegDir: b("ffmpeg") });
+    expect(mac.files).toEqual([b("yt-dlp", "yt-dlp_macos"), b("deno", "deno"), b("ffmpeg", "ffmpeg"), b("ffmpeg", "ffprobe")]);
     const linux = at("linux");
-    expect(linux.p).toEqual({ ytDlp: b("yt-dlp"), jsRuntime: { kind: "deno", path: b("deno") }, ffmpegDir: b("ffmpeg") });
-    expect(linux.files).toEqual([b("yt-dlp"), b("deno"), b("ffmpeg", "ffmpeg"), b("ffmpeg", "ffprobe")]);
+    expect(linux.p).toEqual({ ytDlp: b("yt-dlp", "yt-dlp"), jsRuntime: { kind: "deno", path: b("deno", "deno") }, ffmpegDir: b("ffmpeg") });
+    expect(linux.files).toEqual([b("yt-dlp", "yt-dlp"), b("deno", "deno"), b("ffmpeg", "ffmpeg"), b("ffmpeg", "ffprobe")]);
     const win = at("win32");
-    expect(win.p).toEqual({ ytDlp: b("yt-dlp.exe"), jsRuntime: { kind: "deno", path: b("deno.exe") }, ffmpegDir: b("ffmpeg") });
-    expect(win.files).toEqual([b("yt-dlp.exe"), b("deno.exe"), b("ffmpeg", "ffmpeg.exe"), b("ffmpeg", "ffprobe.exe")]);
+    expect(win.p).toEqual({ ytDlp: b("yt-dlp", "yt-dlp.exe"), jsRuntime: { kind: "deno", path: b("deno", "deno.exe") }, ffmpegDir: b("ffmpeg") });
+    expect(win.files).toEqual([b("yt-dlp", "yt-dlp.exe"), b("deno", "deno.exe"), b("ffmpeg", "ffmpeg.exe"), b("ffmpeg", "ffprobe.exe")]);
+    // The sign-in child names the same file, `staged:` and this path (signin.test.ts reads its manifest).
+    expect(["darwin", "linux", "win32"].map((p) => ytDlpStaged(p as NodeJS.Platform))).toEqual(["bin/yt-dlp/yt-dlp_macos", "bin/yt-dlp/yt-dlp", "bin/yt-dlp/yt-dlp.exe"]);
   });
 
   test("the staged helpers are answered only when every one exists", () => {
@@ -467,8 +470,93 @@ describe("WeChat Channels", () => {
   });
 });
 
-describe("the sign-in code is not run in this slice", () => {
-  test("nothing the plugin's host imports at run time reaches the cookie, browser or sign-in page code", () => {
+describe("the person's sign-in: only after a refusal, through MOSS's sign-in child", () => {
+  /** A dummy cookie value: the rows look for it in every answer, log line and leftover file. */
+  const DUMMY = "PROBE_COOKIE_dummy123";
+  const JAR = `# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\t${DUMMY}\n`;
+  /** A sign-in seam that counts what it is asked; `cookies` answers `answer`. */
+  const seamOf = (answer: () => Promise<{ kind: "jar"; jar: string } | { kind: "stopped"; text: string }> = async () => ({ kind: "jar", jar: JAR })) => {
+    const asked = { cookies: [] as string[], signIn: [] as string[] };
+    const seam: SignInSeam = {
+      ...NOT_AVAILABLE_YET,
+      cookies: async (url) => { asked.cookies.push(url); return answer(); },
+      signIn: async (url) => { asked.signIn.push(url); return "opened the sign-in page: sign in there, then call WebFetch again"; },
+    };
+    return { seam, asked };
+  };
+  const logged: string[] = [];
+  const withLog = () => { logged.length = 0; jobs = new JobManager({ pollMs: 20, log: (l: string) => logged.push(l) }); };
+  /** Every file left under the plugin's temp folder, and whether any holds the dummy value. */
+  const leftovers = (): { jars: string[]; dummyOnDisk: boolean } => {
+    const all: string[] = [];
+    const walk = (d: string): void => { for (const n of readdirSync(d)) { const p = join(d, n); if (statSync(p).isDirectory()) walk(p); else all.push(p); } };
+    walk(tmp);
+    return { jars: all.filter((f) => /signin-|cookies\.txt/.test(f)), dummyOnDisk: all.some((f) => readFileSync(f, "utf8").includes(DUMMY)) };
+  };
+
+  test("a video that needs no sign-in never reaches the cookie step, and neither does any other refusal", async () => {
+    for (const cfg of [{ info: info() }, { infoExit: 1, infoStderr: "ERROR: Video unavailable\n" }, { infoExit: 1, infoStderr: "ERROR: HTTP Error 429: Too Many Requests\n" }, { infoExit: 1, infoStderr: "ERROR: This video is DRM protected\n" }] as FakeConfig[]) {
+      const { seam, asked } = seamOf();
+      const { t } = tools(cfg, { [YT]: () => page("<p>x</p>") }, { video: vopts({}, { signIn: seam }) });
+      await t.call("WebFetch", { url: YT }, plain);
+      expect(asked).toEqual({ cookies: [], signIn: [] });
+      expect(fake.runs().every((r) => !r.args.join(" ").includes("cookies"))).toBe(true);
+    }
+  });
+
+  test("refused for want of sign-in at the info run: asked once, retried with the one jar, which is gone after and never said or logged", async () => {
+    withLog();
+    const { seam, asked } = seamOf();
+    const { t } = tools({ info: info(), needsCookie: { at: "info", value: DUMMY } }, {}, { video: vopts({}, { signIn: seam }) });
+    const r = await t.call("WebFetch", { url: YT }, plain);
+    expect(asked).toEqual({ cookies: [YT], signIn: [] });
+    expect(links(r)).toHaveLength(1);
+    const runs = fake.runs();
+    expect(runs.map((x) => x.signedIn)).toEqual([false, true, true]);
+    expect(runs[0]!.args).not.toContain("--cookies");
+    const jarPath = flag(runs[1]!.args, "--cookies")!;
+    expect(jarPath.startsWith(tmp)).toBe(true);
+    expect(existsSync(dirname(jarPath))).toBe(false);
+    expect(leftovers()).toEqual({ jars: [], dummyOnDisk: false });
+    expect(textOf(r)).not.toContain(DUMMY);
+    expect(JSON.stringify(r)).not.toContain(DUMMY);
+    expect(logged.join("\n")).not.toContain(DUMMY);
+    expect(readFileSync(join(root, "fake", "fake-ytdlp.log"), "utf8")).not.toContain(DUMMY);
+  });
+
+  test("refused at the download itself: asked once there, the download carried on with the jar, the jar gone after", async () => {
+    const { seam, asked } = seamOf();
+    const { t } = tools({ info: info(), needsCookie: { at: "download", value: DUMMY } }, {}, { video: vopts({}, { signIn: seam }) });
+    const r = await t.call("WebFetch", { url: YT }, plain);
+    expect(asked.cookies).toEqual([YT]);
+    expect(links(r)).toHaveLength(1);
+    const dls = fake.downloads();
+    expect(dls.map((x) => x.signedIn)).toEqual([false, true]);
+    expect(dls[1]!.args).toContain("--continue");
+    expect(leftovers()).toEqual({ jars: [], dummyOnDisk: false });
+    expect(JSON.stringify(r)).not.toContain(DUMMY);
+  });
+
+  test("still refused with the person's cookies: the site's sign-in page is opened and the answer says to call again; the jar is gone", async () => {
+    const { seam, asked } = seamOf(async () => ({ kind: "jar", jar: JAR.replace(DUMMY, "not-the-one") }));
+    const { t } = tools({ info: info(), needsCookie: { at: "info", value: DUMMY } }, { [YT]: () => page("<p>x</p>") }, { video: vopts({}, { signIn: seam }) });
+    const r = await t.call("WebFetch", { url: YT }, plain);
+    expect(asked).toEqual({ cookies: [YT], signIn: [YT] });
+    expect(textOf(r)).toContain("sign in there, then call WebFetch again");
+    expect(fake.runs()).toHaveLength(2);
+    expect(leftovers().jars).toEqual([]);
+  });
+
+  test("the sign-in child's plain line is the answer when it has no cookies to give, and nothing is retried", async () => {
+    const { seam } = seamOf(async () => ({ kind: "stopped", text: "Chrome on Windows locks its cookies to itself (app-bound encryption), so MOSS can't read them" }));
+    const { t } = tools({ info: info(), needsCookie: { at: "info", value: DUMMY } }, { [YT]: () => page("<p>x</p>") }, { video: vopts({}, { signIn: seam }) });
+    const r = await t.call("WebFetch", { url: YT }, plain);
+    expect(textOf(r)).toContain("app-bound encryption");
+    expect(fake.runs()).toHaveLength(1);
+    expect(leftovers().jars).toEqual([]);
+  });
+
+  test("nothing web's host imports reaches a browser's cookie code: that lives in moss/sign-in", () => {
     const web = resolve(import.meta.dir, "..");
     const seen = new Set<string>();
     const walk = (file: string): void => {
@@ -484,8 +572,9 @@ describe("the sign-in code is not run in this slice", () => {
     walk(join(web, "host", "index.ts"));
     const files = [...seen].map((f) => f.slice(web.length + 1));
     expect(files).toContain(join("src", "extract", "resolve", "ytdlp.ts"));
-    expect(files).toContain(join("src", "extract", "resolve", "wechat.ts"));
-    expect(files.filter((f) => /extract[\\/]signin[\\/]|cookies|browsers|signInPage|siteSignIn|wechatSession/.test(f))).toEqual([]);
+    expect(files).toContain(join("src", "signin.ts"));
+    expect(files.filter((f) => /browsers|sign-in[\\/]/.test(f) || /cookies-from-browser/.test(readFileSync(join(web, f), "utf8")))).toEqual([]);
+    expect(existsSync(join(web, "src", "extract", "signin"))).toBe(false);
   });
 });
 

@@ -1,0 +1,38 @@
+{
+  "manifest": 1,
+  "name": "Sign-in for video sites",
+  "description": "After a video site refused WebFetch without the person's sign-in: reads that one site's cookies from the person's browser, outside MOSS's sandbox as the person, for WebFetch's one retry; or opens the site's sign-in page in their browser. It has no tools: only WebFetch asks it, through a private point.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun",
+    "process": "own",
+    "outside": {
+      "programs": [
+        "staged:bin/yt-dlp/yt-dlp_macos",
+        "staged:bin/yt-dlp/yt-dlp",
+        "staged:bin/yt-dlp/yt-dlp.exe",
+        "plutil",
+        "open",
+        "xdg-settings",
+        "xdg-open",
+        "reg",
+        "explorer"
+      ]
+    }
+  },
+  "capabilities": [
+    "conversation.post"
+  ],
+  "contributes": {
+    "moss.web.signin": [
+      {
+        "id": "browser",
+        "cookies": "cookies",
+        "signIn": "signIn"
+      }
+    ]
+  }
+}

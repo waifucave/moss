@@ -790,6 +790,15 @@
         "typescript": "5.9.3",
       },
     },
+    "plugins/moss/plugins/sign-in": {
+      "name": "@waifucave/moss-plugin-sign-in",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@types/bun": "1.4.4",
+        "@waifucave/moss-plugin-sdk": "workspace:*",
+        "typescript": "5.9.3",
+      },
+    },
     "plugins/moss/plugins/trigger-schedule": {
       "name": "@waifucave/moss-plugin-trigger-schedule",
       "version": "0.0.0",
@@ -1618,6 +1627,8 @@
     "@waifucave/moss-plugin-shell": ["@waifucave/moss-plugin-shell@workspace:plugins/moss/plugins/shell"],
 
     "@waifucave/moss-plugin-sidebar": ["@waifucave/moss-plugin-sidebar@workspace:plugins/moss/plugins/sidebar"],
+
+    "@waifucave/moss-plugin-sign-in": ["@waifucave/moss-plugin-sign-in@workspace:plugins/moss/plugins/sign-in"],
 
     "@waifucave/moss-plugin-trigger-schedule": ["@waifucave/moss-plugin-trigger-schedule@workspace:plugins/moss/plugins/trigger-schedule"],
 

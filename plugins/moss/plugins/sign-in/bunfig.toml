@@ -1,0 +1,2 @@
+[test]
+# No preload: every row runs on fakes (a fake outside.run, a fake note), with no browser, no Keychain and no network.
