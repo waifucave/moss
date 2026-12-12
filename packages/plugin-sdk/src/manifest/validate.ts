@@ -623,9 +623,12 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
   if (!mayRunPrograms && isObject(top.host) && top.host.programs === true) {
     f.error("plugin", "host_programs_top_only", ["host", "programs"], "only a top-level plugin's host runs programs; move it to the top plugin");
   }
-  // P5: programs and folders of the user's outside the sandbox, each named (the OK card lists them).
+  // P5: programs and folders of the user's outside the sandbox, each named (the OK card lists them). A top-level
+  // plugin's, whose card names them; or a child of the app's own trees (`opts.bundled`, the staged copy's mark, never an
+  // id), which has no card of its own: the build's copy judges such a child alone as running outside, its siblings' tools
+  // as their manifests say (the core's `treeRunsOutside`).
   const outsideField = isObject(top.host) && isObject(top.host.outside) ? top.host.outside : undefined;
-  if (outsideField !== undefined && isChild) {
+  if (outsideField !== undefined && isChild && opts.bundled !== true) {
     f.error("plugin", "outside_top_only", ["host", "outside"], "only a top-level plugin names programs and folders outside its sandbox; move it to the top plugin");
   }
   // Its own process: the folders it reads go in that process's fence alone, never a shared one's.
