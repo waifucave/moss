@@ -53,7 +53,7 @@ import { peerFilesDir } from "../bots/paths";
 import { splitTreePath, treeCallBinding, type TreeChange, type TreeData, type TreeReviewer } from "../contracts/tree";
 import { atOps, type AtOps } from "./at";
 import { checkSegment, foldName, foldPath, hostOs, mayBeShortName } from "./names";
-import { holdersOfFile } from "./holders-of";
+import { holdersOf, holdersText, type FileHolder } from "./holders-of";
 import { fdRealPath, isReparsePoint } from "./nofollow";
 import { FolderWatches, type TreeWatchEvent } from "./watch";
 import { MountGrants } from "./mount-grants";
@@ -184,6 +184,8 @@ export interface LocalHolderOptions {
   personReads?: () => PersonReadRules | undefined;
   /** Tests only: the waits (ms) between tries of a Windows rename that replaces a file another program has open. */
   renameWaits?: readonly number[];
+  /** Tests only: who holds a file open (`holders-of.ts`, Windows' Restart Manager), asked when such a rename is refused. */
+  holdersOf?: (file: string) => FileHolder[] | null;
   /** A measurement's sink (the speed question; a test's): where each `writeAt`'s and `read`'s time went, phase by
    *  phase. Absent, the phases are measured only under the mount trace seam (`MOSS_TEST_MOUNT_TRACE=1` in a test
    *  build), which logs them as one line each; otherwise not at all. */
@@ -958,13 +960,20 @@ export class LocalHolder implements Holder {
       } catch (e) {
         const code = (e as NodeJS.ErrnoException).code ?? "";
         if (code !== "EPERM" && code !== "EACCES" && code !== "EBUSY") throw e;
+        const ask = this.#o.holdersOf ?? holdersOf;
+        // The first refusal leaves a line too, so a rename that a retry then got through still shows in the engine log.
+        if (i === 0) console.error(`tree: replacing ${to} was refused (${code}) at the first try; trying again ${waits.length} times; held by ${holdersText(ask(to))}`);
         if (i >= waits.length) {
           // A line for the engine log, for whoever reads it to see what held the file. The person's sentence says "open in another
           // program" only when Windows named a holder: EPERM and EACCES also come from a read-only file or an access list.
-          const holders = holdersOfFile(to);
-          console.error(`tree: replacing ${to} was refused (${code}) after ${waits.length} retries; held by ${holders}`);
-          if (holders === "holder unknown") throw new ContractError("refused", `this computer refused ${shown}`, { errno: code });
-          throw new ContractError("refused", `${shown} is open in another program on this computer (${holders}), so it can't be replaced now; close it there and try again`, { errno: code });
+          const found = ask(to);
+          console.error(`tree: replacing ${to} was refused (${code}) after ${waits.length} retries; held by ${holdersText(found)}`);
+          if (found === null || found.length === 0) throw new ContractError("refused", `this computer refused ${shown}`, { errno: code });
+          // This engine itself (a read of the file still running here, or a handle it hasn't let go of yet): there is no other
+          // program for the person to close; the same retry, a moment later, gets through.
+          const others = found.filter((h) => h.pid !== process.pid);
+          if (others.length === 0) throw new ContractError("refused", `${shown} is still being read by MOSS on this computer, so it can't be replaced yet; try again in a moment`, { errno: code });
+          throw new ContractError("refused", `${shown} is open in another program on this computer (${holdersText(others)}), so it can't be replaced now; close it there and try again`, { errno: code });
         }
         await new Promise((r) => setTimeout(r, waits[i]));
       }
