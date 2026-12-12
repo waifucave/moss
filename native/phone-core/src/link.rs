@@ -757,7 +757,15 @@ impl Inner {
             )
             .await?;
             if !self.options.areas.is_empty() {
-                s.request("events.subscribe", json!({ "areas": self.options.areas }), timeout).await?;
+                if let Err(e) = s.request("events.subscribe", json!({ "areas": self.options.areas }), timeout).await {
+                    // An engine older than the screen area refuses the whole list: the rest is subscribed without it (a
+                    // screen watch still ends by its own stream).
+                    let older: Vec<&String> = self.options.areas.iter().filter(|a| a.as_str() != "screen").collect();
+                    if older.is_empty() || older.len() == self.options.areas.len() || !matches!(e, CoreError::Rpc { .. }) {
+                        return Err(e);
+                    }
+                    s.request("events.subscribe", json!({ "areas": older }), timeout).await?;
+                }
             }
             if self.options.areas.iter().any(|a| a == "approvals") {
                 let r = s.request("card.list", json!({}), timeout).await?;

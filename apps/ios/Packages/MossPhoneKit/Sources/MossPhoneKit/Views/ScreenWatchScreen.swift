@@ -73,7 +73,7 @@ public struct ScreenWatchScreen: View {
                     ScreenTouchSurface(active: model.canControl) { g, size in model.handle(g, in: size) }
                 }
                 .background {
-                    ScreenKeyboard(active: typing && model.canControl,
+                    ScreenKeyboard(active: model.canControl, soft: typing,
                                    onText: { model.type($0) }, onDelete: { model.deleteBackward() },
                                    onKey: { down, hid, mods in model.hardwareKey(down: down, hid: hid, modifiers: mods) },
                                    onCancelKeys: { model.cancelKeys() })
@@ -292,10 +292,13 @@ struct ScreenTouchSurface: UIViewRepresentable {
     }
 }
 
-/// An invisible view that takes the keyboard while the person types: the software keyboard's text and delete, and a
-/// hardware keyboard's keys as the computer's virtual key codes (a key with none goes to the system as usual).
+/// An invisible view that takes the keys while the screen can be driven: a hardware keyboard's keys as the computer's
+/// virtual key codes (a key with none goes to the system as usual) whenever the view is shown, and the software
+/// keyboard's text and delete while the person asked for it (`soft`; otherwise its input view is empty, so no keyboard
+/// rises).
 struct ScreenKeyboard: UIViewRepresentable {
     var active: Bool
+    var soft: Bool
     var onText: (String) -> Void
     var onDelete: () -> Void
     /// Down or up, the key's HID usage, the modifiers held: true when it was sent.
@@ -306,6 +309,7 @@ struct ScreenKeyboard: UIViewRepresentable {
 
     func updateUIView(_ v: KeyView, context: Context) {
         v.onText = onText; v.onDelete = onDelete; v.onKey = onKey; v.onCancelKeys = onCancelKeys
+        v.soft = soft
         if active, !v.isFirstResponder { DispatchQueue.main.async { _ = v.becomeFirstResponder() } }
         if !active, v.isFirstResponder { _ = v.resignFirstResponder() }
     }
@@ -315,6 +319,9 @@ struct ScreenKeyboard: UIViewRepresentable {
         var onDelete: () -> Void = {}
         var onKey: (Bool, Int, UIKeyModifierFlags) -> Bool = { _, _, _ in false }
         var onCancelKeys: () -> Void = {}
+        private let noKeyboard = UIView(frame: .zero)
+        var soft = false { didSet { if soft != oldValue, isFirstResponder { reloadInputViews() } } }
+        override var inputView: UIView? { soft ? nil : noKeyboard }
         override var canBecomeFirstResponder: Bool { true }
         var hasText: Bool { true }
         var keyboardType: UIKeyboardType = .default
