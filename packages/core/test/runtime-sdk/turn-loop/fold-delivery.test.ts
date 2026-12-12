@@ -629,7 +629,10 @@ test("a Stop during a reopen stops the turn: nothing reaches the runtime, no tur
   // The old runtime takes a while to end, so the reopen is still running when the person presses Stop.
   rt.closeDelayMs = 400;
   let cold = false;
-  const d = bot(home, rt, undefined, "b_luna", { ctx: { cacheCold: () => cold } });
+  // The plugins' turn-start hooks: run for a turn that goes on, not for one stopped while its runtime opened.
+  let turnStarts = 0;
+  const hooks: TurnHooks = { ...NO_HOOKS, turnStart: async () => { turnStarts += 1; return []; } };
+  const d = bot(home, rt, hooks, "b_luna", { ctx: { cacheCold: () => cold } });
   // The host on a clock of its own: the driver ends the stopped turn itself, well inside the host's grace.
   const host = new DurableSessionHost({ home: tempHome(), clock: new FakeClock(), warn: () => {} });
   host.open({ id: "b_luna", kind: "bot", bot: "luna", computer: "Alpha" }, d);
@@ -651,6 +654,7 @@ test("a Stop during a reopen stops the turn: nothing reaches the runtime, no tur
   expect(times(rt.seen, "second message")).toBe(0);
   expect(records("turn_started")).toHaveLength(2);
   expect(host.get("b_luna")?.status).toBe("idle");
+  expect(turnStarts).toBe(1);
   console.log(`[stop-during-reopen] runtimes opened ${rt.opened}; the model saw ${rt.seen.length} input(s); turns started ${records("turn_started").length}`);
   await host.close();
 }, 10_000);

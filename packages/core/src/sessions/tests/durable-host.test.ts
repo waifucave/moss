@@ -2157,6 +2157,28 @@ describe("DurableSessionHost: the person's Stop (lead L10, M17)", () => {
     expect(d.turns.map((t) => textOf(t.input))).toEqual(["a", "now", "a"]);
   });
 
+  test("an agent's report waiting in a side thread the person stopped goes to the bot's main conversation when the side thread ends", async () => {
+    const { host } = durable();
+    host.open(botSpec, new FakeSessionDriver());
+    const side = { id: "s_side", kind: "side-thread" as const, bot: "alpha", parent: "b_alpha", computer: "Studio" };
+    const d = new AckingDriver();
+    host.open(side, d);
+    await host.deliver("s_side", { from: "bot", bot: "alpha", session: "b_alpha", text: "work" });
+    await flush();
+    const report: DeliveredInput = { from: "task-notification", agent: "a_one", backend: "fake", stopReason: "end_turn", text: "The build passed.", transcript: "t" };
+    expect(await host.deliver("s_side", report)).toMatchObject({ disposition: "folded" });
+    d.last.ctl.inputsTaken!(1);
+    await host.interrupt("s_side", { by: "user" });
+    d.last.end({ reason: "interrupted" });
+    await flush();
+    expect(d.turns).toHaveLength(1);
+    // The run ends and its side thread is stopped (runSideThread): the report is not lost.
+    await host.stop("s_side", "the run ended");
+    await flush();
+    const reports = host.history("b_alpha").filter((r) => r.type === "input" && r.input.from === "task-notification").map((r) => (r.type === "input" ? textOf(r.input) : ""));
+    expect(reports).toEqual(["The build passed."]);
+  });
+
   test("a side thread behaves like a bot: the person's Stop holds and its start waits; another interrupt runs it again", async () => {
     const { host } = durable();
     host.open(botSpec, new FakeSessionDriver());
