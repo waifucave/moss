@@ -785,7 +785,9 @@ export function createMossServer(deps: MossServerDeps): MossServer {
         const linkPid = deps.linkPid?.();
         // The peer check names the program it found (macOS): the door holds the hello's surface to it (lane RT).
         const namesProgram: AppPeerPolicy = appPeer === "none" ? "none" : (p) => {
+          const began = performance.now();
           const r = appPeer(p);
+          deps.log?.(`[moss] app peer check took ${Math.round(performance.now() - began)} ms`);
           if (typeof r === "string") signed = r;
           return r;
         };

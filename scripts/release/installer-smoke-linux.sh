@@ -10,6 +10,12 @@
 # through the OS login item (a systemd --user unit of the real account, serving the default home), which a smoke does not register.
 #
 #   bash scripts/release/installer-smoke-linux.sh <deb|rpm> <folder with the packages> <version>
+#   bash scripts/release/installer-smoke-linux.sh deb-login <folder with the packages> <version>
+#
+# `deb-login` is the login start's leg (Ubuntu, systemd as PID 1): a fresh user with lingering, both debs, each app started headless on
+# that user's DEFAULT home as a person starts it (so the app registers the login item itself), then a login simulated by restarting the
+# user's manager after each removal: with MOSS Code removed the engine starts and the host's unit names MOSS's host; with both removed
+# the login start retires its own unit, exits 0, and nothing answers; MOSS Code installed again starts it again.
 #
 # Refuses to run anywhere but a GitHub-hosted runner (GITHUB_ACTIONS=true and RUNNER_ENVIRONMENT=github-hosted; a container is
 # handed both with `docker run -e`): it installs and removes packages.
@@ -19,8 +25,8 @@ if [ "${GITHUB_ACTIONS:-}" != true ] || [ "${RUNNER_ENVIRONMENT:-}" != github-ho
   exit 2
 fi
 kind="${1:-}"; dist="${2:-}"; version="${3:-}"
-case "$kind" in deb|rpm) ;; *) echo "usage: installer-smoke-linux.sh <deb|rpm> <folder> <version>"; exit 2;; esac
-[ -d "$dist" ] && [ -n "$version" ] || { echo "usage: installer-smoke-linux.sh <deb|rpm> <folder> <version>"; exit 2; }
+case "$kind" in deb|rpm|deb-login) ;; *) echo "usage: installer-smoke-linux.sh <deb|rpm|deb-login> <folder> <version>"; exit 2;; esac
+[ -d "$dist" ] && [ -n "$version" ] || { echo "usage: installer-smoke-linux.sh <deb|rpm|deb-login> <folder> <version>"; exit 2; }
 dist="$(cd "$dist" && pwd)"
 
 fails=0
@@ -44,6 +50,10 @@ else
 fi
 SANDBOX=(); [ "${SMOKE_NO_SANDBOX:-}" = 1 ] && SANDBOX=(--no-sandbox)
 
+if [ "$kind" = deb-login ]; then
+  exec bash "$(dirname "$0")/installer-smoke-login.sh" "$dist" "$version"
+fi
+
 if [ "$kind" = deb ]; then
   arch=amd64
   code="$dist/moss-code_${version}_${arch}.deb"; moss="$dist/moss_${version}_${arch}.deb"
@@ -61,7 +71,8 @@ before="$( { find /opt /usr/bin /usr/share /etc -xdev -iname '*moss*' 2>/dev/nul
 if [ "$kind" = deb ]; then
   # GitHub's runner leaves /opt writable by everyone (777), which no packaged system has: the launcher's path check refuses it.
   [ "$(stat -c '%a' /opt)" = 777 ] && as_root chmod 755 /opt
-  as_root apt-get update -qq >/dev/null 2>&1
+  # On the hosted runner the update reads only the Ubuntu archive (the helper asks for sudo itself and leaves a container as it is).
+  bash "$(cd "$(dirname "$0")" && pwd)/../ci/apt-retry.sh" update -qq >/dev/null 2>&1
   # The dependencies are fetched with a retry, then the packages are installed exactly once (a postinst that fails once and passes on a second try is the defect this exists to catch).
   for try in 1 2 3; do as_root apt-get install -y -qq --download-only "$code" "$moss" >/tmp/smoke-fetch.log 2>&1 && break; sleep 5; done
   as_root apt-get install -y -qq "$code" "$moss" >/tmp/smoke-install.log 2>&1; rc=$?

@@ -3,7 +3,7 @@
 // one window is its own page (`moss-app://app/`), and the only other documents in it are the sealed card frames MOSS's
 // own store mints (`moss-sealed://card/…`), whose presses MOSS's main process judges itself (press.ts) and answers with
 // MOSS's own key (answer-key.ts). Quitting MOSS stops nothing: the engine, the host and every bot keep working.
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, protocol, safeStorage, session, shell, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, protocol, safeStorage, session, shell, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
@@ -19,15 +19,16 @@ import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { fileLine } from "./file-log";
 import { takeEraseResult } from "./erase-outcome";
 import { daemonEndpoint, dial, type DaemonClient } from "./client";
-import { bundlePathOf, carriesHost, writeOwnRecord } from "./install-record";
+import { bundlePathOf, carriesHost, runningFolderOf, writeOwnRecord } from "./install-record";
 import { EngineConnection, locateEngine, tokenPath, type ConnectionState } from "./connection";
 import { asksAgain, mossInstallGateDeps, releaseBanner, releaseChoice } from "./release";
 import { MossEngine, routineEditOf } from "./engine";
 import { BotTabTakeOver } from "./take-over";
 import { startAccountSignIn } from "./account-sign-in";
 import { PickedAttachments, STORE_FILES_MAX } from "./attachments";
+import { appMenuTemplate, runAppShortcut } from "./app-menu";
 import { tellQuit, windowsClosedQuits } from "./quit";
-import type { BotEdit } from "../shared/view";
+import type { BotEdit, ShowWhat } from "../shared/view";
 import { engineHome, MAIN_WINDOW_ID, mossIdentity, parseLaunchArgs, resolveProfile, WINDOW_PARTITION } from "./identity";
 import { fileVault, memoryVault, ProgramAnswerKey, safeStorageVault, vaultChoice } from "./answer-key";
 import { refusedLaunchSwitches } from "./debug-guard";
@@ -296,7 +297,14 @@ async function offerReleaseChoice(n: ReleaseNotice | undefined): Promise<void> {
   else await bringWatch.retry();
 }
 /** A bot's conversation the engine asked this window to show, held until the window's page has asked for it. */
-let pendingShow: { bot: string } | undefined;
+let pendingShow: ShowWhat | undefined;
+/** The app menu's and Ctrl+,'s Settings: the window shows the settings page (a window already open is told; a new one reads it at load). */
+function showSettings(): void {
+  const open = mainWindow !== undefined && !mainWindow.isDestroyed();
+  if (!open) pendingShow = { page: "settings" };
+  if (!headless) void openWindow();
+  if (open) { if (!headless) { mainWindow!.show(); mainWindow!.focus(); } mainWindow!.webContents.send("moss:show", { page: "settings" }); }
+}
 connection.handle("app.show", async (params) => {
   // `what` (spec revision 20, §9.5): a bot's conversation opens in the window (MOSS's own place for a bot); a place MOSS has none
   // for stays what it was, the window shown. A bot MOSS doesn't have is refused with words, never guessed (the engine says so).
@@ -356,12 +364,12 @@ function stateChanged(s: ConnectionState): void {
  *  the engine reads it when this app, ahead of it, asks `release.bring`), and again through the engine once connected
  *  (`release.record`, lane RL's: the engine checks the program is this connection's own). */
 function ownBundle(): string {
-  return bundlePathOf({ packaged: app.isPackaged, platform: process.platform, resourcesPath: process.resourcesPath, execPath: process.execPath, appPath: app.getAppPath() });
+  return bundlePathOf({ packaged: app.isPackaged, platform: process.platform, resourcesPath: process.resourcesPath, execPath: process.execPath, appPath: app.getAppPath(), env: process.env });
 }
 const carriesEngine = (): boolean => locateEngine({ env: {}, packaged: app.isPackaged, resourcesPath: process.resourcesPath }) !== undefined;
 /** Whether this copy carries the background host (its helper in the bundle): the engine starts the host from the newest record
  *  that carries one, so with only MOSS installed the host still runs. */
-const ownHost = (): boolean => app.isPackaged && carriesHost(ownBundle(), profile, process.platform);
+const ownHost = (): boolean => app.isPackaged && carriesHost(runningFolderOf({ packaged: app.isPackaged, platform: process.platform, resourcesPath: process.resourcesPath, execPath: process.execPath, appPath: app.getAppPath() }), profile, process.platform);
 async function recordInstall(client: DaemonClient): Promise<void> {
   await client.request("release.record", { program: "moss", bundlePath: ownBundle(), release, carries: { engine: carriesEngine(), host: ownHost() } }, 10_000)
     .then(() => log("release: this copy of MOSS is recorded"))
@@ -489,7 +497,8 @@ async function openWindow(): Promise<BrowserWindow> {
       setTimeout(() => void noticeMissedPress(win, id), MISS_BOUND_MS + 30).unref?.();
     }
   });
-  win.webContents.on("before-input-event", (_event, input) => {
+  win.webContents.on("before-input-event", (event, input) => {
+    if (runAppShortcut(input, process.platform, { quit: () => app.quit(), closeWindow: () => win.close(), settings: showSettings })) { event.preventDefault(); return; }
     if (isTalkKey(input) || (talk.holding && input.type === "keyUp" && input.code === "Space")) {
       // The talk key belongs to MOSS's main process: it reads the key here and never prevents it (Chromium would then drop
       // the key's release, and the hold would never end); the preload keeps it from every page (preload.ts).
@@ -877,6 +886,13 @@ function wireBridge(): void {
     }
     return r;
   });
+  // "Renew here instead": only right after the person's own click, for a sign-in's record id.
+  handle("moss:renew-here", (w, a) => {
+    const id = str(a.id, 600);
+    if (id === undefined || !/^(named|plugin):\S+$/.test(id)) return { ok: false, why: "Not a sign-in." };
+    if (!personPressed(w)) return { ok: false, why: "Renewing starts only right after your own click." };
+    return engine.renewHere(id);
+  });
   handle("moss:sign-out", (w, a) => {
     const pluginId = str(a.pluginId, 200);
     const index = typeof a.index === "number" && Number.isInteger(a.index) && a.index >= 0 && a.index < 32 ? a.index : undefined;
@@ -1257,6 +1273,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   void app.whenReady().then(async () => {
     startClock.at("ready");
+    { const menu = appMenuTemplate({ platform: process.platform, productName: identity.productName, openSettings: showSettings, quit: () => app.quit() }); Menu.setApplicationMenu(menu === null ? null : Menu.buildFromTemplate(menu)); }
     if (headless) log("audio: muted (headless: every page muted)");
     startFrontSeam();
     startGlassSeam();
@@ -1299,7 +1316,7 @@ if (!app.requestSingleInstanceLock()) {
     // stops the engine and the host first, since MOSS's bundle may be the one the host runs from.
     if (app.isPackaged && !headless && !(typeof __MOSS_TEST_BUILD__ === "string")) {
       void startUpdater({
-        packaged: true, resourcesPath: process.resourcesPath, feedPrefix: MOSS_APP_FEED_PREFIX, log,
+        packaged: true, home, resourcesPath: process.resourcesPath, feedPrefix: MOSS_APP_FEED_PREFIX, log,
         onReady: (version) => {
           new Notification({ title: "A MOSS update is ready", body: `MOSS ${version} installs as soon as your bots are between tasks, and MOSS opens again.` }).show();
           void installs.downloaded(version);

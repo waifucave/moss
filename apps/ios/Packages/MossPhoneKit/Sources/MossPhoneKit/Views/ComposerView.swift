@@ -173,7 +173,7 @@ struct ComposerView: View {
                 if offers.files { action("Files", "paperclip", value: offers.fileKeptDays.map { "Kept \($0) days" }) { close(); showFiles = true } }
                 if !offers.commands.isEmpty { action("Plugins", "puzzlepiece", chevron: true) { go(.plugins) } }
                 if !offers.efforts.isEmpty { action("Effort", "gauge", value: offers.effort, selected: true, chevron: true) { go(.effort) } }
-                if !offers.models.isEmpty { action("Model", "cpu", value: offers.models.first { $0.id == offers.model }?.name, chevron: true) { go(.model) } }
+                if !offers.models.isEmpty { action("Model", "cpu", value: ModelGroup.summary(of: offers.model, in: offers.models), chevron: true) { go(.model) } }
             case .effort:
                 back("Effort")
                 ForEach(offers.efforts, id: \.self) { level in
@@ -181,8 +181,22 @@ struct ComposerView: View {
                 }
             case .model:
                 back("Model")
-                ForEach(offers.models) { choice in
-                    action(choice.name, "cpu", selected: choice.id == offers.model) { Task { await model.setModel(choice) }; close() }
+                // Each model once; a model with faster modes offers them as a choice under its row, once it is the one in use.
+                ForEach(ModelGroup.groups(offers.models)) { group in
+                    let here = group.contains(offers.model)
+                    action(group.title, "cpu", selected: here) {
+                        if group.hasModes {
+                            if !here { Task { await model.setModel(group.base) } }
+                        } else {
+                            Task { await model.setModel(group.base) }; close()
+                        }
+                    }
+                    if here && group.hasModes {
+                        ForEach(group.speeds) { speed in
+                            action(speed.label, "bolt", selected: speed.choice.id == offers.model) { Task { await model.setModel(speed.choice) }; close() }
+                                .padding(.leading, 28)
+                        }
+                    }
                 }
             case .plugins:
                 back("Plugins")

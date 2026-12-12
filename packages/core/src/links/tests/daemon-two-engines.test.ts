@@ -10,13 +10,15 @@ import { createSocket } from "node:dgram";
 import { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS, type WritableSocket } from "@waifucave/moss-protocol";
 import { catalogPointDecl } from "../../../../plugin-sdk/src/catalogs/index";
 import { FileSecretStore } from "../../auth/secret-store";
-import { Drivers } from "../../bots/tests/fixtures";
+import { ALPHA_FOLDER, Drivers, pluginFromFolder } from "../../bots/tests/fixtures";
 import { FakePluginRegistry } from "../../contracts/fakes/plugin-registry";
 import { isContractError } from "../../contracts/common";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import type { DeliveredInput } from "../../contracts/session-host";
 import { startDaemon, type RunningDaemon } from "../../daemon";
 import { KeychainValues, memoryVault, MossSecretStore } from "../../secrets/moss-secret-store";
+import { HandshakeClient } from "../handshake";
+import { startFakeHandshake, type FakeHandshake } from "../handshake-fake";
 
 setDefaultTimeout(120_000);
 
@@ -25,8 +27,11 @@ const built = existsSync(BIN);
 if (!built && process.env.MOSS_LINK_REQUIRE_BINARY === "1") throw new Error(`MOSS_LINK_REQUIRE_BINARY=1, but there is no moss-link at ${BIN}`);
 
 const running: RunningDaemon[] = [];
+/** Handshake stand-ins a row started: stopped after the daemons that reach them have stopped. */
+const services: FakeHandshake[] = [];
 afterEach(async () => {
   for (const d of running.splice(0)) await d.stop();
+  for (const h of services.splice(0)) h.stop();
 });
 
 /** A raw MOSS connection: requests by id, and every notification the daemon sends. */
@@ -91,7 +96,10 @@ function keptSecrets(home: string): MossSecretStore {
   return new MossSecretStore({ home, values: new KeychainValues(memoryVault()), status: { backend: "memory", plaintext: false, state: "unlocked" } });
 }
 
-async function engine(root: string, name: string, port = 0, contractSecrets?: MossSecretStore): Promise<{ daemon: RunningDaemon; home: string; user: string; app: Conn; terminal: Conn }> {
+/** `bot`: the engine also holds Alpha (the bots' plugin source), its sessions run on these drivers. `handshake`: the engine
+ *  reaches this stand-in for the handshake service, so the pair forms a group and the main computer's lease is shared, as it is
+ *  in a running product; without it (the other rows) no lease is shared and each engine holds its own. */
+async function engine(root: string, name: string, port = 0, contractSecrets?: MossSecretStore, bot?: Drivers, handshake?: FakeHandshake): Promise<{ daemon: RunningDaemon; home: string; user: string; app: Conn; terminal: Conn }> {
   const home = join(root, name);
   const user = join(root, `${name}-user`);
   mkdirSync(user, { recursive: true });
@@ -100,13 +108,14 @@ async function engine(root: string, name: string, port = 0, contractSecrets?: Mo
     ...(contractSecrets === undefined ? {} : { contractSecrets }),
     // Loopback only, no relay, nothing published: nothing leaves the machine.
     links: {
-      binary: BIN, sidecar: { relay: "disabled", n0Lookup: false, bind: `127.0.0.1:${port}` }, handshake: null, publicTime: null,
+      binary: BIN, sidecar: { relay: "disabled", n0Lookup: false, bind: `127.0.0.1:${port}` }, publicTime: null,
+      handshake: handshake === undefined ? null : new HandshakeClient({ baseUrl: handshake.url, clock: { now: () => Date.now() } }),
       mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name, os: process.platform === "linux" ? "linux" : "macos" },
     },
     parts: {
       userHome: user,
       node: { terminals: { launch: () => ({ cmd: ["/bin/cat"], env: {} }) } },
-      bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: () => new Drivers().factory, defaultModel: () => ({ model: "winter-test/calls" }) },
+      bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: bot === undefined ? [] : (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs }), drivers: () => (bot ?? new Drivers()).factory, defaultModel: () => ({ model: "winter-test/calls" }) },
       agents: false,
     },
   });
@@ -168,6 +177,70 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
     }
   });
 
+  test("the person's message to a bot whose conversation runs on the other engine arrives there once, and the engine they sent it through starts no turn for it", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-m12-door-")));
+    // The bots come from plugins here, as the bot side's own rows have them (the engines read the source as they start, and
+    // the bot side is made before `engine()` returns).
+    const was = process.env["MOSS_BOT_SOURCE"];
+    process.env["MOSS_BOT_SOURCE"] = "plugins";
+    // The handshake service's stand-in: the pair forms a group and the lease is shared, as it is in a running product.
+    const hs = startFakeHandshake({ registrationsPerMinute: 100 });
+    services.push(hs);
+    const driversA = new Drivers();
+    const driversB = new Drivers();
+    let a: Engine | undefined;
+    let b: Engine | undefined;
+    try {
+      try {
+        a = await engine(root, "Alpha", 0, undefined, driversA, hs);
+        b = await engine(root, "Beta", 0, undefined, driversB, hs);
+      } finally {
+        if (was === undefined) delete process.env["MOSS_BOT_SOURCE"]; else process.env["MOSS_BOT_SOURCE"] = was;
+      }
+      await pairEngines(a, b);
+      const sideA = await until("Alpha's bot side", () => a!.daemon.mossParts.bots());
+      const sideB = await until("Beta's bot side", () => b!.daemon.mossParts.bots());
+      // What each engine believes now, printed by every wait below that runs out.
+      let lastSend = "";
+      const look = (): string => {
+        const one = (label: string, e: Engine, side: typeof sideA) => {
+          const l = e.daemon.mossParts.links();
+          const lease = l?.main?.lease.state();
+          const group = l?.registry.group();
+          return `${label}: bots=[${side.bots.botsRunHere().join(",")}] hasAlpha=${side.bots.has("alpha")} runner=${side.bots.computerFor("alpha") ?? "-"} main=${lease?.main ?? "-"} holder=${lease?.holder ?? "-"} lease=${lease?.state ?? "-"} group=${group === undefined ? "none" : "yes"}`;
+        };
+        return `${one("Alpha", a!, sideA)}; ${one("Beta", b!, sideB)}${lastSend === "" ? "" : `; last send: ${lastSend}`}`;
+      };
+      const wait = <T>(what: string, f: () => T | undefined | Promise<T | undefined>, ms?: number) => until(what, async () => { lastSeenText = look(); return f(); }, ms);
+      // 1. Each engine holds Alpha, and the pair formed its group on both with the lease on its scope (`hasScope`, what the coordinator reads), so the next wait can't pass on a local lease from before the pair.
+      await wait("both engines holding the bot alpha and the group on both", () => (sideA.bots.has("alpha") && sideB.bots.has("alpha") && [a!, b!].every((e) => e.daemon.mossParts.links()!.registry.group() !== undefined && e.daemon.mossParts.links()!.main!.lease.hasScope()) ? true : undefined));
+      // 2. The group's lease is held by one of them: exactly one engine runs the bot.
+      await wait("the lease held by one engine, the bot run by exactly one", () => ((sideA.bots.botsRunHere().includes("alpha") ? 1 : 0) + (sideB.bots.botsRunHere().includes("alpha") ? 1 : 0) === 1 ? true : undefined), 90_000);
+      // 3. The person makes Beta the main computer (`main.set` there): Beta asks the holder to hand the bots back and takes the lease.
+      await b.daemon.mossParts.links()!.main!.coordinator.chooseSelf();
+      await wait("Beta running the bot and Alpha not, Alpha reading Beta as the runner", () => (sideB.bots.botsRunHere().includes("alpha") && !sideA.bots.botsRunHere().includes("alpha") && sideA.bots.computerFor("alpha") === "Beta" ? true : undefined), 90_000);
+      // 4. Sent through Alpha's own IPC, as the person's app sends it.
+      const sent = await wait("the message sent through Alpha", async () => {
+        const r = await a!.app.request("session.send", { id: "b_alpha", message: { text: "hello from the other computer", clientMessageId: "m-m12-1" } });
+        if (r["error"] !== undefined) { lastSend = JSON.stringify(r["error"]); return undefined; }
+        return r["result"] as { seq: number };
+      });
+      expect(sent.seq).toBeGreaterThanOrEqual(0);
+      const userInputs = (side: typeof sideB) => side.host.history("b_alpha").filter((x) => x.type === "input" && x.input.from === "user" && (x.input as { text?: string }).text === "hello from the other computer");
+      // 5. It is on Beta's side of the conversation (the send was answered after Beta recorded it).
+      expect(userInputs(sideB)).toHaveLength(1);
+      // A resend with the same id lands nothing new there.
+      const again = await ok<{ seq: number }>(a.app, "session.send", { id: "b_alpha", message: { text: "hello from the other computer", clientMessageId: "m-m12-1" } });
+      expect(again.seq).toBe(sent.seq);
+      await Bun.sleep(1_000);
+      expect(userInputs(sideB)).toHaveLength(1);
+      // Alpha's engine started no turn of its own for it.
+      expect(driversA.made.flatMap((m) => m.driver.turns)).toHaveLength(0);
+    } finally {
+      for (const e of [a, b]) if (e !== undefined) { e.app.close(); e.terminal.close(); }
+    }
+  }, 300_000);
+
   test("a session's message to a coding session the other engine runs starts its turn there, once, and its stop stops it there (lead L10)", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-l10-link-")));
     const a = await engine(root, "Alpha");
@@ -197,6 +270,39 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
       await sideA.host.stop("c_onbeta001", "stopped");
       await until("Beta's session stopped", () => (sideB.host.get("c_onbeta001")?.status === "stopped" ? true : undefined));
       expect(onBeta.stopped).toBe(true);
+    } finally {
+      for (const e of [a, b]) { e.app.close(); e.terminal.close(); }
+    }
+  });
+
+  test("the person's message to a coding session the other engine runs arrives there once through the real doors, and the engine they sent it through starts no turn for it", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-m11-relay-")));
+    const a = await engine(root, "Alpha");
+    const b = await engine(root, "Beta");
+    try {
+      await pairEngines(a, b);
+      const sideA = a.daemon.mossParts.bots()!;
+      const sideB = b.daemon.mossParts.bots()!;
+      // A coding session the person started on Beta; Alpha's engine holds its copy once the sessions' sync has brought it.
+      const onBeta = new FakeSessionDriver();
+      sideB.host.open({ id: "c_onbeta002", kind: "coding", computer: "Beta", title: "On Beta" }, onBeta);
+      sideB.host.recordCore("c_onbeta002", { type: "assistant_message", threadId: "c_onbeta002", text: "ready" });
+      await until("Alpha holding Beta's copy", () => (sideA.host.runsElsewhere("c_onbeta002") ? true : undefined));
+      // Sent through Alpha's own IPC, as the person's app sends it.
+      const sent = await until("the message sent through Alpha", async () => {
+        const r = await a.app.request("session.send", { id: "c_onbeta002", message: { text: "hello from the other computer", clientMessageId: "m-m11-1" } });
+        if (r["error"] !== undefined) { lastSeenText = JSON.stringify(r["error"]); return undefined; }
+        return r["result"] as { seq: number };
+      });
+      expect(sent.seq).toBeGreaterThanOrEqual(0);
+      await until("Beta's turn", () => (onBeta.turns.length === 1 ? true : undefined));
+      // A resend with the same id lands nothing new there.
+      const again = await ok<{ seq: number }>(a.app, "session.send", { id: "c_onbeta002", message: { text: "hello from the other computer", clientMessageId: "m-m11-1" } });
+      expect(again.seq).toBe(sent.seq);
+      await Bun.sleep(1_000);
+      expect(onBeta.turns.map((t) => (t.input as { text?: string }).text)).toEqual(["hello from the other computer"]);
+      const arrived = sideB.host.history("c_onbeta002").filter((x) => x.type === "input" && x.input.from === "user" && (x.input as { text?: string }).text === "hello from the other computer");
+      expect(arrived).toHaveLength(1);
     } finally {
       for (const e of [a, b]) { e.app.close(); e.terminal.close(); }
     }

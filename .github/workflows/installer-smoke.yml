@@ -78,6 +78,54 @@ jobs:
       - name: Install both debs, start each headless, read the version over the socket, quit, remove, list what is left
         run: bash scripts/release/installer-smoke-linux.sh deb "$RUNNER_TEMP/dist" "$(jq -r .version apps/desktop/package.json)"
 
+  # The login start's leg: a user with its own systemd manager (lingering), both debs started on its default home, then simulated logins
+  # after each removal (scripts/release/installer-smoke-login.sh): the engine retires its login item once no app is installed.
+  deb-login:
+    name: smoke · ubuntu login start (both debs removed, the login item retired)
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: moss-linux-x64-latest
+          path: ${{ runner.temp }}/dist
+      - name: Both debs started on a user's default home; removed one at a time, a login after each; installed again
+        run: bash scripts/release/installer-smoke-linux.sh deb-login "$RUNNER_TEMP/dist" "$(jq -r .version apps/desktop/package.json)"
+
+  # The login start's macOS part (scripts/release/installer-smoke-mac-login.sh): probes first, printed as true or false; the rows only
+  # when they pass. No Mac app is built here (a real one is signed on the owner's Mac): a compiled engine at the home's place stands in.
+  mac-login:
+    name: smoke · macos login start (probes; the engine retires its login item with no app)
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Probes (launchd on this runner)
+        id: probe
+        run: bash scripts/release/installer-smoke-mac-login.sh probe
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: steps.probe.outputs.ok == 'true'
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        if: steps.probe.outputs.ok == 'true'
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build moss-core for darwin-arm64
+        if: steps.probe.outputs.ok == 'true'
+        run: bun scripts/build-daemon.ts --target darwin-arm64
+      - name: The login item from the home's copy; with no app it is retired; with an app back it is kept
+        if: steps.probe.outputs.ok == 'true'
+        run: bash scripts/release/installer-smoke-mac-login.sh rows "$PWD/dist/daemon/darwin-arm64/moss-core"
+
   rpm:
     name: smoke · fedora (the rpms, start, socket, remove)
     needs: build

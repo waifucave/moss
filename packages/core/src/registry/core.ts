@@ -3,7 +3,7 @@
 // come from the contract's rules (`computeRegistry`), as the fake's do, so the conformance suite pins both. Where
 // plugins come from (folders, their tree hashes and what a change since the OK does) is `folders.ts`'s; this takes
 // each one as a `RegistryInput`.
-import { APP_PARTS_SUFFIX, BUNDLED_ROOT_PLUGIN, GRANT_REVISION, type PluginClass, type PluginProvenance, type PluginSource, type PluginState, type ValidationIssue } from "@waifucave/moss-protocol";
+import { APP_PARTS_SUFFIX, BUNDLED_ROOT_PLUGIN, GRANT_REVISION, type PluginClass, type Scope, type PluginProvenance, type PluginSource, type PluginState, type ValidationIssue } from "@waifucave/moss-protocol";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import type {
   ApproveResult, Contribution, InstallFrom, PluginRecord, PluginRegistry, RegisteredPoint, RegistryChange, SwitchResult,
@@ -93,6 +93,8 @@ interface Held {
   buildFailed?: { hash: string; reason: string };
   /** Its parts beside its bot are switched on (§5.5, the owner's rule of November 14): their own switch. */
   appParts: boolean;
+  /** The user's override of its scope (`plugin.setScope`); absent, the manifest's. */
+  scope?: Scope;
 }
 
 const stableHash = (m: Manifest) => `sha256:${new Bun.CryptoHasher("sha256").update(JSON.stringify(m)).digest("hex")}`;
@@ -102,6 +104,8 @@ export class RegistryCore implements PluginRegistry {
   readonly #listeners = new Listeners<RegistryChange>();
   readonly #okCardListeners = new Listeners<{ id: string; card: string }>();
   readonly #treeListeners = new Listeners<{ id: string }>();
+  /** Told after every recompute (`watchRecords`): what the synced plugin list reads its records from. */
+  readonly #recordListeners = new Listeners<{ at: number }>();
   readonly #okCards = new Map<string, { card: string; treeHash: string; withdraw?: AbortController }>();
   /** Installed plugins' records a development folder stood over, kept after it went (until read again or removed). */
   readonly #devKept = new Set<string>();
@@ -247,6 +251,12 @@ export class RegistryCore implements PluginRegistry {
    *  `watch` reports changed with it (its state, reason or what it waits for). */
   watchTrees(fn: (changed: { id: string }) => void): Unsubscribe {
     return this.#treeListeners.add(fn);
+  }
+
+  /** Any recompute of the records (a switch, a scope override, an order or a folder): the synced plugin list
+   *  (`synced-list.ts`) reads its records again and sends what changed. */
+  watchRecords(fn: () => void): Unsubscribe {
+    return this.#recordListeners.add(() => fn());
   }
 
   /** A plugin's OK card was raised (it waits, found, for the user's answer): its id and the card's. */
@@ -465,6 +475,10 @@ export class RegistryCore implements PluginRegistry {
       ...(okRevision === undefined ? {} : { okRevision }),
       cardHeld,
       appParts: this.#plugins.get(input.id)?.appParts ?? stored?.appParts ?? true,
+      ...((): { scope?: Scope } => {
+        const scope = this.#plugins.get(input.id)?.scope ?? stored?.scope;
+        return scope === undefined ? {} : { scope };
+      })(),
     });
   }
 
@@ -496,7 +510,10 @@ export class RegistryCore implements PluginRegistry {
     for (const id of ids) {
       const h = this.#plugins.get(id)!;
       const i = h.input;
-      const p: RegistryPlugin = { id, manifest: i.manifest, approved: h.approved, refused: h.refused, enabled: h.enabled, hash: h.hash, cardHeld: h.cardHeld };
+      // The user's scope override (`plugin.setScope`) stands in for the manifest's, so every reader of a plugin's scope
+      // (the record's `scope`, `scopeOf`, `servesPlugin`) reads it; a child with no scope of its own takes its top's.
+      const manifest = h.scope === undefined ? i.manifest : { ...i.manifest, scope: h.scope };
+      const p: RegistryPlugin = { id, manifest, approved: h.approved, refused: h.refused, enabled: h.enabled, hash: h.hash, cardHeld: h.cardHeld };
       if (!h.appParts) p.appParts = false;
       // Its parts beside its bot (§5.5), as the SDK reads its manifest (a child's scope defaults to its top plugin's).
       const beside = pluginParts(i.manifest, this.#plugins.get(parentOf(id) ?? id)?.input.manifest).beside;
@@ -526,6 +543,7 @@ export class RegistryCore implements PluginRegistry {
       const was = before.records.get(id);
       if (was !== undefined && !named.has(id) && (was.treeHash !== rec.treeHash || was.version !== rec.version)) this.#treeListeners.emit({ id });
     }
+    this.#recordListeners.emit({ at: 0 });
   }
 
   #persist(ids: readonly string[]): void {
@@ -546,6 +564,7 @@ export class RegistryCore implements PluginRegistry {
       if (h.refused) s.refusedHash = h.hash;
       if (h.cardHeld) s.cardHeld = true;
       if (!h.appParts) s.appParts = false;
+      if (h.scope !== undefined) s.scope = h.scope;
       plugins[id] = s;
     }
     // Records a development folder stood over while it was on (#drop keeps them): kept until the installed plugin is
@@ -584,6 +603,54 @@ export class RegistryCore implements PluginRegistry {
     this.#state = next;
     this.#o.store.save(next);
     this.#listeners.emit({ type: "entries", point });
+  }
+
+  /** The user's override of a plugin's scope (`plugin.setScope`, §5.1), or undefined for the manifest's. */
+  scopeOverride(id: string): Scope | undefined {
+    return this.#plugins.get(id)?.scope;
+  }
+
+  /** Keeps the user's override of a plugin's scope, or (null) goes back to the manifest's. Nothing else changes: not its
+   *  OK, not its switch. */
+  setScopeOverride(id: string, scope: Scope | null): void {
+    const held = this.#mustGet(id);
+    if ((held.scope ?? null) === scope) return;
+    if (scope === null) delete held.scope;
+    else held.scope = scope;
+    this.#update();
+  }
+
+  /** The synced list's switches for a plugin (`synced-list.ts`): its own switch and its parts' beside its bot, set as
+   *  they are, with no card. Never an OK: a found plugin stays found (its switch is only what its OK card will show
+   *  ticked), and MOSS's own plugin stays on. Answers whether anything changed. */
+  setSwitches(id: string, s: { enabled?: boolean; appParts?: boolean }): boolean {
+    const held = this.#plugins.get(id);
+    if (held === undefined) return false;
+    let changed = false;
+    if (s.enabled !== undefined && s.enabled !== held.enabled && !(id === BUNDLED_ROOT_PLUGIN && held.input.source === "bundled" && !s.enabled)) {
+      held.enabled = s.enabled;
+      changed = true;
+    }
+    if (s.appParts !== undefined && s.appParts !== held.appParts) {
+      held.appParts = s.appParts;
+      changed = true;
+    }
+    if (changed) this.#update();
+    return changed;
+  }
+
+  /** Puts the top-level plugins named in this order, before the others (the synced list's order, `synced-list.ts`):
+   *  the plugin first keeps a clashing entry id or namespace. Children follow their parents. */
+  reorder(tops: readonly string[]): void {
+    const was = this.#state.order;
+    const want = [...new Set(tops.filter((id) => parentOf(id) === undefined && (this.#plugins.has(id) || was.includes(id))))];
+    const named = new Set(want);
+    const topsNow = [...want, ...was.filter((id) => parentOf(id) === undefined && !named.has(id))];
+    const order = topsNow.flatMap((t) => [t, ...was.filter((k) => parentOf(k) === t)]);
+    for (const k of was) if (!order.includes(k)) order.push(k);
+    if (JSON.stringify(order) === JSON.stringify(was)) return;
+    this.#state = { ...this.#state, order };
+    this.#update();
   }
 
   /** The records' development folders (`folders.ts` keeps them). */

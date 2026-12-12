@@ -610,7 +610,11 @@ export const SESSIONS_METHODS = {
       /** What the plugins on offer the phone to run (`command.run`): its name and what it does, not its arguments. */
       commands: z.array(z.object({ name: utf16(128, 3), description: Text })).max(200),
       /** A coding session's models it may be switched to (`session.setModel`), those whose provider is signed in; empty for a bot (its model is its user layer). */
-      models: z.array(z.object({ id: utf16(200, 1), name: Text, efforts: z.array(utf16(32, 1)).max(16) })).max(300),
+      models: z.array(z.object({
+        id: utf16(200, 1), name: Text, efforts: z.array(utf16(32, 1)).max(16),
+        /** A faster mode of another listed model (as `models.list`'s `variantOf`, never read from the id's ending): `model` is the base model's id and `label` the provider's own word for the mode ("fast"). A picker shows the base once and offers its modes; picking one sets the model to this row's id. */
+        variantOf: z.object({ model: utf16(200, 1), label: utf16(32, 1) }).optional(),
+      })).max(300),
       /** The session's model now, always given with `models` (`session.setModel` needs it). */
       model: utf16(200, 1).optional(),
       /** The effort levels of that model and the one set now; empty for a bot. */

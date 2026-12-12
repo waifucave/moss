@@ -62,6 +62,7 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
   const editorsRef = useRef<Editors | undefined>(undefined);
   const [editOpen, setEditOpen] = useState(false);
   const [editTick, setEditTick] = useState(0);
+  const [paintAsked, setPaintAsked] = useState(0);
   const dragging = useRef<string | undefined>(undefined);
   const lastDragSend = useRef(0);
 
@@ -123,7 +124,7 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
       }
     }
     viewRef.current = view;
-    const editors = new Editors({ changed: () => viewRef.current?.render(), state: () => setEditTick((n) => n + 1) }, () => viewRef.current?.camera);
+    const editors = new Editors({ changed: () => viewRef.current?.render(), state: () => setEditTick((n) => n + 1), leftSculpt: () => setPaintAsked((n) => n + 1) }, () => viewRef.current?.camera);
     editorsRef.current = editors;
     graph.apply(docRef.current);
     const box = boxRef.current;
@@ -274,7 +275,7 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
         <Spot name={TOOLBAR_SPOT} props={{ scope, formats: MODEL_FORMATS.map((f) => f.ext), exports: EXPORT_FORMATS.map((f) => f.ext) }} />
       </div>
       {editOpen && gpu ? (
-        <SculptBar ctx={{ graph: graphRef.current, view: viewRef.current, editors: editorsRef.current, node, tick: editTick, send, say: setMessage, points: api.points as never }} />
+        <SculptBar ctx={{ graph: graphRef.current, view: viewRef.current, editors: editorsRef.current, node, tick: editTick, paintAsked, send, say: setMessage, points: api.points as never }} />
       ) : null}
       {message !== null ? <p className="moss-scene__note" role="status">{message}</p> : null}
       <div className="moss-scene__view" ref={boxRef}>

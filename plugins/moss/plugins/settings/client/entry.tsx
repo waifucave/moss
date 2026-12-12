@@ -65,7 +65,11 @@ const OK_WORDS: Record<string, string> = {
   "devices.relay": "Chooses the relay your devices connect through when you press its controls (a relay sees which devices are online, which talk and how much)",
 };
 
-export function okWords(detail: Pick<PluginDetail, "capabilities" | "networkHosts">): string[] {
+/** The OK card's line for a plugin with `botCode`, word for word the SDK's `BOT_CODE_LINE` (a test pins it). Written
+ *  here, since a value from the SDK's root would bring its validator into the window's bundle. */
+export const BOT_CODE_WORDS = "Runs code the bot writes";
+
+export function okWords(detail: Pick<PluginDetail, "capabilities" | "networkHosts"> & Partial<Pick<PluginDetail, "manifest">>): string[] {
   const out: string[] = [];
   for (const c of detail.capabilities) {
     if (c.startsWith("network:")) continue;
@@ -73,6 +77,9 @@ export function okWords(detail: Pick<PluginDetail, "capabilities" | "networkHost
     else out.push(OK_WORDS[c] ?? c);
   }
   for (const h of detail.networkHosts) out.push(`Reaches ${h}`);
+  // A runtime that runs code the bot writes (the manifest's `botCode`), as its OK card says.
+  const botCode = detail.manifest?.botCode;
+  if (Array.isArray(botCode) && botCode.length > 0) out.push(BOT_CODE_WORDS);
   return out;
 }
 
@@ -306,7 +313,10 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
     return { id: ref, title: fieldText(e.fields?.title) ?? e.pluginId, render: () => <Spot name="settings.section" only={ref} /> };
   });
 
-  const main = computers.find((c) => c.isMain)?.name ?? "";
+  // One source for "the main computer" on both pages: the devices list's mark, the computer the person chose (what "Make X the
+  // main computer" sets, and what the CLI and the sidebar's banner name). The computers list's mark follows who runs the bots
+  // right now (a takeover, an outage), so it only stands in while no device is marked (a single computer with no choice made).
+  const main = devices.find((d) => d.isMain)?.name ?? (devices.some((d) => d.isMain) ? "" : computers.find((c) => c.isMain)?.name ?? "");
   const accountControls = useAccount({
     call: core ? (m, p) => (core.call as (m: string, p: unknown) => Promise<unknown>)(m, p) : undefined,
     signedIn: loaded?.signedIn,

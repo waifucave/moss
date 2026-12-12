@@ -17,6 +17,7 @@ import { ContractError } from "../contracts/common";
 import type { FetchLimits } from "../registry/indexes/client";
 import type { PlatformFetch } from "../plugin-host/pinned-fetch";
 import { streamDownload } from "./fetch";
+import { checkDownloadProgram, type DownloadProgram } from "./program";
 import { DOWNLOAD_FILES, DOWNLOAD_STAMP, downloadBase, downloadFilesFolder, downloadFolder, downloadNameFolder, downloadsTmp, pluginDownloadsFolder } from "./paths";
 import { unpackDownload, type PlacedFile } from "./unpack";
 
@@ -27,8 +28,9 @@ const SHA256_RE = /^[0-9a-f]{64}$/;
 export type DownloadState = "absent" | "fetching" | "ready" | "failed";
 export interface DownloadStatusView { state: DownloadState; size: number; got?: number; error?: string; base?: string }
 
-/** `.moss-download.json`. */
-export interface DownloadStamp { v: 1; name: string; url: string; sha256: string; size: number; unpack: Download["unpack"]; root?: string; files: PlacedFile[] }
+/** `.moss-download.json`. `mtimes`: each file's modification time when it was placed, by its path, so a program in it
+ *  is started only while it is still the file that was checked (`program.ts`). */
+export interface DownloadStamp { v: 1; name: string; url: string; sha256: string; size: number; unpack: Download["unpack"]; root?: string; files: PlacedFile[]; mtimes?: Record<string, number> }
 
 export interface PluginDownloadsOptions {
   home: string;
@@ -184,11 +186,17 @@ export class PluginDownloads {
     }
   }
 
+  /** A program file of a ready download, for the engine to start as the person (`download:<name>/<path>` in
+   *  `host.outside`): the file it placed, of the size and time it had then, reached through no link (`program.ts`). */
+  program(pluginId: string, name: string, d: Pick<Download, "sha256">, path: string): DownloadProgram {
+    if (!SHA256_RE.test(d.sha256)) throw new ContractError("refused", `the download ${name} isn't ready: fetch it first (downloads.fetch)`, { reason: "not_ready" });
+    return checkDownloadProgram(this.#o.home, pluginId, name, d.sha256, path);
+  }
+
   /** A removed plugin: its fetches stopped, its remembered failures and its folder gone (removed off the engine's thread;
    *  the promise settles once it is). */
   forget(pluginId: string): Promise<void> {
-    // Only a top-level plugin names downloads; a child's id would name its parent's folder of one download.
-    if (pluginId.includes("/")) return Promise.resolve();
+    // A child's id (`moss/<child>`) has a folder of its own (`moss/@<child>`), removed alone.
     // Its fetches there now are stopped at once (a fetch asked for right after sees them stopping, and starts afresh once
     // this removal is done), and their placements (an unpack between two entries, its staging being removed) are waited
     // for, so nothing of theirs is written after the folder goes.
@@ -239,7 +247,10 @@ export class PluginDownloads {
       if (signal.aborted) throw new Error("it was cancelled");
       mkdirSync(stage, { mode: 0o700 });
       const files = await unpackDownload(tmp, d, join(stage, DOWNLOAD_FILES), stage, signal);
-      const stamp: DownloadStamp = { v: 1, name, url: d.url, sha256: d.sha256, size: d.size, unpack: d.unpack, ...(d.root !== undefined ? { root: d.root } : {}), files };
+      // Each file's time as placed (a rename into place keeps it): a program in it runs only while it still matches.
+      const mtimes: Record<string, number> = {};
+      for (const f of files) mtimes[f.path] = statSync(join(stage, DOWNLOAD_FILES, ...f.path.split("/"))).mtimeMs;
+      const stamp: DownloadStamp = { v: 1, name, url: d.url, sha256: d.sha256, size: d.size, unpack: d.unpack, ...(d.root !== undefined ? { root: d.root } : {}), files, mtimes };
       writeFileSync(join(stage, DOWNLOAD_STAMP), `${JSON.stringify(stamp, null, 2)}\n`, { mode: 0o600 });
       if (signal.aborted) throw new Error("it was cancelled");
       const final = downloadFolder(this.#o.home, pluginId, name, d.sha256);

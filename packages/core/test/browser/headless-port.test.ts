@@ -1,7 +1,7 @@
 // The headless browser's port semantics over a fake DevTools connection (no browser): what it sends, what it refuses,
 // what it reports, and how it streams, with the flags, the profile names and the pipe's framing and timeouts.
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BrowserService } from "../../src/browser/service";
@@ -13,6 +13,7 @@ import {
   quoteWindowsArg, screencastSettings, windowsBrowserDirs, windowsBrowserEnv, windowsEnvBlock, splitFrames, type BrowserProcess, type CdpConnection, type CdpEvent, type LaunchSpec,
   type PipeTransport,
 } from "../../src/browser/headless";
+import { chromiumSandboxDropped, headlessSandboxDropped, mossProfileInstalled } from "../../src/browser/headless/flags";
 
 // -------------------------------------------------------------------------------------------------
 // A fake browser: answers what the port asks, attaches each new page paused, and lets a test raise events.
@@ -122,8 +123,9 @@ function fakeNetwork(): NetworkFilter {
   return { proxyFor: async (p: AddressPolicy) => `socks5://127.0.0.1:${1000 + (p.loopback ? 1 : 0) + (p.privateNetworks ? 2 : 0) + (p.linkLocal ? 4 : 0)}` } as unknown as NetworkFilter;
 }
 
-function setup(opts: { policyFor?: (o: TabOwner) => AddressPolicy; idleMs?: number } = {}) {
+function setup(opts: { policyFor?: (o: TabOwner) => AddressPolicy; idleMs?: number; noSandbox?: boolean } = {}) {
   const browsers: FakeBrowser[] = [];
+  const logs: string[] = [];
   const events: AppTabEvent[] = [];
   const chunks: { stream: string; chunk: StreamChunk }[] = [];
   let installs = 0;
@@ -146,11 +148,14 @@ function setup(opts: { policyFor?: (o: TabOwner) => AddressPolicy; idleMs?: numb
     },
     newId: () => `pop_${++pops}`,
     callMs: 1000,
+    // Never the machine's own facts: a test says whether the shell drops Chromium's sandbox.
+    noSandbox: () => opts.noSandbox === true,
+    log: (l) => logs.push(l),
     ...(opts.policyFor ? { policyFor: opts.policyFor } : {}),
     ...(opts.idleMs !== undefined ? { idleMs: opts.idleMs } : {}),
   });
   const flush = () => new Promise((r) => setImmediate(r));
-  return { headless, browsers, events, chunks, dir, flush, installs: () => installs };
+  return { headless, browsers, events, chunks, dir, flush, logs, installs: () => installs };
 }
 
 const alpha: TabOwner = { kind: "bot", bot: "alpha" };
@@ -194,7 +199,7 @@ describe("profiles and flags", () => {
     const features = args.find((a) => a.startsWith("--disable-features="))!;
     for (const f of ["Translate", "MediaRouter", "DialMediaRouteProvider", "OptimizationHints", "AutofillServerCommunication", "CertificateTransparencyComponentUpdater"]) expect(features.split("=")[1]!.split(",")).toContain(f);
     expect(DISABLED_FEATURES.length).toBeGreaterThan(10);
-    // Never a port, never the system's proxy or WPAD, never unsandboxed.
+    // Never a port, never the system's proxy or WPAD, and by default never unsandboxed (`noSandbox` is the one way, below).
     for (const a of args) {
       expect(a).not.toMatch(/^--(remote-debugging-port|no-sandbox|proxy-auto-detect|proxy-pac-url|no-proxy-server|winhttp-proxy-resolver)/);
     }
@@ -202,6 +207,50 @@ describe("profiles and flags", () => {
     expect(headlessArgs({ profile: "/p", proxy: "socks5=socks5://127.0.0.1:1;https=socks5://127.0.0.1:2" })).toContain("--proxy-server=socks5=socks5://127.0.0.1:1;https=socks5://127.0.0.1:2");
     expect(() => headlessArgs({ profile: "/p", proxy: "" })).toThrow();
     expect(() => headlessArgs({ profile: "/p", proxy: "socks5://a b" })).toThrow();
+  });
+
+  test("Chromium's own sandbox is dropped only on Linux with the user-namespace restriction on and no MOSS profile for the shell", () => {
+    const rows = [
+      { platform: "linux", restricted: true, profile: false, dropped: true },
+      { platform: "linux", restricted: true, profile: true, dropped: false },
+      { platform: "linux", restricted: false, profile: false, dropped: false },
+      { platform: "darwin", restricted: true, profile: false, dropped: false },
+      { platform: "win32", restricted: true, profile: false, dropped: false },
+    ];
+    for (const r of rows) expect(chromiumSandboxDropped(r)).toBe(r.dropped);
+    expect(headlessArgs({ profile: "/p", proxy: "socks5://127.0.0.1:1" })).not.toContain("--no-sandbox");
+    expect(headlessArgs({ profile: "/p", proxy: "socks5://127.0.0.1:1", noSandbox: false })).not.toContain("--no-sandbox");
+    expect(headlessArgs({ profile: "/p", proxy: "socks5://127.0.0.1:1", noSandbox: true })).toContain("--no-sandbox");
+  });
+
+  test("the machine's facts: the sysctl reads 1, and a profile file of MOSS's is there", () => {
+    const d = mkdtempSync(join(tmpdir(), "moss-headless-profile-"));
+    const sysctl = (v: string) => { const f = join(d, `sysctl-${v}`); writeFileSync(f, `${v}\n`); return f; };
+    const app = join(d, "moss-app");
+    writeFileSync(app, "abi <abi/4.0>,\nprofile moss-app /opt/MOSS/moss-app flags=(unconfined) {\n  userns,\n}\n");
+    const none = join(d, "absent");
+    expect(mossProfileInstalled([app])).toBe(true);
+    expect(mossProfileInstalled([none, app])).toBe(true);
+    expect(mossProfileInstalled([none])).toBe(false);
+    // Restriction on, no profile of MOSS's: dropped. A profile, or no restriction, or another OS: kept.
+    expect(headlessSandboxDropped("linux", sysctl("1"), [none])).toBe(true);
+    expect(headlessSandboxDropped("linux", sysctl("1"), [none, app])).toBe(false);
+    expect(headlessSandboxDropped("linux", sysctl("0"), [none])).toBe(false);
+    expect(headlessSandboxDropped("linux", join(d, "no-sysctl"), [none])).toBe(false);
+    expect(headlessSandboxDropped("darwin", sysctl("1"), [none])).toBe(false);
+  });
+
+  test("the browser starts without Chromium's sandbox only when told to, and says why once", async () => {
+    const off = setup();
+    await off.headless.open({ id: "t1", owner: alpha, url: "https://example.com/", place: "headless" });
+    expect(off.browsers[0]!.spec.args).not.toContain("--no-sandbox");
+    expect(off.logs.filter((l) => /without Chromium's own sandbox/.test(l))).toEqual([]);
+    const on = setup({ noSandbox: true });
+    await on.headless.open({ id: "t1", owner: alpha, url: "https://example.com/", place: "headless" });
+    await on.headless.open({ id: "t2", owner: { kind: "session", session: "sess_1" }, place: "headless" });
+    expect(on.browsers.length).toBe(2);
+    for (const b of on.browsers) expect(b.spec.args).toContain("--no-sandbox");
+    expect(on.logs.filter((l) => /without Chromium's own sandbox/.test(l)).length).toBe(1);
   });
 
   test("the browser's environment: a home of its own, and none of the daemon's own variables", () => {
@@ -552,6 +601,14 @@ describe("HeadlessBrowser as the core's AppTabPort", () => {
     expect(chunks.at(-1)).toEqual({ stream: "s2", chunk: { kind: "ended", reason: "closed" } });
     await flush();
     expect(events.some((e) => e.kind === "cdp" && e.method.startsWith("Page.screencast"))).toBe(false);
+  });
+
+  test("stills for a relayed link: the screencast is scaled to the width asked, and the config says the scaled size", async () => {
+    const { headless, browsers, chunks } = setup();
+    await headless.open({ id: "t1", owner: alpha, place: "headless" });
+    await headless.command("t1", { kind: "stream", stream: "s1", on: true, maxKbps: 120, codecs: ["jpeg"], maxWidth: 960 });
+    expect(chunks[0]).toEqual({ stream: "s1", chunk: { kind: "config", codec: "jpeg", width: 960, height: 600, codecString: "jpeg" } });
+    expect(browsers[0]!.sent("Page.startScreencast")[0]!).toMatchObject({ params: { format: "jpeg", maxWidth: 960, maxHeight: 600 } });
   });
 
   test("refreshPolicies: a profile whose policy changed starts again with the new proxy, its tabs reopened at their addresses", async () => {

@@ -96,6 +96,10 @@ export interface HostDoor {
   readonly handlers: Readonly<Record<string, MossHandler>>;
   /** The live host's connection, if any. */
   hostConn(): MossConn | undefined;
+  /** The person's input to a tab, from another of their devices (`browser.take`, `remote-take.ts`), to the host that runs the
+   *  pages (`host.tab.input`, the path `browser.view.input` takes). False when no host is connected: the input then goes as
+   *  DevTools input. At most 256 events a call. */
+  tabInput(tabId: string, events: TabInputEvent[]): Promise<boolean>;
   /** Whether this window connection has a view of the tab open that it may take input on: the right to give the tab back
    *  (`browser.hold` with `held: false` from a window that does not run the pages). A window with no such view, and any
    *  other program, has none. */
@@ -284,6 +288,12 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
   return {
     handlers,
     hostConn: () => host,
+    async tabInput(tabId, events) {
+      const h = host;
+      if (h === undefined) return false;
+      await deps.ask(h, HOST_METHODS.hostTabInput.name, { id: tabId, events: events.slice(0, 256) }, HOST_TAB_INPUT_TIMEOUT_MS);
+      return true;
+    },
     viewing(conn, tabId) {
       const program = programOf(conn);
       if (conn.role !== "app" || (program !== "code" && program !== "moss")) return false;

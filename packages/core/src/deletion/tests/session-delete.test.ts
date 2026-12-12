@@ -89,6 +89,9 @@ function writeSideFiles(home: string, id: string, outside: string): void {
   const agents = transcriptPaths(home, id).dir;
   mkdirSync(agents, { recursive: true });
   writeFileSync(join(agents, "acp.ndjson"), "{}");
+  // A stopped agent's record, which a stop leaves for a later message to resume it by.
+  mkdirSync(join(home, "run", "agents"), { recursive: true });
+  writeFileSync(join(home, "run", "agents", `${id}.json`), "{}");
   mkdirSync(join(home, "scratch", "_", id), { recursive: true });
   writeFileSync(join(home, "scratch", "_", id, "work.txt"), "w");
   mkdirSync(sessionTmpDirPath(id), { recursive: true });

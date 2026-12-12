@@ -38,6 +38,7 @@ public struct AppLaunch {
             case "questionSwitch": l.scenario = .questionSwitch
             case "pluginOK": l.scenario = .pluginOK
             case "browserTab": l.scenario = .browserTab
+            case "visualReply": l.scenario = .visualReply
             default: break
             }
         }

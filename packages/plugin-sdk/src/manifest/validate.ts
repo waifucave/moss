@@ -32,6 +32,7 @@ import { hookOptionEnvName, parseInterpolation, SETTING_FED_PARTS, usesHelper, u
 import { fetchesCodeAtRunTime, toolWireName } from "./names";
 import { CORE_CONTRIBUTION_KEYS, CORE_CONTRIBUTION_SCHEMAS, DOWNLOAD_MAX_BYTES, DOWNLOAD_NAME_RE, DOWNLOAD_SHA256_RE, DOWNLOAD_UNPACK, DOWNLOADS_MAX, DOWNLOADS_TOTAL_MAX, downloadIsFor, ManifestSchema, isToolKey, type CoreContributionKey } from "./schema";
 import type { Manifest, PointDecl } from "./types";
+import { DOWNLOAD_PROGRAM_PREFIX, outsideProgramLabel, outsideServerProblems, outsideServersOf, outsideServersOkLines, type OutsideServer } from "./servers";
 
 /** The OK card's line for a plugin whose tools publish a live picture (spec revision 19, item 115's words). */
 export const PICTURE_OK_LINE = "It shows a live picture of what it is doing.";
@@ -74,6 +75,8 @@ export interface ManifestReport {
   helperClients?: string[];
   /** The plugin whose helper it uses (`helper.of`), which the OK names. */
   helperOf?: string;
+  /** Its folders that hold a runtime running code the bot writes (`botCode`), which the OK names; absent when none. */
+  botCode?: string[];
   capabilities: string[];
   /** Tools the manifest names, as the model sees them (`mcp__<namespace>__<Tool>`). */
   toolNames: string[];
@@ -102,8 +105,9 @@ export interface ManifestReport {
    *  the files the user picks: the OK says so. */
   hostPrograms: boolean;
   /** Programs of the user's its host half runs outside the sandbox, and folders of the user's it reads
-   *  (`host.outside`, P5), as its manifest names them: the OK names each with a warning. */
-  outside: { programs: string[]; read: string[] };
+   *  (`host.outside`, P5), as its manifest names them, and the servers it keeps running (`host.outside.servers`): the OK
+   *  names each with a warning. */
+  outside: { programs: string[]; read: string[]; servers: OutsideServer[] };
   addons: boolean;
   adult: boolean;
   bot: boolean;
@@ -431,11 +435,11 @@ export function downloadRoot(raw: string): string | undefined {
   return p;
 }
 
-/** `downloads` (`DownloadSchema`): a top-level plugin's alone, at most `DOWNLOADS_MAX`, each field checked, each
+/** `downloads` (`DownloadSchema`): a top-level plugin's, or a child of MOSS's own's, at most `DOWNLOADS_MAX`, each field checked, each
  *  refusal by its own code. Every one refuses the plugin: a plugin that relies on a download it can't have would never work. */
-function checkDownloads(f: Findings, raw: unknown, isChild: boolean): void {
-  if (isChild) {
-    f.error("plugin", "downloads_child", ["downloads"], "only a top-level plugin names downloads; move them to the top plugin");
+function checkDownloads(f: Findings, raw: unknown, refusedChild: boolean): void {
+  if (refusedChild) {
+    f.error("plugin", "downloads_child", ["downloads"], "only a top-level plugin (or a child of MOSS's own) names downloads; move them to the top plugin");
     return;
   }
   if (!isObject(raw)) {
@@ -495,7 +499,7 @@ function checkDownloads(f: Findings, raw: unknown, isChild: boolean): void {
 export function refusedReport(issues: ValidationIssue[], id?: string, namespace?: string): ManifestReport {
   return {
     ok: false, id, namespace, manifest: undefined, class: "data", contributions: [], declares: [], networkHosts: [], dynamicHosts: false,
-    helperPermissions: [], capabilities: [], toolNames: [], settings: [], fetchesCode: [], readOnlyTools: [], containedTools: [], webTools: [], envSecrets: [], ownPrograms: false, hostPrograms: false, outside: { programs: [], read: [] }, addons: false, adult: false, bot: false, restylesCards: false, issues,
+    helperPermissions: [], capabilities: [], toolNames: [], settings: [], fetchesCode: [], readOnlyTools: [], containedTools: [], webTools: [], envSecrets: [], ownPrograms: false, hostPrograms: false, outside: { programs: [], read: [], servers: [] }, addons: false, adult: false, bot: false, restylesCards: false, issues,
   };
 }
 
@@ -577,7 +581,10 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     f.error("plugin", "availability_bundled_only", ["availability"], "only the plugins MOSS ships can be marked not available yet");
   }
 
-  if (top.downloads !== undefined) checkDownloads(f, top.downloads, isChild);
+  // A top plugin, or a child of MOSS's own plugins, may run programs and name downloads (the card that says so is the
+  // top plugin's; MOSS's own children have none of their own). Any other child may do neither.
+  const mayRunPrograms = !isChild || opts.parent!.id === BUNDLED_ROOT_PLUGIN;
+  if (top.downloads !== undefined) checkDownloads(f, top.downloads, !mayRunPrograms);
 
   const capabilities = Array.isArray(top.capabilities) ? top.capabilities.filter((c): c is string => typeof c === "string") : [];
   capabilities.forEach((c, i) => {
@@ -597,6 +604,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     stdio: isObject(rawContributes) && isObject(rawContributes.mcpServers) && Object.values(rawContributes.mcpServers).some((s) => isObject(s) && s.type === "stdio"),
   });
   const helperApp = helperOf?.app;
+  const botCode = checkBotCode(f, top.botCode);
   // A host half runs under Bun, where MOSS's load guard holds it to its folder (#234's check 3, the controller's
   // ruling). Bun runs Node-style code (`node:` modules, npm packages), and a program of its own runs from a host half
   // with `host.programs` or as a `stdio` server, which the OK covers. Node isn't supported for any plugin: MOSS's own
@@ -611,8 +619,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     f.error("plugin", "host_programs_own_process", ["host", "programs"], "a host half that runs programs runs in a process of its own: add `\"process\": \"own\"` beside it");
   }
   // The OK card that says so is the top plugin's: a child's host may not run programs, unless it is a child of MOSS's
-  // own plugins (it has no card of its own, as a helper's rule: `checkHelper`).
-  const mayRunPrograms = !isChild || opts.parent!.id === BUNDLED_ROOT_PLUGIN;
+  // own plugins (it has no card of its own, as a helper's rule: `checkHelper`). `mayRunPrograms` is set above.
   if (!mayRunPrograms && isObject(top.host) && top.host.programs === true) {
     f.error("plugin", "host_programs_top_only", ["host", "programs"], "only a top-level plugin's host runs programs; move it to the top plugin");
   }
@@ -627,11 +634,17 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
   }
   if (outsideField !== undefined) {
     (Array.isArray(outsideField.programs) ? outsideField.programs as unknown[] : []).forEach((p, i) => {
+      if (typeof p === "string" && p.startsWith(DOWNLOAD_PROGRAM_PREFIX)) return; // a download's file: outsideServerProblems below
       if (typeof p !== "string" || !outsideProgramOk(p)) f.error("plugin", "outside_program_invalid", ["host", "outside", "programs", i], `"${String(p)}" isn't a program: a name found on the PATH (letters, digits, ".", "_", "+", "-") or an absolute path, with no ".."`);
     });
     (Array.isArray(outsideField.read) ? outsideField.read as unknown[] : []).forEach((p, i) => {
       if (typeof p !== "string" || !outsideFolderOk(p)) f.error("plugin", "outside_folder_invalid", ["host", "outside", "read", i], `"${String(p)}" isn't a folder it may read: "~/" and a folder, or an absolute path below the disk's top folders (not "/Users" or "/Volumes" themselves, nothing under "/System"), with no ".."; never the whole home or the whole disk`);
     });
+    // Its download programs (`download:<name>/<path>`, in `programs` and `servers`) and its servers (`servers`).
+    const downloadNames = isObject(top.downloads) ? Object.keys(top.downloads) : [];
+    for (const problem of outsideServerProblems(outsideField as { programs?: unknown[]; servers?: unknown[] }, downloadNames, (p) => outsideProgramOk(p))) {
+      f.error("plugin", problem.code, ["host", "outside", ...problem.path], problem.message);
+    }
   }
 
   // A built plugin (`built: true`) names JavaScript modules only: TypeScript would mean the build didn't run.
@@ -880,6 +893,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
   const outside = {
     programs: [...new Set(outsideField !== undefined && Array.isArray(outsideField.programs) ? (outsideField.programs as unknown[]).filter((p): p is string => typeof p === "string") : [])],
     read: [...new Set(outsideField !== undefined && Array.isArray(outsideField.read) ? (outsideField.read as unknown[]).filter((p): p is string => typeof p === "string") : [])],
+    servers: outsideServersOf(outsideField),
   };
   const ok = !f.refusesPlugin();
   return {
@@ -896,6 +910,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     ...(helperApp !== undefined ? { helperApp } : {}),
     ...(helperOf?.of !== undefined ? { helperOf: helperOf.of } : {}),
     ...((helperOf?.clients ?? []).length > 0 ? { helperClients: helperOf!.clients! } : {}),
+    ...(botCode.length > 0 ? { botCode } : {}),
     capabilities,
     toolNames,
     settings: isObject(top.settings) ? Object.keys(top.settings) : [],
@@ -1820,9 +1835,11 @@ export function describeOk(
   if (report.hostPrograms === true) lines.push(opts.sandboxed === false ? HOST_PROGRAMS_OK_LINE_UNFENCED : HOST_PROGRAMS_OK_LINE);
   if (opts.sandboxed === false && report.class === "code") lines.push("Its programs run without MOSS's sandbox on this computer.");
   lines.push(...outsideOkLines(report.outside ?? { programs: [], read: [] }));
+  lines.push(...outsideServersOkLines(report.outside?.servers ?? []));
   lines.push(...downloadOkLines(report.manifest, opts.platform));
   if (report.helperApp !== undefined) lines.push(...helperOkLines(report.helperApp, report.helperPermissions, report.helperClients ?? []));
   if (report.helperOf !== undefined) lines.push(helperUseOkLine(report.helperOf));
+  if ((report.botCode?.length ?? 0) > 0) lines.push(`${BOT_CODE_LINE}.`);
   if (report.addons) lines.push("It loads add-ons of its own, which MOSS doesn't check.");
   if (report.adult) lines.push("It may contain adult content.");
   return lines;
@@ -1878,7 +1895,7 @@ export function outsideFolderOk(p: string): boolean {
 export function outsideOkLines(o: { programs: readonly string[]; read: readonly string[] }): string[] {
   const lines: string[] = [];
   // One line a program: what it is (any arguments the plugin chooses, the user's own access) is the whole of the risk.
-  for (const program of o.programs) lines.push(`${OUTSIDE_PROGRAM_LINE}: ${program}.`);
+  for (const program of o.programs) lines.push(`${OUTSIDE_PROGRAM_LINE}: ${outsideProgramLabel(program)}.`);
   if (o.read.length > 0) lines.push(`It reads ${o.read.length === 1 ? "this folder" : "these folders"} of yours outside its sandbox: ${o.read.join(", ")}.`);
   return lines;
 }
@@ -1924,7 +1941,7 @@ function checkHelper(f: Findings, helper: unknown, o: { id: string | undefined; 
   };
   // A user of another plugin's helper names that plugin alone.
   if (helper.of !== undefined) {
-    const extra = ["bin", "permissions", "ipc", "clients"].filter((k) => helper[k] !== undefined);
+    const extra = ["bin", "identifier", "permissions", "ipc", "clients"].filter((k) => helper[k] !== undefined);
     if (extra.length > 0) {
       f.error("plugin", "helper_of_alone", ["helper", extra[0]!], `a plugin that uses another's helper names only \`of\`, the owner's id: the owner's manifest says its app, its permissions and who may use it (${extra.join(", ")} here)`);
       return undefined;
@@ -1958,6 +1975,17 @@ function checkHelper(f: Findings, helper: unknown, o: { id: string | undefined; 
     f.error("plugin", "helper_not_app", ["helper", "bin", HELPER_PLATFORM], `"${app}" isn't an app: a helper is a macOS app bundle in the plugin's folder, its path ending in ".app"`);
     return undefined;
   }
+  // Its bundle identifier, keyed like `bin`: what a release signs the app under and checks its Info.plist against.
+  const identifier = isObject(helper.identifier) ? helper.identifier : {};
+  for (const [key, value] of Object.entries(identifier)) {
+    if (key !== HELPER_PLATFORM) {
+      f.error("plugin", "helper_identifier_platform", ["helper", "identifier", key], `\`identifier\` names the bundle identifier of the app \`bin\` names, which is for macOS only (\`${HELPER_PLATFORM}\`)`);
+      ok = false;
+    } else if (typeof value !== "string" || !HELPER_IDENTIFIER_RE.test(value)) {
+      f.error("plugin", "helper_identifier_invalid", ["helper", "identifier", key], `"${String(value)}" isn't a bundle identifier: reverse-DNS, letters, digits, dots and hyphens, like "com.example.helper"`);
+      ok = false;
+    }
+  }
   const clients: string[] = [];
   (Array.isArray(helper.clients) ? helper.clients as unknown[] : []).forEach((c, i) => {
     if (typeof c !== "string" || !isAnyPluginId(c) || c === o.id) {
@@ -1968,6 +1996,37 @@ function checkHelper(f: Findings, helper: unknown, o: { id: string | undefined; 
   });
   reach();
   return ok ? { app: name, ...(clients.length > 0 ? { clients } : {}) } : undefined;
+}
+
+/** A helper's bundle identifier (`helper.identifier`): reverse-DNS, at least two labels. */
+export const HELPER_IDENTIFIER_RE = /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
+
+/** What the OK card (with a full stop) and the plugin's Settings page say for a plugin with `botCode` folders. */
+export const BOT_CODE_LINE = "Runs code the bot writes";
+
+/** A manifest's `botCode` (its folders that hold a runtime running code the bot writes), checked: each a plain folder
+ *  of the plugin's own, neither the plugin's folder itself nor a child plugin's (`plugins/…`), listed once. Whether a
+ *  folder is committed files or a pinned fetch's output is the release scripts' to check: they alone read the build
+ *  file. Answers the folders, without a leading `./` or a trailing `/`. */
+function checkBotCode(f: Findings, botCode: unknown): string[] {
+  if (!Array.isArray(botCode)) return [];
+  const out: string[] = [];
+  botCode.forEach((raw, i) => {
+    if (typeof raw !== "string") return;
+    const folder = raw.replace(/^\.\//, "").replace(/\/+$/, "");
+    const problem = folder === "" || folder === "." ? "the plugin's own folder" : manifestPathProblem(folder);
+    if (problem !== null) {
+      f.error("plugin", "bot_code_folder", ["botCode", i], `"${raw}" isn't a folder of the plugin's own (${problem}): \`botCode\` names a folder inside it`);
+      return;
+    }
+    if (folder === "plugins" || folder.startsWith("plugins/")) {
+      f.error("plugin", "bot_code_folder", ["botCode", i], `"${raw}" is a child plugin's folder: a child declares its own \`botCode\``);
+      return;
+    }
+    if (out.includes(folder)) f.warn("bot_code_duplicate", ["botCode", i], `"${raw}" is listed twice`);
+    else out.push(folder);
+  });
+  return out;
 }
 
 /** The OK card's lines for a plugin's helper (§5.2), each a warning: the app it starts outside MOSS's sandbox, the

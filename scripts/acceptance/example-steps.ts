@@ -267,10 +267,12 @@ export async function waitToolListed(ctx: Pick<ExampleCtx, "rpc" | "daemonLog">,
 }
 
 /** The engine's own lines about its plugins' listings (`plugin MCP <plugin>/<server>: …`, which end in "; trying again in N s",
- *  "(after K tries)" or "it isn't tried again by itself now"), the last 12, for a wait on a listing that ran out. */
+ *  "(after K tries)" or "it isn't tried again by itself now"), the lines saying a first turn went ahead without a plugin's tools
+ *  (plugin-mcp.ts) and the agents' "plugins' tools changed" lines (agents/manager.ts), the last 12, for a wait on a listing that ran out
+ *  or a turn that was not offered a tool. */
 export function pluginListingLines(ctx: Pick<ExampleCtx, "daemonLog">): string {
   if (ctx.daemonLog === undefined) return "the run gave no engine log here";
-  const lines = ctx.daemonLog().split(/\r?\n/).filter((l) => /plugin MCP \S+\//.test(l)).slice(-12).map((l) => l.trim().slice(0, 300));
+  const lines = ctx.daemonLog().split(/\r?\n/).filter((l) => /plugin MCP \S+\/|plugin MCP: the first turn after the start went ahead without|\[agents\] .*the plugins' tools changed/.test(l)).slice(-12).map((l) => l.trim().slice(0, 300));
   return lines.length === 0 ? "none" : lines.join(" | ");
 }
 

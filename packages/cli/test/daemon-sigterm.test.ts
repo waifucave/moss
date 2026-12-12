@@ -34,7 +34,8 @@ async function readUntil(stream: ReadableStream<Uint8Array>, needle: string, dea
  * read the LIVE daemon's Keychain token, which the review forbids touching. The socket-cleanup
  * behavior under test is identical either way (the handler + `stop()`/`lock.release()` are shared).
  */
-describe("daemon run SIGTERM socket cleanup", () => {
+// POSIX only: the daemon's endpoint on Windows is a named pipe (no socket file to leave behind), and a Windows process has no SIGTERM to handle.
+describe.skipIf(process.platform === "win32")("daemon run SIGTERM socket cleanup", () => {
   const fixture = `
     import { startDaemon, FileSecretStore } from "@waifucave/moss-core";
     const home = process.env.MOSS_HOME;

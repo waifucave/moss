@@ -3,19 +3,52 @@ import SwiftUI
 /// A bot's or agent's reply, drawn as Markdown the way the desktop does: paragraphs, headings, lists, block quotes,
 /// fenced code (monospace, scrolling sideways), and bold, italic, code and links inside the lines. Colours are the
 /// theme's neutral ones; links are tinted by the caller (`Theme.link`) and open through the system.
+///
+/// `renderFence`: draws a fenced block in place of its code when it returns a view (a conversation's `openui-lang`
+/// blocks inside a quote or a list); without it, or when it returns nil, every fence is the plain code it is. Cards and
+/// questions pass none.
 struct MarkdownText: View {
     private let blocks: [MarkdownBlock]
-    init(_ text: String) { blocks = Markdown.blocks(text) }
+    private let speaker: String?
+    private let readAsOne: Bool
+    private let renderFence: ((MarkdownBlock) -> AnyView?)?
+    /// `speaker`: who says it, for VoiceOver, which reads the words as drawn (never the Markdown marks).
+    init(_ text: String, speaker: String? = nil, renderFence: ((MarkdownBlock) -> AnyView?)? = nil) {
+        blocks = Markdown.cachedBlocks(text); self.speaker = speaker; readAsOne = speaker != nil; self.renderFence = renderFence
+    }
 
+    /// Some of a reply's blocks (one prose segment of it). `readAsOne`: VoiceOver reads them as one element, led by
+    /// `speaker` when there is one.
+    init(blocks: [MarkdownBlock], speaker: String?, readAsOne: Bool, renderFence: ((MarkdownBlock) -> AnyView?)? = nil) {
+        self.blocks = blocks; self.speaker = speaker; self.readAsOne = readAsOne; self.renderFence = renderFence
+    }
+
+    /// Whether a fence here draws as something other than its code (its controls must stay reachable).
+    private var drawsAFence: Bool { renderFence != nil && blocks.contains(where: Markdown.isVisualFence) }
+
+    @ViewBuilder
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(blocks) { b in MarkdownBlockView(block: b) }
+        let column = VStack(alignment: .leading, spacing: 8) {
+            ForEach(blocks) { b in
+                if let renderFence, Markdown.isVisualFence(b), let drawn = renderFence(b) {
+                    drawn
+                } else {
+                    MarkdownBlockView(block: b)
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        if readAsOne, !drawsAFence {
+            let words = Markdown.plainText(blocks)
+            column.accessibilityElement(children: .ignore).accessibilityLabel(speaker.map { "\($0): \(words)" } ?? words)
+        } else {
+            column
+        }
     }
 }
 
-private struct MarkdownBlockView: View {
+/// One block, as Markdown draws it (also the plain code a reply's interface falls back to).
+struct MarkdownBlockView: View {
     let block: MarkdownBlock
 
     var body: some View {

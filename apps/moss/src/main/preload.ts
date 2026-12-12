@@ -3,7 +3,7 @@
 // (`moss-sealed://card/…`) its own channel, and nothing to any other document. There is no generic call: the page can ask
 // only for what the bridge lists, and nothing it can reach answers a card or signs.
 import { contextBridge, ipcRenderer, webUtils } from "electron";
-import type { MossBridge, MossView, Message, PictureFrameView } from "../shared/view";
+import type { MossBridge, MossView, Message, PictureFrameView, ShowWhat } from "../shared/view";
 
 const where = location.protocol;
 
@@ -48,7 +48,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     onView: (fn) => listen<[MossView]>("moss:view", fn),
     showing: (page) => ipcRenderer.send("moss:showing", page),
     pendingShow: () => ipcRenderer.invoke("moss:show-pending"),
-    onShow: (fn) => listen<[{ bot: string }]>("moss:show", fn),
+    onShow: (fn) => listen<[ShowWhat]>("moss:show", fn),
     conversation: (bot, before) => ipcRenderer.invoke("moss:conversation", { bot, ...(before !== undefined ? { before } : {}) }),
     onMessage: (fn) => listen<[string, Message]>("moss:message", fn),
     send: (bot, text, images, files) => ipcRenderer.invoke("moss:send", { bot, text, ...(images !== undefined ? { images } : {}), ...(files !== undefined ? { files } : {}) }),
@@ -85,6 +85,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     setPermission: (server, tool, permission) => ipcRenderer.invoke("moss:set-permission", { server, tool, permission }),
     signIn: (pluginId, index, key) => ipcRenderer.invoke("moss:sign-in", { pluginId, index, ...(key !== undefined ? { key } : {}) }),
     signOut: (pluginId, index) => ipcRenderer.invoke("moss:sign-out", { pluginId, index }),
+    renewHere: (id) => ipcRenderer.invoke("moss:renew-here", { id }),
     accountSignIn: (provider) => ipcRenderer.invoke("moss:account-sign-in", { provider }),
     accountSignOut: () => ipcRenderer.invoke("moss:account-sign-out"),
     botRecord: (id) => ipcRenderer.invoke("moss:bot-record", { id }),

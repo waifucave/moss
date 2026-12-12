@@ -3,8 +3,9 @@
 # the AppArmor profile. electron-builder fills in the executable's and the product's names.
 #
 # A user's login start (a systemd user unit running moss-core supervise, lane C's) is out of reach here: this runs
-# as root, outside every user's session. The unit has to stay inert once its binary is gone (packaging/installer-
-# hooks.ts), and `moss autostart remove` removes it for good.
+# as root, outside every user's session. The unit runs the engine copy in the user's MOSS home, which stays: once no
+# MOSS app is installed, the next login start retires the unit itself (packages/core/src/platform/login/retire.ts),
+# and `moss autostart remove` removes it at once.
 
 # Only on a real removal. An upgrade runs the old package's script too: the deb's postrm with `upgrade`, and the rpm's
 # %postun with 1 after the new package's %post, which would delete the link and the profile the new version just made.
@@ -57,5 +58,22 @@ if [ -f "$BWRAP_PROFILE_DEST" ]; then
       fi
     fi
     rm -f "$BWRAP_PROFILE_DEST"
+  fi
+fi
+
+# The shared profile for the bots' headless browser (after-install.sh): with the last MOSS package only.
+BROWSER_PROFILE_DEST='/etc/apparmor.d/moss-browser'
+if [ -f "$BROWSER_PROFILE_DEST" ]; then
+  OTHER_INSTALLED=
+  for OTHER in /opt/moss-code/resources/daemon/moss-core /opt/moss/resources/daemon/moss-core; do
+    if [ "$OTHER" != "$CLI" ] && [ -x "$OTHER" ]; then OTHER_INSTALLED=1; fi
+  done
+  if [ -z "$OTHER_INSTALLED" ]; then
+    if apparmor_status --enabled > /dev/null 2>&1; then
+      if ! { [ -x '/usr/bin/ischroot' ] && /usr/bin/ischroot; } && hash apparmor_parser 2>/dev/null; then
+        apparmor_parser --remove "$BROWSER_PROFILE_DEST" || true
+      fi
+    fi
+    rm -f "$BROWSER_PROFILE_DEST"
   fi
 fi

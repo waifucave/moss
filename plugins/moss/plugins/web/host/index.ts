@@ -1,7 +1,9 @@
 // The web plugin's host half (moss/web): serves the `web` MCP server, whose tools are `WebSearch` and `WebFetch`
 // (mcp__moss__WebSearch, mcp__moss__WebFetch). The tools live in src/tools.ts; this file hands each transport to
 // a server over them, with the plugin API's fetch (the core's, which keeps the network floors; search runs on Exa's
-// anonymous tier, since the plugin declares no key).
+// anonymous tier, since the plugin declares no key). A video site's address, or a page that shows a video, is saved by
+// the helper programs in src/extract (yt-dlp, started by command line through the `programs()` seam), which is why
+// this host runs in a process of its own with `programs: true`.
 //
 // Exports (lane B's `HostModule`):
 //   start(api) / stop(reason)   the host half's lifecycle
@@ -10,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { serveMcp, type McpServerTransport } from "../src/server";
 import type { HostPluginApi, SettingsApi } from "@waifucave/moss-plugin-sdk";
+import { closeSharedJobs } from "../src/jobs";
 import { WEB_TOOLS, webTools } from "../src/tools";
 
 /** The parts of the plugin API this half uses. Each call goes to the daemon and answers later. */
@@ -38,6 +41,8 @@ export async function stop(_reason?: "reload" | "stop" | "removed"): Promise<voi
   const all = [...servers];
   servers.clear();
   await Promise.allSettled(all.map((s) => s.close()));
+  // A download in progress stops with this host half; its partial file stays, and the next host half continues it.
+  await closeSharedJobs();
 }
 
 export const mcp = {

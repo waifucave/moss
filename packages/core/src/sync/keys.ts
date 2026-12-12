@@ -33,7 +33,7 @@ import type { SecretStore as NamedSecretStore } from "../auth/secret-store";
 import type { SecretStore } from "../contracts/secret-store";
 import type { NoticeInput } from "../engine-notices/store";
 import type { KeyFrom, KeyItemId, KeyOrigins, KeyRenewsOn } from "./key-origin";
-import { isApiKeyMaterial, isProviderKeySlot, keyItemDisplayName, keyItemKind, keyItemOf, keyRecordId, namedKeyNames, type KeyItemDeps } from "./key-items";
+import { isApiKeyMaterial, isProviderKeySlot, keyItemDisplayName, keyItemKind, keyItemOf, keyRecordId, namedKeyNames, signInRecordIdOf, type KeyItemDeps } from "./key-items";
 import { RecordStream, type RecordFrom, type RecordLimits, type RecordMeta, type RecordSource } from "./record-stream";
 
 /** How often the synced items are looked at again (and missing versions pulled). */
@@ -126,7 +126,9 @@ export function createKeyOrigins(o: KeyOriginsOptions): KeyOrigins {
   };
   return {
     fromOf(item): KeyFrom | undefined {
-      const m = sourceOf(item)?.meta(keyRecordId(item));
+      // A sign-in's items share one record (an MCP server's registration is its token's).
+      const id = keyItemKind(item, o.deps) === "sign-in" ? signInRecordIdOf(item, o.deps) : keyRecordId(item);
+      const m = id === undefined ? undefined : sourceOf(item)?.meta(id);
       if (!m || m.deleted || m.by === o.self) return undefined;
       const d = o.registry.get(m.by);
       return { computer: d?.computer ?? d?.name ?? m.by, at: m.ts };

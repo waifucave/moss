@@ -65,6 +65,19 @@ interface Stream {
   again: boolean;
 }
 
+/** A named stream a core feature offers to a plugin's component or host half (`streams.fromEngine` / `streams.intoEngine`) or to
+ *  the app's own window (the `stream.*` door): the feature opens the engine's end itself (`from`: the engine writes, the caller
+ *  reads; `into`: the caller writes, the engine reads) and the caller is held to the offer's capability. General: any core
+ *  feature can offer, and nothing here knows what flows. A name is `<prefix><rest>`, the rest the feature's own (a session's id). */
+export interface EngineStreamOffer {
+  /** The names it serves start with this (a feature's own, ending in "/"). */
+  prefix: string;
+  /** The capability a plugin must hold (granted by its OK) to open one; the app's window, the user's own connection, needs none. */
+  capability: string;
+  from?(who: { pluginId: string; side: HostProcess | "ui" }, rest: string, listener: (event: StreamEvent) => void): Unsubscribe;
+  into?(who: { pluginId: string; side: HostProcess | "ui" }, rest: string, listener: (event: StreamEvent) => void): Unsubscribe;
+}
+
 export interface StreamHubOptions {
   log?(line: string): void;
   now?(): number;
@@ -85,6 +98,7 @@ export class StreamHub {
   readonly #o: StreamHubOptions;
   readonly #streams = new Map<string, Stream>();
   readonly #acceptors = new Map<string, Acceptor[]>();
+  readonly #offers: EngineStreamOffer[] = [];
   /** Why recently ended streams ended, for a write or end that comes after. */
   readonly #recent = new Map<string, string>();
   #seq = 0;
@@ -176,6 +190,25 @@ export class StreamHub {
     const s = this.#streams.get(id);
     if (s === undefined || s.producerEnded) return;
     this.#abort(s, failure ?? "the handler finished without ending its stream", s.producer);
+  }
+
+  /** A core feature offers named streams (`EngineStreamOffer`). A prefix another offer already serves is refused. The returned
+   *  function withdraws it. */
+  offer(offer: EngineStreamOffer): Unsubscribe {
+    if (!offer.prefix.endsWith("/") || !STREAM_NAME.test(offer.prefix.slice(0, -1))) throw new ContractError("invalid", "an offer's prefix is a stream name ending in /");
+    if (this.#offers.some((o) => o.prefix.startsWith(offer.prefix) || offer.prefix.startsWith(o.prefix))) throw new ContractError("conflict", `the streams named ${offer.prefix}… are already offered`);
+    this.#offers.push(offer);
+    return () => {
+      const at = this.#offers.indexOf(offer);
+      if (at >= 0) this.#offers.splice(at, 1);
+    };
+  }
+
+  /** The offer that serves `name`, and the rest of the name after its prefix. */
+  offerFor(name: string): { offer: EngineStreamOffer; rest: string } | undefined {
+    checkName(name);
+    for (const offer of this.#offers) if (name.startsWith(offer.prefix) && name.length > offer.prefix.length) return { offer, rest: name.slice(offer.prefix.length) };
+    return undefined;
   }
 
   /** Whether `id` is open (tests). */

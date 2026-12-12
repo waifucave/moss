@@ -59,6 +59,7 @@ import { applyStagedCopy } from "./migration/old-home/swap";
 import { manifestFileState, manifestPath } from "./migration/manifest";
 import { TOKEN_NAMES, TokenAuthority } from "./auth/tokens";
 import { ensureTokensOrWait } from "./secrets/boot-tokens";
+import { asRecheck, markBoot, reopenBackoff } from "./secrets/keyring-ask";
 import { appTokenAclBootTrust, migrateAppTokenAcl, prepareAppTokenAccess, recoverAppTokenShadows, type AppTokenAccess, type AppTokenKeychain, type AppTokenTrust } from "./auth/app-token-acl";
 import { applicationPathsForBundleId, keychainUnlocked, withKeychainUserInteractionDisabled } from "./auth/keychain-ffi";
 import { loginKeychain } from "./auth/login-keychain";
@@ -148,6 +149,7 @@ import { joinCloudComputerUntilPaired } from "./computers/cloud-join";
 import { askBeforeProviderGoes } from "./computers/cloud-point";
 import { FileCloudStateStore } from "./computers/cloud";
 import { readCloudJoinFiles } from "./computers/image";
+import { clearPluginTemp } from "./plugin-host/plugin-tmp-clear";
 import { startPluginHost, type DaemonPluginHost, type MainHere } from "./plugin-host/daemon-host";
 import { pluginBotSettings } from "./bots/plugin-bot-settings";
 import { pluginUi } from "./plugin-host/ui";
@@ -155,7 +157,7 @@ import { registryEvents } from "./plugin-host/registry-events";
 import { uiSettingsMethods } from "./plugin-host/ui-settings";
 import { CoreNotices } from "./notify/core-updates";
 import { notifyLayerMethods, notifyMuteMethods, NotifyService, type DesktopPort } from "./notify/service";
-import { beforePluginsOpen, completePendingRemovals, PLUGIN_METHOD_NAMES, pluginRegistryMethods, type ComponentInstallDoor } from "./plugin-host/registry-methods";
+import { beforePluginsOpen, completePendingRemovals, PLUGIN_METHOD_NAMES, pluginRegistryMethods, removeForSync, type ComponentInstallDoor } from "./plugin-host/registry-methods";
 import { pluginsInstallApi } from "./plugin-host/api/install";
 import type { MethodContext, MethodHandler } from "./rpc/handler";
 import { pluginSettingsMethods } from "./plugin-host/api/settings";
@@ -169,6 +171,8 @@ import { pagesOwner } from "./host/tab-frames";
 import { browserCallerOf } from "./browser/service";
 import { noteCheckedHost } from "./browser/checked-hosts";
 import { hearsTabsOf } from "./browser/rpc-handlers";
+import { RemoteHubPorts, screenStreamOffer } from "./screen";
+import { streamWindowHandlers } from "./streams/window-door";
 import { lateAgentDoors, lateApprovalBroker, pluginOkTicks, refuseUntilApprovals, startDaemonParts, type DaemonAgents, type DaemonAgentsInput, type DaemonBotsInput, type DaemonParts, type DaemonPartsInput } from "./daemon-parts";
 import { DeviceKey } from "./identity/device-key";
 import { getOrCreateSecret, type SecretStore as ContractSecretStore } from "./contracts/secret-store";
@@ -177,12 +181,14 @@ import { startKeySync, type DeviceLinks } from "./links/node";
 import { lateKeyOrigins, notifyingSecretStore, type KeySync } from "./sync/keys";
 import type { KeyOrigins } from "./sync/key-origin";
 import { pluginSignInsOf } from "./sync/key-items";
+import { computerDeviceOf, startPluginListSync, syncComputerNames, type PluginListSync } from "./sync/plugins";
 import type { ComputerNode } from "./computers/node";
 import type { BotSide } from "./bots/wiring";
 import { installStagingDir, sweepInstallStages } from "./registry/install-folder";
 import { PluginSecretFiles } from "./registry/secret-files";
 import { pluginStdioPrepare, reapStdioMcpLeftovers, StdioMcpLauncher, stdioMcpRecordsDir, stdioStderrLog } from "./computers/stdio-mcp";
 import { filePluginSettings } from "./plugin-host/api/settings";
+import { startSettingsSync, type SettingsSync } from "./sync/settings";
 import { PluginReviews } from "./registry/plugin-review";
 import { pluginDataFolder } from "./plugin-host/paths";
 import { crashNotices } from "./plugin-host/crash-notice";
@@ -259,8 +265,9 @@ import { Dreamer } from "./agent/dreamer";
 import { SessionCleaner } from "./sessions/cleaner";
 import { pickerModels } from "./ipc/picker-models";
 import { ANTHROPIC_CONSOLE_CREDENTIAL_SECRET_NAME, credentialPresenceFrom } from "./runtime-sdk/keychain";
-import { refreshOauthMaterial } from "@waifucave/clover-provider-runtime";
-import { createMemoryMcpOAuthStore, type McpOAuthStore } from "@waifucave/clover-agent-runtime/mcp-auth";
+import { createMemoryMcpOAuthStore, mcpOAuthTokenAccount, type McpOAuthStore } from "@waifucave/clover-agent-runtime/mcp-auth";
+import { oauthMaterialGrant, SignInGate, signInMethods, startSignInSync, type SignInSync } from "./sync/refresher";
+import { notifyingMcpStore } from "./sync/sign-ins";
 import { launcherBwrapPath } from "@waifucave/clover-agent-runtime/sandbox";
 import { RUNTIME_VERSION } from "@waifucave/clover-agent-runtime/version";
 import { runtimeVersionForGate } from "./runtime-sdk/versions";
@@ -322,7 +329,7 @@ import { NET_FETCH_CROSSES_PLUGIN_HOST, NET_FETCH_GAP } from "./contracts/plugin
 import { mappedNamesSeam, pinnedFetch, type PinnedFetchSeam } from "./plugin-host/pinned-fetch";
 import { HttpMcpOpener } from "./computers/http-mcp";
 import { DOWNLOAD_LIMITS, httpsFetch, INDEX_FETCH_TIMEOUT_MS } from "./registry/indexes/client";
-import { createPluginAuth, pluginAuthMethods, type PluginAuth } from "./runtime-sdk/plugin-auth";
+import { announceAuthOnOrigins, createPluginAuth, pluginAuthMethods, type PluginAuth } from "./runtime-sdk/plugin-auth";
 import { evictSessionsForCredential, evictSessionsForModelCatalog } from "./runtime-sdk/credentials";
 import { activeCatalog, installedModelPlugins, modelProviderKey, onModelCatalogChange } from "./runtime-sdk/model-plugins";
 import { isLocalServerProvider, localModelOffer, localRecommendation, localServerEndpoints, localServers, LocalServers, setLocalServers } from "./runtime-sdk/model-plugins/local-servers";
@@ -427,6 +434,8 @@ async function stopWithinOnce(daemon: Pick<RunningDaemon, "stop"> & Partial<Pick
 }
 /** How often the links try a locked secret store again when it says nothing on unlocking. */
 const LOCKED_RETRY_MS = 30_000;
+/** The same for a store that asks its keyring again itself (Linux): a look is cheap, and the person signing in is what it waits for. */
+const LOCKED_REOPEN_MS = 10_000;
 /** The longest a call to a door not in yet waits for the daemon's late parts (`lateDoors`); past it, "not served yet". */
 const LATE_DOORS_MAX_MS = 60_000;
 
@@ -849,7 +858,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   /** TEST SEAM for the offer (`migration/old-home/offer.ts`): the old engine's liveness, its login item and its
    *  `autostart disable`. Absent: the real checks (read-only; the old home's location is `oldHomeFor`'s alone). */
   oldHome?: Partial<Pick<OfferDeps, "alive" | "loginItem" | "disableLoginItem">>;
-} = {}): Promise<RunningDaemon> {
+} = {}, endBoot: () => void = () => {}): Promise<RunningDaemon> {
   const startedAt = Date.now();
   // C0 (review S1): the daemon's own provider calls (titles, the reviewer, the dreamer, the cleaner) present as
   // MOSS, not as the SDK's default (`runtime-sdk/process-identity.ts`; already installed when core loaded).
@@ -1093,7 +1102,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const authority = new TokenAuthority(secrets);
   // A store whose key can't be reached (`locked`) does not end the boot: the engine starts without its tokens, says so (below, once the
   // notices exist) and asks again, backed off, until it is answered (`secrets/boot-tokens.ts`).
-  const tokenWait = await ensureTokensOrWait(authority, { log: (line) => console.error(line), ...(opts.tokenAskMsForTests ?? {}) });
+  // Linux: the first read never holds the boot up past 20 s (a keyring whose unlock prompt nobody answers), and a keyring that is shut is looked at
+  // again often (a look is a short read on the session bus, never a prompt), so the saved keys come back soon after the person signs in.
+  const tokenWait = await ensureTokensOrWait(authority, { log: (line) => console.error(line), ...(process.platform === "linux" ? { startLimitMs: 20_000, firstMs: 5_000, maxMs: 30_000 } : {}), ...(opts.tokenAskMsForTests ?? {}) });
   const { tokens, minted } = tokenWait;
   if (appTokens !== undefined && !tokenWait.waiting()) {
     const { kc, trust, access } = appTokens;
@@ -1618,6 +1629,22 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // (`runtime-state/probe.ts`, and the tests that assert a provider-less daemon). Everything else gets
   // a router: a home with no credential yet is a router whose every `resolve()` refuses, NOT the
   // absence of one, which is the whole point — storing a key then works with no restart.
+  // The person's sign-ins on his paired computers (lead L12's key sync, sync/refresher.ts): started beside the key sync
+  // once the links are up. Until then (and on a computer with no links) each renewal seam renews here, as before.
+  let signInSync: SignInSync | undefined;
+  // Every renewal seam goes through this gate: within 30 s of the start it waits for the sign-in sync; with the sync up,
+  // its router; without it, the role this computer last recorded per sign-in (renewed here only when this computer
+  // renews it or none is recorded; another computer's is never posted from here). Settled once the links' start ends.
+  const signInGate = new SignInGate({
+    home: mossHome, granted: [CREDENTIAL_MATERIAL_NAMES.codexOauth],
+    // This device's id once its key is read (declared below); before that no recorded role is taken for this computer's.
+    self: () => { try { return liveDeviceId; } catch { return undefined; } },
+    log: (line) => console.error(line),
+  });
+  /** A sign-in slot's renewal (the Codex slot). Hoisted: the internal jobs' router is built before the refreshers. */
+  async function renewSignInSlot(account: string): Promise<void> {
+    return signInGate.renewAccount(account, (a) => codexGrant(a));
+  }
   let internalView: InternalProviderView | undefined;
   let internalRouter: InternalRouter | null = null;
   if (opts.agentProvider === null) {
@@ -1636,7 +1663,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     if (credentialMigration.openai === "migrated" || credentialMigration.codexOauth === "migrated") {
       await internalView.refresh({ quiet: true });
     }
-    internalRouter = createInternalRouter({ view: internalView, secrets });
+    // The internal jobs' Codex 401 renews through the computer that renews the sign-in (`store.refresh`), never by a
+    // grant of their own.
+    internalRouter = createInternalRouter({
+      view: internalView, secrets,
+      renewal: { handles: (account) => account === CREDENTIAL_MATERIAL_NAMES.codexOauth, renewAccount: (account) => renewSignInSlot(account) },
+    });
     // THE boot line, replacing the every-boot "the daemon's internal provider only builds for
     // codex-oauth/openai … are inert" one. Accurate in both directions: which providers MOSS's own
     // jobs can run on, or — when none — exactly why and what would fix it. The SAME sentence
@@ -1701,6 +1733,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // engine/registry exist to hot-apply against); declared here (function scope, outside the gate)
   // so the shutdown path past the gate's close can still stop() it regardless of agentProvider.
   let settingsWatcher: SettingsWatcher | null = null;
+  /** Told after each settled change of settings.json (the settings sync's look at its keys, lead L12). */
+  const settingsChangeListeners = new Set<() => void>();
   // WS-21: the two claude-format files in `sdk/`. Feature code reads them live (`sdk-files.ts`); these
   // watchers add the same debounce + keep-last-good notification the settings watcher gives
   // `settings.json`, for the one reaction a moved key still drives here (the memory importer).
@@ -2648,18 +2682,53 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // configures an http/sse server and signs in must never reach the Keychain, not even the throwaway
   // service `MOSS_KEYCHAIN_SERVICE` names (a fixture that forgets that variable would otherwise land on the
   // real `com.waifucave.moss.core`).
-  const oauthStoreForThisDaemon: McpOAuthStore = opts.mcpOAuthStore
-    ?? (opts.secrets !== undefined ? createMemoryMcpOAuthStore() : daemonMcpOAuthStore(keychainService(profile, mossHome), mossHome));
+  // Wrapped so each write and removal reaches the sign-in sync (lead L12): a sign-in made here goes to the person's
+  // other computers at once. Still the one instance.
+  const oauthStoreForThisDaemon = notifyingMcpStore(opts.mcpOAuthStore
+    ?? (opts.secrets !== undefined ? createMemoryMcpOAuthStore() : daemonMcpOAuthStore(keychainService(profile, mossHome), mossHome)));
   const daemonOAuthStore = (): McpOAuthStore => oauthStoreForThisDaemon;
-  const sessionMcpOAuthStore: McpOAuthStore = oauthStoreForThisDaemon;
+  // What every in-process READER of the MCP sign-ins sees (the sessions' credential broker, the `mcp.list` probe): once
+  // the sign-in sync is up, its one view of the store (`SignInRouter.mcpStore`), where a sign-in another computer renews
+  // holds no refresh token, so no in-process refresh here ever posts one; a token near its expiry is renewed on its
+  // refresher first. The sign-in doors and the sync itself use the store as it is. One object, so the agent runtime's
+  // single-flight (keyed on the store) is shared.
+  const readerMcpStore = (): McpOAuthStore => signInGate.mcpStore(oauthStoreForThisDaemon);
+  const sessionMcpOAuthStore: McpOAuthStore = {
+    read: (account) => readerMcpStore().read(account),
+    write: (account, value) => readerMcpStore().write(account, value),
+    remove: (account) => readerMcpStore().remove(account),
+  };
+  // The Codex refresh-token grant on THIS computer: through a store without `refresh`, under a ref of its own so the
+  // runtime's single-flight never joins it to an outer refresh waiting on it (`oauthMaterialGrant`). The sign-in sync's
+  // router calls it only where this computer renews the sign-in; with no sync up, every caller below does.
+  const codexGrant = oauthMaterialGrant({ store: credentialStoreOverSecretStore(secrets), tokenUrl: CODEX.tokenUrl, clientId: CODEX.clientId });
+  /** The sign-in records of the MCP servers configured for the person and his plugins (http/sse): what the sign-in sync
+   *  looks at besides what it already holds. */
+  const signInMcpIds = (): string[] => {
+    const out = new Set<string>();
+    const servers: Record<string, unknown>[] = [];
+    try {
+      servers.push(sdkUserMcpServers(mossHome) as Record<string, unknown>);
+    } catch { /* none readable now */ }
+    try {
+      servers.push(pluginMcpServersFor(pluginStore.list().filter((p) => !p.disabled).map((p) => p.installPath)) as Record<string, unknown>);
+    } catch { /* none readable now */ }
+    for (const set of servers) {
+      for (const cfg of Object.values(set)) {
+        const c = cfg as { type?: unknown; url?: unknown };
+        if ((c.type !== "http" && c.type !== "sse") || typeof c.url !== "string") continue;
+        try {
+          out.add(`named:${mcpOAuthTokenAccount(c.url)}`);
+        } catch { /* not a URL a sign-in is keyed by */ }
+      }
+    }
+    return [...out];
+  };
   // Per provider account, its renewal: the sessions' credential broker and the model plugins' keys share them.
   const credentialRefreshers: Readonly<Record<string, ProviderRefresher>> = {
-    // The ref is spelled EXACTLY as the internal jobs' (`providers/internal-provider.ts`: no `service`),
-    // because `refreshOauthMaterial`'s own single-flight is keyed on (service, account, token URL): the
-    // titler renewing codex and a session asking for newer material then share ONE grant in this process.
-    [CREDENTIAL_MATERIAL_NAMES.codexOauth]: async (account: string) => {
-      await refreshOauthMaterial({ store: credentialStoreOverSecretStore(secrets), ref: { kind: "keychain", account }, tokenUrl: CODEX.tokenUrl, clientId: CODEX.clientId });
-    },
+    // Only the computer that renews the sign-in posts its grant; any other one asks it over the link (lead L12). The
+    // internal jobs' renewal comes here too, so the titler and a session asking at once share one renewal.
+    [CREDENTIAL_MATERIAL_NAMES.codexOauth]: (account: string) => renewSignInSlot(account),
     [ANTHROPIC_CONSOLE_CREDENTIAL_SECRET_NAME]: async () => {
       const result = await consoleBroker.refreshBearer();
       if (!result.ok) throw new Error("console_bearer_refresh_failed");
@@ -2673,6 +2742,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     keychainService: keychainService(undefined, mossHome),
     mcpOAuthStore: sessionMcpOAuthStore,
     refreshers: credentialRefreshers,
+    // A session's `mcp_oauth_refresh`: through the computer that renews the sign-in once the sync is up.
+    refreshMcp: (o) => signInGate.refreshMcp(o),
     log: (line) => console.error(`moss-leg: ${line}`),
   });
   // MCP Apps (spec §5.5, `mcp-apps/`): the pages of tool results and the bridge their frames talk through. A page's
@@ -3197,7 +3268,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       trust: trustStore,
       log: (m) => console.error(m),
       disabled: () => new Set(settings?.mcp?.disabled ?? []),
-      remote: { oauthStore: daemonOAuthStore },
+      // The sign-in sync's own view once it is up: the very object its router refreshes through (one single-flight).
+      remote: { oauthStore: readerMcpStore },
     });
     // Daemon settings surface batch 3 (item 3): the BOOT probe covers STDIO servers only (WS-25: http/sse
     // ones are probed lazily on `mcp.list`, never here — boot awaits this and must not wait on the
@@ -3441,7 +3513,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       path: dirs.settingsPath,
       onChangeObserved: () => advanceAuthorityRevision(mossHome),
       load: loadSettings,
-      apply,
+      // After each settled change the settings sync looks at its keys (lead L12): a value it wrote itself comes back as no
+      // new version.
+      apply: async (prev, next) => {
+        await apply(prev, next);
+        for (const fn of [...settingsChangeListeners]) fn();
+      },
       ...(opts.settingsWatch ? { watch: opts.settingsWatch } : {}),
       log: (msg) => console.error(`settings-watcher: ${msg}`),
     });
@@ -3842,6 +3919,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
   };
   Object.assign(mossLaneHandlers, laneMethodHandlers(modelsMethods(modelsDeps)));
+  // Lead L12: the person's "Renew here instead" on a sign-in row whose renewing computer is off.
+  Object.assign(mossLaneHandlers, laneMethodHandlers(signInMethods(signInGate)));
   // The setup guide's questions (`setup.state`, `setup.dismiss`, `models.setDefault`), any client's.
   if (settings) Object.assign(mossLaneHandlers, laneMethodHandlers(setupMethods(setup)));
   // The Windows sandbox's first-run setup (`sandbox.state`, `sandbox.setup`): the apps' guide step and Settings row; any other system answers `supported: false`.
@@ -3934,7 +4013,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let liveDeviceId = createDeviceHash("sha256").update(`moss-local-device\0${dirs.home}`).digest("hex").slice(0, 32);
   const loadDeviceId = async (): Promise<boolean> => {
     try {
-      liveDeviceId = (await DeviceKey.loadOrCreate(contractSecrets)).id;
+      // The boot and its retries only read the keyring's state: a prompt is the first USE's to raise (`keyring-ask.ts`), never the start's.
+      liveDeviceId = (await asRecheck(() => DeviceKey.loadOrCreate(contractSecrets))).id;
       return true;
     } catch (err) {
       console.error(`[links] this device's key can't be read yet (${(err as Error).message}): its links start once the secret store answers`);
@@ -3952,7 +4032,26 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   /** Which plugin secrets are oauth-pkce sign-ins (the renewal's `handles`), once the plugins are up; until then every
    *  plugin secret counts as one, so none is synced as a key. */
   let pluginSignIns: ((pluginId: string, name: string) => boolean) | undefined;
+  /** A plugin's oauth-pkce renewal on this computer, once the plugins are up: the sign-in sync's router runs it where
+   *  this computer renews the sign-in. */
+  let pluginRenewHere: ((pluginId: string, secret: string) => Promise<"renewed" | "none" | "refused" | "failed">) | undefined;
   const keyOrigins = lateKeyOrigins(() => keySync?.origins);
+  // The person's settings, plugin settings and plugin stores on his paired computers (lead L12's settings sync): started
+  // once the links and the plugin host are both up, closed before the plugin host.
+  let settingsSync: SettingsSync | undefined;
+  let settingsSyncStarting = false;
+  /** Stops the announcing of origin changes to the sign-in rows (below, where the plugin sign-ins are made). */
+  let stopOriginAnnounce: (() => void) | undefined;
+  // The person's plugin list on his paired computers (lead L12, lane KS3, `sync/plugins.ts`): started once the links and
+  // the plugin registry are both up, in the background, closed before the links. A record that arrives is never an OK
+  // here: what it installs lands found, behind this computer's own OK card.
+  let pluginListSync: PluginListSync | undefined;
+  /** A synced delete removes the plugin here as `plugin.remove` does, its data kept: set once the plugins are up. */
+  let pluginSyncRemove: ((id: string) => Promise<void>) | undefined;
+  /** The names of the person's computers (the synced list's own rule, `isSyncComputer`), this one included, as the folder
+   *  tree has them. */
+  const ownComputerNames = (): string[] =>
+    syncComputerNames(ownDevices?.list() ?? []);
   /** Whether a paired computer is the one that runs a bot (its tree name, as the links' registry has it, against the bot
    *  side's placement): a call from it for that bot may run the bot's own commands (`registry/commands.ts`). */
   function peerRunsBot(device: string, bot: string): boolean {
@@ -3962,6 +4061,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     return where !== undefined && named !== undefined && named.revokedAt === undefined && named.runsCore === true && (named.computer ?? named.name) === where;
   }
   let daemonParts: DaemonParts | undefined;
+  /** Takes the screen's viewer doors away again (the stop of the parts). */
+  let offScreenDoors: (() => void) | undefined;
   // Lane J (J-M2, on B's #376): the user's yes to a plugin's OK card here ticks its local MCP servers on this computer.
   // One answered before the computer node is up waits for it (`flush` after the node starts).
   const okTicks = pluginOkTicks(() => daemonParts?.node, (line) => console.error(line));
@@ -4103,7 +4204,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     release: releaseHome,
     enforceRelease,
     get deviceId() { return liveDeviceId; },
-    handOver: async () => { await daemonLinks?.handOver(); },
+    // The sign-ins this computer renews go first (also when this computer isn't the main and the lease isn't its own).
+    handOver: async () => {
+      await signInSync?.router.handOver().catch(() => undefined);
+      await daemonLinks?.handOver();
+    },
     // The link sidecar (lane H): the one local process whose hello may be `remote`, `web` or `peer`.
     linkPid: () => daemonLinks?.links?.sidecarPid(),
     // A phone's connection is labelled `ios` or `android` from the OS its pairing recorded.
@@ -4125,6 +4230,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     pluginRunning: (pluginId) => { const r = partsRegistry?.registry.get(pluginId); return r !== undefined && r.enabled && RUNNING_STATES.has(r.state); },
   });
   const server: IpcServer = startIpcServer({
+    // Where each synced key came from, for `credential.list`'s rows (lead L12).
+    keyOrigins,
     // The bots' view of the stored keys, refreshed at once on `credential.set` and the sign-in doors.
     credentialChanged: async () => { await botKeys?.refresh(); if (settings) await setup.refresh(); },
     // `credential.remove`, the person's own act: a default model on that provider is replaced or taken away.
@@ -4320,6 +4427,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   opts.bootOrderForTests?.("socket-bound");
 
   console.error(`moss-core ${CORE_VERSION} listening on ${dirs.socketPath}`);
+  endBoot(); // the socket serves: the first USE that needs a key a shut keyring holds may now ask it
   try {
     browserHostServer.start();
   } catch (err) {
@@ -4455,6 +4563,34 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let clientBuilds: ClientBuilds | undefined;
   let stopRegistryEvents: (() => void) | undefined;
   let partsStopping = false;
+  const maybeStartSettingsSync = (): void => {
+    const links = daemonLinks?.links ?? undefined;
+    const host = pluginHost;
+    if (settingsSync !== undefined || settingsSyncStarting || partsStopping || links === undefined || host === undefined) return;
+    settingsSyncStarting = true;
+    void startSettingsSync({
+      settingsPath: dirs.settingsPath,
+      pendingPath: join(mossHome, "settings", "plugin-settings-pending.json"),
+      registry: host.registry,
+      pluginSettings: filePluginSettings(mossHome),
+      pluginSettingsHost: () => pluginHost?.settings,
+      // The plugin host's own handle on the stores: a store from another computer is written through it, so the plugin's
+      // `storage.synced.watch` and its layer's `plugin_store_changed` hear it; its own writes are told to the sync at once.
+      stores: host.stores,
+      onSettingsChanged: (fn) => { settingsChangeListeners.add(fn); return () => void settingsChangeListeners.delete(fn); },
+      stream: {
+        home: dirs.home, self: links.key.id, key: links.key, store: contractSecrets, transport: links.transport, registry: links.registry,
+        now: () => links.clock.now(), scanEveryMs: 60_000, log: (line) => console.error(line),
+      },
+      log: (line) => console.error(line),
+    }).then(
+      (s) => {
+        if (partsStopping || pluginHost !== host || (daemonLinks?.links ?? undefined) !== links) s.stop();
+        else settingsSync = s;
+      },
+      (err: unknown) => { console.error(`[settings sync] not started (${err instanceof Error ? err.name : "error"})`); },
+    ).finally(() => { settingsSyncStarting = false; });
+  };
   // A-M3's provider fill, one for the bots and the agents (moss-code, the in-process subagents): which provider a
   // model runs on and how its credentials reach the runtime, from the user's settings, through the daemon's one broker.
   const partsProviderFill = botProviderFill({ home: mossHome, broker: hostCredentials, secrets, settings: () => settings });
@@ -4578,6 +4714,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       desktop: desktopPort, log: (line) => console.error(line),
     });
     notifyService = notify;
+    // What the plugin processes left in their temp folders before this start is cleared first, before any process starts.
+    clearPluginTemp(mossHome, (line) => console.error(line));
     pluginHost = await (opts.pluginHost ?? ((registry) => startPluginHost({
       home: mossHome, computer: hostComputer, registry, secrets: contractSecrets,
       // The engine's notice as the island's line, answered by the engine itself for the bundled island alone (engine-notices/island.ts).
@@ -4635,6 +4773,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // A fired plan alarm goes out through the general notify door, as the Usage plugin's own notice.
       notify: (n) => { notifyService?.send(`${BUNDLED_ROOT_PLUGIN}/usage`, n); },
     });
+    // The settings sync waits for both the links and this host: whichever comes up second starts it.
+    maybeStartSettingsSync();
     const hostSettings = pluginHost.settings;
     pluginUiParts = pluginUi({
       registry: opened.registry, router: pluginHost.gate, settings: { layerView: (id, key, bot) => hostSettings.layerView(id, key, bot), layerSet: (id, key, value, bot) => hostSettings.layerSet(id, key, value, bot) }, emit: (event) => void mossServer?.coreEvent(event), builds: clientBuilds, downloads: pluginHost.downloads,
@@ -4710,7 +4850,24 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       ...glossaryMethods(glossary),
       // Its sealed cards (a development folder from the app, a removal or an update from the Plugins page) ask on the
       // daemon's one broker once the parts are up (`pluginsBroker`); before, they wait for it, bounded.
-      ...pluginRegistryMethods({ stopProcesses: stopPluginProcesses, beforeRemove: (id) => askCloudComputers(id, "remove"), beforeDisable: (id) => askCloudComputers(id, "switch-off"), componentInstalls: (door) => { componentInstall = door; }, onRestart: (id) => notices.userRestarted(id), opened, host: pluginHost.host, home: mossHome, secrets: contractSecrets, os: hostOs(), openCard: brokerCardOpener(pluginsBroker), emit: (event) => void mossServer?.coreEvent(event), log: (line) => console.error(line), ...(pluginIndexes ? { indexes: pluginIndexes } : {}), ...(opened.updater ? { updater: opened.updater } : {}), ...(pluginReviews ? { reviews: pluginReviews } : {}) }),
+      ...pluginRegistryMethods({ stopProcesses: stopPluginProcesses, beforeRemove: (id) => askCloudComputers(id, "remove"), beforeDisable: (id) => askCloudComputers(id, "switch-off"), componentInstalls: (door) => { componentInstall = door; }, onRestart: (id) => notices.userRestarted(id), opened, host: pluginHost.host, home: mossHome, secrets: contractSecrets, os: hostOs(), openCard: brokerCardOpener(pluginsBroker), emit: (event) => void mossServer?.coreEvent(event), log: (line) => console.error(line), ...(pluginIndexes ? { indexes: pluginIndexes } : {}), ...(opened.updater ? { updater: opened.updater } : {}), ...(pluginReviews ? { reviews: pluginReviews } : {}),
+        // The synced plugin list once it is up (`plugin.setComputers` refuses until then); a removal here goes to the
+        // other computers as a delete.
+        pluginList: {
+          setComputers: (pluginId, target, computers) => {
+            if (pluginListSync === undefined) throw new ContractError("busy", "the plugin list isn't synced with your other computers yet");
+            pluginListSync.list.setComputers(pluginId, target, computers);
+          },
+          computersOf: (pluginId) => pluginListSync?.list.computersOf(pluginId),
+          setOptedOut: (pluginId, device, out) => {
+            if (pluginListSync === undefined) throw new ContractError("busy", "the plugin list isn't synced with your other computers yet");
+            pluginListSync.list.setOptedOut(pluginId, device, out);
+          },
+        },
+        computerNames: ownComputerNames,
+        deviceOfComputer: (name) => computerDeviceOf(ownDevices?.list() ?? [], name),
+        onRemoved: (id) => pluginListSync?.removed(id),
+      }),
       ...pluginUiParts.methods,
       // The deletion lane: Settings › Erase everything (`home.erase`): on the person's yes the apps quit, the engine stops,
       // and `afterStop` erases.
@@ -4724,6 +4881,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         },
       }),
     };
+    pluginSyncRemove = (id) => removeForSync({
+      stopProcesses: stopPluginProcesses, opened, host: pluginHost!.host, home: mossHome, secrets: contractSecrets, log: (line) => console.error(line),
+      ...(pluginIndexes ? { indexes: pluginIndexes } : {}), ...(opened.updater ? { updater: opened.updater } : {}),
+    }, id);
     // A removal that stopped part-way is finished at start, under `plugin.remove`'s own checks and keeping the data folder (a
     // plugin put in again since is never touched: its tree is not the one the mark was written for). Not awaited: a plugin
     // that still can't be finished stays switched off and marked, and the Plugins page says "partly removed".
@@ -4743,9 +4904,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // token source renews near expiry and after a 401; a refused renewal signs the plugin out and says so.
     const oauthRenewal = createOAuthRenewal({
       store: contractSecrets, registry: opened.registry,
+      // Only the computer that renews a sign-in posts its grant; another one asks it (lead L12). Before the sign-in
+      // sync is up, here.
+      route: (pluginId, secret, here) => signInGate.routePlugin(pluginId, secret, here),
+      adoptNewer: (pluginId, secret) => signInGate.adoptNewerPlugin(pluginId, secret),
       onSignedOut: async (id) => { await pluginAuth?.announceAll(id).catch(() => undefined); },
       log: (line) => console.error(line),
     });
+    pluginRenewHere = (pluginId, secret) => oauthRenewal.renewHere(pluginId, secret);
+    signInSync?.router.setPluginGrant(pluginRenewHere);
     // The key sync now knows which plugin secrets are sign-ins (never synced as keys): the rest join it.
     // A plugin the registry doesn't know (removed, or its manifest not loaded) has its secrets counted as sign-ins.
     pluginSignIns = pluginSignInsOf(opened.registry, (pluginId, name) => oauthRenewal.handles(pluginId, name));
@@ -4781,7 +4948,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // provider's slot, another plugin's as its own secret. A change replaces the live sessions on that provider and
     // re-reads the internal jobs' view, as `credential.set` does.
     Object.assign(mossLaneHandlers, laneMethodHandlers(pluginAuthMethods(pluginAuth = createPluginAuth({
-      registry: opened.registry, host: host.host, secrets, pluginSecrets: contractSecrets, oauthRenewal,
+      registry: opened.registry, host: host.host, secrets, pluginSecrets: contractSecrets, oauthRenewal, origins: keyOrigins,
       changed: async (id, auth) => {
         // The bots' view first, as `credentialChanged` does: a turn started on the event, or once the sign-in's call
         // returns, already sees it.
@@ -4806,6 +4973,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       },
       log: (line) => console.error(line),
     }), { openCard: brokerCardOpener(pluginsBroker), nameOf: (id) => { const n = opened.registry.get(id)?.name; return typeof n === "string" ? n : undefined; }, bundled: (id) => { const r = opened.registry.get(id); return r !== undefined && isBundledMoss(r); }, emit: (event) => void mossServer?.coreEvent(event), log: (line) => console.error(line) })));
+    // Lead L12's key sync: where a key came from, or which computer renews a sign-in, moved. Each sign-in is announced as
+    // `plugin_auth_changed` (the event the apps' sign-in rows already read again on), once after a quiet moment, so a
+    // catch-up burst of hundreds of records sends one event per sign-in, not hundreds.
+    stopOriginAnnounce?.();
+    stopOriginAnnounce = announceAuthOnOrigins({
+      origins: keyOrigins, registry: opened.registry, auth: { list: (id) => pluginAuth!.list(id) },
+      emit: (id, auth) => void mossServer?.coreEvent({ type: "plugin_auth_changed", id, auth }),
+    });
     // The setup's providers read again now the plugins' sign-ins can be asked, and the default settled (a home with
     // one provider and an older build's written default gets that provider's recommended model).
     void setup.refresh();
@@ -5512,6 +5687,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // Unfinished pieced writes end with the engine: their temps go now (the node and the links still
     // up, for another computer's), not at the next start.
     await closeAllPiecedWrites().catch((err: unknown) => { console.error(`[files] ending the pieced writes failed: ${(err as Error).message}`); });
+    offScreenDoors?.();
+    offScreenDoors = undefined;
     if (parts !== undefined) await tracked("the parts' close (the approval broker, the sync, the bot side and its agents, the node)", parts.close());
     offBotKeysWatch?.();
     offBotKeysWatch = undefined;
@@ -5539,12 +5716,22 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     clientBuilds = undefined;
     stopRegistryEvents?.();
     stopRegistryEvents = undefined;
+    settingsSync?.stop();
+    settingsSync = undefined;
+    stopOriginAnnounce?.();
+    stopOriginAnnounce = undefined;
+    // The synced plugin list stops before the plugins and the registry it reads close.
+    pluginListSync?.stop();
+    pluginListSync = undefined;
     const host = pluginHost;
     pluginHost = undefined;
     if (host !== undefined) await tracked("the plugin host's close", host.close()).catch((err: unknown) => { console.error(`[plugin-host] closing failed: ${(err as Error).message}`); });
     const registry = partsRegistry;
     partsRegistry = undefined;
     registry?.close();
+    signInSync?.close();
+    signInSync = undefined;
+    signInGate.settle(undefined);
     keySync?.close();
     keySync = undefined;
     keyOrigins.changed();
@@ -5553,8 +5740,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     if (links !== undefined) await tracked("the links' close", links.close());
   };
   /** A locked store: until it says it unlocked (its status event), a retry for a keyring that says nothing, or the stop. */
-  const untilStoreAnswers = (waitMs = LOCKED_RETRY_MS): Promise<void> => new Promise((resolve) => {
-    const timer = setTimeout(done, waitMs);
+  // A store that can ask its keyring again (Linux) does so at each retry, and takes the key when the keyring has opened: no restart.
+  const storeAsk = contractSecrets as { canRetryUnlock?: () => boolean; retryUnlock?: () => Promise<boolean> };
+  const reopenable = storeAsk.canRetryUnlock?.() === true;
+  // A look at a shut keyring is a new connection to the session bus: 10 s apart, then twice as far up to 60 s while it stays shut.
+  const reopenWaits = reopenBackoff(LOCKED_REOPEN_MS);
+  const untilStoreAnswers = (waitMs = reopenable ? reopenWaits.next() : LOCKED_RETRY_MS): Promise<void> => new Promise((resolve) => {
+    const timer = setTimeout(() => { if (reopenable) void storeAsk.retryUnlock!().catch(() => false).then((opened) => { if (opened) reopenWaits.reset(); done(); }); else done(); }, waitMs);
     timer.unref?.();
     const off = contractSecrets.watch((c) => { if ("status" in c && c.status.state !== "locked") done(); });
     void stopSignal.then(done);
@@ -5609,6 +5801,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     if (registry === undefined) pluginsGaveUp = true;
     if (partsStopping) await closeStarted();
   });
+  // However the links' start ends (none, local-only, stopped, failed), the renewal seams stop waiting for the sync.
+  const settleSignInGate = (): void => signInGate.settleIfOpen();
   const partsReady = (async () => {
     if (opts.lateDoorsDelayMsForTests !== undefined) await new Promise((r) => setTimeout(r, opts.lateDoorsDelayMsForTests));
     if (opts.links === false) return void (await pluginsStarted);
@@ -5680,11 +5874,51 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     }
     const links = started.links;
     if (opts.cloudJoin !== undefined) startCloudJoin(links, opts.cloudJoin.dir);
+    // The sign-ins: to the same computers, one of them renewing each (lead L12, sync/refresher.ts); never fatal.
+    try {
+      const main = links.main;
+      signInSync = await startSignInSync({
+        home: dirs.home, self: links.key.id, key: links.key, transport: links.transport, registry: links.registry, now: () => links.clock.now(),
+        stores: { named: secrets, contract: contractSecrets, mcp: oauthStoreForThisDaemon },
+        holdsLease: () => main?.lease.holds() ?? false,
+        watchLease: (fn) => main?.coordinator.watch(() => fn()) ?? (() => {}),
+        main: () => main?.choice.current() ?? null,
+        grants: { [CREDENTIAL_MATERIAL_NAMES.codexOauth]: codexGrant },
+        isPluginSignIn: (pluginId, name) => pluginSignIns?.(pluginId, name) ?? true,
+        // The MCP sign-ins held from before (the stores can't list them): the user's and the plugins' http/sse servers.
+        more: () => signInMcpIds(),
+        scanEveryMs: 5 * 60_000,
+        log: (line) => console.error(line),
+      });
+      if (pluginRenewHere !== undefined) signInSync.router.setPluginGrant(pluginRenewHere);
+      signInGate.settle(signInSync);
+      // Hand over and quit (the lease's hand-over, the app's quit and a laptop's sleep): the sign-ins this computer
+      // renews go first, to a computer that is on.
+      if (main !== undefined) {
+        const plain = main.coordinator.handOver.bind(main.coordinator);
+        main.coordinator.handOver = async () => {
+          await signInSync?.router.handOver().catch((err: unknown) => console.error(`[signins] handing over: ${err instanceof Error ? err.name : "error"}`));
+          return plain();
+        };
+      }
+      // A computer the person revokes HERE: this one takes the sign-ins it renewed and renews each at once.
+      links.onRevokedHere((device) => {
+        void signInSync?.router.claimFrom(device).catch((err: unknown) => console.error(`[signins] claiming: ${err instanceof Error ? err.name : "error"}`));
+      });
+    } catch (err) {
+      console.error(`[signins sync] not started (${err instanceof Error ? err.name : "error"})`);
+      signInGate.settle(undefined);
+    }
     // The keys: only to this computer's paired computers, over the live links; never fatal to the rest.
     try {
+      const signIns = signInSync;
       keySync = await startKeySync(links, {
         // Its first full look runs in the background: the plugins and the bot side don't wait on it.
         home: dirs.home, contract: contractSecrets, named: secrets, notices: engineNotices, firstScanInBackground: true,
+        ...(signIns !== undefined
+          ? { signIns: signIns.stream, renewsOn: { renewsOn: (item) => signIns.renewsOn(item), watch: (fn) => signIns.watch(fn) }, moreSignIns: () => signInMcpIds().map((id) => id.slice("named:".length)) }
+          // Without the sign-in sync, the recorded roles: another computer's sign-ins wait for it.
+          : { renewsOn: { renewsOn: (item) => signInGate.renewsOn(item, (d) => links.registry.get(d)?.computer ?? links.registry.get(d)?.name ?? d), watch: () => () => {} } }),
         isPluginSignIn: (pluginId, name) => pluginSignIns?.(pluginId, name) ?? true,
         pluginName: (id) => { const n = partsRegistry?.registry.get(id)?.name; return typeof n === "string" ? n : undefined; },
         log: (line) => console.error(line),
@@ -5693,9 +5927,28 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     } catch (err) {
       console.error(`[keys sync] not started (${err instanceof Error ? err.name : "error"})`);
     }
+    maybeStartSettingsSync();
     if (partsStopping) return void (await closeStarted());
     const pluginRegistry = await pluginsStarted;
     console.error(`[parts] the plugin registry is ${pluginRegistry === undefined ? "absent" : "up"}; making the bot side`);
+    // The plugin list on the person's computers: once the plugins' tools are offered, in the background (nothing here
+    // waits on its first look or a catch-up); never fatal to the rest.
+    const listRegistry = partsRegistry;
+    if (pluginRegistry !== undefined && listRegistry !== undefined && !partsStopping) {
+      void startPluginListSync({
+        opened: listRegistry, home: mossHome, os: hostOs(), self: links.key.id, key: links.key,
+        name: () => { const s = links.registry.self(); return s.computer ?? s.name; },
+        secrets: contractSecrets, transport: links.transport, devices: links.registry, now: () => links.clock.now(),
+        firstScanInBackground: true,
+        remove: (id) => pluginSyncRemove?.(id) ?? Promise.reject(new ContractError("busy", "the plugins aren't up here")),
+        ticks: { set: (server, on) => daemonParts?.node?.mcpTicks.set(server, on) },
+        notices: engineNotices,
+        log: (line) => console.error(`[plugins sync] ${line}`),
+      }).then((started) => {
+        if (partsStopping || daemonLinks?.links !== links) return void started.stop();
+        pluginListSync = started;
+      }, (err: unknown) => console.error(`[plugins sync] not started (${err instanceof Error ? err.name : "error"})`));
+    }
     if (partsStopping) return void (await closeStarted());
     // A node or bot side that can't start leaves the links up (their methods answer), and says why.
     try {
@@ -5742,6 +5995,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           pagesOwnerIs: (conn) => pagesOwner(appDoors.connections(), { hostOwnsScreen: appDoors.hostOwnsScreen() })?.connId === conn.connId,
           // A window that shows the tab may give it back (the person's "Give back" in MOSS's panel or MOSS Code's view).
           windowMayGiveBack: (conn, tab) => hostSupervision?.door.viewing(conn, tab) === true,
+          hostInput: async (tab, events) => (await hostSupervision?.door.tabInput(tab, events)) === true,
           computer: computerNameFor(defaultDeviceName(hostname())) || "Computer",
           // The tabs' changes go to the app and to the layers of plugins holding `browser` (F5: by capability): the events
           // are a live view's way to hear them (a listener can't cross a layer's call), and no other plugin hears a tab.
@@ -5811,6 +6065,30 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         log: (line) => console.error(line),
       });
       console.error("[parts] the computer node, the browser and the agents are up");
+      // The screen's viewer doors, on the plugin host's one stream hub: a plugin holding `screen.remote` opens the session's streams
+      // (`streams.fromEngine` / `streams.intoEngine`), and the app's window opens the same by name (`stream.*`).
+      {
+        const hub = pluginHost?.streams;
+        const remote = daemonParts.screen?.remote;
+        // A closed window's remote screen sessions end at once, not after the attach wait.
+        // The MOSS server is made before the parts start (createMossServer, above); said loudly if it isn't there, never silently skipped.
+        const server = mossServer;
+        if (remote !== undefined && server === undefined) console.error("[screen] the MOSS server isn't up: a closed window's remote screen sessions will end at their attach wait, not at once");
+        const offClosed = remote === undefined || server === undefined ? undefined : server.onClosed((conn) => remote.closeOwner(conn.connId));
+        if (offClosed !== undefined) offScreenDoors = offClosed;
+        if (hub !== undefined && remote !== undefined) {
+          const ports = new RemoteHubPorts({ hub, remote });
+          const offerOff = hub.offer(screenStreamOffer(ports));
+          const doors = streamWindowHandlers({ hub });
+          Object.assign(mossLaneHandlers, doors);
+          offScreenDoors = () => {
+            offClosed?.();
+            offerOff();
+            ports.dispose();
+            for (const name of Object.keys(doors)) delete mossLaneHandlers[name];
+          };
+        }
+      }
       try {
         const made = backfillEntryHomes(mossHome);
         if (made > 0) console.error(`[mounts] ${made} scratch folder${made === 1 ? "" : "s"} given the home/ the engine keeps for live folders`);
@@ -5860,7 +6138,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       console.error(`[parts] the computer node and bot side not started: ${(err as Error).message}`);
     }
   })().catch((err: unknown) => { console.error(`[links] not started: ${(err as Error).message}`); })
-    .finally(() => { partsBrokerSettled(daemonParts?.broker); partsDoorsIn(); });
+    .finally(() => { settleSignInGate(); partsBrokerSettled(daemonParts?.broker); partsDoorsIn(); });
   // The old install's home, offered once on a fresh home (or the notice after its copy), on the parts' broker: the core's
   // own card, no plugin's. Only where `oldHomeFor` names one: the real profile, or a test's or the acceptance run's override.
   {
@@ -6121,8 +6399,11 @@ export async function startDaemon(opts: Parameters<typeof startDaemonInner>[1] =
   // (empty outside a compiled core; one that doesn't parse leaves nothing bundled, and says why).
   await loadBundledManifest().catch((err: unknown) => console.error(`[caller] the bundled-plugins manifest is unreadable, so nothing is bundled: ${err instanceof Error ? err.message : String(err)}`));
   let embedded: { shutdown(budgetMs?: number): Promise<void> } | undefined;
-  try { return await startDaemonInner(host => { embedded = host; }, opts); }
+  // Until the socket serves, every read of the saved keys is a re-check: the boot never asks a locked keyring to unlock (`keyring-ask.ts`).
+  const endBoot = markBoot();
+  try { return await startDaemonInner(host => { embedded = host; }, opts, endBoot); }
   catch (error) { void embedded?.shutdown(EMBEDDED_SHUTDOWN_BUDGET_MS).catch(() => {}); throw error; }
+  finally { endBoot(); }
 }
 
 // Direct execution: `bun run src/daemon.ts` (also the compiled binary's `daemon run` path).

@@ -730,14 +730,27 @@ describe("the new sessions methods", () => {
     await peer({ id: "b_alpha", message: { ...m, text: "delete it", clientMessageId: "m-del", signature }, device: phone.id, sentAt: clock.now() }, fromLaptop);
     await flush();
     expect(d.turns[1]!.origin).toBe("peer");
-    // Only a bot's main conversation: never an agent's or a coding session's next prompt (review B2).
+    // An agent or a coding session this computer runs takes the person's relayed message too, on the same terms, from a paired computer of his.
+    const desk = await makeFakePhone();
+    await registry.add({ id: desk.id, name: "Desk", kind: "desktop", runsCore: true, computer: "Desk", publicKey: desk.publicKey }, { via: "account", account: "acct_1" });
+    const fromDesk: MethodContext = { caller: { kind: "peer", device: desk.id } };
     b.host.open({ id: "s_agent", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", backend: "codex" }, new FakeSessionDriver({ canFold: false }));
     b.host.open({ id: "s_code", kind: "coding", computer: "Studio", backend: "codex" }, new FakeSessionDriver({ canFold: false }));
     for (const id of ["s_agent", "s_code"]) {
-      const refused = await thrown(peer({ id, message: { ...m, clientMessageId: `m-${id}` }, device: phone.id, sentAt: clock.now() }, fromLaptop));
-      expect(refused instanceof MethodError && refused.message).toContain("reaches only a bot's main conversation");
+      const params = { id, message: { ...m, clientMessageId: `m-${id}` }, device: phone.id, sentAt: clock.now() };
+      // Not from a device its registry doesn't hold as a paired computer: nothing is written.
+      const stranger = await thrown(peer(params, fromLaptop));
+      expect(stranger instanceof MethodError && stranger.message).toContain("comes only from a paired computer");
       expect(b.host.history(id).some((r) => r.type === "input")).toBe(false);
+      await peer(params, fromDesk);
+      expect(b.host.history(id).filter((r) => r.type === "input" && r.input.from === "user" && r.input.relayed?.by === desk.id)).toHaveLength(1);
     }
+    // The phone's own signature over a session's message decides whether the turn is the person's, here as for a bot's conversation.
+    const sm = { text: "signed for the code session", clientMessageId: "m-signed", sentAt: clock.now() };
+    const sig = toBase64(await phone.sign(new TextEncoder().encode(userMessageSigningInput({ session: "s_code", clientMessageId: sm.clientMessageId, hash: sha256(userMessageHashInput(sm)), sentAt: sm.sentAt }))));
+    await peer({ id: "s_code", message: { ...sm, signature: sig }, device: phone.id, sentAt: clock.now() }, fromDesk);
+    const signedIn = b.host.history("s_code").flatMap((r) => (r.type === "input" && r.input.from === "user" && r.input.clientMessageId === "m-signed" ? [r.input.relayed] : []));
+    expect(signedIn).toEqual([{ by: desk.id, signed: true }]);
     // peer.session.deliver: another computer's session's message, never the user's, naming the computer it came from.
     // Synced routines: Alpha's r_tick runs on Laptop, r_home on Studio.
     const synced: Record<string, { bot: string; computer: string }> = { r_tick: { bot: "alpha", computer: "Laptop" }, r_home: { bot: "alpha", computer: "Studio" }, r_other: { bot: "luna", computer: "Laptop" } };

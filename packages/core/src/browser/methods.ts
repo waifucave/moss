@@ -16,6 +16,7 @@ import { MossRpcError, type MossConn, type MossHandler } from "../ipc/moss";
 import { handler, MethodError, type MethodContext, type MethodHandler } from "../rpc/handler";
 import { MAX_VIEWPORT_PIXELS, type AppTabEvent, type StreamChunk } from "./contract";
 import { BrowserError, type BrowserErrorCode } from "./policy";
+import type { RemoteTake } from "./remote-take";
 import { browserCallerOf, type BrowserCaller, type BrowserService, type ProtocolCaller } from "./service";
 
 export interface BrowserMethodOptions {
@@ -105,6 +106,34 @@ export function browserViewerHandlers(o: BrowserMethodOptions): Record<string, M
   const all = browserMethodHandlers(o);
   const names = [BROWSER_METHODS.browserWatchable.name, BROWSER_METHODS.browserStream.name];
   return Object.fromEntries(names.map((n) => [n, all[n]!]));
+}
+
+/** `browser.take` and a device's `browser.giveBack` (a phone's link, or another computer's `peer.call`): the person takes over a
+ *  tab they are watching, and gives it back. Only the person's own call: a session's, a plugin's or the core's (here, or on the
+ *  calling computer) is refused, and the device is the one the authenticated link says, never a param. `giveBack` is also the
+ *  layer's (`rpc-handlers.ts`), which hands every other role to this one. */
+export function browserTakeHandlers(o: { take: RemoteTake; deviceOf?: BrowserMethodOptions["deviceOf"] }): Record<"browser.take" | "browser.giveBack", MethodHandler> {
+  const M = BROWSER_METHODS;
+  const person = (ctx: MethodContext): string => {
+    const c = ctx.caller as Caller;
+    const own = c.kind === "user" || (c.kind === "peer" && c.asKind === "user" && c.sessionId === undefined);
+    if (!own) throw new MethodError(MOSS_ERR.NOT_THE_USER, "taking over a tab is the person's own");
+    const device = o.deviceOf?.(ctx) ?? (c.kind === "peer" ? c.device : c.kind === "user" ? c.device : undefined);
+    if (device === undefined) throw new MethodError(MOSS_ERR.ROLE_REFUSED, "a take comes from a device: this call didn't come on a device's link");
+    return device;
+  };
+  return {
+    [M.browserTake.name]: handler(M.browserTake, async (p, ctx) => {
+      const device = person(ctx);
+      await run(() => o.take.take(device, p.id, p.stream));
+      return { ok: true as const };
+    }),
+    [M.browserGiveBack.name]: handler(M.browserGiveBack, async (p, ctx) => {
+      const device = person(ctx);
+      await run(() => o.take.giveBack(device, p.id));
+      return { ok: true as const };
+    }),
+  } as Record<"browser.take" | "browser.giveBack", MethodHandler>;
 }
 
 /** `browser.stream.data`: the encoded chunks of a streamed tab, from the connection that runs the browser's pages (the

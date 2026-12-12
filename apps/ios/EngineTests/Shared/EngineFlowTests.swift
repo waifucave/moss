@@ -142,6 +142,27 @@ class EngineFlowTests: XCTestCase {
         try await eventually("the reply") { conversation.messages.contains { $0.text == expected } }
         XCTAssertTrue(conversation.messages.contains { $0.role == .user && $0.text == "Hello from the phone" })
 
+        if app == .moss {
+            // A reply with interface, through the real engine: the bot echoes an openui-lang block, the phone draws it
+            // (a "Tuesday" button, not code), and a press of it is the person's next message, which the bot echoes.
+            let pick = "Pick one\n\n```openui-lang\nroot = Card([Buttons([Button(\"Monday\"), Button(\"Tuesday\")])])\n```"
+            conversation.draft = pick
+            let asked = await conversation.send()
+            XCTAssertTrue(asked, conversation.errorText ?? "")
+            try await eventually("the echo with its block") { conversation.messages.contains { $0.role == .bot && $0.text.hasPrefix("Reply: Pick one") } }
+            let echo = try XCTUnwrap(conversation.messages.last { $0.role == .bot && $0.text.hasPrefix("Reply: Pick one") })
+            let drawn = VisualAnswers.drawnBlocks(in: echo.text)
+            XCTAssertEqual(drawn.count, 1, "the echoed block is drawn, not shown as code: \(echo.text)")
+            let labels = drawn.first.map(VisualAnswers.pressLabels(in:)) ?? []
+            XCTAssertEqual(labels, ["Monday", "Tuesday"])
+            print("VISUAL engine echo drawn: buttons \(labels)")
+            try await eventually("the turn over") { conversation.canPress }
+            let pressed = await conversation.sendPress("Tuesday")
+            XCTAssertTrue(pressed, conversation.errorText ?? "")
+            try await eventually("the press echoed") { conversation.messages.contains { $0.role == .bot && $0.text == "Reply: Tuesday" } }
+            print("VISUAL engine press: 'Reply: Tuesday' came back")
+        }
+
         // A file goes only where the composer offers one, and then rides the next message.
         let offers = try XCTUnwrap(conversation.offers)
         print("IW offers: pictures \(offers.pictures) files \(offers.files) limit \(offers.fileLimit ?? -1)")

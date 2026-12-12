@@ -6,6 +6,7 @@ import { LookColor, Os, Platform, RunsOn, Scope, SemverVersion, SessionKind, Top
 import { AUTH_SCHEME_RE } from "../api/keyed-fetch";
 import { DATA_FILE_CAPS, DATA_FILE_TYPES } from "../catalogs/data-files";
 import { TURN_LOCAL_NAME } from "../catalogs/turns";
+import { OUTSIDE_SERVER_NAME_RE, OUTSIDE_SERVERS_MAX } from "./servers";
 import {
   ComponentName, EntryId, HandlerName, JsonSchema, KEY_CHORD_RE, COMMAND_NAME_RE, LangTag, NAMESPACE_RE, Path, PathGlob,
   LinkUrl, PointName, Program, SecretName, SettingKey, Text, TOOL_NAME_RE, Url,
@@ -571,10 +572,17 @@ export const ManifestSchema = z.strictObject({
      *  access (their sign-ins, their Keychain, their files, their network), each a bare name found on the user's PATH or
      *  an absolute path; only these leave the sandbox. `read`: folders of the user's (`~/…` or an absolute path) its
      *  host process reads, read only. The OK card names every one with a warning; a change to either list asks for the
-     *  OK again. A top-level plugin's only. */
+     *  OK again. A top-level plugin's only. A program may also be a file of one of the plugin's own downloads,
+     *  `download:<name>/<path>`: it runs only while the download's hash matched and the file is still the one checked.
+     *
+     *  `servers`: the long-running programs its host half starts through `api.outside.serve`, each by `name` (at most one
+     *  running per name) and its `program` (named as in `programs`). The engine starts each as the person, outside the
+     *  sandbox, on a loopback port it picks, and its components may frame the pages it serves on this computer
+     *  (`http://127.0.0.1:<port>/`). A server not listed here doesn't start. The OK card says so; a change asks again. */
     outside: z.strictObject({
       programs: z.array(utf16(1024, 1)).max(16).optional(),
       read: z.array(utf16(1024, 1)).max(16).optional(),
+      servers: z.array(z.strictObject({ name: utf16(40, 1).regex(OUTSIDE_SERVER_NAME_RE), program: utf16(1024, 1) })).max(OUTSIDE_SERVERS_MAX).optional(),
     }).optional(),
     /** Starts at once there (§5.2); otherwise only when needed. */
     start: RunsOn.optional(),
@@ -601,9 +609,11 @@ export const ManifestSchema = z.strictObject({
    *  SIGTERM. A top-level plugin's, or a child's of MOSS's own tree. `ipc` is `socket` (the default); `stdio`, and a
    *  `bin` for Linux or Windows, are refused at validation, saying what to use. `clients`: the other plugins its owner
    *  lets use it, by id. A plugin that uses another's helper names only `of`, the owner's id, and is given it while the
-   *  owner lists it. */
+   *  owner lists it. `identifier`: the app's bundle identifier, keyed like `bin`, which a release signs the app under
+   *  and checks against its Info.plist. */
   helper: z.strictObject({
     bin: z.partialRecord(Platform, Path).optional(),
+    identifier: z.partialRecord(Platform, utf16(255, 1)).optional(),
     permissions: z.array(z.enum(HELPER_PERMISSIONS)).max(HELPER_PERMISSIONS.length).optional(),
     ipc: z.enum(["socket", "stdio"]).optional(),
     clients: z.array(utf16(200, 1)).max(16).optional(),
@@ -618,6 +628,12 @@ export const ManifestSchema = z.strictObject({
   addons: z.strictObject({ description: Text }).optional(),
   /** Archives the engine fetches for it when it first asks (`DownloadSchema`), by name; at most 8. Top level only. */
   downloads: DownloadsSchema.optional(),
+  /** Folders of the plugin's own that hold a runtime which runs code the bot writes (a REPL, a script engine), at
+   *  most 8. A release's import scan lets three loads through in these folders only: `import()` of a computed
+   *  specifier, `createRequire()`, and a Worker started from a path or URL; every other check stays. Each folder is
+   *  committed files or the output of a pinned, hash-checked fetch the release makes (the release scripts refuse any
+   *  other). The OK card and the plugin's Settings page say "Runs code the bot writes"; adding it asks again. */
+  botCode: z.array(Path).min(1).max(8).optional(),
   contributes: ContributionsSchema.optional(),
   /** Written by MOSS's release build (`buildPluginForShipping`, core `registry/ship.ts`), never by hand: `host.entry`,
    *  `client.entry` and each program a `stdio` server or agent backend runs with `bun` or `node` name built ES modules

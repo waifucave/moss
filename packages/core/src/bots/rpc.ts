@@ -22,7 +22,10 @@ import { openQuestionsOf } from "./open-questions";
 import { DELIVERY_ID_MAX, verifyUserMessage, type DeliveredInput } from "../contracts/session-host";
 import { StageImageRefusal, stageSessionImage, validateImageRefs, type StageImageMediaType } from "../agent/stage-image";
 import type { Clock } from "../contracts/clock";
-import { ContractError, isContractError, RPC_ERROR_OF, type Unsubscribe } from "../contracts/common";
+import { CONTRACT_ERROR_CODES, ContractError, isContractError, RPC_ERROR_OF, type ContractErrorCode, type Unsubscribe } from "../contracts/common";
+import type { LinkTransport } from "../contracts/link-transport";
+import type { FileDeviceRegistry } from "../devices/registry";
+import { mountUserMessageRelay } from "../links/relay";
 import type { DurableSessionHost } from "../sessions/durable-host";
 import { projectRecord, projectRecords, readsSealed, transientFor, type WireEvent } from "../sessions/wire";
 import { listMemory, readMemory } from "./memory";
@@ -69,6 +72,9 @@ export interface SessionsMethodsDeps {
   /** TEST SEAM: the file door's limits, smaller than the real ones so a test can reach them. */
   stageLimits?: Partial<StageLimits>;
 }
+
+/** What a side thread answers the person (`DurableSessionHost.sendUser`'s own words). */
+const sideThreadWords = "a side thread takes no messages from the user";
 
 /** How far back a bot conversation's messages are read for the staged copies they still name (never pruned). */
 const STAGED_KEEP_RECORDS = 2_000;
@@ -346,6 +352,16 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
         attached.commit();
         return { seq };
       }
+      // Any other session another computer runs (an agent, a coding session; here only a copy of it) is reached there, as a bot's
+      // conversation is: the message as its device sent it, its signature and id with it (§6.4). The computer running it checks it all again.
+      if (host.runsElsewhere(id)) {
+        // A side thread takes no message from the person, wherever it runs: said before where it runs.
+        if (v.kind === "side-thread") throw new ContractError("refused", sideThreadWords);
+        if (images !== undefined) throw new MethodError(ERR.INVALID_PARAMS, "images reach only a session that runs on this computer", { code: IMAGE_REFERENCE_INVALID });
+        const { seq } = await bots.sendUserToSession(v.computer, id, input, message);
+        attached.commit();
+        return { seq };
+      }
       const { seq } = await host.sendUser(id, input);
       attached.commit();
       return { seq };
@@ -480,7 +496,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
 
 export interface PeerSessionMethodsDeps {
   bots: Pick<BotService, "has" | "botsRunHere" | "mainSession" | "computerFor">;
-  host: Pick<DurableSessionHost, "get" | "sendUser" | "deliver"> & Partial<Pick<DurableSessionHost, "botsThatWrote">>;
+  host: Pick<DurableSessionHost, "get" | "sendUser" | "deliver"> & Partial<Pick<DurableSessionHost, "botsThatWrote" | "runsElsewhere">>;
   clock: Pick<Clock, "now">;
   /** The paired devices (lane H): whose answer key signs a user's message. Without it, no relayed message is signed. */
   devices?: Pick<DeviceRegistry, "get" | "verifyAnswer">;
@@ -520,11 +536,25 @@ export const PeerSessionDeliverParams = z.object({
 export const PEER_SESSION_DELIVER = "peer.session.deliver";
 
 /** The receiving side of `peer.session.send` (§6.4): a user's message another computer relays to a session here, a bot's
- *  conversation this computer runs. It counts as the user's turn only with the sending device's good signature (N3);
+ *  conversation this computer runs or any other session it runs. It counts as the user's turn only with the sending device's good signature (N3);
  *  otherwise it still arrives, as the user's words in a turn that isn't the user's. */
 export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string, MethodHandler> {
   const P = DEVICES_METHODS.peerSessionDeliver;
   const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+  /** The session a relayed message of the person's goes to, or why not: a bot's main conversation this computer runs, or any other
+   *  session this computer runs (an agent, a coding session, a side thread, which answers as it does the person's own message here).
+   *  Never a copy of a session another computer runs. */
+  const runningSession = (id: string, method: string, relayer: string) => {
+    const v = deps.host.get(id);
+    if (!v) throw new ContractError("not_found", `no session ${id}`);
+    if (v.kind === "bot") return runningBot(id, method);
+    // Only a paired computer of the person's, not revoked: the link keeps others out, and this checks the registry again where a session other than a bot's is reached.
+    const d = deps.devices?.get(relayer);
+    if (deps.devices !== undefined && (d === undefined || d.revokedAt !== undefined || !d.runsCore)) throw new ContractError("refused", `${method} comes only from a paired computer`);
+    if (v.kind === "side-thread") throw new ContractError("refused", sideThreadWords);
+    if (deps.host.runsElsewhere?.(id) === true) throw new ContractError("refused", `${id} runs on ${v.computer}, not here`);
+    return v;
+  };
   /** A bot's main conversation this computer runs, or why not. */
   const runningBot = (id: string, method: string) => {
     const v = deps.host.get(id);
@@ -563,9 +593,9 @@ export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string,
       if (ctx.caller.kind !== "peer") throw new MethodError(MOSS_ERR.ROLE_REFUSED, "peer.session.send comes only from another computer over the link");
       refuseWhileUpdating(deps.updateGate);
       const relayedBy = ctx.caller.device;
-      // Only a bot's main conversation this computer runs takes a relayed message: never an agent, a side thread or a
-      // coding session (review B2).
-      runningBot(id, P.name);
+      // A bot's main conversation, or any other session, this computer runs takes a relayed message of the person's, on the terms a bot's
+      // has: from a paired computer over the link, the same checks below, and this computer's own level and cards govern what it then does.
+      runningSession(id, P.name, relayedBy);
       if (message.text.trim() === "") throw new ContractError("invalid", "a message needs text");
       if (message.clientMessageId.startsWith(ANSWER_MESSAGE_ID_PREFIX)) throw new ContractError("invalid", reservedMessageIdWords);
       // Images name files on the computer they were staged on, which isn't this one.
@@ -582,4 +612,41 @@ export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string,
       return { seq };
     }),
   };
+}
+
+/** The link's answer for what a method handler threw: a `ContractError` with the refusal's own code and detail, since the
+ *  link carries only a `ContractError`'s code (anything else crosses as `failed`, which a sender tries again). A code the
+ *  handler's error names is kept; otherwise the JSON-RPC code says it (bad params are `invalid`, an update's restart is
+ *  `busy`, a refusal is `refused`). */
+export function contractErrorOf(err: unknown): unknown {
+  if (!(err instanceof MethodError)) return err;
+  const { code: named, ...detail } = err.data ?? {};
+  const known = (CONTRACT_ERROR_CODES as readonly unknown[]).includes(named) ? (named as ContractErrorCode) : undefined;
+  const code: ContractErrorCode = known
+    ?? (detail["reason"] === "update-restarting" ? "busy"
+      : err.code === ERR.INVALID_PARAMS ? "invalid"
+      : err.code === ERR.NOT_FOUND ? "not_found"
+      : err.code === ERR.INTERNAL ? "failed"
+      : "refused");
+  return new ContractError(code, err.message, { ...detail, rpc: err.code });
+}
+
+/** `peer.session.send` as another computer's link request: the one door `peerSessionMethods` has for the person's message
+ *  to a session this computer runs (a bot's conversation, an agent, a coding session), mounted on the link. A request comes only from a paired, unrevoked
+ *  computer that runs MOSS (`mountUserMessageRelay`), and is answered by the same handler as the IPC door, with the
+ *  relaying computer as its `peer` caller; its refusals cross with their own codes (`contractErrorOf`). */
+export function mountPeerUserMessageDoor(
+  transport: Pick<LinkTransport, "handle">,
+  registry: Pick<FileDeviceRegistry, "get">,
+  methods: Record<string, MethodHandler>,
+): Unsubscribe {
+  const send = methods[DEVICES_METHODS.peerSessionDeliver.name];
+  if (send === undefined) throw new Error(`${DEVICES_METHODS.peerSessionDeliver.name} has no handler to mount`);
+  return mountUserMessageRelay(transport, registry, async (params, from) => {
+    try {
+      return (await send(params, { caller: { kind: "peer", device: from } })) as { seq: number };
+    } catch (err) {
+      throw contractErrorOf(err);
+    }
+  });
 }

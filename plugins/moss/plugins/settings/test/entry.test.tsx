@@ -5,7 +5,8 @@ import type { PluginDetail, PluginSummary } from "@waifucave/moss-plugin-sdk";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { NOT_AVAILABLE_YET as PROTOCOL_REASON } from "@waifucave/moss-plugin-sdk";
-import { NOT_AVAILABLE_YET, okWords, SettingsEntry } from "../client/entry";
+import { BOT_CODE_WORDS, NOT_AVAILABLE_YET, okWords, SettingsEntry } from "../client/entry";
+import { BOT_CODE_LINE } from "@waifucave/moss-plugin-sdk";
 
 /** A running plugin's UI as `plugin.ui` lists it: its themes and string tables, the rest left plain. */
 const uiPluginView = (pluginId: string, themes: { id: string; file: string }[] = [], locales: { lang: string; file: string }[] = []) =>
@@ -37,7 +38,7 @@ const sandboxCalls: string[] = [];
 let accountNow: { signedIn: boolean; provider?: string; user?: { id: string; name?: string } } = { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
 let signInRefusal: string | undefined;
 
-async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdReads?: Promise<void>; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string } = {}) {
+async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdReads?: Promise<void>; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
   uiAppearance = undefined;
   accountNow = extra.account ?? { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
   signInRefusal = extra.refuse;
@@ -73,8 +74,8 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
   });
   const api = fakeApi({
     ...(extra.seed ? { settings: extra.seed } : {}),
-    computers: { list: async () => [computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true }), computerView("Laptop", { device: "d2", level: "ask", link: "lan" })] },
-    devices: { list: async () => [deviceView("d1", "Studio", { kind: "desktop", runsCore: true, isThis: true, isMain: true, keys: [{ program: "moss", words: ["cedar", "quill", "basin", "otter"] }] }), deviceView("d2", "Laptop", { kind: "desktop", runsCore: true }), deviceView("d3", "iPhone", { kind: "phone", runsCore: false })], watch: () => () => undefined },
+    computers: { list: async () => extra.computers ?? [computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true }), computerView("Laptop", { device: "d2", level: "ask", link: "lan" })] },
+    devices: { list: async () => extra.devices ?? [deviceView("d1", "Studio", { kind: "desktop", runsCore: true, isThis: true, isMain: true, keys: [{ program: "moss", words: ["cedar", "quill", "basin", "otter"] }] }), deviceView("d2", "Laptop", { kind: "desktop", runsCore: true }), deviceView("d3", "iPhone", { kind: "phone", runsCore: false })], watch: () => () => undefined },
     bots: { list: async () => [{ id: "alpha", name: "Alpha", model: "m", userLayer: [], state: "idle", mainSession: "s" }], get: async () => { throw new Error("x"); }, watch: () => () => undefined },
   });
   // A read the page asked for before a press and that is answered after it (a slow runner's first read): the value as it was asked.
@@ -135,6 +136,11 @@ describe("settings on the runtime", () => {
     expect(okWords({ capabilities: ["conversation.read", "call:tarot", "network:x.example", "something.new"], networkHosts: ["x.example"] })).toEqual([
       "Reads your bots' conversations", "Runs tarot's commands", "something.new", "Reaches x.example",
     ]);
+    // A plugin whose manifest names botCode folders runs code the bot writes.
+    expect(okWords({ capabilities: [], networkHosts: [], manifest: { botCode: ["runtime"] } })).toEqual(["Runs code the bot writes"]);
+    expect(okWords({ capabilities: [], networkHosts: [], manifest: {} })).toEqual([]);
+    // Word for word the OK card's line.
+    expect(BOT_CODE_WORDS).toBe(BOT_CODE_LINE);
   });
 
   test("the plugins page: each plugin's state and reason from one plugin.list; the switch, details, the logs and the plugin index", async () => {
@@ -164,6 +170,19 @@ describe("settings on the runtime", () => {
     expect(screen.getByText("Weather routine")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open the plugin manager" }));
     expect(routes).toEqual([{ route: "plugins", params: {} }]);
+  });
+
+  test("Account and Devices name the same main computer: the chosen one, even while another holds the bots", async () => {
+    // The lease's main is Studio, its holder Laptop: the computers list marks the holder, the devices list marks the choice.
+    const computers = [computerView("Studio", { device: "d1", link: "lan" }), computerView("Laptop", { device: "d2", link: "self", isMain: true })];
+    const devices = [deviceView("d1", "Studio", { runsCore: true, isMain: true }), deviceView("d2", "Laptop", { runsCore: true, isThis: true })];
+    await mount({ section: "account" }, { computers, devices });
+    const row = screen.getByText("Main computer").closest(".cl-settings__row") ?? screen.getByText("Main computer").parentElement!.parentElement!;
+    expect(row.querySelector(".cl-settings__value")?.textContent).toBe("Studio");
+    cleanup();
+    await mount({ section: "devices" }, { computers, devices });
+    expect(screen.queryByRole("button", { name: "Make Studio the main computer" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Make Laptop the main computer" })).toBeTruthy();
   });
 
   test("a computer's level is not offered; Make main is, and opening the page calls neither", async () => {

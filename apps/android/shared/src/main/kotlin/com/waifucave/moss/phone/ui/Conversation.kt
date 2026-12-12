@@ -250,9 +250,11 @@ private fun MessageRow(message: ChatMessage, speaker: String, modifier: Modifier
         }
         MessageRole.bot, MessageRole.agent -> Column(modifier.fillMaxWidth().padding(end = 64.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (message.text.isNotEmpty()) {
-                MarkdownText(message.text,
-                    modifier = Modifier.background(c.botBubble, shape).padding(horizontal = 14.dp, vertical = 9.dp),
-                    speaker = speaker)
+                Column(Modifier.background(c.botBubble, shape).padding(horizontal = 14.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    // An agent's report names the agent and how it ended ("Codex finished") above its words; TalkBack reads it once, with them.
+                    message.title?.let { Text(it, style = MossType.small, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.clearAndSetSemantics {}) }
+                    MarkdownText(message.text, speaker = message.title ?: speaker)
+                }
             }
             message.file?.let { FileCard(it) }
         }

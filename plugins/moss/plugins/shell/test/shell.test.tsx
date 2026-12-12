@@ -95,11 +95,14 @@ const ENTRIES: UiEntry[] = [
   entry("moss/settings", "main", "Settings", { key: "settings" }),
 ];
 
+/** Held back by a test: the sessions list answers only after it is released. */
+let listGate: Promise<void> | undefined;
+
 async function mount(start?: ShellStart, extra: UiEntry[] = [], sessions: SessionView[] = SESSIONS, onWatch?: (listener: (v: SessionView) => void) => void, shellProps: Record<string, unknown> = {}, handlers: Record<string, (params: any) => unknown> = {}) {
   const core = fakeCore({ "session.interrupt": () => ({ ok: true }), "session.stop": () => ({ ok: true }), ...handlers });
   const approvals = fakeApprovals();
   const api = fakeApi({
-    sessions: { list: async () => sessions, get: async (id) => sessions.find((x) => x.id === id)!, watch: (l) => { onWatch?.(l); return () => undefined; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined },
+    sessions: { list: async () => { await listGate; return sessions; }, get: async (id) => sessions.find((x) => x.id === id)!, watch: (l) => { onWatch?.(l); return () => undefined; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined },
   });
   const runtime = runtimeWith({
     spot: catalogSpot,
@@ -455,6 +458,30 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     // No `when.session`: every tab.
     await mount({ route: { route: "agent", params: { session: "agent-1" } } }, [added("docs", "docs", "Documents")]);
     expect(document.querySelector('[data-own-panel="docs#docs"]')).not.toBeNull();
+  });
+
+  test("a plugin panel opened before the sessions list has loaded gets the route's session; once the list has loaded, a route id the list doesn't hold gives no session", async () => {
+    const sheets = added("sheets", "sheets", "Sheets");
+    let release!: () => void;
+    listGate = new Promise<void>((r) => (release = r));
+    try {
+      await mount({ route: { route: "agent", params: { session: "code-1" } } }, [sheets]);
+      press("Sheets");
+      await act(() => settle(20));
+      expect(stubText("panel:sheets")).toContain('"session":"code-1"');
+      release();
+      await act(() => settle(20));
+      expect(stubText("panel:sheets")).toContain('"session":"code-1"');
+      cleanup();
+      // A route id the loaded list doesn't hold.
+      listGate = undefined;
+      await mount({ route: { route: "agent", params: { session: "code-gone" } } }, [sheets]);
+      press("Sheets");
+      await act(() => settle(20));
+      expect(stubText("panel:sheets")).not.toContain('"session":"code-gone"');
+    } finally {
+      listGate = undefined;
+    }
   });
 
   test("it opens beside a stock panel and draws; a third view pushes the oldest out (at most two)", async () => {

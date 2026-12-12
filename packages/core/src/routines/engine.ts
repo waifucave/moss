@@ -40,6 +40,11 @@ import { isLate, untrusted, WEBHOOK_LATE_MS } from "../../../../plugins/moss/plu
 
 export { untrusted, WEBHOOK_LATE_MS };
 
+/** How late a schedule's fire may be and still run as if on time. Past it (the computer slept through the slot), the
+ *  routine's `missed:` rule decides, and the one fire is not repeated for each slot missed. The same five minutes as
+ *  `WEBHOOK_LATE_MS`, which a late webhook delivery is judged by. */
+export const SCHEDULE_LATE_MS = 5 * 60_000;
+
 /** The longest a timer is set for; a later fire is re-armed when it comes due. */
 const MAX_TIMER_MS = 24 * 60 * 60 * 1000;
 export const RESCAN_MS = 60_000;
@@ -168,6 +173,9 @@ export interface RoutineEngineOptions {
   };
   /** Watches the folder for changes; tests turn it off and call `rescan`. */
   watchFiles?: boolean;
+  /** Tells the engine when the computer wakes from sleep: it calls `onWake` then, and `start` subscribes to it (the
+   *  boot-clock `watchSleep`). Absent: nothing tells it, and a late timer is still caught by `SCHEDULE_LATE_MS`. */
+  watchSleep?(onWake: () => void): Unsubscribe;
   /** Registers a webhook routine with the `webhook.ingress` plugins (webhooks.ts) and gives back its URL. */
   /** The plugins whose active `triggers` entry has this type: the ones that may fire it (`fire`). */
   triggerOwners?(type: string): string[];
@@ -240,6 +248,7 @@ export class RoutineEngine {
   #rescan: TimerHandle | undefined;
   #debounce: TimerHandle | undefined;
   #offBots: Unsubscribe | undefined;
+  #offSleep: Unsubscribe | undefined;
   #started = false;
 
   constructor(opts: RoutineEngineOptions) {
@@ -267,6 +276,7 @@ export class RoutineEngine {
       }, RESCAN_MS);
     };
     tick();
+    this.#offSleep = this.#o.watchSleep?.(() => void this.wake().catch((err: unknown) => this.#warn(`the routines weren't re-armed after a wake: ${err instanceof Error ? err.message : String(err)}`)));
     this.#offBots = this.#o.bots.onEvent?.((e) => {
       if (e.type === "bot_changed" || e.type === "bot_removed") this.#soon();
     });
@@ -277,13 +287,16 @@ export class RoutineEngine {
     if (this.#rescan) this.#o.clock.clearTimeout(this.#rescan);
     if (this.#debounce) this.#o.clock.clearTimeout(this.#debounce);
     this.#offBots?.();
+    this.#offSleep?.();
+    this.#offSleep = undefined;
     for (const l of this.#loaded.values()) this.#disarm(l);
     this.#started = false;
   }
 
-  /** The computer woke from sleep: the fires missed meanwhile follow the missed-run rule. */
+  /** The computer woke from sleep: every routine's schedule is armed again, file changed or not, and a fire missed
+   *  meanwhile follows the missed-run rule (one that is under `SCHEDULE_LATE_MS` late runs as on time). */
   async wake(): Promise<void> {
-    await this.rescan({ catchUp: true });
+    await this.rescan({ catchUp: true, wake: true });
   }
 
   list(bot?: string): RoutineView[] {
@@ -513,7 +526,7 @@ export class RoutineEngine {
   }
 
   /** Reads every file again. With `catchUp`, missed fires follow the missed-run rule. */
-  async rescan(opts: { catchUp?: boolean } = {}): Promise<void> {
+  async rescan(opts: { catchUp?: boolean; wake?: boolean } = {}): Promise<void> {
     const found = this.#readFiles();
     const seen = new Set<string>();
     const changedBots = new Set<string>();
@@ -527,7 +540,10 @@ export class RoutineEngine {
       }
       seen.add(f.routine.id);
       const before = this.#loaded.get(f.routine.id);
-      if (before && before.hash === f.hash && before.path === f.path && before.state === this.#stateOf(f) && before.level === this.#levelOf(f)) continue;
+      if (before && before.hash === f.hash && before.path === f.path && before.state === this.#stateOf(f) && before.level === this.#levelOf(f)) {
+        if (opts.wake === true && before.state === "active") await this.#arm(before, true, true);
+        continue;
+      }
       if (before) this.#disarm(before);
       const l: Loaded = { ...f, state: this.#stateOf(f), level: this.#levelOf(f), timers: [] };
       // The user resumed a routine MOSS paused (took `paused` out of its file): the why goes, and the hour's count.
@@ -683,24 +699,37 @@ export class RoutineEngine {
     return r.timezone ?? this.#o.userTimeZone?.() ?? "UTC";
   }
 
-  async #arm(l: Loaded, catchUp: boolean): Promise<void> {
+  async #arm(l: Loaded, catchUp: boolean, wake = false): Promise<void> {
     const now = this.#o.clock.now();
+    if (wake) {
+      // Only the schedule timers are redone; a plugin's triggers stay armed.
+      for (const t of l.timers) this.#o.clock.clearTimeout(t);
+      l.timers = [];
+    }
     const tz = this.#timeZone(l.routine);
     let missed = 0;
+    let onTime = false;
     let next: number | undefined;
     for (const [i, t] of l.routine.triggers.entries()) {
       if (t.type === "schedule" && "parsed" in t) {
         const key = triggerKey(l.routine.id, i);
         const last = this.#state.fires[key];
         if (last === undefined) this.#setFire(key, now);
-        else if (catchUp) missed += firesBetween(t.parsed, last, now, tz, 1).length;
+        else if (catchUp) {
+          const first = firesBetween(t.parsed, last, now, tz, 1)[0];
+          // On a wake, a fire under the grace late still runs as if on time; the rule is for the ones the sleep made late.
+          if (first !== undefined) {
+            if (wake && now - first <= SCHEDULE_LATE_MS) onTime = true;
+            else missed++;
+          }
+        }
         // An interval counts from its last fire; a cron from now, in the routine's zone. A fire already due (missed,
         // and handled above) isn't fired again by the timer.
         const due = t.parsed.kind === "interval" ? (last ?? now) + t.parsed.ms : nextRunInZone(t.parsed, now, tz);
         const at = due <= now && t.parsed.kind === "interval" ? now + t.parsed.ms : due;
         next = next === undefined ? at : Math.min(next, at);
         this.#schedule(l, i, t, at);
-      } else if (t.type !== "webhook" && "fields" in t) {
+      } else if (!wake && t.type !== "webhook" && "fields" in t) {
         try {
           await this.#o.pluginTriggers?.arm(t.type, l.routine.id, t.fields);
         } catch (err) {
@@ -710,7 +739,10 @@ export class RoutineEngine {
     }
     if (next === undefined) delete l.nextRunAt;
     else l.nextRunAt = next;
-    if (missed > 0) {
+    if (missed === 0 && onTime) {
+      for (const [i, t] of l.routine.triggers.entries()) if (t.type === "schedule") this.#setFire(triggerKey(l.routine.id, i), now);
+      void this.#run(l, "its schedule");
+    } else if (missed > 0) {
       for (const [i, t] of l.routine.triggers.entries()) if (t.type === "schedule") this.#setFire(triggerKey(l.routine.id, i), now);
       if (l.routine.missed === "run-once") void this.#run(l, "its schedule, for the runs missed while this computer was off");
       else this.#record(l, { outcome: "missed", summary: `${missed === 1 ? "A run was" : "Runs were"} missed while this computer was off; the routine skips missed runs.` });
@@ -726,11 +758,20 @@ export class RoutineEngine {
         this.#schedule(l, i, t, at);
         return;
       }
-      this.#setFire(triggerKey(l.routine.id, i), at);
+      const now = this.#o.clock.now();
       const tz = this.#timeZone(l.routine);
-      const next = "parsed" in t ? nextRunInZone(t.parsed, at, tz) : at;
+      // A fire that comes after its slot is counted from now, not from the slot, so a late one never fires again for
+      // each slot it missed; one late by more than the grace follows the routine's missed-run rule instead of running.
+      let next = "parsed" in t ? nextRunInZone(t.parsed, at, tz) : at;
+      const passed = "parsed" in t && next <= now;
+      if (passed) next = nextRunInZone(t.parsed, now, tz);
+      this.#setFire(triggerKey(l.routine.id, i), passed || now - at > SCHEDULE_LATE_MS ? now : at);
       l.nextRunAt = next;
       this.#schedule(l, i, t, next);
+      if (now - at > SCHEDULE_LATE_MS && l.routine.missed === "skip") {
+        this.#record(l, { outcome: "missed", summary: "A run was missed while this computer was away; the routine skips missed runs." });
+        return;
+      }
       void this.#run(l, "its schedule");
     }, Math.min(delay, MAX_TIMER_MS));
     l.timers.push(timer);

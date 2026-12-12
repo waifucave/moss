@@ -24,7 +24,7 @@ import { ON_GITHUB } from "./ci/acceptance-units";
 export type CiArea =
   | "workspaces" | "daemon" | "app" | "packages" | "installers" | "gallery" | "typecheck" | "lockfiles"
   | "extension" | "core" | "cli" | "scripts" | "scriptsmac" | "codegen" | "swift" | "verify" | "tree" | "link" | "linuxrepo" | "adapters"
-  | "acceptance" | "cowork" | "windows" | "corelinux" | "fenceguard";
+  | "acceptance" | "cowork" | "windows" | "corelinux" | "fenceguard" | "mount";
 
 /** A path pattern: `dir/` is a prefix, a `*` matches within one segment, `**` across segments, else an exact path. A `!` in front
  *  takes the paths it matches back out of the patterns before it in the same list (an area's list only). */
@@ -86,6 +86,8 @@ const READ_BY_SCRIPTSMAC: readonly Pattern[] = [
 const READ_BY_WORKSPACES: readonly Pattern[] = [
   // apps/desktop's file-log test imports the acceptance's evidence list (the one file; the steps' needle scan is a scripts test)
   "scripts/acceptance/evidence-lines.ts",
+  // the opensky plugin's tests and its fetch script use the release's build-file reader and the plugins tree's signing plan
+  "scripts/release/plugin-staging.ts", "scripts/release/plugin-signing.ts",
 ];
 const READ_BY_MACHINE: readonly Pattern[] = ["docs/live-gates/", "native/input/macos/screen.mm"];
 const READ_BY_EXTENSION: readonly Pattern[] = ["packages/core/src/computer-use/browser/"];
@@ -143,7 +145,7 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
   // workflows build them), the brand assets, the relay's infrastructure files, the release notes and feed, and the vendored patches: the
   // scripts' tests (the brand icons, the release and packaging checks, the rename scan) read them, so a change to one runs that one Linux job.
   scripts: ["scripts/", "packages/core/", "packages/cli/", "packages/*/src/**/*", "apps/desktop/", "apps/moss/", "apps/ios/", "apps/android/", "apple/", "packaging/", "VERSION", "VERSIONS.json", ".github/",
-    "native/sandbox/", "native/input/", "native/link-sidecar/", "native/phone-core/", "native/mount/", "native/README.md", "assets/", "infra/", "releases/", "vendor/", ...READ_BY_SCRIPTS],
+    "native/sandbox/", "native/input/", "native/link-sidecar/", "native/phone-core/", "native/mount/", "native/screen/", "native/README.md", "assets/", "infra/", "releases/", "vendor/", ...READ_BY_SCRIPTS],
   // the scripts' few macOS-only tests (scripts/**/*.darwin.test.ts, on a macOS runner): the scripts themselves only, so
   // a change under apple/ alone takes no macOS runner for them (a push to main still runs every area)
   // (not the acceptance harness and CI's own scripts: no `*.darwin.test.ts` reads them, and a macOS job per leg is the dear part of a lane's run)
@@ -181,6 +183,8 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
   // PARKED: the Cowork Swift launcher's tests (a macOS job) and the libkrun patch queue's guards: Cowork's own sources only (the Swift
   // packages and the engine's cowork folder), on a manual run. Cowork is paused (spec §12).
   cowork: ["apple/Cowork/", "packages/core/src/cowork/"],
+  // the cross-computer mount helper's own unit tests: `cargo test` for the Linux launcher and `go test` for the macOS helper (the `mount` job); what both read is native/mount/ itself
+  mount: ["native/mount/"],
 };
 
 /** Areas that build parts the first release does not ship, on a macOS runner (the old Chrome extension's native host, Cowork's launcher):

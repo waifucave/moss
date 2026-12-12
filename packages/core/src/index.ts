@@ -13,6 +13,7 @@ export {
 } from "./platform/login";
 // An uninstaller's hand-over to the app that stays (`autostart refresh --leaving`) and the host's end with the engine (`autostart stop`).
 export { endHostTask, existsOutside, loginRefresh } from "./platform/login";
+export { printAndOpenUrl, openerArgv, type OpenUrlDeps } from "./platform/open-url";
 export {
   DaemonPair, appRestartPlan, resolveAppLauncher, appStarter, startDaemonPairSide, PAIR_DEFAULTS,
   mintAppToken, removeAppToken, writeAppStart, appTokenPath, appStartPath, APP_TOKEN_FILE, APP_START_FILE, proveDaemon, checkDaemonProof,
@@ -25,6 +26,8 @@ export { resolveMossCaller, isFencedCaller, gateMossRequest, SessionProcesses, t
 export { mossCall } from "./ipc/moss-client";
 export { UpdateGate, UpdateRestartingRefusal, isUpdateRestarting, UPDATE_RESTARTING_MESSAGE, type BusySource, type GateVerdict } from "./update/gate";
 export { type SelfUpdate } from "./update/service";
+// The login start's own check: no MOSS app installed any more retires the login item (`moss-core supervise`, login-start-check.ts).
+export { appPresence, isServerHome, loginCheckApplies, retireLoginItem, repointHostUnit, SERVER_RECORD, type AppPresence, type RetireResult } from "./platform/login";
 export { INSTALL_MARKER, parseInstallMarker, readInstallMarker, removeInstallMarker, updatesItself, writeInstallMarker, type InstallChannel, type InstallKind, type InstallMarker } from "./update/install-marker";
 export { createMossServer, MossRpcError, bridgeMethodHandlers, laneMethodHandlers, type LaneMethodHandler, type MossConn, type MossServer, type MossServerDeps, type MossHandler, type BridgeGate, type BridgeMethods, type BridgeVerdict } from "./ipc/moss";
 export { linkClientServer, mountMossRemoteClients, LINK_CONN_ID_BASE, type MossRemoteClientsOptions } from "./ipc/link-clients";

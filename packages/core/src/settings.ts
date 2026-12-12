@@ -600,6 +600,10 @@ export const Settings = z.object({
     idleShutdownMs: z.number().int().positive().optional(),
     autoDiagnostics: z.boolean().optional(),
   }).optional(),
+  /** Windows only: where Git for Windows' bash is. Tried first, then MOSS's own places (the two standard installs, the
+   *  registry's `GitForWindows` `InstallPath`, Scoop's `apps\git\current`). `bash.exe` itself, or the Git folder (the one
+   *  that holds `bin\bash.exe`); a place that holds none is passed over. Read live at each use (`gitBashPathFrom`); no meaning elsewhere. */
+  gitBashPath: z.string().min(1).max(1024).optional(),
   /** Auto-update channel. "beta" additionally receives beta-tagged appcast items;
    *  absent/stable = stable only. Read live by the app at each update check (hot — no restart). */
   updates: z
@@ -874,6 +878,71 @@ export const Settings = z.object({
 });
 export type Settings = z.infer<typeof Settings>;
 
+/**
+ * Lead L12's settings sync (spec §8.5 "Settings and access"): the ONE list of what syncs between a person's computers, as
+ * dotted paths into settings.json (a path names a whole value: a leaf, or a block that is only ever picked as one). The
+ * sync (`sync/settings.ts`) reads and writes only these, through `loadSettings`/`saveSettings`, so the file watcher's live
+ * reload applies a remote change like any other edit. Everything NOT here stays on its computer; `DEVICE_LOCAL_SETTINGS_KEYS`
+ * names the top-level keys that are wholly local, so a new schema key can't be neither (a test checks the two cover `Settings`).
+ *
+ * Borderline calls, each with its reason:
+ * - `provider` (default model + effort), `pins`, `roleEfforts`, `titles.*`, `reviewer.enabled/model/classes`: the user's model picks.
+ *   `provider` syncs whole (its `model` is required, so the effort alone is no valid block).
+ * - `mcp.toolPermissions`, `mcp.toolAvailability`, `mcp.disabled`: connector permissions and picks (spec). `mcp.toolsSeen` goes
+ *   with them: without it a synced value would read as a "new tool" and fall back to Ask. `mcp.toolsOwner` stays local: it
+ *   tracks which plugin installed on THIS computer gave a server's tools, and is cleared when that plugin goes.
+ * - `reviewer.allow` stays local: it is the reviewer's saved allow rules.
+ * - `toolSearch`, `worktree.baseRef`, `webSearch`, `workflows`, `cleaner.enabled`, `setup.dismissed`: plain preferences.
+ * Local on purpose: `permissions` (levels, saved rules, development folders), `plugins` (trust consents, supervisor tuning; the
+ * plugin list is lane KS3's), `mcpServers`/`outputStyle`/`memory` (moved to the runtime home), `computerUse` (app grants and
+ * screenshot size are this computer's), `runtimes`/`lsp`/`hooks`/`routines`/`subagents`/`peripheral` (paths, executables, hardware
+ * limits, programs run here), `updates` (this install's channel), `usage` (tracking switches), `links` (relay choice),
+ * `providers` (a base URL decides where a key is sent: moves only with the person's yes on this computer), `legacy`.
+ */
+export const SYNCED_SETTINGS_KEYS = [
+  "provider",
+  "pins",
+  "roleEfforts",
+  "titles.enabled",
+  "titles.model",
+  "reviewer.enabled",
+  "reviewer.model",
+  "reviewer.classes",
+  "mcp.toolPermissions",
+  "mcp.toolAvailability",
+  "mcp.toolsSeen",
+  "mcp.disabled",
+  "toolSearch",
+  "worktree.baseRef",
+  "webSearch",
+  "workflows",
+  "cleaner.enabled",
+  "setup.dismissed",
+] as const;
+
+/** The top-level keys that never sync (see `SYNCED_SETTINGS_KEYS`). */
+export const DEVICE_LOCAL_SETTINGS_KEYS = [
+  "schemaVersion",
+  "permissions",
+  "mcpServers",
+  "outputStyle",
+  "plugins",
+  "subagents",
+  "peripheral",
+  "computerUse",
+  "hooks",
+  "routines",
+  "lsp",
+  "updates",
+  "memory",
+  "runtimes",
+  "providers",
+  "legacy",
+  "usage",
+  "links",
+  "gitBashPath",
+] as const;
+
 /** WS-20 (review round 1, GUARD): the catalog providerId the daemon's SINGLE internal-calls
  *  `Provider` instance is actually bound to — `splitTag(settings.provider.model).providerId`, or
  *  undefined when the settings name no `provider.model` (there is no fixed default provider). Extracted so `pinsFor`'s own `ownProvider` derivation and
@@ -990,6 +1059,12 @@ export function usageTrackingFrom(settings: Settings | null | undefined): { code
     codex: settings?.usage?.codex?.enabled ?? true, claudeCode: settings?.usage?.claudeCode?.enabled ?? true,
     antigravity: settings?.usage?.antigravity?.enabled ?? true, opencode: settings?.usage?.opencode?.enabled ?? true,
   };
+}
+
+/** The ONE reader of `gitBashPath` (Windows): absent or blank means MOSS looks for Git's bash itself (`fence/git-bash.ts`). */
+export function gitBashPathFrom(settings: Settings | null | undefined): string | undefined {
+  const v = settings?.gitBashPath;
+  return typeof v === "string" && v.trim() !== "" ? v.trim() : undefined;
 }
 
 /** Phase 9c (P9c-4): the ONE reader of `legacy.readLegacyProjectFiles` — absent block or absent key
@@ -1765,10 +1840,17 @@ function renderSettingsIssues(issues: readonly { path: PropertyKey[]; code?: str
     .join(", ");
 }
 
+/** A settings file's text. A leading UTF-8 byte-order mark is dropped: Windows PowerShell 5's `Set-Content -Encoding UTF8`
+ *  and Notepad's "UTF-8 with BOM" write one, and `JSON.parse` refuses it. */
+export function readSettingsText(path: string): string {
+  const text = readFileSync(path, "utf8");
+  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+}
+
 export function loadSettings(path: string, opts?: { presentProviders?: ReadonlySet<string>; persistMigration?: boolean }): Settings {
   let raw: any;
   try {
-    raw = JSON.parse(readFileSync(path, "utf8"));
+    raw = JSON.parse(readSettingsText(path));
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") {
       throw new Error(`settings file not found at ${path} — run \`moss daemon run\` once to initialize`);
@@ -2001,7 +2083,7 @@ export function saveSettings(path: string, s: Settings): void {
 /** Parse a settings file to a raw object for OVERLAY merging (no zod, no migration) — absent/torn → null. */
 export function readRawSettings(path: string): Record<string, unknown> | null {
   try {
-    const o = JSON.parse(readFileSync(path, "utf8"));
+    const o = JSON.parse(readSettingsText(path));
     return o && typeof o === "object" ? o : null;
   } catch {
     return null;
@@ -3238,7 +3320,7 @@ function expandTilde(p: string): string {
 function readDirs(path: string): string[] {
   if (!existsSync(path)) return [];
   try {
-    const raw = JSON.parse(readFileSync(path, "utf8"));
+    const raw = JSON.parse(readSettingsText(path));
     const dirs = raw?.permissions?.additionalDirectories;
     return Array.isArray(dirs) ? dirs.map(String) : [];
   } catch {
@@ -3281,7 +3363,7 @@ export function addLocalDir(projectDir: string, dir: string): void {
   let obj: any = {};
   if (existsSync(path)) {
     try {
-      obj = JSON.parse(readFileSync(path, "utf8"));
+      obj = JSON.parse(readSettingsText(path));
     } catch {
       obj = {};
     }

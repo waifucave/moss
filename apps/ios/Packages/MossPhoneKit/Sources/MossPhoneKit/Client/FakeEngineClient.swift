@@ -44,6 +44,9 @@ public actor FakeEngineClient: EngineClient {
         case pluginOK
         /// Paired; Alpha has a tab open on the computer that the phone may watch (the Browser button).
         case browserTab
+        /// Paired; Alpha's conversation (and MOSS Code's session c2) holds replies with interface: the desktop
+        /// gallery's table and chart, form, calculator and a block that can't be drawn, and last a choice to press.
+        case visualReply
     }
 
     public struct Failure: Error, Equatable, Sendable { public var message: String; public init(_ m: String) { message = m } }
@@ -132,6 +135,11 @@ public actor FakeEngineClient: EngineClient {
         case .browserTab:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
+        case .visualReply:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = SampleData.visualConversation(role: .bot)
+            conversations["c2"] = SampleData.visualConversation(role: .agent)
         }
         if paired != nil, scenario != .unreachable, scenario != .empty { paired?.lastSeen = SampleData.now - 20_000 }
     }
@@ -234,7 +242,7 @@ public actor FakeEngineClient: EngineClient {
             let row = sessionList.first { $0.id == session }
             let backend = row?.backend ?? "claude-code"
             let options = SampleData.options(for: backend)
-            let choices = options.models.map { ModelChoice(id: $0.id, name: $0.name, efforts: $0.efforts) }
+            let choices = options.models.map { ModelChoice(id: $0.id, name: $0.name, efforts: $0.efforts, variantOf: $0.variantOf) }
             let current = models[session] ?? row?.model ?? choices.first?.id
             let levels = choices.first { $0.id == current }?.efforts ?? choices.first?.efforts ?? []
             return ComposerOffers(pictures: true, commands: [PluginCommand(id: "tests.run", title: "Run the tests"), PluginCommand(id: "review.diff", title: "Review the diff")],
@@ -270,7 +278,7 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var botsCreated: [(name: String, model: String?)] = []
     public func newBotOptions() async throws -> NewBotOptions {
         try await maybeFail()
-        let models = SampleData.options(for: "moss-code").models.map { ModelChoice(id: $0.id, name: $0.name, efforts: $0.efforts) }
+        let models = SampleData.options(for: "moss-code").models.map(\.choice)
         return NewBotOptions(models: models, defaultModel: models.first?.id)
     }
     /// How many bots this phone has made today; the engine allows 5 a day per device and says so in its own words.

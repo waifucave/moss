@@ -1,12 +1,17 @@
-// scripts/fetch-runtime.ts --from a checkout: it unpacks the pinned commit's runtime files, and refuses a runtime that
-// holds a symlink, leaving nothing unpacked. The checkouts here are small git repositories the test makes.
+// scripts/fetch-runtime.ts --from a checkout: it unpacks the paths the build file keeps at the pinned commit, without
+// src/browser, and refuses a runtime that holds a symlink, leaving nothing unpacked. The checkouts here are small git
+// repositories the test makes.
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { fetchRuntime, RUNTIME_PATHS, RUNTIME_STAMP } from "../scripts/fetch-runtime";
+import { fetchRuntime, RUNTIME_STAMP, runtimeFetch } from "../scripts/fetch-runtime";
+import type { FetchDecl } from "../../../../../scripts/release/plugin-staging.ts";
+
+/** The build file's runtime fetch, pinned to `commit` of the public repository. */
+const at = (commit: string, sha256?: string): FetchDecl => ({ ...runtimeFetch(), url: `https://github.com/waifucave/opensky/archive/${commit}.tar.gz`, ...(sha256 !== undefined ? { sha256 } : {}) });
 
 const temps: string[] = [];
 afterAll(() => {
@@ -21,6 +26,8 @@ function checkout(extra: (dir: string) => void = () => {}): { dir: string; commi
   mkdirSync(join(dir, "drivers", "macos"), { recursive: true });
   mkdirSync(join(dir, "scripts"), { recursive: true });
   writeFileSync(join(dir, "src", "cli.mjs"), "export {};\n");
+  mkdirSync(join(dir, "src", "browser"), { recursive: true });
+  writeFileSync(join(dir, "src", "browser", "runtime.mjs"), "import \"playwright\";\n");
   writeFileSync(join(dir, "package.json"), "{}\n");
   writeFileSync(join(dir, "LICENSE"), "MIT\n");
   writeFileSync(join(dir, "NOTICE"), "notice\n");
@@ -46,13 +53,14 @@ function place(): { dest: string; work: string } {
 }
 
 describe("fetch-runtime --from a checkout", () => {
-  test("unpacks only the runtime's paths at the pinned commit", async () => {
+  test("unpacks only the kept paths at the pinned commit, without src/browser", async () => {
     const co = checkout();
     const { dest, work } = place();
-    await fetchRuntime({ from: co.dir, pin: { repo: "waifucave/opensky", commit: co.commit, archiveSha256: "TODO-at-publication" }, dest, work });
-    expect(readdirSync(dest).sort()).toEqual([...new Set([RUNTIME_STAMP, ...RUNTIME_PATHS.map((p) => p.split("/")[0]!)])].sort());
+    await fetchRuntime({ from: co.dir, decl: at(co.commit), dest, work });
+    expect(readdirSync(dest).sort()).toEqual([...new Set([RUNTIME_STAMP, ...runtimeFetch().include!.map((p) => p.split("/")[0]!)])].sort());
+    expect(readdirSync(join(dest, "src"))).toEqual(["cli.mjs"]);
     expect(existsSync(join(dest, "README.md"))).toBe(false);
-    expect(readdirSync(work).filter((n) => n.startsWith(".runtime-unpack-"))).toEqual([]);
+    expect(readdirSync(work).filter((n) => n.startsWith(".moss-fetch-"))).toEqual([]);
   });
 
   test("a symlink anywhere in the runtime is refused in one line, and nothing is unpacked", async () => {
@@ -60,13 +68,13 @@ describe("fetch-runtime --from a checkout", () => {
     const { dest, work } = place();
     let message = "";
     try {
-      await fetchRuntime({ from: co.dir, pin: { repo: "waifucave/opensky", commit: co.commit, archiveSha256: "TODO-at-publication" }, dest, work });
+      await fetchRuntime({ from: co.dir, decl: at(co.commit), dest, work });
     } catch (err) {
       message = err instanceof Error ? err.message : String(err);
     }
-    expect(message).toBe("the runtime holds a symlink, src/linked.mjs: it is refused, and nothing was unpacked");
+    expect(message).toBe("what it unpacks holds a symlink, src/linked.mjs: it is refused, and nothing was unpacked");
     expect(existsSync(dest)).toBe(false);
-    expect(readdirSync(work).filter((n) => n.startsWith(".runtime-unpack-"))).toEqual([]);
+    expect(readdirSync(work).filter((n) => n.startsWith(".moss-fetch-"))).toEqual([]);
     console.log(`[opensky evidence] planted symlink: ${message}; runtime folder exists: ${existsSync(dest)}`);
   });
 
@@ -80,25 +88,21 @@ describe("fetch-runtime --from a checkout", () => {
     }) as typeof fetch;
     let message = "";
     try {
-      await fetchRuntime({ pin: { repo: "waifucave/opensky", commit: "a".repeat(40), archiveSha256: "0".repeat(64) }, dest, work, fetch: get });
+      await fetchRuntime({ decl: at("a".repeat(40), "0".repeat(64)), dest, work, fetch: get });
     } catch (err) {
       message = err instanceof Error ? err.message : String(err);
     }
     expect(urls).toEqual([`https://github.com/waifucave/opensky/archive/${"a".repeat(40)}.tar.gz`]);
-    expect(message).toContain("SHA-256 039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81, but the pin says");
+    expect(message).toContain("SHA-256 039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81, but the build file says");
     expect(existsSync(dest)).toBe(false);
     console.log(`[opensky evidence] wrong hash: ${message}`);
   });
 
-  test("without an archive hash it never downloads", async () => {
-    const { dest, work } = place();
-    let message = "";
-    try {
-      await fetchRuntime({ pin: { repo: "waifucave/opensky", commit: "0".repeat(40), archiveSha256: "TODO-at-publication" }, dest, work, fetch: (async () => { throw new Error("fetched"); }) as unknown as typeof fetch });
-    } catch (err) {
-      message = err instanceof Error ? err.message : String(err);
-    }
-    expect(message).toContain("--from");
-    expect(existsSync(dest)).toBe(false);
+  test("a build file without the archive's SHA-256 is refused before any download", () => {
+    expect(() => runtimeFetch(join(place().work, "missing.json"))).toThrow();
+    const { work } = place();
+    const file = join(work, "moss.build.json");
+    writeFileSync(file, JSON.stringify({ build: 1, fetch: { "darwin-arm64": [{ url: "https://github.com/waifucave/opensky/archive/" + "0".repeat(40) + ".tar.gz", into: "runtime" }] } }));
+    expect(() => runtimeFetch(file)).toThrow("64 lower-case hex digits");
   });
 });

@@ -12,8 +12,24 @@ export interface StreamsApiOptions {
 
 const who = (ctx: ApiCallContext) => ({ pluginId: ctx.pluginId, side: ctx.process });
 
+/** `streams.fromEngine` / `streams.intoEngine`: a named stream a core feature offers (`StreamHub.offer`), opened by a component or a
+ *  host half that holds the offer's capability (its OK granted it). The plugin never learns what feature serves it. */
+function engineOpen(o: StreamsApiOptions, dir: "from" | "into", ctx: ApiCallContext, args: readonly unknown[]): () => void {
+  const name = stringArg(args, 0, "a stream's name", 128);
+  const opts = args[1];
+  if (opts !== undefined && opts !== null && (typeof opts !== "object" || Array.isArray(opts))) throw new ContractError("invalid", "a stream's options are an object: { meta? }");
+  const found = o.hub.offerFor(name);
+  if (found === undefined) throw new ContractError("not_found", `no stream named "${name}" is offered`);
+  if (!ctx.record.granted.includes(found.offer.capability)) throw new ContractError("refused", `a stream named "${name}" is for a plugin that holds ${found.offer.capability}; its OK doesn't`);
+  const open = dir === "from" ? found.offer.from : found.offer.into;
+  if (open === undefined) throw new ContractError("not_found", `the stream "${name}" isn't offered ${dir === "from" ? "to read" : "to write"}`);
+  return open.call(found.offer, who(ctx), found.rest, listenerArg<StreamEvent>(args, 2));
+}
+
 export function streamsApi(o: StreamsApiOptions): ApiHandlers {
   return {
+    "streams.fromEngine": (ctx, args) => engineOpen(o, "from", ctx, args),
+    "streams.intoEngine": (ctx, args) => engineOpen(o, "into", ctx, args),
     "streams.accept": (ctx, args) => o.hub.accept(who(ctx), stringArg(args, 0, "a stream's name", 128), listenerArg<StreamEvent>(args, 1)),
     "streams.open": (ctx, args) => {
       const name = stringArg(args, 0, "a stream's name", 128);

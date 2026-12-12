@@ -6,17 +6,27 @@
 // below it, and nothing here is positioned out of the flow. Inside the frame there is only the placeholder, or the
 // paused tab's last picture, and only while the browser's view is not on screen (no tab, the tab not shown yet, or
 // the live view in another panel; the paused mark is a line above the frame).
-import { useEffect, useId, useState, type ReactNode } from "react";
-import { IconAlert, IconBack, IconBox, IconForward, IconGlobe, IconPause, IconPen, IconPointer, IconReload, IconStop, IconText } from "./icons";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { BEZEL, KINDS } from "./device";
+import { IconAlert, IconBack, IconBox, IconDevice, IconForward, IconGlobe, IconPause, IconPen, IconPointer, IconReload, IconRotate, IconStop, IconText } from "./icons";
 import { S } from "./strings";
 import type { AnnotateTool, BrowserChromeProps } from "./types";
 
 const TOOL_ICONS: Record<AnnotateTool, () => ReactNode> = { pointer: IconPointer, pen: IconPen, box: IconBox, text: IconText };
 
-export function BrowserChrome({ tab, live, onBack, onForward, onReload, onNavigate, onGiveBack, error, paused, frameRef, annotate }: BrowserChromeProps) {
+export function BrowserChrome({ tab, live, onBack, onForward, onReload, onNavigate, onGiveBack, error, paused, frameRef, annotate, device }: BrowserChromeProps) {
   const errorId = useId();
   // What the user is typing, while they are: it belongs to one tab, and the bar follows the page whenever there is
   // none. A page that loads or redirects under the user's typing does not take it away.
+  // The device menu is a line of the flow under the bar, open only while it is wanted: the live view covers anything
+  // drawn over the frame, so the menu never floats.
+  const [open, setOpen] = useState(false);
+  const deviceButton = useRef<HTMLButtonElement>(null);
+  /** Closes the menu and hands the keyboard back to the button that opened it. */
+  const closeMenu = () => {
+    setOpen(false);
+    deviceButton.current?.focus();
+  };
   const [draft, setDraft] = useState<{ tab: string; text: string } | null>(null);
   const typed = draft !== null && draft.tab === tab?.id ? draft.text : undefined;
   const address = typed ?? tab?.url ?? "";
@@ -28,6 +38,25 @@ export function BrowserChrome({ tab, live, onBack, onForward, onReload, onNaviga
     const result = await onNavigate(text.trim());
     if (result !== false) setDraft(null);
   };
+
+  // The frame, as it is in Fit; in a device it has the device's size, inside the bezel.
+  const frameEl = (style?: { width: number; height: number }) => (
+      <div ref={frameRef} className="cl-browser__frame" data-device={style ? "" : undefined} style={style} aria-label={tab ? S.view(tab.title) : S.noTab} aria-busy={tab?.loading || undefined} role="region">
+        {paused && !live && (
+          <button type="button" className="cl-browser__still" aria-label={S.resume} title={S.resume} onClick={paused.onResume}>
+            {paused.picture !== undefined && <img className="cl-browser__still-picture" src={paused.picture} alt="" />}
+          </button>
+        )}
+        {!paused && !live && (
+          <div className="cl-browser__placeholder">
+            <IconGlobe />
+            <p className="cl-browser__placeholder-title">{tab ? S.placeholderTitle : S.noTab}</p>
+            {tab && <p className="cl-browser__placeholder-text">{S.placeholderText}</p>}
+          </div>
+        )}
+      </div>
+  );
+  const shaped = device !== undefined && device.choice.kind !== "fit" ? device : undefined;
 
   return (
     <div className="cl-browser">
@@ -65,12 +94,43 @@ export function BrowserChrome({ tab, live, onBack, onForward, onReload, onNaviga
               }
             }}
           />
+          {device && tab && device.choice.kind !== "fit" && device.size && (
+            <span className="cl-browser__device-size" title={S.device.sizeHint} role="status">
+              {S.device.size(device.size.width, device.size.height)}
+            </span>
+          )}
           {tab?.held && onGiveBack && (
             <button type="button" className="cl-browser__give-back" title={S.giveBackHint} onClick={onGiveBack}>
               {S.giveBack}
             </button>
           )}
+          {device && tab && (
+            <button ref={deviceButton} type="button" className="cl-browser__button" aria-label={S.device.label} title={S.device.label} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+              <IconDevice />
+            </button>
+          )}
         </div>
+        {device && tab && open && (
+          <div className="cl-browser__device" role="group" aria-label={S.device.label} onKeyDown={(e) => e.key === "Escape" && closeMenu()}>
+            {KINDS.map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                className="cl-browser__device-kind"
+                aria-pressed={device.choice.kind === kind}
+                onClick={() => {
+                  device.onKind(kind);
+                  closeMenu();
+                }}
+              >
+                {S.device[kind]}
+              </button>
+            ))}
+            <button type="button" className="cl-browser__button" aria-label={S.device.rotate} title={S.device.rotate} disabled={device.choice.kind === "fit"} aria-pressed={device.choice.kind !== "fit" ? device.choice.rotated : undefined} onClick={device.onRotate}>
+              <IconRotate />
+            </button>
+          </div>
+        )}
         {error && (
           <p className="cl-browser__error" id={errorId} role="alert">
             <IconAlert />
@@ -84,20 +144,15 @@ export function BrowserChrome({ tab, live, onBack, onForward, onReload, onNaviga
           </p>
         )}
       </div>
-      <div ref={frameRef} className="cl-browser__frame" aria-label={tab ? S.view(tab.title) : S.noTab} aria-busy={tab?.loading || undefined} role="region">
-        {paused && !live && (
-          <button type="button" className="cl-browser__still" aria-label={S.resume} title={S.resume} onClick={paused.onResume}>
-            {paused.picture !== undefined && <img className="cl-browser__still-picture" src={paused.picture} alt="" />}
-          </button>
-        )}
-        {!paused && !live && (
-          <div className="cl-browser__placeholder">
-            <IconGlobe />
-            <p className="cl-browser__placeholder-title">{tab ? S.placeholderTitle : S.noTab}</p>
-            {tab && <p className="cl-browser__placeholder-text">{S.placeholderText}</p>}
+      {shaped ? (
+        <div ref={shaped.stageRef} className="cl-browser__stage">
+          <div className="cl-browser__bezel" data-device={shaped.choice.kind} style={{ padding: BEZEL }}>
+            {frameEl(shaped.size ?? { width: 0, height: 0 })}
           </div>
-        )}
-      </div>
+        </div>
+      ) : (
+        frameEl()
+      )}
       {annotate && tab && (
         <div className="cl-browser__annotate" role="toolbar" aria-label={S.annotate}>
           {(["pointer", "pen", "box", "text"] as const).map((tool) => {

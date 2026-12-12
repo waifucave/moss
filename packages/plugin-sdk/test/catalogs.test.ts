@@ -135,6 +135,15 @@ describe("the plugin API's gating", () => {
     }
   });
 
+  test("the OK card words screen.remote plainly: it watches the screens of the person's other computers and acts on them, with a warning", () => {
+    const c = CAPABILITIES.find((x) => x.name === "screen.remote")!;
+    expect(c.ok).toBe("watches the screens of your other computers and clicks and types on them for you");
+    expect(c.warns).toBe(true);
+    const asks = validateManifest({ manifest: 1, id: "my-viewer", name: "My Viewer", engines: { moss: "^1.0.0" }, client: { entry: "ui/index.js" }, capabilities: ["screen.remote"] }, { folderName: "my-viewer" });
+    expect(asks.issues.filter((i) => i.severity === "error")).toEqual([]);
+    expect(describeOk(asks)).toContain("It watches the screens of your other computers and clicks and types on them for you.");
+  });
+
   test("every capability but call: and network: gates at least one call", () => {
     const used = new Set(Object.values(API_CALLS).flatMap((i) => {
       const cap = (i as { capability?: string }).capability;
@@ -150,8 +159,10 @@ describe("the plugin API's gating", () => {
     // `audio` is the frames' autoplay and the device's speech turn (the turns catalog), not an API call either.
     // approvals.all, user.send, overlay and tray gate a window's fields, a hook and a spot (the app checks them), not a call.
     // F2's eight gate the app's door for its parts (tree-calls.ts and the composer spot's), not a plugin-API call.
+    // screen.remote gates a core feature's named streams (`streams.fromEngine` / `streams.intoEngine` on `screen.remote/<session>`): the
+    // capability is the offer's, checked by the core per name, not one fixed call's.
     const doorCaps = ["app.settings", "bots.edit", "plugins.read", "plugins.manage", "tools.permissions", "account.read", "commands.run", "sessions.start", "devices.manage", "devices.relay", "sessions.delete", "data.delete"];
-    const notCalls = ["approvals.all", "user.send", "overlay", "tray", "project.write", "plugins.watch", "logs.read", "memory.read", "routines.read", "microphone", "audio", ...doorCaps];
+    const notCalls = ["approvals.all", "user.send", "overlay", "tray", "project.write", "plugins.watch", "logs.read", "memory.read", "routines.read", "microphone", "audio", "screen.remote", ...doorCaps];
     for (const c of CAPABILITIES) if (!c.name.includes("<") && !c.name.startsWith("network:") && !notCalls.includes(c.name)) expect([c.name, used.has(c.name)]).toEqual([c.name, true]);
     expect(used.has("plugins.watch")).toBe(false);
   });

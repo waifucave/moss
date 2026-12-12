@@ -12,16 +12,13 @@ import { open, rm, statfs, type FileHandle } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isDomainBlocked, mergeDomainLists, unfetchableUrlReason, upgradeToHttps } from "@waifucave/clover-web";
-import { PUBLIC_DOWNLOAD_MAX_BYTES, TOOL_FILE_MAX_BYTES, type KeyedFetchOptions } from "@waifucave/moss-plugin-sdk";
+import { FILE_EXT_BY_TYPE, PUBLIC_DOWNLOAD_MAX_BYTES, type KeyedFetchOptions } from "@waifucave/moss-plugin-sdk";
 import type { ResourceLinkItem } from "./core-contract";
 
 export type CoreFetch = (url: string, init?: RequestInit, opts?: KeyedFetchOptions) => Promise<Response>;
 
 /** An image is at most 25 MB. */
 export const IMAGE_MAX_BYTES = 25 * 1024 * 1024;
-/** The `maxVideoMB` setting: 1024 by default, at most 2048 (audio counts as video). */
-export const VIDEO_DEFAULT_MB = 1024;
-export const VIDEO_MAX_MB = 2048;
 /** The whole WebFetch call ends at 9 minutes. */
 export const WEB_FETCH_TOTAL_MS = 9 * 60_000;
 /** A save is refused or stopped when the temp folder's volume would have under this free after it. */
@@ -36,11 +33,18 @@ const NOTES_MAX = 8;
 
 export type MediaMode = "auto" | "none" | "all";
 
-/** The `maxVideoMB` setting (a number or a string) as bytes: 1 to 2048 MB, 1024 when it isn't a usable number. */
-export function videoCapBytes(setting: unknown): number {
+/** The `maxVideoMB` setting (a number or a string) as bytes: the person's own limit, or `undefined` for none (0, the
+ *  default, and anything that isn't a number of at least 1). It never lowers quality by itself: unset, the best a site
+ *  has is saved. */
+export function videoLimitBytes(setting: unknown): number | undefined {
   const n = typeof setting === "number" ? setting : typeof setting === "string" ? Number(setting.trim()) : NaN;
-  const mb = Number.isFinite(n) && n >= 1 ? Math.min(Math.floor(n), VIDEO_MAX_MB) : VIDEO_DEFAULT_MB;
-  return Math.min(mb * 1024 * 1024, TOOL_FILE_MAX_BYTES, PUBLIC_DOWNLOAD_MAX_BYTES);
+  return Number.isFinite(n) && n >= 1 ? Math.floor(n) * 1024 * 1024 : undefined;
+}
+
+/** What one plain save of a page's media may write: the person's limit if there is one, and in any case what the core lets
+ *  one fetch read (`PUBLIC_DOWNLOAD_MAX_BYTES`, 2 GiB). A direct video link has no such cap: it is a download job. */
+export function videoCapBytes(setting: unknown): number {
+  return Math.min(videoLimitBytes(setting) ?? Infinity, PUBLIC_DOWNLOAD_MAX_BYTES);
 }
 
 /** A reason the media could not be saved; its text goes to the model as it stands. */
@@ -56,7 +60,13 @@ export interface MediaCtx {
   tmpDir: string;
   /** Free bytes on the temp folder's volume. */
   freeBytes: (dir: string) => Promise<number>;
+  /** The address the call was given (https form): what a download job is keyed on, however the page then redirects. */
+  askedUrl?: string;
+  /** When the whole call ends (epoch ms): a download job is waited for up to a little before it. */
+  deadlineAt?: number;
   videoCap: number;
+  /** The person's own `maxVideoMB` limit in bytes; `undefined` is none. */
+  videoLimit?: number;
   /** Every file this call has written and not removed: a cancel removes them. */
   written: Set<string>;
 }
@@ -93,14 +103,9 @@ const EXT_TYPES: Record<string, string> = {
   mp4: "video/mp4", m4v: "video/mp4", webm: "video/webm", mov: "video/quicktime", mkv: "video/x-matroska", mpg: "video/mpeg", ogv: "video/ogg",
   mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", wav: "audio/wav", flac: "audio/flac", oga: "audio/ogg", opus: "audio/ogg",
 };
-const TYPE_EXT: Record<string, string> = {
-  "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp", "image/avif": "avif", "image/svg+xml": "svg", "image/bmp": "bmp", "image/tiff": "tiff",
-  "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov", "video/x-matroska": "mkv", "video/mpeg": "mpg", "video/ogg": "ogv", "video/mp2t": "ts",
-  "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/aac": "aac", "audio/ogg": "oga", "audio/wav": "wav", "audio/x-wav": "wav", "audio/wave": "wav", "audio/flac": "flac", "audio/webm": "weba",
-};
 
-const mediaType = (header: string | null): string => (header ?? "").split(";")[0]!.trim().toLowerCase();
-const pathExt = (u: string): string => {
+export const mediaType = (header: string | null): string => (header ?? "").split(";")[0]!.trim().toLowerCase();
+export const pathExt = (u: string): string => {
   try {
     return /\.([a-z0-9]{1,5})$/i.exec(new URL(u).pathname)?.[1]?.toLowerCase() ?? "";
   } catch {
@@ -120,8 +125,8 @@ export function kindOf(type: string, url: string): { kind: MediaKind; type: stri
   return undefined;
 }
 
-function extFor(type: string, url: string): string {
-  const known = TYPE_EXT[type];
+export function extFor(type: string, url: string): string {
+  const known = FILE_EXT_BY_TYPE[type];
   if (known !== undefined) return known;
   const sub = type.split("/")[1]?.replace(/[^a-z0-9]/g, "").slice(0, 8);
   const fromUrl = pathExt(url);
@@ -129,7 +134,7 @@ function extFor(type: string, url: string): string {
 }
 
 /** A file name from the address: safe characters only. */
-function nameBase(url: string): string {
+export function nameBase(url: string): string {
   let last = "";
   try {
     const u = new URL(url);
@@ -445,6 +450,8 @@ export interface Saved {
   type: string;
   bytes: number;
   durationSec?: number;
+  /** More about a video a site's tool saved: its picture size and frame rate. */
+  detail?: string;
   url: string;
 }
 
@@ -551,7 +558,7 @@ export async function saveResponse(ctx: MediaCtx, res: Response, url: string, wa
 /** One line on what was saved. */
 export function describeSaved(s: Saved): string {
   const what = s.kind === "hls" ? "video (HLS stream)" : s.kind;
-  return `${what}, ${s.type}, ${fmtBytes(s.bytes)}${s.durationSec === undefined ? "" : `, ${fmtDuration(s.durationSec)} long`}`;
+  return `${what}, ${s.type}, ${fmtBytes(s.bytes)}${s.durationSec === undefined ? "" : `, ${fmtDuration(s.durationSec)} long`}${s.detail === undefined ? "" : `, ${s.detail}`}`;
 }
 
 // ---- finding media in a page -------------------------------------------------------------------------------------

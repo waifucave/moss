@@ -27,7 +27,7 @@
 import { refusedSessionRecords, tombstoneProblem } from "./deletion/tombstones";
 import type { HookSource } from "./runtime-sdk/turn-loop/hooks";
 import type { CanUseTool, Options, SandboxSettingsConfig, SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
-import { LEVELS, type AgentDefView, type Caller, type Level } from "@waifucave/moss-protocol";
+import { LEVELS, type AgentDefView, type Caller, type Level, type TabInputEvent } from "@waifucave/moss-protocol";
 import { fencedSpawner } from "./fence/fenced-process";
 import { heldChangeNotice, putAwayNotice } from "./fence/quarantine-log";
 import { peerFence, type PeerWriteFolder } from "./fence/peer-floor";
@@ -44,10 +44,12 @@ import { sdkDenyRules } from "./settings";
 import { browserAppHandlers } from "./browser/app-port";
 import { tabHandback } from "./browser/handback";
 import { browserRpcHandlers } from "./browser/rpc-handlers";
-import { browserStreamDataHandlers, browserViewerHandlers } from "./browser/methods";
+import { browserStreamDataHandlers, browserTakeHandlers, browserViewerHandlers } from "./browser/methods";
+import { RemoteTake } from "./browser/remote-take";
 import { startBrowser, type DaemonBrowser, type StartBrowserOptions } from "./browser/daemon";
 import { DEFAULT_PROXY_SETTING } from "./browser/proxy";
 import type { AppTabPort, BrowserEvent } from "./browser/service";
+import { mountScreen, type MountedScreen, type ScreenHelperChoice } from "./screen";
 import { createAgents, type AgentPauseGate, type AgentsOptions } from "./agents";
 import { pluginAgentDefinitions } from "./agents/rpc";
 import { MossApprovalBroker } from "./approvals/broker";
@@ -100,9 +102,10 @@ import { computerNodeLinks, fencingLease, type DeviceLinks } from "./links/node"
 import { linkBotRelay, linkDeliverySender, mountSessionDoors, outboxRelay, peerAgentsOf } from "./links/bot-relay";
 import { LinkOutbox } from "./links/outbox";
 import { leaseFence } from "./tree/fencing";
-import { peerSessionMethods } from "./bots/rpc";
+import { mountPeerUserMessageDoor, peerSessionMethods } from "./bots/rpc";
 import { hostForSync } from "./daemon-session-sync";
 import { SessionRecordSync } from "./sync/session-records";
+import { watchSleep } from "./lease/boot-clock";
 
 /** What the bot side needs that the daemon builds: where the bots come from and what drives their sessions. */
 export interface DaemonBotsInput {
@@ -219,6 +222,10 @@ export interface DaemonPartsInput {
   agents?: false | DaemonAgentsInput;
   /** The MOSS Browser on this computer (its tabs live in the app; the headless shell where no display is); false for none. */
   browser?: false | DaemonBrowserInput;
+  /** Watching and driving this computer's screen from another of the person's devices (`screen.*`, `packages/core/src/screen`):
+   *  served over the device links, so it needs them. The helper (`moss-screen`, beside the engine) starts only when a call
+   *  needs it; `helper` swaps it (tests), false for no screen control at all. */
+  screen?: false | { helper?: ScreenHelperChoice; idleMs?: number };
   /** Cloud computers (spec §9.2): the plugin registry's `computer` folders and its `computerProviders` handlers, run on
    *  the lease's holder only. Their cards (create, resize, delete, pair again) go through this daemon's own approval
    *  broker: nothing is created, resized or deleted without the person's answer. Without it no cloud computer runs. */
@@ -242,6 +249,9 @@ export interface DaemonBrowserInput {
   /** Whether a window that doesn't run the pages has a view of this tab it may take input on, so it may give the tab back
    *  (`browser.hold` with `held: false`; the host door's `viewing`). Left out: only the pages' owner holds and releases. */
   windowMayGiveBack?: (conn: MossConn, tab: string) => boolean;
+  /** The person's input from another device to the host that runs the pages (`host.tab.input`); false: no host here, and the
+   *  input goes as DevTools input (`browser/remote-take.ts`). */
+  hostInput?: (tab: string, events: TabInputEvent[]) => Promise<boolean>;
   /** No app runs on this computer at all; by default, never (a desktop's tabs live in its app). */
   headless?: boolean;
   /** The browser's events (`tab_changed`, `tab_closed`), for the MOSS server's core events. */
@@ -254,6 +264,8 @@ export interface DaemonParts {
   node?: ComputerNode;
   /** The MOSS Browser, when it runs here. */
   browser?: DaemonBrowser;
+  /** The screen control mounted here (`screen.*`), when it runs: its remote side (`screen.remote.*`) is what the viewer doors attach to. */
+  screen?: MountedScreen;
   bots?: BotSide;
   /** Lane K's agents, when they run here. */
   agents?: DaemonAgents;
@@ -753,11 +765,14 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           ...(agents ? { peerAgents: peerAgentsOf(agents.manager) } : {}),
           ...(links.main ? { isStale: (epoch: number, scope?: string) => links.main!.lease.isStale(epoch, scope) } : {}),
         }));
-        Object.assign(input.handlers, laneMethodHandlers(peerSessionMethods({
+        const peerMethods = peerSessionMethods({
           bots: s.bots, host: s.host, clock: input.clock, devices: links.registry, ...(s.routines ? { routines: s.routines } : {}),
           ...(input.updateGate ? { updateGate: input.updateGate } : {}),
           ...(links.main ? { computerOf: (device: string) => links.main!.computerOf(device) } : {}),
-        })));
+        });
+        Object.assign(input.handlers, laneMethodHandlers(peerMethods));
+        // The person's message to a bot's conversation this computer runs, from the computer they sent it on.
+        closers.push(mountPeerUserMessageDoor(links.transport, links.registry, peerMethods));
       }
       if (links?.main) {
         const handle = links.main;
@@ -826,6 +841,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     // other devices watch a tab of this computer: `browser.watchable` and `browser.stream` for a phone's link and `peer.call`
     // (`browserViewerHandlers`, the viewer's own calls only), streamed on this device's link, and the app's encoded chunks come
     // in on `browser.stream.data`, from the connection that runs the pages.
+    let mountedScreen: MountedScreen | undefined;
     let browser: DaemonBrowser | undefined;
     if (input.browser !== false && input.browser !== undefined) {
       const o = input.browser;
@@ -857,9 +873,40 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         const off = br.service.onEvent((e) => handback.tabEvent(e));
         closers.push(() => { off(); handback.stop(); });
       }
-      Object.assign(input.handlers, browserAppHandlers(() => br.service, o.pagesOwnerIs, o.windowMayGiveBack), browserRpcHandlers(() => br.service, (id) => grantsInForce((input.bots === false ? undefined : input.bots)?.registry.get(id)).includes("browser")));
-      if (links) br.service.serveStreams({ transport: links.transport, devices: links.registry });
+      // The person's other devices (their phone, their other computers) take a tab over and give it back: the tab held as the person,
+      // its input on a `browser.input` link stream (`browser/remote-take.ts`); the session that owns the tab is told by `handback.ts`.
+      let takeHandlers: Record<string, (conn: MossConn, params: unknown) => unknown> | undefined;
+      if (links) {
+        br.service.serveStreams({ transport: links.transport, devices: links.registry });
+        // The person's paired phones are places for the Browser tool's tabs (`browser.phone`, browser/phone.ts).
+        br.service.servePhones({ transport: links.transport, devices: links.registry, list: () => links.registry.list().filter((d) => d.kind === "phone" && d.revokedAt === undefined).map((d) => ({ device: d.id, name: d.name })), log: (line) => log(line) });
+        const take = new RemoteTake({ service: br.service, transport: links.transport, ...(o.hostInput !== undefined ? { hostInput: o.hostInput } : {}), log: (line) => log(`[browser] ${line}`) });
+        closers.push(() => take.dispose());
+        takeHandlers = laneMethodHandlers(browserTakeHandlers({ take }));
+      }
+      Object.assign(input.handlers, browserAppHandlers(() => br.service, o.pagesOwnerIs, o.windowMayGiveBack), browserRpcHandlers(() => br.service, (id) => grantsInForce((input.bots === false ? undefined : input.bots)?.registry.get(id)).includes("browser"), takeHandlers?.["browser.giveBack"]));
+      if (takeHandlers !== undefined) input.handlers["browser.take"] = takeHandlers["browser.take"]!;
       Object.assign(input.handlers, laneMethodHandlers(browserViewerHandlers({ service: br.service })), browserStreamDataHandlers(() => br.service, o.pagesOwnerIs));
+    }
+    // Remote control of this computer's screen (`screen.displays`, `screen.watch`, `screen.stop`, and the `screen.control`
+    // link stream): the person's phones and other computers watch a display and drive it over their link, as they watch a tab.
+    // No helper runs until a call needs one, and a computer with none (Windows, Linux, an engine run from source) says so.
+    if (links && input.screen !== false) {
+      const sc = input.screen;
+      const coreEvent = input.coreEvent;
+      mountedScreen = mountScreen({
+        transport: links.transport,
+        devices: links.registry,
+        ...(sc?.helper !== undefined ? { helper: sc.helper } : {}),
+        ...(sc?.idleMs !== undefined ? { tuning: { idleMs: sc.idleMs } } : {}),
+        ...(coreEvent ? { emit: (device, event) => void coreEvent(event, { to: (c) => c.caller.kind === "user" && c.caller.device === device }) } : {}),
+        // The person's own app watching another of their computers through this engine: a computer by the name on the device list.
+        remote: { deviceOf: (name) => links.registry.list().find((d) => d.revokedAt === undefined && d.runsCore && d.computer === name)?.id },
+        log: (line) => log(`[screen] ${line}`),
+      });
+      const screen = mountedScreen;
+      closers.push(() => screen.close());
+      Object.assign(input.handlers, laneMethodHandlers(screen.handlers), screen.remoteHandlers ?? {});
     }
     // The broker closes first at the stop (closers run in reverse): its open cards are cancelled and no new one is
     // raised, so nothing the bot side or the agents wait on is left hanging while they stop.
@@ -868,7 +915,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       closers.push(() => b.close());
     }
     const registry = input.bots ? input.bots.registry : undefined;
-    return { ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
+    return { ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(mountedScreen ? { screen: mountedScreen } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
   } catch (err) {
     await close();
     throw err;
@@ -899,6 +946,7 @@ export function botSideOptions(o: { b: DaemonBotsInput; links: DeviceLinks | nul
     ...(b.routines?.userTimeZone ? { userTimeZone: b.routines.userTimeZone } : {}),
     ...(b.routines?.webhookBase !== undefined ? { webhookBase: b.routines.webhookBase } : {}),
     triggers: b.registry,
+    watchSleep: (onWake) => watchSleep(() => onWake()),
     ...(node ? {
       computers: () => node.registry.list().map((c) => ({ name: c.name, level: c.level })),
       // The tree path names the computer (`home/<computer>/…`), so the tree reaches it from the path alone. It writes as

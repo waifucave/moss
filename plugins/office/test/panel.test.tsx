@@ -8,7 +8,7 @@ import { acceptChannels, type Channel, type DownloadStatus, type FilePickResult 
 import { fakeApi, fakeFiles, fakeStreams, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { PanelController } from "../client/controller";
 import { glueLoaderOf, NO_LOADER } from "../client/editor";
-import type { EditorLike, EditorStatus, HeldFile } from "../client/editor";
+import type { EditorLike, EditorStatus, HeldFile, OpenResult } from "../client/editor";
 import { OfficePanel, OfficePreview } from "../client/index";
 import { appById, type OfficeApp } from "../shared/apps";
 import type { ToHost } from "../shared/wire";
@@ -31,6 +31,7 @@ class FakeEditor implements EditorLike {
   opened: { name: string; size: number }[] = [];
   calls: { method: string; args: unknown[] }[] = [];
   saves: string[] = [];
+  saveSize = 64;
   copies: { format: string; name: string }[] = [];
   savedNames: string[] = [];
   #change = new Set<() => void>();
@@ -41,9 +42,21 @@ class FakeEditor implements EditorLike {
   becomeReady() { this.status = "ready"; this.tell(); }
   attach() {}
   async call(method: string, args: unknown[]) { this.calls.push({ method, args }); return { ok: method }; }
-  open(name: string, bytes: Uint8Array) { this.name = name; this.opened.push({ name, size: bytes.length }); this.tell(); }
-  async save(format: string) { this.saves.push(format); return { name: this.name ?? `x.${format}`, bytes: zip() }; }
-  async copy(format: string, name: string) { this.copies.push({ format, name }); return { name, bytes: zip(80) }; }
+  /** What the next open answers: shown by the editor (the default), or not. */
+  openAnswer: OpenResult = { opened: true };
+  attempts: string[] = [];
+  bound: string[] = [];
+  async open(name: string, bytes: Uint8Array): Promise<OpenResult> {
+    this.attempts.push(name);
+    if (!this.openAnswer.opened) return this.openAnswer;
+    this.name = name;
+    this.opened.push({ name, size: bytes.length });
+    this.tell();
+    return { opened: true };
+  }
+  async bindActive(name: string) { this.bound.push(name); }
+  async save(format: string) { this.saves.push(format); return { name: this.name ?? `x.${format}`, bytes: zip(this.saveSize) }; }
+  async copy(format: string, name: string) { this.copies.push({ format, name }); return { name, bytes: zip(Math.max(80, this.saveSize)) }; }
   saved(name: string) { this.savedNames.push(name); this.name = name; this.dirty = false; this.tell(); }
   hand(f: HeldFile) { for (const fn of [...this.#held]) fn(f); }
   onChange(fn: () => void) { this.#change.add(fn); return () => this.#change.delete(fn); }
@@ -54,7 +67,7 @@ const sheets = appById("gridcraft")!;
 
 /** A panel's world: the plugin API (its downloads controlled by the test), the host half's end of the channel (its
  *  writes recorded), and the picks the person makes. */
-function world(o: { status?: DownloadStatus; fetch?: () => Promise<{ base: string }>; save?: FilePickResult; openPick?: FilePickResult } = {}) {
+function world(o: { failWrite?: string; status?: DownloadStatus; fetch?: () => Promise<{ base: string }>; save?: FilePickResult; openPick?: FilePickResult } = {}) {
   const streams = fakeStreams();
   const writes: { to: unknown; size: number }[] = [];
   const hostChannels: Channel[] = [];
@@ -64,7 +77,8 @@ function world(o: { status?: DownloadStatus; fetch?: () => Promise<{ base: strin
       const m = msg as ToHost;
       if (m.op === "write") {
         writes.push({ to: m.to, size: bytes?.length ?? 0 });
-        await reply?.({ ok: true });
+        if (o.failWrite !== undefined) reply?.fail(o.failWrite);
+        else await reply?.({ ok: true });
       } else await reply?.({ ok: true });
     });
   });
@@ -73,7 +87,7 @@ function world(o: { status?: DownloadStatus; fetch?: () => Promise<{ base: strin
   const picks: { kind: string; opts: unknown }[] = [];
   const api = fakeApi({
     pluginId: "office",
-    downloads: { status: async () => status, list: async () => [], fetch: o.fetch ?? (async () => ({ base: "/_x/office/gridcraft/" })), read: (async () => { throw new Error("no read in this test"); }) as never, import: (async () => { throw new Error("no import in this test"); }) as never },
+    downloads: { status: async () => status, list: async () => [], fetch: o.fetch ?? (async () => ({ base: "/_x/office/gridcraft/" })), read: (async () => { throw new Error("no read in this test"); }) as never, program: (async () => { throw new Error("no program in this test"); }) as never, import: (async () => { throw new Error("no import in this test"); }) as never },
     host: { call: async () => ({ ok: true }) as never, on: () => () => undefined },
     streams: streams.frame(),
     files: fakeFiles({
@@ -186,10 +200,24 @@ describe("saves from the panel", () => {
     return { c, editor };
   }
 
+  test("a panel whose session becomes known after it opened opens its channel again with it, keeping its document", async () => {
+    const w = world();
+    const { c, editor } = await ready(w);
+    await c.openBytes("Budget.xlsx", zip(10), { kind: "path", path: "home/S/p/Budget.xlsx" });
+    expect((w.hostChannels[0]!.meta as { session?: string }).session).toBeUndefined();
+    c.setSession("code-1");
+    await until("the second channel", () => w.hostChannels.length === 2);
+    expect((w.hostChannels[1]!.meta as { session?: string }).session).toBe("code-1");
+    expect(c.state().session).toBe("code-1");
+    expect(c.view.name).toBe("Budget.xlsx");
+    expect(editor.opened.length).toBe(1);
+    c.dispose();
+  });
+
   test("Save writes the file it came from, in its own format, through the host half", async () => {
     const w = world();
     const { c, editor } = await ready(w);
-    c.openBytes("Budget.xlsx", zip(10), { kind: "path", path: "home/S/p/Budget.xlsx" });
+    await c.openBytes("Budget.xlsx", zip(10), { kind: "path", path: "home/S/p/Budget.xlsx" });
     const r = await c.save(true);
     expect(r).toEqual({ saved: true, name: "Budget.xlsx", to: "home/S/p/Budget.xlsx" });
     expect(editor.saves).toEqual(["xlsx"]);
@@ -222,7 +250,7 @@ describe("saves from the panel", () => {
   test("an import-only format goes to Save as… with the native extension, and the original is never written", async () => {
     const w = world({ save: { grants: [{ token: "grant:x", name: "Old.xlsx", kind: "file", access: "write" }] } });
     const { c } = await ready(w);
-    c.openBytes("Old.xls", zip(10), { kind: "path", path: "home/S/p/Old.xls" });
+    await c.openBytes("Old.xls", zip(10), { kind: "path", path: "home/S/p/Old.xls" });
     await c.save(true);
     expect((w.picks[0]!.opts as { suggestedName: string }).suggestedName).toBe("Old.xlsx");
     expect(w.writes.map((x) => x.to)).toEqual([{ kind: "grant", token: "grant:x" }]);
@@ -232,7 +260,7 @@ describe("saves from the panel", () => {
   test("a file opened with Open… is read-only: Save goes to Save as…", async () => {
     const w = world();
     const { c } = await ready(w);
-    c.openBytes("Mine.xlsx", zip(10), { kind: "grant", token: "grant:o", name: "Mine.xlsx", writable: false });
+    await c.openBytes("Mine.xlsx", zip(10), { kind: "grant", token: "grant:o", name: "Mine.xlsx", writable: false });
     await c.save(true);
     expect(w.picks.map((p) => p.kind)).toEqual(["save"]);
     expect(w.writes).toEqual([]);
@@ -242,7 +270,7 @@ describe("saves from the panel", () => {
   test("an export the editor hands over is held for Save as…: Save still writes only the open file, in its format", async () => {
     const w = world({ save: { grants: [{ token: "grant:pdf", name: "Budget.pdf", kind: "file", access: "write" }] } });
     const { c, editor } = await ready(w);
-    c.openBytes("Budget.xlsx", zip(10), { kind: "path", path: "home/S/p/Budget.xlsx" });
+    await c.openBytes("Budget.xlsx", zip(10), { kind: "path", path: "home/S/p/Budget.xlsx" });
     editor.hand({ name: "Budget.pdf", bytes: new TextEncoder().encode("%PDF-1.7 ..."), saveAs: false });
     expect(c.view.held?.name).toBe("Budget.pdf");
     expect(c.state().held).toBe("Budget.pdf");
@@ -266,13 +294,50 @@ describe("saves from the panel", () => {
     // Unsaved work is never replaced unasked, and a waiting open never replaces a document opened after it.
     editor.dirty = true;
     editor.tell();
-    expect((await host.request({ op: "open", name: "Other.xlsx" }, zip(8))).msg).toEqual({ opened: false, reason: "Budget.xlsx has unsaved changes" });
+    expect((await host.request({ op: "open", name: "Other.xlsx" }, zip(8))).msg).toEqual({ opened: false, reason: "Budget.xlsx has unsaved changes", unsaved: true });
     expect((await host.request({ op: "open", name: "Other.xlsx", discard: true }, zip(8))).msg).toEqual({ opened: true });
     expect((await host.request({ op: "open", name: "Old.xlsx", at: 0 }, zip(8))).msg).toEqual({ opened: false, reason: "Other.xlsx was opened since" });
     const r = await host.request({ op: "call", method: "execute", args: ["cell.set", { cell: "A1" }] });
     expect(r.msg).toEqual({ result: { ok: "execute" } });
     const copy = await host.request({ op: "copy", format: "csv", name: "out.csv" });
     expect(copy.bytes?.length).toBe(80);
+    c.dispose();
+  });
+
+  test("an open the editor doesn't confirm answers opened: false with its reason; the name, the save target and the note's file stay as they were", async () => {
+    const w = world();
+    const { c, editor } = await ready(w);
+    await c.openBytes("Budget.xlsx", zip(10), { kind: "path", path: "home/S/p/Budget.xlsx" });
+    const host = w.hostChannels[0]!;
+    editor.openAnswer = { opened: false, reason: "Sheets didn't show Other.xlsx as a new open document within 18 s" };
+    const r = await host.request({ op: "open", name: "Other.xlsx", path: "home/S/p/Other.xlsx" }, zip(8));
+    expect(r.msg).toEqual({ opened: false, reason: "Sheets didn't show Other.xlsx as a new open document within 18 s" });
+    expect(c.view.name).toBe("Budget.xlsx");
+    expect(c.view.target).toEqual({ kind: "path", path: "home/S/p/Budget.xlsx" });
+    expect(c.view.note).toEqual({ text: "Other.xlsx wasn't opened: Sheets didn't show Other.xlsx as a new open document within 18 s", error: true });
+    expect(c.state()).toMatchObject({ name: "Budget.xlsx", target: "home/S/p/Budget.xlsx" });
+    // A Save still writes the document that is open, to its own file.
+    expect((await c.save(true)).saved).toBe(true);
+    expect(w.writes).toEqual([{ to: { kind: "path", path: "home/S/p/Budget.xlsx" }, size: 64 }]);
+    c.dispose();
+  });
+
+  test("Open… of a file the editor doesn't show says so and keeps the open document (and its Save target)", async () => {
+    const w = world({ openPick: { grants: [{ token: "grant:o", name: "Mine.xlsx", kind: "file", access: "read", size: 4 }] } });
+    const { c, editor } = await ready(w);
+    await c.openBytes("Budget.xlsx", zip(10), { kind: "path", path: "home/S/p/Budget.xlsx" });
+    editor.openAnswer = { opened: false, reason: "not shown" };
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(zip(4))) as never;
+    try {
+      await c.open();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    expect(editor.attempts).toEqual(["Budget.xlsx", "Mine.xlsx"]);
+    expect(c.view.name).toBe("Budget.xlsx");
+    expect(c.view.target).toEqual({ kind: "path", path: "home/S/p/Budget.xlsx" });
+    expect(c.view.note).toEqual({ text: "Mine.xlsx wasn't opened: not shown", error: true });
     c.dispose();
   });
 
@@ -285,16 +350,28 @@ describe("saves from the panel", () => {
     c.dispose();
   });
 
-  test("a file over 16 MB opens with the plain word that it can't be saved yet; Save and Save as… refuse with it up front", async () => {
+  test("a file over 16 MB opens with no word about saving; Save and Save as… send all of it to the host half", async () => {
     const w = world({ save: { grants: [{ token: "grant:x", name: "Big.xlsx", kind: "file", access: "write" }] } });
     const { c, editor } = await ready(w);
-    c.openBytes("Big.xlsx", zip(17 * 1024 * 1024), { kind: "path", path: "home/S/Big.xlsx" });
-    expect(c.view.note?.text).toBe("Opened Big.xlsx. Files over 16 MB can be edited here but not saved yet.");
-    expect(await c.save(true)).toEqual({ saved: false, reason: "Files over 16 MB can be edited here but not saved yet." });
-    expect(await c.saveAs()).toEqual({ saved: false, reason: "Files over 16 MB can be edited here but not saved yet." });
-    expect(editor.saves).toEqual([]);
-    expect(w.picks).toEqual([]);
-    expect(w.writes).toEqual([]);
+    const size = 40 * 1024 * 1024;
+    editor.saveSize = size;
+    await c.openBytes("Big.xlsx", zip(17 * 1024 * 1024), { kind: "path", path: "home/S/Big.xlsx" });
+    expect(c.view.note?.text).toBe("Opened Big.xlsx.");
+    expect(await c.save(true)).toEqual({ saved: true, name: "Big.xlsx", to: "home/S/Big.xlsx" });
+    expect(await c.saveAs()).toEqual({ saved: true, name: "Big.xlsx", to: "Big.xlsx" });
+    console.log(`panel writes: ${JSON.stringify(w.writes.map((x) => x.size))}`);
+    expect(w.writes).toEqual([{ to: { kind: "path", path: "home/S/Big.xlsx" }, size }, { to: { kind: "grant", token: "grant:x" }, size }]);
+    c.dispose();
+  });
+
+  test("a write the host half fails is said as Not saved: with its reason, and the document stays unsaved", async () => {
+    const w = world({ failWrite: "Saving to Studio needs MOSS to ask you first: save it on this computer or raise the level." });
+    const { c, editor } = await ready(w);
+    await c.openBytes("Big.xlsx", zip(10), { kind: "path", path: "home/Studio/Big.xlsx" });
+    const r = await c.save(true);
+    expect(r).toEqual({ saved: false, reason: "Saving to Studio needs MOSS to ask you first: save it on this computer or raise the level." });
+    expect(c.view.note).toEqual({ text: "Not saved: Saving to Studio needs MOSS to ask you first: save it on this computer or raise the level.", error: true });
+    expect(editor.savedNames).toEqual([]);
     c.dispose();
   });
 });

@@ -292,7 +292,7 @@ export interface PluginRow {
 export interface SettingsView {
   account: { signedIn: boolean; name?: string; email?: string } | "waiting";
   /** The keys and sign-ins of the plugins that have any (models, voices): their state, never a key. */
-  signIns: { pluginId: string; name: string; index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string }[] | "waiting";
+  signIns: { pluginId: string; name: string; index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[] | "waiting";
   /** The approval level of each computer (this one first). */
   computers: { name: string; level: string }[] | "waiting";
   devices: { id: string; name: string; kind: string; here?: boolean; online?: boolean; lastSeen?: number }[] | "waiting";
@@ -358,6 +358,9 @@ export interface ModelRow {
  *  (a picture over 10 MB goes as a file). */
 export interface Attached { id: string; name: string; kind: "image" | "file"; note?: string }
 
+/** What the main process asks the window to show: a bot's conversation, or the settings page (the app menu's Settings item). */
+export type ShowWhat = { bot: string } | { page: "settings" };
+
 export interface MossBridge {
   view(): Promise<MossView>;
   onView(fn: (view: MossView) => void): () => void;
@@ -365,8 +368,8 @@ export interface MossBridge {
   showing(page: { bot: string } | { page: "plugins" | "settings" | "none" }): void;
   /** A bot's conversation the engine asked this window to show (`app.show` with `what: { kind: "bot" }`, "Open in MOSS" from
    *  MOSS Code): the one waiting when the window loads, and each after it. */
-  pendingShow(): Promise<{ bot: string } | undefined>;
-  onShow(fn: (what: { bot: string }) => void): () => void;
+  pendingShow(): Promise<ShowWhat | undefined>;
+  onShow(fn: (what: ShowWhat) => void): () => void;
   conversation(bot: string, before?: number): Promise<ConversationPage | { waiting: true }>;
   onMessage(fn: (bot: string, message: Message) => void): () => void;
   /** Sends the person's words to a bot, with the pictures and the files they picked (`pickAttachments`' and `dropAttachments`'
@@ -429,6 +432,9 @@ export interface MossBridge {
   signIn(pluginId: string, index: number, key?: string): Promise<{ state: string } | { ok: false; why: string }>;
   /** Signs out of one entry, after the person's yes on a sealed card the router places here. */
   signOut(pluginId: string, index: number): Promise<boolean>;
+  /** "Renew here instead" on a sign-in whose renewing computer is off (`renewsOn.id`): this computer renews it from then
+   *  on. `sign-in`: its token ended; `failed`: nothing changed. */
+  renewHere?(id: string): Promise<{ state: "renewed" | "sign-in" | "failed" } | { ok: false; why: string }>;
   /** Starts the waifucave account's sign-in with Discord or Google after the person's press: main opens the engine's page in
    *  their browser (https only; the window never sees it). A refusal comes back in the engine's own sentence. */
   accountSignIn(provider: "discord" | "google"): Promise<{ ok: true } | { ok: false; why: string }>;

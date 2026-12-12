@@ -82,7 +82,7 @@ async function setup(opts: { longTalk?: { bot: string; messages: number }; model
     relay: () => engine.relay(), setRelay: (c) => engine.setRelay(c),
     pairBegin: () => engine.pairBegin(), pairJoin: (c) => engine.pairJoin(c), pairCancel: () => engine.pairCancel(), removeDevice: (id) => engine.removeDevice(id),
     setPermission: (s, t, p) => engine.setPermission(s, t, p),
-    signIn: (p, i, k) => engine.signIn(p, i, k), signOut: (p, i) => engine.signOut(p, i),
+    signIn: (p, i, k) => engine.signIn(p, i, k), signOut: (p, i) => engine.signOut(p, i), renewHere: (id) => engine.renewHere(id),
     accountSignIn: (p) => startAccountSignIn(engine, p, (url) => { opened.push(url); }), accountSignOut: () => engine.accountSignOut(),
     botRecord: (id) => engine.botRecord(id), editBot: (id, patch) => engine.editBot(id, patch), models: () => engine.models(),
     setup: () => engine.setup(), setupProviders: () => engine.setupProviders(), openTerms: async () => false, setDefaultModel: (m) => engine.setDefaultModel(m), skipSetup: () => engine.skipSetup(), sandbox: () => engine.sandbox(), setUpSandbox: () => engine.setUpSandbox(),
@@ -402,6 +402,34 @@ describe("Settings", () => {
     expect(card.querySelector("[data-account-waiting]")).toBeNull();
     expect(card.querySelector("[data-account-sign-in]")).toBeNull();
     expect(card.textContent).toContain("Signed in");
+    r.unmount();
+  });
+
+  test("a key written on another computer: the engine's plugin_auth_changed makes the open Settings row say Added on <Computer>, with no reopen (key sync)", async () => {
+    const { e, engine } = await setup();
+    const draw = () => h(SettingsPage, { bots: [], devicesRev: engine.view().devicesRev ?? 0 });
+    const r = render(draw());
+    const row = () => r.container.querySelector('[data-sign-in="moss/model-anthropic#0"]');
+    await until(() => row() !== null);
+    expect(row()!.querySelector("[data-key-from]")).toBeNull();
+    // The keys stream took a key from the Studio and the engine, after its quiet moment, announced the sign-in (one event, however many records came).
+    const before = engine.view().devicesRev ?? 0;
+    e.setAuthOrigin({ from: { computer: "Studio", at: Date.now() - 5 * 60_000 }, renewsOn: { computer: "Studio", self: false, waiting: "off", id: "named:anthropic-oauth:default" } }, true);
+    await until(() => (engine.view().devicesRev ?? 0) > before);
+    await act(async () => { r.rerender(draw()); });
+    await until(() => row()?.querySelector("[data-key-from]") !== null && row()?.querySelector("[data-key-from]") !== undefined);
+    expect(row()!.querySelector("[data-key-from]")!.textContent).toBe("Added on Studio · 5 minutes ago");
+    expect(row()!.querySelector("[data-key-renews]")!.textContent).toContain("Renews on Studio, which is off");
+    // "Renew here instead" asks the engine for that sign-in by its record id.
+    await act(async () => { row()!.querySelector<HTMLButtonElement>("[data-key-renew-here]")!.click(); });
+    await until(() => callsOf(e, "signins.renewHere").length === 1);
+    expect(callsOf(e, "signins.renewHere")[0]).toEqual({ id: "named:anthropic-oauth:default" });
+    // A burst of announcements is one re-read.
+    const rev = engine.view().devicesRev ?? 0;
+    for (let i = 0; i < 20; i++) e.setAuthOrigin({ from: { computer: "Studio", at: Date.now() } }, true);
+    await until(() => (engine.view().devicesRev ?? 0) > rev);
+    await new Promise((res) => setTimeout(res, 400));
+    expect((engine.view().devicesRev ?? 0) - rev).toBe(1);
     r.unmount();
   });
 

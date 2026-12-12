@@ -1,7 +1,7 @@
 // The sidebar on the runtime: code sessions by project and app buttons from the API, and routes to the shell. MOSS
 // Code's window has no bots (spec §9.4): the sidebar reads code sessions only (`sessions.read`).
 import { computerView, fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
-import type { SessionView } from "@waifucave/moss-plugin-sdk";
+import type { ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
 import type { EntryComponent } from "../client/local";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -18,11 +18,11 @@ const SESSIONS = [
   s("code-3", { kind: "coding", root: "home/Laptop/code/tarot", title: "Spreads" }),
 ];
 
-async function mount(route: ShellRoute = { route: "agent", params: { session: "code-1" } }, opts: { list?: () => Promise<SessionView[]>; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; onWatch?: (listener: (s: SessionView) => void) => void; onClose?: (id: string) => Promise<boolean> | boolean } = {}) {
+async function mount(route: ShellRoute = { route: "agent", params: { session: "code-1" } }, opts: { list?: () => Promise<SessionView[]>; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; onWatch?: (listener: (s: SessionView) => void) => void; onClose?: (id: string) => Promise<boolean> | boolean; computers?: ComputerView[]; onComputers?: (listener: (c: ComputerView) => void) => void; listGate?: Promise<void> } = {}) {
   const core = fakeCore({ "account.status": () => ({ signedIn: true, user: { id: "u1", name: "Sam" } }), "session.delete": () => ({ applied: false, card: "card-del" }) });
   const api = fakeApi({
     sessions: { list: opts.list ?? (async () => SESSIONS), get: async (id) => SESSIONS.find((x) => x.id === id)!, watch: (l) => { opts.onWatch?.(l); return () => undefined; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined },
-    computers: { list: async () => [computerView("Studio", { device: "d1", level: "ask", link: "self", isMain: true })] },
+    computers: { list: async () => { await opts.listGate; return opts.computers ?? [computerView("Studio", { device: "d1", level: "ask", link: "self", isMain: true })]; }, watch: (l) => { opts.onComputers?.(l); return () => undefined; } },
   });
   const routes: ShellRoute[] = [];
   const runtime = runtimeWith({
@@ -213,5 +213,43 @@ describe("the sidebar lists its sessions again when the first listing fails", ()
       expect(screen.queryByText("The panels")).toBeNull();
       expect(screen.getByText("The docs")).toBeTruthy();
     } finally { LISTING.delayMs = real; }
+  });
+});
+
+describe("the link to the main computer", () => {
+  const laptop = computerView("Laptop", { device: "d1", link: "self", isMain: false });
+  const studio = (extra: Partial<ComputerView>) => computerView("Studio", { device: "d2", link: "lan", isMain: true, ...extra });
+  const banner = () => screen.queryByText(/Can't reach your main computer/);
+
+  test("the main computer offline shows its name, and the banner goes when it is back", async () => {
+    let push: (c: ComputerView) => void = () => undefined;
+    await mount(undefined, { computers: [laptop, studio({ state: "offline" })], onComputers: (l) => { push = l; } });
+    expect(banner()?.textContent).toContain("Studio");
+    await act(async () => { push(studio({ state: "online" })); await settle(); });
+    expect(banner()).toBeNull();
+  });
+
+  test("a main that goes offline while the window is open shows the banner; asleep reads the same", async () => {
+    let push: (c: ComputerView) => void = () => undefined;
+    await mount(undefined, { computers: [laptop, studio({})], onComputers: (l) => { push = l; } });
+    expect(banner()).toBeNull();
+    await act(async () => { push(studio({ state: "asleep" })); await settle(); });
+    expect(banner()?.textContent).toContain("Studio");
+  });
+
+  test("a listing that lands after the watch doesn't put the older view of the main back", async () => {
+    let push: (c: ComputerView) => void = () => undefined;
+    let release: () => void = () => undefined;
+    const late = new Promise<void>((r) => { release = r; });
+    // The listing answers only after the watch has said the main is back online.
+    await mount(undefined, { computers: [laptop, studio({ state: "offline" })], onComputers: (l) => { push = l; }, listGate: late });
+    await act(async () => { push(studio({ state: "online" })); await settle(); });
+    await act(async () => { release(); await settle(); });
+    expect(banner()).toBeNull();
+  });
+
+  test("a single computer that is its own main shows none", async () => {
+    await mount(undefined, { computers: [computerView("Studio", { device: "d1", link: "self", isMain: true })] });
+    expect(banner()).toBeNull();
   });
 });

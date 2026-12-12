@@ -81,7 +81,7 @@ import { SURFACE_MOUNTS, type HostState, type MountList } from "@waifucave/moss-
 // lane HS: end
 import { DEFAULT_PREFS, readPrefs, withLegacyHidden, writePrefs, type AppPrefs } from "./prefs";
 import { FourFingerTap, loadTouches, type TouchAddon } from "./touch-tap";
-import type { TrayState } from "./tray-menu";
+import { pairStatusLine, type TrayState } from "./tray-menu";
 import { readUiPlugins, type UiPluginExtras } from "./ui/model";
 import { CLICK_THROUGH_POLL_MS, ClickThrough, MenuGate, SendGate, sendImages, sendTarget, PointerLog, ViewFrames, checkRegions, surfaceBounds, surfacePlacement, surfaceSize, type Hold, type MenuItem, type Rect } from "./ui/brokers";
 import type { OpenTarget, SurfaceEnvironment } from "@waifucave/moss-plugin-sdk/ui/bridge";
@@ -1095,7 +1095,7 @@ async function ready(): Promise<void> {
   if (program === "code" && !headless && !preview && typeof __MOSS_TEST_BUILD__ !== "string") {
     // The app's own updates (updater.ts): packaged builds only, never a headless or test run (no network from those).
     void startUpdater({
-      packaged: app.isPackaged,
+      packaged: app.isPackaged, home,
       resourcesPath: process.resourcesPath,
       log,
       onReady: (version) => {
@@ -1449,6 +1449,8 @@ function restack(): void {
   if (next !== undefined) { expiryRestack = setTimeout(restack, Math.min(Math.max(0, next - Date.now()) + 50, 2 ** 31 - 1)); expiryRestack.unref?.(); }
 }
 let expiryRestack: ReturnType<typeof setTimeout> | undefined;
+/** Holds the setup guide's read-again message back until the engine's sign-in events pause. */
+let guideKeysTimer: ReturnType<typeof setTimeout> | undefined;
 /** The setup guide steps aside while a card waits in this window (or the old home's copy does), and is back after. */
 let guideAsideNow = false;
 function tellGuideAside(): void {
@@ -1781,6 +1783,16 @@ function makePair(): Pair {
       } else log("pair: ignored a ui_settings_changed event that isn't one");
     }
     // The engine's notices changed: the window's small pill reads them again (the main window only; the host draws none).
+    // A key's origin or a sign-in changed (key sync: the engine announces each sign-in once after a quiet moment): the setup
+    // guide's rows read again, once however many arrive.
+    if (type === "plugin_auth_changed" && program === "code") {
+      if (guideKeysTimer !== undefined) clearTimeout(guideKeysTimer);
+      guideKeysTimer = setTimeout(() => {
+        guideKeysTimer = undefined;
+        if (mainWindow !== undefined && !mainWindow.isDestroyed()) runtime.rootMessage(mainWindow.id, { type: "core-keys" });
+      }, 250);
+      (guideKeysTimer as { unref?: () => void }).unref?.();
+    }
     if (type === "notice_changed" && program === "code" && mainWindow !== undefined && !mainWindow.isDestroyed()) runtime.rootMessage(mainWindow.id, { type: "core-notices" });
     if (type === "release_changed") {
       const parsed = ReleaseChangedEvent.safeParse(params);
@@ -2212,7 +2224,7 @@ function stateChanged(s: PairState): void {
   // The root draws "Starting MOSS…" until the shell comes; once the pair has gone a long time with no daemon (and
   // again when one comes), it is asked to draw again, so it says so instead.
   if (mainWindow !== undefined && !mainWindow.isDestroyed()) runtime.rootMessage(mainWindow.id, { type: "respot" });
-  const status = s.kind === "behind" ? "Updating MOSS Code…" : s.kind === "ahead" ? "Waiting to switch to a newer MOSS…" : s.kind === "reconnecting" ? "Reconnecting to MOSS…" : s.kind === "unavailable" ? "MOSS Code isn't running" : s.kind === "starting-daemon" ? "Starting MOSS…" : s.kind === "unverified" ? "Can't verify the MOSS daemon" : undefined;
+  const status = pairStatusLine(s, pair.stuck !== undefined);
   tray?.show({ safeMode: runtime.safeMode, strings: runtime.coreStrings(), ...(status !== undefined ? { status } : {}) });
 }
 
@@ -2431,6 +2443,7 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
     dark,
     solid: dark ? "#202020" : "#F5F5F5",
     symbol: dark ? "#F2F2F2" : "#1F1F1F",
+    wayland: session_ === "wayland",
     webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: headless && invisible === undefined, offscreen: args.capture !== undefined }),
   });
   const win = new BrowserWindow(plan.options);
@@ -2441,6 +2454,7 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
   runtime.setWindowWidth(id, win.getContentBounds().width);
   win.on("resize", () => runtime.setWindowWidth(id, win.getContentBounds().width));
   if (process.platform === "darwin") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 80, end: 0 });
+  else if (process.platform === "linux" && session_ === "wayland") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 0, end: 0 }); // the system frame carries the window buttons
   win.on("closed", () => {
     runtime.closeWindow(id);
     if (mainWindow === win) mainWindow = undefined;

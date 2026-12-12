@@ -1,0 +1,295 @@
+// MOSS protocol area: remote control of a computer's screen. Built in, like the browser (not a plugin). On each
+// computer the engine runs one native helper per OS (macOS first: `moss-screen`, native/screen); the person's phones
+// and his other computers watch a display and drive it over the EXISTING device link, on link streams of their own:
+// no new port, key or pairing.
+//
+// ## The calls
+//
+// * `screen.displays`: this computer's displays, from its helper. Where there is no helper (Windows and Linux for now,
+//   or an engine run from source) the list is empty and says why (`reason`).
+// * `screen.watch { display, maxKbps?, window? }`: starts a session for the calling device and answers `{ stream, display,
+//   window }`. The computer then OPENS a link stream to that device (`screen.stream`, below). Asking again for the same
+//   display from the same device answers the same session. The computer shares ONE capture among the devices watching
+//   (one display at a time: a watch for another display while one is being watched is refused until its viewers have gone).
+// * `screen.stop { stream }`: ends the caller's own session. A session ends by itself when its link goes down, when the
+//   device is revoked, or when the helper stops. The capture runs while any viewer watches and stops with the last one.
+//
+// Who the caller is comes from the authenticated link, never from the params: a phone's `remote` link client is "the
+// user on that device"; another computer calls through `peer.call` as the person (`as.kind: "user"`). All three calls are
+// `noSessions`: a call made for a session, a plugin or the core of the calling computer is refused by `peerCallVerdict`.
+//
+// ## `screen.stream` (computer to viewer, video)
+//
+// The computer opens `link.openStream("screen.stream", "screenshots", meta)` with
+// `meta = { v: 1, stream, display, acks: true, window }` (and `relayed: true`, `mode: "stills"` on a relayed link, below). The frames are the helper's, unchanged: the browser stream's
+// frame format (`packages/core/src/browser/stream.ts`: a 16-byte header, then a config, H.264 Annex B frames or an
+// ended), a config first and then a keyframe. The viewer acknowledges each frame it decodes or drops with an ack on the
+// same stream (kind 4, the frame's timestamp, flags bit 0 = "I need a keyframe"); the computer keeps at most `window`
+// frames unacknowledged for it and drops deltas for a viewer that falls behind. One slow viewer never holds back another.
+//
+// ## A relayed link: stills, never video
+//
+// A link that runs through a relay (`LinkView.path` is `relay`) carries about 92 KB/s, which is no video. `screen.watch` then
+// answers `relayed: true` and `mode: "stills"` and the stream's meta says the same; the computer sends no H.264 to that device.
+// What it sends is still pictures: the config frame says `"codec":"jpeg"`, and each frame is one whole JPEG picture and a
+// keyframe (the browser stream's `jpeg` codec), at half the display's size, about one a second, and only when the screen
+// changed (and one every 5 seconds with no change, so a stale view is refreshed). The viewer acknowledges each picture as it
+// does a video frame; with `window` at 1 (the default on a relayed link) a slow link only makes it wait for the newest picture:
+// the stream never queues up and never stalls. A viewer shows `SCREEN_RELAY_NOTICE` while `relayed` is true. Input and the
+// cursor (`screen.control`) work as on any link: their messages are tiny.
+//
+// The capture is one for every device watching, so while a relayed device watches, the others get the stills too (their meta
+// says `mode: "stills"` without `relayed`). A device whose link falls back to a relay while it watches has the capture restarted as
+// stills for everyone watching, with a brief gap and a new config frame; a link that goes back to a direct path changes nothing
+// until the next `screen.watch` after the viewers have gone.
+//
+// ## `screen.control` (both ways, input and cursor)
+//
+// After `screen.watch` the viewer opens `link.openStream("screen.control", "control", { stream })` to the computer, for a
+// session its OWN device started (a stream for another device's session is refused, as is a second one for the same
+// session). Both ways it carries UTF-8 JSON lines: one object per line, ended by "\n", at most `SCREEN_CONTROL_LINE_MAX`
+// bytes.
+//
+// * Viewer to computer: `ScreenInput`. Coordinates are in the watched display's own POINTS, from its top-left corner
+//   (0 to the display's `width` and `height`): the computer adds the display's origin, so a viewer never needs the
+//   desktop's global layout. A position outside the display is brought to its edge. Keys are the computer's virtual key
+//   codes (macOS: Carbon's `kVK_*`), with the held modifiers named in `flags`. When the control stream ends, or the
+//   session does, every button and key still held is released.
+// * Computer to viewer: `ScreenControlEvent`. `cursor` says where the pointer is, in the same display points (it may lie
+//   outside the display when the pointer is on another one), and which shape it has; each shape is sent once, with its
+//   picture (`cursorShape`), before the first `cursor` that names it, and a viewer that opens its control stream late is
+//   sent the shapes known so far. The pointer is never in the video.
+//
+// ## The person's own app watching ANOTHER computer (`screen.remote.*`)
+//
+// The desktop app talks only to its own engine (A). The person at A watches and drives computer B's screen through it:
+// `screen.remote.displays {computer}` and `screen.remote.watch {computer, display, maxKbps?, window?}` (role `app`, the
+// person's own call) make engine A call B's `screen.displays` and `screen.watch` through `peer.call` as the person (the
+// calls are `noSessions`, which is what lets a peer's call for the person through), take B's `screen.stream` link stream
+// as it arrives, and open `screen.control` to B. The answer is B's own, passed through unchanged (`relayed` and `mode`
+// included: on a relayed link B sends stills, see above), with A's own `session`. `screen.remote.stop {session}` ends
+// both sides. A session whose app view doesn't attach within 15 seconds is stopped, and so is one whose app view ends or
+// whose connection closes.
+//
+// The bytes go to the app's view as the browser stream's frames, UNCHANGED (B's config, keyframes, deltas and ended), on
+// the engine's core streams (the app view's own `StreamHub` endpoints, one each way, the general mechanism a plugin's
+// channel uses), never a second carrier:
+//   * engine to app (the downlink): B's frames as they came, plus kind 5, `SCREEN_FRAME_EVENT`: a frame whose payload is one
+//     JSON `ScreenControlEvent` (the cursor and its shapes), timestamp 0;
+//   * app to engine (the uplink): the viewer's acks (kind 4, the frame's timestamp, flags bit 0 = "I need a keyframe"),
+//     which the engine forwards to B on its `screen.stream` unchanged, and kind 6, `SCREEN_FRAME_INPUT`: a frame whose
+//     payload is one JSON `ScreenInput` (display points of B's display), which the engine writes to B's `screen.control`.
+// A downlink that backs up has its deltas dropped until the next keyframe, with B asked for one (an ack with bit 0); the
+// dropped frames are acknowledged to B by the engine so its window moves.
+import { z } from "zod";
+import { AnyPluginId, ComputerName, Ok } from "./common";
+import { coreEvent, defineEvent, defineMethod } from "./rpc";
+import { utf16 } from "./strings";
+
+/** The link stream a session's video goes on, computer to viewer. */
+export const SCREEN_STREAM_LABEL = "screen.stream";
+/** The link stream a session's input and cursor go on, both ways. */
+export const SCREEN_CONTROL_LABEL = "screen.control";
+/** A frame of the screen link's frame format that carries one JSON `ScreenControlEvent` (engine to app view). */
+export const SCREEN_FRAME_EVENT = 5;
+/** A frame of the screen link's frame format that carries one JSON `ScreenInput` (app view to engine). */
+export const SCREEN_FRAME_INPUT = 6;
+/** The most a `screen.remote.watch` session may wait for its app view's attach. */
+export const SCREEN_REMOTE_ATTACH_MS = 15_000;
+
+/** What a viewer shows while `screen.watch` says `relayed: true`: the relay carries no video, so the computer sends still pictures. */
+export const SCREEN_RELAY_NOTICE = "Connected through a slow relay: video is not available";
+/** The largest `window` a viewer may ask for: frames in flight before the computer waits for an ack. */
+export const SCREEN_WINDOW_MAX = 8;
+/** The default `window`. */
+export const SCREEN_WINDOW_DEFAULT = 2;
+/** A line on the control stream is at most this many bytes, "\n" included: a longer one ends the stream. */
+export const SCREEN_CONTROL_LINE_MAX = 64 * 1024;
+/** The most text one `text` input carries, in UTF-16 code units. */
+export const SCREEN_TEXT_MAX = 1024;
+
+/** A display's id, as the helper names it (macOS: `CGDirectDisplayID`, an unsigned 32-bit number). */
+export const ScreenDisplayId = z.number().int().min(0).max(2 ** 32 - 1);
+
+/** One display of the computer. Points are the operating system's layout units; pixels are the display's own. */
+export const ScreenDisplay = z.object({
+  id: ScreenDisplayId,
+  /** The display's top-left corner in the computer's global layout, in points. */
+  x: z.number(),
+  y: z.number(),
+  width: z.number().positive(),
+  height: z.number().positive(),
+  pixelWidth: z.number().int().positive(),
+  pixelHeight: z.number().int().positive(),
+  /** Pixels per point (2 on a Retina display). */
+  scale: z.number().positive(),
+  main: z.boolean(),
+});
+export type ScreenDisplay = z.infer<typeof ScreenDisplay>;
+
+const Point = z.number().finite().min(-1_000_000).max(1_000_000);
+const Button = z.enum(["left", "right", "middle"]);
+const Modifier = z.enum(["shift", "control", "option", "command"]);
+
+/** One input event, viewer to computer, a line of the control stream. */
+export const ScreenInput = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("move"), x: Point, y: Point }),
+  z.object({ kind: z.literal("down"), button: Button.default("left"), x: Point, y: Point, clicks: z.number().int().min(1).max(3).default(1) }),
+  z.object({ kind: z.literal("up"), button: Button.default("left"), x: Point, y: Point, clicks: z.number().int().min(1).max(3).default(1) }),
+  /** Pixels; a wheel acts where the pointer is. */
+  z.object({ kind: z.literal("wheel"), dx: z.number().finite().min(-100_000).max(100_000), dy: z.number().finite().min(-100_000).max(100_000) }),
+  z.object({ kind: z.literal("keyDown"), code: z.number().int().min(0).max(0xffff), flags: z.array(Modifier).max(4).optional() }),
+  z.object({ kind: z.literal("keyUp"), code: z.number().int().min(0).max(0xffff), flags: z.array(Modifier).max(4).optional() }),
+  z.object({ kind: z.literal("text"), text: utf16(SCREEN_TEXT_MAX, 1) }),
+]);
+export type ScreenInput = z.infer<typeof ScreenInput>;
+
+/** One event, computer to viewer, a line of the control stream. */
+export const ScreenControlEvent = z.discriminatedUnion("ev", [
+  z.object({ ev: z.literal("cursor"), x: z.number().finite(), y: z.number().finite(), shapeId: utf16(128) }),
+  z.object({ ev: z.literal("cursorShape"), shapeId: utf16(128), /** The picture, base64 PNG. */ png: z.string().max(2 * 1024 * 1024), hotspot: z.object({ x: z.number().finite(), y: z.number().finite() }) }),
+]);
+export type ScreenControlEvent = z.infer<typeof ScreenControlEvent>;
+
+/** Why a session ended without its viewer asking: `failed` (the capture or the helper failed), `stopped` (the computer
+ *  stopped it: the helper ended the stream, or the engine is closing). */
+export const ScreenEndReason = z.enum(["failed", "stopped"]);
+export type ScreenEndReason = z.infer<typeof ScreenEndReason>;
+
+export const SCREEN_LINK_METHODS = {
+  screenDisplays: defineMethod({
+    name: "screen.displays", owner: "L", roles: ["remote", "peer"], noSessions: true,
+    params: z.object({}),
+    result: z.object({ displays: z.array(ScreenDisplay).max(64), /** Why the list is empty, when it is empty for a reason. */ reason: utf16(256).optional() }),
+    doc: "This computer's displays another of the person's devices may watch.",
+  }),
+  screenWatch: defineMethod({
+    /** Starts watching a display from the calling device, whose id the core takes from the authenticated link (never from
+     *  these params). The computer opens the `screen.stream` link stream to that device; `window` asks for more frames in
+     *  flight (default 2, at most 8: a longer round trip needs a larger one) and the answer says what the computer uses. */
+    name: "screen.watch", owner: "L", roles: ["remote", "peer"], noSessions: true,
+    params: z.object({
+      display: ScreenDisplayId,
+      maxKbps: z.number().int().min(50).max(50_000).optional(),
+      window: z.number().int().min(1).max(SCREEN_WINDOW_MAX).optional(),
+    }),
+    result: z.object({
+      stream: utf16(128, 1), display: ScreenDisplayId, window: z.number().int().min(1).max(SCREEN_WINDOW_MAX),
+      /** Present, `true`, when the link to the calling device is relayed: the computer then sends still pictures, no video, and the
+       *  viewer shows `SCREEN_RELAY_NOTICE`. Absent on a direct or LAN link. */
+      relayed: z.literal(true).optional(),
+      /** `"stills"` when the pictures are JPEG stills and not H.264 (always when `relayed`; also when another device's relay made the shared capture stills). */
+      mode: z.literal("stills").optional(),
+    }),
+    doc: "Streams a display of this computer to the calling device as video (still pictures on a relayed link), and opens its input and cursor stream.",
+  }),
+  screenStop: defineMethod({
+    name: "screen.stop", owner: "L", roles: ["remote", "peer"], noSessions: true,
+    params: z.object({ stream: utf16(128, 1) }), result: Ok,
+    doc: "Ends the calling device's own screen session.",
+  }),
+} as const;
+
+const RemoteComputer = ComputerName;
+const RemoteSession = utf16(128, 1);
+
+export const SCREEN_REMOTE_METHODS = {
+  screenRemoteDisplays: defineMethod({
+    name: "screen.remote.displays", owner: "L", roles: ["app"], userOnly: true,
+    params: z.object({ computer: RemoteComputer }),
+    result: z.object({ displays: z.array(ScreenDisplay).max(64), reason: utf16(256).optional() }),
+    doc: "The displays of another of the person's computers, asked through this one (the app's own engine).",
+  }),
+  screenRemoteWatch: defineMethod({
+    name: "screen.remote.watch", owner: "L", roles: ["app"], userOnly: true,
+    params: z.object({
+      computer: RemoteComputer,
+      display: ScreenDisplayId,
+      maxKbps: z.number().int().min(50).max(50_000).optional(),
+      window: z.number().int().min(1).max(SCREEN_WINDOW_MAX).optional(),
+      /** A plugin component of this window that will show the session: only that plugin may open it, and only with the answer's `viewer`. */
+      viewerPlugin: AnyPluginId.optional(),
+    }),
+    result: z.object({
+      /** What a plugin component of the window that started the session needs to open its streams: the stream names
+       *  `screen.remote/<session>/<viewer>`. The window hands it to its own component; no other window or plugin has it. The window
+       *  itself opens `screen.remote/<session>` through its own door and needs none. */
+      viewer: utf16(128, 1),
+      /** This engine's own id for the session: what the app's view attaches its streams to, and stops. */
+      session: RemoteSession,
+      computer: RemoteComputer,
+      display: ScreenDisplayId,
+      window: z.number().int().min(1).max(SCREEN_WINDOW_MAX),
+      /** The other computer's own `relayed` and `mode`, passed through unchanged. */
+      relayed: z.literal(true).optional(),
+      mode: z.literal("stills").optional(),
+    }),
+    doc: "Watches and drives a display of another of the person's computers from this one's app, through this engine.",
+  }),
+  screenRemoteStop: defineMethod({
+    name: "screen.remote.stop", owner: "L", roles: ["app"], userOnly: true,
+    params: z.object({ session: RemoteSession }), result: Ok,
+    doc: "Ends a screen.remote session on both computers.",
+  }),
+} as const;
+
+// ## The app window's door to the engine's named streams (`stream.*`)
+//
+// A core feature may offer a named stream (`StreamHub.offer`): the screen offers `screen.remote/<session>`, `from` (the engine
+// writes the frames, the viewer reads) and `into` (the viewer writes its acks and inputs, the engine reads). A plugin's component
+// or host half opens one through the plugin API (`streams.fromEngine`, `streams.intoEngine`, capability `screen.remote`). The app's own window, the person's own connection, opens one here, by the same name and direction,
+// through the same hub and its flow control, and no second carrier:
+//   * `stream.open {name, dir}` answers `{stream}`. `dir: "from"`: the engine writes and the window reads; its pieces come as
+//     `stream.event` notifications (`{stream, type: "chunk", data: base64}`, then `end` or `aborted` with a reason) and the window
+//     acknowledges what it consumed with `stream.ack {stream, bytes}`: the engine sends no more than a window ahead.
+//     `dir: "into"`: the window writes with `stream.write {stream, data: base64}` (at most 32 KiB a piece; the answer comes when the
+//     hub has room: the back-pressure) and ends with `stream.end`.
+//   * `stream.cancel {stream, reason?}` ends either direction. A window's closing ends every stream it opened.
+export const STREAM_EVENT_NOTIFICATION = "stream.event";
+/** A piece a window writes, base64, at most (32 KiB of bytes). */
+export const STREAM_WRITE_B64_MAX = Math.ceil((32 * 1024) / 3) * 4;
+const StreamId = utf16(128, 1);
+
+export const STREAM_DOOR_METHODS = {
+  streamOpen: defineMethod({
+    name: "stream.open", owner: "L", roles: ["app"], userOnly: true, windowOnly: true,
+    params: z.object({ name: utf16(128, 1), dir: z.enum(["from", "into"]) }),
+    result: z.object({ stream: StreamId }),
+    doc: "Opens a stream a core feature offers by name, for the app's own window: read what the engine writes (`from`) or write what it reads (`into`).",
+  }),
+  streamWrite: defineMethod({
+    name: "stream.write", owner: "L", roles: ["app"], userOnly: true, windowOnly: true,
+    params: z.object({ stream: StreamId, data: z.string().max(STREAM_WRITE_B64_MAX) }), result: Ok,
+    doc: "One piece of a stream the window writes (base64, at most 32 KiB); answered when the engine has room.",
+  }),
+  streamAck: defineMethod({
+    name: "stream.ack", owner: "L", roles: ["app"], userOnly: true, windowOnly: true,
+    params: z.object({ stream: StreamId, bytes: z.number().int().min(1).max(2 ** 31) }), result: Ok,
+    doc: "The window consumed this many bytes of a stream it reads: the engine may send more.",
+  }),
+  streamEnd: defineMethod({
+    name: "stream.end", owner: "L", roles: ["app"], userOnly: true, windowOnly: true,
+    params: z.object({ stream: StreamId }), result: Ok,
+    doc: "The window has written all of a stream it writes.",
+  }),
+  streamCancel: defineMethod({
+    name: "stream.cancel", owner: "L", roles: ["app"], userOnly: true, windowOnly: true,
+    params: z.object({ stream: StreamId, reason: utf16(256).optional() }), result: Ok,
+    doc: "Ends a stream from the window's side; the engine's end is told why.",
+  }),
+} as const;
+
+export const ScreenEndedEvent = coreEvent("screen_ended", { stream: utf16(128, 1), display: ScreenDisplayId, reason: ScreenEndReason, message: utf16(256).optional() });
+
+export const SCREEN_EVENTS = {
+  screenEnded: defineEvent({
+    /** A session ended without its viewer asking (the helper stopped, the capture failed, or the helper isn't there any
+     *  more). Sent to the session's device only, and only to a phone (role `remote`): a viewer on another computer, which calls through `peer.call` and has no connection of its own here, learns the same from the video stream's own `ended` frame, which every viewer gets. */
+    type: "screen_ended", owner: "L", roles: ["remote"], schema: ScreenEndedEvent,
+    fixture: { type: "screen_ended", ts: 1781270000000, stream: "sc_k3x9a7mq2c4d", display: 1, reason: "failed", message: "the screen helper stopped" },
+    doc: "A screen session ended on its own.",
+  }),
+} as const;
+
+/** The area's methods: the three another device calls on this computer, and the three the app calls on its own engine. */
+export const SCREEN_METHODS = { ...SCREEN_LINK_METHODS, ...SCREEN_REMOTE_METHODS, ...STREAM_DOOR_METHODS } as const;

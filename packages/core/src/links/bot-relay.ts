@@ -3,6 +3,11 @@
 //
 // * **The user's message** goes as `peer.session.send` (relay.ts), as its device sent it, signature and all; the
 //   computer running the bot checks the signature and decides whether the turn is the user's.
+//   The same door takes the person's message for any other session the receiving computer runs (an agent, a coding session;
+//   a side thread answers as it does the person's own message there, that it takes none): only from a paired, unrevoked
+//   computer of his, with the same checks (rpc.ts `peerSessionMethods`). The sender tries it through the offline window like
+//   any message (outbox.ts `sendUser`: in memory, never written or held, every try the same params) and is told "Not delivered:
+//   <computer> is off" past it; a bot's conversation still goes at once and is kept as a draft.
 // * **Another session's message** (a bot's `SendMessage`, a routine's result, an agent's report) goes as the link's own
 //   `link.session.deliver`. The receiver takes it only from a paired computer, and only as what it says it is (a bot's
 //   or a routine's message is never the user's: lane D's host keeps `originOf`):
@@ -34,8 +39,8 @@ import type { LinkTransport } from "../contracts/link-transport";
 import type { DeliveredInput, Disposition } from "../contracts/session-host";
 import type { FileDeviceRegistry } from "../devices/registry";
 import { type CallFence, fenceOf } from "./peer-call";
-import { failureOf, type DeliverySender, type LinkOutbox } from "./outbox";
-import { relayUserMessage, type RelayParams } from "./relay";
+import { failureOf, mayHaveLanded, notDeliveredOff, OUTBOX_USER_ANSWER_MS, type DeliverySender, type LinkOutbox } from "./outbox";
+import type { RelayParams } from "./relay";
 import { fromPeer } from "../sessions/exchange-depth";
 
 /** The link's own request for another session's message to a session on the receiving computer. */
@@ -54,6 +59,9 @@ const DELIVERY_TIMEOUT_MS = 30_000;
 export interface LinkBotRelay {
   sendUser(computer: string, session: string, p: { message: RelayParams["message"]; device: string; sentAt: number }): Promise<{ seq: number }>;
   deliver(computer: string, session: string, input: DeliveredInput): Promise<{ disposition: Disposition; seq: number }>;
+  /** The person's message to a session other than a bot's conversation that runs on `computer` (an agent, a coding session):
+   *  tried through the offline window and then refused "Not delivered: <computer> is off" (outbox.ts `sendUser`); never held. */
+  sendUserToSession?(computer: string, session: string, p: { message: RelayParams["message"]; device: string; sentAt: number }): Promise<{ seq: number }>;
 }
 
 /** The device a computer's tree name names, among the paired computers. */
@@ -77,6 +85,37 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
       const link = await o.transport.connect(device(computer));
       return link.request<{ disposition: Disposition; seq: number }>(SESSION_DELIVER, { id: session, computer: o.self(), deliveryId: x.deliveryId, input: wireInput(input), ...(x.fence ? { fence: x.fence } : {}) }, { timeoutMs });
     },
+    async sendUser(computer, session, p, x) {
+      const id = deviceOfComputer(o.registry, computer);
+      if (!id) throw new ContractError("refused", `Not delivered: ${computer} was removed from your computers`);
+      // The time the try may take counts from here, the dial included: what the dial used is not given to the request again.
+      const began = performance.now();
+      const link = await o.transport.connect(id).catch((err: unknown) => {
+        if (err instanceof ContractError && err.detail?.["revoked"] === true) throw new ContractError("refused", `Not delivered: ${computer} has removed this computer from your computers`);
+        throw err;
+      });
+      const left = x?.timeoutMs === undefined ? timeoutMs : Math.min(timeoutMs, x.timeoutMs - (performance.now() - began));
+      // Nothing was sent: the dial took the whole time, so it can't have landed.
+      if (left < 1) throw new ContractError("computer_offline", `${computer} couldn't be reached in time`);
+      try {
+        // Bounded as every try is: a hung answer is a try that may have landed, and the window then decides.
+        return await link.request<{ seq: number }>(DEVICES_METHODS.peerSessionDeliver.name, relayParams(session, p), { timeoutMs: Math.floor(left) });
+      } catch (err) {
+        // An older MOSS takes this door for a bot's conversation only, and says so.
+        if (err instanceof ContractError && err.code === "refused" && err.message.includes("reaches only a bot's main conversation")) {
+          throw new ContractError("refused", `Not delivered: ${computer}'s MOSS is older and can't take a message for ${session} from another computer; update MOSS on ${computer}, then send it again`);
+        }
+        if (!servesNo(err, DEVICES_METHODS.peerSessionDeliver.name)) throw err;
+        // No door for the person's message there: an older MOSS (it has the delivery door, not this one), or a computer whose doors are down
+        // (starting or stopping: that computer's to come back from). The probe is held to what is left of the try's time, so the answer
+        // still comes inside the send's limit.
+        const spare = x?.timeoutMs === undefined ? timeoutMs : Math.min(timeoutMs, x.timeoutMs - (performance.now() - began));
+        if (spare < 1) throw err;
+        const older = await link.request(SESSION_DELIVER, {}, { timeoutMs: Math.floor(spare) }).then(() => true, (probe: unknown) => failureOf(probe) === "final");
+        if (older) throw new ContractError("refused", `Not delivered: ${computer}'s MOSS is older and can't take a message for ${session} from another computer; update MOSS on ${computer}, then send it again`);
+        throw err;
+      }
+    },
     async stop(computer, session, reason, x) {
       const link = await o.transport.connect(device(computer));
       try {
@@ -98,6 +137,13 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
   };
 }
 
+/** The params of one relay of the person's message (the same on every try; checked as `relayUserMessage` checks them). */
+function relayParams(session: string, p: { message: RelayParams["message"]; device: string; sentAt: number }): RelayParams {
+  const parsed = DEVICES_METHODS.peerSessionDeliver.params.safeParse({ id: session, message: p.message, device: p.device, sentAt: p.sentAt });
+  if (!parsed.success) throw new ContractError("invalid", "peer.session.send: bad params");
+  return parsed.data;
+}
+
 /** The receiving transport's own answer that it serves no `method` (links/transport.ts `serve`). */
 function servesNo(err: unknown, method: string): boolean {
   return err instanceof ContractError && err.code === "not_found" && err.message.includes(`serves no \`${method}\``);
@@ -111,7 +157,7 @@ function wireInput(input: DeliveredInput): DeliveredInput {
 
 /** `fence`: this computer's lease token (`MainLease.fence()`), stamped on every message it delivers for its bots.
  *  `self`: this computer's tree name, which the receiver checks against the link's peer. */
-export function linkBotRelay(o: { transport: Pick<LinkTransport, "connect">; registry: Pick<FileDeviceRegistry, "list">; self: () => string; fence?: () => CallFence }): LinkBotRelay {
+export function linkBotRelay(o: { transport: Pick<LinkTransport, "connect">; registry: Pick<FileDeviceRegistry, "list">; self: () => string; fence?: () => CallFence; /** How long the person's message is tried at most (`OUTBOX_USER_ANSWER_MS`); tests shorten it. */ userAnswerMs?: number }): LinkBotRelay {
   const device = (computer: string): string => {
     const id = deviceOfComputer(o.registry, computer);
     if (!id) throw new ContractError("bot_asleep", `${computer} isn't a paired computer`);
@@ -123,8 +169,32 @@ export function linkBotRelay(o: { transport: Pick<LinkTransport, "connect">; reg
     throw err;
   };
   return {
-    sendUser: (computer, session, p) =>
-      relayUserMessage(o.transport, device(computer), { id: session, message: p.message, device: p.device, sentAt: p.sentAt }).catch((e: unknown) => asleep(computer, e)),
+    async sendUser(computer, session, p) {
+      const peer = device(computer);
+      const params = relayParams(session, p);
+      // The apps give a send 30 s and then keep the draft, so the answer always comes within the limit counted from the send's start (the
+      // dial included), each request given what is left of it: a message that landed late would otherwise be sent again under a new id.
+      const began = performance.now();
+      const limit = o.userAnswerMs ?? OUTBOX_USER_ANSWER_MS;
+      const left = () => Math.floor(limit - (performance.now() - began));
+      const link = await o.transport.connect(peer).catch((err: unknown) => asleep(computer, err));
+      // Nothing was sent: the dial took the whole time.
+      if (left() < 1) return asleep(computer, new ContractError("offline", `${computer} couldn't be reached in time`));
+      try {
+        return await link.request<{ seq: number }>(DEVICES_METHODS.peerSessionDeliver.name, params, { timeoutMs: left() });
+      } catch (e) {
+        // The request went out and its answer didn't come: it may have landed, so never "asleep" (the draft would be sent again).
+        if (mayHaveLanded(e)) throw notDeliveredOff(computer, e, { mayHaveLanded: true });
+        if (!servesNo(e, DEVICES_METHODS.peerSessionDeliver.name)) return asleep(computer, e);
+        // No door for the person's message there: an older MOSS, which has the delivery door and not this one (it answers a
+        // request that is no message as such, "invalid", and does nothing), or a computer whose doors are down (starting or
+        // stopping), which is asleep as far as the person is concerned.
+        if (left() < 1) return asleep(computer, new ContractError("offline", `${computer} serves no message door`));
+        const older = await link.request(SESSION_DELIVER, {}, { timeoutMs: left() }).then(() => true, (probe: unknown) => failureOf(probe) === "final");
+        if (older) throw new ContractError("refused", `Not delivered: ${computer}'s MOSS is older and can't take a message from another computer; update MOSS on ${computer}, then send it again`);
+        return asleep(computer, new ContractError("offline", `${computer} serves no message door`));
+      }
+    },
     async deliver(computer, session, input) {
       try {
         const link = await o.transport.connect(device(computer));
@@ -367,6 +437,7 @@ export function outboxRelay(relay: LinkBotRelay, outbox: LinkOutbox | undefined)
   if (outbox === undefined) return relay;
   return {
     sendUser: (computer, session, p) => relay.sendUser(computer, session, p),
+    sendUserToSession: (computer, session, p) => outbox.sendUser(computer, session, p),
     deliver: (computer, session, input) => outbox.deliver(computer, session, input),
     stop: (computer, session, reason, o) => outbox.stop(computer, session, reason, o),
     attach: (hooks) => outbox.attach(hooks),

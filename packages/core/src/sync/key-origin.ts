@@ -21,6 +21,8 @@ export interface KeyRenewsOn {
   self: boolean;
   /** `off`: the renewing computer can't be reached and no main lease lets this one take over. */
   waiting?: "off";
+  /** With `off`: the sign-in's record id, which `signins.renewHere` takes (the row's "Renew here instead"). */
+  id?: string;
 }
 
 export interface KeyOrigins {

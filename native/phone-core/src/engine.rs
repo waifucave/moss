@@ -336,6 +336,35 @@ pub struct AskQuestion {
     pub asked_at: i64,
 }
 
+/// How a background agent ended (`agent_finished`'s `stopReason`). A value this build doesn't know is `Other`: the app
+/// says "ended" for it, never "finished".
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum AgentEnd {
+    EndTurn,
+    Refusal,
+    Cancelled,
+    Stopped,
+    Stalled,
+    SignIn,
+    Crashed,
+    Error,
+    Other { value: String },
+}
+
+fn agent_end(reason: Option<&str>) -> AgentEnd {
+    match reason {
+        Some("end_turn") => AgentEnd::EndTurn,
+        Some("refusal") => AgentEnd::Refusal,
+        Some("cancelled") => AgentEnd::Cancelled,
+        Some("stopped") => AgentEnd::Stopped,
+        Some("stalled") => AgentEnd::Stalled,
+        Some("sign-in") => AgentEnd::SignIn,
+        Some("crashed") => AgentEnd::Crashed,
+        Some("error") => AgentEnd::Error,
+        x => AgentEnd::Other { value: x.map(other).unwrap_or_default() },
+    }
+}
+
 /// What one event of a session's log is, for a conversation. Kinds a conversation doesn't draw (tool calls, deltas,
 /// status records) are `Other` with their type, never dropped silently.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -352,8 +381,11 @@ pub enum ItemKind {
     FromSession { text: String },
     /// A plugin's message (`plugin_message`).
     FromPlugin { text: String },
-    /// An agent's message or its last word (`agent_message`, `agent_finished`).
-    Agent { text: String },
+    /// A background agent's message while it works (`agent_message`): `agent` is its session id. It has no end.
+    Agent { agent: Option<String>, text: String },
+    /// A background agent's end (`agent_finished`): its session id, its backend (`claude-code`, as the engine says it:
+    /// the app names it), how it ended and its report (empty when it left none).
+    AgentFinished { agent: Option<String>, backend: Option<String>, end: AgentEnd, text: String },
     /// A routine's result (`routine_result`).
     Routine { name: Option<String>, text: String },
     /// A note (`note`).
@@ -451,6 +483,11 @@ pub fn open_questions(r: &Value) -> Result<Vec<AskQuestion>, CoreError> {
     Ok(arr(r, "open").iter().take(4).filter_map(|o| ask(o, get(o, "seq").and_then(Value::as_u64)?, int(o, "askedAt").unwrap_or(0))).collect())
 }
 
+/// The session id of the agent an `agent_message` / `agent_finished` is about.
+fn agent_id(v: &Value) -> Option<String> {
+    raw_str(v, "agent").filter(|a| is_session_id(a)).map(str::to_string)
+}
+
 pub fn session_item(v: &Value) -> Option<SessionItem> {
     let kind_name = raw_str(v, "type")?;
     let session = raw_str(v, "sessionId").filter(|s| is_session_id(s))?.to_string();
@@ -462,7 +499,13 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
         "bot_message" => ItemKind::FromBot { bot: raw_str(v, "from").filter(|b| is_bot_id(b)).map(str::to_string), text: msg("text")? },
         "session_message" => ItemKind::FromSession { text: msg("text")? },
         "plugin_message" => ItemKind::FromPlugin { text: msg("text")? },
-        "agent_message" | "agent_finished" => ItemKind::Agent { text: msg("text").unwrap_or_default() },
+        "agent_message" => ItemKind::Agent { agent: agent_id(v), text: msg("text").unwrap_or_default() },
+        "agent_finished" => ItemKind::AgentFinished {
+            agent: agent_id(v),
+            backend: value(v, "backend", 128),
+            end: agent_end(raw_str(v, "stopReason")),
+            text: msg("text").unwrap_or_default(),
+        },
         "routine_result" => ItemKind::Routine { name: text(v, "name", 200), text: msg("text").unwrap_or_default() },
         "note" => ItemKind::Note { label: text(v, "label", 200).filter(|l| !l.trim().is_empty()), text: msg("text").unwrap_or_default() },
         "agent_error" => ItemKind::TurnError { text: text(v, "message", 2000).unwrap_or_default() },
@@ -558,6 +601,20 @@ pub fn backend(v: &Value) -> Option<AgentBackend> {
     })
 }
 
+/// A faster mode of another listed model (`variantOf`): `model` is the base model's id, `label` the provider's own word
+/// for the mode ("fast"). Picking the mode sets the model to the mode row's own id.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct VariantOf {
+    pub model: String,
+    pub label: String,
+}
+
+/// `variantOf` when whole: a base model id and a label, each readable and within the protocol's length.
+fn variant_of(m: &Value) -> Option<VariantOf> {
+    let v = get(m, "variantOf")?;
+    Some(VariantOf { model: value(v, "model", 200)?, label: value(v, "label", 32).filter(|l| !l.trim().is_empty())? })
+}
+
 /// A model on offer, with its effort levels.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ModelOption {
@@ -565,11 +622,19 @@ pub struct ModelOption {
     pub name: String,
     pub efforts: Vec<String>,
     pub default_effort: Option<String>,
+    /// Set when this row is a faster mode of another model.
+    pub variant_of: Option<VariantOf>,
 }
 
 fn model_option(m: &Value) -> Option<ModelOption> {
     let id = value(m, "id", 200)?;
-    Some(ModelOption { name: text(m, "name", 200).unwrap_or_else(|| id.clone()), efforts: strings(m, "efforts", 32), default_effort: value(m, "defaultEffort", 32), id })
+    Some(ModelOption {
+        name: text(m, "name", 200).unwrap_or_else(|| id.clone()),
+        efforts: strings(m, "efforts", 32),
+        default_effort: value(m, "defaultEffort", 32),
+        variant_of: variant_of(m),
+        id,
+    })
 }
 
 /// What a backend may be started with (`agent.options`).
@@ -649,6 +714,8 @@ pub struct ModelEntry {
     pub default_effort: Option<String>,
     pub images: bool,
     pub signed_in: bool,
+    /// Set when this row is a faster mode of another model.
+    pub variant_of: Option<VariantOf>,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -671,6 +738,7 @@ pub fn models(r: &Value) -> ModelsList {
                 default_effort: value(m, "defaultEffort", 32),
                 images: boolean(m, "images").unwrap_or(false),
                 signed_in: boolean(m, "signedIn").unwrap_or(false),
+                variant_of: variant_of(m),
                 id,
             })
         })
@@ -1135,7 +1203,10 @@ impl SessionItem {
     pub fn size(&self) -> usize {
         let kind = match &self.kind {
             ItemKind::User { text, device, answers_question } => text.len() + opt(device) + opt(answers_question),
-            ItemKind::Assistant { text } | ItemKind::FromSession { text } | ItemKind::FromPlugin { text } | ItemKind::Agent { text } | ItemKind::TurnError { text } => text.len(),
+            ItemKind::Assistant { text } | ItemKind::FromSession { text } | ItemKind::FromPlugin { text } | ItemKind::TurnError { text } => text.len(),
+            ItemKind::Agent { agent, text } => opt(agent) + text.len(),
+            ItemKind::AgentFinished { agent, backend, end, text } =>
+                opt(agent) + opt(backend) + text.len() + if let AgentEnd::Other { value } = end { value.len() } else { 0 },
             ItemKind::FromBot { bot, text } => opt(bot) + text.len(),
             ItemKind::Routine { name, text } => opt(name) + text.len(),
             ItemKind::Note { label, text } => opt(label) + text.len(),

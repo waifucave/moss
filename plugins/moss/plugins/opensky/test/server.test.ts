@@ -66,8 +66,8 @@ function fakeHelper(socket: string): Promise<string[]> {
 }
 
 /** The server started as the engine starts it, and a request/answer over its stdio (newline-delimited JSON-RPC). */
-function startServer(socket: string, dataDir: string) {
-  const fill = { plugin: root, data: dataDir, helper: { socket, data: join(temp, "helper-data") }, setting: () => undefined, secret: () => undefined };
+function startServer(socket: string, dataDir: string, plugin = root) {
+  const fill = { plugin, data: dataDir, helper: { socket, data: join(temp, "helper-data") }, setting: () => undefined, secret: () => undefined };
   const args = (entry.args ?? []).map((a) => interpolate(a, fill));
   const env = Object.fromEntries(Object.entries(entry.env).map(([k, v]) => [k, interpolate(v, fill)]));
   const child = spawn(interpolate(entry.command, fill), args, {
@@ -131,6 +131,26 @@ describe("the OpenSky stdio server, started as the engine starts it", () => {
     expect(text).toContain("[\"TextEdit\"]");
     expect(seen).toContain("list_apps");
     console.log(`[opensky evidence] js listApps over the fake helper socket: helper saw ${JSON.stringify([...new Set(seen)])}`);
+  }, 60_000);
+
+  row("with no src/browser in the runtime, MOSS mode starts and a js call answers", async () => {
+    // The plugin as the release ships it: its launcher and the runtime the build file keeps, src/browser left out.
+    const plugin = join(temp, "shipped");
+    cpSync(join(root, "bin"), join(plugin, "bin"), { recursive: true });
+    cpSync(RUNTIME_DIR, join(plugin, "runtime"), { recursive: true });
+    rmSync(join(plugin, "runtime", "src", "browser"), { recursive: true, force: true });
+    expect(existsSync(join(plugin, "runtime", "src", "browser"))).toBe(false);
+    const socket = join(temp, "b.sock");
+    const dataDir = join(temp, "data-shipped");
+    mkdirSync(dataDir, { recursive: true });
+    mkdirSync(join(temp, "tmp"), { recursive: true });
+    await fakeHelper(socket);
+    const s = startServer(socket, dataDir, plugin);
+    const init = await s.call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "moss-test", version: "0" } }) as { result: { serverInfo: { name: string } } };
+    expect(init.result.serverInfo.name).toBe("opensky");
+    const js = await s.call("tools/call", { name: "js", arguments: { code: "nodeRepl.write(String(1 + 1))" } }, 30_000) as { result: { content: { type: string; text?: string }[]; isError?: boolean } };
+    const text = js.result.content.filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n");
+    expect([js.result.isError === true, text.includes("2")]).toEqual([false, true]);
   }, 60_000);
 
   row("without the helper's socket it refuses to start (exit 2)", async () => {

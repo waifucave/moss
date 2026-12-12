@@ -6,7 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describeOk, validateManifest } from "@waifucave/moss-plugin-sdk";
-import { PIN_FILE, readPin, RUNTIME_PATHS } from "../scripts/fetch-runtime";
+import { archiveCommit, BUILD_FILE_PATH, runtimeFetch } from "../scripts/fetch-runtime";
+import { parseBuildFile } from "../../../../../scripts/release/plugin-staging.ts";
+import { pluginSigningPlan } from "../../../../../scripts/release/plugin-signing.ts";
 import { buildArgs, HELPER_DIR, parse } from "../scripts/build-helper";
 
 const root = join(import.meta.dir, "..");
@@ -29,7 +31,7 @@ describe("moss.json", () => {
   });
 
   test("its helper is OpenSky Helper.app in its own folder, asking for Accessibility and Screen Recording", () => {
-    expect(manifest.helper).toEqual({ bin: { "darwin-arm64": "helper/OpenSky Helper.app" }, permissions: ["accessibility", "screen-recording"] });
+    expect(manifest.helper).toEqual({ bin: { "darwin-arm64": "helper/OpenSky Helper.app" }, identifier: { "darwin-arm64": "com.waifucave.opensky.helper" }, permissions: ["accessibility", "screen-recording"] });
     expect([report.helperApp, report.helperPermissions]).toEqual(["OpenSky Helper.app", ["accessibility", "screen-recording"]]);
     // Where scripts/build-helper.ts puts the app.
     expect(join(HELPER_DIR, "OpenSky Helper.app")).toBe(join(root, manifest.helper.bin["darwin-arm64"]));
@@ -39,6 +41,7 @@ describe("moss.json", () => {
     const ok = describeOk(report, { os: "macos" });
     expect(ok).toContain("Careful: it starts its own app, OpenSky Helper.app, outside MOSS's sandbox, with your own access (your files, your network and your sign-ins), and its programs talk to it.");
     expect(ok).toContain("Careful: OpenSky Helper.app asks macOS for Accessibility and Screen Recording; what you allow it there, you allow this plugin.");
+    expect(ok).toContain("Runs code the bot writes.");
     console.log(`[opensky evidence] OK card: ${JSON.stringify(ok)}`);
   });
 
@@ -53,7 +56,7 @@ describe("moss.json", () => {
     expect(launcher).toContain('cli="$dir/../runtime/src/cli.mjs"');
     expect(statSync(join(root, "bin", "opensky")).mode & 0o111).toBe(0o111);
     // The CLI it runs is one of the runtime's files.
-    expect(RUNTIME_PATHS).toContain("src");
+    expect(runtimeFetch().include).toContain("src");
   });
 
   test("the release build takes it as it is, and the launcher stays executable through the build and the engine's staging", async () => {
@@ -94,12 +97,23 @@ describe("moss.json", () => {
   });
 });
 
-describe("the runtime pin and the scripts", () => {
-  test("the pin names the public repository, a full commit and the archive's SHA-256", () => {
-    const pin = readPin(PIN_FILE);
-    expect(pin.repo).toBe("waifucave/opensky");
-    expect(pin.commit).toMatch(/^[0-9a-f]{40}$/);
-    expect(pin.archiveSha256).toMatch(/^[0-9a-f]{64}$/);
+describe("the build file, the pin and the scripts", () => {
+  test("the build file pins the public repository's archive at one commit by its SHA-256, keeps src/browser out, and runs code the bot writes only from runtime/", () => {
+    const decl = runtimeFetch();
+    expect(archiveCommit(decl.url).repo).toBe("waifucave/opensky");
+    expect(archiveCommit(decl.url).commit).toMatch(/^[0-9a-f]{40}$/);
+    expect(decl.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect([decl.into, decl.include, decl.exclude]).toEqual(["runtime", ["src", "package.json", "LICENSE", "NOTICE", "drivers/macos/SkyDriver.swift", "scripts/build-helper.mjs"], ["src/browser"]]);
+    expect(manifest.botCode).toEqual(["runtime"]);
+    console.log(`[opensky evidence] pin: ${archiveCommit(decl.url).commit} sha256 ${decl.sha256}`);
+  });
+
+  test("the release builds the helper into helper.bin and signs it as a bundle under com.waifucave.opensky.helper, not a plugin file identifier", () => {
+    const bf = parseBuildFile(readFileSync(BUILD_FILE_PATH, "utf8"), "moss.build.json");
+    expect(bf.helper["darwin-arm64"]).toEqual({ command: ["bun", "scripts/build-helper.ts"], app: manifest.helper.bin["darwin-arm64"] });
+    const app = `moss/plugins/opensky/${manifest.helper.bin["darwin-arm64"]}`;
+    const steps = pluginSigningPlan([`${app}/Contents/MacOS/opensky-helper`], [{ app, identifier: manifest.helper.identifier["darwin-arm64"] }], [], (rel) => `com.waifucave.moss.core.plugin.${rel}`);
+    expect(steps).toEqual([{ path: app, identifier: "com.waifucave.opensky.helper", entitlements: [], bundle: true }]);
   });
 
   test("runtime/ and helper/ are never committed", () => {

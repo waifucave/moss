@@ -179,6 +179,9 @@ export function fakeStreams(): FakeStreams {
   const apiOf = (half: Half): StreamsApi => ({
     open: (name, options, onEvent) => open(half, name, options, onEvent),
     accept: (name, onStream) => accept(half, name, onStream),
+    // A test pair has no engine to offer a named stream.
+    fromEngine: () => Promise.reject(new Error("no engine in a test pair offers streams")),
+    intoEngine: () => Promise.reject(new Error("no engine in a test pair offers streams")),
     write: none("streams.write"),
     end: none("streams.end"),
     cancel: none("streams.cancel"),

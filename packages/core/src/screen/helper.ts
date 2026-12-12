@@ -1,0 +1,233 @@
+// The engine's end of the helper's wire (native/screen/README.md): it starts the helper when first asked, waits for its
+// `ready`, sends control messages, hands its video frames and events to the host, and says when the helper is gone.
+// It knows nothing of viewers or links.
+import { z } from "zod";
+import { ScreenDisplay } from "@waifucave/moss-protocol";
+import { encodeControl, WIRE_CONTROL, WIRE_VIDEO, WireBroken, WireReader } from "./wire";
+
+export interface HelperExit {
+  code: number | null;
+  signal?: string;
+}
+
+/** What a started helper process hands back to the client: its stdout's bytes, and its end. */
+export interface HelperIo {
+  data(chunk: Uint8Array): void;
+  exit(exit: HelperExit): void;
+}
+
+export interface HelperProcess {
+  write(bytes: Uint8Array): void;
+  kill(): void;
+}
+
+/** Starts a helper process (the real one is `spawnHelperProcess`; a test starts an in-memory one). */
+export type SpawnHelper = (io: HelperIo) => HelperProcess;
+
+export interface HelperHandlers {
+  /** One video message: exactly one stream frame, as the helper wrote it. */
+  video(frame: Uint8Array): void;
+  /** One event (`{"ev": …}`). `ready`, `displays` and `started` are also what a pending request waits on. */
+  event(ev: Record<string, unknown> & { ev: string }): void;
+  /** The helper ended (it exited, its wire broke, or it was closed). Said once; the client is dead after it. */
+  closed(why: string): void;
+  /** A handler above threw on a message: the message is lost, the wire goes on. */
+  fault?(error: unknown): void;
+}
+
+export class HelperError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "HelperError";
+  }
+}
+
+export interface StartedInfo {
+  display: number;
+  width: number;
+  height: number;
+}
+
+export interface HelperTimeouts {
+  readyMs: number;
+  displaysMs: number;
+  startMs: number;
+  stopMs: number;
+}
+
+export const DEFAULT_HELPER_TIMEOUTS: HelperTimeouts = { readyMs: 10_000, displaysMs: 5_000, startMs: 20_000, stopMs: 3_000 };
+
+interface Waiter {
+  /** undefined: not an answer to this wait; `{ value }`: it is; a throw: the wait fails. */
+  match(ev: Record<string, unknown> & { ev: string }): { value: unknown } | undefined;
+  resolve(value: unknown): void;
+  reject(error: Error): void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+export class HelperClient {
+  private readonly proc: HelperProcess;
+  private readonly reader = new WireReader();
+  private readonly waiters = new Set<Waiter>();
+  private dead = false;
+  private readonly readyWait: Promise<void>;
+
+  constructor(spawn: SpawnHelper, private readonly handlers: HelperHandlers, private readonly timeouts: HelperTimeouts = DEFAULT_HELPER_TIMEOUTS) {
+    // Waiting for `ready` starts before anything can arrive.
+    this.readyWait = this.wait((ev) => (ev.ev === "ready" ? { value: undefined } : undefined), timeouts.readyMs, "the screen helper didn't start").then(() => undefined);
+    this.readyWait.catch(() => undefined);
+    this.proc = spawn({
+      data: (chunk) => this.onData(chunk),
+      exit: (exit) => this.end(`the screen helper stopped${exit.code === null ? "" : ` (exit ${exit.code})`}${exit.signal !== undefined ? ` (${exit.signal})` : ""}`),
+    });
+  }
+
+  get closed(): boolean {
+    return this.dead;
+  }
+
+  /** Resolves once the helper said `ready`; rejects when it never does or ends first. */
+  ready(): Promise<void> {
+    return this.readyWait;
+  }
+
+  /** Sends one control message (`{"op": …}`). A message to a helper that has ended is dropped. */
+  send(op: Record<string, unknown>): void {
+    if (this.dead) return;
+    this.proc.write(encodeControl(op));
+  }
+
+  async displays(): Promise<ScreenDisplay[]> {
+    const pending = this.wait((ev) => (ev.ev === "displays" ? { value: ev.displays } : undefined), this.timeouts.displaysMs, "the screen helper didn't list the displays");
+    this.send({ op: "displays" });
+    const parsed = z.array(z.unknown()).safeParse(await pending);
+    if (!parsed.success) return [];
+    return parsed.data.flatMap((d) => {
+      const one = ScreenDisplay.safeParse(d);
+      return one.success ? [one.data] : [];
+    });
+  }
+
+  /** Starts the stream; resolves with what the helper says it started, rejects with its error. Only one request of this kind should be in flight. */
+  async start(args: { display: number; maxKbps: number; fps: number; window: number; codec?: "jpeg"; scale?: number; quality?: number }): Promise<StartedInfo> {
+    const pending = this.wait((ev) => {
+      if (ev.ev === "started") {
+        const w = typeof ev.width === "number" ? ev.width : 0;
+        const h = typeof ev.height === "number" ? ev.height : 0;
+        return { value: { display: typeof ev.display === "number" ? ev.display : args.display, width: w, height: h } satisfies StartedInfo };
+      }
+      if (ev.ev === "error") throw new HelperError(typeof ev.message === "string" ? ev.message : "the screen helper refused");
+      if (ev.ev === "stopped" && ev.reason === "failed") throw new HelperError("the screen capture failed to start");
+      return undefined;
+    }, this.timeouts.startMs, "the screen helper didn't start the capture");
+    // The narrow-link options go only when asked for: a helper that doesn't know them is never sent them.
+    this.send({
+      op: "start", display: args.display, maxKbps: args.maxKbps, fps: args.fps, window: args.window,
+      ...(args.codec !== undefined ? { codec: args.codec } : {}), ...(args.scale !== undefined ? { scale: args.scale } : {}), ...(args.quality !== undefined ? { quality: args.quality } : {}),
+    });
+    return (await pending) as StartedInfo;
+  }
+
+  /** Stops the stream and waits for the helper's `stopped` (the video before it, the stream's last frame included, has then been read). Never rejects. */
+  async stop(): Promise<void> {
+    if (this.dead) return;
+    const pending = this.wait((ev) => (ev.ev === "stopped" ? { value: undefined } : undefined), this.timeouts.stopMs, "the screen helper didn't confirm the stop");
+    this.send({ op: "stop" });
+    await pending.catch(() => undefined);
+  }
+
+  /** Asks the helper to exit, and kills it if it hasn't a moment later. */
+  shutdown(): void {
+    if (this.dead) return;
+    this.send({ op: "shutdown" });
+    const kill = setTimeout(() => this.proc.kill(), 1500);
+    (kill as { unref?: () => void }).unref?.();
+    this.end("the screen helper was closed");
+  }
+
+  private wait(match: Waiter["match"], ms: number, onTimeout: string): Promise<unknown> {
+    return new Promise<unknown>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.waiters.delete(w);
+        reject(new HelperError(onTimeout));
+      }, ms);
+      (timer as { unref?: () => void }).unref?.();
+      const w: Waiter = { match, resolve, reject, timer };
+      if (this.dead) {
+        clearTimeout(timer);
+        reject(new HelperError("the screen helper isn't running"));
+        return;
+      }
+      this.waiters.add(w);
+    });
+  }
+
+  private onData(chunk: Uint8Array): void {
+    if (this.dead) return;
+    let messages;
+    try {
+      messages = this.reader.push(chunk);
+    } catch (e) {
+      if (e instanceof WireBroken) {
+        this.end("the screen helper's wire broke");
+        this.proc.kill();
+        return;
+      }
+      throw e;
+    }
+    for (const m of messages) {
+      if (this.dead) return;
+      if (m.type === WIRE_VIDEO) {
+        try {
+          this.handlers.video(m.payload);
+        } catch (e) {
+          this.handlers.fault?.(e);
+        }
+      } else if (m.type === WIRE_CONTROL) {
+        let ev: unknown;
+        try {
+          ev = JSON.parse(new TextDecoder().decode(m.payload));
+        } catch {
+          continue;
+        }
+        if (typeof ev !== "object" || ev === null || typeof (ev as { ev?: unknown }).ev !== "string") continue;
+        try {
+          this.onEvent(ev as Record<string, unknown> & { ev: string });
+        } catch (e) {
+          this.handlers.fault?.(e);
+        }
+      }
+    }
+  }
+
+  private onEvent(ev: Record<string, unknown> & { ev: string }): void {
+    for (const w of [...this.waiters]) {
+      let hit: { value: unknown } | undefined;
+      try {
+        hit = w.match(ev);
+      } catch (e) {
+        this.waiters.delete(w);
+        clearTimeout(w.timer);
+        w.reject(e instanceof Error ? e : new HelperError(String(e)));
+        continue;
+      }
+      if (hit !== undefined) {
+        this.waiters.delete(w);
+        clearTimeout(w.timer);
+        w.resolve(hit.value);
+      }
+    }
+    this.handlers.event(ev);
+  }
+
+  private end(why: string): void {
+    if (this.dead) return;
+    this.dead = true;
+    for (const w of [...this.waiters]) {
+      this.waiters.delete(w);
+      clearTimeout(w.timer);
+      w.reject(new HelperError(why));
+    }
+    this.handlers.closed(why);
+  }
+}

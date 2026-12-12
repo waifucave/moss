@@ -1,5 +1,6 @@
 import { COWORK_METHODS, CoworkSessionCreate, CoworkSessionRef } from "./cowork";
 import { z } from "zod";
+import { KeyFromView, KeyRenewsOnView } from "./common";
 import { utf16 } from "./strings";
 // `SessionActivity` is defined in ./events (not here, where its first consumer `SessionListResult`
 // lives): the `session_activity` EVENT variant needs the same enum, and events.ts cannot import
@@ -11,8 +12,28 @@ import { SessionEvent, SessionModeSchema, UserMessageImageRef, UserMessageFileRe
 
 export const PROTOCOL_VERSION = 0;
 
-/** An absolute directory path that is not the filesystem root (guards against a whole-fs writable fence). */
-export const AbsoluteDirPath = z.string().startsWith("/").refine((p) => p !== "/", { message: "path must not be the filesystem root '/'" });
+/**
+ * What is wrong with `p` as an absolute directory path, or `null` when it is one: a POSIX path (`/x`), a Windows drive path
+ * (`C:\x` or `C:/x`) or a UNC path (`\\server\share\x`), with something below the root. The root in any form (`/`, `C:\`, `C:/`,
+ * a share's own root) is refused (it would be a whole-filesystem writable fence), and so is a relative or drive-relative path
+ * (`C:x`, `\x`, `\\server`). This is the wire shape only: a daemon also refuses a path that is not absolute on ITS host.
+ */
+export function absoluteDirPathProblem(p: string): string | null {
+  if (p.startsWith("/")) return /^\/+$/.test(p) ? "path must not be the filesystem root '/'" : null;
+  if (/^[A-Za-z]:[\\/]/.test(p)) return /^[\\/]*$/.test(p.slice(3)) ? "path must not be the root of a drive" : null;
+  if (p.startsWith("\\\\")) {
+    const unc = /^\\\\[^\\/]+[\\/]+[^\\/]+(.*)$/.exec(p);
+    if (!unc) return "a UNC path names a server and a share";
+    return /^[\\/]*$/.test(unc[1]!) ? "path must not be the root of a share" : null;
+  }
+  return "path must be absolute";
+}
+
+/** An absolute directory path that is not the filesystem root (guards against a whole-fs writable fence): POSIX, Windows drive or UNC. */
+export const AbsoluteDirPath = z.string().superRefine((p, ctx) => {
+  const problem = absoluteDirPathProblem(p);
+  if (problem !== null) ctx.addIssue({ code: "custom", message: problem });
+});
 
 export const Role = z.enum(["harness", "plugin", "admin", "remote"]);
 export type Role = z.infer<typeof Role>;
@@ -2752,6 +2773,10 @@ export const CredentialRow = z.object({
   kind: z.enum(["api-key", "oauth", "bearer"]).optional(),
   risk: z.enum(["approved", "review-required"]),
   door: z.enum(["credential.set", "provider.login", "cli-oauth"]),
+  /** Where the value now stored was written, when another computer wrote it (key sync). Absent for a value written here. */
+  from: KeyFromView.optional(),
+  /** For a synced sign-in: which computer renews it, and whether that is this one. */
+  renewsOn: KeyRenewsOnView.optional(),
 });
 
 export const CredentialListParams = z.object({});

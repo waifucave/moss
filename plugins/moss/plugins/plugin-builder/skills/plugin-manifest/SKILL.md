@@ -33,6 +33,7 @@ written with `/`, and must stay inside it. `Text` (a name, a description, a titl
 | `host` | for host code | `{ "entry": "host/index.ts", "runtime": "bun" }`; see below. |
 | `client` | for components | `{ "entry": "client/index.ts", "css": ["client/style.css"], "isolated": true }`: `isolated` (default false) makes its pages cross-origin isolated, for `SharedArrayBuffer`; see plugin-ui. |
 | `helper` | no | Refused by the check: don't use it. A host half with `programs: true` runs a program instead (plugin-host). |
+| `botCode` | no | Folders of the plugin's own, e.g. `["runtime"]`, holding a runtime that runs code the bot writes (a REPL). In them alone, the script check of a plugin built for shipping lets through `import()` of a computed name, `createRequire()` and a Worker started from a path; every other check holds. Each must be committed files or a pinned fetch's output. The OK card says "Runs code the bot writes". |
 | `capabilities` | no | Strings from plugin-catalog ("Capabilities"); each is a line on the OK card. |
 | `settings` | no | The plugin's settings, by key; see below. |
 | `auth` | no | Sign-ins for the plugin's own service; see below. |
@@ -75,7 +76,8 @@ Big files a plugin's pages need but that don't belong in its folder (a web build
 ```
 
 - The name: a lowercase letter, then up to 31 lowercase letters, digits and `-`. At most 8 downloads. A child plugin
-  can't carry them (the check refuses `downloads_child`): put them on the top-level plugin.
+  can't carry them (the check refuses `downloads_child`): put them on the top-level plugin. The one exception is a child
+  of MOSS's own plugins, which may carry its own.
 - `url`: https only, with no user name, password or `#fragment`. Redirects are followed (a GitHub release redirects to
   another host).
 - `sha256`: the archive's SHA-256, lowercase hex. `size`: its exact size in bytes, at most 256 MiB. A download whose

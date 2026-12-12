@@ -3,13 +3,14 @@
 // `file:` link never reaches the model as it is. Real files in a temp folder; the holder's write is a fake that makes the
 // destination file the way the real one does.
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { TOOL_FILE_MAX_BYTES } from "@waifucave/moss-plugin-sdk";
-import { handedFile, saveFiles, saveHandedFiles, withoutFileLinks, type McpContent, type McpResult } from "../../src/computers/mcp";
+import { SAVED_FILE_EXT, handedFile, placeFile, saveFiles, saveHandedFiles, withoutFileLinks, type McpContent, type McpResult } from "../../src/computers/mcp";
+import { FILE_EXT_BY_TYPE } from "@waifucave/moss-plugin-sdk";
 import { writePeerFile } from "../../src/bots/peer-files";
+import { NoRoomToCopy } from "../../src/computers/copy-room";
 import { localMcpRunner } from "../../src/runtime-sdk/turn-loop/plugin-mcp";
 import { JUDGED } from "../tree/here-support";
 
@@ -99,12 +100,33 @@ describe("a file handed back by path", () => {
     expect((handedFile(link(join(w.tmp, "nope.mp4")), w.tmp) as { text: string }).text).toContain("isn't there");
   });
 
-  test("a file over TOOL_FILE_MAX_BYTES is refused, and one at it is taken", () => {
+  // A sparse file: the size is the file's, the disk holds almost none of it. The same disk, so a rename: no size limit.
+  test.skipIf(process.platform === "win32")("a file over 2 GiB on the same disk is taken and moved by a rename", async () => {
     const w = world();
-    const p = w.file("big.mp4", "12345");
-    expect((handedFile(link(p), w.tmp, 4) as { text: string }).text).toBe("A file the tool returned wasn't saved: it is 5 bytes; at most 4 are taken");
-    expect(handedFile(link(p), w.tmp, 5).type).toBe("resource_link");
-    expect(TOOL_FILE_MAX_BYTES).toBe(2 * 1024 ** 3);
+    const src = w.file("huge.mp4", "");
+    truncateSync(src, 2 * 1024 ** 3 + 1);
+    const checked = handedFile(link(src), w.tmp);
+    expect(checked.type).toBe("resource_link");
+    const r = await saveFiles(holderFor(w.scratch), { content: [checked] }, () => "home/Studio/scratch", "call_big", as, JUDGED);
+    expect(textOf(r)).toEqual(["Saved a file to home/Studio/scratch/call_big-0-clip.mp4"]);
+    expect(statSync(join(w.scratch, "call_big-0-clip.mp4")).size).toBe(2 * 1024 ** 3 + 1);
+    expect(existsSync(src)).toBe(false);
+  });
+
+  test("a copy across disks that wouldn't fit is refused naming both sizes, and nothing is written or removed", async () => {
+    const w = world();
+    const src = w.file("cross.mp4", "x".repeat(5000));
+    const dest = join(w.scratch, "cross-out.mp4");
+    const exdev = async () => { throw Object.assign(new Error("cross-device"), { code: "EXDEV" }); };
+    const err = await placeFile(src, dest, { rename: exdev as never, free: () => 1000 }).catch((e) => e);
+    expect(err).toBeInstanceOf(NoRoomToCopy);
+    expect(err.message).toBe("it is 4.9 KB and would have to be copied to another disk, which has 1000 bytes free");
+    expect(existsSync(dest)).toBe(false);
+    expect(existsSync(src)).toBe(true);
+    // With room for it the copy is made and the source removed.
+    await placeFile(src, dest, { rename: exdev as never, free: () => 1_000_000 });
+    expect(readFileSync(dest, "utf8")).toBe("x".repeat(5000));
+    expect(existsSync(src)).toBe(false);
   });
 
   test("a link from a process that isn't a plugin's own host half is refused", () => {
@@ -174,5 +196,64 @@ describe("a file handed back by path", () => {
     const mixed: McpResult = { content: [{ type: "text", text: "done" }, handedFile(link(w.file("i.mp4")), w.tmp), { type: "image", data: "AAAA", mimeType: "image/png" }] };
     const r = await saveFiles(holderFor(w.scratch), mixed, "home/Studio/s", "call_12", as, JUDGED);
     expect(textOf(r)).toEqual(["done", "Saved a file to home/Studio/s/call_12-0-clip.mp4", "Saved an image to home/Studio/s/call_12-1.png"]);
+  });
+
+  test("a video/mp2t file is saved with .ts, and every type the web plugin names has its extension, from the one table", async () => {
+    const w = world();
+    const checked = handedFile(link(w.file("seg.bin"), { mimeType: "video/mp2t", name: "stream" }), w.tmp);
+    const r = await saveFiles(holderFor(w.scratch), { content: [checked] }, "home/Studio/s", "call_20", as, JUDGED);
+    expect(textOf(r)).toEqual(["Saved a file to home/Studio/s/call_20-0-stream.ts"]);
+    for (const [type, ext] of [["video/x-matroska", ".mkv"], ["video/mpeg", ".mpg"], ["video/ogg", ".ogv"], ["image/avif", ".avif"], ["image/bmp", ".bmp"], ["image/tiff", ".tiff"], ["audio/webm", ".weba"]] as const) expect(SAVED_FILE_EXT[type]).toBe(ext);
+    expect(Object.entries(FILE_EXT_BY_TYPE).every(([t, e]) => SAVED_FILE_EXT[t] === `.${e}`)).toBe(true);
+  });
+
+  test("a handed file refused by the judge is deleted", async () => {
+    const w = world();
+    const src = w.file("j.mp4");
+    const checked = handedFile(link(src), w.tmp);
+    const refusing = { judge: async () => { throw new Error("refused"); } };
+    const judged = (await import("../../src/tree/here-judge")).mintHereJudge("x", refusing.judge);
+    await expect(saveFiles(holderFor(w.scratch), { content: [checked] }, "home/Studio/s", "call_21", as, judged)).rejects.toThrow("refused");
+    expect(existsSync(src)).toBe(false);
+  });
+
+  test("a handed file with no scratch folder is deleted", async () => {
+    const w = world();
+    const src = w.file("k.mp4");
+    const r = await saveHandedFiles({ content: [handedFile(link(src), w.tmp)] }, undefined, "call_22");
+    expect(textOf(r)[0]).toContain("no folder to save it in");
+    expect(existsSync(src)).toBe(false);
+  });
+
+  test("a failed move deletes the source", async () => {
+    const w = world();
+    const src = w.file("m.mp4");
+    const r = await saveHandedFiles({ content: [handedFile(link(src), w.tmp)] }, () => ({ real: join(w.dir, "no-such-folder") }), "call_23");
+    expect(textOf(r)[0]).toContain("couldn't be moved");
+    expect(existsSync(src)).toBe(false);
+  });
+
+  test("on Windows a path in another case or by a short name is still inside the temp folder; one outside it is not", () => {
+    const w = world();
+    const src = w.file("n.mp4");
+    const alias = join(w.dir, "PLUGIN~1", "N~1.MP4");
+    const realpath = (p: string) => (p === alias ? src : p);
+    expect(handedFile(link(alias), w.tmp, { win32: true, realpath }).type).toBe("resource_link");
+    const elsewhere = join(w.dir, "OTHER~1", "x.mp4");
+    writeFileSync(join(w.dir, "outside.mp4"), "x");
+    const toOutside = (p: string) => (p === elsewhere ? join(w.dir, "outside.mp4") : p);
+    expect((handedFile(link(elsewhere), w.tmp, { win32: true, realpath: toOutside }) as { text: string }).text).toContain("isn't inside");
+    // The folder's own name in another case matches on Windows only.
+    const upper = join(w.dir, "PLUGIN-TMP", "n.mp4");
+    expect(handedFile(link(upper), w.tmp, { win32: true, realpath: (p) => (p === upper ? src : p) }).type).toBe("resource_link");
+  });
+
+  test("on Windows a path outside the temp folder that does not exist is outside, not missing", () => {
+    const w = world();
+    const gone = (_p: string): string => { throw new Error("ENOENT"); };
+    const r = (p: string) => (p === w.tmp ? w.tmp : gone(p));
+    expect((handedFile(link(`${w.tmp}-other/x.mp4`), w.tmp, { win32: true, realpath: r }) as { text: string }).text).toContain("isn't inside");
+    // Inside by name and missing is still missing.
+    expect((handedFile(link(join(w.tmp, "nope.mp4")), w.tmp, { win32: true, realpath: r }) as { text: string }).text).toContain("isn't there");
   });
 });

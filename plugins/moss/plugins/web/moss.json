@@ -7,7 +7,9 @@
   },
   "host": {
     "entry": "host/index.ts",
-    "runtime": "bun"
+    "runtime": "bun",
+    "process": "own",
+    "programs": true
   },
   "capabilities": [
     "network:mcp.exa.ai",
@@ -27,14 +29,13 @@
     "maxVideoMB": {
       "type": "number",
       "title": {
-        "en": "Largest video WebFetch saves (MB)"
+        "en": "Largest video WebFetch saves (MB), 0 for no limit"
       },
       "description": {
-        "en": "A video or audio file bigger than this is not saved. 1024 by default, at most 2048."
+        "en": "A video or audio file bigger than this is not saved. 0, the default, means no limit: WebFetch saves the best quality a site has, and only the free space on this computer holds it back. Set a number to hold bigger files back yourself."
       },
-      "default": 1024,
-      "min": 1,
-      "max": 2048
+      "default": 0,
+      "min": 0
     }
   },
   "contributes": {

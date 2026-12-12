@@ -15,9 +15,9 @@
 //   and puts their tree paths in the result instead.
 // * A host half's tool may also hand back a large file by path: an MCP `resource_link` whose `file:` address names a
 //   file the half wrote in its own temp folder (`<home>/run/plugin-tmp/<process>/`, its `TMPDIR`). The computer that ran
-//   the call checks it (`handedFile`: a regular file, no link on the way, inside that folder, at most
-//   `TOOL_FILE_MAX_BYTES`) and then moves it to where an embedded file would be saved, named and judged the same
-//   (`saveFiles`), and the result says "Saved a file to <path>". A link that fails the checks becomes "A file the tool
+//   the call checks it (`handedFile`: a regular file, no link on the way, inside that folder; there is no size limit) and
+//   then moves it to where an embedded file would be saved, named and judged the same
+//   (`saveFiles`: a rename of any size, or, across disks, a copy that is first checked to fit), and the result says "Saved a file to <path>". A link that fails the checks becomes "A file the tool
 //   returned wasn't saved: <why>"; a `file:` link never reaches the model as it is. Any other scheme passes unchanged.
 // * A name clash: a server whose tools already have a `computer` or `saveTo` field gets `mossComputer` or
 //   `mossSaveTo` instead, for that server.
@@ -26,11 +26,12 @@
 // * Mirror installs a local server on the other computers, each copy running on its own computer: `mcp.mirror` to
 //   each, which installs only with the user's answer for that computer's own card.
 import { checkActFence, fenceParam, type ActFence } from "../tree/fencing";
-import { copyFile, rename, unlink } from "node:fs/promises";
+import { copyFile, lstat, rename, unlink } from "node:fs/promises";
 import { lstatSync, realpathSync } from "node:fs";
-import { isAbsolute, join as joinPath, resolve as resolvePath, sep } from "node:path";
+import { dirname, isAbsolute, join as joinPath, resolve as resolvePath, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { TOOL_FILE_MAX_BYTES } from "@waifucave/moss-plugin-sdk";
+import { FILE_EXT_BY_TYPE } from "@waifucave/moss-plugin-sdk";
+import { checkRoomToCopy, NoRoomToCopy } from "./copy-room";
 import type { HereJudge } from "../tree/here-judge";
 import { z } from "zod";
 import { FencingToken, Level, SessionId, SignedCardAnswer, type Caller, type TurnOrigin } from "@waifucave/moss-protocol";
@@ -126,13 +127,8 @@ export function parseMcpToolName(name: string): { server: string; tool: string }
 }
 
 /** The extension a saved file gets, from its declared MIME type alone (the review's should-fix 1): never from a name
- *  the tool or the model chose. Anything else is `.bin`. */
-export const SAVED_FILE_EXT: Readonly<Record<string, string>> = {
-  "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif", "image/svg+xml": ".svg",
-  "application/pdf": ".pdf", "text/plain": ".txt", "text/markdown": ".md", "text/csv": ".csv", "application/json": ".json",
-  "audio/mpeg": ".mp3", "audio/wav": ".wav", "audio/x-wav": ".wav", "audio/ogg": ".ogg", "video/mp4": ".mp4",
-  "video/webm": ".webm", "video/quicktime": ".mov", "audio/mp4": ".m4a", "audio/flac": ".flac", "audio/aac": ".aac",
-};
+ *  the tool or the model chose. Anything else is `.bin`. The table is the plugin SDK's, shared with the plugins. */
+export const SAVED_FILE_EXT: Readonly<Record<string, string>> = Object.fromEntries(Object.entries(FILE_EXT_BY_TYPE).map(([type, ext]) => [type, `.${ext}`]));
 
 /** A plain file name for a call's file: `<call id>-<n>[-<the resource's name>]<extension>`, each part from a safe set
  *  (letters, digits, `_` and `-`: no separator, no dot, so no leading dot and no extension of its own), bounded, and
@@ -169,10 +165,15 @@ const handed = new WeakMap<object, { path: string; size: number }>();
 const isFileLink = (c: McpContent): boolean => c.type === "resource_link" && typeof (c as { uri?: unknown }).uri === "string" && /^file:/i.test((c as { uri: string }).uri);
 
 /** A `file:` resource_link as a host half's tool handed it back: the same item when it names a regular file inside `tmp`
- *  (the folder of the plugin's own host process, which is its `TMPDIR`) with no link on the way and at most `max` bytes,
+ *  (the folder of the plugin's own host process, which is its `TMPDIR`) with no link on the way, of any size,
  *  else the text that says it wasn't saved and why. Nothing is read, only looked at (`lstat`). Any other item is returned
  *  as it is. */
-export function handedFile(c: McpContent, tmp: string | undefined, max: number = TOOL_FILE_MAX_BYTES): McpContent {
+export function handedFile(c: McpContent, tmp: string | undefined, env: { win32?: boolean; realpath?: (p: string) => string } = {}): McpContent {
+  const win32 = env.win32 ?? process.platform === "win32";
+  const real = env.realpath ?? ((p: string) => realpathSync.native(p));
+  // Windows spells a path in any case and may name a folder by its 8.3 short name: names are compared folded.
+  const fold = (p: string) => (win32 ? p.toLowerCase() : p);
+  const within = (p: string, r: string) => fold(p) === fold(r) || fold(p).startsWith(fold(r.endsWith(sep) ? r : r + sep));
   if (!isFileLink(c)) return c;
   if (tmp === undefined) return notSaved("only a plugin's own host half may hand back a file by path");
   let path: string;
@@ -189,11 +190,25 @@ export function handedFile(c: McpContent, tmp: string | undefined, max: number =
   let base: string | undefined;
   const roots = [resolvePath(tmp)];
   try {
-    roots.push(realpathSync(tmp));
+    roots.push(real(tmp));
   } catch {
     return notSaved("the plugin's temp folder isn't there");
   }
-  for (const r of roots) if (path === r || path.startsWith(r.endsWith(sep) ? r : r + sep)) base = r;
+  for (const r of roots) if (within(path, r)) base = r;
+  // On Windows a path the lexical check doesn't place may still be in the folder under another case or a short name: the
+  // disk's own spelling of it decides (a link there is resolved by that spelling, and the result is inside the folder).
+  if (base === undefined && win32) {
+    try {
+      const canonical = real(path);
+      const hit = roots.find((r) => within(canonical, r));
+      if (hit !== undefined) {
+        path = canonical;
+        base = hit;
+      }
+    } catch {
+      // Not inside by name, and the disk can't place it either: outside, whether or not anything is there.
+    }
+  }
   if (base === undefined) return notSaved("it isn't inside the plugin's own temp folder");
   const parts = path.slice(base.length).split(sep).filter((x) => x !== "");
   if (parts.length === 0) return notSaved("it names the temp folder itself, not a file");
@@ -209,7 +224,6 @@ export function handedFile(c: McpContent, tmp: string | undefined, max: number =
       }
       if (!st.isFile()) return notSaved("it isn't a regular file");
       if (st.nlink > 1) return notSaved("it has more than one name on the disk");
-      if (st.size > max) return notSaved(`it is ${st.size} bytes; at most ${max} are taken`);
       handed.set(c, { path, size: st.size });
     }
   } catch {
@@ -218,18 +232,38 @@ export function handedFile(c: McpContent, tmp: string | undefined, max: number =
   return c;
 }
 
-/** Moves a handed file to `dest` (an existing file there is replaced): a rename, or, across volumes, a copy and then the
- *  source removed. */
-async function placeFile(from: string, dest: string): Promise<void> {
+/** Deletes every handed file of `result` still on the disk: a file the call took was moved and is gone; one it didn't (a
+ *  refused judgement, no folder, a failed move, any early exit) is the plugin's leftover and is removed, never followed
+ *  through a link (an unlink of a link removes the link). */
+async function discardHanded(result: McpResult): Promise<void> {
+  for (const c of result.content ?? []) {
+    const link = handed.get(c);
+    if (link !== undefined) await unlink(link.path).catch(() => {});
+  }
+}
+
+/** Moves a handed file to `dest` (an existing file there is replaced): a rename, of any size, or, across volumes, a copy
+ *  and then the source removed, which is first checked to fit (`NoRoomToCopy`, before a byte is written). `env` is a
+ *  test seam. */
+export async function placeFile(from: string, dest: string, env: { rename?: typeof rename; free?: (dir: string) => number | undefined } = {}): Promise<void> {
   try {
-    await rename(from, dest);
+    await (env.rename ?? rename)(from, dest);
     return;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "EXDEV") throw e;
   }
-  await copyFile(from, dest);
+  checkRoomToCopy((await lstat(from)).size, dirname(dest), env.free);
+  try {
+    await copyFile(from, dest);
+  } catch (e) {
+    await unlink(dest).catch(() => {});
+    throw e;
+  }
   await unlink(from);
 }
+
+/** Why a move failed, said plainly: a copy that wouldn't fit names both sizes; anything else names its code. */
+const moveFailure = (e: unknown): string => (e instanceof NoRoomToCopy ? e.message : `it couldn't be moved (${(e as NodeJS.ErrnoException).code ?? "an error"})`);
 
 /** Another computer's answer, a `file:` link in it taken out: this computer checked no file for it (a computer on an older
  *  build hands such a link back as it came), so it never reaches the model. */
@@ -242,6 +276,14 @@ export function withoutFileLinks(result: McpResult): McpResult {
  *  into `folder` (`real`, a real folder on this disk, a session's scratch folder; `tree` the name the result gives it), with no
  *  judgement of a destination, as the rest of that runner saves nothing elsewhere. With no folder, a handed file isn't saved and the result says so. */
 export async function saveHandedFiles(result: McpResult, folder: (() => { real: string; tree?: string }) | undefined, callId: string): Promise<McpResult> {
+  try {
+    return await saveHandedFilesInner(result, folder, callId);
+  } finally {
+    await discardHanded(result);
+  }
+}
+
+async function saveHandedFilesInner(result: McpResult, folder: (() => { real: string; tree?: string }) | undefined, callId: string): Promise<McpResult> {
   if (!(result.content ?? []).some((c) => isFileLink(c))) return result;
   const out: McpContent[] = [];
   let i = 0;
@@ -261,7 +303,7 @@ export async function saveHandedFiles(result: McpResult, folder: (() => { real: 
       await placeFile(link.path, joinPath(dir.real, saved));
       out.push({ type: "text", text: `Saved a file to ${dir.tree === undefined ? joinPath(dir.real, saved) : `${dir.tree.replace(/\/+$/, "")}/${saved}`}` });
     } catch (e) {
-      out.push(notSaved(`it couldn't be moved (${(e as NodeJS.ErrnoException).code ?? "an error"})`));
+      out.push(notSaved(moveFailure(e)));
     }
   }
   return { ...result, content: out };
@@ -272,6 +314,14 @@ export async function saveHandedFiles(result: McpResult, folder: (() => { real: 
  *  bot's own Write of each (`here`, one judgement for the call, its one card), then written under that judgement; with
  *  no judgement nothing is written. Anyone else's are part of the call that was approved; the fence still applies. */
 export async function saveFiles(holder: LocalHolder, result: McpResult, folderOf: string | (() => string), callId: string, as: Caller, here?: HereJudge, ownScratch = false, sink?: (name: string, file: { base64: boolean; data: string; from?: string }) => void | Promise<void>): Promise<McpResult> {
+  try {
+    return await saveFilesInner(holder, result, folderOf, callId, as, here, ownScratch, sink);
+  } finally {
+    await discardHanded(result);
+  }
+}
+
+async function saveFilesInner(holder: LocalHolder, result: McpResult, folderOf: string | (() => string), callId: string, as: Caller, here?: HereJudge, ownScratch = false, sink?: (name: string, file: { base64: boolean; data: string; from?: string }) => void | Promise<void>): Promise<McpResult> {
   const out: McpContent[] = [];
   let i = 0;
   const files = (result.content ?? []).filter((c) => c.type === "image" || handed.has(c) || (c.type === "resource" && (c as { resource?: { blob?: unknown; text?: unknown } }).resource !== undefined
@@ -299,7 +349,13 @@ export async function saveFiles(holder: LocalHolder, result: McpResult, folderOf
       const saved = savedFileName(callId, i++, c);
       const path = `${folder.replace(/\/+$/, "")}/${saved}`;
       if (sink !== undefined) {
-        await sink(saved, { base64: false, data: "", from: link.path });
+        try {
+          await sink(saved, { base64: false, data: "", from: link.path });
+        } catch (e) {
+          if (!(e instanceof NoRoomToCopy)) throw e;
+          out.push(notSaved(e.message));
+          continue;
+        }
       } else {
         await holder.write(path, { encoding: "utf8", text: "" }, call);
         const real = holder.realPathOf(path, as);
@@ -307,7 +363,7 @@ export async function saveFiles(holder: LocalHolder, result: McpResult, folderOf
           await placeFile(link.path, real);
         } catch (e) {
           await unlink(real).catch(() => {});
-          out.push(notSaved(`it couldn't be moved (${(e as NodeJS.ErrnoException).code ?? "an error"})`));
+          out.push(notSaved(moveFailure(e)));
           continue;
         }
       }
