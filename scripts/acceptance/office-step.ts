@@ -10,6 +10,7 @@
 // says so and skips. Every fact is printed as an evidence line, `office <os> <fact>=<value>`.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpus, loadavg } from "node:os";
 import { dirname, join } from "node:path";
 import { entryData, listEntries } from "../../packages/core/src/browser/headless/unzip";
 import { callTurn, fail, layerDocs, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
@@ -244,9 +245,43 @@ async function pressInTree(ctx: ExampleCtx, what: string, selector: string, text
       if (c !== undefined) return { session: d.session, c };
     }
     return undefined;
-  }, () => dumpFrames(ctx.cdp));
+  }, async () => `${await dumpFrames(ctx.cdp)} | what covers it: ${await coverFacts(ctx, selector)}`);
+  // A press with something on top of the button, or a dialog or a card in the window, says so (and what).
+  const facts = await coverFacts(ctx, selector);
+  if (/"covered":true|"dialogs":\[[^\]]|"cards":[1-9]/.test(facts)) out(`press_probe ${what}: ${facts}`);
   await ctx.cdp.click(at.session, at.c.x, at.c.y);
   await sleep(700);
+}
+
+/** How busy this machine is and how long the window takes to answer one trivial call: a press that does nothing may only be late. */
+async function busyFacts(ctx: ExampleCtx): Promise<string> {
+  const t0 = Date.now();
+  let docs = 0;
+  for (const d of await treeDocs(ctx.cdp)) {
+    docs++;
+    await ctx.cdp.evaluate(d.session, "1").catch(() => undefined);
+  }
+  return `load1=${loadavg()[0]!.toFixed(1)} cpus=${cpus().length} window_answers_in_ms=${Date.now() - t0} (${docs} tree documents)`;
+}
+
+/** What is at the centre of the first visible element matching `selector` in the tree's documents (the element there, whether it
+ *  is the button or something over it), and any open dialog and in-window card: what a press that does nothing met. */
+async function coverFacts(ctx: ExampleCtx, selector: string): Promise<string> {
+  for (const d of await treeDocs(ctx.cdp)) {
+    const v = await ctx.cdp.evaluate(d.session, `(() => {
+      const desc = (e) => e ? e.tagName.toLowerCase() + (e.getAttribute('role') ? '[role=' + e.getAttribute('role') + ']' : '') + '.' + String(e.className && e.className.baseVal !== undefined ? e.className.baseVal : e.className).slice(0, 70) + ' "' + String(e.innerText || e.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').slice(0, 60) + '"' : 'none';
+      const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0; });
+      if (!el) return '';
+      const b = el.getBoundingClientRect();
+      const cx = Math.min(Math.max(b.left + b.width / 2, 0), window.innerWidth - 1), cy = Math.min(Math.max(b.top + b.height / 2, 0), window.innerHeight - 1);
+      const there = document.elementFromPoint(cx, cy);
+      const dialogs = [...document.querySelectorAll('[role=dialog],[role=alertdialog],dialog[open]')].map((x) => desc(x) + ' text=' + String(x.innerText || '').replace(/\\s+/g, ' ').slice(0, 120));
+      const cards = document.querySelectorAll('[class*="card"]:not([class*="cards"])').length;
+      return JSON.stringify({ button: desc(el), at: [Math.round(cx), Math.round(cy)], top: desc(there), covered: !(there === el || el.contains(there) || (there && there.contains(el))), dialogs, cards, viewport: [window.innerWidth, window.innerHeight] });
+    })()`).catch(() => "");
+    if (typeof v === "string" && v !== "") return v.slice(0, 900);
+  }
+  return "no such element in the tree";
 }
 
 const inTreeHas = async (ctx: ExampleCtx, sel: string): Promise<boolean> => {
@@ -303,7 +338,7 @@ async function openPanel(ctx: ExampleCtx, p: PanelSel): Promise<string> {
     } catch (e) {
       why = String((e as Error).message ?? e).slice(0, 600);
       // What the window held when the panel didn't stand: its view, its frame's state, the bar, the plugin's documents.
-      out(`${p.key} open_attempt_${attempt}_failed view=${await isOpen(ctx, p)} frame_state=${(await stateOf(ctx, p))?.value ?? "none"} bar=${await ownBarFacts(ctx)} plugin_documents=${(await layerDocs(ctx.cdp, PLUGIN_ID)).length}`);
+      out(`${p.key} open_attempt_${attempt}_failed view=${await isOpen(ctx, p)} frame_state=${(await stateOf(ctx, p))?.value ?? "none"} bar=${await ownBarFacts(ctx)} plugin_documents=${(await layerDocs(ctx.cdp, PLUGIN_ID)).length} button=${await coverFacts(ctx, `.cl-panel-toggles--own button${p.button}`)} menu_button=${await coverFacts(ctx, "[data-own-menu]")} busy=${await busyFacts(ctx)}`);
     }
   }
   return fail(`the ${p.title} panel didn't open (${why})`);
@@ -311,7 +346,7 @@ async function openPanel(ctx: ExampleCtx, p: PanelSel): Promise<string> {
 
 async function closePanel(ctx: ExampleCtx, p: PanelSel): Promise<void> {
   for (let attempt = 0; attempt < 3 && (await isOpen(ctx, p)); attempt++) {
-    await togglePanel(ctx, p, 10_000).catch(() => undefined);
+    await togglePanel(ctx, p, 10_000).catch(async (e: Error) => out(`${p.key} close_press_failed: ${e.message.slice(0, 500)} busy=${await busyFacts(ctx)}`));
     // The view goes a moment after the press: pressed again too soon it would open the panel again.
     for (let i = 0; i < 10 && (await isOpen(ctx, p)); i++) await sleep(400);
   }
@@ -974,7 +1009,9 @@ export async function officeOpenSaveStep(ctx: ExampleCtx): Promise<string> {
   ];
   for (const s of sections) {
     try {
+      out(`${s.label} section_start busy=${await busyFacts(ctx)} bar=${await ownBarFacts(ctx)}`);
       await s.before?.();
+      out(`${s.label} section_panel_up busy=${await busyFacts(ctx)}`);
       await cross(ctx, s.c, notes);
     } catch (e) {
       failures.push(`${s.label}: ${(e as Error).message.slice(0, 300)}`);
