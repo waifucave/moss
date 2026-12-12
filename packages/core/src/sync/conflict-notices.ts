@@ -18,6 +18,8 @@ export interface ConflictNotifierOptions {
   /** A computer's name as the person knows it (the device registry's). */
   computerName(device: string): string;
   debounceMs?: number;
+  /** How items are named in the sentence (default: as given). */
+  words?: ConflictWords;
 }
 
 interface Group {
@@ -34,10 +36,16 @@ export function computerNameIn(registry: { get(id: string): { computer?: string;
   return d?.computer ?? d?.name ?? device;
 }
 
-export function sayConflict(what: string[], a: string, b: string): string {
-  if (what.length === 1) return `Your ${what[0]} was changed on ${a} and ${b} at about the same time; the one from ${a} is kept.`;
+/** How a stream names its items: `one` for a lone item, `many` for a list of them already joined ("a, b and 3 more"). */
+export interface ConflictWords {
+  one(what: string): string;
+  many(list: string): string;
+}
+
+export function sayConflict(what: string[], a: string, b: string, words?: ConflictWords): string {
+  if (what.length === 1) return `Your ${words ? words.one(what[0]!) : what[0]} was changed on ${a} and ${b} at about the same time; the one from ${a} is kept.`;
   const list = what.length === 2 ? `${what[0]} and ${what[1]}` : `${what[0]}, ${what[1]} and ${what.length - 2} more`;
-  return `Your ${list} were changed on ${a} and ${b} at about the same time; the ones from ${a} are kept.`;
+  return `Your ${words ? words.many(list) : list} were changed on ${a} and ${b} at about the same time; the ones from ${a} are kept.`;
 }
 
 export class ConflictNotifier {
@@ -78,11 +86,11 @@ export class ConflictNotifier {
     this.#groups.delete(key);
     clearTimeout(g.timer);
     try {
-      this.#o.notices?.add({
-        kind: this.#o.kind,
-        text: sayConflict(g.what, this.#o.computerName(g.kept), this.#o.computerName(g.dropped)),
-        ...(g.where === undefined ? {} : { where: g.where }),
-      });
+      const a = this.#o.computerName(g.kept);
+      const b = this.#o.computerName(g.dropped);
+      // The notice store keeps one notice per (kind, where): the pair of computers is in `where`, so a burst with another
+      // pair is a notice of its own and only a burst with the same pair says its own again.
+      this.#o.notices?.add({ kind: this.#o.kind, text: sayConflict(g.what, a, b, this.#o.words), where: g.where ?? { computer: `${a} and ${b}` } });
     } catch {
       /* a notice that can't be posted never fails the sync */
     }

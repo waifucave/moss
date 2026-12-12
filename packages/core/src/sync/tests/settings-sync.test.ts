@@ -13,6 +13,8 @@ import { SettingsWatcher } from "../../settings-watcher";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { SystemClock } from "../../clock/system-clock";
 import { makeLinkCluster, recordFor } from "../../links/testing";
+import { EngineNoticeStore } from "../../engine-notices/store";
+import { ConflictNotifier } from "../conflict-notices";
 import { pluginSettingsSource, pluginStoresSource, startSettingsSync, type SettingsSync } from "../settings";
 
 const temps: string[] = [];
@@ -227,6 +229,20 @@ describe("a setting changed on both computers while apart", () => {
     expect(a.notices).toHaveLength(1);
     expect(a.notices[0]!.kind).toBe("settings-sync-conflict");
     expect(a.notices[0]!.text).toMatch(new RegExp(`^Your .*, .* and 1 more were changed on ${tree(b)} and ${tree(a)} at about the same time; the ones from ${tree(b)} are kept\\.$`));
+  });
+
+  test("two clash bursts with different computer pairs give two notices", async () => {
+    const store = new EngineNoticeStore({ home: tmp(), minIntervalMs: 0 });
+    const names: Record<string, string> = { d1: "Studio", d2: "Laptop", d3: "Pad" };
+    const clashes = new ConflictNotifier({ kind: "settings-sync-conflict", notices: store, computerName: (d) => names[d]!, debounceMs: 20 });
+    clashes.add("automatic titles setting", "d1", "d2");
+    clashes.add("session cleaner setting", "d1", "d3");
+    clashes.flush();
+    const texts = store.list().notices.map((n) => n.text).sort();
+    expect(texts).toEqual([
+      "Your automatic titles setting was changed on Studio and Laptop at about the same time; the one from Studio is kept.",
+      "Your session cleaner setting was changed on Studio and Pad at about the same time; the one from Studio is kept.",
+    ]);
   });
 
   test("a change made on one computer only tells nothing", async () => {

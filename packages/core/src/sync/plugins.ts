@@ -69,7 +69,7 @@ export interface PluginListSync {
 export async function startPluginListSync(deps: PluginListSyncDeps): Promise<PluginListSync> {
   const { opened, self, key, name, secrets, transport, devices, now, scanEveryMs, firstScanInBackground, onConflict, conflictBurstMs: _burst, ...rest } = deps;
   const clashes = new ConflictNotifier({
-    kind: "plugin-sync-conflict", computerName: (dev) => computerNameIn(devices, dev),
+    kind: "plugin-sync-conflict", words: { one: (w) => `${w} in your plugin list`, many: (l) => `plugin list's ${l}` }, computerName: (dev) => computerNameIn(devices, dev),
     ...(deps.notices ? { notices: deps.notices } : {}), ...(deps.conflictBurstMs !== undefined ? { debounceMs: deps.conflictBurstMs } : {}),
   });
   const list = new SyncedPluginList({
@@ -93,7 +93,7 @@ export async function startPluginListSync(deps: PluginListSyncDeps): Promise<Plu
       ...(firstScanInBackground === true ? { firstScanInBackground: true } : {}),
       onConflict: (id, kept, dropped) => {
         const n = opened.registry.get(id)?.manifest?.name;
-        clashes.add(`${(typeof n === "string" ? n : n?.en) ?? id} in your plugin list`, kept, dropped);
+        clashes.add(`${(typeof n === "string" ? n : n?.en) ?? id}`, kept, dropped);
         onConflict?.(id, kept, dropped);
       },
       ...(deps.log ? { log: (l: string) => deps.log!(`plugins sync: ${l}`) } : {}),

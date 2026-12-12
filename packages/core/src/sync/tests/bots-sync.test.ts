@@ -443,6 +443,31 @@ describe("a record bot's definition on the person's two computers", () => {
     expect(readdirSync(keptDir)).toHaveLength(1);
     expect(w.laptop.notices.map((n) => n.kind)).toEqual(["bot-instructions-kept"]);
   });
+
+  test("after a first meeting with no clash, a later clash for that bot still tells the person", async () => {
+    const locked = new MemorySecretStore({ locked: "locked by the test" });
+    const w = await computers({ secrets: { Laptop: locked }, ahead: { Studio: 1_000 } });
+    const l = (await w.laptop.call("bot.create", { name: "Nova", instructions: "Laptop's words, never sent." })).bot as { id: string };
+    await w.laptop.sync.stream.changed(l.id);
+    locked.unlock();
+    w.tick();
+    await w.studio.call("bot.create", { name: "Nova", instructions: "Studio's words." });
+    await until("Laptop takes Studio's", () => instructionsOn(w.laptop, l.id) === "Studio's words.");
+    await until("the kept notice", () => w.laptop.notices.length > 0);
+    await Bun.sleep(300);
+    expect(w.laptop.notices.map((n) => n.kind)).toEqual(["bot-instructions-kept"]);
+    w.c.net.partition(w.laptop.dev.key.publicKey, w.studio.dev.key.publicKey);
+    await until("the link down", () => !w.laptop.dev.transport.links().some((x) => x.peer === w.studio.dev.id && x.up));
+    await w.studio.call("bot.edit", { id: l.id, patch: { instructions: "Studio's edit." } });
+    for (let i = 0; i < 5; i++) w.tick();
+    await w.laptop.call("bot.edit", { id: l.id, patch: { instructions: "Laptop's later edit." } });
+    w.c.net.heal(w.laptop.dev.key.publicKey, w.studio.dev.key.publicKey);
+    await until("linked again", () => w.link().then(() => true, () => false));
+    await w.laptop.sync.stream.catchUpFrom(w.studio.dev.id);
+    await w.studio.sync.stream.catchUpFrom(w.laptop.dev.id);
+    await until("Laptop is told of the clash", () => w.laptop.notices.some((n) => n.kind === "bot-sync-conflict"));
+    expect(instructionsOn(w.laptop, l.id)).toBe("Laptop's later edit.");
+  });
 });
 
 describe("ruling (a) after the first meeting, and the edges", () => {
