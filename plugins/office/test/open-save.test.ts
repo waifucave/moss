@@ -180,6 +180,7 @@ async function world(appId: "wordcraft" | "gridcraft" | "deckcraft", files: Reco
       status: async () => ({ state: "ready", size: app.size, base: `http://localhost/_x/office/${appId}/` }),
       list: async () => [], fetch: async () => ({ base: "x" }),
       read: (async () => { throw new Error("no read"); }) as never,
+      program: (async () => { throw new Error("no program"); }) as never,
       import: (async () => ({ default: async () => void editor.canvas.dispatchEvent(new Event(`${appId}:ready`)) })) as never,
     },
     host: { call: async () => ({ ok: true }) as never, on: () => () => undefined },
