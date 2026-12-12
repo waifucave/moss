@@ -1,12 +1,11 @@
 // The host half's reads and writes of a document: read whole in pieces (`files.readBytes` with offset and length), and
-// written by one `files.write` call when the bytes fit it (the way a small file has always been saved) and otherwise through
-// the SDK's `writeLarge` (a pieced write: a hidden temp beside the file, moved into its place at the end, so the old file
-// stays whole if a write fails part way). There is no size cap on a write.
+// written, whatever the size, through the SDK's `writeLarge` (a pieced write: a hidden temp beside the file, moved into its
+// place at the end, so the old file stays whole if a write fails part way). There is no size cap on a write.
 import { writeLarge, type FilesApi } from "@waifucave/moss-plugin-sdk";
-import { extOf, OPEN_MAX, READ_PIECE, WRITE_ONE_MAX } from "../shared/apps";
+import { extOf, OPEN_MAX, READ_PIECE } from "../shared/apps";
 import { buildManifest, checkSave, FALLBACK_NOTE, keptNote, openNotes, scanOpen, TOO_BIG_NOTE, UNREADABLE_NOTE, type Manifest, type Refused } from "../shared/save-guard";
 
-export type FileCalls = Pick<FilesApi, "stat" | "readBytes" | "write" | "writeBegin" | "writePiece" | "writeEnd">;
+export type FileCalls = Pick<FilesApi, "stat" | "readBytes" | "writeBegin" | "writePiece" | "writeEnd">;
 
 const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`;
 
@@ -41,22 +40,21 @@ export function writeFailure(err: unknown, path = ""): Error {
   return err instanceof Error ? err : new Error(text);
 }
 
-/** How the last save was written, for OfficeStatus: `single` (one `files.write`) or `pieced` (`writeLarge`). */
-export interface WriteRecord { via: "single" | "pieced"; bytes: number }
+/** How the last save was written, for OfficeStatus: always `pieced` (`writeLarge`). */
+export interface WriteRecord { via: "pieced"; bytes: number }
 let last: WriteRecord | undefined;
 export const lastWrite = (): WriteRecord | undefined => last;
 
-/** Writes `bytes` to `path` (a tree path or a save grant's token), of any size: one `files.write` call up to WRITE_ONE_MAX,
- *  the pieced write above it (the old file or the whole new one, never part of either). A failure is thrown with its reason. */
+/** Writes `bytes` to `path` (a tree path or a save grant's token), of any size, by the pieced write: a hidden temp beside the
+ *  file, moved into place at the end (the old file or the whole new one, never part of either). A failure is thrown with its
+ *  reason, as the engine words it. */
 export async function writeDocument(files: FileCalls, path: string, bytes: Uint8Array): Promise<WriteRecord> {
-  const via = bytes.length <= WRITE_ONE_MAX ? "single" : "pieced";
   try {
-    if (via === "single") await files.write(path, bytes);
-    else await writeLarge(files, path, bytes);
+    await writeLarge(files, path, bytes);
   } catch (e) {
     throw writeFailure(e, path);
   }
-  last = { via, bytes: bytes.length };
+  last = { via: "pieced", bytes: bytes.length };
   return last;
 }
 

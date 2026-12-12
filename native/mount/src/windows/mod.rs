@@ -440,6 +440,7 @@ fn run() -> Result<i32, String> {
         return clear_leftover(&a);
     }
     iotrace::TRACE.store(a.trace, std::sync::atomic::Ordering::SeqCst);
+    iotrace::stage("started");
     let mut input = std::io::BufReader::with_capacity(1 << 20, std::io::stdin());
     let token = link::read_token(&mut input)?;
     let l = link::Link::start(input, Duration::from_millis(HELPER_MS));
@@ -455,6 +456,7 @@ fn run() -> Result<i32, String> {
             l.set_deadline(Duration::from_millis(ms as u64 + DEADLINE_SLACK_MS));
         }
     }
+    iotrace::stage("hello answered");
     let irp_ms = irp_timeout_ms(l.deadline().as_millis() as u64);
     // A kernel read or write stops starting pieces in time to be answered before the kernel's own limit.
     // (Every wait of its pieces ends by then too: a piece cut short is the timeout status, its late answer dropped.)
@@ -468,7 +470,9 @@ fn run() -> Result<i32, String> {
     let name = name.as_str();
 
     // The volume. WinFsp's DLL first (by full path), then the process hardened before anything of the other computer's is read.
+    iotrace::stage("home opened");
     let wf = load()?;
+    iotrace::stage("WinFsp loaded");
     eprintln!("moss-mount: hardened: {}", harden());
     let iface = Box::leak(Box::new(fs::interface()));
     let mut params = volume_params(irp_ms);
@@ -491,6 +495,7 @@ fn run() -> Result<i32, String> {
     if st < 0 {
         return Err(format!("creating the volume: NTSTATUS 0x{:08x}", st as u32));
     }
+    iotrace::stage("FspFileSystemCreate returned");
     let volume = from_wide(unsafe { (fsp as *const u8).add(FS_VOLUME_NAME_OFFSET) } as *const u16);
     let empty = Default::default();
     let sd0 = fs::build_sd(&empty)?;
@@ -511,6 +516,7 @@ fn run() -> Result<i32, String> {
 
     // The point: created relative to home, protected DACL (SYSTEM and this account full; Users may traverse and read
     // the junction object, nothing more), delete-on-close, made a junction to this volume, read back.
+    iotrace::stage("volume made, state set");
     let me_sd = fs::build_point_sd(&me)?;
     let point = nt_open(home.0, name, FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES | DELETE | READ_CONTROL, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_CREATE, FILE_DIRECTORY_FILE | FILE_DELETE_ON_CLOSE, me_sd.as_ptr() as PVOID)
         .map_err(|e| format!("making the point: {e}"))?;
@@ -522,14 +528,17 @@ fn run() -> Result<i32, String> {
     }
     // More dispatcher threads than may wait on the link at once (fs::DISPATCHER_THREADS less 8): an opener to refuse,
     // or anything answered here, always finds one.
+    iotrace::stage("point is a junction");
     let st = unsafe { (wfr.start_dispatcher)(fsp, fs::DISPATCHER_THREADS) };
     if st < 0 {
         return Err(format!("starting the dispatcher: NTSTATUS 0x{:08x}", st as u32));
     }
+    iotrace::stage("dispatcher started");
     // home is still the folder the engine made (held open with no delete sharing since the check).
     check_dir(&home, "home", &me, a.expect[1])?;
     l.call("mount.mounted", obj(vec![("mountPoint", s(&a.mount)), ("fstype", s("winfsp")), ("source", s(&back))])).map_err(|e| format!("the engine didn't take the mount (0x{:08x})", e as u32))?;
     eprintln!("moss-mount: mounted {} at {}", back, a.mount);
+    iotrace::stage("mount.mounted answered");
 
     let (tx, rx) = mpsc::channel::<String>();
     let l2 = l.clone();

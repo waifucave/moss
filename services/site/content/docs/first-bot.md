@@ -58,7 +58,7 @@ The button at the top right of the conversation opens the bot's side panel.
 
 ## Its memory
 
-Each bot keeps notes for itself in a memory folder of its own: an index file, `MEMORY.md`, that links to the rest. It reads and writes them like any other files; there is no special memory tool. Its memory goes with it to your other computers.
+Each bot keeps notes for itself in a memory folder of its own: an index file, `MEMORY.md`, that links to the rest. It reads and writes them like any other files; there is no special memory tool. Its memory goes with it to your other computers; its background agents' transcripts stay on the computer that ran them.
 
 You can read everything a bot keeps in its settings, under **Memory**. To change what it remembers, tell it.
 

@@ -815,6 +815,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       Object.assign(input.handlers, laneMethodHandlers(sessionPanelMethods({
         home: input.mossHome,
         view: (id) => s.host.get(id),
+        awaiting: (id) => s.bots.awaitingConversation(id),
         history: (id, o) => s.host.history(id, o),
         length: (id) => s.host.length(id),
         localFolder: (root) => {

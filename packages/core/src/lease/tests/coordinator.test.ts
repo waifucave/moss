@@ -564,8 +564,11 @@ describe("the user's choice that can't move the lease", () => {
     await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct());
     const answer = await w.n("Laptop").mc.coordinator.chooseSelf().then((s) => ({ resolved: s }), (e: unknown) => ({ rejected: e }));
     expect("rejected" in answer ? { code: (answer.rejected as ContractError).code, message: (answer.rejected as Error).message } : answer).toMatchObject({ code: "refused", message: expect.stringContaining("no account and no group") });
-    // Both ways out are named: sign in to the same account, or make the other computer the main there.
-    expect((answer as { rejected: Error }).rejected.message).toContain("Sign this computer in to the same account as Studio, or make Studio the main computer");
+    // The way out that works is named: signing this computer in to the same account.
+    expect((answer as { rejected: Error }).rejected.message).toBe("This computer can't become the main computer: it has no account and no group with Studio, and Studio is on the lease of its group. Sign this computer in to the same account as Studio.");
+    // Asked from another computer, the sentence names this one.
+    const remote = await w.n("Laptop").mc.coordinator.checkChooseSelf("Laptop").then(() => undefined, (e: unknown) => (e as Error).message);
+    expect(remote).toBe("Laptop can't become the main computer: Laptop has no account and no group with Studio, and Studio is on the lease of its group. Sign Laptop in to the same account as Studio.");
     expect(w.n("Laptop").mc.lease.holds()).toBe(false);
     expect(w.n("Laptop").mc.lease.canAct()).toBe(false);
     expect(w.holder()).toBe("Studio");
@@ -591,5 +594,39 @@ describe("the user's choice that can't move the lease", () => {
     // Asked over the link whether it can take the lease, the main says no.
     const link = await w.n(holder).device.transport.connect(w.id(main));
     expect(await link.request<{ ready?: boolean }>("link.lease.ready", {}, { timeoutMs: 2_000 })).toEqual({ ready: false });
+  }, 20_000);
+});
+
+describe("asking the main whether it can take the lease back", () => {
+  test("a main on the asker's lease record says ready; one asked about another record says not ready; an asker that names no record gets the answer it always had", async () => {
+    const w = await computers(["Studio", "Laptop"]);
+    await w.n("Studio").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct());
+    const link = await w.n("Laptop").device.transport.connect(w.id("Studio"));
+    const ask = (p: unknown) => link.request<{ ready?: boolean }>("link.lease.ready", p, { timeoutMs: 2_000 });
+    expect(await ask({ scope: "memory" })).toEqual({ ready: true });
+    expect(await ask({ scope: "group:another" })).toEqual({ ready: false });
+    expect(await ask({})).toEqual({ ready: true });
+  }, 20_000);
+
+  test("a holder whose main runs on another lease record keeps its lease: it doesn't release it and take it again", async () => {
+    // The main chosen automatically (the computer with the lower id) is on a lease record of its own; the other holds
+    // the shared one, and finds the main linked, so it asks whether the main can take it back.
+    const other = new MemoryLeaseService(clock, { minTtlSec: 0 });
+    let ids: Record<string, string> = {};
+    const w = await computers(["Studio", "Laptop"], (name, scope) => {
+      const main = ids["Studio"]! < ids["Laptop"]! ? "Studio" : "Laptop";
+      return name === main ? { ...other.scope(ids[name]!), id: "group:main-only" } : scope;
+    }, undefined, (got) => {
+      ids = got;
+      return [];
+    });
+    const [main, holder] = ids["Studio"]! < ids["Laptop"]! ? ["Studio", "Laptop"] : ["Laptop", "Studio"];
+    expect(w.n(holder).mc.choice.current()).toBe(w.id(main));
+    await waitFor(() => w.holder() === holder && w.n(holder).mc.lease.canAct());
+    await Bun.sleep(2_000);
+    // One tenure from the start: never released, never taken again.
+    expect({ releases: w.service.log.filter((l) => l === `${w.id(holder)} release`).length, epoch: w.service.record.epoch, holder: w.holder() })
+      .toEqual({ releases: 0, epoch: 1, holder });
   }, 20_000);
 });

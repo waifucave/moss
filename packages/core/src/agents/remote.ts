@@ -271,10 +271,11 @@ export class AgentPeers {
     this.#offs.push(t.handle("agent.open", async (raw, from) => {
       guard(from);
       const p = parse(OpenParams, raw, "agent.open");
-      checkActFence(o.fence, p.fence, "agent.open");
+      checkActFence(o.fence, p.fence, "agent.open", from);
       this.#heard(from);
       // Another device opening an agent it didn't open is a takeover: a current token proves only that its view of the
-      // lease is current, so it must also be the lease's holder by this computer's own lease (the controller's ruling).
+      // lease is current, so it must also be the lease's holder by this computer's own lease (the controller's ruling),
+      // past its record's end the holder whose acts this computer takes through the exception (`token`).
       const have = this.#manager.peerHosted(p.id);
       if (have && have.peer.device !== from && this.#o.fence?.token()?.holder !== from) {
         throw new ContractError("refused", "only the main computer may take over an agent another computer opened");
@@ -297,7 +298,7 @@ export class AgentPeers {
     this.#offs.push(t.handle("agent.turn", (raw, from) => {
       guard(from);
       const p = parse(TurnParams, raw, "agent.turn");
-      checkActFence(o.fence, p.fence, "agent.turn");
+      checkActFence(o.fence, p.fence, "agent.turn", from);
       this.#heard(from);
       const e = this.#own(p.id, from);
       this.#stateFrom(from, p.epoch, p.paused);
@@ -336,7 +337,7 @@ export class AgentPeers {
     this.#offs.push(t.handle("agent.interrupt", async (raw, from) => {
       guard(from);
       const p = parse(InterruptParams, raw, "agent.interrupt");
-      checkActFence(o.fence, p.fence, "agent.interrupt");
+      checkActFence(o.fence, p.fence, "agent.interrupt", from);
       this.#heard(from);
       this.#own(p.id, from);
       const run = this.#running.get(p.id);
@@ -347,7 +348,7 @@ export class AgentPeers {
     this.#offs.push(t.handle("agent.stop", async (raw, from) => {
       guard(from);
       const p = parse(IdParams, raw, "agent.stop");
-      checkActFence(o.fence, p.fence, "agent.stop");
+      checkActFence(o.fence, p.fence, "agent.stop", from);
       this.#heard(from);
       const e = this.#manager.peerHosted(p.id);
       // Stopping one that is already gone is done.
@@ -360,7 +361,7 @@ export class AgentPeers {
     this.#offs.push(t.handle("agent.setModel", async (raw, from) => {
       guard(from);
       const p = parse(ModelParams, raw, "agent.setModel");
-      checkActFence(o.fence, p.fence, "agent.setModel");
+      checkActFence(o.fence, p.fence, "agent.setModel", from);
       this.#heard(from);
       this.#own(p.id, from);
       await this.#manager.setModel(p.id, p.model, p.effort);
@@ -369,7 +370,7 @@ export class AgentPeers {
     this.#offs.push(t.handle("agent.turnState", (raw, from) => {
       guard(from);
       const p = parse(TurnStateParams, raw, "agent.turnState");
-      checkActFence(o.fence, p.fence, "agent.turnState");
+      checkActFence(o.fence, p.fence, "agent.turnState", from);
       this.#heard(from);
       // No agent here (this daemon restarted, or it was stopped): said as data, so the opener tells it from a computer
       // that serves no such method.
@@ -392,7 +393,7 @@ export class AgentPeers {
     this.#offs.push(t.onNotify("agent.pause", (raw, from) => {
       if (!o.mayCall(from)) return;
       const p = PauseParams.safeParse(raw);
-      if (!p.success || !this.#fenceOk(p.data.fence, "agent.pause")) return;
+      if (!p.success || !this.#fenceOk(p.data.fence, "agent.pause", from)) return;
       this.#heard(from);
       this.#stateFrom(from, p.data.epoch, p.data.paused);
     }));
@@ -401,7 +402,8 @@ export class AgentPeers {
     this.#offs.push(t.handle("agent.state", (raw, from) => {
       guard(from);
       const p = parse(IdParamsLoose, raw, "agent.state");
-      checkActFence(o.fence, p.fence, "agent.state");
+      // The return leg of agents this computer placed there: taken in the exception's window only while it has one there.
+      checkActFence(o.fence, p.fence, "agent.state", from, [...this.#drivers.values()].some((d) => d.device === from));
       this.#heard(from);
       this.#bumpEpoch(from);
       // That computer saw a drop this side may not have: a turn's end it sent then may be lost, so A asks after its turns.
@@ -414,7 +416,8 @@ export class AgentPeers {
     this.#offs.push(t.handle("agent.message", async (raw, from) => {
       guard(from);
       const p = parse(MessageParams, raw, "agent.message");
-      checkActFence(o.fence, p.fence, "agent.message");
+      // An agent this computer placed there, reporting back: taken in the exception's window only for that agent.
+      checkActFence(o.fence, p.fence, "agent.message", from, this.#driverFrom(p.id, from) !== undefined);
       this.#heard(from);
       const d = this.#driverFrom(p.id, from);
       if (!d) throw new ContractError("refused", "no agent this computer placed on yours has that id");
@@ -424,35 +427,35 @@ export class AgentPeers {
     this.#offs.push(t.onNotify("agent.event", (raw, from) => {
       if (!o.mayCall(from)) return;
       const p = EventParams.safeParse(raw);
-      if (!p.success || !this.#fenceOk(p.data.fence, "agent.event")) return;
+      if (!p.success || !this.#fenceOk(p.data.fence, "agent.event", from, this.#driverFrom(p.data.id, from) !== undefined)) return;
       this.#heard(from);
       if (this.#ourRun(p.data.run)) this.#driverFrom(p.data.id, from)?.event(p.data.turn, p.data.event);
     }));
     this.#offs.push(t.onNotify("agent.transcript", (raw, from) => {
       if (!o.mayCall(from)) return;
       const p = TranscriptParams.safeParse(raw);
-      if (!p.success || !this.#fenceOk(p.data.fence, "agent.transcript")) return;
+      if (!p.success || !this.#fenceOk(p.data.fence, "agent.transcript", from, this.#driverFrom(p.data.id, from) !== undefined)) return;
       this.#heard(from);
       if (this.#ourRun(p.data.run)) this.#driverFrom(p.data.id, from)?.transcriptLine(p.data.turn, p.data.file, p.data.text);
     }));
     this.#offs.push(t.onNotify("agent.turnEnded", (raw, from) => {
       if (!o.mayCall(from)) return;
       const p = TurnEndedParams.safeParse(raw);
-      if (!p.success || !this.#fenceOk(p.data.fence, "agent.turnEnded")) return;
+      if (!p.success || !this.#fenceOk(p.data.fence, "agent.turnEnded", from, this.#driverFrom(p.data.id, from) !== undefined)) return;
       this.#heard(from);
       if (this.#ourRun(p.data.run)) this.#driverFrom(p.data.id, from)?.ended(p.data.turn, p.data.end as TurnEnd);
     }));
     this.#offs.push(t.onNotify("agent.truncated", (raw, from) => {
       if (!o.mayCall(from)) return;
       const p = TruncatedParams.safeParse(raw);
-      if (!p.success || !this.#fenceOk(p.data.fence, "agent.truncated")) return;
+      if (!p.success || !this.#fenceOk(p.data.fence, "agent.truncated", from, this.#driverFrom(p.data.id, from) !== undefined)) return;
       this.#heard(from);
       if (this.#ourRun(p.data.run)) this.#driverFrom(p.data.id, from)?.truncatedThere(p.data.turn);
     }));
     this.#offs.push(t.onNotify("agent.late", (raw, from) => {
       if (!o.mayCall(from)) return;
       const p = LateParams.safeParse(raw);
-      if (!p.success || !this.#fenceOk(p.data.fence, "agent.late")) return;
+      if (!p.success || !this.#fenceOk(p.data.fence, "agent.late", from, this.#driverFrom(p.data.id, from) !== undefined)) return;
       this.#heard(from);
       if (this.#driverFrom(p.data.id, from)) this.#manager.remoteLate(p.data.id);
     }));
@@ -1087,9 +1090,11 @@ export class AgentPeers {
     })();
   }
 
-  #fenceOk(token: FencingToken | undefined, what: string): boolean {
+  /** `returnLeg`: the notice is for an agent this computer placed on `from` (by its id), so the holder takes it in the
+   *  exception's window too (tree/fencing.ts). */
+  #fenceOk(token: FencingToken | undefined, what: string, from: string, returnLeg = false): boolean {
     try {
-      checkActFence(this.#o.fence, token, what);
+      checkActFence(this.#o.fence, token, what, from, returnLeg);
       return true;
     } catch (err) {
       this.#o.log?.(`agents: dropped ${what}: ${err instanceof Error ? err.message : String(err)}`);

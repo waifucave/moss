@@ -18,8 +18,11 @@
 // are. They hold for a top-level plugin on the tree the user OK'd (the card names them, with a warning), or for the
 // build's copy; never a dev folder.
 //
-// None of the lists holds for a tree that names programs it runs outside its sandbox (`host.outside.programs`, P5),
-// the build's copy's included (`treeRunsOutside`): every tool of it asks as any tool does.
+// None of the lists holds for a tree that names programs it runs outside its sandbox (`host.outside.programs`, P5):
+// every tool of it asks as any tool does (`treeRunsOutside`). For a plugin of the build's copy only its own manifest is
+// judged, the declaring plugin's, never its tree's: `outside.run` runs only the programs the CALLING plugin's own
+// manifest names, so a child of the copy that names one (a small child of its own, its tools none of the others')
+// leaves the other children's tools as their manifests say.
 import { containedToolsHold, readOnlyReachesNetwork } from "@waifucave/moss-plugin-sdk";
 import { topPluginIdOf } from "@waifucave/moss-protocol";
 import { grantsInForce, type PluginRegistry } from "../contracts/plugin-registry";
@@ -33,21 +36,27 @@ export type BuiltCopy = (pluginId: string) => boolean;
 
 /** Whether `pluginId`'s tree names programs of the user's it runs outside its sandbox (`host.outside.programs`, P5):
  *  then none of its tools runs without a card, the build's copy's included. Its tools are its code, which can run those
- *  programs with what a bot hands them. By the manifests, never by an id. */
-export function treeRunsOutside(registry: Pick<PluginRegistry, "get" | "list">, pluginId: string): boolean {
-  const top = topPluginIdOf(pluginId);
+ *  programs with what a bot hands them. By the manifests, never by an id.
+ *
+ *  A plugin of the build's copy (`built`) is judged by its own manifest alone, the declaring plugin's: `outside.run`
+ *  runs only what the calling plugin's own manifest names, so another plugin of the copy has no way to run them. A
+ *  plugin outside the copy (a user's top-level plugin, whose children may not name programs) is judged by its tree. */
+export function treeRunsOutside(registry: Pick<PluginRegistry, "get" | "list">, pluginId: string, built?: BuiltCopy): boolean {
   const names = (m: unknown) => {
     const p = (m as { host?: { outside?: { programs?: unknown } } } | undefined)?.host?.outside?.programs;
     return Array.isArray(p) && p.length > 0;
   };
+  if (built !== undefined && built(pluginId)) return names(registry.get(pluginId)?.manifest);
+  const top = topPluginIdOf(pluginId);
   return names(registry.get(top)?.manifest) || registry.list().some((x) => topPluginIdOf(x.id) === top && names(x.manifest));
 }
 
 /** A tool of a plugin of the build's copy on `list` of its server (any plugin of the copy, a child too): the build
- *  granted it, with no card and no network condition, unless its tree runs programs outside its sandbox. */
+ *  granted it, with no card and no network condition, unless the plugin itself names programs it runs outside its
+ *  sandbox (`treeRunsOutside` with `built`: its own manifest). */
 function builtTool(registry: Pick<PluginRegistry, "get" | "list">, pluginId: string, server: string, tool: string, list: DeclaredList, built: BuiltCopy | undefined): boolean {
   if (built === undefined || !built(pluginId)) return false;
-  if (treeRunsOutside(registry, pluginId)) return false;
+  if (treeRunsOutside(registry, pluginId, built)) return false;
   const r = registry.get(pluginId);
   if (r === undefined || r.dev || r.state !== "running") return false;
   const s = (r.manifest?.contributes as { mcpServers?: Record<string, Partial<Record<DeclaredList, readonly string[]>>> } | undefined)?.mcpServers?.[server];

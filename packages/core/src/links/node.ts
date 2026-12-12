@@ -157,6 +157,7 @@ export function fencingLease(lease: MainComputerHandle["lease"]): Lease {
   return {
     self: lease.self,
     state: () => scoped(lease.state()),
+    outlasting: () => lease.outlasting(),
     canAct: () => lease.canAct(),
     acquire: async (opts) => scoped(await lease.acquire(opts)),
     renew: async () => scoped(await lease.renew()),

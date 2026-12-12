@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { SESSIONS_METHODS, type Caller } from "@waifucave/moss-protocol";
+import { SESSIONS_METHODS, SessionView, type Caller } from "@waifucave/moss-protocol";
 import { SystemClock } from "../../clock/system-clock";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
@@ -284,6 +284,37 @@ describe("a record bot's definition on the person's two computers", () => {
     await until("the turn on Studio", async () => { await flush(); return spoken(w.studio, made.mainSession).includes("sent through user.send"); });
     const after = (await w.laptop.call("bot.conversation", { id: made.id, limit: 50 })) as { events: unknown[] };
     expect(after.events.length).toBeGreaterThan(0);
+  });
+
+  test("session.get on a bot listed before its conversation's copy arrives answers its conversation (kind bot, the runner's computer, its name)", async () => {
+    const w = await computers({ linked: false });
+    const made = (await w.laptop.call("bot.create", { name: "Apart", instructions: "Made apart." })).bot as { id: string; mainSession: string };
+    const got = (await w.laptop.methods[SESSIONS_METHODS.sessionGet.name]!({ id: made.mainSession }, { caller: theApp })) as { session: Record<string, unknown> };
+    expect(SessionView.safeParse(got.session).success).toBe(true);
+    expect(got.session).toMatchObject({ id: made.mainSession, kind: "bot", bot: made.id, computer: "Studio", title: "Apart", status: "idle" });
+    // Nothing was opened or written here for it.
+    expect(w.laptop.host.get(made.mainSession)).toBeUndefined();
+  });
+
+  test("session.openQuestions on that bot answers none", async () => {
+    const w = await computers({ linked: false });
+    const made = (await w.laptop.call("bot.create", { name: "Apart", instructions: "Made apart." })).bot as { id: string; mainSession: string };
+    expect(await w.laptop.methods[SESSIONS_METHODS.sessionOpenQuestions.name]!({ id: made.mainSession }, { caller: theApp })).toEqual({ open: [] });
+  });
+
+  test("once the copy arrives, session.get answers the copy's conversation", async () => {
+    const w = await computers({ linked: false });
+    const made = (await w.laptop.call("bot.create", { name: "Apart", instructions: "Made apart." })).bot as { id: string; mainSession: string };
+    await w.link();
+    await until("the copy here", () => w.laptop.host.get(made.mainSession) !== undefined);
+    const got = (await w.laptop.methods[SESSIONS_METHODS.sessionGet.name]!({ id: made.mainSession }, { caller: theApp })) as { session: unknown };
+    expect(got.session).toEqual(w.laptop.host.get(made.mainSession));
+  });
+
+  test("session.get on a session nobody has still answers not_found", async () => {
+    const w = await computers({ linked: false });
+    await expect(w.laptop.methods[SESSIONS_METHODS.sessionGet.name]!({ id: "no-such-session" }, { caller: theApp }))
+      .rejects.toMatchObject({ message: "no session no-such-session", data: { code: "not_found" } });
   });
 
   test("a message to such a bot while the computer running the bots stays out of reach is answered as an asleep bot's, never as a missing conversation", async () => {

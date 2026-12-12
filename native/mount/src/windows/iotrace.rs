@@ -17,12 +17,19 @@
 //! answered (kept.rs); `openKept`, an open given a kept small file's bytes with no call; `inline`, a listing entry
 //! that came with its data.
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// `--trace`: the per-request and per-handle lines.
 pub static TRACE: AtomicBool = AtomicBool::new(false);
+
+/// When the helper's trace began (the first `stage`), and how many request lines `--trace` has said: the first
+/// `MARK_MAX` requests of the mount are each told with the time they ended since then (a measurement of where a first
+/// listing's time goes; sizes, kinds and times only).
+static BEGAN: OnceLock<Instant> = OnceLock::new();
+static MARKS: AtomicU64 = AtomicU64::new(0);
+const MARK_MAX: u64 = 400;
 
 /// The kernel requests of one handle told one by one under `--trace` (writes and reads each).
 const DETAIL_MAX: u64 = 8;
@@ -101,14 +108,39 @@ fn ms(d: Duration) -> String {
     format!("{:.1}", d.as_secs_f64() * 1000.0)
 }
 
+/// `--trace`: a mount step told with the milliseconds since the helper's trace began (the gap between the volume starting
+/// and the first kernel request is the difference between the last stage and the first request line).
+pub fn stage(what: &str) {
+    if !trace() {
+        return;
+    }
+    let began = *BEGAN.get_or_init(Instant::now);
+    eprintln!("moss-mount trace: stage {what} at +{} ms", ms(began.elapsed()));
+}
+
+/// `--trace`: one request of the mount's first `MARK_MAX`, said as it ends: its kind, when it ended and how long it took.
+fn mark(kind: &'static str, d: Duration) {
+    if !trace() {
+        return;
+    }
+    let n = MARKS.fetch_add(1, Ordering::Relaxed);
+    if n >= MARK_MAX {
+        return;
+    }
+    let began = *BEGAN.get_or_init(Instant::now);
+    eprintln!("moss-mount trace: request #{n} {kind} ended at +{} ms, {} ms in it", ms(began.elapsed()), ms(d));
+}
+
 /// A request of a kind on a handle, its time and its bytes.
 pub fn add(io: &Io, kind: &'static str, d: Duration, bytes: u64) {
+    mark(kind, d);
     all(|t| t.add(kind, d, bytes));
     mine(io, |t| t.add(kind, d, bytes));
 }
 
 /// A request no handle names (a `mount.getattr` round trip).
 pub fn add_mount(kind: &'static str, d: Duration) {
+    mark(kind, d);
     all(|t| t.add(kind, d, 0));
 }
 
@@ -237,6 +269,7 @@ pub struct TimedMount(&'static str, Instant);
 
 impl Drop for TimedMount {
     fn drop(&mut self) {
+        mark(self.0, self.1.elapsed());
         all(|t| t.add(self.0, self.1.elapsed(), 0));
     }
 }
