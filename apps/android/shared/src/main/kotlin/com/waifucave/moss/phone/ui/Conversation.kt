@@ -69,7 +69,7 @@ private sealed class Item {
  * conversation and a coding session alike; the header is the bot's face and name, or the session's title, agent and mark.
  */
 @Composable
-fun ConversationScreen(model: ConversationModel, cards: CardsModel, onBack: () -> Unit, preset: ComposerPreset = ComposerPreset(), startsAtTop: Boolean = false) {
+fun ConversationScreen(model: ConversationModel, cards: CardsModel, onBack: () -> Unit, preset: ComposerPreset = ComposerPreset(), startsAtTop: Boolean = false, scrollTo: String? = null) {
     val c = MossTheme.colors
     val now = nowMs()
     val scope = rememberCoroutineScope()
@@ -112,6 +112,10 @@ fun ConversationScreen(model: ConversationModel, cards: CardsModel, onBack: () -
         lastPlaces = cardPlaces
     }
     LaunchedEffect(rows.size) {
+        if (scrollTo != null) {
+            val at = rows.indexOfFirst { it is Item.Msg && it.m.id == scrollTo }
+            if (at >= 0) { list.scrollToItem(at + (if (model.hasEarlier) 1 else 0)); return@LaunchedEffect }
+        }
         if (startsAtTop || rows.isEmpty()) return@LaunchedEffect
         val liveCardShown = list.layoutInfo.visibleItemsInfo.any { info ->
             (info.key as? String)?.removePrefix("c-")?.takeIf { (info.key as String).startsWith("c-") }

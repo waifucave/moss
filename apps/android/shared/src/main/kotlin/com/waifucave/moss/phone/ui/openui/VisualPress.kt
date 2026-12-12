@@ -14,6 +14,8 @@ import com.openui.compose.OpenUIActionEvent
 //   context or the form's state). A button sends its label, a list row its title, a form's button the form's "Label: value" lines.
 // * open a link: the first `@OpenUrl` of the press that may open (VisualLinks.safe), at most one per press.
 // * anything else: nothing.
+// OpenUI 1.3.0 hands the app only http and https `@OpenUrl` links (a mailto never arrives as an event); Markdown links of every
+// kind, mailto included, open through VisualLinks.
 // After a send the block's presses wait until the send is refused (the person may press again) or the turn changes.
 
 /** What a block's controls read: whether they wait, whether a press may send, and the press itself. */
