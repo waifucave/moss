@@ -2,9 +2,11 @@
   "manifest": 1,
   "id": "acceptance-preview",
   "name": "Acceptance preview",
-  "description": "A third-party plugin that fills the `file.preview` spot for images and offers to open `.acme` files through `file.open`: wherever a file's preview shows, its component draws the file's name and media type. Generated data only; it holds no capability and reads no file.",
+  "description": "A third-party plugin that fills the `file.preview` spot for images and offers to open `.acme` files through `file.open`: wherever a file's preview shows, its component draws the file's name and media type. Generated data only; its one capability, shell.control, opens its own panel; it reads no file.",
   "version": "0.0.1",
-  "capabilities": [],
+  "capabilities": [
+    "shell.control"
+  ],
   "engines": {
     "moss": "^1.0.0"
   },
@@ -26,6 +28,15 @@
           "acme"
         ],
         "component": "OpenInPanel"
+      },
+      {
+        "spot": "panel",
+        "key": "acceptance-panel",
+        "title": "Acceptance panel",
+        "component": "AcceptancePanel",
+        "when": {
+          "session": "coding"
+        }
       }
     ]
   }

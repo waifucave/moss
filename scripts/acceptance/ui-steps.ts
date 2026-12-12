@@ -52,13 +52,16 @@ export const UI_STEPS = [
   "an idle app with MOSS's tab open stays cheap: the main process under a small CPU budget and the windows and main trading only a few messages a second, counted by channel",
   "a third-party media plugin page (the `files` capability) opens a generated video with the app's file picker (a token, never a path), plays it from the media URL with a range answered and one past the end refused, runs a WebAssembly module from its own folder, and gets a token from the save picker",
   "a third-party plugin fills the window's spots in MOSS's tab (composer.action, conversation.message, .extra, tool.result, the Dispatch pill's pill.target) and its page tries the UI SDK's hooks",
-  "a third-party plugin fills file.preview for images: a coding session's Files panel shows a picture through the plugin's own component (its name and media type), with no \"no preview\" note",
+  "a third-party plugin fills file.preview for images and file.open for .acme files: a coding session's Files panel shows a picture through the plugin's own component (its name and media type), with no \"no preview\" note; a .acme file shows \"Open in <the plugin's panel title>\" as its only way in, and pressing it opens that panel with the file",
   "a plugin with a bot (the plug rule): its Browser panel replaces the stock one on its bot's tab only, and a replacement that doesn't draw gives way to the stock panel with a way to try again; its settings are on its bot's Edit page; the Plugins page's switch for its parts beside the bot is pressed and the bot is kept",
   "a plugin adds a panel of its own on the right with a button of its own (the owner, November 14): an ordinary plugin's on bots' and coding tabs, a bot plugin's inside its bot (her tab only) and one beside her; one opens beside a stock panel and draws, a frame opens its own through shell.openPanel, the app-parts switch turns the beside one off and keeps hers, and a panel with no title is refused by its words",
   "a plugin keeps a part running in the background (`app.background`, the owner, November 15): it is mounted in a hidden window of its own while the app is open, keeps counting at its real rate while hidden and through the main window being closed and opened again, plays a generated tone with no press when its plugin holds `audio` (made and measured in the page, muted at the app's output), gets no sound without it, and goes when the plugin is turned off",
   "a point that takes one filler at a time (P4, the owner, November 15): a folder plugin declares one and three folder plugins fill it; the first installed is the default, Settings › Plugins draws one picker titled by the point's own title, the user's press picks the second (the declarer's host reads it and hears it, the filler reads it too), the second turned off lets the first stand in (the picker says so and the user is told once), and turned on again it is the one again",
   "a plugin that holds `microphone` opens the microphone from its own frames (the owner, November 15): its composer.action button and its background part see the microphone granted for their frame (a test build opens no device and asks no system), and a second plugin without the capability sees it denied",
 ] as const;
+
+/** A file the acceptance-preview fixture opens through `file.open`: a binary body, so Files has no text to show for it. */
+const ACME_FILE = Buffer.from([0x41, 0x43, 0x4d, 0x45, 0x00, 0x01, 0x02, 0xff]);
 
 /** A tiny 1x1 PNG, for the Files panel's preview step. */
 const TINY_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
@@ -77,6 +80,7 @@ export async function ensureCodingSession(ctx: Pick<Ctx, "rpc" | "home">, o: { w
   if (o.withFile === true && dir !== undefined) {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "tiny.png"), TINY_PNG);
+    writeFileSync(join(dir, "design.acme"), ACME_FILE);
   }
   // With a file: the newest coding session in that folder (an earlier row's coding session, in another folder, has no such file).
   const have = (await views()).find((x) => o.withFile !== true || (x.root ?? "").endsWith(`/${FILES_FOLDER}`));
@@ -85,6 +89,7 @@ export async function ensureCodingSession(ctx: Pick<Ctx, "rpc" | "home">, o: { w
   if (dir === undefined || computerName === undefined) return undefined;
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "tiny.png"), TINY_PNG);
+  writeFileSync(join(dir, "design.acme"), ACME_FILE);
   await rpc.request("agent.start", { backend: "moss-code", computer: computerName, root: `home/${computerName}/${basename(dir)}` }, 60_000);
   return (await views())[0]?.id;
 }
@@ -2565,9 +2570,36 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       if (drawn === undefined) fail(`the plugin's own preview of the picture never drew (4 tries); ${(await treeText(cdp)).replace(/\s+/g, " ").slice(0, 200)}`);
       if (!drawn!.includes("tiny.png") || !drawn!.includes("image/png")) fail(`the plugin's preview drew ${JSON.stringify(drawn!.slice(0, 120))}, not the file's name and media type`);
       if ((await inTree<boolean>(cdp, "[...document.querySelectorAll('.cl-files__empty-text')].some((e) => /preview/i.test(e.textContent || ''))")) !== undefined) fail("the Files panel still shows its no-preview note beside the plugin's preview");
+      // file.open: design.acme (a binary file no preview fills) picked in the tree shows the plugin's own button as its only way in,
+      // with no text of the file; pressing it opens the plugin's panel, which names the file.
+      const layerRead = async (selector: string) => {
+        for (const d of (await cdp.documents()).filter((x) => x.url.startsWith(`moss-plugin://${id}/`))) {
+          const v = await cdp.evaluate(d.session, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); return e ? e.textContent || "" : null })()`).catch(() => null);
+          if (typeof v === "string") return v;
+        }
+        return undefined;
+      };
+      await until("design.acme in the Files tree", 20_000, async () => ((await clickIn("[role=treeitem]", "design.acme")) ? true : undefined), () => dumpFrames(cdp));
+      const offered = await until("the plugin's way in for design.acme", 20_000, async () => layerRead('[data-acceptance-open="acme"]'), () => dumpFrames(cdp));
+      if (offered !== "Open in Acceptance panel") fail(`the way in for design.acme reads ${JSON.stringify(offered)}, not "Open in Acceptance panel"`);
+      const ways = (await inTree<number>(cdp, "document.querySelectorAll('.cl-files__open [data-open-with]').length"))?.value;
+      const text = (await inTree<boolean>(cdp, "!!document.querySelector('.cl-files__code')"))?.value;
+      if (ways !== 1 || text === true) fail(`design.acme shows ${ways} way(s) in and ${text === true ? "its text" : "no text"}; expected exactly one way in and no text`);
+      const pressAt = await until("the way in's button", 20_000, async () => {
+        for (const d of (await cdp.documents()).filter((x) => x.url.startsWith(`moss-plugin://${id}/`))) {
+          const c = await cdp.centerOf(d.session, '[data-acceptance-open="acme"]').catch(() => undefined);
+          if (c !== undefined) return { session: d.session, c };
+        }
+        return undefined;
+      }, () => dumpFrames(cdp));
+      await cdp.click(pressAt.session, pressAt.c.x, pressAt.c.y);
+      const panelSaid = await until("the plugin's panel naming the file", 20_000, async () => {
+        const v = await layerRead("[data-acceptance-panel]");
+        return v !== undefined && v.includes("design.acme") ? v : undefined;
+      }, async () => `its panel says ${JSON.stringify(await layerRead("[data-acceptance-panel]"))}; ${await dumpFrames(cdp)}`);
       await pressIn("Bots in the sidebar's switch", ".cl-sidebar__switch-option", "Bots").catch(() => undefined);
       await pressIn("Alpha in the stock sidebar", SIDEBAR_ITEMS, "=MOSS").catch(() => undefined);
-      return `${id} installed from its folder, OK'd on its card ${ok}; a coding session's Files panel (opened from the sidebar's Code switch) listed tiny.png and, picked, drew it through the plugin's file.preview component (${JSON.stringify(drawn!.slice(0, 60))}), not the no-preview note`;
+      return `${id} installed from its folder, OK'd on its card ${ok}; a coding session's Files panel (opened from the sidebar's Code switch) listed tiny.png and, picked, drew it through the plugin's file.preview component (${JSON.stringify(drawn!.slice(0, 60))}), not the no-preview note; design.acme (no preview, binary) showed \"Open in Acceptance panel\" as its one way in with no text, and pressing it opened the plugin's panel, which said ${JSON.stringify(panelSaid.slice(0, 80))}`;
     } finally {
       await rpc.request("plugin.remove", { id }).catch(() => undefined);
     }
