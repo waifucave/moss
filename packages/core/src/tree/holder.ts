@@ -485,7 +485,8 @@ export class LocalHolder implements Holder {
       await this.#sessionRead(call, [r.real]);
       laps?.lap("session");
       if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
-      fh = await this.#openChecked(r, FS.O_RDONLY, call, "read", path, laps);
+      // A read is never judged (no card): only a session's own check may have awaited between.
+      fh = await this.#openChecked(r, FS.O_RDONLY, call, "read", path, laps, call.as.kind !== "session" ? r.real : undefined);
       laps?.lap("open");
     }
     let got = 0;
@@ -585,7 +586,7 @@ export class LocalHolder implements Holder {
     laps?.lap("judge");
     if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
     if (r.st?.isDirectory()) throw new ContractError("invalid", `${path} is a folder`, { errno: "EISDIR" });
-    const fh = await this.#openChecked(r, FS.O_WRONLY, call, "write", path, laps);
+    const fh = await this.#openChecked(r, FS.O_WRONLY, call, "write", path, laps, this.#fencedJustNow(call) ? r.real : undefined);
     laps?.lap("open");
     // Measured, the file's stat (below) still runs beside the close as it always does: each is timed from its own start.
     let stated: Promise<boolean> | undefined;
@@ -1321,7 +1322,10 @@ export class LocalHolder implements Holder {
     }
   }
 
-  async #openChecked(r: Resolved, flags: number, call: HolderCall, op: "read" | "write", path: string, laps?: Laps): Promise<fsp.FileHandle> {
+  /** `fenced`: the real path this same call fenced for this same `op` just before, with nothing awaited between that waits
+   *  on a person (`#fencedJustNow`). When the opened file's real path is exactly it, the fence was just asked this very
+   *  question and isn't asked it again; any other real path (a link swapped in, another spelling) is fenced here as always. */
+  async #openChecked(r: Resolved, flags: number, call: HolderCall, op: "read" | "write", path: string, laps?: Laps, fenced?: string): Promise<fsp.FileHandle> {
     const nofollow = this.os === "windows" ? 0 : FS.O_NOFOLLOW ?? 0;
     let fh: fsp.FileHandle;
     let t = laps === undefined ? 0 : performance.now();
@@ -1342,7 +1346,7 @@ export class LocalHolder implements Holder {
       const real = await fsp.realpath(r.real);
       if (laps !== undefined) t = laps.part("oRealpath", t);
       this.#landsInside(real, r.root, path);
-      this.#fenced({ op, path: real }, call);
+      if (real !== fenced) this.#fenced({ op, path: real }, call);
       if (laps !== undefined) t = laps.part("oFence", t);
       const now = await fsp.stat(real, { bigint: true });
       if (laps !== undefined) laps.part("oStat", t);
@@ -1490,6 +1494,18 @@ export class LocalHolder implements Holder {
     if (call.as.kind !== "session" || call.approved === true) return;
     if (!isHereJudge(call.here)) throw new ContractError("fenced", "a session's change here wasn't judged by this computer");
     await call.here.judge({ effect, paths: reals, top: false });
+  }
+
+  /** Whether a call's fence check before its open is still "just now" at the open: nothing between could have waited on
+   *  a person. The user, the core and a plugin are never asked (`#judge`); a peer's mount request rides a write grant or
+   *  never raises a card (`grant`, `noCard`); an `approved` call was judged before it came. A session's own check and a
+   *  peer's change that may raise a card are fenced again at the open, as always. */
+  #fencedJustNow(call: HolderCall): boolean {
+    switch (call.as.kind) {
+      case "user": case "core": case "plugin": return true;
+      case "peer": return call.approved === true || call.grant !== undefined || call.noCard === true;
+      default: return false;
+    }
   }
 
   /** Every caller but the user on this computer and the core meets the fence; a peer always (review N2). */
