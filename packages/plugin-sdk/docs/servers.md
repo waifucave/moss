@@ -71,6 +71,10 @@ layer may. A component frames the `url` it got from its host half.
 Its page's own requests (scripts, `ws:` connections) and the frames it holds itself load too; nothing on another host
 does.
 
+The app's documents are cross-origin isolatable (`Cross-Origin-Embedder-Policy: credentialless`), so the server's own page
+must opt in to being framed: it sends `Cross-Origin-Resource-Policy: cross-origin` and `Cross-Origin-Embedder-Policy:
+credentialless` (or `require-corp`) on the page, or the frame is blocked (`ERR_BLOCKED_BY_RESPONSE`).
+
 ## Restarts
 
 An exit nobody asked for starts the server again on the same port with the same token, after a delay that grows; after
