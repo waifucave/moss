@@ -4,7 +4,7 @@
 // sessions' sync leaves them (mirrored here by the runner's tap into the other's `ingest`), and the person's message from the
 // other computer is relayed to the runner as the daemon relays it.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SESSIONS_METHODS, type Caller } from "@waifucave/moss-protocol";
 import { SystemClock } from "../../clock/system-clock";
@@ -13,12 +13,12 @@ import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import type { NoticeInput } from "../../engine-notices/store";
 import type { MainComputer } from "../../bots/main-computer";
 import { boot, removeTemps, tempDir } from "../../bots/tests/fixtures";
-import { instructionsFile } from "../../bots/records";
+import { BotRecordStore, instructionsFile } from "../../bots/records";
+import { INSTRUCTIONS_MAX_CHARS } from "../../bots/plugin-bot";
 import { mountPeerUserMessageDoor, peerSessionMethods, sessionsMethods } from "../../bots/rpc";
 import { linkBotRelay, linkDeliverySender, outboxRelay } from "../../links/bot-relay";
 import { LinkOutbox } from "../../links/outbox";
 import { makeLinkCluster } from "../../links/testing";
-import { mainSessionIdFor } from "../../sessions/ids";
 import { BOTS_FILE, KEPT_DIR, startBotSync, type BotSync } from "../bots";
 
 setDefaultTimeout(30_000);
@@ -210,27 +210,64 @@ describe("a record bot's definition on the person's two computers", () => {
     expect(w.laptop.notices).toEqual([]);
   });
 
-  test("an instructions file that can't be read is sent as nothing: neither computer's instructions are blanked", async () => {
+  test("an instructions file that can't be read, or isn't there, is sent as nothing: neither computer's instructions are blanked", async () => {
     const w = await computers();
     const made = (await w.studio.call("bot.create", { name: "Nova", instructions: "Real words." })).bot as { id: string };
     await until("Nova on Laptop", () => instructionsOn(w.laptop, made.id) === "Real words.");
     const before = w.studio.sync.stream.meta(made.id);
-    // Studio's file becomes a link (never read through): unreadable for the sync.
+    // Studio's file grows past what is ever read (a turn takes it as empty): unreadable for the sync.
     const file = instructionsFile(w.studio.home, made.id);
-    rmSync(file);
-    writeFileSync(join(w.studio.home, "elsewhere.md"), "");
-    symlinkSync(join(w.studio.home, "elsewhere.md"), file);
+    const big = "x".repeat(INSTRUCTIONS_MAX_CHARS * 4 + 1);
+    writeFileSync(file, big);
     w.tick();
     await w.studio.sync.stream.scan();
     await w.studio.sync.stream.changed(made.id);
     expect(w.studio.sync.stream.meta(made.id)).toEqual(before);
     expect(w.studio.logs.some((l) => l.includes(`${made.id} can't be read here`))).toBe(true);
+    // A turn there still takes it as empty, as before.
+    expect(w.studio.bots.records!.instructions(made.id)).toBe("");
+    // Then it isn't there at all (a save cut in the middle).
+    rmSync(file);
+    w.tick();
+    await w.studio.sync.stream.scan();
+    expect(w.studio.sync.stream.meta(made.id)).toEqual(before);
     await Bun.sleep(100);
     expect(instructionsOn(w.laptop, made.id)).toBe("Real words.");
-    // Studio's link is left as it is.
-    expect(lstatSync(file).isSymbolicLink()).toBe(true);
+    expect(w.laptop.sync.stream.meta(made.id)).toEqual(before);
     // Nothing of a value is in the stream's state file.
     const state = readFileSync(join(w.studio.home, "sync", `${BOTS_FILE}.json`), "utf8");
     expect(state.includes("Real words.")).toBe(false);
+  });
+
+  test("a bot made on the computer that doesn't run the bots while the runner is out of reach: its record is there at once; its conversation, and its line in the bots' list, come from the runner once they link", async () => {
+    const w = await computers({ linked: false });
+    const made = (await w.laptop.call("bot.create", { name: "Apart", instructions: "Made apart." })).bot as { id: string; mainSession: string };
+    expect(w.laptop.bots.records!.has(made.id)).toBe(true);
+    const listedBefore = listed(w.laptop, made.id);
+    const sent = await sendFrom(w.laptop, made.mainSession, "too early", "m-apart-0").then(() => "taken", (e: unknown) => `refused: ${(e as Error).message}`);
+    console.log(`[apart] before the link: bot.list has it: ${listedBefore}; session.send: ${sent}`);
+    expect(listedBefore).toBe(false);
+    expect(sent.startsWith("refused")).toBe(true);
+    await w.link();
+    await until("its conversation on Laptop, from Studio", () => listed(w.laptop, made.id));
+    await sendFrom(w.laptop, made.mainSession, "hello once linked", "m-apart-1");
+    await until("the turn on Studio", async () => { await flush(); return spoken(w.studio, made.mainSession).includes("hello once linked"); });
+  });
+});
+
+describe("the record store's side", () => {
+  test("a bot adopted where its memory's sync already made its folder keeps its own id, and the memory stays", async () => {
+    const home = tempDir();
+    mkdirSync(join(home, "bots", "nova", "memory"), { recursive: true });
+    writeFileSync(join(home, "bots", "nova", "memory", "notes.md"), "from the other computer");
+    const store = new BotRecordStore({ home, clock: new FakeClock() });
+    const v = store.adopt("nova", { name: "Nova", madeBy: { kind: "user" }, model: "acme/elsewhere", instructions: "Hers." });
+    expect(v.id).toBe("nova");
+    expect(store.list().map((x) => x.id)).toEqual(["nova"]);
+    expect(store.record("nova")?.model).toBe("acme/elsewhere");
+    expect(readFileSync(join(home, "bots", "nova", "memory", "notes.md"), "utf8")).toBe("from the other computer");
+    expect(store.syncedInstructions("nova")).toBe("Hers.");
+    // Taken again: an id held here is never adopted twice.
+    expect(() => store.adopt("nova", { name: "Nova", madeBy: { kind: "user" }, instructions: "" })).toThrow();
   });
 });

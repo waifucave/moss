@@ -691,8 +691,8 @@ export class BotService {
     return run;
   }
 
-  /** `bot.create` (the person's), and a bot's yes'd `MakeBot` (`by` its maker): the bot's conversation is open when
-   *  this resolves. */
+  /** `bot.create` (the person's), and a bot's yes'd `MakeBot` (`by` its maker): on the computer running the bots, its
+   *  conversation is open when this resolves; on another, it opens when the runner's copy of it arrives (`#add`). */
   async createBot(input: { name: Text; instructions?: string; model?: string; effort?: string; face?: BotFace }, by: BotMaker): Promise<BotRecordView> {
     if (input.model !== undefined) {
       await this.#freshModels();

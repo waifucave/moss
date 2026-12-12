@@ -18,7 +18,8 @@
 //   (the default bot is one) keep the later write in the stream's order. When that replaces instructions this computer
 //   wrote itself and they differ, the replaced text is kept as a plain file in the bot's own folder
 //   (`bots/<seg>/kept-instructions/`, never synced, at most `KEPT_MAX` there), and the person is told once per bot, in an
-//   engine notice. Later ordinary edits, once the bot is in step, are plain last-writer-wins with no copy.
+//   engine notice. Later ordinary edits, once the bot is in step, are plain last-writer-wins with no copy. A first meeting
+//   is two versions made apart (`onConflict`), or a version replacing a bot the stream here held no version of yet.
 //
 // `startBotSync(deps)` opens the stream, follows the records (each change is looked at in the stream's own queue, never
 // awaited), and gives `stream` and `stop()`. Its first look and each catch-up run in the background.
@@ -107,7 +108,7 @@ export interface BotSync {
 const textOf = (t: Text): string => (typeof t === "string" ? t : t.en);
 
 /** The record store's bots as the stream's source. `apply` goes through the bot service, one change at a time. */
-export function botDefinitionSource(d: Pick<BotSyncDeps, "home" | "records" | "bots">, onApplied: (id: string, replaced: string | undefined) => void): RecordSource<SyncedBotFields> {
+export function botDefinitionSource(d: Pick<BotSyncDeps, "home" | "records" | "bots">, onApplied: (id: string, replaced: string | undefined, writer: string) => void): RecordSource<SyncedBotFields> {
   return {
     list: () => d.records.list().map((v) => v.id),
     read: (id) => {
@@ -118,14 +119,14 @@ export function botDefinitionSource(d: Pick<BotSyncDeps, "home" | "records" | "b
       const { record: _format, id: _id, createdAt: _made, ...fields } = record;
       return { ...fields, instructions };
     },
-    apply: async (id, value) => {
+    apply: async (id, value, from) => {
       if (value === undefined) {
-        onApplied(id, undefined);
+        onApplied(id, undefined, from.writer);
         await d.bots.archiveSyncedBot(id);
         return;
       }
       const { replaced } = await d.bots.applySyncedBot(id, value);
-      onApplied(id, replaced);
+      onApplied(id, replaced, from.writer);
     },
     encode: (value) => canonicalBot(value),
     decode: (text, id) => {
@@ -180,8 +181,28 @@ export async function startBotSync(d: BotSyncDeps): Promise<BotSync> {
     const r = d.devices.get(device);
     return r?.computer ?? r?.name ?? "another computer";
   };
-  const source = botDefinitionSource(d, (id, replaced) => {
-    if (replaced === undefined) replacedBy.delete(id);
+  // Set once the stream is up (`apply` runs only after that).
+  let streamRef: RecordStream<SyncedBotFields> | undefined;
+  const keep = (id: string, text: string, from: string): void => {
+    try {
+      const k = keepReplacedInstructions(d.home, id, text, d.now());
+      if (!k.first) return;
+      const name = textOf(d.records.get(id)?.name ?? id);
+      d.notices?.add({
+        kind: "bot-instructions-kept",
+        text: `${name} was also set up on ${from}, and its instructions from there are used now. The instructions this computer had for ${name} are kept in ${k.path}.`,
+        where: { bot: id },
+      });
+    } catch (e) {
+      log(`bots sync: ${id}'s replaced instructions weren't kept (${e instanceof Error ? e.name : "error"})`);
+    }
+  };
+  const source = botDefinitionSource(d, (id, replaced, from) => {
+    replacedBy.delete(id);
+    if (replaced === undefined) return;
+    // The stream held no version of this bot yet (its first look hadn't reached it): the text it replaced was this
+    // computer's own and never in step, a first meeting the stream can't tell as one. Kept now.
+    if (streamRef?.meta(id) === undefined) keep(id, replaced, nameOf(from));
     else replacedBy.set(id, replaced);
   });
   const stream = await RecordStream.start<SyncedBotFields>({
@@ -192,22 +213,11 @@ export async function startBotSync(d: BotSyncDeps): Promise<BotSync> {
     onConflict: (id, kept, dropped) => {
       const text = replacedBy.get(id);
       replacedBy.delete(id);
-      if (dropped !== d.self || text === undefined) return;
-      try {
-        const k = keepReplacedInstructions(d.home, id, text, d.now());
-        if (!k.first) return;
-        const name = textOf(d.records.get(id)?.name ?? id);
-        d.notices?.add({
-          kind: "bot-instructions-kept",
-          text: `${name} was also set up on ${nameOf(kept)}, and its instructions from there are used now. The instructions this computer had for ${name} are kept in ${k.path}.`,
-          where: { bot: id },
-        });
-      } catch (e) {
-        log(`bots sync: ${id}'s replaced instructions weren't kept (${e instanceof Error ? e.name : "error"})`);
-      }
+      if (dropped === d.self && text !== undefined) keep(id, text, nameOf(kept));
     },
     log: (line) => log(`bots sync: ${line}`),
   });
+  streamRef = stream;
   // Each change of a record is looked at in the stream's queue (never awaited here: the store's listeners run inside a
   // change the stream itself may be applying).
   const offRecords = d.records.watch((change) => {

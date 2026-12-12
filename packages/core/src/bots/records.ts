@@ -281,8 +281,9 @@ export class BotRecordStore implements BotRecords {
   }
 
   /** The instructions file now: read again only when it changed (its inode, size and time), never through a link. A turn
-   *  takes a file that can't be read as empty; `strict` (the sync's read, `syncedInstructions`) throws instead, so an
-   *  unreadable file is never sent as an empty one. A file that isn't there is empty either way. */
+   *  takes a file that can't be read, or isn't there, as empty; `strict` (the sync's read, `syncedInstructions`) throws
+   *  instead, so neither is ever sent to the other computers as empty instructions (every bot is written with its file, and
+   *  a file missing for a moment, mid-save, must not blank the bot everywhere). */
   #instructionsOf(held: Held, strict = false): string {
     const path = instructionsFile(this.#home, held.record.id);
     let stamp: string;
@@ -290,7 +291,7 @@ export class BotRecordStore implements BotRecords {
       const st = lstatSync(path);
       stamp = `${st.ino}:${st.size}:${st.mtimeMs}:${st.nlink}:${st.isSymbolicLink() ? "l" : "f"}`;
     } catch (err) {
-      if (strict && (err as NodeJS.ErrnoException).code !== "ENOENT") throw new ContractError("failed", `${held.record.id}'s instructions file can't be read`);
+      if (strict) throw new ContractError("failed", `${held.record.id}'s instructions file can't be read (${(err as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : "unreadable"})`);
       return "";
     }
     if (held.instructions?.stamp === stamp) {
@@ -349,8 +350,8 @@ export class BotRecordStore implements BotRecords {
     return this.#instructionsOf(this.#held(id));
   }
 
-  /** A bot's instructions as the bot definitions' sync reads them (`sync/bots.ts`): THROWS when the file is there but
-   *  can't be read (a link, too big, not a plain file), so the sync leaves that bot as it is and never sends it blank. */
+  /** A bot's instructions as the bot definitions' sync reads them (`sync/bots.ts`): THROWS when the file can't be read (a
+   *  link, too big, not a plain file, not there), so the sync leaves that bot as it is and never sends it blank. */
   syncedInstructions(id: string): string {
     return this.#instructionsOf(this.#held(id), true);
   }
