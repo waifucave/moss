@@ -260,8 +260,9 @@ import { Dreamer } from "./agent/dreamer";
 import { SessionCleaner } from "./sessions/cleaner";
 import { pickerModels } from "./ipc/picker-models";
 import { ANTHROPIC_CONSOLE_CREDENTIAL_SECRET_NAME, credentialPresenceFrom } from "./runtime-sdk/keychain";
-import { refreshOauthMaterial } from "@waifucave/clover-provider-runtime";
-import { createMemoryMcpOAuthStore, type McpOAuthStore } from "@waifucave/clover-agent-runtime/mcp-auth";
+import { createMemoryMcpOAuthStore, mcpOAuthTokenAccount, type McpOAuthStore } from "@waifucave/clover-agent-runtime/mcp-auth";
+import { oauthMaterialGrant, SignInGate, startSignInSync, type SignInSync } from "./sync/refresher";
+import { notifyingMcpStore } from "./sync/sign-ins";
 import { launcherBwrapPath } from "@waifucave/clover-agent-runtime/sandbox";
 import { RUNTIME_VERSION } from "@waifucave/clover-agent-runtime/version";
 import { runtimeVersionForGate } from "./runtime-sdk/versions";
@@ -1619,6 +1620,22 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // (`runtime-state/probe.ts`, and the tests that assert a provider-less daemon). Everything else gets
   // a router: a home with no credential yet is a router whose every `resolve()` refuses, NOT the
   // absence of one, which is the whole point — storing a key then works with no restart.
+  // The person's sign-ins on his paired computers (lead L12's key sync, sync/refresher.ts): started beside the key sync
+  // once the links are up. Until then (and on a computer with no links) each renewal seam renews here, as before.
+  let signInSync: SignInSync | undefined;
+  // Every renewal seam goes through this gate: within 30 s of the start it waits for the sign-in sync; with the sync up,
+  // its router; without it, the role this computer last recorded per sign-in (renewed here only when this computer
+  // renews it or none is recorded; another computer's is never posted from here). Settled once the links' start ends.
+  const signInGate = new SignInGate({
+    home: mossHome, granted: [CREDENTIAL_MATERIAL_NAMES.codexOauth],
+    // This device's id once its key is read (declared below); before that no recorded role is taken for this computer's.
+    self: () => { try { return liveDeviceId; } catch { return undefined; } },
+    log: (line) => console.error(line),
+  });
+  /** A sign-in slot's renewal (the Codex slot). Hoisted: the internal jobs' router is built before the refreshers. */
+  async function renewSignInSlot(account: string): Promise<void> {
+    return signInGate.renewAccount(account, (a) => codexGrant(a));
+  }
   let internalView: InternalProviderView | undefined;
   let internalRouter: InternalRouter | null = null;
   if (opts.agentProvider === null) {
@@ -1637,7 +1654,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     if (credentialMigration.openai === "migrated" || credentialMigration.codexOauth === "migrated") {
       await internalView.refresh({ quiet: true });
     }
-    internalRouter = createInternalRouter({ view: internalView, secrets });
+    // The internal jobs' Codex 401 renews through the computer that renews the sign-in (`store.refresh`), never by a
+    // grant of their own.
+    internalRouter = createInternalRouter({
+      view: internalView, secrets,
+      renewal: { handles: (account) => account === CREDENTIAL_MATERIAL_NAMES.codexOauth, renewAccount: (account) => renewSignInSlot(account) },
+    });
     // THE boot line, replacing the every-boot "the daemon's internal provider only builds for
     // codex-oauth/openai … are inert" one. Accurate in both directions: which providers MOSS's own
     // jobs can run on, or — when none — exactly why and what would fix it. The SAME sentence
@@ -2649,18 +2671,53 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // configures an http/sse server and signs in must never reach the Keychain, not even the throwaway
   // service `MOSS_KEYCHAIN_SERVICE` names (a fixture that forgets that variable would otherwise land on the
   // real `com.waifucave.moss.core`).
-  const oauthStoreForThisDaemon: McpOAuthStore = opts.mcpOAuthStore
-    ?? (opts.secrets !== undefined ? createMemoryMcpOAuthStore() : daemonMcpOAuthStore(keychainService(profile, mossHome), mossHome));
+  // Wrapped so each write and removal reaches the sign-in sync (lead L12): a sign-in made here goes to the person's
+  // other computers at once. Still the one instance.
+  const oauthStoreForThisDaemon = notifyingMcpStore(opts.mcpOAuthStore
+    ?? (opts.secrets !== undefined ? createMemoryMcpOAuthStore() : daemonMcpOAuthStore(keychainService(profile, mossHome), mossHome)));
   const daemonOAuthStore = (): McpOAuthStore => oauthStoreForThisDaemon;
-  const sessionMcpOAuthStore: McpOAuthStore = oauthStoreForThisDaemon;
+  // What every in-process READER of the MCP sign-ins sees (the sessions' credential broker, the `mcp.list` probe): once
+  // the sign-in sync is up, its one view of the store (`SignInRouter.mcpStore`), where a sign-in another computer renews
+  // holds no refresh token, so no in-process refresh here ever posts one; a token near its expiry is renewed on its
+  // refresher first. The sign-in doors and the sync itself use the store as it is. One object, so the agent runtime's
+  // single-flight (keyed on the store) is shared.
+  const readerMcpStore = (): McpOAuthStore => signInGate.mcpStore(oauthStoreForThisDaemon);
+  const sessionMcpOAuthStore: McpOAuthStore = {
+    read: (account) => readerMcpStore().read(account),
+    write: (account, value) => readerMcpStore().write(account, value),
+    remove: (account) => readerMcpStore().remove(account),
+  };
+  // The Codex refresh-token grant on THIS computer: through a store without `refresh`, under a ref of its own so the
+  // runtime's single-flight never joins it to an outer refresh waiting on it (`oauthMaterialGrant`). The sign-in sync's
+  // router calls it only where this computer renews the sign-in; with no sync up, every caller below does.
+  const codexGrant = oauthMaterialGrant({ store: credentialStoreOverSecretStore(secrets), tokenUrl: CODEX.tokenUrl, clientId: CODEX.clientId });
+  /** The sign-in records of the MCP servers configured for the person and his plugins (http/sse): what the sign-in sync
+   *  looks at besides what it already holds. */
+  const signInMcpIds = (): string[] => {
+    const out = new Set<string>();
+    const servers: Record<string, unknown>[] = [];
+    try {
+      servers.push(sdkUserMcpServers(mossHome) as Record<string, unknown>);
+    } catch { /* none readable now */ }
+    try {
+      servers.push(pluginMcpServersFor(pluginStore.list().filter((p) => !p.disabled).map((p) => p.installPath)) as Record<string, unknown>);
+    } catch { /* none readable now */ }
+    for (const set of servers) {
+      for (const cfg of Object.values(set)) {
+        const c = cfg as { type?: unknown; url?: unknown };
+        if ((c.type !== "http" && c.type !== "sse") || typeof c.url !== "string") continue;
+        try {
+          out.add(`named:${mcpOAuthTokenAccount(c.url)}`);
+        } catch { /* not a URL a sign-in is keyed by */ }
+      }
+    }
+    return [...out];
+  };
   // Per provider account, its renewal: the sessions' credential broker and the model plugins' keys share them.
   const credentialRefreshers: Readonly<Record<string, ProviderRefresher>> = {
-    // The ref is spelled EXACTLY as the internal jobs' (`providers/internal-provider.ts`: no `service`),
-    // because `refreshOauthMaterial`'s own single-flight is keyed on (service, account, token URL): the
-    // titler renewing codex and a session asking for newer material then share ONE grant in this process.
-    [CREDENTIAL_MATERIAL_NAMES.codexOauth]: async (account: string) => {
-      await refreshOauthMaterial({ store: credentialStoreOverSecretStore(secrets), ref: { kind: "keychain", account }, tokenUrl: CODEX.tokenUrl, clientId: CODEX.clientId });
-    },
+    // Only the computer that renews the sign-in posts its grant; any other one asks it over the link (lead L12). The
+    // internal jobs' renewal comes here too, so the titler and a session asking at once share one renewal.
+    [CREDENTIAL_MATERIAL_NAMES.codexOauth]: (account: string) => renewSignInSlot(account),
     [ANTHROPIC_CONSOLE_CREDENTIAL_SECRET_NAME]: async () => {
       const result = await consoleBroker.refreshBearer();
       if (!result.ok) throw new Error("console_bearer_refresh_failed");
@@ -2674,6 +2731,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     keychainService: keychainService(undefined, mossHome),
     mcpOAuthStore: sessionMcpOAuthStore,
     refreshers: credentialRefreshers,
+    // A session's `mcp_oauth_refresh`: through the computer that renews the sign-in once the sync is up.
+    refreshMcp: (o) => signInGate.refreshMcp(o),
     log: (line) => console.error(`moss-leg: ${line}`),
   });
   // MCP Apps (spec §5.5, `mcp-apps/`): the pages of tool results and the bridge their frames talk through. A page's
@@ -3198,7 +3257,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       trust: trustStore,
       log: (m) => console.error(m),
       disabled: () => new Set(settings?.mcp?.disabled ?? []),
-      remote: { oauthStore: daemonOAuthStore },
+      // The sign-in sync's own view once it is up: the very object its router refreshes through (one single-flight).
+      remote: { oauthStore: readerMcpStore },
     });
     // Daemon settings surface batch 3 (item 3): the BOOT probe covers STDIO servers only (WS-25: http/sse
     // ones are probed lazily on `mcp.list`, never here — boot awaits this and must not wait on the
@@ -3953,6 +4013,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   /** Which plugin secrets are oauth-pkce sign-ins (the renewal's `handles`), once the plugins are up; until then every
    *  plugin secret counts as one, so none is synced as a key. */
   let pluginSignIns: ((pluginId: string, name: string) => boolean) | undefined;
+  /** A plugin's oauth-pkce renewal on this computer, once the plugins are up: the sign-in sync's router runs it where
+   *  this computer renews the sign-in. */
+  let pluginRenewHere: ((pluginId: string, secret: string) => Promise<"renewed" | "none" | "refused" | "failed">) | undefined;
   const keyOrigins = lateKeyOrigins(() => keySync?.origins);
   /** Whether a paired computer is the one that runs a bot (its tree name, as the links' registry has it, against the bot
    *  side's placement): a call from it for that bot may run the bot's own commands (`registry/commands.ts`). */
@@ -4104,7 +4167,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     release: releaseHome,
     enforceRelease,
     get deviceId() { return liveDeviceId; },
-    handOver: async () => { await daemonLinks?.handOver(); },
+    // The sign-ins this computer renews go first (also when this computer isn't the main and the lease isn't its own).
+    handOver: async () => {
+      await signInSync?.router.handOver().catch(() => undefined);
+      await daemonLinks?.handOver();
+    },
     // The link sidecar (lane H): the one local process whose hello may be `remote`, `web` or `peer`.
     linkPid: () => daemonLinks?.links?.sidecarPid(),
     // A phone's connection is labelled `ios` or `android` from the OS its pairing recorded.
@@ -4746,9 +4813,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // token source renews near expiry and after a 401; a refused renewal signs the plugin out and says so.
     const oauthRenewal = createOAuthRenewal({
       store: contractSecrets, registry: opened.registry,
+      // Only the computer that renews a sign-in posts its grant; another one asks it (lead L12). Before the sign-in
+      // sync is up, here.
+      route: (pluginId, secret, here) => signInGate.routePlugin(pluginId, secret, here),
+      adoptNewer: (pluginId, secret) => signInGate.adoptNewerPlugin(pluginId, secret),
       onSignedOut: async (id) => { await pluginAuth?.announceAll(id).catch(() => undefined); },
       log: (line) => console.error(line),
     });
+    pluginRenewHere = (pluginId, secret) => oauthRenewal.renewHere(pluginId, secret);
+    signInSync?.router.setPluginGrant(pluginRenewHere);
     // The key sync now knows which plugin secrets are sign-ins (never synced as keys): the rest join it.
     // A plugin the registry doesn't know (removed, or its manifest not loaded) has its secrets counted as sign-ins.
     pluginSignIns = pluginSignInsOf(opened.registry, (pluginId, name) => oauthRenewal.handles(pluginId, name));
@@ -5548,6 +5621,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const registry = partsRegistry;
     partsRegistry = undefined;
     registry?.close();
+    signInSync?.close();
+    signInSync = undefined;
+    signInGate.settle(undefined);
     keySync?.close();
     keySync = undefined;
     keyOrigins.changed();
@@ -5612,6 +5688,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     if (registry === undefined) pluginsGaveUp = true;
     if (partsStopping) await closeStarted();
   });
+  // However the links' start ends (none, local-only, stopped, failed), the renewal seams stop waiting for the sync.
+  const settleSignInGate = (): void => signInGate.settleIfOpen();
   const partsReady = (async () => {
     if (opts.lateDoorsDelayMsForTests !== undefined) await new Promise((r) => setTimeout(r, opts.lateDoorsDelayMsForTests));
     if (opts.links === false) return void (await pluginsStarted);
@@ -5683,11 +5761,51 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     }
     const links = started.links;
     if (opts.cloudJoin !== undefined) startCloudJoin(links, opts.cloudJoin.dir);
+    // The sign-ins: to the same computers, one of them renewing each (lead L12, sync/refresher.ts); never fatal.
+    try {
+      const main = links.main;
+      signInSync = await startSignInSync({
+        home: dirs.home, self: links.key.id, key: links.key, transport: links.transport, registry: links.registry, now: () => links.clock.now(),
+        stores: { named: secrets, contract: contractSecrets, mcp: oauthStoreForThisDaemon },
+        holdsLease: () => main?.lease.holds() ?? false,
+        watchLease: (fn) => main?.coordinator.watch(() => fn()) ?? (() => {}),
+        main: () => main?.choice.current() ?? null,
+        grants: { [CREDENTIAL_MATERIAL_NAMES.codexOauth]: codexGrant },
+        isPluginSignIn: (pluginId, name) => pluginSignIns?.(pluginId, name) ?? true,
+        // The MCP sign-ins held from before (the stores can't list them): the user's and the plugins' http/sse servers.
+        more: () => signInMcpIds(),
+        scanEveryMs: 5 * 60_000,
+        log: (line) => console.error(line),
+      });
+      if (pluginRenewHere !== undefined) signInSync.router.setPluginGrant(pluginRenewHere);
+      signInGate.settle(signInSync);
+      // Hand over and quit (the lease's hand-over, the app's quit and a laptop's sleep): the sign-ins this computer
+      // renews go first, to a computer that is on.
+      if (main !== undefined) {
+        const plain = main.coordinator.handOver.bind(main.coordinator);
+        main.coordinator.handOver = async () => {
+          await signInSync?.router.handOver().catch((err: unknown) => console.error(`[signins] handing over: ${err instanceof Error ? err.name : "error"}`));
+          return plain();
+        };
+      }
+      // A computer the person revokes HERE: this one takes the sign-ins it renewed and renews each at once.
+      links.onRevokedHere((device) => {
+        void signInSync?.router.claimFrom(device).catch((err: unknown) => console.error(`[signins] claiming: ${err instanceof Error ? err.name : "error"}`));
+      });
+    } catch (err) {
+      console.error(`[signins sync] not started (${err instanceof Error ? err.name : "error"})`);
+      signInGate.settle(undefined);
+    }
     // The keys: only to this computer's paired computers, over the live links; never fatal to the rest.
     try {
+      const signIns = signInSync;
       keySync = await startKeySync(links, {
         // Its first full look runs in the background: the plugins and the bot side don't wait on it.
         home: dirs.home, contract: contractSecrets, named: secrets, notices: engineNotices, firstScanInBackground: true,
+        ...(signIns !== undefined
+          ? { signIns: signIns.stream, renewsOn: { renewsOn: (item) => signIns.renewsOn(item), watch: (fn) => signIns.watch(fn) }, moreSignIns: () => signInMcpIds().map((id) => id.slice("named:".length)) }
+          // Without the sign-in sync, the recorded roles: another computer's sign-ins wait for it.
+          : { renewsOn: { renewsOn: (item) => signInGate.renewsOn(item, (d) => links.registry.get(d)?.computer ?? links.registry.get(d)?.name ?? d), watch: () => () => {} } }),
         isPluginSignIn: (pluginId, name) => pluginSignIns?.(pluginId, name) ?? true,
         pluginName: (id) => { const n = partsRegistry?.registry.get(id)?.name; return typeof n === "string" ? n : undefined; },
         log: (line) => console.error(line),
@@ -5864,7 +5982,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       console.error(`[parts] the computer node and bot side not started: ${(err as Error).message}`);
     }
   })().catch((err: unknown) => { console.error(`[links] not started: ${(err as Error).message}`); })
-    .finally(() => { partsBrokerSettled(daemonParts?.broker); partsDoorsIn(); });
+    .finally(() => { settleSignInGate(); partsBrokerSettled(daemonParts?.broker); partsDoorsIn(); });
   // The old install's home, offered once on a fresh home (or the notice after its copy), on the parts' broker: the core's
   // own card, no plugin's. Only where `oldHomeFor` names one: the real profile, or a test's or the acceptance run's override.
   {
