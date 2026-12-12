@@ -32,7 +32,7 @@ import { hookOptionEnvName, parseInterpolation, SETTING_FED_PARTS, usesHelper, u
 import { fetchesCodeAtRunTime, toolWireName } from "./names";
 import { CORE_CONTRIBUTION_KEYS, CORE_CONTRIBUTION_SCHEMAS, DOWNLOAD_MAX_BYTES, DOWNLOAD_NAME_RE, DOWNLOAD_SHA256_RE, DOWNLOAD_UNPACK, DOWNLOADS_MAX, DOWNLOADS_TOTAL_MAX, downloadIsFor, ManifestSchema, isToolKey, type CoreContributionKey } from "./schema";
 import type { Manifest, PointDecl } from "./types";
-import { DOWNLOAD_PROGRAM_PREFIX, STAGED_PROGRAM_PREFIX, outsideProgramLabel, outsideServerProblems, outsideServersOf, outsideServersOkLines, type OutsideServer } from "./servers";
+import { DOWNLOAD_PROGRAM_PREFIX, STAGED_PROGRAM_PREFIX, outsideProgramLabel, outsideServerProblems, outsideServersOf, outsideServersOkLines, outsideSpawnsOf, outsideSpawnsOkLines, type OutsideServer, type OutsideSpawn } from "./servers";
 
 /** The OK card's line for a plugin whose tools publish a live picture (spec revision 19, item 115's words). */
 export const PICTURE_OK_LINE = "It shows a live picture of what it is doing.";
@@ -107,9 +107,9 @@ export interface ManifestReport {
   /** `host.programs: { picks: "files" }`: the person's picks stay out of that process's fence (they reach it through `files.*`). */
   hostProgramsPicksViaFiles?: boolean;
   /** Programs of the user's its host half runs outside the sandbox, and folders of the user's it reads
-   *  (`host.outside`, P5), as its manifest names them, and the servers it keeps running (`host.outside.servers`): the OK
-   *  names each with a warning. */
-  outside: { programs: string[]; read: string[]; servers: OutsideServer[] };
+   *  (`host.outside`, P5), as its manifest names them, the servers it keeps running (`host.outside.servers`) and the
+   *  programs it talks to (`host.outside.spawns`): the OK names each with a warning. */
+  outside: { programs: string[]; read: string[]; servers: OutsideServer[]; spawns: OutsideSpawn[] };
   addons: boolean;
   adult: boolean;
   bot: boolean;
@@ -501,7 +501,7 @@ function checkDownloads(f: Findings, raw: unknown, refusedChild: boolean): void 
 export function refusedReport(issues: ValidationIssue[], id?: string, namespace?: string): ManifestReport {
   return {
     ok: false, id, namespace, manifest: undefined, class: "data", contributions: [], declares: [], networkHosts: [], dynamicHosts: false,
-    helperPermissions: [], capabilities: [], toolNames: [], settings: [], fetchesCode: [], readOnlyTools: [], containedTools: [], webTools: [], envSecrets: [], ownPrograms: false, hostPrograms: false, outside: { programs: [], read: [], servers: [] }, addons: false, adult: false, bot: false, restylesCards: false, issues,
+    helperPermissions: [], capabilities: [], toolNames: [], settings: [], fetchesCode: [], readOnlyTools: [], containedTools: [], webTools: [], envSecrets: [], ownPrograms: false, hostPrograms: false, outside: { programs: [], read: [], servers: [], spawns: [] }, addons: false, adult: false, bot: false, restylesCards: false, issues,
   };
 }
 
@@ -647,7 +647,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     });
     // Its download programs (`download:<name>/<path>`, in `programs` and `servers`) and its servers (`servers`).
     const downloadNames = isObject(top.downloads) ? Object.keys(top.downloads) : [];
-    for (const problem of outsideServerProblems(outsideField as { programs?: unknown[]; servers?: unknown[] }, downloadNames, (p) => outsideProgramOk(p), { bundled: opts.bundled === true })) {
+    for (const problem of outsideServerProblems(outsideField as { programs?: unknown[]; servers?: unknown[]; spawns?: unknown[] }, downloadNames, (p) => outsideProgramOk(p), { bundled: opts.bundled === true })) {
       f.error("plugin", problem.code, ["host", "outside", ...problem.path], problem.message);
     }
   }
@@ -900,6 +900,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     programs: [...new Set(outsideField !== undefined && Array.isArray(outsideField.programs) ? (outsideField.programs as unknown[]).filter((p): p is string => typeof p === "string") : [])],
     read: [...new Set(outsideField !== undefined && Array.isArray(outsideField.read) ? (outsideField.read as unknown[]).filter((p): p is string => typeof p === "string") : [])],
     servers: outsideServersOf(outsideField),
+    spawns: outsideSpawnsOf(outsideField),
   };
   const ok = !f.refusesPlugin();
   return {
@@ -1859,6 +1860,10 @@ export function describeOk(
   // A server run from a download meant for another platform isn't named: the download's own line isn't either.
   const targets = opts.platform === undefined ? undefined : typeof opts.platform === "string" ? [opts.platform] : opts.platform;
   lines.push(...outsideServersOkLines(report.outside?.servers ?? [], targets === undefined ? undefined : (name) => {
+    const d = report.manifest?.downloads?.[name];
+    return d === undefined || targets.some((p) => downloadIsFor(d, p));
+  }));
+  lines.push(...outsideSpawnsOkLines(report.outside?.spawns ?? [], targets === undefined ? undefined : (name) => {
     const d = report.manifest?.downloads?.[name];
     return d === undefined || targets.some((p) => downloadIsFor(d, p));
   }));

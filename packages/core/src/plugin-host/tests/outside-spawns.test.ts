@@ -15,6 +15,7 @@ import type { PluginRecord, RegistryChange } from "../../contracts/plugin-regist
 import type { HandlerContext } from "../../contracts/sdk-types";
 import { streamsApi } from "../../streams/api";
 import { StreamHub } from "../../streams/hub";
+import { outsideOf, outsideServersApi, outsideSpawnsApi } from "../api/outside";
 import { createApiRouter, type ApiCallContext, type ApiHandlers } from "../api/router";
 import type { ChildInput } from "../api/outside-process";
 import { PluginSpawns, realSpawnWorld, type SpawnChild, type SpawnWorld } from "../api/outside-spawns";
@@ -159,8 +160,8 @@ class FakeWorld implements SpawnWorld {
   }
 }
 
-function recordOf(id: string): PluginRecord {
-  return { id, folder: `/plugins/${id}`, enabled: true, state: "running", treeHash: "tree-1", granted: [], manifest: { manifest: 1, id, name: id, host: { entry: "host/index.js", process: "own" } } } as unknown as PluginRecord;
+function recordOf(id: string, spawns: { name: string; program: string }[] = []): PluginRecord {
+  return { id, folder: `/plugins/${id}`, enabled: true, state: "running", treeHash: "tree-1", granted: [], manifest: { manifest: 1, id, name: id, host: { entry: "host/index.js", process: "own", outside: { spawns } } } } as unknown as PluginRecord;
 }
 
 function registryOf(...records: PluginRecord[]) {
@@ -185,12 +186,13 @@ function registryOf(...records: PluginRecord[]) {
 
 function rig(o: { userHome?: string; world?: SpawnWorld; resolve?: (program: string) => { at: string; downloadDir?: string }; restart?: { delaysMs?: number[]; crashLimit?: number }; graceMs?: number; declared?: { name: string; program: string }[] } = {}) {
   const logs: string[] = [];
+  const serverStops: string[] = [];
   const hub = new StreamHub();
-  const reg = registryOf(recordOf("pa"), recordOf("qa"));
+  const reg = registryOf(recordOf("pa", o.declared ?? [{ name: "cat", program: "cat" }, { name: "b", program: "b" }]), recordOf("qa"));
   const world = o.world ?? new FakeWorld();
   const spawns = new PluginSpawns({
     hub, userHome: o.userHome ?? "/home/person", registry: reg, world,
-    declared: (id) => (id === "pa" ? (o.declared ?? [{ name: "cat", program: "cat" }, { name: "b", program: "b" }]) : []),
+    declared: (id) => outsideOf(reg.get(id)).spawns,
     resolve: (_id, _r, program) => (o.resolve ?? ((p: string) => ({ at: `/fake/${p}` })))(program),
     log: (l) => logs.push(l),
     restart: { delaysMs: [30], crashLimit: 3, crashWindowMs: 60_000, ...o.restart },
@@ -200,7 +202,8 @@ function rig(o: { userHome?: string; world?: SpawnWorld; resolve?: (program: str
   const plugins = new LoopbackPluginHost({ clock: new FakeClock({ start: 1_000_000 }) });
   const handlers: ApiHandlers[] = [
     streamsApi({ hub }),
-    { "outside.spawn": (ctx, args) => spawns.spawn({ pluginId: ctx.pluginId, process: ctx.process as HostProcess, record: ctx.record }, args[0], args[1], args[2]) },
+    outsideSpawnsApi(spawns),
+    outsideServersApi({ serve: async () => ({ url: "", token: "" }), stop: (id, name) => void serverStops.push(`${id}/${name}`) }, spawns),
   ];
   plugins.serveApi(createApiRouter({ registry: reg, handlers }));
   const apis = new Map<string, HandlerContext["api"]>();
@@ -211,7 +214,7 @@ function rig(o: { userHome?: string; world?: SpawnWorld; resolve?: (program: str
     return { p: apis.get("pa")!, q: apis.get("qa")! };
   };
   const spawnCat = async (api: HandlerContext["api"], extra: { restart?: boolean } = {}) => api.outside!.spawn("cat", [], { name: "cat", ...extra });
-  return { hub, reg, world: world as FakeWorld, spawns, start, logs, spawnCat };
+  return { hub, reg, serverStops, world: world as FakeWorld, spawns, start, logs, spawnCat };
 }
 
 const ctxOf = (pluginId: string, process: HostProcess | "ui"): ApiCallContext => ({ pluginId, process, caller: { kind: "user", client: "app" }, record: { granted: [] } as never, path: "streams.fromEngine" as never });
@@ -575,6 +578,28 @@ describe("outside.spawn: stopping", () => {
     await Bun.sleep(50);
     expect(r.logs.some((l) => l.includes("secret-diagnostic"))).toBe(false);
     expect(r.logs.some((l) => l.includes("stopped") && l.includes("asked"))).toBe(true);
+  });
+});
+
+describe("outside.spawn: the manifest and outside.stop", () => {
+  test("outsideOf reads the manifest's spawns beside its servers", () => {
+    expect(outsideOf(recordOf("pa", [{ name: "cat", program: "cat" }]))).toMatchObject({ spawns: [{ name: "cat", program: "cat" }], servers: [] });
+    expect(outsideOf(undefined).spawns).toEqual([]);
+    expect(outsideOf({ manifest: { host: { outside: { spawns: [{ name: 1 }, "x", { name: "ok", program: "p" }] } } } } as never).spawns).toEqual([{ name: "ok", program: "p" }]);
+  });
+
+  test("the plugin's outside.stop(name) stops a spawn by its name (and asks the servers for it too: a name is unique across both); a name it has none of changes nothing", async () => {
+    const r = rig();
+    const { p: pa } = await r.start();
+    const proc = await pa.outside!.spawn("cat", [], { name: "cat" });
+    await pa.outside!.stop("nothing-here");
+    expect(r.spawns.has("pa", "cat")).toBe(true);
+    await pa.outside!.stop("cat");
+    expect((await proc.exited).why).toContain("outside.stop");
+    expect(r.world.children[0]!.signals).toEqual(["SIGTERM"]);
+    expect(r.spawns.has("pa", "cat")).toBe(false);
+    expect(r.serverStops).toEqual(["pa/nothing-here", "pa/cat"]);
+    expect(await outcome(pa.outside!.stop(""))).toContain("takes a server's or a spawn's name");
   });
 });
 

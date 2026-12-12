@@ -12,11 +12,16 @@
 // * `servers` lists each long-running program its host half starts with `api.outside.serve`: a `name` (lower-case
 //   letters, digits and `-`, unique in the list) and a `program`, named as in `programs` (a name on the PATH, an absolute
 //   path, or a download's file). A server not listed doesn't start.
+// * `spawns` lists each program its host half talks to through its standard input and output with `api.outside.spawn`: a
+//   `name` (as a server's, and unique across `servers` and `spawns`, so one `outside.stop(name)` covers both) and a
+//   `program`, named exactly as a server's is. A spawn not listed doesn't start.
 
 /** A server's name in `host.outside.servers`. */
 export const OUTSIDE_SERVER_NAME_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /** The most servers a manifest lists. */
 export const OUTSIDE_SERVERS_MAX = 4;
+/** The most spawns a manifest lists. */
+export const OUTSIDE_SPAWNS_MAX = 4;
 /** The prefix of a program named inside one of the plugin's own downloads. */
 export const DOWNLOAD_PROGRAM_PREFIX = "download:";
 /** The prefix of a program named as a file the build staged for the plugin's tree. */
@@ -25,6 +30,11 @@ export const STAGED_PROGRAM_PREFIX = "staged:";
 const DOWNLOAD_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 
 export interface OutsideServer {
+  name: string;
+  program: string;
+}
+
+export interface OutsideSpawn {
   name: string;
   program: string;
 }
@@ -58,16 +68,16 @@ export function parseStagedProgram(program: string): { path: string } | undefine
 /** One problem with `host.outside`'s download programs or servers: where (below `host.outside`), a code and the reason. */
 export interface OutsideServerProblem {
   path: (string | number)[];
-  code: "download_program_invalid" | "download_program_unknown" | "staged_program_invalid" | "staged_program_bundled_only" | "server_name_taken" | "server_program_invalid";
+  code: "download_program_invalid" | "download_program_unknown" | "staged_program_invalid" | "staged_program_bundled_only" | "server_name_taken" | "server_program_invalid" | "spawn_name_taken" | "spawn_program_invalid";
   message: string;
 }
 
-/** The problems of a manifest's `host.outside` download programs (in `programs` and `servers`), its staged programs (in
- *  `programs`) and its `servers`. `downloads`: the download names the manifest has. `programOk`: whether a program in
+/** The problems of a manifest's `host.outside` download programs (in `programs`, `servers` and `spawns`), its staged programs (in
+ *  `programs`), its `servers` and its `spawns`. `downloads`: the download names the manifest has. `programOk`: whether a program in
  *  another form (a name on the PATH, an absolute path) is one a manifest may name (the validator's own rule).
  *  `bundled`: the plugin is one of the app's own (`ValidateOptions.bundled`), the only kind that may name a staged file. */
 export function outsideServerProblems(
-  outside: { programs?: readonly unknown[]; servers?: readonly unknown[] } | undefined,
+  outside: { programs?: readonly unknown[]; servers?: readonly unknown[]; spawns?: readonly unknown[] } | undefined,
   downloads: readonly string[],
   programOk: (p: string) => boolean,
   o: { bundled?: boolean } = {},
@@ -101,6 +111,18 @@ export function outsideServerProblems(
     if (program.startsWith(DOWNLOAD_PROGRAM_PREFIX)) downloadProblem(program, ["servers", i, "program"]);
     else if (!programOk(program)) out.push({ path: ["servers", i, "program"], code: "server_program_invalid", message: `"${program}" isn't a program: a name found on the PATH, an absolute path with no "..", or "download:" and a file of one of its downloads` });
   });
+  // A spawn's name is also unique across the servers' (`outside.stop(name)` covers both); its program is checked as a server's.
+  (outside?.spawns ?? []).forEach((s, i) => {
+    if (typeof s !== "object" || s === null) return; // the schema's
+    const { name, program } = s as { name?: unknown; program?: unknown };
+    if (typeof name === "string") {
+      if (seen.has(name)) out.push({ path: ["spawns", i, "name"], code: "spawn_name_taken", message: `"${name}" is already the name of a server or another spawn; each name runs at most one` });
+      seen.add(name);
+    }
+    if (typeof program !== "string") return;
+    if (program.startsWith(DOWNLOAD_PROGRAM_PREFIX)) downloadProblem(program, ["spawns", i, "program"]);
+    else if (!programOk(program)) out.push({ path: ["spawns", i, "program"], code: "spawn_program_invalid", message: `"${program}" isn't a program: a name found on the PATH, an absolute path with no "..", or "download:" and a file of one of its downloads` });
+  });
   return out;
 }
 
@@ -108,6 +130,12 @@ export function outsideServerProblems(
 export function outsideServersOf(outside: { servers?: unknown } | undefined): OutsideServer[] {
   const list = Array.isArray(outside?.servers) ? (outside.servers as unknown[]) : [];
   return list.filter((s): s is OutsideServer => typeof s === "object" && s !== null && typeof (s as OutsideServer).name === "string" && typeof (s as OutsideServer).program === "string");
+}
+
+/** The spawns a manifest's `host.outside` lists, as they are (no checks: the validator's). */
+export function outsideSpawnsOf(outside: { spawns?: unknown } | undefined): OutsideSpawn[] {
+  const list = Array.isArray(outside?.spawns) ? (outside.spawns as unknown[]) : [];
+  return list.filter((s): s is OutsideSpawn => typeof s === "object" && s !== null && typeof (s as OutsideSpawn).name === "string" && typeof (s as OutsideSpawn).program === "string");
 }
 
 /** How a program reads on the OK card: a download's file names its download. */
@@ -131,4 +159,16 @@ export function outsideServersOkLines(servers: readonly OutsideServer[], downloa
   const lines = here.map((s) => `Careful: it runs a program as you, outside MOSS's sandbox, and keeps it running as a server on this computer: ${outsideProgramLabel(s.program)} (its server "${s.name}"). It has your own access: your files, your network and your sign-ins.`);
   lines.push("Its panel shows pages its own servers serve on this computer.");
   return lines;
+}
+
+/** The OK card's lines for a plugin's spawns, each a warning: what runs as the person outside the sandbox and is talked to through
+ *  its input and output. Nothing for a plugin with none. A spawn whose program is a file of one of its downloads is named only
+ *  where that download is for this computer (`downloadHere`), as a server's is. */
+export function outsideSpawnsOkLines(spawns: readonly OutsideSpawn[], downloadHere?: (download: string) => boolean): string[] {
+  return spawns
+    .filter((s) => {
+      const d = parseDownloadProgram(s.program);
+      return d === undefined || downloadHere === undefined || downloadHere(d.name);
+    })
+    .map((s) => `Careful: it runs a program as you, outside MOSS's sandbox, and keeps it running, talking to it through its input and output: ${outsideProgramLabel(s.program)} (its process "${s.name}"). It has your own access: your files, your network and your sign-ins.`);
 }
