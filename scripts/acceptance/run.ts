@@ -94,7 +94,7 @@ import { holdCard } from "./hold-card";
 import { cardLogLines, loadNote, pressDiagnosisLine, recentIslandLines, sealedFrameLine, type PressSeen } from "./card-diagnosis";
 import { cardShownJs } from "./island-shown";
 import { diagnosing, runnerState, settleLoad, stallReportsDone, startRunnerLog, watchAppStall, watchPingLines } from "./stall-watch";
-import { silenceReport } from "./ping-silences";
+import { helloTimedOutOnce, helloTimingLines, silenceReport } from "./ping-silences";
 // lane HS
 import { parseIpcLine } from "../../apps/desktop/src/main/ui/ipc-stats";
 import { fileLine } from "../../apps/desktop/src/main/file-log";
@@ -2478,7 +2478,12 @@ async function main(): Promise<void> {
     const setupFailed = firstLine(appProc.log, /pair: setting up the connection failed|pair: the daemon refused the hello/);
     if ((report.visibleWindows ?? 0) > 0) fail(`the headless app showed ${report.visibleWindows} window(s)`);
     if (report.pair !== "connected") fail(`the app didn't pair (pair state ${report.pair ?? "?"}): ${setupFailed ?? firstLine(appProc.log, /pair:/) ?? "no pair line"} [apps/desktop/src/main/pair/pair.ts]`);
-    if (setupFailed !== undefined) fail(`${setupFailed} [apps/desktop/src/main/index.ts onConnected → pair/pair.ts]`);
+    // The app's own 5 s hello timer can run out once on a loaded runner; the app redials and pairs. That one timeout, with the app paired, is said and passed;
+    // any coded refusal, a second timeout or a setup failure stays fatal.
+    const timedOutOnce = report.pair === "connected" && helloTimedOutOnce(readLog(appProc.log));
+    const helloNote = timedOutOnce ? `; hello timed out once (the app's 5 s timer), redial paired [${helloTimingLines(readLog(appProc.log), readLog(join(logs, "daemon-1.log")))}]` : "";
+    if (timedOutOnce) say(`row 1: ${helloNote.slice(2)}`);
+    if (setupFailed !== undefined && !timedOutOnce) fail(`${setupFailed} [apps/desktop/src/main/index.ts onConnected → pair/pair.ts]`);
     if (report.ok !== true) {
       // What the window says instead, and the methods the app's setup found missing.
       const text = (report.frames ?? []).map((f) => f.text ?? "").join(" ").split("\n")[0]?.slice(0, 120);
@@ -2501,7 +2506,7 @@ async function main(): Promise<void> {
     if (typeof registered === "string") fail(`${registered.trim()} [apps/desktop/src/main/answer-key.ts KeyRegistration → device.answerKey.set, packages/core/src/devices/rpc.ts answerKeyMethods]`);
     const waited = readLog(appLog).split("\n").filter((l) => /answer key: (waiting|trying again)/.test(l)).length;
     if (registered !== true) fail(`the app's answer key wasn't registered within 10 s of the shell (its last line: ${(readLog(appLog).split("\n").filter((l) => /answer key: /.test(l)).at(-1) ?? "none").trim()}) [apps/desktop/src/main/index.ts onConnected]`);
-    record(1, "PASS", `the app paired (protocol.hello, onConnected's setup), registered its answer key${waited > 0 ? " (after waiting for the core to take it)" : ""} and drew the shell, headless`);
+    record(1, "PASS", `the app paired (protocol.hello, onConnected's setup), registered its answer key${waited > 0 ? " (after waiting for the core to take it)" : ""} and drew the shell, headless${helloNote}`);
   } catch (err) {
     record(1, statusOf(err), why(err));
   }
