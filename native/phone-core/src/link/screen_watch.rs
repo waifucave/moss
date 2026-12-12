@@ -1144,7 +1144,7 @@ mod tests {
         assert_eq!(parse_control_line(br#"{"ev":"cursorShape","shapeId":"a","png":"not base64!","hotspot":{"x":1,"y":1}}"#), None);
         assert_eq!(parse_control_line(br#"{"ev":"cursorShape","shapeId":"a","png":""}"#), None);
         assert_eq!(parse_control_line(br#"{"ev":"cursor","x":1,"shapeId":"a"}"#), None);
-        assert_eq!(parse_control_line(br#"{"ev":"cursor","x":1,"y":1,"shapeId":"a‮b"}"#), None);
+        assert_eq!(parse_control_line("{\"ev\":\"cursor\",\"x\":1,\"y\":1,\"shapeId\":\"a\u{202e}b\"}".as_bytes()), None);
         assert_eq!(parse_control_line(br#"{"ev":"something new"}"#), None);
         assert_eq!(parse_control_line(b"not json"), None);
     }
