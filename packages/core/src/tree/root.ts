@@ -50,8 +50,8 @@ export interface TreeRootOptions {
 }
 
 /** Makes or repairs the tree folder: the user's own and closed to everyone else, `home/` read-only and holding only
- *  this computer's link (a rename moves it), and `bots/`. A tree folder another user made first is refused
- *  (`refused`); the caller then picks a random name and remembers it.
+ *  this computer's link (a rename moves it), and `bots/`. A tree folder another user made first, or a link in its
+ *  place, is refused (`refused`); the caller then leaves the tree off and logs why (computers/node.ts).
  *
  *  On macOS and Linux: owned by the user, 0700, `home/` 0500. On Windows (`%ProgramData%`, where any local user may
  *  make folders; review S3): the folder and `home\` must be owned by the user (or by Administrators or SYSTEM, which
