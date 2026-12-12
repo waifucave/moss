@@ -264,6 +264,19 @@ describe("the browser's views and frames", () => {
     expect(released).toEqual(["bot-tab", "bot-tab", "code-tab"]);
   });
 
+  test("tabInput: another device's input goes to the host's host.tab.input; with no host it is not taken (false), and a batch is cut at 256", async () => {
+    const t = withHost();
+    await t.supervisor.boot();
+    expect(await t.door.tabInput("bot-tab", [{ kind: "ime", text: "x" }])).toBe(false);
+    await t.call(t.h.c, "host.ready", ready);
+    const events = Array.from({ length: 300 }, (_, i) => ({ kind: "mouse" as const, type: "move" as const, x: i, y: i }));
+    expect(await t.door.tabInput("bot-tab", events)).toBe(true);
+    const sent = t.asked.filter((a) => a.method === "host.tab.input");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ conn: t.h.c.connId, params: { id: "bot-tab" } });
+    expect((sent[0]!.params as { events: unknown[] }).events).toHaveLength(256);
+  });
+
   test("viewTakesInput: MOSS takes input on bots' tabs only; MOSS Code on a code session's and the person's own, on a bot's only while it still shows the bots", () => {
     const owners = { bot: { owner: { kind: "bot", bot: "b_1" } }, session: { owner: { kind: "session", session: "s_1" } }, user: { owner: { kind: "user" } }, plugin: { owner: { kind: "plugin", plugin: "p" } } } as unknown as Record<string, Pick<TabView, "owner">>;
     const takes = (program: "moss" | "code" | "host" | undefined, bots?: "code" | "moss") => Object.fromEntries(Object.entries(owners).map(([k, v]) => [k, viewTakesInput(program, v, bots)]));

@@ -5742,6 +5742,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           pagesOwnerIs: (conn) => pagesOwner(appDoors.connections(), { hostOwnsScreen: appDoors.hostOwnsScreen() })?.connId === conn.connId,
           // A window that shows the tab may give it back (the person's "Give back" in MOSS's panel or MOSS Code's view).
           windowMayGiveBack: (conn, tab) => hostSupervision?.door.viewing(conn, tab) === true,
+          hostInput: async (tab, events) => (await hostSupervision?.door.tabInput(tab, events)) === true,
           computer: computerNameFor(defaultDeviceName(hostname())) || "Computer",
           // The tabs' changes go to the app and to the layers of plugins holding `browser` (F5: by capability): the events
           // are a live view's way to hear them (a listener can't cross a layer's call), and no other plugin hears a tab.

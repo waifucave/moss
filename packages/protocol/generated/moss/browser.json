@@ -1234,12 +1234,59 @@
         "additionalProperties": false
       }
     },
+    "browser.take": {
+      "doc": "The person takes over a tab they are watching from another device (`id`, as the other browser verbs name it); their input follows on a `browser.input` link stream.",
+      "owner": "L",
+      "direction": "to-daemon",
+      "roles": [
+        "remote",
+        "peer"
+      ],
+      "capability": "browser",
+      "noSessions": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "stream": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "id",
+          "stream"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
     "browser.giveBack": {
       "doc": "Gives a held tab back to the agents: the hold ends; it never takes a tab.",
       "owner": "L",
       "direction": "to-daemon",
       "roles": [
-        "layer"
+        "layer",
+        "remote",
+        "peer"
       ],
       "capability": "browser",
       "params": {

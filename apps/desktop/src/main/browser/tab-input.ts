@@ -13,6 +13,23 @@ const MOUSE = { down: "mouseDown", up: "mouseUp", move: "mouseMove", enter: "mou
 const KEY = { down: "keyDown", up: "keyUp", char: "char" } as const;
 const MODIFIERS = new Set(["shift", "control", "ctrl", "alt", "meta", "cmd", "command", "isautorepeat", "capslock", "numlock", "left", "right"]);
 
+/** A batch of forwarded events as the input events a page takes: `electronInput`'s for each, and after an Enter key going down the
+ *  `char` of its carriage return when the sender sent none right after it (another device sends Enter as a down and an up alone;
+ *  one that sends its own `char` is not doubled), which a form's submit and a text area's new line wait for. Backspace needs no
+ *  char: its down deletes. */
+export function electronInputs(events: readonly TabInputEvent[]): ElectronInput[] {
+  const out: ElectronInput[] = [];
+  events.forEach((ev, i) => {
+    const e = electronInput(ev);
+    out.push(e);
+    if (ev.kind !== "key" || ev.type !== "down" || ev.key !== "Enter") return;
+    const next = events[i + 1];
+    const owns = next !== undefined && next.kind === "key" && next.type === "char" && (next.key === "Enter" || next.key === "\r" || next.key === "\n");
+    if (!owns) out.push({ type: "char", keyCode: "\r", ...("modifiers" in e && e.modifiers !== undefined ? { modifiers: e.modifiers } : {}) });
+  });
+  return out;
+}
+
 /** One forwarded event as Electron's, its modifiers limited to the names Electron knows. */
 export function electronInput(ev: TabInputEvent): ElectronInput {
   const mods = (m: readonly string[] | undefined) => (m === undefined ? undefined : m.map((x) => x.toLowerCase()).filter((x) => MODIFIERS.has(x)));
