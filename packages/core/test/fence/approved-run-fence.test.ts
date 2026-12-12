@@ -39,7 +39,7 @@ function writesInsideRefusedOutside(here: Os): void {
       // The reach the bot's own Bash is drawn with at ask-risky (the daemon's `sandboxOf`, then its floors).
       const reach = botSandbox(botSandboxSettings(fence.forCaller(caller("b_m16bot")).policy(), { mossHome: moss, userHome: home, level: "ask-risky", ownFolders: [paths.scratch, paths.root], os: here, pathFolders: [] }), { userHome: home, os: here });
       const runner = approvedRunner({
-        spawner: () => fencedSpawner({ fence: approvedRunFence(fence, reach, () => undefined, here) }),
+        spawner: async (j) => ({ spawner: fencedSpawner({ fence: (await approvedRunFence(fence, reach, () => undefined, here, { signal: j.signal })).fence }) }),
         mossHome: moss, userHome: home, os: here, caller: (j) => caller(j.sessionId),
       });
       const inside = await runner.run(job(paths.scratch, "echo in > inside.txt"));

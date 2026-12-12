@@ -13,9 +13,10 @@
 // the bot is given at most `OUTPUT_MAX` characters (the Bash tool's own inline size: the start and the end of a longer
 // output) and, when that cut anything, a copy of the whole log in its scratch folder, made new (never written through a
 // link or over a file that is there).
-import { closeSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, writeSync } from "node:fs";
+import { closeSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, writeSync } from "node:fs";
+import { lstat, readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { splitDenyPathsByGlobShape } from "@waifucave/clover-agent-runtime/sandbox";
+import { maskedForReadsLine, splitDenyPathsByGlobShape } from "@waifucave/clover-agent-runtime/sandbox";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Caller, Os } from "@waifucave/moss-protocol";
 import type { Fence, FenceContext, SandboxPolicy } from "../contracts/fence";
@@ -72,9 +73,16 @@ export interface ApprovedRunner {
   soFar(job: Pick<ApprovedRunJob, "sessionId" | "bot" | "taskId">): Pick<ApprovedRunEnd, "output" | "file">;
 }
 
+/** A run's fenced process, and the line its sandbox adds to the run's note (the folders it hid from reads). */
+export interface ApprovedSpawn {
+  spawner: FencedSpawner;
+  note?: string;
+}
+
 export interface ApprovedRunnerOptions {
-  /** The fenced process for one run, as the daemon builds it for the bot's own reach (`reachFence`). */
-  spawner: (job: Pick<ApprovedRunJob, "sessionId" | "bot">) => FencedSpawner;
+  /** The fenced process for one run, as the daemon builds it for the bot's own reach (`approvedRunFence`): made before the
+   *  run starts, with the line its sandbox adds to the run's note (`ApprovedSpawn`). */
+  spawner: (job: Pick<ApprovedRunJob, "sessionId" | "bot" | "signal">) => FencedSpawner | Promise<FencedSpawner | ApprovedSpawn>;
   mossHome: string;
   /** The user's home: HOME in the child's environment. */
   userHome: string;
@@ -118,40 +126,40 @@ export function reachFence<F extends Pick<Fence, "policy">>(fence: F, reach: San
 /** The fence an allowed command's run is drawn from on macOS and Linux: `fence` with the person's read rules
  *  (`withPersonReads`, as the node's own spawner has them), its every policy then held to the bot's own reach. On Linux,
  *  whose fence holds named places only, the read-deny patterns (the person's and the reach's) are held as the bot's own
- *  Bash holds them: each place a pattern names is found when the run starts and read-denied by name
- *  (`linuxPatternReads`). */
-export function approvedRunFence<F extends Pick<Fence, "policy">>(fence: F, reach: SandboxSettingsConfig | undefined, personReads: () => PersonReadRules | undefined, os: Os, walk: PatternWalkOptions = {}): F {
+ *  Bash holds them: each place a pattern names is found before the run starts and read-denied by name
+ *  (`linuxPatternReads`), and `note` names the folders hidden because the walk didn't reach them. */
+export async function approvedRunFence<F extends Pick<Fence, "policy">>(fence: F, reach: SandboxSettingsConfig | undefined, personReads: () => PersonReadRules | undefined, os: Os, walk: PatternWalkOptions = {}): Promise<{ fence: F; note?: string }> {
   const held = reachFence(withPersonReads(fence, personReads, os), reach, os);
-  if (os !== "linux") return held;
-  // One run draws its policy more than once: the places are found once per run (its context).
-  const drawn = new WeakMap<FenceContext, SandboxPolicy>();
+  if (os !== "linux") return { fence: held };
+  let rules: PersonReadRules | undefined;
+  try { rules = personReads(); } catch { rules = undefined; }
+  const patterns = [...new Set([...(rules?.patterns ?? []), ...(reach?.filesystem?.denyRead ?? []).filter(isPattern)])];
+  if (patterns.length === 0) return { fence: held };
+  const walked = await linuxPatternReads(patterns, reach?.filesystem?.allowWrite ?? held.policy().allowWrite, walk);
+  if (walked.places.length === 0) return { fence: held };
   const policy = (ctx?: FenceContext): SandboxPolicy => {
-    const had = ctx === undefined ? undefined : drawn.get(ctx);
-    if (had !== undefined) return had;
     const base = held.policy(ctx);
-    let rules: PersonReadRules | undefined;
-    try { rules = personReads(); } catch { rules = undefined; }
-    const patterns = [...new Set([...(rules?.patterns ?? []), ...(reach?.filesystem?.denyRead ?? []).filter(isPattern)])];
-    const found = patterns.length === 0 ? [] : linuxPatternReads(patterns, base.allowWrite, walk);
-    const out = found.length === 0 ? base : { ...base, denyRead: [...new Set([...base.denyRead, ...found])] };
-    if (ctx !== undefined) drawn.set(ctx, out);
-    return out;
+    return { ...base, denyRead: [...new Set([...base.denyRead, ...walked.places])] };
   };
-  return new Proxy(held, {
+  const out = new Proxy(held, {
     get(target, key) {
       if (key === "policy") return policy;
       const v = Reflect.get(target, key, target) as unknown;
       return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
     },
   });
+  // The same line the bot's own Bash gets for folders its walk didn't reach.
+  const note = walked.hidden.length === 0 ? "" : maskedForReadsLine([{ folder: walked.hidden[0]!, masked: walked.hidden, by: walked.byClock ? ["time"] : [] }]);
+  return { fence: out, ...(note === "" ? {} : { note }) };
 }
 
 const isPattern = (p: string): boolean => /[*?[]/.test(p);
 
-/** The disk, as the pattern walk reads it (for tests). `kind` never follows a link. */
+/** The disk, as the pattern walk reads it (for tests). Neither call follows a link. */
 export interface PatternWalkFs {
-  kind(path: string): "dir" | "file" | "other" | null;
-  list(dir: string): string[];
+  kind(path: string): Promise<"dir" | "file" | "other" | null>;
+  /** A folder's entries, each with whether it is a folder itself. */
+  list(dir: string): Promise<readonly { name: string; dir: boolean }[]>;
 }
 
 export interface PatternWalkOptions {
@@ -159,6 +167,8 @@ export interface PatternWalkOptions {
   now?: () => number;
   /** The walk's bound (`PATTERN_WALK`). */
   bound?: Partial<Record<keyof typeof PATTERN_WALK, number>>;
+  /** The run's stop: the walk ends at once (`stopped`), and nothing is started. */
+  signal?: AbortSignal;
 }
 
 /** How far one run's pattern walk goes, as the bot's own Bash's walk on Linux: entries looked at, folders deep, time, and
@@ -167,20 +177,32 @@ export interface PatternWalkOptions {
 export const PATTERN_WALK = { maxVisited: 400_000, maxDepth: 16, maxMs: 3_000, maxUnwalked: 512, maxFound: GLOB_MASK_CAP } as const;
 
 const walkDisk: PatternWalkFs = {
-  kind(path) {
-    try { const s = lstatSync(path); return s.isDirectory() ? "dir" : s.isFile() ? "file" : "other"; } catch { return null; }
+  async kind(path) {
+    try { const s = await lstat(path); return s.isDirectory() ? "dir" : s.isFile() ? "file" : "other"; } catch { return null; }
   },
-  list(dir) { try { return readdirSync(dir); } catch { return []; } },
+  async list(dir) {
+    try { return (await readdir(dir, { withFileTypes: true })).map((e) => ({ name: e.name, dir: e.isDirectory() })); } catch { return []; }
+  },
 };
 
 const within = (p: string, root: string): boolean => p === root || p.startsWith(root.endsWith("/") ? root : `${root}/`);
+
+/** What a pattern walk found: the places a run read-denies by name, those of them hidden because the walk didn't reach
+ *  what is in them (`hidden`), whether its clock stopped it, and whether the run's stop ended it (`stopped`). */
+export interface PatternWalk {
+  places: string[];
+  hidden: string[];
+  byClock: boolean;
+  stopped: boolean;
+}
 
 /** The places a Linux run read-denies by name for read-deny `patterns`, found as the bot's own Bash's sandbox finds them:
  *  a pattern with a fixed folder of its own that holds none of the write `roots` is looked for under that folder; any
  *  other (`**` from the top, or a fixed folder above a root) under the write roots. A file or folder a pattern names is
  *  listed (a folder whole, nothing under it walked); links are never followed. A walk past its bound (`PATTERN_WALK`)
- *  lists the folders it didn't reach, so they are hidden from the run rather than read unchecked. */
-export function linuxPatternReads(patterns: readonly string[], roots: readonly string[], o: PatternWalkOptions = {}): string[] {
+ *  lists the folders it didn't reach, so they are hidden from the run rather than read unchecked. It reads the disk
+ *  without blocking the engine, folder by folder. */
+export async function linuxPatternReads(patterns: readonly string[], roots: readonly string[], o: PatternWalkOptions = {}): Promise<PatternWalk> {
   const fs = o.fs ?? walkDisk;
   const now = o.now ?? Date.now;
   const bound = { ...PATTERN_WALK, ...o.bound };
@@ -205,18 +227,22 @@ export function linuxPatternReads(patterns: readonly string[], roots: readonly s
   const unwalked: string[] = [];
   const until = now() + bound.maxMs;
   let left = bound.maxVisited;
+  let byClock = false;
   for (const [place, { res, levels }] of byPlace) {
-    if (res.some((re) => re.test(place))) { if (fs.kind(place) !== null) found.add(place); continue; }
-    if (fs.kind(place) !== "dir") continue;
+    if (o.signal?.aborted) return { places: [], hidden: [], byClock, stopped: true };
+    if (res.some((re) => re.test(place))) { if ((await fs.kind(place)) !== null) found.add(place); continue; }
+    if ((await fs.kind(place)) !== "dir") continue;
     const queue: { dir: string; depth: number }[] = [{ dir: place, depth: 0 }];
     for (let head = 0; head < queue.length; head++) {
+      if (o.signal?.aborted) return { places: [], hidden: [], byClock, stopped: true };
       const { dir, depth } = queue[head]!;
-      if (left <= 0 || depth > bound.maxDepth || now() > until) { unwalked.push(dir); continue; }
-      for (const name of fs.list(dir)) {
+      const late = now() > until;
+      if (left <= 0 || depth > bound.maxDepth || late) { byClock ||= late; unwalked.push(dir); continue; }
+      for (const e of await fs.list(dir)) {
         left--;
-        const path = join(dir, name);
+        const path = join(dir, e.name);
         if (res.some((re) => re.test(path))) { found.add(path); continue; }
-        if ((levels === undefined || depth + 1 < levels) && fs.kind(path) === "dir") queue.push({ dir: path, depth: depth + 1 });
+        if (e.dir && (levels === undefined || depth + 1 < levels)) queue.push({ dir: path, depth: depth + 1 });
       }
     }
   }
@@ -232,8 +258,8 @@ export function linuxPatternReads(patterns: readonly string[], roots: readonly s
     }
     return out;
   };
-  const hide = fewer(unwalked, bound.maxUnwalked);
-  return fewer([...found, ...hide], bound.maxFound);
+  const places = fewer([...found, ...fewer(unwalked, bound.maxUnwalked)], bound.maxFound);
+  return { places, hidden: places.filter((p) => !found.has(p)), byClock, stopped: false };
 }
 
 /** The room the line between the start and the end of a cut output takes (it is shorter than this). */
@@ -308,7 +334,11 @@ export function approvedRunner(o: ApprovedRunnerOptions): ApprovedRunner {
       const env: Record<string, string> = { PATH: fencedPath(o.os), HOME: o.userHome, LANG: "en_US.UTF-8", TERM: "dumb", ...(scratch === undefined ? {} : { TMPDIR: scratch }) };
       let seen = false;
       try {
-        const r = await o.spawner(job).run({
+        // Made first (on Linux its read-deny patterns are looked for on the disk), and never started once stopped.
+        const made = await o.spawner(job);
+        const { spawner, note: fenceNote } = "run" in made ? { spawner: made, note: undefined } : made;
+        if (job.signal.aborted) return { kind: "refused", reason: "it was stopped before it started", output: "" };
+        const r = await spawner.run({
           command: job.command, cwd: job.cwd, env, timeoutMs: job.timeoutMs, signal: job.signal,
           who: { caller: o.caller(job) },
           ...(o.os === "windows" ? { shell: job.tool === "PowerShell" ? "powershell" as const : "bash" as const, ...(o.windows?.(job) ?? {}) } : {}),
@@ -320,7 +350,8 @@ export function approvedRunner(o: ApprovedRunnerOptions): ApprovedRunner {
         if (fd !== undefined) { closeSync(fd); fd = undefined; }
         const cut = total > OUTPUT_MAX;
         const file = cut ? copyOut(job, log) : undefined;
-        const base = { output: cutOutput(head, tail, total), ...(file === undefined ? {} : { file }), ...(r.note === undefined || r.note === "" ? {} : { note: r.note }) };
+        const note = [r.note, fenceNote].filter((x) => x !== undefined && x !== "").join("\n");
+        const base = { output: cutOutput(head, tail, total), ...(file === undefined ? {} : { file }), ...(note === "" ? {} : { note }) };
         return r.kind === "timeout" ? { kind: "timeout", ...base } : { kind: "exited", code: r.code, ...base };
       } catch (err) {
         // A spawner that throws ran nothing MOSS can vouch for: refused, with the reason.
