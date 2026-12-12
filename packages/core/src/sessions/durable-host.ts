@@ -1333,11 +1333,11 @@ export class DurableSessionHost implements SessionHost {
   }
   #resumer: ((view: SessionView) => Promise<boolean>) | undefined;
   #resuming = new Map<string, Promise<{ ok: boolean; err?: unknown }>>();
-  #stoppedBefore: ((view: SessionView) => boolean) | undefined;
+  #stoppedBefore: ((view: SessionView) => "missing" | "malformed" | undefined) | undefined;
 
   /** The hook that says a stopped agent was stopped before a stop kept what a resume needs (the agent manager's: no record of
    *  its saved conversation): its refusal says so (`endedWhy`). */
-  setStoppedBefore(fn: (view: SessionView) => boolean): void {
+  setStoppedBefore(fn: (view: SessionView) => "missing" | "malformed" | undefined): void {
     this.#stoppedBefore = fn;
   }
 
@@ -1373,8 +1373,9 @@ export class DurableSessionHost implements SessionHost {
     const s = this.#sessions.get(id);
     if (s === undefined || !isEnded(s.view.status)) return undefined;
     const reason = s.stopReason ?? s.meta.ended?.reason;
-    if (s.view.status === "stopped" && (s.meta.kind === "agent" || s.meta.kind === "coding") && RESUMABLE_STOP_REASONS.has(reason ?? "") && !this.#elsewhere(s) && this.#stoppedBefore?.(this.#viewOf(s)) === true) {
-      return "it was stopped before this version: start a new agent";
+    if (s.view.status === "stopped" && (s.meta.kind === "agent" || s.meta.kind === "coding") && RESUMABLE_STOP_REASONS.has(reason ?? "") && !this.#elsewhere(s)) {
+      const fault = this.#stoppedBefore?.(this.#viewOf(s));
+      if (fault !== undefined) return fault === "malformed" ? "its saved record can't be read: start a new agent" : "it was stopped before this version: start a new agent";
     }
     return s.view.status === "stopped" ? `it was stopped${reason === undefined ? "" : ` (${reason})`}` : "it failed";
   }

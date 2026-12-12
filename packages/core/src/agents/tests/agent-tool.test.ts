@@ -1213,6 +1213,18 @@ describe("K-M2 review", () => {
     expect(w.host.get(r.sessionId)?.status).toBe("stopped");
   });
 
+  test("a stopped agent whose saved record can't be read is refused in those words, not as stopped before this version", async () => {
+    const w = make({ durableHost: true, script: [[{ say: "one" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    await w.manager.stop(r.sessionId, { bot: "alpha" });
+    writeFileSync(join(w.mossHome, "run", "agents", `${r.sessionId}.json`), "{ not json");
+    const err = await w.host.sendUser(r.sessionId, { text: "Go on.", device: "dev-phone", sentAt: w.clock.now(), clientMessageId: "c_bad" }).catch((e: unknown) => e);
+    expect((err as Error).message).toContain("its saved record can't be read: start a new agent");
+    expect((err as Error).message).not.toContain("before this version");
+    expect(w.host.get(r.sessionId)?.status).toBe("stopped");
+  });
+
   test("a stopped agent with no daemon record, or one this computer holds no record of on another computer, is not resumable and keeps the refusal", async () => {
     const w = make({ durableHost: true, script: [[{ say: "one" }]] });
     const r = await w.delegate();

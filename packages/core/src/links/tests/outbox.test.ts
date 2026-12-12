@@ -816,3 +816,147 @@ describe("what an outbox entry waits through", () => {
     expect(taken).toEqual(["kept"]);
   });
 });
+
+describe("the person's own message, tried through the window and never kept", () => {
+  const params = { message: { text: "go on", clientMessageId: "m-1" }, device: "devlaptop000000000", sentAt: 5 } as Parameters<NonNullable<DeliverySender["sendUser"]>>[2];
+  /** A sender whose `sendUser` answers from a script: each try's params are kept, to show they are the same. */
+  function scripted(answers: ((o?: { timeoutMs?: number }) => Promise<{ seq: number }>)[], opts: { userAnswerMs?: number; offlineWindowMs?: number } = {}) {
+    const tries: unknown[] = [];
+    const send: DeliverySender = {
+      deliver: async () => { throw new Error("not used"); },
+      stop: async () => { throw new Error("not used"); },
+      sendUser: async (_c, _s, p, o) => {
+        tries.push(structuredClone(p));
+        const next = answers.length > 1 ? answers.shift()! : answers[0]!;
+        return next(o);
+      },
+    };
+    const dir = tempDir();
+    const outbox = new LinkOutbox({ dir, now: () => clock.now(), retryFirstMs: 20, retryMaxMs: 40, offlineWindowMs: opts.offlineWindowMs ?? 300, ...(opts.userAnswerMs === undefined ? {} : { userAnswerMs: opts.userAnswerMs }), send });
+    stops.push(() => outbox.close());
+    return { tries, outbox, dir };
+  }
+  const off = () => Promise.reject(new ContractError("computer_offline", "Studio is off"));
+  const lost = () => Promise.reject(new ContractError("timeout", "no answer"));
+
+  test("a computer that is off through the window is Not delivered, and nothing is written", async () => {
+    const t = scripted([off]);
+    const err = await t.outbox.sendUser("Studio", "c_studio1", params).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("Not delivered: Studio is off");
+    expect(isContractError(err, "computer_offline")).toBe(true);
+    expect(t.tries.length).toBeGreaterThan(1);
+    expect(new Set(t.tries.map((x) => JSON.stringify(x))).size).toBe(1);
+    expect(entries(t.dir)).toEqual([]);
+    expect(t.outbox.waiting).toBe(0);
+  });
+
+  test("the answer comes within the limit counted from the send's start, even where the window is longer", async () => {
+    const t = scripted([off], { userAnswerMs: 400, offlineWindowMs: 10_000 });
+    const at = Date.now();
+    const err = await t.outbox.sendUser("Studio", "c_studio1", params).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("Not delivered: Studio is off");
+    expect(Date.now() - at).toBeLessThan(1_500);
+    expect(entries(t.dir)).toEqual([]);
+  });
+
+  test("a try that hangs is held to what is left of the limit, and the answer is Not confirmed", async () => {
+    const hangs = (o?: { timeoutMs?: number }) => new Promise<{ seq: number }>((_r, reject) => setTimeout(() => reject(new ContractError("timeout", "no answer")), o?.timeoutMs ?? 60_000));
+    const t = scripted([hangs], { userAnswerMs: 400, offlineWindowMs: 10_000 });
+    const at = Date.now();
+    const err = await t.outbox.sendUser("Studio", "c_studio1", params).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("Not confirmed: Studio went off while it was sent; it may or may not have arrived");
+    expect(Date.now() - at).toBeLessThan(1_500);
+    expect(t.tries).toHaveLength(1);
+  });
+
+  test("a session the receiver does not have is said as Not delivered, naming the computer", async () => {
+    const t = scripted([() => Promise.reject(new ContractError("not_found", "no session c_gone"))]);
+    const err = await t.outbox.sendUser("Studio", "c_gone", params).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("Not delivered: Studio doesn't have that session");
+    expect(t.tries).toHaveLength(1);
+  });
+
+  test("a try whose answer was lost is Not confirmed, never Not delivered", async () => {
+    const t = scripted([lost, off]);
+    const err = await t.outbox.sendUser("Studio", "c_studio1", params).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("Not confirmed: Studio went off while it was sent; it may or may not have arrived");
+    expect(entries(t.dir)).toEqual([]);
+  });
+
+  test("a try whose answer was lost, sent again with the same params, lands once on the second", async () => {
+    const t = scripted([lost, async () => ({ seq: 7 })]);
+    expect(await t.outbox.sendUser("Studio", "c_studio1", params)).toEqual({ seq: 7 });
+    expect(t.tries).toHaveLength(2);
+    expect(t.tries[0]).toEqual(t.tries[1]);
+    expect(entries(t.dir)).toEqual([]);
+  });
+
+  test("the receiver's own refusal is the answer, at the first try", async () => {
+    const t = scripted([() => Promise.reject(new ContractError("refused", "a side thread takes no messages from the user"))]);
+    const err = await t.outbox.sendUser("Studio", "t_side0001", params).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("a side thread takes no messages from the user");
+    expect(t.tries).toHaveLength(1);
+  });
+
+  test("a computer on an older MOSS, which takes the relay for a bot's conversation only, is said so", async () => {
+    const c = await makeLinkCluster(["Studio", "Laptop"], { clock });
+    stops.push(() => c.close());
+    const studio = c.devices.get("Studio")!;
+    const laptop = c.devices.get("Laptop")!;
+    stops.push(studio.transport.handle("peer.session.send", async () => { throw new ContractError("refused", "peer.session.send reaches only a bot's main conversation; c_studio1 is a coding session"); }));
+    const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), send: linkDeliverySender({ transport: laptop.transport, registry: laptop.registry, self: () => "Laptop" }) });
+    stops.push(() => outbox.close());
+    const err = await outbox.sendUser("Studio", "c_studio1", params).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("Not delivered: Studio's MOSS is older and can't take a message for c_studio1 from another computer; update MOSS on Studio, then send it again");
+  });
+
+  test("a slow dial and a request that hangs still answer within the limit, the request given only what the dial left", async () => {
+    const asked: number[] = [];
+    const link = { request: (_m: string, _p: unknown, o?: { timeoutMs?: number }) => new Promise<never>((_r, reject) => { asked.push(o?.timeoutMs ?? -1); setTimeout(() => reject(new ContractError("timeout", "no answer")), o?.timeoutMs ?? 60_000); }) };
+    const transport = { connect: async () => { await Bun.sleep(300); return link; } } as unknown as Parameters<typeof linkDeliverySender>[0]["transport"];
+    const registry = { list: () => [{ id: "devstudio000000000", runsCore: true, computer: "Studio" }] } as unknown as Parameters<typeof linkDeliverySender>[0]["registry"];
+    const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), offlineWindowMs: 10_000, userAnswerMs: 600, send: linkDeliverySender({ transport, registry, self: () => "Laptop" }) });
+    stops.push(() => outbox.close());
+    const at = Date.now();
+    const err = await outbox.sendUser("Studio", "c_studio1", params).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("Not confirmed: Studio went off while it was sent; it may or may not have arrived");
+    expect(Date.now() - at).toBeLessThan(800);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!).toBeLessThanOrEqual(300);
+  });
+
+  /** Studio and Laptop; Studio serves what `serve` mounts of its doors. */
+  async function toStudio(serve: (studio: Awaited<ReturnType<typeof makeLinkCluster>>["devices"] extends Map<string, infer D> ? D : never) => void, o: { userAnswerMs?: number; offlineWindowMs?: number } = {}) {
+    const c = await makeLinkCluster(["Studio", "Laptop"], { clock, transport: { failFastMs: 100, dialTimeoutMs: 200 } });
+    stops.push(() => c.close());
+    const studio = c.devices.get("Studio")!;
+    const laptop = c.devices.get("Laptop")!;
+    serve(studio);
+    const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), offlineWindowMs: o.offlineWindowMs ?? 300, retryFirstMs: 30, retryMaxMs: 60, ...(o.userAnswerMs === undefined ? {} : { userAnswerMs: o.userAnswerMs }), send: linkDeliverySender({ transport: laptop.transport, registry: laptop.registry, self: () => "Laptop" }) });
+    stops.push(() => outbox.close());
+    return outbox;
+  }
+  const olderWords = "Not delivered: Studio's MOSS is older and can't take a message for c_studio1 from another computer; update MOSS on Studio, then send it again";
+
+  test("a computer with the delivery door and not the message door (an older MOSS) is read as older, in plain words", async () => {
+    const r = onceById();
+    const outbox = await toStudio((studio) => stops.push(mountSessionDelivery(studio.transport, studio.registry, r.take)));
+    const err = await outbox.sendUser("Studio", "c_studio1", params).catch((e: unknown) => e);
+    expect((err as Error).message).toBe(olderWords);
+    expect(isContractError(err, "refused")).toBe(true);
+  });
+
+  test("a computer with no doors up is not read as older: Not delivered, starting or stopping, after the window", async () => {
+    const outbox = await toStudio(() => {});
+    const err = await outbox.sendUser("Studio", "c_studio1", params).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("Not delivered: Studio is starting or stopping");
+  });
+
+  test("the probe for an older MOSS is held to the limit too: a delivery door that never answers still gives an answer inside it", async () => {
+    const outbox = await toStudio((studio) => stops.push(studio.transport.handle("link.session.deliver", () => new Promise(() => {}))), { userAnswerMs: 600, offlineWindowMs: 10_000 });
+    const at = Date.now();
+    const err = await outbox.sendUser("Studio", "c_studio1", params).catch((e: unknown) => e);
+    expect(Date.now() - at).toBeLessThan(1_500);
+    expect((err as Error).message).toMatch(/^Not (delivered|confirmed): Studio /);
+  });
+});

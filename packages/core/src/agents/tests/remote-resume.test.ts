@@ -9,7 +9,7 @@ import { ContractError, isContractError } from "../../contracts/common";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import type { LinkTransport } from "../../contracts/link-transport";
 import { botToolDefs } from "../../bots/tools";
-import { isNotDeliveredOff } from "../../links/outbox";
+import { failureOf, isNotDeliveredOff } from "../../links/outbox";
 import { DurableSessionHost } from "../../sessions/durable-host";
 import { bridgeCommand } from "../bridge/main";
 import { BridgeTokens } from "../bridge/tokens";
@@ -278,6 +278,9 @@ describe("a message to a stopped agent placed on another computer", () => {
     expect(Date.now() - at).toBeLessThan(1_000);
     expect(isNotDeliveredOff(err)).toBe(true);
     expect((err as Error).message).toBe("Not delivered: Laptop was removed from your computers");
+    // Final, as its words say: a computer that is off is another answer (`computer_offline`), which a sender waits through its window for.
+    expect(isContractError(err, "refused")).toBe(true);
+    expect(failureOf(err)).toBe("final");
     expect(host.get(id)?.status).toBe("stopped");
     expect(hows(p.b)).toEqual(["new"]);
   });
