@@ -593,7 +593,8 @@ export async function browserDeviceStep(ctx: ExampleCtx, fixture: BrowserFixture
   const desktop = await until("the page's own report at desktop", 30_000, async () => (await readPage()) || undefined, async () => `the server saw ${serverSaw()}`);
   if (!/mobile-token=false android=false touch-points=0 hints-mobile=false/.test(desktop)) fail(`before any device the page reported ${desktop}, not a desktop's`);
   const before = lastDevice();
-  if (before === undefined || /Mobile/.test(before.agent) || before.mobile !== "?0") fail(`before any device the server saw ${serverSaw()}, not a desktop's agent and ?0`);
+  // A desktop's request says ?0, or carries no Sec-CH-UA-Mobile at all: either way not a phone's ?1.
+  if (before === undefined || /Mobile/.test(before.agent) || before.mobile === "?1") fail(`before any device the server saw ${serverSaw()}, not a desktop's agent (Sec-CH-UA-Mobile ?0 or none)`);
 
   // The person: the window on that coding session, its Browser panel open, the panel's device menu, Phone.
   await toCodingSession(cdp, code, press);
@@ -604,7 +605,11 @@ export async function browserDeviceStep(ctx: ExampleCtx, fixture: BrowserFixture
   }, async () => `the panel drew ${await panelState()}; frames: ${await dumpFrames(cdp)}`);
   await press("the panel's device button", ".cl-browser__button[aria-label=Device]");
   await press("Phone in the device menu", ".cl-browser__device-kind", "Phone");
-  await until("the phone's frame drawn (its size read out)", 30_000, async () => (/390/.test(JSON.parse(await panelState()).size ?? "") ? true : undefined), async () => `the panel drew ${await panelState()}`);
+  // The phone's bezel with a size read out (the size may be cut to what the panel leaves: the width isn't what this row tests).
+  await until("the phone's frame drawn (its size read out)", 30_000, async () => {
+    const st = JSON.parse(await panelState()) as { bezel?: string | null; size?: string | null };
+    return st.bezel === "phone" && typeof st.size === "string" && st.size !== "" ? true : undefined;
+  }, async () => `the panel drew ${await panelState()}`);
 
   const phone = await reloadUntil("the page reading as a phone", (page) => /mobile-token=true android=true touch-points=[1-9]/.test(page) && /hints-mobile=true hints-platform=Android/.test(page));
   const seenPhone = lastDevice();
@@ -620,6 +625,6 @@ export async function browserDeviceStep(ctx: ExampleCtx, fixture: BrowserFixture
   }, async () => `the panel drew ${await panelState()}`);
   const fit = await reloadUntil("the page reading as a desktop again", (page) => /mobile-token=false android=false touch-points=0 hints-mobile=false/.test(page));
   const seenFit = lastDevice();
-  if (seenFit === undefined || /Mobile/.test(seenFit.agent) || /Android/.test(seenFit.agent) || seenFit.mobile !== "?0") fail(`at Fit the page reported ${fit}, but the server saw ${serverSaw()}, not the desktop's User-Agent with Sec-CH-UA-Mobile ?0`);
+  if (seenFit === undefined || /Mobile/.test(seenFit.agent) || /Android/.test(seenFit.agent) || seenFit.mobile === "?1" || seenFit.mobile !== before!.mobile) fail(`at Fit the page reported ${fit} and the panel drew ${await panelState()}, but the server saw ${serverSaw()}, not the desktop's User-Agent with the desktop's Sec-CH-UA-Mobile (${before!.mobile || "none"})`);
   return `Phone in the panel's device menu: the page reported ${phone}; the panel drew ${drawnPhone}; the server saw mobile ?1 and platform ${seenPhone!.platform} (…${seenPhone!.agent.slice(-40)}); Fit: the page reported ${fit}, the server saw mobile ${seenFit!.mobile} (…${seenFit!.agent.slice(-40)})`;
 }
