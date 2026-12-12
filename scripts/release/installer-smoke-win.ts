@@ -301,7 +301,7 @@ function uninstall(key: AppKey, dirs: Record<AppKey, string>, version: string, s
 }
 
 /** An installed app started headless on the default home, until the engine answers through the OS (or 120 s), then quit as a person does. */
-function startAndQuit(key: AppKey, dirs: Record<AppKey, string>, version: string, scratch: string, step: string): { running: boolean; version?: string } {
+function startAndQuit(key: AppKey, dirs: Record<AppKey, string>, version: string, scratch: string, step: string): { running: boolean; version?: string; answeredOn?: string } {
   const product = APPS[key].product;
   const core = join(dirs[key], "resources", "daemon", engineFile("win"));
   const app = join(dirs[key], `${product}.exe`);
@@ -309,6 +309,7 @@ function startAndQuit(key: AppKey, dirs: Record<AppKey, string>, version: string
   const out = join(scratch, `moss-smoke-person-${key}-${process.pid}-${Date.now()}.out`);
   const proc = start(app, ["--moss-headless"], {}, out);
   let said: ReturnType<typeof parseStatus> = undefined;
+  let answeredOn: string | undefined;
   let running = false;
   try {
     for (let i = 0; i < 120 && !running && !proc.exited(); i++) {
@@ -318,9 +319,11 @@ function startAndQuit(key: AppKey, dirs: Record<AppKey, string>, version: string
     if (running) {
       // The engine has only just answered: its first seconds may refuse a look. Tried for up to 30 s; a try that gave no status line
       // is printed (exit code and its last lines), so a status that never comes says why.
+      const askedAt = Date.now();
       for (let t = 1; t <= 10 && said === undefined; t++) {
         const r = run([core, "status"], env, 20_000);
         said = r.status === 0 ? parseStatus(r.out) : undefined;
+        if (said !== undefined) answeredOn = `on try ${t} of 10, after about ${Math.max(1, Math.round((Date.now() - askedAt) / 1000))} s`;
         if (said === undefined) { console.log(`installer-smoke: ${step}: \`moss-core status\` try ${t} gave no status line (exit ${r.status}): ${r.out.trim().split(/\r?\n/).slice(-4).join(" | ").slice(0, 400)}`); sleep(3000); }
       }
     }
@@ -334,7 +337,7 @@ function startAndQuit(key: AppKey, dirs: Record<AppKey, string>, version: string
     if (!proc.exited()) { console.log(`installer-smoke: FINDING: ${product} did not leave on --quit within 20 s; ended by this script`); endTree(proc.pid); }
     sleep(3000);
   }
-  return { running, ...(said ? { version: said.version } : {}) };
+  return { running, ...(said ? { version: said.version } : {}), ...(answeredOn ? { answeredOn } : {}) };
 }
 
 /** One app's installer, silently; true when it exited 0 and the app is in its folder. */
@@ -365,7 +368,7 @@ function personPath(dist: string, dirs: Record<AppKey, string>, local: string, v
   const said2 = /moss-core (\S+) listening on/.exec(tail(join(home, "logs", "daemon.log"), 400))?.[1];
   console.log(`installer-smoke: the engine's own log says version ${said2 ?? "(no line)"}`);
   must("MOSS started headless on the default home had the engine up through the OS (a login item, the endpoint answering)", first.running);
-  must("`moss-core status` over the endpoint gives a status line on the fresh default home", first.version !== undefined);
+  must(`\`moss-core status\` over the endpoint gives a status line on the fresh default home${first.answeredOn ? ` (${first.answeredOn})` : ""}`, first.version !== undefined);
   must(`the version read over the endpoint is ${version}`, first.version === version, first.version);
   const second = startAndQuit("code", dirs, version, scratch, "the person's path");
   must("MOSS Code started headless on the same home finds the engine answering", second.running);

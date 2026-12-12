@@ -1,7 +1,12 @@
 // `moss-core app screenshot` / `app frames` (app-cli.ts): its words, one request per window (`all` lists first), one
 // PNG per window drawn, and the JSON it prints (a window that wasn't drawn has no file and says "not drawn").
 import { describe, expect, test } from "bun:test";
+import { join, resolve } from "node:path";
 import { parseAppArgs, runApp } from "../src/app-cli";
+
+// The out folder is resolved by the CLI as the platform does (`D:\tmp\shots` on a Windows runner).
+const SHOTS = resolve("/tmp/shots");
+const SHOT_MAIN = join(SHOTS, "main.png");
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
 const main = { name: "main", bounds: { x: 0, y: 25, width: 1280, height: 820 }, scale: 2, visible: true, drawn: true, png: PNG.toString("base64"), pixels: { width: 2560, height: 1640 }, views: [] };
@@ -43,11 +48,11 @@ describe("moss-core app", () => {
     const h = harness();
     expect(await runApp(["screenshot", "--window", "all", "--out", "/tmp/shots"], h.deps)).toBe(0);
     expect(h.asked).toEqual([{ window: "all" }, { window: "main" }, { window: "island" }]);
-    expect(h.made).toEqual(["/tmp/shots"]);
-    expect(Object.keys(h.written)).toEqual(["/tmp/shots/main.png"]);
-    expect(h.written["/tmp/shots/main.png"]).toEqual(PNG);
+    expect(h.made).toEqual([SHOTS]);
+    expect(Object.keys(h.written)).toEqual([SHOT_MAIN]);
+    expect(h.written[SHOT_MAIN]).toEqual(PNG);
     expect(JSON.parse(h.out.join("\n"))).toEqual({ windows: [
-      { name: "main", bounds: main.bounds, scale: 2, visible: true, drawn: true, file: "/tmp/shots/main.png", pixels: main.pixels, views: [] },
+      { name: "main", bounds: main.bounds, scale: 2, visible: true, drawn: true, file: SHOT_MAIN, pixels: main.pixels, views: [] },
       { name: "island", bounds: island.bounds, scale: 2, visible: false, drawn: false, note: "hidden: not drawn", views: [] },
     ] });
   });

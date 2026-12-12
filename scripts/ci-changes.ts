@@ -24,7 +24,7 @@ import { ON_GITHUB } from "./ci/acceptance-units";
 export type CiArea =
   | "workspaces" | "daemon" | "app" | "packages" | "installers" | "gallery" | "typecheck" | "lockfiles"
   | "extension" | "core" | "cli" | "scripts" | "scriptsmac" | "codegen" | "swift" | "verify" | "tree" | "link" | "linuxrepo" | "adapters"
-  | "acceptance" | "cowork" | "windows" | "corelinux" | "fenceguard";
+  | "acceptance" | "cowork" | "windows" | "corelinux" | "fenceguard" | "mount";
 
 /** A path pattern: `dir/` is a prefix, a `*` matches within one segment, `**` across segments, else an exact path. A `!` in front
  *  takes the paths it matches back out of the patterns before it in the same list (an area's list only). */
@@ -181,6 +181,8 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
   // PARKED: the Cowork Swift launcher's tests (a macOS job) and the libkrun patch queue's guards: Cowork's own sources only (the Swift
   // packages and the engine's cowork folder), on a manual run. Cowork is paused (spec §12).
   cowork: ["apple/Cowork/", "packages/core/src/cowork/"],
+  // the cross-computer mount helper's own unit tests: `cargo test` for the Linux launcher and `go test` for the macOS helper (the `mount` job); what both read is native/mount/ itself
+  mount: ["native/mount/"],
 };
 
 /** Areas that build parts the first release does not ship, on a macOS runner (the old Chrome extension's native host, Cowork's launcher):
