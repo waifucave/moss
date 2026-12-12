@@ -940,6 +940,7 @@ export const DEVICE_LOCAL_SETTINGS_KEYS = [
   "legacy",
   "usage",
   "links",
+  "gitBashPath",
 ] as const;
 
 /** WS-20 (review round 1, GUARD): the catalog providerId the daemon's SINGLE internal-calls
