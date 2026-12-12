@@ -156,7 +156,7 @@ export async function runTool(d: ToolDeps, name: string, raw: unknown): Promise<
       case "OfficeExecute": {
         const app = appOf(args);
         if (typeof args.command !== "string" || args.command === "") refuse("OfficeExecute needs a command (see OfficeCommands)");
-        if (await route(d, app, args.path) === "headless") return text(await d.headless!.execute(app, args.command, args.params, args.path));
+        if (await route(d, app, args.path) === "headless") return text(await d.headless!.execute(app, args.command as string, args.params, args.path));
         return text(json(result(await relay(d, await readyFrame(d, app), { op: "call", method: "execute", args: [args.command, args.params ?? {}] }))));
       }
       case "OfficeRequest": {
