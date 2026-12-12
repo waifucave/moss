@@ -7,6 +7,7 @@
 // the press. Each placement is read from the app's own `router:` lines (ids and places only).
 import { join } from "node:path";
 import { fail, sleep, until, type ExampleCtx } from "./example-steps";
+import { routerDiagnosis } from "./router-diagnosis";
 
 export const ROUTER_STEP = "the engine's router: a card with no session is placed in the focused window's strip and its Approve is taken there; the window visible but not focused moves it to the island, and the next such card is drawn and pressed on the island";
 
@@ -21,6 +22,11 @@ export async function routerStep(ctx: ExampleCtx): Promise<string> {
   const logHas = (re: RegExp) => ctx.appLog().split("\n").some((l) => re.test(l));
   const ownGone = (id: string) => cdp.absent((u) => u.startsWith(`moss-sealed://card/${encodeURIComponent(id)}/own`));
   const ownPage = async (id: string) => (await cdp.documents()).some((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(id)}/own`));
+  /** What a failed wait on this card's strip or island adds to its failure text (ids and places only; router-diagnosis.ts). */
+  const diagnoseCard = (id: string) => async (): Promise<string> => {
+    const documents = await cdp.documents();
+    return routerDiagnosis({ appLog: ctx.appLog(), cardId: id, documents, silent: cdp.silent });
+  };
   const stateOf = async () => (await rpc.request<{ plugin?: { state?: string } }>("plugin.get", { id: ID }).catch(() => undefined))?.plugin?.state;
   try {
     // 1. The window focused: a plugin's OK card (no session) goes to the window's strip.
@@ -30,12 +36,12 @@ export async function routerStep(ctx: ExampleCtx): Promise<string> {
     const ok = await until(`${ID}'s OK card`, 60_000, async () => (await rpc.request<{ cards: Card[] }>("card.list")).cards.find((c) => c.kind === "plugin-ok" && c.pluginId === ID));
     const placed = (id: string, where: string) => new RegExp(`router: ${id} placed ${where}`);
     await until("the router placing the OK card in the window's strip", 20_000, () => (logHas(placed(ok.id, "strip \\(code main\\)")) ? true : undefined));
-    await until("the window's strip drawing the OK card", 20_000, async () => ((await ownPage(ok.id)) ? true : undefined));
+    await until("the window's strip drawing the OK card", 20_000, async () => ((await ownPage(ok.id)) ? true : undefined), diagnoseCard(ok.id));
     lines.push("a card with no session, the window focused: placed in the window's strip, which drew it");
     // 2. Visible but not focused: the island takes it, and the strip lets go.
     front(false);
     await until("the router moving the OK card to the island", 20_000, () => (logHas(placed(ok.id, "island from strip")) ? true : undefined));
-    await until("the window's strip letting go of the OK card", 20_000, async () => ((await ownGone(ok.id)) ? true : undefined));
+    await until("the window's strip letting go of the OK card", 20_000, async () => ((await ownGone(ok.id)) ? true : undefined), diagnoseCard(ok.id));
     lines.push("the window visible but not focused: the router moved it to the island and the strip let go");
     // 3. Focused again: back in the strip, and its Approve there is taken.
     front(true);
@@ -46,7 +52,7 @@ export async function routerStep(ctx: ExampleCtx): Promise<string> {
     // The strip's own page is drawn a moment after the router's line (it loads, offscreen): the press below prefers it when it is
     // there and, when it is not yet, takes the island's frame that is still standing (a stale frame of the same card, which the app
     // accepts), so the row waits for the strip's page, as step 1 does, before it presses (a Linux run answered on the island here).
-    await until("the window's strip drawing the OK card again", 20_000, async () => ((await ownPage(ok.id)) ? true : undefined));
+    await until("the window's strip drawing the OK card again", 20_000, async () => ((await ownPage(ok.id)) ? true : undefined), diagnoseCard(ok.id));
     // The run's app log is two files joined (its own output, then the home's app.log), so a position in it moves: each card's
     // id is unique, and the whole log is read.
     await ctx.pressCard(`${ID}'s OK card`, (c) => c.id === ok.id);

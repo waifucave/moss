@@ -1952,7 +1952,15 @@ async function pressOnIslandHeld(cdp: Cdp, card: Card, appLog = join(logs, "app.
     await sleep(300);
     if ((await cdp.evaluate(s, "document.body.dataset.ready ?? 'none'").catch(() => "gone")) !== "yes") { say(`${card.kind} card press: the island page's ready mark went back to no before the click (attempt ${attempt + 1}): waiting for it again`); continue; }
     const clickedAt = readLog(appLog).length;
-    await cdp.click(s, btn.x, btn.y);
+    // The button's frame can be drawn again between the ready read and the press (the debugging protocol then says its session is gone,
+    // as in cards-step.ts and example-steps.ts): its page is found again by the ready mark and the press made on the new one.
+    try {
+      await cdp.click(s, btn.x, btn.y);
+    } catch (err) {
+      if (attempt >= 3 || !/Session with given id not found/.test(String((err as Error).message))) throw err;
+      say(`${card.kind} card press: the island page's session was gone at the click (attempt ${attempt + 1}): finding the page again`);
+      continue;
+    }
     verdict = await until(`the app's answer for the ${card.kind} card pressed on the island`, 8_000, () => {
       const text = readLog(appLog).slice(from);
       if (text.includes(`sealed: answer accepted for ${card.id}`)) return "accepted";
