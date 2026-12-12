@@ -41,7 +41,8 @@ final class CardGateUITests: XCTestCase {
 
     /// The drag's release speed in points per second, one per run of the tall-card test, cycling (runs share the process).
     private static let nudgeSpeeds: [CGFloat] = [20, 60, 150]
-    private static var tallRuns = 0
+    // Only the test's own serial runs touch it.
+    nonisolated(unsafe) private static var tallRuns = 0
     private static var nudgeSpeed: CGFloat { nudgeSpeeds[(tallRuns - 1) % nudgeSpeeds.count] }
 
     /// One short drag that lands where it stops (no coasting): towards the top of the content when `towardsTop`.
