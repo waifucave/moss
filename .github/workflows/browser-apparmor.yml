@@ -11,9 +11,6 @@ on:
   schedule:
     - cron: "41 5 * * 1"
   workflow_dispatch:
-  # TEMPORARY (removed before hand-over): a workflow not yet on the default branch can't be dispatched, so the lane's own pushes run it.
-  push:
-    branches: ["lane/l1-apparmor-browser"]
 
 permissions:
   contents: read
