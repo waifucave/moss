@@ -604,17 +604,18 @@ export async function officePanelSaveStep(ctx: ExampleCtx): Promise<string> {
   return `office ${osName()}: a bot's OfficeExecute set A3 to ${MARK2}, the panel's own Save said "${note}"; on disk ${line}`;
 }
 
-/** Where the editor's round trip of `file` stands, by OfficeStatus: `checking`, `made` or `not made`, and why when it wasn't. */
+/** Where the editor's round trip of `file` stands, by OfficeStatus: `checking` (also while the status names no such panel or no
+ *  state yet: the rows' deadline fails that), `made`, `not made` or `skipped`, and why when it wasn't. */
 async function roundTripOf(ctx: ExampleCtx, file: string): Promise<{ state: string; why?: string }> {
   const status = await tool(ctx, "OfficeStatus", {});
   try {
     for (const v of Object.values(JSON.parse(status.text) as Record<string, unknown>)) {
       const panels = (v as { panels?: { file?: string; roundTrip?: string; roundTripFailed?: string }[] } | null)?.panels;
       const p = Array.isArray(panels) ? panels.find((x) => x.file === file) : undefined;
-      if (p !== undefined) return { state: p.roundTrip ?? "not made", ...(p.roundTripFailed !== undefined ? { why: p.roundTripFailed } : {}) };
+      if (p !== undefined) return { state: p.roundTrip ?? "checking", ...(p.roundTripFailed !== undefined ? { why: p.roundTripFailed } : {}) };
     }
   } catch { /* not JSON: said below */ }
-  return { state: "not made", why: `OfficeStatus names no panel with ${file}` };
+  return { state: "checking", why: `OfficeStatus names no panel with ${file}` };
 }
 
 /** Row 5: the Documents panel; a .docx opened, edited and saved by the bot; a copy at a path of its own. */
