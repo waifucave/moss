@@ -64,6 +64,8 @@ export function mainWindowPlan(input: {
   solid: string;
   symbol: string;
   webPreferences: BrowserWindowConstructorOptions["webPreferences"];
+  /** Linux on Wayland (`linuxSession`): no window there may place itself, so the main process cannot move a frameless window. */
+  wayland?: boolean;
 }): WindowPlan {
   const base: BrowserWindowConstructorOptions = {
     width: 1280,
@@ -99,6 +101,12 @@ export function mainWindowPlan(input: {
         ...(input.acrylic ? { backgroundMaterial: "acrylic" as const, backgroundColor: "#00000000" } : { backgroundColor: input.solid }),
       },
     };
+  }
+  // Wayland ignores `setPosition`, so a window with no frame of its own could not be dragged: it keeps the system frame, whose
+  // title bar the compositor moves (as a surface window's does, `surfaceWindowPlan`). No overlay: the shell reserves nothing
+  // at the end for window buttons (index.ts sets its frame metrics).
+  if (input.platform === "linux" && input.wayland === true) {
+    return { material: "none", options: { ...base, frame: true, backgroundColor: input.solid } };
   }
   return {
     material: "none",

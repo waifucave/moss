@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import type { Download } from "@waifucave/moss-plugin-sdk";
 import { tgz } from "../../registry/indexes/tests/tar-fixture";
@@ -120,8 +120,10 @@ describe("a fetch", () => {
     expect(s.status("office", "editor", d)).toEqual({ state: "ready", size: big.byteLength, base: "/_x/office/editor/" });
     const dir = downloadFolder(home, "office", "editor", d.sha256);
     expect(readFileSync(join(dir, "files", "big.bin"), "utf8").length).toBe(200_000);
-    const stamp = JSON.parse(readFileSync(join(dir, DOWNLOAD_STAMP), "utf8")) as { sha256: string; files: unknown };
+    const stamp = JSON.parse(readFileSync(join(dir, DOWNLOAD_STAMP), "utf8")) as { sha256: string; files: unknown; mtimes: Record<string, number> };
     expect([stamp.sha256, stamp.files]).toEqual([d.sha256, [{ path: "big.bin", size: 200_000 }]]);
+    // Each file's time as placed, for a program in it to be started only while it is still the file checked.
+    expect(stamp.mtimes).toEqual({ "big.bin": statSync(join(dir, "files", "big.bin")).mtimeMs });
     expect(tmpEmpty(home)).toBe(true);
     // Read from the disk: a new store (a restart) sees it ready.
     expect(store(home).status("office", "editor", d).state).toBe("ready");
@@ -201,11 +203,32 @@ describe("a fetch", () => {
     const kept = readdirSync(join(pluginDownloadsFolder(home, "office"), "editor")).filter((n) => /^[0-9a-f]{64}$/.test(n));
     expect(kept).toEqual([sha(v2)]);
     expect(s.status("office", "editor", decl("/v1.zip", v1)).state).toBe("absent");
-    // A child's removal leaves its parent's downloads (a child names none).
+    // A child's removal leaves its parent's downloads (its own are in a folder of its own, `@editor`).
     await s.forget("office/editor");
     expect(s.status("office", "editor", decl("/v2.zip", v2)).state).toBe("ready");
     await s.forget("office");
     expect(existsSync(pluginDownloadsFolder(home, "office"))).toBe(false);
+  });
+
+  test("a child of moss keeps its downloads in moss/@<child>/<name>/, apart from its parent's of the same name; removing it removes only its own", async () => {
+    const home = homeOf();
+    const s = store(home);
+    const mine = zipOf([{ name: "who.txt", data: "kid" }]);
+    const parents = zipOf([{ name: "who.txt", data: "moss" }]);
+    files.set("/kid.zip", mine);
+    files.set("/moss.zip", parents);
+    expect(await s.fetch("moss/kid", "editor", decl("/kid.zip", mine))).toEqual({ base: "/_x/moss%2Fkid/editor/" });
+    await s.fetch("moss", "editor", decl("/moss.zip", parents));
+    const root = join(home, "run", "plugin-downloads");
+    expect(s.filesFolder("moss/kid", "editor", { sha256: sha(mine) })).toBe(join(root, "moss", "@kid", "editor", sha(mine), "files"));
+    expect(readFileSync(join(s.filesFolder("moss/kid", "editor", { sha256: sha(mine) }), "who.txt"), "utf8")).toBe("kid");
+    expect(readFileSync(join(s.filesFolder("moss", "editor", { sha256: sha(parents) }), "who.txt"), "utf8")).toBe("moss");
+    expect(String(s.read("moss/kid", "editor", decl("/kid.zip", mine), "who.txt", "utf8"))).toBe("kid");
+    await s.forget("moss/kid");
+    expect(existsSync(join(root, "moss", "@kid"))).toBe(false);
+    expect(s.status("moss/kid", "editor", decl("/kid.zip", mine)).state).toBe("absent");
+    expect(s.status("moss", "editor", decl("/moss.zip", parents)).state).toBe("ready");
+    console.log(`a child of moss: its files at ${relative(root, s.filesFolder("moss/kid", "editor", { sha256: sha(mine) })).split(sep).slice(0, 3).join("/")}/…; after its removal the parent's: ${s.status("moss", "editor", decl("/moss.zip", parents)).state}`);
   });
 });
 

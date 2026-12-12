@@ -1,0 +1,136 @@
+// A plugin's own server in its panel (`host.outside.servers`, `api.outside.serve`, the frame rule): a folder plugin that
+// declares one server, a tiny page server of the run's own making (the run's own Bun on a script in the run's folder),
+// gets its OK; its host half starts the server through `outside.serve` (the engine picks the port, writes the token file,
+// waits for its ready line and checks it answers on 127.0.0.1 and on no other address of the computer), and its sidebar
+// app's component, mounted in a frame of its own layer, frames the server's page. The run reads that frame through the
+// app's DevTools: its page's body is the server's. The page requires the token on every request, so a frame that loaded
+// it was handed the token by the host half. Kept apart from run.ts (which starts a run when loaded) so the verdict is
+// unit-tested.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+export const SERVERS_ID = "acc-servers";
+/** The server's name in the manifest. */
+export const SERVERS_NAME = "page";
+/** What the server prints once it listens, and what its page says. */
+export const SERVERS_READY = "acc-servers listening";
+export const SERVERS_BODY = "ACCEPTANCE-SERVERS-PAGE";
+
+/** The server: answers its page to a request that carries its token (`?token=`), 401 to any other. */
+const SERVER = [
+  "// The acceptance run's server fixture (written by the run).",
+  "import { readFileSync } from \"node:fs\";",
+  "const [port, tokenFile] = process.argv.slice(2);",
+  "const token = readFileSync(tokenFile, \"utf8\").trim();",
+  "Bun.serve({ hostname: \"127.0.0.1\", port: Number(port), fetch(req) {",
+  "  const u = new URL(req.url);",
+  `  if (u.searchParams.get("token") !== token) return new Response("no", { status: 401 });`,
+  `  return new Response("<!doctype html><title>acc</title><body>${SERVERS_BODY}</body>", { headers: { "content-type": "text/html; charset=utf-8" } });`,
+  "} });",
+  `console.log("${SERVERS_READY} on " + port);`,
+  "",
+].join("\n");
+
+/** The host half: `start` serves its page; its components ask `page` for the address with the token; `report` says what
+ *  `serve` gave (or why it was refused). */
+const HOST = [
+  "// The acceptance run's servers fixture (written by the run).",
+  "let api;",
+  "let served;",
+  "export async function start(a) { api = a; }",
+  "export async function stop() {}",
+  "async function serve(program, script) {",
+  "  if (served !== undefined) return served;",
+  `  try { const r = await api.outside.serve(program, [script, "\${port}", "\${tokenFile}"], { readyLine: "${SERVERS_READY}", name: "${SERVERS_NAME}" }); served = { url: r.url, token: r.token }; }`,
+  "  catch (e) { served = { error: String((e && e.message) || e).slice(0, 300) }; }",
+  "  return served;",
+  "}",
+  "export async function report(args) {",
+  "  const s = await serve(args.program, args.script);",
+  "  return s.error !== undefined ? { error: s.error } : { url: s.url, token: s.token.length };",
+  "}",
+  "export const ui = {",
+  "  page: async () => (served === undefined || served.error !== undefined ? null : `${served.url}?token=${served.token}`),",
+  "};",
+  "",
+].join("\n");
+
+/** The component: asks its host half for the page's address (each second until the run has started the server) and
+ *  frames it. */
+const CLIENT = [
+  "// The acceptance run's servers fixture page (written by the run).",
+  "import { useEffect, useState } from \"react\";",
+  "import { usePluginApi } from \"@waifucave/moss-plugin-sdk/ui\";",
+  "export function AccServersPanel() {",
+  "  const api = usePluginApi();",
+  "  const [src, setSrc] = useState(null);",
+  "  useEffect(() => {",
+  "    let live = true;",
+  "    void (async () => {",
+  "      for (let i = 0; i < 180 && live; i++) {",
+  "        const s = await api.host.call(\"page\").catch(() => null);",
+  "        if (typeof s === \"string\") { setSrc(s); return; }",
+  "        await new Promise((r) => setTimeout(r, 1000));",
+  "      }",
+  "    })();",
+  "    return () => { live = false; };",
+  "  }, []);",
+  "  return src === null ? <div data-acc-servers=\"waiting\">waiting</div> : <iframe data-acc-servers=\"frame\" title=\"acc-servers\" src={src} style={{ width: \"100%\", height: 200, border: 0 }} />;",
+  "}",
+  "",
+].join("\n");
+
+export interface ServersFixture { dir: string; program: string; script: string }
+
+/** The plugin (`src/acc-servers`) and the server's script (`bin/acc-servers.js`); `bun` is the program the server runs
+ *  as, the run's own Bun, an absolute path outside every folder of MOSS's and the plugin's. */
+export function writeServers(src: string, bin: string, bun: string): ServersFixture {
+  mkdirSync(bin, { recursive: true });
+  const script = join(bin, "acc-servers.js");
+  writeFileSync(script, SERVER);
+  const dir = join(src, SERVERS_ID);
+  mkdirSync(join(dir, "host"), { recursive: true });
+  mkdirSync(join(dir, "client"), { recursive: true });
+  mkdirSync(join(dir, "assets"), { recursive: true });
+  writeFileSync(join(dir, "assets", "icon.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\"><rect width=\"16\" height=\"16\" rx=\"3\"/></svg>\n");
+  writeFileSync(join(dir, "moss.json"), `${JSON.stringify({
+    manifest: 1, id: SERVERS_ID, name: "Servers page", version: "1.0.0", engines: { moss: "^1.0.0" },
+    client: { entry: "client/index.tsx" },
+    host: { entry: "host/index.js", runtime: "bun", process: "own", outside: { servers: [{ name: SERVERS_NAME, program: bun }] } },
+    contributes: {
+      commands: [{ name: "report", description: "Starts its server and says what serve gave", handler: "report", args: { type: "object", properties: { program: { type: "string", maxLength: 1024 }, script: { type: "string", maxLength: 1024 } }, additionalProperties: false } }],
+      ui: [{ spot: "sidebar.app", id: "acc-servers-app", component: "AccServersPanel", title: "Servers page", icon: "assets/icon.svg", opens: "acc-servers", order: 961 }],
+    },
+  }, null, 2)}\n`);
+  writeFileSync(join(dir, "package.json"), "{\"type\":\"module\"}\n");
+  writeFileSync(join(dir, "host", "index.js"), HOST);
+  writeFileSync(join(dir, "client", "index.tsx"), CLIENT);
+  return { dir, program: bun, script };
+}
+
+/** What `report` answered: the server's address and its token's length, or why `serve` was refused. */
+export interface ServeReport { url?: string; token?: number; error?: string }
+/** What the run read of the panel's frame through DevTools: its address and its body's text (undefined: no such frame). */
+export interface FrameRead { url: string; body: string }
+
+/** What is wrong with the row; empty when the OK card said the server runs as you outside the sandbox and that its
+ *  panel shows its servers' pages, `serve` answered a loopback address and a token, and a frame on that address showed
+ *  the server's page. */
+export function serversWrong(o: { card: string; report: ServeReport | undefined; frame: FrameRead | undefined }): string[] {
+  const wrong: string[] = [];
+  if (!o.card.includes("Careful: it runs a program as you, outside MOSS's sandbox, and keeps it running as a server on this computer")) wrong.push("its OK card doesn't say it runs a program as you outside the sandbox, as a server");
+  if (!o.card.includes("Its panel shows pages its own servers serve on this computer.")) wrong.push("its OK card doesn't say its panel shows its own servers' pages");
+  const r = o.report;
+  if (r === undefined) wrong.push("its report gave nothing");
+  else if (r.error !== undefined) wrong.push(`outside.serve was refused: ${r.error}`);
+  else {
+    if (!/^http:\/\/127\.0\.0\.1:\d+\/$/.test(r.url ?? "")) wrong.push(`outside.serve answered ${JSON.stringify(r.url)}, not a 127.0.0.1 address`);
+    if (r.token !== 64) wrong.push(`its token is ${String(r.token)} characters, not 64`);
+  }
+  if (o.frame === undefined) wrong.push("no frame of the app showed the server's page");
+  else {
+    if (r?.url !== undefined && !o.frame.url.startsWith(r.url)) wrong.push(`the frame shows ${o.frame.url.slice(0, 120)}, not the server's address`);
+    if (!o.frame.body.includes(SERVERS_BODY)) wrong.push(`the frame's page says ${JSON.stringify(o.frame.body.slice(0, 120))}, not the server's page`);
+  }
+  return wrong;
+}

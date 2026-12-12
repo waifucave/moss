@@ -2,9 +2,10 @@
 // least 200,000 triangles. It prints grep-able lines and asserts only that the work ran; a row over 16 ms per stroke is the
 // trigger for moving that step to wasm (see the plugin's notes), not a failure here.
 //   ROW sculpt_stroke_ms=<n> tris=<n>      one brush stamp (Sculptor.strokeFromRay), averaged over STROKES stamps
-//   ROW decimate_ms=<n> tris=<n>           one SimplifyModifier pass to 50%
+//   ROW decimate_ms=<n> tris=<n>           meshOps.decimate (what the panel and scene_decimate call) keeping 50%, unwelded input
 import { describe, expect, test } from "bun:test";
 import { IcosahedronGeometry, type BufferGeometry, Mesh, MeshStandardMaterial, PerspectiveCamera, Ray, Vector3 } from "three";
+import { meshOps } from "../shared/mesh-ops";
 import { Sculptor } from "three/examples/jsm/misc/Sculptor.js";
 
 const STROKES = 30;
@@ -43,16 +44,15 @@ describe("sculpt rows", () => {
     expect(live.tris).toBeGreaterThanOrEqual(200_000);
   });
 
-  test("one SimplifyModifier pass at 50%", async () => {
-    const { SimplifyModifier } = await import("three/examples/jsm/modifiers/SimplifyModifier.js");
-    const { mergeVertices } = await import("three/examples/jsm/utils/BufferGeometryUtils.js");
-    const welded = mergeVertices(new IcosahedronGeometry(1, 99));
-    const before = triCount(welded);
+  test("the panel's decimate (meshOps.decimate) keeping 50%, on an unwelded mesh like an imported glb", async () => {
+    // The same function the panel's button and the bot's scene_decimate call. IcosahedronGeometry is not indexed: its
+    // vertices are not shared, as in an imported model, so the call welds them first, and that is in the time.
+    const geo = new IcosahedronGeometry(1, 99);
+    const before = triCount(geo);
     const t0 = performance.now();
-    const out = await new SimplifyModifier().modify(welded, Math.floor(welded.attributes.position!.count * 0.5));
+    const out = await meshOps.decimate(geo, 0.5);
     const ms = performance.now() - t0;
-    const after = triCount(out);
-    console.log(`ROW decimate_ms=${ms.toFixed(0)} tris=${before}`);
-    expect(after).toBeLessThan(before);
+    console.log(`ROW decimate_ms=${ms.toFixed(0)} tris=${before} (meshOps.decimate, keep 0.5, unwelded input)`);
+    expect(triCount(out)).toBeLessThan(before);
   }, 600_000);
 });

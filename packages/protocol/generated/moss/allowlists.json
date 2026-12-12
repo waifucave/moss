@@ -632,7 +632,9 @@
       "bot.records",
       "bot.summaries",
       "bots.pause",
+      "browser.giveBack",
       "browser.stream",
+      "browser.take",
       "browser.watchable",
       "card.answer",
       "card.get",
@@ -754,7 +756,9 @@
   },
   "peer": {
     "calls": [
+      "browser.giveBack",
       "browser.stream",
+      "browser.take",
       "browser.watchable",
       "card.answer",
       "computer.holds",

@@ -119,6 +119,8 @@ interface Attached {
 interface Stream {
   name: string;
   kbps?: number;
+  /** Pictures are scaled down to this width (stills for a relayed link). */
+  maxWidth?: number;
   last?: Uint8Array;
 }
 
@@ -190,7 +192,7 @@ export class HeadlessBrowser implements AppTabPort {
       case "cdp":
         return this.cdp(tab, command.method, command.params);
       case "stream":
-        if (command.on) await this.startStream(tab, command.stream, command.maxKbps, command.codecs);
+        if (command.on) await this.startStream(tab, command.stream, command.maxKbps, command.codecs, command.maxWidth);
         else await this.stopStream(tab, command.stream);
         return null;
       case "stream-control":
@@ -592,7 +594,7 @@ export class HeadlessBrowser implements AppTabPort {
   // Streams: JPEG frames from the screencast
   // -----------------------------------------------------------------------------------------------
 
-  private async startStream(tab: Tab, name: string, maxKbps: number | undefined, codecs: StreamCodec[] | undefined): Promise<void> {
+  private async startStream(tab: Tab, name: string, maxKbps: number | undefined, codecs: StreamCodec[] | undefined, maxWidth?: number): Promise<void> {
     if (codecs !== undefined && !codecs.includes("jpeg")) {
       throw new Error("a headless computer's browser streams JPEG frames only (no video encoder runs here)");
     }
@@ -600,7 +602,7 @@ export class HeadlessBrowser implements AppTabPort {
       if (tab.stream.name === name) return;
       await this.stopStream(tab, tab.stream.name);
     }
-    const stream: Stream = { name, ...(maxKbps !== undefined ? { kbps: maxKbps } : {}) };
+    const stream: Stream = { name, ...(maxKbps !== undefined ? { kbps: maxKbps } : {}), ...(maxWidth !== undefined ? { maxWidth } : {}) };
     tab.stream = stream;
     this.emitChunk(name, { kind: "config", codec: "jpeg", width: tab.viewport.width, height: tab.viewport.height, codecString: "jpeg" });
     try {
@@ -613,8 +615,11 @@ export class HeadlessBrowser implements AppTabPort {
 
   private async screencast(tab: Tab, stream: Stream): Promise<void> {
     const { quality, everyNthFrame } = screencastSettings(stream.kbps);
+    // Stills for a relayed link are scaled down to `maxWidth`, the page's shape kept.
+    const w = stream.maxWidth !== undefined ? Math.min(stream.maxWidth, tab.viewport.width) : tab.viewport.width;
+    const h = Math.max(1, Math.round((tab.viewport.height * w) / tab.viewport.width));
     await tab.profile.conn.send("Page.startScreencast", {
-      format: "jpeg", quality, everyNthFrame, maxWidth: tab.viewport.width, maxHeight: tab.viewport.height,
+      format: "jpeg", quality, everyNthFrame, maxWidth: w, maxHeight: h,
     }, tab.sessionId, this.callMs);
   }
 

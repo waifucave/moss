@@ -90,12 +90,37 @@ describe("the installers' hooks", () => {
     if (process.platform !== "win32") caskGuardRows(code, "MOSS");
   });
 
-  test("the cask's zap takes exactly the caches, the preferences, the logs and the login item (the owner's rule)", () => {
+  test("the cask's zap takes the caches, the preferences and the logs, and the login item only through the shared guard", () => {
     const code = codeLines(read("packaging/moss-code.rb.tmpl"), "#").join("\n");
-    const zap = code.slice(code.indexOf("zap trash: ["), code.indexOf("]", code.indexOf("zap trash: [")));
+    const zapAt = code.indexOf("zap script: {"), trashAt = code.indexOf("trash:  [", zapAt);
+    expect(zapAt).toBeGreaterThan(code.indexOf("uninstall quit:"));
+    expect(code.slice(zapAt, trashAt)).toContain(`'for b in "$1" "$HOME/.moss/bin/daemon/moss-core"; do [ -x "$b" ] && { for d in "$2" "$3" "$HOME/Applications/MOSS.app"; do [ -d "$d" ] && exit 0; done; exec "$b" ${autostartArgs("remove").join(" ")}; }; done; exit 0'`);
+    const zap = code.slice(trashAt, code.indexOf("]", trashAt));
     const paths = [...zap.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
     expect(paths).toEqual(["~/Library/Caches/@waifucavemoss-desktop-updater", "~/Library/Caches/com.waifucave.moss.code", "~/Library/Caches/com.waifucave.moss.code.ShipIt",
-      `~/Library/LaunchAgents/${LAUNCHD_LABEL}.plist`, "~/Library/Logs/MOSS Code", "~/Library/Preferences/com.waifucave.moss.code.plist"]);
+      "~/Library/Logs/MOSS Code", "~/Library/Preferences/com.waifucave.moss.code.plist"]);
+  });
+
+  test("zap with the app already removed uses the home copy, and leaves login start while MOSS is installed", () => {
+    if (process.platform === "win32") return;
+    const code = codeLines(read("packaging/moss-code.rb.tmpl"), "#").join("\n");
+    const zapAt = code.indexOf("zap script: {");
+    const script = /args:\s+\["-c", '([^']+)'/.exec(code.slice(zapAt))?.[1];
+    expect(script).toBeDefined();
+    const run = (otherIn: "none" | "applications" | "home") => {
+      const base = mkdtempSync(join(tmpdir(), "moss-zap-guard-"));
+      const home = join(base, "home"), applications = join(base, "Applications");
+      mkdirSync(join(home, ".moss", "bin", "daemon"), { recursive: true }); mkdirSync(join(home, "Applications"), { recursive: true }); mkdirSync(applications);
+      writeFileSync(join(home, ".moss", "bin", "daemon", "moss-core"), `#!/bin/sh\necho "ran: $*"\n`, { mode: 0o755 });
+      if (otherIn === "applications") mkdirSync(join(applications, "MOSS.app"));
+      if (otherIn === "home") mkdirSync(join(home, "Applications", "MOSS.app"));
+      // $1 (the app's engine) is gone, as after the uninstall.
+      const r = spawnSync("/bin/sh", ["-c", script!, "sh", join(base, "gone", "moss-core"), join(base, "appdir", "MOSS.app"), join(applications, "MOSS.app")], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: home } });
+      return { status: r.status, stdout: r.stdout };
+    };
+    expect(run("none")).toEqual({ status: 0, stdout: "ran: autostart remove\n" });
+    expect(run("applications")).toEqual({ status: 0, stdout: "" });
+    expect(run("home")).toEqual({ status: 0, stdout: "" });
   });
 
   test("the Windows installer and uninstaller stop the engine through the daemon before electron-builder's running-app check, without a console window", () => {

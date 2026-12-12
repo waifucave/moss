@@ -187,7 +187,7 @@ export class BrowserService {
     this.network = checkNetwork(opts.network ?? { proxy: DEFAULT_PROXY_SETTING, lanBots: [] });
     this.remote = opts.peers !== undefined ? new RemoteBrowsers(opts.peers, (e) => this.emit(e)) : undefined;
     const transport = opts.streams?.transport ?? opts.peers?.transport;
-    this.streams = transport !== undefined ? new TabStreams({ ...opts.streams, transport, computer: opts.computer, app: opts.app }) : undefined;
+    this.streams = transport !== undefined ? new TabStreams({ ...opts.streams, transport, computer: opts.computer, app: opts.app, ended: (info) => this.streamEnded(info) }) : undefined;
     this.offDevices = opts.devices?.watch((change) => { if (change.type === "revoked") this.deviceRevoked(change.id); });
   }
 
@@ -197,9 +197,29 @@ export class BrowserService {
    *  its viewers' streams go on. Once: a service that already streams keeps its link. Returns whether it took it. */
   serveStreams(o: { transport: TabStreamsOptions["transport"]; devices?: Pick<DeviceRegistry, "watch"> }): boolean {
     if (this.streams !== undefined) return false;
-    this.streams = new TabStreams({ ...this.opts.streams, transport: o.transport, computer: this.opts.computer, app: this.opts.app });
+    this.streams = new TabStreams({ ...this.opts.streams, transport: o.transport, computer: this.opts.computer, app: this.opts.app, ended: (info) => this.streamEnded(info) });
     if (this.offDevices === undefined) this.offDevices = o.devices?.watch((change) => { if (change.type === "revoked") this.deviceRevoked(change.id); });
     return true;
+  }
+
+  private readonly streamEndListeners = new Set<(info: Parameters<NonNullable<TabStreamsOptions["ended"]>>[0]) => void>();
+
+  private streamEnded(info: Parameters<NonNullable<TabStreamsOptions["ended"]>>[0]): void {
+    try { this.opts.streams?.ended?.(info); } catch { /* the option's own */ }
+    for (const fn of [...this.streamEndListeners]) {
+      try { fn(info); } catch { /* listeners never break the browser */ }
+    }
+  }
+
+  /** A viewer's stream ended (stopped, its tab closed, its device went, or the link cut it): for what holds on a stream. */
+  onStreamEnded(fn: (info: { stream: string; tab: string; device: string; reason: "stopped" | "closed" | "gone" | "failed" }) => void): () => void {
+    this.streamEndListeners.add(fn);
+    return () => this.streamEndListeners.delete(fn);
+  }
+
+  /** The tab and device of a stream a viewer is watching now (the id `browser.stream` answered), or undefined. */
+  streamViewer(stream: string): { tab: string; device: string } | undefined {
+    return this.streams?.viewerOf(stream);
   }
 
   /** A device was revoked: every stream to it ends now (its link is cut too, but not necessarily first). */
@@ -209,7 +229,7 @@ export class BrowserService {
 
   /** `browser.stream`: this computer's tab as video to another device (`device`, the caller's own, from its link), or
    *  that stream stopped. Streaming only looks at the tab, so a tab the person holds streams too. */
-  async stream(caller: BrowserCaller, id: string, args: { on: boolean; maxKbps?: number; codecs?: StreamCodec[]; window?: number }, device: string): Promise<{ stream?: string; window?: number }> {
+  async stream(caller: BrowserCaller, id: string, args: { on: boolean; maxKbps?: number; codecs?: StreamCodec[]; window?: number }, device: string): Promise<{ stream?: string; window?: number; relayed?: true; mode?: "stills" }> {
     this.entry(caller, id, { lookOnly: true });
     // Another computer's session streams to its own device only: the one on the authenticated link its call came on.
     if (caller.kind === "agent" && caller.device !== undefined && caller.device !== device) {
@@ -224,8 +244,9 @@ export class BrowserService {
       return {};
     }
     const started = await this.streams.start({ tab: id, device, ...(args.maxKbps !== undefined ? { maxKbps: args.maxKbps } : {}), ...(args.codecs !== undefined ? { codecs: args.codecs } : {}), ...(args.window !== undefined ? { window: args.window } : {}) });
-    // The window is told only to a receiver that asked for one: an older one's answer is as it was.
-    return args.window === undefined ? { stream: started.stream } : started;
+    // The window is told only to a receiver that asked for one, and `relayed`/`mode` only on a relayed link: an older
+    // receiver's answer is as it was.
+    return { stream: started.stream, ...(args.window !== undefined ? { window: started.window } : {}), ...(started.mode !== undefined ? { relayed: true as const, mode: started.mode } : {}) };
   }
 
   /** A streamed tab's chunk from the app (lane E's carriage of the app's `streamData`), or from the headless shell. */

@@ -101,6 +101,12 @@ export type UserLayoutOf = (botId: string) => string | undefined;
 /** Where the engine keeps a plugin's pinned downloads (`PluginDownloads.filesFolder`), for the view's `downloads`. */
 export type DownloadFolders = Pick<PluginDownloads, "filesFolder">;
 
+/** Whether a manifest declares servers of its own (`host.outside.servers`, at least one). */
+function declaresServers(m: { host?: unknown }): boolean {
+  const servers = ((m.host as { outside?: { servers?: unknown } } | undefined)?.outside)?.servers;
+  return Array.isArray(servers) && servers.length > 0;
+}
+
 export function uiViewOf(registry: Entries, r: PluginRecord, builds?: Pick<ClientBuildLookup, "get">, userLayout?: UserLayoutOf, downloadFolders?: DownloadFolders, platform: string = thisPlatform()): UiPluginView | undefined {
   const m = r.manifest;
   if (m === undefined || !r.enabled || !SHOWN.has(r.state) || r.treeHash === undefined) return undefined;
@@ -134,6 +140,8 @@ export function uiViewOf(registry: Entries, r: PluginRecord, builds?: Pick<Clien
     assetBase: r.folder,
     ...(client !== undefined && /\.m?js$/.test(client.entry) ? { clientEntry: client.entry } : {}),
     ...(client?.isolated === true ? { isolated: true as const } : {}),
+    // It declares servers of its own (`host.outside.servers`): the app lets its layer frame their loopback pages.
+    ...(declaresServers(m) ? { servesPages: true as const } : {}),
     ...(downloads.length > 0 ? { downloads } : {}),
     ...(client !== undefined && builds?.get(r.id, r.treeHash) !== undefined ? { clientBuild: { ...builds.get(r.id, r.treeHash)! } } : {}),
     ui,

@@ -5,6 +5,7 @@ import { deflateRawSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { engineSidecars } from "../packages/core/src/bundled-identities";
+import { WINFSP_PIN } from "../packages/core/src/mount/winfsp-pin";
 import { RESOURCE_BINARIES } from "./release/lib";
 import { BUNDLED_IDENTIFIERS, bundledBinaryProblems, bundledFiles, CORE_IDENTIFIERS, HOLDER_FILE, holderCompileArgs, PLUGIN_BUN, PLUGIN_BUN_ENTITLEMENTS, pluginBunZip, unpackPluginBun, zipEntry } from "./bundled-binaries";
 
@@ -36,7 +37,7 @@ describe("the binaries beside the core", () => {
     for (const s of engineSidecars("darwin")) expect(s.identifier.dev).toBe(`${s.identifier.dist}.dev`);
     // Windows and Linux ship the plugin Bun and the link sidecar, not the holder.
     expect(engineSidecars("linux").map((s) => s.file)).toEqual(["moss-plugin-bun", "moss-link"]);
-    expect(engineSidecars("win32").map((s) => s.file)).toEqual(["moss-plugin-bun.exe", "moss-link.exe", "moss-conpty.exe"]);
+    expect(engineSidecars("win32").map((s) => s.file)).toEqual(["moss-plugin-bun.exe", "moss-link.exe", "moss-conpty.exe", "srt-win.exe", "moss-mount.exe", WINFSP_PIN.file]);
   });
 
   test("each has its own identifiers, none of them the core's", () => {

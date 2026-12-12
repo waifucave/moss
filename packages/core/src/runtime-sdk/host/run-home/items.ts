@@ -24,11 +24,12 @@
 // project root is SKIPPED and reported (`outside-root`), however it got there: a link item, a linked
 // kind directory, or a project dot-dir that is itself a link. A project item inside the root is linked
 // by its REAL path, so re-pointing a link in the repository after the build changes nothing.
-import { lstat, mkdir, readFile, readdir, realpath, stat, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import type { RunHomeBuildContext } from "./build";
 import { parseClaudeFrontmatter, serializeClaudeFrontmatter } from "./claude-frontmatter";
+import { placeLink } from "./links";
 
 type Tier = "user" | "self" | "project";
 
@@ -160,7 +161,7 @@ function lastWins(ordered: readonly Candidate[]): Map<string, Candidate> {
 
 async function linkAll(dir: string, winners: Map<string, Candidate>, fileName: (candidate: Candidate) => string): Promise<void> {
   await mkdir(dir, { mode: PRIVATE_DIR });
-  for (const candidate of [...winners.values()].sort((a, b) => (a.name < b.name ? -1 : 1))) await symlink(candidate.target, join(dir, fileName(candidate)));
+  for (const candidate of [...winners.values()].sort((a, b) => (a.name < b.name ? -1 : 1))) await placeLink(candidate.target, join(dir, fileName(candidate)));
 }
 
 /**
@@ -254,7 +255,7 @@ async function buildOutputStyles(context: RunHomeBuildContext, scope: ResolveSco
   for (const candidate of [...lastWins(ordered.filter((c) => c.tier !== "project")).values()].sort(byName)) {
     if (userNames.has(candidate.name.toLowerCase())) continue; // one user dir; a case-folded twin cannot be written beside it
     userNames.add(candidate.name.toLowerCase());
-    await symlink(candidate.target, join(stylesDir, `${candidate.name}.md`));
+    await placeLink(candidate.target, join(stylesDir, `${candidate.name}.md`));
   }
   for (const name of userNames) taken.add(name);
   for (const candidate of [...lastWins(ordered.filter((c) => c.tier === "project")).values()].sort(byName)) {
@@ -330,7 +331,7 @@ async function buildRules(context: RunHomeBuildContext, scope: ResolveScope, wal
       await ensure();
       const destination = join(rulesDir, rel);
       await mkdir(dirname(destination), { recursive: true, mode: PRIVATE_DIR });
-      await symlink(target, destination);
+      await placeLink(target, destination);
     }
   }
   if (input.trustedProjectRoot === null) {
@@ -349,7 +350,7 @@ async function buildRules(context: RunHomeBuildContext, scope: ResolveScope, wal
       const base = `project--${relative(root, path).split(sep).join("--")}`;
       let name = base;
       for (let n = 2; await exists(join(rulesDir, name)); n += 1) name = `${base.slice(0, -3)}--${n}.md`;
-      await symlink(target, join(rulesDir, name));
+      await placeLink(target, join(rulesDir, name));
       links.push({ name, path, real: target, anchor: walkDir });
     }
   }

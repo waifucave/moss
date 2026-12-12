@@ -2431,6 +2431,7 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
     dark,
     solid: dark ? "#202020" : "#F5F5F5",
     symbol: dark ? "#F2F2F2" : "#1F1F1F",
+    wayland: session_ === "wayland",
     webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: headless && invisible === undefined, offscreen: args.capture !== undefined }),
   });
   const win = new BrowserWindow(plan.options);
@@ -2441,6 +2442,7 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
   runtime.setWindowWidth(id, win.getContentBounds().width);
   win.on("resize", () => runtime.setWindowWidth(id, win.getContentBounds().width));
   if (process.platform === "darwin") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 80, end: 0 });
+  else if (process.platform === "linux" && session_ === "wayland") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 0, end: 0 }); // the system frame carries the window buttons
   win.on("closed", () => {
     runtime.closeWindow(id);
     if (mainWindow === win) mainWindow = undefined;

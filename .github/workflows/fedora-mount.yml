@@ -86,7 +86,7 @@ jobs:
           set -e
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils cloud-image-utils >/dev/null
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils cloud-image-utils >/dev/null
           # Fedora's own master (a directory listing; the mirror redirector serves none): the newest release that has
           # a Cloud image (an older one moves to the archive when it ends); the matrix's nth of them.
           rel=https://dl.fedoraproject.org/pub/fedora/linux/releases
@@ -192,7 +192,7 @@ jobs:
           set -e
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils xz-utils jq >/dev/null
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils xz-utils jq >/dev/null
           T="$RUNNER_TEMP"
           curl -fsSL --retry 3 https://builds.coreos.fedoraproject.org/streams/stable.json -o "$T/stable.json"
           f='.architectures.x86_64.artifacts.qemu'

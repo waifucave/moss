@@ -75,7 +75,8 @@ Big files a plugin's pages need but that don't belong in its folder (a web build
 ```
 
 - The name: a lowercase letter, then up to 31 lowercase letters, digits and `-`. At most 8 downloads. A child plugin
-  can't carry them (the check refuses `downloads_child`): put them on the top-level plugin.
+  can't carry them (the check refuses `downloads_child`): put them on the top-level plugin. The one exception is a child
+  of MOSS's own plugins, which may carry its own.
 - `url`: https only, with no user name, password or `#fragment`. Redirects are followed (a GitHub release redirects to
   another host).
 - `sha256`: the archive's SHA-256, lowercase hex. `size`: its exact size in bytes, at most 256 MiB. A download whose

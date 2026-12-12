@@ -43,14 +43,20 @@ cask "moss-code" do
               must_succeed: false,
             }
 
-  # The owner's rule: zap removes the caches, the preferences, the logs and the login item, and nothing else. ~/.moss
-  # (the user's bots, their history and their keys) and the app's own data stay.
-  zap trash: [
-    "~/Library/Caches/@waifucavemoss-desktop-updater",
-    "~/Library/Caches/com.waifucave.moss.code",
-    "~/Library/Caches/com.waifucave.moss.code.ShipIt",
-    "~/Library/LaunchAgents/com.waifucave.moss.core.plist",
-    "~/Library/Logs/MOSS Code",
-    "~/Library/Preferences/com.waifucave.moss.code.plist",
-  ]
+  # Zap removes the caches, the preferences and the logs, and nothing else; ~/.moss (the user's bots, their history and their keys)
+  # and the app's own data stay. The login item is shared with MOSS: the script below removes it, only when MOSS is not installed, with the
+  # app's own engine or, once the app is gone, the copy in ~/.moss/bin/daemon.
+  zap script: {
+        executable:   "/bin/sh",
+        args:         ["-c", 'for b in "$1" "$HOME/.moss/bin/daemon/moss-core"; do [ -x "$b" ] && { for d in "$2" "$3" "$HOME/Applications/MOSS.app"; do [ -d "$d" ] && exit 0; done; exec "$b" autostart remove; }; done; exit 0', "sh", "#{appdir}/MOSS Code.app/Contents/Resources/daemon/moss-core", "#{appdir}/MOSS.app", "/Applications/MOSS.app"],
+        sudo:         false,
+        must_succeed: false,
+      },
+      trash:  [
+        "~/Library/Caches/@waifucavemoss-desktop-updater",
+        "~/Library/Caches/com.waifucave.moss.code",
+        "~/Library/Caches/com.waifucave.moss.code.ShipIt",
+        "~/Library/Logs/MOSS Code",
+        "~/Library/Preferences/com.waifucave.moss.code.plist",
+      ]
 end

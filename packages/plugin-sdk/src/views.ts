@@ -349,6 +349,7 @@ export type UiPluginView = {
   assetBase: string;
   clientEntry?: string;
   isolated?: true;
+  servesPages?: true;
   clientBuild?: {
     base: string;
     file: string;

@@ -12,7 +12,7 @@ import { open, rm, statfs, type FileHandle } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isDomainBlocked, mergeDomainLists, unfetchableUrlReason, upgradeToHttps } from "@waifucave/clover-web";
-import { PUBLIC_DOWNLOAD_MAX_BYTES, TOOL_FILE_MAX_BYTES, type KeyedFetchOptions } from "@waifucave/moss-plugin-sdk";
+import { FILE_EXT_BY_TYPE, PUBLIC_DOWNLOAD_MAX_BYTES, TOOL_FILE_MAX_BYTES, type KeyedFetchOptions } from "@waifucave/moss-plugin-sdk";
 import type { ResourceLinkItem } from "./core-contract";
 
 export type CoreFetch = (url: string, init?: RequestInit, opts?: KeyedFetchOptions) => Promise<Response>;
@@ -93,11 +93,6 @@ const EXT_TYPES: Record<string, string> = {
   mp4: "video/mp4", m4v: "video/mp4", webm: "video/webm", mov: "video/quicktime", mkv: "video/x-matroska", mpg: "video/mpeg", ogv: "video/ogg",
   mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", wav: "audio/wav", flac: "audio/flac", oga: "audio/ogg", opus: "audio/ogg",
 };
-const TYPE_EXT: Record<string, string> = {
-  "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp", "image/avif": "avif", "image/svg+xml": "svg", "image/bmp": "bmp", "image/tiff": "tiff",
-  "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov", "video/x-matroska": "mkv", "video/mpeg": "mpg", "video/ogg": "ogv", "video/mp2t": "ts",
-  "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/aac": "aac", "audio/ogg": "oga", "audio/wav": "wav", "audio/x-wav": "wav", "audio/wave": "wav", "audio/flac": "flac", "audio/webm": "weba",
-};
 
 const mediaType = (header: string | null): string => (header ?? "").split(";")[0]!.trim().toLowerCase();
 const pathExt = (u: string): string => {
@@ -121,7 +116,7 @@ export function kindOf(type: string, url: string): { kind: MediaKind; type: stri
 }
 
 function extFor(type: string, url: string): string {
-  const known = TYPE_EXT[type];
+  const known = FILE_EXT_BY_TYPE[type];
   if (known !== undefined) return known;
   const sub = type.split("/")[1]?.replace(/[^a-z0-9]/g, "").slice(0, 8);
   const fromUrl = pathExt(url);

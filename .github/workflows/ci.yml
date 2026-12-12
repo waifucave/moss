@@ -1245,15 +1245,24 @@ jobs:
           - { os: ubuntu-26.04, runner: ubuntu-24.04, container: "ubuntu:26.04@sha256:6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c" }
     steps:
       # Before the checkout and Bun: in a bare container, setup-bun needs unzip and the downloads need CA certificates.
-      - name: gpgv, sqv and apt-ftparchive
+      - name: gpgv, sqv and apt-ftparchive (container)
+        if: matrix.container != ''
         run: |
-          if [ "$(id -u)" = 0 ]; then SUDO=; else SUDO=sudo; fi
-          $SUDO apt-get update -qq && DEBIAN_FRONTEND=noninteractive $SUDO apt-get install -y -qq --no-install-recommends gpgv sqv apt-utils ca-certificates unzip
+          apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends gpgv sqv apt-utils ca-certificates unzip
           gpgv --version | head -1; sqv --version; apt-get --version | head -1
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+
+      # On the hosted runner the update reads only the Ubuntu archive (the image's own third-party sources are not ours); a tool still missing
+      # after the install fails here, by name, not as an exit 127 steps later.
+      - name: gpgv, sqv and apt-ftparchive
+        if: matrix.container == ''
+        run: |
+          bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends gpgv sqv apt-utils ca-certificates unzip
+          for tool in gpgv sqv apt-ftparchive; do command -v "$tool" >/dev/null || { echo "::error::$tool is not installed after the apt install"; exit 1; }; done
+          gpgv --version | head -1; sqv --version; apt-get --version | head -1
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:

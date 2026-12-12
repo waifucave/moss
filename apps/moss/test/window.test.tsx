@@ -38,7 +38,7 @@ let opened: string[] = [];
 let messageTo: ((bot: string, m: import("../src/shared/view").Message) => void)[] = [];
 let viewTo: ((v: MossView) => void)[] = [];
 let pendingBot: { bot: string } | undefined;
-let showTo: ((w: { bot: string }) => void)[] = [];
+let showTo: ((w: import("../src/shared/view").ShowWhat) => void)[] = [];
 let saidTo: ((cardId: string, words: string) => void)[] = [];
 function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBridge {
   const none = () => () => {};
@@ -81,6 +81,13 @@ describe("MOSS's window", () => {
     await act(async () => { for (const fn of showTo) fn({ bot: "kite" }); await new Promise((res) => setTimeout(res, 30)); });
     expect(r2.container.querySelector("[data-bot-row=kite]")?.getAttribute("aria-current")).toBe("true");
     r2.unmount();
+  });
+
+  test("the app menu's Settings item: the window shows the settings page", async () => {
+    const r = await draw(view(), { bot: "kite", hasMore: false, messages: [] });
+    await act(async () => { for (const fn of showTo) fn({ page: "settings" }); await new Promise((res) => setTimeout(res, 30)); });
+    expect(r.container.querySelector("[data-page=settings]")).not.toBeNull();
+    r.unmount();
   });
 
   test("a bot's markup is text: no element, no script runs", async () => {

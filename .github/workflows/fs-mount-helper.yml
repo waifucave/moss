@@ -169,7 +169,7 @@ jobs:
         run: |
           set -e
           test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
-          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap gdb >/dev/null
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq && sudo apt-get install -y -qq bubblewrap gdb >/dev/null
           sed -n '/^APPARMOR_DIR=/,/^# --- bwrap_profile end/p' packaging/linux/after-install.sh > "$RUNNER_TEMP/bwp.sh"
           sudo bash -c "source '$RUNNER_TEMP/bwp.sh' && bwrap_profile_reconcile"
           printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile moss-mount /opt/fsprobe/bin/moss-mount flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/moss-mount >/dev/null
@@ -213,7 +213,7 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
       - name: bubblewrap
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap >/dev/null
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq && sudo apt-get install -y -qq bubblewrap >/dev/null
       # The guard every sudo script here sources (native/mount/ci/ci-only.sh): with GITHUB_ACTIONS unset on purpose,
       # each refuses at once with its one line and exit 2, before it builds or changes anything.
       - name: the CI-only guard refuses outside a runner
@@ -266,7 +266,7 @@ jobs:
         run: |
           set -e
           test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
-          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap >/dev/null
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq && sudo apt-get install -y -qq bubblewrap >/dev/null
           BIN=/opt/fsprobe/bin
           sudo mkdir -p "$BIN" && sudo chown "$USER" "$BIN"
           cd spikes/fs-mount-probe/go && go mod tidy

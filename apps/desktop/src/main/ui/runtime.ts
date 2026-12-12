@@ -1264,6 +1264,12 @@ export class UiRuntime {
     return this.plugins.some((p) => p.layer === layer && p.capabilities.has(capability));
   }
 
+  /** Whether a layer is a plugin's that declares servers of its own (`host.outside.servers`): its frames may show their
+   *  loopback pages (`server-frames.ts`). */
+  layerServesPages(layer: string): boolean {
+    return this.plugins.some((p) => p.layer === layer && p.servesPages === true);
+  }
+
   /** The surface window a document may steer: the frame its window's root placed, and only that one. */
   surfaceOf(frame: FrameRef): number | undefined {
     const doc = this.docByFrame(frame);

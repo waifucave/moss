@@ -6,6 +6,7 @@
 // re-export of `@waifucave/moss-protocol` and `@waifucave/moss-plugin-sdk`. Only the fields the view reads are
 // kept where a type is large; none is renamed.
 import type { Ref } from "react";
+import type { DeviceChoice, DeviceKind } from "./device";
 
 // ---- Lane B's contract (mirrored) -----------------------------------------------------------------------------
 
@@ -142,6 +143,16 @@ export interface BrowserChromeProps {
   onGiveBack?: () => void;
   /** The frame the browser's live view fills; the container measures it. */
   frameRef?: Ref<HTMLDivElement>;
+  /** The device the page is shown in. Without it the chrome has no device control and the frame fills the panel. */
+  device?: {
+    choice: DeviceChoice;
+    onKind: (kind: DeviceKind) => void;
+    onRotate: () => void;
+    /** The size the page lays out at in a device (the frame's own); none while there is no room. */
+    size: Viewport | null;
+    /** The area the device sits in: the container measures it to fit the device to the panel. */
+    stageRef: Ref<HTMLDivElement>;
+  };
   /** Mark up the page for the bot: point, draw, box or write on it. Not mounted until the API can send marks. */
   annotate?: { tool: AnnotateTool | null; onTool: (tool: AnnotateTool | null) => void };
 }

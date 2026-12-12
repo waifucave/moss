@@ -358,6 +358,9 @@ export interface ModelRow {
  *  (a picture over 10 MB goes as a file). */
 export interface Attached { id: string; name: string; kind: "image" | "file"; note?: string }
 
+/** What the main process asks the window to show: a bot's conversation, or the settings page (the app menu's Settings item). */
+export type ShowWhat = { bot: string } | { page: "settings" };
+
 export interface MossBridge {
   view(): Promise<MossView>;
   onView(fn: (view: MossView) => void): () => void;
@@ -365,8 +368,8 @@ export interface MossBridge {
   showing(page: { bot: string } | { page: "plugins" | "settings" | "none" }): void;
   /** A bot's conversation the engine asked this window to show (`app.show` with `what: { kind: "bot" }`, "Open in MOSS" from
    *  MOSS Code): the one waiting when the window loads, and each after it. */
-  pendingShow(): Promise<{ bot: string } | undefined>;
-  onShow(fn: (what: { bot: string }) => void): () => void;
+  pendingShow(): Promise<ShowWhat | undefined>;
+  onShow(fn: (what: ShowWhat) => void): () => void;
   conversation(bot: string, before?: number): Promise<ConversationPage | { waiting: true }>;
   onMessage(fn: (bot: string, message: Message) => void): () => void;
   /** Sends the person's words to a bot, with the pictures and the files they picked (`pickAttachments`' and `dropAttachments`'

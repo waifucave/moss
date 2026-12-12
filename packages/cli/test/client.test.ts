@@ -7,6 +7,7 @@ import { startDaemon, FileSecretStore, FakeProvider, MemoryStore, type RunningDa
 import { MossClient } from "../src/client";
 import { encodeLine, METHODS, PROTOCOL_VERSION } from "@waifucave/moss-protocol";
 import { MOSS_BIN, testWithMossBinary as sessionTest } from "./helpers/winter-binary";
+import { rejection } from "./helpers/rejection";
 
 // Fix wave 2 (CLI, Winter Phase 8b): every `session.create` spawns a `winter` child, so the tests
 // below that CREATE a session run as `sessionTest` — `test` when `MOSS_RUNTIME_EXECUTABLE` names a
@@ -133,8 +134,8 @@ describe("MossClient", () => {
     });
     const { sessionId } = await client.createSession("global");
     await client.attach(sessionId);
-    await expect(client.sendToThread(sessionId, "ghost", "hi")).rejects.toThrow(/ghost/);
-    await expect(client.agentStop(sessionId, "ghost")).rejects.toThrow(/ghost/);
+    expect(((await rejection(client.sendToThread(sessionId, "ghost", "hi"))) as Error).message).toMatch(/ghost/);
+    expect(((await rejection(client.agentStop(sessionId, "ghost"))) as Error).message).toMatch(/ghost/);
     client.close();
   });
 
@@ -179,7 +180,7 @@ describe("MossClient", () => {
     await boot();
     const client = await MossClient.connect({ socketPath: daemon.socketPath, token: daemon.tokens.harness, clientName: "cc", onEvent: () => {} });
     const { sessionId } = await client.createSession("global", { cwd: mkdtempSync(join(tmpdir(), "moss-cc-")), approvalPolicy: "auto" });
-    await expect(client.compact(sessionId)).resolves.toEqual({ compacted: false, uptoSeq: 0, summaryChars: 0, requested: true });
+    expect(await client.compact(sessionId)).toEqual({ compacted: false, uptoSeq: 0, summaryChars: 0, requested: true });
     client.close();
   });
 
@@ -342,7 +343,7 @@ describe("MossClient", () => {
   test("restartPlugin client method rejects a plugin id the supervisor has never tracked", async () => {
     await boot(new FakeProvider([]));
     const client = await MossClient.connect({ socketPath: daemon.socketPath, token: daemon.tokens.harness, clientName: "rsp", onEvent: () => {} });
-    await expect(client.restartPlugin("never-existed")).rejects.toThrow(/unknown plugin/);
+    expect(((await rejection(client.restartPlugin("never-existed"))) as Error).message).toMatch(/unknown plugin/);
     client.close();
   });
 
@@ -373,7 +374,7 @@ describe("MossClient", () => {
   test("routinesCreate rejects an invalid spec", async () => {
     await boot(null);
     const client = await MossClient.connect({ socketPath: daemon.socketPath, token: daemon.tokens.harness, clientName: "routines-bad", onEvent: () => {} });
-    await expect(client.routinesCreate({ spec: "not a spec", prompt: "x" })).rejects.toThrow();
+    expect(((await rejection(client.routinesCreate({ spec: "not a spec", prompt: "x" }))) as Error).message).toMatch(/\(code -32602\)/);
     client.close();
   });
 
@@ -408,7 +409,7 @@ describe("MossClient", () => {
 
     await client.memoryDelete("user", "captain");
     expect((await client.memoryList("user")).facts).toEqual([]);
-    await expect(client.memoryRead("user", "captain")).rejects.toThrow(/not found/);
+    expect(((await rejection(client.memoryRead("user", "captain"))) as Error).message).toMatch(/not found/);
 
     client.close();
   });
@@ -416,7 +417,7 @@ describe("MossClient", () => {
   test("memoryRead rejects an invalid name", async () => {
     await boot(null);
     const client = await MossClient.connect({ socketPath: daemon.socketPath, token: daemon.tokens.harness, clientName: "memory-bad", onEvent: () => {} });
-    await expect(client.memoryRead("user", "Not A Valid Slug")).rejects.toThrow();
+    expect(((await rejection(client.memoryRead("user", "Not A Valid Slug"))) as Error).message).toMatch(/\(code -32602\)/);
     client.close();
   });
 

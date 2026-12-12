@@ -26,6 +26,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { BrowserChrome } from "./BrowserChrome";
 import { BrowserTabs } from "./BrowserTabs";
+import { deviceViewport, FIT, type DeviceChoice, type DeviceKind } from "./device";
 import { readSteps, type Steps } from "./history";
 import { useLiveView } from "./live-view";
 import { S } from "./strings";
@@ -42,6 +43,13 @@ const sameOwner = (a: TabOwner, b: TabOwner): boolean =>
 
 /** The list with `tab` in it: replaced where it is, or added at the end. */
 const upsert = (list: TabView[], tab: TabView): TabView[] => (list.some((t) => t.id === tab.id) ? list.map((t) => (t.id === tab.id ? tab : t)) : [...list, tab]);
+
+/** The record without one key. */
+function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
+  const rest = { ...record };
+  delete rest[key];
+  return rest;
+}
 
 /** One sentence for a failure: what it was doing, then the browser's own reason when it gave one. */
 function describe(lead: string, error: unknown): string {
@@ -70,7 +78,12 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
     setFrame(el);
     viewFrame(el);
   }, [viewFrame]);
-  const [size, setSize] = useState<Viewport | null>(null);
+  // The device area (a phone or a tablet draws its bezel in it), and what the panel measured: the frame in Fit, the
+  // area in a device.
+  const [stage, setStage] = useState<HTMLDivElement | null>(null);
+  const [measured, setMeasured] = useState<Viewport | null>(null);
+  // Each tab's device, kept while the panel lives: switching back to a tab brings its device back. Fit is the default.
+  const [devices, setDevices] = useState<Record<string, DeviceChoice>>({});
   // The tab this panel last had in the view, and its last picture once another panel took the view (R8).
   const [liveHere, setLiveHere] = useState<string | null>(null);
   const [still, setStill] = useState<{ id: string; picture: string } | null>(null);
@@ -103,12 +116,14 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   useEffect(() => {
     if (!api) return;
     setTabs([]);
+    setDevices({});
     setPicked(undefined);
     closed.current.clear();
     const unwatch = api.watch((change) => {
       if (change.type === "closed") {
         // A tab gone (closed here, by the page or by its bot): out of the row.
         setTabs((cur) => cur.filter((t) => t.id !== change.id));
+        setDevices((cur) => withoutKey(cur, change.id));
         return;
       }
       const tab = change.tab;
@@ -128,21 +143,29 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   // The tab shown: the one picked, else the one already in a view, else the first.
   const active = tabs.find((t) => t.id === picked) ?? tabs.find((t) => t.place === "shown") ?? tabs[0];
 
-  // The frame's size in whole CSS pixels, never larger than the frame; none while it has no area (a hidden panel).
+  const choice = (active && devices[active.id]) || FIT;
+  const shaped = choice.kind !== "fit";
+
+  // What the panel measures, in whole CSS pixels, never larger than the element; none while it has no area (a hidden
+  // panel). In Fit it is the frame, so the page fills the panel. In a device it is the area around the device, and the
+  // page's size is the device's cut to fit it.
+  const measuring = shaped ? stage : frame;
   useEffect(() => {
-    if (!frame || typeof ResizeObserver === "undefined") return;
+    setMeasured(null);
+    if (!measuring || typeof ResizeObserver === "undefined") return;
     const measure = (width: number, height: number) => {
       const w = Math.min(Math.floor(width), MAX_SIDE);
       const h = Math.min(Math.floor(height), MAX_SIDE);
-      setSize((cur) => (w > 0 && h > 0 ? (cur && cur.width === w && cur.height === h ? cur : { width: w, height: h }) : null));
+      setMeasured((cur) => (w > 0 && h > 0 ? (cur && cur.width === w && cur.height === h ? cur : { width: w, height: h }) : null));
     };
     const observer = new ResizeObserver((entries) => {
       const last = entries[entries.length - 1];
       if (last) measure(last.contentRect.width, last.contentRect.height);
     });
-    observer.observe(frame);
+    observer.observe(measuring);
     return () => observer.disconnect();
-  }, [frame]);
+  }, [measuring]);
+  const size = useMemo(() => (shaped ? deviceViewport(choice, measured) : measured), [shaped, choice, measured]);
 
   const fail = useCallback(
     (lead: string, e: unknown) => {
@@ -204,6 +227,17 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
     };
   }, [api, activeId, activeUrl, activeLoading]);
 
+  const pickKind = (kind: DeviceKind) => {
+    if (!active) return;
+    const id = active.id;
+    setDevices((cur) => ({ ...cur, [id]: { kind, rotated: (cur[id] ?? FIT).rotated } }));
+  };
+  const rotate = () => {
+    if (!active) return;
+    const id = active.id;
+    setDevices((cur) => ({ ...cur, [id]: { ...(cur[id] ?? FIT), rotated: !(cur[id] ?? FIT).rotated } }));
+  };
+
   const select = (id: string) => {
     setError(null);
     setPicked(id);
@@ -231,6 +265,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
       setPicked((tabs[at + 1] ?? tabs[at - 1])?.id);
     }
     closed.current.add(id);
+    setDevices((cur) => withoutKey(cur, id));
     setTabs((cur) => cur.filter((t) => t.id !== id));
     try {
       await api.close(id);
@@ -295,6 +330,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
         paused={paused ? { picture: still?.id === active.id ? still.picture : undefined, onResume: live.claim } : undefined}
         error={error ?? (api ? null : S.unavailable)}
         frameRef={frameRef}
+        device={active ? { choice, onKind: pickKind, onRotate: rotate, size, stageRef: setStage } : undefined}
         onBack={steps.back !== undefined ? () => devtools(S.failed.history, "Page.navigateToHistoryEntry", { entryId: steps.back }) : undefined}
         onForward={steps.forward !== undefined ? () => devtools(S.failed.history, "Page.navigateToHistoryEntry", { entryId: steps.forward }) : undefined}
         onReload={active ? () => devtools(S.failed.reload, "Page.reload") : undefined}
