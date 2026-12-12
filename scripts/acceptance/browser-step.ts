@@ -8,7 +8,8 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { callTurn, sleep, toSessionTab, until, waitToolListed, type ExampleCtx } from "./example-steps";
+import { callTurn, sleep, toSessionTab, treeDocs, until, waitToolListed, type ExampleCtx } from "./example-steps";
+import { dumpFrames, ensureCodingSession, toCodingSession } from "./ui-steps";
 import { F5_IDS, f5Wrong, SURF_TOOL, writeF5, type F5Seen } from "./f5-step";
 import { linesSince } from "./log-since";
 import { holdCard, type Hold } from "./hold-card";
@@ -28,8 +29,9 @@ export interface BrowserFixture {
   readonly url: string;
   /** The same page under the other name: another site. */
   readonly otherUrl: string;
-  /** Every request the fixture saw: its path and the User-Agent. */
-  readonly seen: { path: string; agent: string }[];
+  /** Every request the fixture saw: its path, the User-Agent, and the client hints a page on a secure origin sends
+   *  (`Sec-CH-UA-Mobile`, `Sec-CH-UA-Platform`; empty when the request carried none). */
+  readonly seen: { path: string; agent: string; mobile?: string; platform?: string }[];
   /** The loopback address of the same server: what a bot's tab must be refused. */
   readonly loopbackUrl: string;
   stop(): void;
@@ -41,16 +43,25 @@ const HOME = `<!doctype html><meta charset="utf-8"><title>Browser fixture home</
 <a href="/second">Go to the second page</a>
 <form onsubmit="return false"><label>Name <input aria-label="Name" type="text"></label><button type="button" onclick="document.getElementById('said').textContent='hello was clicked'">Say hello</button></form>
 <p id="said"></p>`;
+/** The device row's page: what the page itself reports of the browser it runs in, as plain words a read of the page gives
+ *  back. `navigator.userAgentData` exists only on a secure origin, which http://127.0.0.1 is. */
+const DEVICE = `<!doctype html><meta charset="utf-8"><title>Browser fixture device</title><h1>Browser fixture device page</h1>
+<p id="out">not read</p><p id="ua"></p>
+<script>
+const d = navigator.userAgentData;
+document.getElementById("out").textContent = ["mobile-token=" + /Mobile/.test(navigator.userAgent), "android=" + /Android/.test(navigator.userAgent), "touch-points=" + navigator.maxTouchPoints, "hints-mobile=" + (d ? d.mobile : "none"), "hints-platform=" + (d ? d.platform : "none")].join(" ");
+document.getElementById("ua").textContent = "agent " + navigator.userAgent;
+</script>`;
 const SECOND = `<!doctype html><meta charset="utf-8"><title>Browser fixture second</title><h1>Browser fixture second page</h1><p>You followed the link.</p>`;
 
 export function startBrowserFixture(): BrowserFixture {
-  const seen: { path: string; agent: string }[] = [];
+  const seen: BrowserFixture["seen"] = [];
   const server = Bun.serve({
     hostname: "127.0.0.1", port: 0,
     fetch(req) {
       const u = new URL(req.url);
-      seen.push({ path: u.pathname, agent: req.headers.get("user-agent") ?? "" });
-      const html = u.pathname === "/" ? HOME : u.pathname === "/second" ? SECOND : undefined;
+      seen.push({ path: u.pathname, agent: req.headers.get("user-agent") ?? "", mobile: req.headers.get("sec-ch-ua-mobile") ?? "", platform: req.headers.get("sec-ch-ua-platform") ?? "" });
+      const html = u.pathname === "/" ? HOME : u.pathname === "/second" ? SECOND : u.pathname === "/device" ? DEVICE : undefined;
       return html === undefined ? new Response("not found", { status: 404 }) : new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
     },
   });
@@ -525,3 +536,99 @@ async function f5Clause(ctx: ExampleCtx, session: string, fixture: BrowserFixtur
   }
 }
 
+
+
+export const DEVICE_STEP = "a code session's Browser panel, with Phone picked in its device menu, shows its page as a phone's (the page reads a mobile user agent with Android, touch points, client hints mobile with platform Android, and the server sees a mobile User-Agent, with Sec-CH-UA-Mobile ?1 where the browser sends that header at all), and Fit puts the desktop's values back (no Mobile, no touch points, mobile false, the desktop's own header)";
+
+/** The device row: the person's own presses in the window (the panel's device menu), and the page read through the session's
+ *  own Browser tool, so what is read is what the page itself reports and what the server saw. Nothing here sets the preview. */
+export async function browserDeviceStep(ctx: ExampleCtx, fixture: BrowserFixture): Promise<string> {
+  const { cdp } = ctx;
+  const code = await ensureCodingSession(ctx) ?? fail("this run could not start a coding session");
+  await waitToolListed(ctx, "Browser");
+  const url = `${fixture.loopbackUrl}device`;
+  const inPanel = async <T>(js: string): Promise<T | undefined> => {
+    for (const d of await treeDocs(cdp)) {
+      const v = await cdp.evaluate(d.session, js).catch(() => undefined);
+      if (v !== null && v !== undefined && v !== false) return v as T;
+    }
+    return undefined;
+  };
+  const press = async (what: string, selector: string, text?: string, ms = 20_000) => {
+    const at = await until(what, ms, async () => {
+      for (const d of await treeDocs(cdp)) {
+        const c = await cdp.centerOf(d.session, selector, text).catch(() => undefined);
+        if (c !== undefined) return { session: d.session, c };
+      }
+      return undefined;
+    }, () => dumpFrames(cdp));
+    await cdp.click(at.session, at.c.x, at.c.y);
+    await sleep(700);
+  };
+  const panelState = async () => (await inPanel<string>(`(() => { const f = document.querySelector('.cl-browser__frame'); if (!f) return null; const size = document.querySelector('.cl-browser__device-size'); return JSON.stringify({ placeholder: !!f.querySelector('.cl-browser__placeholder'), bezel: document.querySelector('.cl-browser__bezel')?.getAttribute('data-device') ?? null, size: size ? size.textContent : null, error: document.querySelector('.cl-browser__error-text')?.textContent ?? null, frame: Math.round(f.getBoundingClientRect().width) + 'x' + Math.round(f.getBoundingClientRect().height) }); })()`)) ?? "no Browser panel drawn";
+  const serverSaw = () => JSON.stringify(fixture.seen.filter((r) => r.path === "/device").slice(-3).map((r) => ({ agent: r.agent.slice(-60), mobile: r.mobile, platform: r.platform })));
+  const lastDevice = () => fixture.seen.filter((r) => r.path === "/device").at(-1);
+  /** What the page reports of itself, read through the session's Browser tool. */
+  const readPage = async (): Promise<string> => {
+    const r = await browse(ctx, code, { verb: "read" });
+    if (r.isError) fail(`read: ${r.text.slice(0, 300)}`);
+    return /mobile-token=\S+ android=\S+ touch-points=\S+ hints-mobile=\S+ hints-platform=\S+/.exec(r.text)?.[0] ?? "";
+  };
+  /** Loads the page again (a new request, so the server sees the headers) until it reads `want`; what it read last, if never. */
+  const reloadUntil = async (what: string, want: (page: string) => boolean): Promise<string> => {
+    let last = "";
+    await until(what, 45_000, async () => {
+      const re = await browse(ctx, code, { verb: "reload" });
+      if (re.isError) fail(`reload: ${re.text.slice(0, 300)}`);
+      await sleep(600);
+      last = await readPage();
+      return want(last) ? true : undefined;
+    }, async () => `the page reported ${JSON.stringify(last)}; the panel drew ${await panelState()}; the server saw ${serverSaw()}`);
+    return last;
+  };
+
+  // The session's own tab, on the loopback address (a code session's tab may reach it, and it is a secure origin), drawn out of sight.
+  const opened = await browse(ctx, code, { verb: "open", url });
+  if (opened.isError) fail(`open: ${opened.text.slice(0, 300)}`);
+  const desktop = await until("the page's own report at desktop", 30_000, async () => (await readPage()) || undefined, async () => `the server saw ${serverSaw()}`);
+  if (!/mobile-token=false android=false touch-points=0 hints-mobile=false/.test(desktop)) fail(`before any device the page reported ${desktop}, not a desktop's`);
+  const before = lastDevice();
+  // A desktop's request says ?0, or carries no Sec-CH-UA-Mobile at all: either way not a phone's ?1.
+  if (before === undefined || /Mobile/.test(before.agent) || before.mobile === "?1") fail(`before any device the server saw ${serverSaw()}, not a desktop's agent (Sec-CH-UA-Mobile ?0 or none)`);
+
+  // The person: the window on that coding session, its Browser panel open, the panel's device menu, Phone.
+  await toCodingSession(cdp, code, press);
+  if ((await inPanel<boolean>("(() => { const t = document.querySelector('button.cl-panel-toggle[aria-label=Browser]'); return !!t && t.getAttribute('aria-pressed') === 'true'; })()")) === undefined) await press("the Browser toggle", "button.cl-panel-toggle[aria-label=Browser][aria-pressed=false]");
+  await until("the panel showing the session's tab live (its placeholder gone)", 45_000, async () => {
+    const st = JSON.parse(await panelState().catch(() => "{}") || "{}") as { placeholder?: boolean; frame?: string };
+    return st.frame !== undefined && st.placeholder === false ? true : undefined;
+  }, async () => `the panel drew ${await panelState()}; frames: ${await dumpFrames(cdp)}`);
+  await press("the panel's device button", ".cl-browser__button[aria-label=Device]");
+  await press("Phone in the device menu", ".cl-browser__device-kind", "Phone");
+  // The phone's bezel with a size read out (the size may be cut to what the panel leaves: the width isn't what this row tests).
+  await until("the phone's frame drawn (its size read out)", 30_000, async () => {
+    const st = JSON.parse(await panelState()) as { bezel?: string | null; size?: string | null };
+    return st.bezel === "phone" && typeof st.size === "string" && st.size !== "" ? true : undefined;
+  }, async () => `the panel drew ${await panelState()}`);
+
+  const phone = await reloadUntil("the page reading as a phone", (page) => /mobile-token=true android=true touch-points=[1-9]/.test(page) && /hints-mobile=true hints-platform=Android/.test(page));
+  const seenPhone = lastDevice();
+  // Electron sends no UA client-hint headers on a navigation (the desktop's request above carried none): where the header
+  // comes at all it must say ?1 and Android; where the desktop's came with none, the phone's may too (the page's own
+  // navigator.userAgentData, read above, is what carries the hints then).
+  const noHeaders = before!.mobile === "" && seenPhone?.mobile === "" && seenPhone?.platform === "";
+  if (seenPhone === undefined || !/Mobile/.test(seenPhone.agent) || !/Android/.test(seenPhone.agent) || (!noHeaders && (seenPhone.mobile !== "?1" || !/Android/.test(seenPhone.platform ?? "")))) fail(`as a phone the page reported ${phone} and the panel drew ${await panelState()}, but the server saw ${serverSaw()}, not a mobile User-Agent with Android (and, where the headers come, Sec-CH-UA-Mobile ?1 and platform Android)`);
+  const drawnPhone = await panelState();
+
+  // The person: Fit. The tab leaves the view and comes back, and the app takes the preview off.
+  await press("the panel's device button", ".cl-browser__button[aria-label=Device]");
+  await press("Fit in the device menu", ".cl-browser__device-kind", "Fit");
+  await until("the panel back at Fit with the tab live", 30_000, async () => {
+    const st = JSON.parse(await panelState()) as { placeholder?: boolean; bezel?: string | null };
+    return st.bezel === null && st.placeholder === false ? true : undefined;
+  }, async () => `the panel drew ${await panelState()}`);
+  const fit = await reloadUntil("the page reading as a desktop again", (page) => /mobile-token=false android=false touch-points=0 hints-mobile=false/.test(page));
+  const seenFit = lastDevice();
+  if (seenFit === undefined || /Mobile/.test(seenFit.agent) || /Android/.test(seenFit.agent) || seenFit.mobile === "?1" || seenFit.mobile !== before!.mobile) fail(`at Fit the page reported ${fit} and the panel drew ${await panelState()}, but the server saw ${serverSaw()}, not the desktop's User-Agent with the desktop's Sec-CH-UA-Mobile (${before!.mobile || "none"})`);
+  return `Phone in the panel's device menu: the page reported ${phone}; the panel drew ${drawnPhone}; the server saw mobile ${seenPhone!.mobile || "(no header)"} and platform ${seenPhone!.platform || "(no header)"} (…${seenPhone!.agent.slice(-40)}); Fit: the page reported ${fit}, the server saw mobile ${seenFit!.mobile || "(no header)"} (…${seenFit!.agent.slice(-40)})`;
+}
