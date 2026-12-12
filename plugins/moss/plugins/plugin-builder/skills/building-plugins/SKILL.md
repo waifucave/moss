@@ -138,6 +138,8 @@ the user.
 - There is no point for an app page's own menu or context menu.
 - `helper` and `host.runtime: "node"` are refused by the check (run a program from the host half, and use
   `process: "own"` for a process of its own).
-- Every API call in plugin-catalog is served in this build. `memory.*`, `routines.*`, `usage.*`, `logs.*`, `audio.*`,
+- These API calls are listed but answer "isn't available yet": `outside.serve`, `outside.stop` (a plugin's own servers,
+  declared in `host.outside.servers`; the engine's side joins the plugin host next). Every other API call in
+  plugin-catalog is served in this build. `memory.*`, `routines.*`, `usage.*`, `logs.*`, `audio.*`,
   `keys.*` (the moss tree's only) and `commands.run` among them: a plugin's own data (its logs, its own bot's memory
   and routines, its own commands) needs no capability. `browser.onCdpEvent` is the MOSS Browser panel's alone.

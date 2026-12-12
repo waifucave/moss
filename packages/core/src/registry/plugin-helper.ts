@@ -39,6 +39,7 @@ import { basename, join, sep } from "node:path";
 import { BUNDLED_ROOT_PLUGIN } from "@waifucave/moss-protocol";
 import { RUNNING_STATES, type PluginRecord, type PluginRegistry } from "../contracts/plugin-registry";
 import { processImage } from "../platform/caller-probe";
+import { RestartTracker } from "./restarts";
 
 /** The folder under the home's run folder that holds every plugin's helper folder. */
 export const HELPER_FOLDER = "plugin-helpers";
@@ -283,17 +284,14 @@ interface Helper {
   treeHash: string | undefined;
   wanted: boolean;
   pid?: number;
-  /** When its current run began (a run that lasted the crash window starts the delays over). */
-  startedAt?: number;
   starting?: Promise<boolean>;
   /** Launches made for this helper so far: the first gets the long wait, and a later one looks for an instance of the
    *  app that is still coming up before it launches another. */
   launches: number;
   poll?: ReturnType<typeof setInterval>;
   restart?: ReturnType<typeof setTimeout>;
-  crashes: number[];
-  streak: number;
-  gaveUp: boolean;
+  /** Its ends nobody asked for (`restarts.ts`): the next delay, or giving up. */
+  restarts: RestartTracker;
 }
 
 const startable = (r: PluginRecord): boolean => r.enabled && RUNNING_STATES.has(r.state);
@@ -412,7 +410,7 @@ export class PluginHelpers {
     const h = this.#helpers.get(pluginId);
     if (h !== undefined) {
       if (h.starting !== undefined) return h.starting;
-      if (h.gaveUp || h.restart !== undefined) return false;
+      if (h.restarts.gaveUp || h.restart !== undefined) return false;
       if (h.pid !== undefined && this.#verified(h, h.pid)) return existsSync(h.paths.socket);
     }
     const resolved = resolveHelperApp(r.folder, bin);
@@ -430,7 +428,7 @@ export class PluginHelpers {
     for (const client of helperClientsOf(r)) {
       if (this.#o.registry.get(client) === undefined) this.#sayOnce(`${pluginId}>${client}`, `[plugins] ${pluginId}: its helper lists ${client} among the plugins that use it, and ${client} isn't installed here`);
     }
-    const helper: Helper = h ?? { pluginId, paths, app: resolved.app, name: basename(resolved.app), treeHash: r.treeHash, wanted: true, launches: 0, crashes: [], streak: 0, gaveUp: false };
+    const helper: Helper = h ?? { pluginId, paths, app: resolved.app, name: basename(resolved.app), treeHash: r.treeHash, wanted: true, launches: 0, restarts: new RestartTracker() };
     this.#helpers.set(pluginId, helper);
     helper.wanted = true;
     return this.#begin(helper);
@@ -585,7 +583,7 @@ export class PluginHelpers {
       return false;
     }
     h.pid = pid;
-    h.startedAt = Date.now();
+    h.restarts.started(Date.now());
     this.#log(`[plugins] ${h.pluginId}: helper ${h.name} started (pid ${pid}), socket ${paths.socket}`);
     const poll = setInterval(() => {
       if (h.pid === undefined || this.#verified(h, h.pid)) return;
@@ -603,20 +601,13 @@ export class PluginHelpers {
     h.poll = undefined;
     h.pid = undefined;
     if (!h.wanted || this.#closed || this.#helpers.get(h.pluginId) !== h) return;
-    const now = Date.now();
     const window = this.#o.crashWindowMs ?? HELPER_CRASH_WINDOW_MS;
-    if (h.startedAt !== undefined && now - h.startedAt >= window) h.streak = 0;
-    h.startedAt = undefined;
-    h.crashes = [...h.crashes.filter((t) => now - t < window), now];
-    const limit = this.#o.crashLimit ?? HELPER_CRASH_LIMIT;
-    if (h.crashes.length >= limit) {
-      h.gaveUp = true;
-      this.#log(`[plugins] ${h.pluginId}: helper ${h.name} gave up: it stopped ${h.crashes.length} times in ${Math.round(window / 1000)} s (last: ${why}); it starts again after every process that uses it has stopped and one starts, after its plugin is turned off and on, or after MOSS restarts`);
+    const next = h.restarts.ended(Date.now(), { delaysMs: this.#o.restartDelaysMs ?? HELPER_RESTART_DELAYS_MS, crashLimit: this.#o.crashLimit ?? HELPER_CRASH_LIMIT, crashWindowMs: window });
+    if (next.giveUp) {
+      this.#log(`[plugins] ${h.pluginId}: helper ${h.name} gave up: it stopped ${next.ends} times in ${Math.round(window / 1000)} s (last: ${why}); it starts again after every process that uses it has stopped and one starts, after its plugin is turned off and on, or after MOSS restarts`);
       return;
     }
-    const delays = this.#o.restartDelaysMs ?? HELPER_RESTART_DELAYS_MS;
-    const delay = delays[Math.min(h.streak, delays.length - 1)] ?? 1_000;
-    h.streak++;
+    const delay = next.delayMs;
     this.#log(`[plugins] ${h.pluginId}: helper ${h.name} restarting in ${delay} ms: ${why}`);
     const t = setTimeout(() => {
       h.restart = undefined;

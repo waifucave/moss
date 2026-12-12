@@ -22,6 +22,7 @@ export * from "./manifest/tree";
 export * from "./manifest/labels";
 export * from "./manifest/args";
 export * from "./manifest/keys";
+export * from "./manifest/servers";
 
 export * from "./formats/theme";
 export * from "./formats/shell";

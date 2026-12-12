@@ -3,4 +3,5 @@
 export { downloadsApi } from "./api";
 export { PluginDownloads, type DownloadStamp, type DownloadState, type DownloadStatusView, type PluginDownloadsOptions } from "./store";
 export { DOWNLOAD_FILES, DOWNLOAD_STAMP, downloadBase, downloadFilesFolder, downloadFolder, downloadsRoot, pluginDownloadsFolder } from "./paths";
+export { DOWNLOAD_CHECKED, DOWNLOAD_PROGRAM_PREFIX, checkDownloadProgram, parseDownloadProgram, type DownloadProgram } from "./program";
 export { UNPACK_MAX_BYTES, UNPACK_MAX_FILES } from "./unpack";
