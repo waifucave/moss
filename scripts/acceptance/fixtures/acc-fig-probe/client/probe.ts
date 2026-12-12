@@ -38,6 +38,8 @@ export interface RunOptions {
   samples?: { name: string; b64: string }[];
   /** The design editor's matrix: build a document by commands, then every file type written, reopened and compared. */
   fig?: boolean;
+  /** `?webgl`: force the WebGL2 backend (the editor's own flag for a window with no WebGPU adapter). */
+  webgl?: boolean;
   /** `&save=managed`: a document save waits for the page's `figcraft:saved`. */
   managed?: boolean;
   /** Whether to run the file-type matrix (the first pass does; the others only tell what they were run for). */
@@ -659,6 +661,12 @@ export class Probe {
       } else this.fact("control.replaceState", `not done (this pass is without ?control) query_keys=[${before}]`);
     }
 
+    if (o.webgl === true) {
+      u.searchParams.set("webgl", "");
+      history.replaceState(history.state, "", `${u.pathname}${u.search}${u.hash}`);
+      this.fact("control.webgl", `?webgl added; query_keys=[${[...new URL(location.href).searchParams.keys()].join(",")}]`);
+    }
+
     // Canvas and start-up. What the browser's resource timing holds from here on is the editor's own doing (the checks above are ours).
     this.#mark = performance.now();
     const stage = this.#stage();
@@ -745,15 +753,17 @@ export class Probe {
       }
       return undefined;
     };
-    const readyEvent = started && (await waitFor("ready", 10_000, () => seen.ready > 0 || seen.failed.length > 0)) && seen.ready > 0;
+    const readyEvent = started && (await waitFor("ready", o.control === true ? 30_000 : 10_000, () => seen.ready > 0 || seen.failed.length > 0)) && seen.ready > 0;
+    // With ?control the editor installs window.<id> itself: it is waited for, whatever else says the editor is running.
+    if (started && o.control === true) await waitFor("api", 60_000, () => findApi() !== undefined);
     // No ready event is documented for this build: it is running when its API appears, or when its page's loading note is gone (the app removes it) or its canvas has been sized.
     const isRunning = (): boolean => doc.getElementById("figcraft_loading") === null || (doc.getElementById(canvasId) as HTMLCanvasElement | null)?.width !== 300 || (doc.getElementById(canvasId) as HTMLCanvasElement | null)?.height !== 150;
-    const ready = readyEvent || (started && (await waitFor("api", 60_000, () => findApi() !== undefined || isRunning())));
+    const ready = readyEvent || findApi() !== undefined || (started && o.control !== true && (await waitFor("api", 60_000, () => findApi() !== undefined || isRunning())));
     this.fact("start.running", `loading_note_removed=${doc.getElementById("figcraft_loading") === null} canvas=${(doc.getElementById(canvasId) as HTMLCanvasElement | null)?.width}x${(doc.getElementById(canvasId) as HTMLCanvasElement | null)?.height} api=${findApi() !== undefined}`);
     this.fact("start.page_notes", `loading=${JSON.stringify(clip(doc.getElementById("figcraft_loading")?.textContent ?? "(gone)", 300))} stopped_hidden=${(doc.getElementById("figcraft_stopped") as HTMLElement | null)?.hidden} detail=${JSON.stringify(clip(doc.getElementById("figcraft_stopped_detail")?.textContent ?? "", 300))}`);
     r.readyEvent = readyEvent;
     r.ready = ready;
-    this.fact("start.ready_event", `${readyEvent} (the editor's own ${id}:ready on the window in the capture phase)`);
+    this.fact("start.ready_event", `${readyEvent} count=${seen.ready} (the editor's own ${id}:ready on the window in the capture phase)`);
     this.fact("start.ready", `${ready}${!readyEvent && ready ? " (by its API alone: no ready event)" : ""} ms=${Math.round(performance.now() - t0)} failed_events=[${seen.failed.join(" | ")}] ready_on_canvas_listener=${seen.readyOnCanvas}`);
     this.fact("start.canvas_in_document", `${doc.getElementById(canvasId) === firstCanvas ? "same canvas" : "REPLACED"} size=${firstCanvas.width}x${firstCanvas.height} client=${firstCanvas.clientWidth}x${firstCanvas.clientHeight}`);
     const ticks = await new Promise<number>((res) => { let n = 0; const stop = performance.now() + 1000; const f = () => { n++; if (performance.now() < stop) requestAnimationFrame(f); else res(n); }; requestAnimationFrame(f); setTimeout(() => res(n), 1500); });
@@ -966,7 +976,7 @@ export class Probe {
       const nSaves = seen.saves.length;
       const known = new Set(await files().catch(() => [] as string[]));
       let answer: string;
-      try { answer = json(await exec(cmd, params, 30_000), 220); } catch (e) { return { answer: `ERROR ${errText(e)}` }; }
+      try { answer = json(await exec(cmd, params, 30_000), 900); } catch (e) { return { answer: `ERROR ${errText(e)}` }; }
       await sleep(1000);
       const want = String(params.path ?? "");
       const names = await files().catch(() => [] as string[]);
@@ -1129,6 +1139,7 @@ export class Probe {
       f(`build.${label}`, "NOT DONE: every candidate command failed");
       return undefined;
     };
+    const made: { rect?: number | string } = {};
     const mkdoc = async (): Promise<void> => {
       await tryCmds("new", [["file.new", {}], ["file.new", { name: "Probe" }]]);
       await sleep(800);
@@ -1137,6 +1148,7 @@ export class Probe {
       const withParent = (p: Record<string, unknown>) => (fid === undefined ? p : { ...p, parent: fid });
       const rect = await tryCmds("rectangle", [["shape.rectangle", withParent({ x: 20, y: 20, width: 120, height: 80 })], ["shape.rectangle", { x: 20, y: 20, width: 120, height: 80 }], ["node.create", withParent({ type: "rectangle", x: 20, y: 20, width: 120, height: 80 })]]);
       const rid = idOf(rect);
+      made.rect = rid;
       if (rid !== undefined) await tryCmds("rectangle.style", [["node.set", { ids: [rid], props: { fill: "#FF6B6B", cornerRadius: 8, name: "Red box" } }]]);
       const el = await tryCmds("ellipse", [["shape.ellipse", withParent({ x: 170, y: 20, width: 80, height: 80 })], ["shape.ellipse", { x: 170, y: 20, width: 80, height: 80 }], ["node.create", withParent({ type: "ellipse", x: 170, y: 20, width: 80, height: 80 })]]);
       const eid = idOf(el);
@@ -1156,7 +1168,7 @@ export class Probe {
     r.docShown = built.nodes.length > 1;
     if (built.nodes.length <= 1) f("build.warning", "the document has no layers: every comparison below is of an empty document and proves nothing about content");
 
-    if (o.managed === true) { await this.#figManaged(ed, exec, seen, canvas, inspectTree, f); return; }
+    if (o.managed === true) { await this.#figManaged(ed, exec, seen, canvas, made.rect, f); return; }
 
     // Phase 1: every type written from the built document (nothing is reopened yet, so each is of the same document).
     t.capture(true);
@@ -1169,7 +1181,7 @@ export class Probe {
         const where = a.where ?? "";
         if (a.bytes !== undefined && a.bytes.length > 0) {
           outs[key] = { cmd: `${cmd} ${json(params, 100)}`, name: String(params.path ?? ""), bytes: a.bytes, answer: `${a.answer} | ${where}` };
-          f(`write.${key}`, `${cmd} ${json(params, 100)} -> size=${a.bytes.length} magic=${JSON.stringify(ascii(a.bytes, 8))} format=${magicOf(a.bytes) || "unknown"} via ${where}`);
+          f(`write.${key}`, `${cmd} ${json(params, 100)} -> size=${a.bytes.length} magic=${JSON.stringify(ascii(a.bytes, 8))} format=${magicOf(a.bytes) || "unknown"} via ${where} | the editor's answer (warnings of what it left out would be here): ${a.answer}`);
           return;
         }
         errors.push(`${cmd} ${json(params, 80)} -> ${a.answer}`);
@@ -1187,44 +1199,64 @@ export class Probe {
       if (z !== undefined) f(`write.${k}.zip_entries`, `${z.length}: ${z.slice(0, 14).join(",")}`);
     }
 
-    // Phase 2: each written file opened again and compared with the built document. A `.json` the page reads (not writes) is opened from the step's sample.
-    const reopen = async (key: string, name: string, bytes: Uint8Array): Promise<TreeNode[] | undefined> => {
+    // Phase 2: each written file opened again and compared with the built document. A comparison counts only when the open did not fail AND the active document is the file just opened (its name changed to it).
+    const findId = (raw: any, re: RegExp): number | string | undefined => {
+      let hit: number | string | undefined;
+      const w = (n: any): void => { if (hit !== undefined || n === null || typeof n !== "object") return; if (typeof n.type === "string" && re.test(n.type) && (typeof n.id === "number" || typeof n.id === "string")) { hit = n.id; return; } for (const c of Array.isArray(n.children) ? n.children : []) w(c); for (const pg of Array.isArray(n.pages) ? n.pages : []) w(pg); };
+      w(raw);
+      return hit;
+    };
+    let activeName = String(built.raw?.name ?? "");
+    const reopen = async (key: string, name: string, bytes: Uint8Array): Promise<{ nodes?: TreeNode[]; raw?: any; ok: boolean; why: string }> => {
       const how = await openAny(name, bytes);
       await sleep(2500);
       const tr = await this.guard(`fig.reopen.${key}.inspect`, inspectTree);
-      f(`reopen.${key}`, `${how} | ${tr ? meta(tr.raw) : "no inspect"} | layers=${tr?.nodes.length ?? "?"}`);
-      return tr?.nodes;
+      const stem = name.replace(/\.[^.]*$/, "");
+      const nowName = String(tr?.raw?.name ?? "");
+      const opened = !how.startsWith("ERROR") && tr !== undefined && (nowName.includes(stem) || nowName !== activeName);
+      f(`reopen.${key}`, `${how} | ${tr ? meta(tr.raw) : "no inspect"} | layers=${tr?.nodes.length ?? "?"} | active document before=${json(activeName, 60)} after=${json(nowName, 60)} counted_as_opened=${opened}`);
+      if (tr !== undefined) activeName = nowName;
+      return { nodes: tr?.nodes, raw: tr?.raw, ok: opened, why: how.startsWith("ERROR") ? how : opened ? "" : "the open answered but the active document is not the file just opened" };
     };
     for (const key of ["figcraft", "fig", "svg", "png", "jpg"]) {
       const w = outs[key];
       if (w?.bytes === undefined) { f(`inplace.${key}`, "NOT MEASURED: it was not written"); continue; }
       await this.guard(`fig.inplace.${key}`, async () => {
-        const nodes = await reopen(key, `probe-reopen.${key === "figcraft" ? "figcraft" : key}`, w.bytes!);
-        if (nodes === undefined) { f(`inplace.${key}`, "NOT MEASURED: the reopened document could not be inspected"); return; }
-        const c = compareTrees(built.nodes, nodes);
-        const lossless = c.identical;
-        f(`inplace.${key}`, `${lossless ? "KEPT every layer and property read back" : "NOT identical"}: ${c.text}`);
+        const re = await reopen(key, `probe-reopen-${key}.${key}`, w.bytes!);
+        if (!re.ok || re.nodes === undefined) { f(`inplace.${key}`, `NOT MEASURED: ${re.why || "the reopened document could not be inspected"}`); return; }
+        const c = compareTrees(built.nodes, re.nodes);
+        f(`inplace.${key}`, `${c.identical ? "KEPT every layer and property read back" : "NOT identical"}: ${c.text}`);
+        // Save in place on that document: one edit, then Save with no path: where it lands and as what.
+        const id = findId(re.raw, /RECT|ELLIPSE|TEXT|IMAGE|VECTOR/i) ?? findId(re.raw, /FRAME/i);
+        if (id === undefined) { f(`inplace.${key}.save`, "NOT MEASURED: no layer id to edit in the reopened document"); return; }
+        try { await exec("node.set", { ids: [id], props: { name: "Edited" } }, 20_000); } catch (e) { f(`inplace.${key}.edit`, `ERROR ${errText(e)}`); }
+        const sv = await t.attempt("file.save", {});
+        const zn = sv.bytes && magicOf(sv.bytes) === "zip" ? zipNames(sv.bytes) : undefined;
+        f(`inplace.${key}.save`, `${sv.answer}${sv.bytes ? ` | size=${sv.bytes.length} format=${magicOf(sv.bytes) || "unknown"}${zn ? ` entries=${zn.slice(0, 8).join(",")}` : ""} ${sv.where}` : " | nothing kept"} (Save of a document opened from .${key}: the answer says what file it writes)`);
       });
     }
     // The page's PDF: whether the editor opens one back.
-    if (outs.pdf?.bytes !== undefined) await this.guard("fig.reopen.pdf", async () => f("reopen.pdf", `${await openAny("probe-reopen.pdf", outs.pdf!.bytes!)} (opened only to say whether PDF is a type it reads)`));
+    if (outs.pdf?.bytes !== undefined) await this.guard("fig.reopen.pdf", async () => { const re = await reopen("pdf", "probe-reopen-pdf.pdf", outs.pdf!.bytes!); f("reopen.pdf.result", `${re.ok ? "opened" : "NOT opened"}${re.why ? `: ${re.why}` : ""} (only to say whether PDF is a type it reads)`); });
 
-    // A save in place proper: the reopened `.figcraft` edited, then `file.save` (no path): where it lands and what it holds.
+    // A save in place proper: the written `.figcraft` opened, edited, then `file.save` (no path): what it holds against what was opened.
     await this.guard("fig.inplace.save", async () => {
       const w = outs.figcraft;
       if (w?.bytes === undefined) { f("inplace.save", "NOT MEASURED: no .figcraft was written"); return; }
-      await openAny("probe-open.figcraft", w.bytes);
-      await sleep(2500);
-      const before = await inspectTree();
-      const known = before.nodes.find((n) => n.type !== "PAGE" && n.type !== "FRAME");
+      const re = await reopen("figcraft_for_save", "probe-open-save.figcraft", w.bytes);
+      if (!re.ok || re.nodes === undefined) { f("inplace.save", `NOT MEASURED: ${re.why}`); return; }
+      const id = findId(re.raw, /RECT/i);
       const a = await t.attempt("file.save", {});
-      f("inplace.save.no_path", `${a.answer}${a.bytes ? ` | size=${a.bytes.length} format=${magicOf(a.bytes) || "unknown"} ${a.where}` : ""} (the document was not edited: the bytes written back are compared with the ones opened)`);
-      if (a.bytes !== undefined) {
-        f("inplace.save.bytes_equal_to_opened", a.bytes.length === w.bytes.length && a.bytes.every((b, i) => b === w.bytes![i]) ? "identical bytes" : `different bytes (opened ${w.bytes.length}, saved ${a.bytes.length}: a zip written twice need not be byte-equal; the layers are compared next)`);
-        const again = await reopen("figcraft_after_save", "probe-resaved.figcraft", a.bytes);
-        if (again !== undefined) f("inplace.save.layers", compareTrees(before.nodes, again).text);
-      }
-      f("inplace.save.example_layer", known ? `${known.type} ${json(known.props, 240)}` : "none");
+      f("inplace.save.no_edit", `${a.answer}${a.bytes ? ` | size=${a.bytes.length} format=${magicOf(a.bytes) || "unknown"} ${a.where}` : ""} (nothing edited: what Save writes for an unmodified document)`);
+      if (id !== undefined) {
+        await exec("node.set", { ids: [id], props: { name: "Edited in place" } }, 20_000).catch((e: unknown) => f("inplace.save.edit", `ERROR ${errText(e)}`));
+        const b = await t.attempt("file.save", {});
+        f("inplace.save.after_edit", `${b.answer}${b.bytes ? ` | size=${b.bytes.length} format=${magicOf(b.bytes) || "unknown"} ${b.where}` : " | nothing kept"}`);
+        if (b.bytes !== undefined) {
+          const again = await reopen("figcraft_after_edit_save", "probe-resaved-edit.figcraft", b.bytes);
+          if (again.ok && again.nodes !== undefined) f("inplace.save.layers", `${compareTrees(re.nodes, again.nodes).text} (the one layer renamed on purpose: its name is the one expected difference)`);
+          else f("inplace.save.layers", `NOT MEASURED: ${again.why}`);
+        }
+      } else f("inplace.save.after_edit", "NOT MEASURED: no rectangle id to edit");
     });
 
     // The `.json` (a REST-API file) from the step: opens, and what a save of it writes.
@@ -1232,10 +1264,8 @@ export class Probe {
     if (sampleJson !== undefined) {
       await this.guard("fig.json", async () => {
         const bytes = b64ToBytes(sampleJson.b64);
-        const how = await openAny(sampleJson.name, bytes);
-        await sleep(2500);
-        const tr = await inspectTree();
-        f("json.open", `${how} | ${meta(tr.raw)} | layers=${tr.nodes.length}: ${tr.nodes.map((n) => `${n.type}:${n.props.name ?? ""}`).join(" ").slice(0, 300)}`);
+        const re = await reopen("json", sampleJson.name, bytes);
+        f("json.open", `${re.ok ? "OPENED" : `NOT counted as opened (${re.why})`} | layers=${re.nodes?.length ?? "?"}: ${(re.nodes ?? []).map((n) => `${n.type}:${n.props.name ?? ""}`).join(" ").slice(0, 300)}`);
         const a = await t.attempt("file.save", {});
         f("json.save", `${a.answer}${a.bytes ? ` | size=${a.bytes.length} format=${magicOf(a.bytes) || "unknown"} ${a.where}` : ""}`);
         for (const [cmd, params] of [["file.saveAs", { path: "probe-out.json" }], ["file.export", { format: "json", path: "probe-out.json" }]] as [string, Record<string, unknown>][]) {
@@ -1253,13 +1283,14 @@ export class Probe {
   }
 
   /** `?save=managed`: a save is held until the page answers `figcraft:saved` with its id; an unanswered one fails after 30 s. Capture is off, so the saves arrive as the editor's own `figcraft:save`. */
-  async #figManaged(ed: any, exec: (cmd: string, params?: unknown, ms?: number) => Promise<any>, seen: { saves: { name: string; bytes: Uint8Array; saveAs: unknown }[]; saveIds: string[]; failed: string[]; dirty: string[] }, canvas: HTMLElement, inspectTree: () => Promise<{ nodes: TreeNode[]; raw: any }>, f: (k: string, v: unknown) => void): Promise<void> {
+  async #figManaged(ed: any, exec: (cmd: string, params?: unknown, ms?: number) => Promise<any>, seen: { saves: { name: string; bytes: Uint8Array; saveAs: unknown }[]; saveIds: string[]; failed: string[]; dirty: string[] }, canvas: HTMLElement, rectId: number | string | undefined, f: (k: string, v: unknown) => void): Promise<void> {
     if (typeof ed.captureDownloads === "function") ed.captureDownloads(false);
     const n0 = seen.saves.length;
     const dirty0 = seen.dirty.length;
     f("managed.dirty_before", `[${seen.dirty.join(",")}]`);
     // Edit so the document is dirty, then Save As.
-    await exec("node.set", { ids: [(await inspectTree()).raw?.selection?.[0] ?? 1], props: { name: "Renamed" } }).catch((e: unknown) => f("managed.edit", `ERROR ${errText(e)}`));
+    if (rectId === undefined) f("managed.edit", "NOT DONE: the build gave no rectangle id, so the document is saved as built (it may not be dirty)");
+    else await exec("node.set", { ids: [rectId], props: { name: "Renamed" } }).catch((e: unknown) => f("managed.edit", `ERROR ${errText(e)}`));
     const pending = exec("file.saveAs", { path: "managed-1.figcraft" }, 45_000).then((x: unknown) => `answered ${json(x, 160)}`, (e: unknown) => `ERROR ${errText(e)}`);
     const got = await waitFor("figcraft:save", 15_000, () => seen.saves.length > n0);
     const s1 = seen.saves[n0];
@@ -1274,7 +1305,7 @@ export class Probe {
       f("managed.dirty_after_saved", `dirty events since: [${seen.dirty.slice(dirty0).join(",")}]; command ${await Promise.race([pending, sleep(2000).then(() => "still pending")])}`);
     } else f("managed.saved_reply", "no id on the save event: nothing to confirm (managed mode not in effect?)");
     // A second save never confirmed: after 30 s the editor says so.
-    await exec("node.set", { ids: [(await inspectTree()).raw?.selection?.[0] ?? 1], props: { name: "Renamed again" } }).catch(() => undefined);
+    if (rectId !== undefined) await exec("node.set", { ids: [rectId], props: { name: "Renamed again" } }).catch(() => undefined);
     const n1 = seen.saves.length;
     const fail0 = seen.failed.length;
     void exec("file.save", {}, 60_000).catch(() => undefined);

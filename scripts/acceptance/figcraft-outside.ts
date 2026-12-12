@@ -83,8 +83,9 @@ const MEASURE = (restB64: string): string => `(async () => {
   files.png = await grab("png", "file.export", { format: "png", path: "probe-export.png" });
   files.svg = await grab("svg", "file.export", { format: "svg", path: "probe-export.svg" });
   files.pdf = await grab("pdf", "file.export", { format: "pdf", path: "probe-export.pdf" });
-  for (const k of ["figcraft", "fig", "svg", "png"]) { if (!files[k]) { say("inplace." + k, "NOT MEASURED: not written"); continue; } try { await ed.openFile("re." + k, files[k]); await new Promise((r) => setTimeout(r, 2500)); const n = await layers(); say("inplace." + k, "layers before=" + built + " after=" + n + (n === built ? " (count kept; properties not compared outside MOSS)" : " (COUNT DIFFERS)")); } catch (e) { say("inplace." + k, "reopen ERROR " + e); } }
-  try { await ed.openFile("rest-file.json", un(${JSON.stringify(restB64)})); await new Promise((r) => setTimeout(r, 2500)); say("json.open", "layers=" + await layers()); } catch (e) { say("json.open", "ERROR " + e); }
+  const nm = async () => { try { const x = await ed.docInspect({ depth: 1 }); return String(x && x.name); } catch (e) { return "?"; } };
+  for (const k of ["figcraft", "fig", "svg", "png"]) { if (!files[k]) { say("inplace." + k, "NOT MEASURED: not written"); continue; } try { const prev = await nm(); await ed.openFile("re-" + k + "." + k, files[k]); await new Promise((r) => setTimeout(r, 2500)); const now = await nm(); const n = await layers(); if (now === prev) { say("inplace." + k, "NOT MEASURED: the active document did not change after the open (" + prev + ")"); continue; } say("inplace." + k, "opened as " + now + "; layers before=" + built + " after=" + n + (n === built ? " (count kept; properties not compared outside MOSS)" : " (COUNT DIFFERS)")); } catch (e) { say("inplace." + k, "reopen ERROR " + e); } }
+  try { const prev = await nm(); await ed.openFile("rest-file.json", un(${JSON.stringify(restB64)})); await new Promise((r) => setTimeout(r, 2500)); const now = await nm(); say("json.open", (now === prev ? "NOT counted as opened (active document unchanged) " : "opened as " + now + " ") + "layers=" + await layers()); } catch (e) { say("json.open", "ERROR " + e); }
   return out; })()`;
 
 export async function outsideMoss(inp: OutsideInput): Promise<void> {

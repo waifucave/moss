@@ -520,7 +520,7 @@ async function codingTab(ctx: ExampleCtx): Promise<string> {
 
 // ---- one pass: the panel opened (a new document), the editor started, the probe run and read ----
 
-interface Pass { label: string; control: boolean; shim: boolean; managed?: boolean }
+interface Pass { label: string; control: boolean; shim: boolean; managed?: boolean; webgl?: boolean }
 interface Snap { app: string; want?: string; state: string; nonce: string; done: boolean; n: number; lines: string[]; result?: ProbeResult; error?: string }
 
 const probeExpr = (kind: Kind, call: string): string => `(() => { const a = window.__figProbe && window.__figProbe.apps && window.__figProbe.apps[${JSON.stringify(kind)}]; return a ? (${call}) : ""; })()`;
@@ -623,7 +623,7 @@ async function drive(ctx: ExampleCtx, kind: Kind, pass: Pass): Promise<ProbeResu
   if (known === undefined) for (const l of disk.lines) emit(kind, l);
 
   const options = {
-    control: pass.control, shim: pass.shim, fig: true, ...(pass.managed === true ? { managed: true } : {}),
+    control: pass.control, shim: pass.shim, fig: true, ...(pass.managed === true ? { managed: true } : {}), ...(pass.webgl === true ? { webgl: true } : {}),
     ...(disk.names !== undefined ? { names: { ...(disk.names.glue ? { glue: disk.names.glue } : {}), ...(disk.names.wasm ? { wasm: disk.names.wasm } : {}) } } : {}),
     read: disk.read, serve: disk.serve,
     ...(disk.names?.canvases?.[0] !== undefined ? { canvasId: disk.names.canvases[0].replace(/\[.*$/, "") } : {}),
@@ -631,7 +631,7 @@ async function drive(ctx: ExampleCtx, kind: Kind, pass: Pass): Promise<ProbeResu
     samples: [{ name: "rest-file.json", b64: b64(probeRestJson()) }],
     formats: run.matrixDone !== true,
   };
-  emit(kind, `${label}.pass=control=${pass.control} shim=${pass.shim} managed=${pass.managed === true}`);
+  emit(kind, `${label}.pass=control=${pass.control} shim=${pass.shim} managed=${pass.managed === true} webgl=${pass.webgl === true}`);
   const started = await inLayer<string>(ctx, probeExpr(kind, `(void a.run(${JSON.stringify(options)}), "started")`));
   if (started === undefined) fail(`the ${p.title} panel's document has no probe to run`);
   let from = 0;
@@ -677,10 +677,14 @@ async function drive(ctx: ExampleCtx, kind: Kind, pass: Pass): Promise<ProbeResu
 
 /** The passes of one app: the asserted one first, then what the brief asks to be told besides. */
 export function passesFor(_kind: Kind, earlier: (ProbeResult | undefined)[]): Pass[] {
-  // p1: the page as shipped with `?control` (the web build's documented way to get window.figcraft): the whole matrix. p2: the same with `?save=managed`, the
-  // host confirming each save. p3: only when p1 failed on a URL (a relative font or worker URL), the same with the plugin's fetch shim.
-  const out: Pass[] = [{ label: "p1", control: true, shim: false }, { label: "p2", control: true, shim: false, managed: true }];
-  if (earlier.some((x) => x?.urlTrouble === true && x?.ready !== true)) out.push({ label: "p3", control: true, shim: true });
+  // p1: the page as shipped with `?control` (the web build's documented way to get window.figcraft): the whole matrix. p2: the same with `?save=managed`, the host
+  // confirming each save. When p1 did not start the editor: p3 is the same with `?webgl` (the editor's own flag for a window with no WebGPU adapter; the fetch shim too
+  // when a URL stopped it), and p4 the managed pass if p3 started it.
+  const p1: Pass = { label: "p1", control: true, shim: false };
+  const first = earlier[0];
+  if (first === undefined || first.ready === true) return [p1, { label: "p2", control: true, shim: false, managed: true }];
+  const out: Pass[] = [p1, { label: "p3", control: true, shim: first.urlTrouble === true, webgl: true }];
+  if (earlier[1]?.ready === true) out.push({ label: "p4", control: true, shim: first.urlTrouble === true, managed: true, webgl: true });
   return out;
 }
 
@@ -710,14 +714,14 @@ async function appRow(ctx: ExampleCtx, kind: Kind): Promise<string> {
       if (i <= 1) queue = passesFor(kind, Object.values(results));
     }
     // Only when no pass got the editor running inside MOSS: the same build outside it (a plain static server and the runner's own Chrome), the same doors.
-    if (![results.p1, results.p2, results.p3].some((x) => x?.ready === true)) {
+    if (![results.p1, results.p2, results.p3, results.p4].some((x) => x?.ready === true)) {
       emit(kind, "outside.why=no pass started the editor inside MOSS, so the same build is run outside it: plain static server");
       await outsideMoss({
         root: downloadFilesFolder(ctx.home, PLUGIN_ID, DOWNLOADS[kind].name, DOWNLOADS[kind].sha256), platform: process.platform, emit: (l) => emit(kind, l),
         rest: probeRestJson(),
       }).catch((e: unknown) => emit(kind, `outside.ERROR=${String((e as Error).message ?? e).slice(0, 300)}`));
     } else emit(kind, "outside.why=not run: the editor started inside MOSS");
-    const best = [results.p1, results.p2, results.p3].find((x) => x?.ready === true) ?? results.p1;
+    const best = [results.p1, results.p2, results.p3, results.p4].find((x) => x?.ready === true) ?? results.p1;
     const v = judge(os, best);
     emit(kind, `verdict=${v.verdict}: ${v.why}`);
     if (v.verdict === "not-asserted") {

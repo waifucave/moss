@@ -208,10 +208,13 @@ describe("the verdict", () => {
 });
 
 describe("the passes and the printed lines", () => {
-  test("with ?control, then with ?save=managed, then the shim only when a URL stopped the editor", () => {
-    expect(passesFor("fig", []).map((p) => `${p.label}:${p.control}:${p.shim}:${p.managed === true}`)).toEqual(["p1:true:false:false", "p2:true:false:true"]);
-    expect(passesFor("fig", [{ ready: false, urlTrouble: true }]).map((p) => p.label)).toEqual(["p1", "p2", "p3"]);
-    expect(passesFor("fig", [{ ready: true, urlTrouble: true }]).map((p) => p.label)).toEqual(["p1", "p2"]);
+  test("with ?control, then ?save=managed; when p1 did not start, the same with ?webgl, and the managed pass only if that started", () => {
+    const sig = (l: unknown[]) => (l as ReturnType<typeof passesFor>).map((p) => `${p.label}:${p.shim}:${p.managed === true}:${p.webgl === true}`);
+    expect(sig(passesFor("fig", []))).toEqual(["p1:false:false:false", "p2:false:true:false"]);
+    expect(sig(passesFor("fig", [{ ready: true }]))).toEqual(["p1:false:false:false", "p2:false:true:false"]);
+    expect(sig(passesFor("fig", [{ ready: false, urlTrouble: true }]))).toEqual(["p1:false:false:false", "p3:true:false:true"]);
+    expect(sig(passesFor("fig", [{ ready: false }, { ready: false }]))).toEqual(["p1:false:false:false", "p3:false:false:true"]);
+    expect(sig(passesFor("fig", [{ ready: false }, { ready: true }]))).toEqual(["p1:false:false:false", "p3:false:false:true", "p4:false:true:true"]);
   });
 
   test("a long line is cut into named pieces; a short one is not", () => {
