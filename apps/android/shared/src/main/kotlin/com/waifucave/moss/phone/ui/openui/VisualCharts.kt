@@ -49,7 +49,8 @@ import kotlin.math.pow
 // neutral shades told apart by shade and, for lines, by dash. The chart is one element for a screen reader, whose words are
 // the desktop's spoken summary.
 
-/** One named row of numbers for a chart, one per label. A null value is a gap. */
+// A null value in a series is a gap.
+/** One named row of numbers for a chart, one per label. */
 @OpenUIName("Series")
 @OpenUIModel
 data class VaSeries(val name: String, val values: List<Double?>)
