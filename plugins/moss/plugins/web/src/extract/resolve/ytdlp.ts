@@ -152,6 +152,8 @@ export interface YtDlpDeps {
   handoffLimit: number;
   signIn?: SignInSeam;
   fmtBytes: (n: number) => string;
+  /** Test seam: a program that runs yt-dlp as a script (`<launcher> <ytDlp> <args>`), for a fake that is a script. */
+  launcher?: string;
 }
 
 export type YtDlpOutcome =
@@ -161,6 +163,9 @@ export type YtDlpOutcome =
   | { kind: 'not_video' }
   /** It can't be saved, and why, as the model should read it. */
   | { kind: 'stopped'; text: string; failure?: ResolveFailure };
+
+/** Each yt-dlp run is stopped at this, under WebFetch's own 9-minute limit for the whole call. */
+export const YT_DLP_RUN_MS = 8 * 60_000;
 
 /** Slack kept free after a download, over the planned size. */
 const SLACK_BYTES = 256 * 1024 * 1024;
@@ -188,10 +193,13 @@ export async function ytDlpFetch(url: string, want: Wanted, d: YtDlpDeps): Promi
   await mkdir(d.workDir, { recursive: true, mode: 0o700 });
   const env: NodeJS.ProcessEnv = { ...d.env, DENO_DIR: join(cache, 'deno'), XDG_CACHE_HOME: join(cache, 'xdg') };
   const base = [...baseArgs(d.programs, d.env), ...formatArgs(want)];
-  const exec = (args: string[]) => run(d.programs.ytDlp, args, { env, signal: d.signal, cwd: d.workDir });
+  const exec = (args: string[]) => {
+    const opts = { env, signal: d.signal, cwd: d.workDir, timeoutMs: YT_DLP_RUN_MS };
+    return d.launcher === undefined ? run(d.programs.ytDlp, args, opts) : run(d.launcher, [d.programs.ytDlp, ...args], opts);
+  };
 
   // 1. Ask what it would take, without taking it.
-  const info = await exec([...base, '-J', url]);
+  const info = await exec([...base, '-J', '--', url]);
   if (d.signal.aborted) throw new Error('stopped');
   if (info.code !== 0) {
     const f = classifyYtDlpError(diagnostics(info));
@@ -231,7 +239,7 @@ export async function ytDlpFetch(url: string, want: Wanted, d: YtDlpDeps): Promi
   }
 
   // 3. Take it. The file's path is what yt-dlp itself says it wrote.
-  const out = await exec([...base, '--no-simulate', '--print', 'after_move:filepath', '--restrict-filenames', '-P', d.workDir, '-o', '%(title).60B-%(id).24B.%(ext)s', url]);
+  const out = await exec([...base, '--no-simulate', '--print', 'after_move:filepath', '--restrict-filenames', '-P', d.workDir, '-o', '%(title).60B-%(id).24B.%(ext)s', '--', url]);
   if (d.signal.aborted) throw new Error('stopped');
   if (out.code !== 0) {
     const f = classifyYtDlpError(diagnostics(out));

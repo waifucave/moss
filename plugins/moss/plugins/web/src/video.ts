@@ -18,6 +18,8 @@ export interface VideoOptions {
   programs?: () => Programs | undefined;
   signIn?: SignInSeam;
   env?: NodeJS.ProcessEnv;
+  /** Test seam: runs yt-dlp as a script through this program. */
+  interpreter?: string;
 }
 
 export const NOT_INSTALLED = "The video tools aren't installed in this build yet, so no video was saved from this address.";
@@ -59,6 +61,7 @@ export async function viaYtDlp(ctx: MediaCtx, url: string, want: Wanted, o: Vide
     const out = await ytDlpFetch(url, want, {
       programs: p, tmpDir: ctx.tmpDir, workDir, env: o.env ?? process.env, signal: ctx.signal, freeBytes: ctx.freeBytes,
       videoLimit: ctx.videoLimit, handoffLimit: TOOL_FILE_MAX_BYTES, ...(o.signIn === undefined ? {} : { signIn: o.signIn }), fmtBytes,
+      ...(o.interpreter === undefined ? {} : { launcher: o.interpreter }),
     });
     if (out.kind === "not_video") return out;
     if (out.kind === "stopped") return { kind: "stopped", text: out.text };

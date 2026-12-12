@@ -30,6 +30,8 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
+/** The video options a test hands in: the fake script, run through Bun, reading its config from its environment. */
+const vopts = (env: NodeJS.ProcessEnv = {}, more: { signIn?: SignInSeam } = {}) => ({ programs: progs, env: { FAKE_YTDLP_CFG: join(root, "fake", "fake-ytdlp.json"), FAKE_YTDLP_LOG: join(root, "fake", "fake-ytdlp.log"), ...env }, interpreter: process.execPath, ...more });
 const progs = (): Programs => ({ ytDlp: fake.exe, jsRuntime: { kind: "deno", path: "/staged/deno" }, ffmpegDir: "/staged/ffmpeg" });
 const info = (over: Record<string, unknown> = {}) => ({
   _type: "video", id: "abc123", title: "A video", uploader: "Someone", extractor_key: "Youtube", duration: 125, width: 3840, height: 2160, fps: 60, ext: "webm",
@@ -48,7 +50,7 @@ function tools(cfg: FakeConfig, table: Record<string, () => Response> = {}, more
   };
   const t = webTools({
     fetch, search: noSearch, tmpDir: () => tmp, freeBytes: async () => 100 * GiB,
-    video: { programs: withPrograms ? progs : () => undefined, env: {} },
+    video: withPrograms ? vopts() : { programs: () => undefined, env: {} },
     ...more,
   });
   return { t, fetched };
@@ -70,16 +72,16 @@ describe("the helper seam", () => {
 
   test("the staged layout, per platform: where each helper is looked for", () => {
     const at = (platform: NodeJS.Platform) => { const { files, ...p } = helperPaths("/p", platform); return { p, files }; };
+    const b = (...parts: string[]) => join("/p", "bin", ...parts);
     const mac = at("darwin");
-    expect(mac.p).toEqual({ ytDlp: "/p/bin/yt-dlp/yt-dlp_macos", jsRuntime: { kind: "deno", path: "/p/bin/deno" }, ffmpegDir: "/p/bin/ffmpeg" });
-    expect(mac.files).toEqual(["/p/bin/yt-dlp/yt-dlp_macos", "/p/bin/deno", "/p/bin/ffmpeg/ffmpeg", "/p/bin/ffmpeg/ffprobe"]);
+    expect(mac.p).toEqual({ ytDlp: b("yt-dlp", "yt-dlp_macos"), jsRuntime: { kind: "deno", path: b("deno") }, ffmpegDir: b("ffmpeg") });
+    expect(mac.files).toEqual([b("yt-dlp", "yt-dlp_macos"), b("deno"), b("ffmpeg", "ffmpeg"), b("ffmpeg", "ffprobe")]);
     const linux = at("linux");
-    expect(linux.p).toEqual({ ytDlp: "/p/bin/yt-dlp", jsRuntime: { kind: "deno", path: "/p/bin/deno" }, ffmpegDir: "/p/bin/ffmpeg" });
-    expect(linux.files).toEqual(["/p/bin/yt-dlp", "/p/bin/deno", "/p/bin/ffmpeg/ffmpeg", "/p/bin/ffmpeg/ffprobe"]);
-    const win = helperPaths("C:\\p", "win32");
-    expect(win.ytDlp.endsWith("yt-dlp.exe") && win.ytDlp.includes("bin")).toBe(true);
-    expect(win.jsRuntime.path.endsWith("deno.exe")).toBe(true);
-    expect(win.files.map((f) => f.slice(f.lastIndexOf("\\") + 1).slice(f.lastIndexOf("/") + 1)).filter((n) => n.endsWith(".exe")).length).toBe(4);
+    expect(linux.p).toEqual({ ytDlp: b("yt-dlp"), jsRuntime: { kind: "deno", path: b("deno") }, ffmpegDir: b("ffmpeg") });
+    expect(linux.files).toEqual([b("yt-dlp"), b("deno"), b("ffmpeg", "ffmpeg"), b("ffmpeg", "ffprobe")]);
+    const win = at("win32");
+    expect(win.p).toEqual({ ytDlp: b("yt-dlp.exe"), jsRuntime: { kind: "deno", path: b("deno.exe") }, ffmpegDir: b("ffmpeg") });
+    expect(win.files).toEqual([b("yt-dlp.exe"), b("deno.exe"), b("ffmpeg", "ffmpeg.exe"), b("ffmpeg", "ffprobe.exe")]);
   });
 
   test("the staged helpers are answered only when every one exists", () => {
@@ -138,7 +140,7 @@ describe("a known video site", () => {
       // remux only, and nothing signed in
       expect(a).not.toContain("-x");
       expect(a.join(" ")).not.toMatch(/--recode|--embed|--cookies|--proxy|--audio-format/);
-      expect(a[a.length - 1]).toBe(YT);
+      expect(a.slice(-2)).toEqual(["--", YT]);
       expect(run.deno).toBe(join(tmp, "extract-cache", "deno"));
       expect(run.xdg).toBe(join(tmp, "extract-cache", "xdg"));
     }
@@ -262,8 +264,7 @@ describe("a known video site", () => {
 
   test("a sign-in seam that is not the default is the one asked for the refusal's words", async () => {
     const seam: SignInSeam = { ...NOT_AVAILABLE_YET, refusedText: (host) => `custom words for ${host}` };
-    const { t } = tools({ infoExit: 1, infoStderr: "ERROR: Private video. Sign in\n" }, { [YT]: () => page("<p>x</p>") }, { video: { programs: () => ({ ytDlp: fake?.exe ?? "", jsRuntime: { kind: "deno", path: "/d" }, ffmpegDir: "/f" }), env: {}, signIn: seam } });
-    // `fake` is made inside tools(); the programs closure above reads it lazily.
+    const { t } = tools({ infoExit: 1, infoStderr: "ERROR: Private video. Sign in\n" }, { [YT]: () => page("<p>x</p>") }, { video: vopts({}, { signIn: seam }) });
     const r = await t.call("WebFetch", { url: YT }, plain);
     expect(textOf(r)).toContain("custom words for www.youtube.com");
   });
@@ -292,7 +293,7 @@ describe("a known video site", () => {
 
   test("the proxy is passed on only when the environment has one", async () => {
     const withEnv = async (env: NodeJS.ProcessEnv) => {
-      const { t } = tools({ info: info() }, {}, { video: { programs: progs, env } });
+      const { t } = tools({ info: info() }, {}, { video: vopts(env) });
       await t.call("WebFetch", { url: YT }, plain);
       return fake.runs().map((r) => (r.args.includes("--proxy") ? flag(r.args, "--proxy") : undefined));
     };
@@ -303,7 +304,6 @@ describe("a known video site", () => {
   });
 
   test("a call that is cancelled stops the tool it started and leaves no folder", async () => {
-    if (process.platform === "win32") return; // the .cmd wrapper stands between the pid and the script
     const { t } = tools({ info: info(), hangMs: 60_000 });
     const ac = new AbortController();
     setTimeout(() => ac.abort(), 300);
