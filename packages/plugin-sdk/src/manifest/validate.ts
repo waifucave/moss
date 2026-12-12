@@ -1049,6 +1049,15 @@ function checkCoreContribution(f: Findings, key: CoreContributionKey, value: unk
           return;
         }
       }
+      // A `file.open` entry's title is its plugin's own panel's title (the Files panel offers "Open in <title>"): it names one of the
+      // plugin's own `panel` entries' titles, never free text.
+      if (key === "ui" && e.spot === "file.open" && e.hide !== true) {
+        const titles = value.flatMap((o) => (isObject(o) && o.spot === "panel" && o.hide !== true && o.title !== undefined ? [panelTitleWords(o.title)] : [])).flat();
+        if (!panelTitleWords(e.title).some((t) => titles.includes(t))) {
+          f.error("entry", "file_open_title", [...eat, "title"], "a `file.open` entry's `title` is the title of one of this plugin's own panels (a `panel` entry with a `title`), which the Files panel shows as \"Open in <title>\"");
+          return;
+        }
+      }
       if (isObject(e)) checkDeclares(f, ctx.topId, e.declares, eat, key === "ui" ? { ui: e } : {}, "entry", ctx.seenDecl, ctx.declared);
       out.push(parsed.data);
     });
@@ -1687,6 +1696,11 @@ export function botPartLines(manifest: Manifest | undefined): string[] {
   }
   for (const key of replaced) lines.push(`It replaces the ${PANEL_LABELS[key]} panel on ${bot}'s tab.`);
   return lines;
+}
+
+/** A title (text, or text by language) as the plain strings it can be read as. */
+function panelTitleWords(title: unknown): string[] {
+  return typeof title === "string" ? [title] : isObject(title) ? Object.values(title).filter((v): v is string => typeof v === "string") : [];
 }
 
 /** The tab kinds an added panel's `when.session` names, as the OK card says them. */
