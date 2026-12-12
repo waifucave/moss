@@ -44,7 +44,8 @@ final class CardGateUITests: XCTestCase {
         let w = app.windows.firstMatch
         let start = w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: towardsTop ? 0.45 : 0.5))
         let end = w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: towardsTop ? 0.5 : 0.45))
-        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        // An explicit speed: the `.slow` preset sometimes moved the content about five times as far as the finger.
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: XCUIGestureVelocity(rawValue: 60), thenHoldForDuration: 0.2)
         usleep(400_000)
     }
 
@@ -181,7 +182,16 @@ final class CardGateUITests: XCTestCase {
         // Down towards the heading in short steps that don't coast, so it passes through the bar: while any of it is
         // under the bar Allow still waits, and it answers only once the heading is wholly below the bar.
         var underBarSeen = false
-        for _ in 0..<80 {
+        var steps = 0
+        func span(_ f: CGRect) -> String { String(format: "%.1f..%.1f", f.minY, f.maxY) }
+        for i in 0..<80 {
+            steps = i + 1
+            // Two readings about half a second apart with no touch between them: a heading still moving without a finger shows.
+            let first: CGRect? = title.exists ? title.frame : nil
+            usleep(500_000)
+            let second: CGRect? = title.exists ? title.frame : nil
+            let heading = (first != nil && second != nil) ? "heading \(span(first!)) then \(span(second!))" : "heading absent"
+            print("IW tall step \(i): \(heading) bar \(span(bar.frame)) allow \(allow.isEnabled)")
             if title.exists {
                 let t = title.frame, b = bar.frame
                 if t.maxY > b.minY && t.minY < b.maxY - 1 {
@@ -192,6 +202,7 @@ final class CardGateUITests: XCTestCase {
             }
             nudge(app, towardsTop: true)
         }
+        print("IW tall loop end: steps \(steps) underBarSeen \(underBarSeen)")
         XCTAssertTrue(underBarSeen, "the heading passed under the bar on its way into sight")
         sleep(1)
         scroll(app, up: true, until: { allow.isEnabled })
