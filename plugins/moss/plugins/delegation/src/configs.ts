@@ -1,6 +1,6 @@
 // The setup text for each app that can use an MCP server, for the "Other apps" section of Settings. The CLI's `moss mcp serve --help`
 // (packages/cli/src/mcp-serve/usage.ts) is the source of the shapes; this plugin keeps its own small builder (a plugin never imports
-// the CLI package) and test/configs.test.ts compares the two for a sample command.
+// the CLI package) and test/delegation.test.tsx compares the two for a sample command.
 
 /** What the section says when the engine reported no command: plain `moss`, which must be on the PATH. */
 export const PLAIN_COMMAND = "moss";
@@ -8,8 +8,10 @@ export const PLAIN_COMMAND = "moss";
 export interface AppConfig {
   id: "claude-desktop" | "claude-code" | "cursor" | "codex" | "vscode";
   app: string;
-  /** Where it goes (a file, or the command to run); absent when the text is the whole answer. */
+  /** The file it goes in; absent when the text is the whole answer. */
   where?: string;
+  /** Words saying where it goes, as a key of locales/en.json (when it is not one file). */
+  whereKey?: string;
   /** The text to copy. */
   text: string;
 }
@@ -27,7 +29,7 @@ export function appConfigs(command: string): AppConfig[] {
     { id: "claude-code", app: "Claude Code", text: `claude mcp add --transport stdio moss -- ${shellWord(command)} mcp serve` },
     { id: "cursor", app: "Cursor", where: "~/.cursor/mcp.json", text: mcpServers(command) },
     { id: "codex", app: "Codex", where: "~/.codex/config.toml", text: `[mcp_servers.moss]\ncommand = ${JSON.stringify(command)}\nargs = ["mcp", "serve"]` },
-    { id: "vscode", app: "VS Code", where: "its mcp.json (older builds read \"mcpServers\")", text: JSON.stringify({ servers: { moss: { type: "stdio", command, args: [...ARGS] } } }, null, 2) },
+    { id: "vscode", app: "VS Code", whereKey: "moss.delegation.vscodeWhere", text: JSON.stringify({ servers: { moss: { type: "stdio", command, args: [...ARGS] } } }, null, 2) },
   ];
 }
 

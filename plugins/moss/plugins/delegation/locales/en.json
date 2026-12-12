@@ -21,6 +21,8 @@
     "moss.delegation.pathNote": "MOSS Code installed with Homebrew, and the Linux package, also put a moss command on the PATH, which a terminal can use.",
     "moss.delegation.add": "Add MOSS to an app",
     "moss.delegation.terminal": "From a terminal",
+    "moss.delegation.vscodeWhere": "its mcp.json (older builds read \"mcpServers\")",
+    "moss.delegation.taskLabel": "A task from a terminal",
     "moss.delegation.copy": "Copy",
     "moss.delegation.copied": "Copied",
     "moss.delegation.copyLabel": "Copy {name}"

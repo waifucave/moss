@@ -63,11 +63,11 @@ export function DelegationView({ command, copy = (t) => navigator.clipboard.writ
       </div>
       <div>
         <h4 style={h}>{t("moss.delegation.add")}</h4>
-        <div style={{ display: "grid", gap: 12 }}>{appConfigs(cmd).map((c) => <CopyBlock key={c.id} label={c.app} where={c.where} text={c.text} copy={copy} />)}</div>
+        <div style={{ display: "grid", gap: 12 }}>{appConfigs(cmd).map((c) => <CopyBlock key={c.id} label={c.app} where={c.whereKey !== undefined ? t(c.whereKey) : c.where} text={c.text} copy={copy} />)}</div>
       </div>
       <div>
         <h4 style={h}>{t("moss.delegation.terminal")}</h4>
-        <CopyBlock label="moss task" text={taskExample(cmd)} copy={copy} />
+        <CopyBlock label={t("moss.delegation.taskLabel")} text={taskExample(cmd)} copy={copy} />
       </div>
     </div>
   );
