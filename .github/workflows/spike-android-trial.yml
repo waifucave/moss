@@ -36,6 +36,8 @@ jobs:
           api-level: 34
           arch: x86_64
           target: google_apis
+          # the only change from L11's setup: a real phone screen (1080x2400), no download
+          profile: pixel_7
           disable-animations: true
           # L11's options, plus the gRPC endpoint (port 8554) with token authentication switched on
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -grpc 8554 -grpc-use-token

@@ -68,6 +68,7 @@ function decode(buf: Buffer): Field[] {
 
 // Field numbers come from the emulator's own proto on the runner; the defaults are only a fallback.
 const fieldNo: Record<string, number> = {};
+const imgFormats: [string, number][] = [];
 function loadProto(): string {
   const roots = [process.env.ANDROID_HOME, process.env.ANDROID_SDK_ROOT, "/usr/local/lib/android/sdk"].filter(Boolean) as string[];
   let file = "";
@@ -90,6 +91,8 @@ function loadProto(): string {
       if (f) fieldNo[`${m}.${f[1]}`] = Number(f[2]);
     }
   }
+  const en = /enum\s+ImgFormat\s*\{([^}]*)\}/.exec(text);
+  if (en) { console.log("PROTO enum ImgFormat " + en[1].replace(/\/\/[^\n]*/g, "").replace(/\s+/g, " ")); for (const m of en[1].matchAll(/(\w+)\s*=\s*(\d+)/g)) imgFormats.push([m[1], Number(m[2])]); }
   const svc = /service\s+EmulatorController/.test(text);
   row("grpc", "proto", { file, package: pkg, service_found: svc, fields: JSON.stringify(fieldNo) });
   for (const n of ["streamScreenshot", "getScreenshot", "sendTouch", "sendKey", "sendMouse"]) {
@@ -100,7 +103,7 @@ function loadProto(): string {
 }
 const N = (k: string, d: number) => fieldNo[k] ?? d;
 const enc = {
-  imageFormat: (o: { w?: number; h?: number }) => [...fInt(N("ImageFormat.format", 1), 0), ...fInt(N("ImageFormat.width", 3), o.w ?? 0), ...fInt(N("ImageFormat.height", 4), o.h ?? 0)], // format 0 = PNG
+  imageFormat: (o: { w?: number; h?: number; fmt?: number }) => [...fInt(N("ImageFormat.format", 1), o.fmt ?? 0), ...fInt(N("ImageFormat.width", 3), o.w ?? 0), ...fInt(N("ImageFormat.height", 4), o.h ?? 0)], // format 0 = PNG
   touch: (x: number, y: number, pressure: number) => [...fInt(N("Touch.x", 1), x), ...fInt(N("Touch.y", 2), y), ...fInt(N("Touch.identifier", 3), 0), ...fInt(N("Touch.pressure", 4), pressure)],
   touchEvent: (x: number, y: number, pressure: number) => fLen(N("TouchEvent.touches", 1), enc.touch(x, y, pressure)),
   keyText: (s: string) => [...fInt(N("KeyboardEvent.eventType", 2), 2) /* keypress */, ...fStr(N("KeyboardEvent.text", 5), s)],
@@ -368,6 +371,16 @@ async function modeGrpc() {
       const { img } = imgBytes(r.first!);
       row(P, "stream", { format: v.name.replace(/ /g, "_"), frames_10s: r.msgs, avg_fps: (r.msgs / 10).toFixed(2), first_frame_ms: Math.round(r.firstMs), frame_wxh: pngDims(img), bytes_10s: r.bytes, avg_frame_bytes: Math.round(r.bytes / r.msgs) });
     } catch (e) { fail(P, "stream", e, { format: v.name.replace(/ /g, "_") }); }
+  }
+  // 3b. every image format the proto names, one half-size still each
+  for (const [name, val] of imgFormats) {
+    try {
+      const t = now();
+      const r = await call("getScreenshot", enc.imageFormat({ w: Math.round(SIZE.w / 2), h: Math.round(SIZE.h / 2), fmt: val }), { token: useTok });
+      if (!r.last) { fail(P, "format", r.error ?? `no image (grpc-status ${r.grpcStatus})`, { format: name }); continue; }
+      const { img } = imgBytes(r.last);
+      row(P, "format", { format: name, enum: val, bytes: img.length, ms: Math.round(now() - t), frame_wxh: pngDims(img), is_png: pngDims(img) !== "n/a" });
+    } catch (e) { fail(P, "format", e, { format: name }); }
   }
   // 4. tap, then type
   try {
