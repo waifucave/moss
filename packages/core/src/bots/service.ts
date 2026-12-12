@@ -460,9 +460,9 @@ export class BotService {
   async awaitConversation(session: string, ms = CONVERSATION_COPY_WAIT_MS): Promise<void> {
     const bot = [...this.#awaitingCopy].find((id) => mainSessionIdFor(id) === session);
     if (bot === undefined) return;
-    // Done once its conversation is open here, or its record is gone (the send then finds no such conversation), or the
-    // service stopped.
-    const done = () => this.#bots.has(bot) || this.#records?.has(bot) !== true || !this.#awaitingCopy.has(bot);
+    // Done once its conversation is open here, or its record is gone (the send then finds no such conversation). `stop`
+    // ends the waits itself.
+    const done = () => this.#bots.has(bot) || this.#records?.has(bot) !== true;
     if (done()) return;
     await new Promise<void>((resolve, reject) => {
       const finish = (err?: ContractError) => {
