@@ -32,6 +32,7 @@
     "src/links/tests/live-window.test.ts": "needs the built moss-link sidecar: the link job builds it and runs these on Linux, Windows and macOS",
     "src/links/tests/sidecar.test.ts": "needs the built moss-link sidecar: the link job builds it and runs these on Linux, Windows and macOS",
     "src/links/tests/sidecar-online-again.test.ts": "needs the built moss-link sidecar: the link job builds it and runs these on Linux, Windows and macOS",
+    "src/links/tests/two-engines-bot-definitions.test.ts": "needs the built moss-link sidecar: the link job builds it and runs this on Linux and macOS (two daemons, each its own sidecar; not on Windows)",
     "test/agent/browser-gates.test.ts": "holds no tests on any OS: its gate walk retired with the engine (Task 17); the capability's sequence is pinned in test/capabilities",
     "test/agent/mcp/oauth-doors.test.ts": "one drift guard runs only beside the linked SDK source, on every OS",
     "test/browser/headless-real.test.ts": "the real headless shell runs only with MOSS_HEADLESS_TESTS=1, which the machine job's Daemon · Headless browser test step sets, on every OS",

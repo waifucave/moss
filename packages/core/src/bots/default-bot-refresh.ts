@@ -16,11 +16,35 @@ import { createHash } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import type { BotPatch, BotRecord, Text } from "@waifucave/moss-protocol";
-import { writeJsonAtomic } from "../sessions/atomic-file";
-import { DEFAULT_BOT_FACE, DEFAULT_BOT_GREETING, DEFAULT_BOT_ID, DEFAULT_BOT_INSTRUCTIONS, DEFAULT_BOT_NAME } from "./default-bot";
+import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
+import { DEFAULT_BOT_FACE, DEFAULT_BOT_GREETING, DEFAULT_BOT_ID, DEFAULT_BOT_INSTRUCTIONS, DEFAULT_BOT_NAME, PLUGIN_ERA_MODEL } from "./default-bot";
 import type { UserLayerStore } from "./user-layer";
 
 export const DEFAULT_BOT_REFRESH_FILE = ["user-layers", "moved", "default-bot.json"] as const;
+/** The default bots a person or a bot changed on this computer (`markDefaultBotTouched`): this computer's own fact, never
+ *  synced, beside the refresh's marker. */
+export const DEFAULT_BOT_TOUCHED_FILE = ["user-layers", "moved", "default-bot-touched.json"] as const;
+const touchedPath = (home: string) => join(home, ...DEFAULT_BOT_TOUCHED_FILE);
+
+/** Whether a person or a bot changed this default bot here (an edit through the service, or her instructions written by
+ *  a bot or the person), whatever the values now are. A marker that can't be read counts as touched. */
+export function defaultBotTouched(home: string, id: string): boolean {
+  try {
+    lstatSync(touchedPath(home));
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code !== "ENOENT";
+  }
+  const ids = (readJson(touchedPath(home)) as { ids?: unknown } | undefined)?.ids;
+  return !Array.isArray(ids) || ids.includes(id);
+}
+
+/** Notes that a person or a bot changed default bot `id` here (the build's own refresh never calls this). */
+export function markDefaultBotTouched(home: string, id: string): void {
+  if (defaultBotTouched(home, id)) return;
+  const ids = (readJson(touchedPath(home)) as { ids?: unknown } | undefined)?.ids;
+  const before = Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string") : [];
+  writeJsonAtomic(touchedPath(home), { touched: 1, ids: [...before, id].sort() }, { mode: 0o600 });
+}
 
 const OLD_NAME = "Alpha";
 
@@ -70,6 +94,28 @@ export function refreshPatch(record: BotRecord, instructions: string, layer: { n
   if (record.greeting !== undefined && OLD_GREETINGS.has(hash(record.greeting))) patch.greeting = DEFAULT_BOT_GREETING;
   if (record.face === undefined || Object.keys(record.face).length === 0) patch.face = DEFAULT_BOT_FACE;
   return patch;
+}
+
+/**
+ * Whether a default bot's values are still exactly as a build left her (the sync adds `defaultBotTouched`: a person's
+ * choice that equals a default is still theirs): made by the default, and every field this build's default
+ * or an earlier default's (the step above taking an earlier one to this one is a build's change, not the person's): her
+ * name, instructions and greeting, her face (the default's pins or none), her model (none, or the plugin era's the move
+ * kept) and nothing else set. Nothing the person or a bot changed. The bots' sync never offers such a bot as a version of
+ * this computer's own (sync/bots.ts): it only takes what the person's other computers wrote of her.
+ */
+export function untouchedDefaultBot(record: BotRecord, instructions: string): boolean {
+  if (record.madeBy.kind !== "default") return false;
+  if (record.name !== DEFAULT_BOT_NAME && record.name !== OLD_NAME) return false;
+  const h = hash(instructions);
+  if (h !== hash(DEFAULT_BOT_INSTRUCTIONS) && !OLD_INSTRUCTIONS.has(h)) return false;
+  if (record.greeting !== undefined && hash(record.greeting) !== hash(DEFAULT_BOT_GREETING) && !OLD_GREETINGS.has(hash(record.greeting))) return false;
+  const face = record.face ?? {};
+  const defaultFace = Object.keys(face).length === 0 || JSON.stringify(Object.entries(face).sort()) === JSON.stringify(Object.entries(DEFAULT_BOT_FACE).sort());
+  if (!defaultFace) return false;
+  const pluginEra = record.model === PLUGIN_ERA_MODEL.model && (record.effort === undefined || record.effort === PLUGIN_ERA_MODEL.effort);
+  if (!(record.model === undefined && record.effort === undefined) && !pluginEra) return false;
+  return record.visualAnswers === undefined;
 }
 
 /** Runs the step once. Returns the fields it changed, or undefined when it didn't run (already done, her record isn't
