@@ -6,8 +6,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { validateManifest } from "../../packages/plugin-sdk/src/index";
-import { CREATIVE_PROBE_STEPS, DOWNLOADS, PLUGIN_ID, judge, needleScan, onRunner, osName, passesFor, pieces, probePdf, probeSvg, summarizeTree } from "./creative-probe-step";
+import { CREATIVE_PROBE_STEPS, DOWNLOADS, PLUGIN_ID, richSvg, judge, needleScan, onRunner, osName, passesFor, pieces, probePdf, probeSvg, summarizeTree } from "./creative-probe-step";
 import { parseIndex } from "./fixtures/acc-creative-probe/shared/names";
+import { dataImages, diffTags, showCounts, tagCounts } from "./fixtures/acc-creative-probe/shared/svg";
 import { commandIds, pick, toBytes } from "./fixtures/acc-creative-probe/client/probe";
 
 const FIXTURE = join(import.meta.dir, "fixtures", "acc-creative-probe");
@@ -180,5 +181,31 @@ describe("the client's readers", () => {
     expect(commandIds({ commands: [{ command: "x.y" }] })).toEqual(["x.y"]);
     expect(pick(["file.save", "shape.rect.add", "view.zoom"], [/(rect|ellipse).*(add|create)/i, /save/])).toBe("shape.rect.add");
     expect(pick(["view.zoom"], [/save/])).toBeUndefined();
+  });
+});
+
+describe("the SVG round-trip counting", () => {
+  const text = new TextDecoder().decode(richSvg());
+
+  test("the hand-written SVG holds a rect, a circle, a path, text, a group, a gradient and an embedded image", () => {
+    const c = tagCounts(text);
+    for (const t of ["rect", "circle", "path", "text", "g", "linearGradient", "stop", "image"]) expect(c[t]).toBeGreaterThan(0);
+    expect(c.stop).toBe(2);
+    expect(dataImages(text).length).toBe(1);
+    expect(dataImages(text)[0]).toBeGreaterThan(60);
+  });
+
+  test("comments, the XML declaration and CDATA are not elements, and a prefix is dropped", () => {
+    expect(tagCounts('<?xml version="1.0"?><!-- <fake/> --><svg:svg xmlns:svg="x"><svg:rect/><style><![CDATA[ <b> ]]></style></svg:svg>')).toEqual({ svg: 1, rect: 1, style: 1 });
+  });
+
+  test("a diff names what was lost, added and changed", () => {
+    const d = diffTags(tagCounts(text), { svg: 1, path: 5, rect: 1, defs: 1 });
+    expect(d.lost).toContain("circle");
+    expect(d.added).toEqual([]);
+    expect(d.changed).toContain("path 1->5");
+    expect(diffTags({ a: 1 }, { a: 1, b: 2 }).added).toEqual(["b"]);
+    expect(showCounts({ a: 1, b: 2 })).toBe("a:1 b:2");
+    expect(showCounts({})).toBe("none");
   });
 });

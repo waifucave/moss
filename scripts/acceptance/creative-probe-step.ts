@@ -47,6 +47,13 @@ export function probeSvg(): Uint8Array {
   return new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160" viewBox="0 0 240 160"><rect id="probe-rect" x="10" y="10" width="100" height="70" fill="#cc3344"/><circle id="probe-circle" cx="170" cy="60" r="40" fill="#2255cc"/><text id="probe-text" x="20" y="130" font-size="18" font-family="sans-serif" fill="#111111">Probe</text></svg>`);
 }
 
+/** A hand-written SVG for the round-trip fact: a rect, a circle, a path, text, a group, a gradient and an embedded image (a 1x1 PNG as a data URI). */
+export const RICH_SVG_NAME = "rich.svg";
+export function richSvg(): Uint8Array {
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  return new TextEncoder().encode(`<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="300" height="200" viewBox="0 0 300 200"><defs><linearGradient id="g1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff0000"/><stop offset="1" stop-color="#0000ff"/></linearGradient></defs><rect id="r1" x="10" y="10" width="120" height="60" fill="url(#g1)"/><g id="grp" transform="translate(150 20)"><circle id="c1" cx="40" cy="40" r="30" fill="#33aa55" stroke="#003311" stroke-width="3"/><path id="p1" d="M0 90 L40 70 L80 90 Z" fill="#aa5533"/></g><text id="t1" x="10" y="120" font-size="20" font-family="sans-serif" fill="#111111">Round trip text</text><image id="i1" x="200" y="120" width="40" height="40" xlink:href="data:image/png;base64,${png}"/></svg>`);
+}
+
 /** A one-page PDF with a line of text, its xref offsets true. */
 export function probePdf(): Uint8Array {
   const content = "BT /F1 18 Tf 20 90 Td (PROBE PDF PAGE) Tj ET";
@@ -409,6 +416,7 @@ async function drive(ctx: ExampleCtx, kind: Kind, pass: Pass): Promise<ProbeResu
     ...(disk.names !== undefined ? { names: { ...(disk.names.glue ? { glue: disk.names.glue } : {}), ...(disk.names.wasm ? { wasm: disk.names.wasm } : {}) } } : {}),
     read: disk.read, serve: disk.serve,
     open: kind === "vector" ? { name: "probe.svg", b64: b64(probeSvg()) } : { name: "probe.pdf", b64: b64(probePdf()) },
+    ...(kind === "vector" ? { roundtrip: { name: RICH_SVG_NAME, b64: b64(richSvg()) } } : {}),
     ...(kind === "vector" ? { extra: { name: "probe-other.pdf", b64: b64(probePdf()) } } : {}),
   };
   emit(kind, `${label}.pass=control=${pass.control} shim=${pass.shim}`);

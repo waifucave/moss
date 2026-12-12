@@ -5,6 +5,7 @@
 // seconds and prints each new line, so a hang still leaves what came before it. Loosely typed on purpose: it only reads
 // what the two editors hand back and says what it found.
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { dataImages, diffTags, showCounts, tagCounts } from "../shared/svg";
 
 export interface AppCfg {
   /** The editor's own id: its global (`window.<id>`) and its events' prefix (`<id>:ready`). */
@@ -34,6 +35,8 @@ export interface RunOptions {
   open: { name: string; b64: string };
   /** VectorCraft: a second document of another format, opened last through `openFile`. */
   extra?: { name: string; b64: string };
+  /** VectorCraft: a hand-written SVG opened and saved back as SVG, its elements counted before and after (facts only). */
+  roundtrip?: { name: string; b64: string };
 }
 
 const clip = (s: unknown, n = 480): string => String(s).replace(/\s+/g, " ").slice(0, n);
@@ -603,6 +606,7 @@ export class Probe {
     // Save.
     if (vec) {
       await this.#saveVector(ed, seen, r);
+      if (o.roundtrip !== undefined) await this.#roundTrip(ed, o.roundtrip);
       if (o.extra !== undefined) await this.#openOther(ed, o.extra);
     }
     else {
@@ -611,6 +615,34 @@ export class Probe {
       await this.guard("api.ui_inspect", async () => { const x = await call("ui.inspect"); this.fact("api.ui_inspect_keys", keysOf(x).join(",")); this.fact("api.ui_inspect", json(x, 500)); });
     }
     this.#tail(r, net, seen);
+  }
+
+  /** A hand-written SVG opened, saved as SVG (captureDownloads + file.saveAs + readFile) and counted by tag before and after. Facts only: a loss never fails the row. */
+  async #roundTrip(ed: any, rt: { name: string; b64: string }): Promise<void> {
+    const src = b64ToBytes(rt.b64);
+    const before = tagCounts(new TextDecoder().decode(src));
+    this.fact("roundtrip.before", `${rt.name} bytes=${src.length} elements ${showCounts(before)} data_images=[${dataImages(new TextDecoder().decode(src)).join(",")}]`);
+    await this.guard("roundtrip", async () => {
+      this.fact("roundtrip.openFile", `${rt.name} answered ${json(await within(Promise.resolve(ed.openFile(rt.name, src)), 30_000, "openFile"), 200)}`);
+      await sleep(3000);
+      const x: any = await within(ed.docInspect(), 25_000, "docInspect");
+      this.fact("roundtrip.docInspect", `title=${json(x?.fileInfoTitle, 80)} artboards=${json(x?.artboards, 200)} ${json(x, 400)}`);
+      ed.captureDownloads(true);
+      const out = `${rt.name.replace(/\.svg$/i, "")}-out.svg`;
+      const res: any = await within(ed.execute("file.saveAs", { path: out, svg: {} }), 30_000, "file.saveAs");
+      this.fact("roundtrip.saveAs", `${out} -> ${json(res, 700)}`);
+      await sleep(1000);
+      const got = toBytes(await within(Promise.resolve(ed.readFile(out)), 15_000, "readFile"));
+      if (got === undefined) { this.fact("roundtrip.after", "readFile gave no bytes"); return; }
+      const text = new TextDecoder().decode(got);
+      const after = tagCounts(text);
+      const d = diffTags(before, after);
+      this.fact("roundtrip.after", `${out} bytes=${got.length} elements ${showCounts(after)} data_images=[${dataImages(text).join(",")}]`);
+      this.fact("roundtrip.lost", `tags_lost=[${d.lost.join(",")}] tags_added=[${d.added.join(",")}] counts_changed=[${d.changed.join(", ")}]`);
+      this.fact("roundtrip.text_kept", `source_text_found=${text.includes("Round trip text")} gradient_stops_before=${before.stop ?? 0} after=${after.stop ?? 0} image_kept=${dataImages(text).length > 0} path_d_kept=${/<path\b[^>]*\bd="/.test(text)}`);
+      this.fact("roundtrip.warnings", json(res?.warnings, 600));
+      this.fact("roundtrip.saved_markup~1/2", text.replace(/data:[^"']{40,}/g, "data:…").replace(/\s+/g, " ").slice(0, 600));
+    });
   }
 
   /** Another format through `openFile`: whether it is taken, what `document.inspect` says after, and whether Save writes it back. */
