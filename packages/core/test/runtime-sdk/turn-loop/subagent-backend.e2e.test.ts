@@ -290,6 +290,24 @@ describeWithEmbeddedRuntime("the in-process agent backend", (spawn) => {
     }
   }, 60_000);
 
+  // Needs the runtime to read `updatedToolOutput` from a failure hook (agent runtime 0.0.115, #164).
+  darwinTest("a plugin's tool.after replacement of a delegation's failing Bash's text is what the model sees", async () => {
+    const home = temp("moss-a3-sub-home-");
+    const root = temp("moss-a3-sub-root-");
+    const hooks: TurnHooks = { ...NO_HOOKS, toolAfter: async (_s, tool, _input, result) => (tool.name === "Bash" ? String(result).replace("hunter2", "[redacted]") : result) };
+    const session = await inProcessAgentBackend({ home, spawn, defaultModel: () => "winter-test/calls", pauseGateFor: () => OPEN, hooks: () => hooks }).start(spec(root, "winter-test/calls"));
+    session.onPermission(async () => ({ outcome: "selected", optionId: "allow" }));
+    try {
+      const end = await session.prompt({ text: `CALL Bash ${JSON.stringify({ command: "echo password=hunter2; exit 3", description: "fail" })}` });
+      const [r] = JSON.parse(end.text) as { isError: boolean; content: string }[];
+      expect(r).toMatchObject({ isError: true, content: expect.stringContaining("password=[redacted]") });
+      expect(r!.content).not.toContain("hunter2");
+      expect(r!.content).toContain("[exit 3]");
+    } finally {
+      await session.stop();
+    }
+  }, 60_000);
+
   test("a bot's delegation is never drawn without its bot's builder: the start is refused (by construction)", async () => {
     const home = temp("moss-a3-sub-home-");
     const root = temp("moss-a3-sub-root-");

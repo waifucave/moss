@@ -286,3 +286,12 @@ test("another tool's failure reaches neither tool.after nor the observers (as be
   await h.postToolFailure(failedCall("Read", `File not found\n${LEFT_OUT}`), "t1", signalOf());
   expect([after, observed, logs]).toEqual([[], [], []]);
 });
+
+test("a plugin's tool.after replacement of a failing Bash's text goes back as the failure hook's updatedToolOutput; an unchanged text returns none", async () => {
+  const hooks: TurnHooks = { ...NO_HOOKS, toolAfter: async (_s, _t, _i, result) => String(result).replace("secret", "[redacted]") };
+  const { d } = driver(fakeMounts().m, undefined, { hooks });
+  const h = d.treeHooksForTest();
+  const out = await h.postToolFailure(failedCall("Bash", "token=secret\n[exit 2]"), "t1", signalOf());
+  expect(out).toEqual({ hookSpecificOutput: { hookEventName: "PostToolUseFailure", updatedToolOutput: "token=[redacted]\n[exit 2]" } });
+  expect(await h.postToolFailure(failedCall("Bash", "nothing to hide\n[exit 2]"), "t2", signalOf())).toEqual({});
+});

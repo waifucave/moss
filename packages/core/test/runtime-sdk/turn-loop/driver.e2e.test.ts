@@ -1856,6 +1856,23 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     }
   }, 60_000);
 
+  // Needs the runtime to read `updatedToolOutput` from a failure hook (agent runtime 0.0.115, #164).
+  darwinTest("a plugin's tool.after replacement of a failing Bash's text is what the model sees", async () => {
+    const home = tempHome();
+    const hooks: TurnHooks = { ...NO_HOOKS, toolAfter: async (_s, tool, _input, result) => (tool.name === "Bash" ? String(result).replace("hunter2", "[redacted]") : result) };
+    const driver = new BotSessionDriver(context(home, "winter-test/calls"), deps(home, spawn, { hooks }));
+    try {
+      const end = await driver.turn(user(`CALL Bash ${JSON.stringify({ command: "echo password=hunter2; exit 3", description: "fail" })}`), control());
+      const [r] = results(end);
+      expect(r).toMatchObject({ name: "Bash", isError: true });
+      expect(r!.content).toContain("password=[redacted]");
+      expect(r!.content).not.toContain("hunter2");
+      expect(r!.content).toContain("[exit 3]");
+    } finally {
+      await driver.stop();
+    }
+  }, 60_000);
+
   test("a core tool that ends the turn (RequestAccess): the runtime stops after its round, reopens under the changed sandbox and goes on in the same host turn, with no new turn for the observers", async () => {
     const home = tempHome();
     let roots = ["/granted/none"];

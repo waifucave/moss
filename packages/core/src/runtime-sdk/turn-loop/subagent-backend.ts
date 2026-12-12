@@ -399,8 +399,8 @@ class InProcessSession implements AgentSession {
   }
 
   /** A Bash command that exited nonzero (a failure to the runtime, its text ending `[exit N]`): the plugins' tool.after hooks see
-   *  its text, as for a command that exits 0. They only observe it: the runtime keeps a failure's own text. Another tool's failure
-   *  goes to them no more than before. */
+   *  its text, as for a command that exits 0, and a replacement of the text goes back as the failure hook's `updatedToolOutput`
+   *  (as PostToolUse's). Another tool's failure goes to them no more than before. */
   #pluginsAfterFailedBash(): HookCallbackMatcher {
     return {
       timeout: 600,
@@ -409,7 +409,10 @@ class InProcessSession implements AgentSession {
         if (hooks === undefined || hooks === "none") return {};
         const input = raw as { tool_name?: string; tool_input?: unknown; tool_use_id?: string; error?: unknown };
         if (input.tool_name !== "Bash" || typeof input.error !== "string") return {};
-        try { await hooks.toolAfter(this.#hookSession(), { name: "Bash", callId: input.tool_use_id ?? toolUseId ?? "" }, input.tool_input, input.error, signal); } catch { /* a hook never fails the call */ }
+        try {
+          const result = await hooks.toolAfter(this.#hookSession(), { name: "Bash", callId: input.tool_use_id ?? toolUseId ?? "" }, input.tool_input, input.error, signal);
+          if (result !== input.error) return { hookSpecificOutput: { hookEventName: "PostToolUseFailure", updatedToolOutput: result } };
+        } catch { /* a hook never fails the call */ }
         return {};
       }],
     };

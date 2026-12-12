@@ -1844,15 +1844,19 @@ export class BotSessionDriver implements SessionDriver {
       // A command that exits nonzero comes back as a failure (agent runtime 0.0.115, its text still ending `[exit N]`): it
       // gets all a command that exits 0 gets. Its text is read for the write-root notes, the model told the dropped roots in
       // the call's added context (a failure's result can't be replaced), the plugins' `tool.after` hooks and the observers
-      // see it as the text the model reads. A hook's replacement of a failure's text isn't applied, which the runtime can't.
-      // Only Bash: another tool's failure goes to none of them, as before (an observer reads a result as that tool's own).
+      // see it as the text the model reads. A hook's replacement of the text goes back as the failure hook's `updatedToolOutput`,
+      // as the success path returns it for PostToolUse. Only Bash: another tool's failure goes to none of them, as before (an observer reads a result as that tool's own).
+      let replaced: unknown;
       const bashFailure = input.tool_name === "Bash" && typeof said === "string" ? said : undefined;
       const droppedLine = bashFailure === undefined || remote ? undefined : droppedRootsLine(bashFailure);
       if (bashFailure !== undefined) {
         if (!remote) this.#logWriteRootNotes(bashFailure);
         const call = { name: "Bash", callId: input.tool_use_id ?? toolUseId ?? "" };
         const shown = droppedLine === undefined ? bashFailure : `${bashFailure}\n${droppedLine}`;
-        try { await this.#hooks.toolAfter(this.#hookSession, call, input.tool_input, shown, signal); } catch { /* a hook never fails the call */ }
+        try {
+          const changed = await this.#hooks.toolAfter(this.#hookSession, call, input.tool_input, shown, signal);
+          if (changed !== shown) replaced = changed;
+        } catch { /* a hook never fails the call */ }
         try { this.#d.observe?.toolResult?.(this.#ctx, "Bash", bashFailure, input.tool_input); } catch { /* an observer never fails the call */ }
       }
       const lines = input.tool_name === "Bash" ? [droppedLine, this.#elsewhereHint(input.tool_input, this.#ctx.computer), typeof said === "string" ? noNetworkHint(input.tool_input, said, true, this.#ctx.kind === "bot", remote) : undefined].filter((l): l is string => l !== undefined) : [];
@@ -1866,7 +1870,8 @@ export class BotSessionDriver implements SessionDriver {
       if (outside !== undefined) lines.push(outside);
       if (!remote && this.#homeHeldOnce(input.tool_name ?? "", input.tool_input)) lines.push(HOME_HELD_LINE);
       const hint = lines.length > 0 ? lines.join("\n") : undefined;
-      return hint === undefined ? {} : { hookSpecificOutput: { hookEventName: "PostToolUseFailure", additionalContext: hint } };
+      if (hint === undefined && replaced === undefined) return {};
+      return { hookSpecificOutput: { hookEventName: "PostToolUseFailure", ...(hint === undefined ? {} : { additionalContext: hint }), ...(replaced === undefined ? {} : { updatedToolOutput: replaced }) } };
     }
     await this.#dropCopy(input.tool_use_id ?? toolUseId ?? "");
     return { hookSpecificOutput: { hookEventName: "PostToolUseFailure", additionalContext: `${copy.path} was this computer's copy of ${copy.original}, made for this Read and removed now.` } };
