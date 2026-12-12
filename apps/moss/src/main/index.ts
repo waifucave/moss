@@ -886,6 +886,13 @@ function wireBridge(): void {
     }
     return r;
   });
+  // "Renew here instead": only right after the person's own click, for a sign-in's record id.
+  handle("moss:renew-here", (w, a) => {
+    const id = str(a.id, 600);
+    if (id === undefined || !/^(named|plugin):\S+$/.test(id)) return { ok: false, why: "Not a sign-in." };
+    if (!personPressed(w)) return { ok: false, why: "Renewing starts only right after your own click." };
+    return engine.renewHere(id);
+  });
   handle("moss:sign-out", (w, a) => {
     const pluginId = str(a.pluginId, 200);
     const index = typeof a.index === "number" && Number.isInteger(a.index) && a.index >= 0 && a.index < 32 ? a.index : undefined;

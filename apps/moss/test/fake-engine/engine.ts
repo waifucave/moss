@@ -122,7 +122,7 @@ export interface FakeEngine {
   devicesEvent(e: Record<string, unknown>): void;
   /** What `plugin.auth.list` adds to the Anthropic model plugin's one sign-in from now on (key sync's `from` and `renewsOn`);
    *  `emit` also sends `plugin_auth_changed`, as the engine does after a quiet moment when an origin moved. */
-  setAuthOrigin(o: { from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off" } }, emit?: boolean): void;
+  setAuthOrigin(o: { from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }, emit?: boolean): void;
   /** The account `account.status` answers from now on; `emit` also sends `account_changed`, as the engine does when the sign-in finishes. */
   setAccount(account: { signedIn: boolean; provider?: string; user?: { id: string; name?: string; email?: string } }, emit?: boolean): void;
   /** What `account.signIn` answers next: the page to open (default an https address), or a refusal's sentence. */
@@ -147,7 +147,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   const answered: { id: string; option: string; program: string }[] = [];
   let actingNow = false;
   let relay: { mode: "n0" | "off" | "custom"; url?: string } = { mode: "n0" };
-  let authOrigin: { from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off" } } = {};
+  let authOrigin: { from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } } = {};
   let account: { signedIn: boolean; provider?: string; user?: { id: string; name?: string; email?: string } } = { signedIn: true, provider: "email", user: { id: "u_1", name: "Sam", email: "sam@example.test" } };
   let signInAnswer: { url: string } | { refuse: string } = { url: "https://accounts.example.test/start" };
   let beforeList: (() => void) | undefined;
@@ -515,6 +515,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { state: typeof params.key === "string" ? "signed-in" : "signed-out", ...(typeof params.key === "string" ? {} : { authorizeUrl: "https://example.test/authorize" }) };
       case "plugin.auth.signOut":
         return { applied: false, card: "card_signout_000001" };
+      case "signins.renewHere":
+        return { state: "renewed" };
       case "bot.archived":
         piece("bots", method);
         return { bots: bots.archived() };

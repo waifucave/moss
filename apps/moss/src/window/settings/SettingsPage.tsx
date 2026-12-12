@@ -6,7 +6,7 @@
 // (`bot.pluginSettings`). A bot's voice is one of those, not a field of the bot. No control here is one plugin's.
 //
 // Every change calls the bridge straight from the person's click, change or Enter (main takes it only after a press).
-import { addedLine, renewsLine } from "../../shared/key-origin-text";
+import { addedLine, renewedNote, renewsLine } from "../../shared/key-origin-text";
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import { bridge, shortTime } from "../bridge";
 import { OpenSourceCard } from "./OpenSourceCard";
@@ -317,6 +317,14 @@ export function SignInRow(props: { row: SignIn; onChanged: () => void }) {
     setNote("ok" in res ? res.why : res.state === "signed-in" ? "Signed in." : "Finish signing in in your browser.");
     props.onChanged();
   };
+  // "Renew here instead": this computer renews the sign-in from now on (the renewing one is off); the row reads again.
+  const renewHere = async (id: string): Promise<void> => {
+    const b = bridge();
+    if (b.renewHere === undefined) { setNote("Renewing here isn't available in this version."); return; }
+    const res = await b.renewHere(id);
+    setNote("ok" in res ? res.why : renewedNote(res.state));
+    props.onChanged();
+  };
   const signOut = async (): Promise<void> => {
     setNote((await bridge().signOut(r.pluginId, r.index)) ? `Look for the card to confirm ${r.method === "api-key" ? "removing the key" : "signing out"}.` : "The engine didn't take it.");
   };
@@ -348,7 +356,10 @@ export function SignInRow(props: { row: SignIn; onChanged: () => void }) {
       {renews !== undefined ? (
         <p className="add__note ma2-key__note" data-key-renews>
           {renews.text}
-          {renews.signInHere === true ? <button type="button" className="text-button" data-key-sign-in-here onClick={() => void browser()}>Sign in here</button> : null}
+          {renews.renewHere !== undefined ? <button type="button" className="text-button" data-key-renew-here onClick={() => void renewHere(renews.renewHere!)}>Renew here instead</button> : null}
+          {renews.between}
+          {renews.signInHere === true ? <button type="button" className="text-button" data-key-sign-in-here onClick={() => void browser()}>{renews.renewHere !== undefined ? "sign in here" : "Sign in here"}</button> : null}
+          {renews.end}
         </p>
       ) : null}
       {note !== undefined ? <p className="add__note ma2-key__note" role="status">{note}</p> : null}

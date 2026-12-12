@@ -1113,7 +1113,7 @@ export class MossEngine {
     if (plugins !== undefined) {
       const rows: Exclude<SettingsView["signIns"], "waiting"> = [];
       for (const p of plugins.plugins.filter((x) => x.enabled)) {
-        const r = await this.client?.request<{ auth: { index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off" } }[] }>("plugin.auth.list", { id: p.id }, 5_000).catch(() => undefined);
+        const r = await this.client?.request<{ auth: { index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[] }>("plugin.auth.list", { id: p.id }, 5_000).catch(() => undefined);
         for (const a of r?.auth ?? []) rows.push({ pluginId: p.id, name: textOf(p.name), index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}), ...(a.from !== undefined ? { from: a.from } : {}), ...(a.renewsOn !== undefined ? { renewsOn: a.renewsOn } : {}) });
       }
       signIns = rows;
@@ -1241,6 +1241,17 @@ export class MossEngine {
       return await client.request<{ state: string; authorizeUrl?: string }>("plugin.auth.signIn", { id: pluginId, index, ...(key !== undefined ? { key } : {}) }, 30_000);
     } catch (err) {
       return { ok: false, why: notServed(err) ? "Signing in isn't served by this engine yet." : "The engine didn't take the sign-in." };
+    }
+  }
+
+  /** The person's "Renew here instead" (`signins.renewHere`), by the sign-in's record id. */
+  async renewHere(id: string): Promise<{ state: "renewed" | "sign-in" | "failed" } | { ok: false; why: string }> {
+    const client = this.client;
+    if (client === undefined) return { ok: false, why: "MOSS isn't connected to its engine." };
+    try {
+      return await client.request<{ state: "renewed" | "sign-in" | "failed" }>("signins.renewHere", { id }, 90_000);
+    } catch (err) {
+      return { ok: false, why: notServed(err) ? "Renewing here isn't served by this engine yet." : "The engine didn't renew it." };
     }
   }
 

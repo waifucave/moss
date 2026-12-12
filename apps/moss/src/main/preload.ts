@@ -85,6 +85,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     setPermission: (server, tool, permission) => ipcRenderer.invoke("moss:set-permission", { server, tool, permission }),
     signIn: (pluginId, index, key) => ipcRenderer.invoke("moss:sign-in", { pluginId, index, ...(key !== undefined ? { key } : {}) }),
     signOut: (pluginId, index) => ipcRenderer.invoke("moss:sign-out", { pluginId, index }),
+    renewHere: (id) => ipcRenderer.invoke("moss:renew-here", { id }),
     accountSignIn: (provider) => ipcRenderer.invoke("moss:account-sign-in", { provider }),
     accountSignOut: () => ipcRenderer.invoke("moss:account-sign-out"),
     botRecord: (id) => ipcRenderer.invoke("moss:bot-record", { id }),
