@@ -169,7 +169,7 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
     }
   });
 
-  test("the person's message to a bot whose conversation runs on the other engine arrives there once, and the engine they sent it through holds nothing", async () => {
+  test("the person's message to a bot whose conversation runs on the other engine arrives there once, and the engine they sent it through starts no turn for it", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-m12-door-")));
     // The bots come from plugins here, as the bot side's own rows have them (the engines read the source as they start).
     const was = process.env["MOSS_BOT_SOURCE"];
