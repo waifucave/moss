@@ -514,6 +514,10 @@ export async function creativePreviewStep(ctx: ExampleCtx): Promise<string> {
     const svg = (await inLayer<boolean>(ctx, "!!document.querySelector('[data-creative-preview]:not([data-creative-open])')")) !== undefined;
     out(`svg_preview_from_creative=${svg}`);
     if (svg) fail("the plugin offers a preview for an .svg (the stock preview must stay)");
+    // ...and the stock preview is what shows: the Files panel's preview region for this file is there, drawn by the app.
+    const stock = await inTreeHas(ctx, ".cl-files__preview");
+    out(`svg_stock_preview_shown=${stock}`);
+    if (!stock) fail("the Files panel shows no preview region for the .svg");
     // An .ai has no preview of the plugin's, but Files offers its way in: "Open in Vector", pressed.
     await selectInFiles(ctx, ART_AI);
     const aiPreview = (await inLayer<boolean>(ctx, "!!document.querySelector('[data-creative-preview]:not([data-creative-open])')")) !== undefined;
