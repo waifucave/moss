@@ -10,7 +10,7 @@
 //   own log (`command_approval_asked`: the call id, the card id, the tool, the exact input as canonical JSON, the real
 //   working folder, the computer, the level it was judged at, the task id it runs under once allowed, and the request to
 //   raise again), and the call is refused at once with fixed words (`waitingReply`). At most `WAITING_MAX` commands wait
-//   in one conversation; the same exact command asked again while it waits gets `ALREADY_WAITING_REPLY` and no second card.
+//   in one conversation; the same exact command asked again while it waits gets `alreadyWaitingReply` and no second card.
 // * **The card** outlives its turn: a turn's end, the person's interrupt, a failed turn, a quit and a restart leave it
 //   open (`restore` raises it again at the start, from the log), and it never expires. It is withdrawn only when the bot
 //   is removed or archived (`forgetBot`) or its conversation deleted (`forgetSession`). An ordinary command's card shows
@@ -88,11 +88,21 @@ export const ANSWER_LABEL = "Command approval";
 /** The task id an allowed command runs under: `apr_` and 12 hex digits. */
 export const APPROVED_TASK_ID = /^apr_[0-9a-f]{12}$/;
 
-/** What the bot is told at the call, for an ordinary command: `taskId` is the id `TaskStop` takes while it runs. */
-export function waitingReply(taskId: string): string {
-  return `Waiting for the person's approval; the command has not run. If they allow it, it runs by itself in the background and its output arrives as a message; if they decline, a message says so. Don't run it again yourself. Carry on with what doesn't depend on it, or end your turn. While it runs, TaskStop with the id ${taskId} stops it.`;
+/** Where an allowed command runs, for the bot: the folder, and that a `cd` of an earlier call doesn't carry over (the
+ *  shell's folder isn't known to MOSS: it runs in the folder the conversation started in). */
+function runsIn(cwd: string): string {
+  return `It runs in ${cwd}: a cd from an earlier call doesn't carry over, so a command that needs another folder names it (cd <folder> && …).`;
 }
-export const ALREADY_WAITING_REPLY = "Already waiting for the person's answer on this command; it has not run. If they allow it, it runs by itself in the background and its output arrives as a message; if they decline, a message says so. Don't run it again yourself. Carry on with what doesn't depend on it, or end your turn.";
+
+/** What the bot is told at the call, for an ordinary command: `taskId` is the id `TaskStop` takes while it runs; `cwd`
+ *  the folder it runs in. */
+export function waitingReply(taskId: string, cwd: string): string {
+  return `Waiting for the person's approval; the command has not run. If they allow it, it runs by itself in the background and its output arrives as a message; if they decline, a message says so. ${runsIn(cwd)} Don't run it again yourself. Carry on with what doesn't depend on it, or end your turn. While it runs, TaskStop with the id ${taskId} stops it.`;
+}
+/** What the bot is told when it asks again for an ordinary command still waiting: `cwd` the folder it runs in. */
+export function alreadyWaitingReply(cwd: string): string {
+  return `Already waiting for the person's answer on this command; it has not run. If they allow it, it runs by itself in the background and its output arrives as a message; if they decline, a message says so. ${runsIn(cwd)} Don't run it again yourself. Carry on with what doesn't depend on it, or end your turn.`;
+}
 /** M4's words, kept for a command outside the sandbox, which the bot runs again itself once allowed. */
 export const WAITING_REPLY_OUTSIDE = "Waiting for the person's approval; the command has not run. Carry on with what doesn't depend on it, or end your turn. When they answer you get a message; if they allow it, run exactly the same command again (in the same folder) and it runs without asking.";
 export const ALREADY_WAITING_REPLY_OUTSIDE = "Already waiting for the person's answer on this command; it has not run. Carry on with what doesn't depend on it, or end your turn; their answer comes to you as a message.";
@@ -142,7 +152,7 @@ export function durationWords(ms: number): string {
 export type RunHow = "exited" | "timed-out" | "refused" | "bot" | "paused" | "moved" | "cut-off";
 
 /** The bot's one message for a started command's end: MOSS's line, the command, then what it printed between tags. */
-export function resultMessage(tool: string, command: string, end: { how: RunHow; code?: number; ms?: number; limitMs?: number; reason?: string; run?: Pick<ApprovedRunEnd, "output" | "file" | "note"> }): string {
+export function resultMessage(tool: string, command: string, end: { how: RunHow; code?: number; ms?: number; limitMs?: number; reason?: string; cwd?: string; run?: Pick<ApprovedRunEnd, "output" | "file" | "note"> }): string {
   const after = end.ms === undefined ? "" : ` (after ${durationWords(end.ms)})`;
   const head = end.how === "exited" ? `The ${tool} command the person allowed finished (exit ${end.code ?? "unknown"}, in ${durationWords(end.ms ?? 0)}):`
     : end.how === "timed-out" ? `The ${tool} command the person allowed ran past its time limit${end.limitMs === undefined ? "" : ` (${durationWords(end.limitMs)})`} and was ended${after}:`
@@ -152,6 +162,7 @@ export function resultMessage(tool: string, command: string, end: { how: RunHow;
     : end.how === "cut-off" ? `The ${tool} command the person allowed was cut off when MOSS stopped while it ran; it was not run again. What it printed until then is below:`
     : `The ${tool} command the person allowed could not start (${end.reason ?? "the sandbox refused it"}); it did not run:`;
   const lines = [head, fenced(tool, command)];
+  if (end.cwd !== undefined && end.how !== "refused") lines.push(`It ran in ${end.cwd}.`);
   const run = end.run;
   if (run !== undefined && end.how !== "refused") {
     if (run.output === "") lines.push("It printed nothing.");
@@ -584,7 +595,7 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
     const ms = o.clock.now() - at;
     const how: RunHow = why === "bot" || why === "paused" || why === "moved" ? why : end.kind === "timeout" ? "timed-out" : end.kind === "refused" ? "refused" : "exited";
     const command = commandOfInput(a.input);
-    const text = resultMessage(a.tool, command, { how, ms, limitMs: o.runs?.limitMs, ...(end.code === undefined ? {} : { code: end.code }), ...(end.reason === undefined ? {} : { reason: end.reason }), run: end });
+    const text = resultMessage(a.tool, command, { how, ms, limitMs: o.runs?.limitMs, cwd: a.cwd, ...(end.code === undefined ? {} : { code: end.code }), ...(end.reason === undefined ? {} : { reason: end.reason }), run: end });
     const approval = how === "exited" ? noteOf(a, "finished", { exitCode: end.code ?? -1 })
       : how === "timed-out" ? noteOf(a, "timed-out")
       : how === "bot" ? noteOf(a, "stopped", { stoppedBy: "bot" })
@@ -738,7 +749,7 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
       const key = keyOf(tool, canonical, cwd);
       for (const id of state.open) {
         const a = state.asked.get(id);
-        if (a !== undefined && keyOf(a.tool, a.input, a.cwd) === key) return rerunGrant(a) ? ALREADY_WAITING_REPLY_OUTSIDE : ALREADY_WAITING_REPLY;
+        if (a !== undefined && keyOf(a.tool, a.input, a.cwd) === key) return rerunGrant(a) ? ALREADY_WAITING_REPLY_OUTSIDE : alreadyWaitingReply(a.cwd);
       }
       if (state.open.size >= WAITING_MAX) return tooManyWaitingReply(state.open.size);
       const sentence = outside ? CARD_SENTENCE_OUTSIDE : CARD_SENTENCE;
@@ -763,7 +774,7 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
       }
       state.asked.set(callId, a);
       state.open.add(callId);
-      return taskId === undefined ? WAITING_REPLY_OUTSIDE : waitingReply(taskId);
+      return taskId === undefined ? WAITING_REPLY_OUTSIDE : waitingReply(taskId, cwd);
     },
     async restore(sessionId) {
       if (o.host.get(sessionId)?.kind !== "bot") return { raised: 0, delivered: 0 };
@@ -801,7 +812,7 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
           const soFar = o.runs?.runner.soFar({ sessionId, bot: a.request.bot, taskId: started.taskId });
           conclude(sessionId, callId, FINISHED_EVENT, {
             task: started.taskId, status: "stopped", approval: noteOf(a, "cut-off"),
-            text: resultMessage(a.tool, commandOfInput(a.input), { how: "cut-off", ...(soFar === undefined ? {} : { run: soFar }) }),
+            text: resultMessage(a.tool, commandOfInput(a.input), { how: "cut-off", cwd: a.cwd, ...(soFar === undefined ? {} : { run: soFar }) }),
           }, { taskId: started.taskId, how: "cut-off" });
         } else notRun(sessionId, a, "MOSS restarted after the person allowed it and before it started");
         delivered++;

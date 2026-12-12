@@ -15,9 +15,9 @@ import type { BotSessionContext } from "../service";
 import type { MainComputer } from "../main-computer";
 import type { ApprovedRunEnd, ApprovedRunJob, ApprovedRunner } from "../approved-run";
 import {
-  ALREADY_WAITING_REPLY, ALREADY_WAITING_REPLY_OUTSIDE, ANSWERED_EVENT, ANSWER_LABEL, APPROVED_TASK_ID, ASKED_EVENT, CARD_SENTENCE, CARD_SENTENCE_OUTSIDE, FINISHED_EVENT,
+  ALREADY_WAITING_REPLY_OUTSIDE, ANSWERED_EVENT, ANSWER_LABEL, APPROVED_TASK_ID, ASKED_EVENT, CARD_SENTENCE, CARD_SENTENCE_OUTSIDE, FINISHED_EVENT,
   FOLDER_ROW, GRANT_TTL_MS, LAPSED_EVENT, NOT_RUN_EVENT, STARTED_EVENT, USED_EVENT, WAITING_MAX, WAITING_REPLY_OUTSIDE, WITHDRAWN_EVENT,
-  answerMessage, deferredCommands, deliveryIdOf, durationWords, lapsedDeliveryIdOf, lapsedMessage, notRunMessage, resultDeliveryIdOf, resultMessage, tooManyWaitingReply, waitingReply,
+  alreadyWaitingReply, answerMessage, deferredCommands, deliveryIdOf, durationWords, lapsedDeliveryIdOf, lapsedMessage, notRunMessage, resultDeliveryIdOf, resultMessage, tooManyWaitingReply, waitingReply,
 } from "../deferred-commands";
 import { CORE_ONLY_EVENT_TYPES } from "../../sessions/durable-host";
 import { ALPHA_FOLDER, boot, pluginFromFolder, removeTemps, tempDir } from "./fixtures";
@@ -104,12 +104,12 @@ describe("a bot's command that needs the person doesn't hold its turn", () => {
     const w = await world();
     const r = await w.call("Bash", cmd("rm -rf build"));
     const taskId = taskIdOf(r.message)!;
-    expect(r).toEqual({ behavior: "deny", message: waitingReply(taskId) });
-    expect(r.message).toStartWith("Waiting for the person's approval; the command has not run. If they allow it, it runs by itself in the background and its output arrives as a message; if they decline, a message says so. Don't run it again yourself. Carry on with what doesn't depend on it, or end your turn.");
+    const cwd = realpathSync(w.ctx.paths.scratch);
+    expect(r).toEqual({ behavior: "deny", message: waitingReply(taskId, cwd) });
+    expect(r.message).toStartWith("Waiting for the person's approval; the command has not run. If they allow it, it runs by itself in the background and its output arrives as a message; if they decline, a message says so. ");
     expect(w.cards()).toHaveLength(1);
     expect(w.cards()[0]!.expiresAt).toBeNull();
     expect(JSON.stringify(w.cards()[0]!.fields.reason)).toContain(CARD_SENTENCE);
-    const cwd = realpathSync(w.ctx.paths.scratch);
     expect(w.cards()[0]!.fields.detail).toEqual({ type: "rows", rows: [{ label: FOLDER_ROW, value: cwd }] });
     const asked = w.events(ASKED_EVENT);
     expect(asked).toHaveLength(1);
@@ -197,6 +197,27 @@ describe("a bot's command that needs the person doesn't hold its turn", () => {
     await w.shutdown();
   });
 
+  test("the bot is told the folder an allowed command runs in, and that a cd from an earlier call doesn't carry over", async () => {
+    const w = await world();
+    const cwd = realpathSync(w.ctx.paths.scratch);
+    const first = (await w.call("Bash", cmd("make deploy"))).message!;
+    const folder = `It runs in ${cwd}: a cd from an earlier call doesn't carry over, so a command that needs another folder names it (cd <folder> && …).`;
+    expect(first).toContain(folder);
+    expect((await w.call("Bash", cmd("make deploy"))).message).toContain(folder);
+    expect(waitingReply("apr_0123456789ab", "/s/alpha")).toBe("Waiting for the person's approval; the command has not run. If they allow it, it runs by itself in the background and its output arrives as a message; if they decline, a message says so. It runs in /s/alpha: a cd from an earlier call doesn't carry over, so a command that needs another folder names it (cd <folder> && …). Don't run it again yourself. Carry on with what doesn't depend on it, or end your turn. While it runs, TaskStop with the id apr_0123456789ab stops it.");
+    expect(alreadyWaitingReply("/s/alpha")).toContain("It runs in /s/alpha: a cd from an earlier call doesn't carry over");
+    // Its end names the folder it ran in; one that couldn't start doesn't.
+    expect(resultMessage("Bash", "make", { how: "exited", code: 0, ms: 1, cwd: "/s/alpha", run: { output: "" } })).toBe("The Bash command the person allowed finished (exit 0, in 0.0 s):\n```sh\nmake\n```\nIt ran in /s/alpha.\nIt printed nothing.");
+    expect(resultMessage("Bash", "make", { how: "refused", cwd: "/s/alpha", reason: "no sandbox" })).not.toContain("It ran in");
+    await w.answer(w.cards()[0]!, "approve");
+    await flush();
+    expect(w.jobs[0]!.job.cwd).toBe(cwd);
+    w.jobs[0]!.done({ kind: "exited", code: 0, output: "ok" });
+    await flush();
+    expect(w.results()[0]!.text).toContain(`It ran in ${cwd}.`);
+    await w.shutdown();
+  });
+
   test("the words leave no doubt: each end says how it ended, the command, and what it printed as data", () => {
     expect(answerMessage("Bash", "make deploy", false)).toStartWith("The person declined your Bash command; it did not run");
     expect(notRunMessage("Bash", "make", "its working folder (/x) is gone")).toBe("The person allowed your Bash command, but it did not run: its working folder (/x) is gone. Ask again if you still need it:\n```sh\nmake\n```");
@@ -218,7 +239,7 @@ describe("a bot's command that needs the person doesn't hold its turn", () => {
   test("two devices answering run it once: the second answer is refused and nothing more starts or is told", async () => {
     const w = await world();
     await w.call("Bash", cmd("make deploy"));
-    expect((await w.call("Bash", cmd("make deploy"))).message).toBe(ALREADY_WAITING_REPLY);
+    expect((await w.call("Bash", cmd("make deploy"))).message).toBe(alreadyWaitingReply(realpathSync(w.ctx.paths.scratch)));
     expect(w.cards()).toHaveLength(1);
     const card = w.cards()[0]!;
     expect(await w.answer(card, "approve")).toBe("accepted");
@@ -744,7 +765,7 @@ describe("answers that can't be kept", () => {
     expect(w.results()).toHaveLength(0);
     expect(w.cards()).toHaveLength(1);
     expect(w.cards()[0]!.id).not.toBe(first.id);
-    expect((await w.call("Bash", cmd("make deploy"))).message).toBe(ALREADY_WAITING_REPLY);
+    expect((await w.call("Bash", cmd("make deploy"))).message).toBe(alreadyWaitingReply(realpathSync(w.ctx.paths.scratch)));
     await w.answer(w.cards()[0]!, "approve");
     await flush();
     expect(w.events(ANSWERED_EVENT)).toHaveLength(1);
