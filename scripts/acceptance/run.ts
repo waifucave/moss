@@ -87,7 +87,9 @@ import { NOT_AVAILABLE_YET } from "../../packages/protocol/src/plugins";
 import { PRESENCE_REFRESH_MS } from "../../packages/protocol/src/surfaces";
 import { diagnoseNoAnswer } from "./rpc-timeout-diagnosis";
 import { runInspection } from "./paint-retry";
-import { MossClient, RpcError, hello, watchSlowRequests } from "./client";
+import { MossClient, RpcError, hello, watchSlowRequests, watchTimeouts } from "./client";
+import { procState } from "./proc-state";
+import { writeOut } from "./write-out";
 import { engineLogTailsIn } from "./log-tail";
 import { coreEndpoint, killTree } from "./win";
 import { BRIDGE_ECHO, CHILD_REPORT, netCommand, newestDirective as newestDirectiveOf, REVIEW_MARK, startFakeAnthropic, type FakeProvider } from "./fake-anthropic";
@@ -461,6 +463,45 @@ esac
 `, { mode: 0o700 });
 
 const children: { name: string; proc: ChildProcess }[] = [];
+// An engine that answers nothing (a Linux chain row: every request unanswered for about 100 s at load 3.6, a hello on a new
+// connection too, while "app.ping silences: 0" held, the engine sending those pings itself): each of the first timeouts, at most
+// one look in 15 s and six in a run, reads what the run's live engines were doing over the next second (proc-state.ts): "state R,
+// 0.97 s CPU in 1.0 s" is synchronous work in the engine, "state S, ... waits in do_wait" a synchronous child or call. Not on Windows.
+let stateLooks = 0;
+let lastStateLook = 0;
+/** Engines started under the supervisor (supervise.ts): the pid the run holds is the supervisor's, so its children are read too. */
+const supervisedPids = new Set<number>();
+watchTimeouts((what) => {
+  if (process.platform === "win32" || stateLooks >= 6 || Date.now() - lastStateLook < 15_000) return;
+  const engines = children.filter((c) => /^daemon/.test(c.name) && alive(c.proc) && c.proc.pid !== undefined);
+  if (engines.length === 0) return;
+  stateLooks++;
+  lastStateLook = Date.now();
+  const n = stateLooks;
+  for (const e of engines) {
+    const pid = e.proc.pid!;
+    const pids = supervisedPids.has(pid) ? [pid, ...processTable().filter((x) => x.ppid === pid).map((x) => x.pid).slice(0, 2)] : [pid];
+    for (const p of pids) {
+      void procState(p).then((line) => {
+        if (line !== undefined) say(`${what}: the engine ${e.name}${p === pid ? "" : `'s child`} (pid ${p}) over the next second: ${line} (look ${n} of at most 6)`);
+      });
+    }
+  }
+});
+// A daemon that ended (the run ended it, or it ended itself), on a CI runner where the engine says when its loop ran late
+// (MOSS_ACCEPT_DIAGNOSE): its own [loop] lines (loop-watch.ts) into the run's progress, so they are read without the kept logs.
+// At most 40 per daemon and 400 in a run.
+let loopLinesShown = 0;
+function printLoopLines(name: string, log: string): void {
+  let lines: string[];
+  try { lines = readFileSync(log, "utf8").split(/\r?\n/).filter((l) => l.includes("[loop] ")); } catch { return; }
+  if (lines.length === 0) { say(`${name} ended: its [loop] lines: none`); return; }
+  const room = Math.max(0, Math.min(40, 400 - loopLinesShown));
+  const shown = room === 0 ? [] : lines.slice(-room);
+  loopLinesShown += shown.length;
+  const which = shown.length === lines.length ? "" : shown.length === 0 ? ", none shown: the run's 400 are used" : `, the last ${shown.length}`;
+  say(`${name} ended: its [loop] lines (${lines.length}${which})${shown.map((l) => `\n  ${l.slice(0, 300)}`).join("")}`);
+}
 let fake: FakeProvider | undefined;
 /** The user's own Google endpoint (`providers.google.baseUrl`): the code-adapter clause's provider. */
 let gemini: FakeGemini | undefined;
@@ -539,6 +580,7 @@ function startChild(name: string, cmd: string, args: string[], env: Record<strin
   const proc = spawn(cmd, args, { cwd, env, detached: true, windowsHide: true, stdio: ["ignore", fd, fd] });
   closeSync(fd);
   children.push({ name, proc });
+  if (diagnosing() && /^daemon/.test(name)) proc.once("exit", () => printLoopLines(name, log));
   // On a CI runner: an app (one with a DevTools port) that stops answering for 2 s is looked at while it is stuck (stall-watch.ts).
   const port = /--remote-debugging-port=(\d+)/.exec(args.join(" "))?.[1];
   if (diagnosing() && port !== undefined && proc.pid !== undefined) watchAppStall({ name, pid: proc.pid, port: Number(port), logs, say, alive: () => alive(proc) });
@@ -1076,13 +1118,14 @@ async function startDaemonProc(extraEnv: Record<string, string> = {}, supervised
     started = startChild(`daemon-${daemonRun}`, binary ?? packagedCore(), supervised ? ["supervise"] : ["daemon", "run"], { ...packagedEnv, ...(outsideWorld === undefined ? {} : { MOSS_TEST_OUTSIDE_WORLD: outsideWorld.spec }) });
   }
   lastDaemonLog = started.log;
+  if (supervised && started.proc.pid !== undefined) supervisedPids.add(started.proc.pid);
   const socket = coreEndpoint(home);
   const tokenFile = join(home, "run", "app.token");
   await until("the daemon's socket and app token", 120_000, async () => {
     if (!alive(started.proc)) fail(`the daemon exited (${started.proc.exitCode ?? started.proc.signalCode}): ${lastLines(started.log)}`);
     // A Windows endpoint is a named pipe, which is no file: the connect below is its only look.
     if ((process.platform !== "win32" && !existsSync(socket)) || !existsSync(tokenFile)) return undefined;
-    try { (await MossClient.connect(socket, 1_000)).close(); return true; } catch { return undefined; }
+    try { (await MossClient.connect(socket, 1_000, false)).close(); return true; } catch { return undefined; }
   }, 500);
   lastDaemon = started;
   // A registry the run holds shut (the cold starts' delay) lists nothing before it opens: the wait starts there.
@@ -4419,14 +4462,14 @@ async function computersRun(): Promise<void> {
         await until("Beta's socket, app token and harness token", 120_000, async () => {
           if (!alive(b.proc)) fail(`Beta's daemon exited: ${lastLines(b.log)}`);
           if (!existsSync(join(betaHome, "run", "app.token")) || !existsSync(join(betaHome, "run", HARNESS_TOKEN_FILE))) return undefined;
-          try { (await MossClient.connect(coreEndpoint(betaHome), 1_000)).close(); return true; } catch { return undefined; }
+          try { (await MossClient.connect(coreEndpoint(betaHome), 1_000, false)).close(); return true; } catch { return undefined; }
         });
       } catch (e) {
         // Still running but not ready: its own last lines say where its start stands.
         if (alive(b.proc)) {
           // What the wait looks for, and which of it is there: the endpoint it connects to and the two token files.
           const tokenAt = (f: string) => { const p = join(betaHome, "run", f); return `${p} (${existsSync(p) ? "there" : "missing"})`; };
-          const reach = await MossClient.connect(coreEndpoint(betaHome), 1_000).then((cl) => { cl.close(); return "connects"; }, (err: unknown) => `does not connect (${why(err)})`);
+          const reach = await MossClient.connect(coreEndpoint(betaHome), 1_000, false).then((cl) => { cl.close(); return "connects"; }, (err: unknown) => `does not connect (${why(err)})`);
           console.error(`acceptance: Beta's wait looked for: the endpoint ${coreEndpoint(betaHome)}, which ${reach}; the app token ${tokenAt("app.token")}; the harness token ${tokenAt(HARNESS_TOKEN_FILE)}`);
           console.error(`acceptance: Beta's engine is running but not ready; its last lines:\n${readLog(b.log).trim().split("\n").slice(-40).join("\n")}`);
         }
@@ -8831,16 +8874,20 @@ if (rowsOut !== undefined) writeFileSync(rowsOut, JSON.stringify(rows));
 // A FAIL in any step but the ones whose state the upgrade reads (OLD_HALF_STATE_STEPS) is not asserted on the old build.
 if (oldHalf) rows.splice(0, rows.length, ...rows.map(oldHalfRow));
 const w = Math.max(...rows.map((r) => r.name.length));
-console.log(`\nMOSS acceptance (${target}${appBundle ? `: ${appBundle}` : ""})\n`);
+// The table is written as one piece and the run waits for it to leave before it exits: on Windows a pipe's output still pending at
+// process.exit was dropped, and a unit whose rows had all passed was judged "the run printed no table rows".
+const tableLines: string[] = [];
+tableLines.push(`\nMOSS acceptance (${target}${appBundle ? `: ${appBundle}` : ""})\n`);
 // Each row's seconds (since the previous result in its run or shard: rows whose turns ran earlier and were recorded
 // together at the end read short) and, in a sharded run, its shard.
 const secs = (r: TimedRow) => (r.seconds === undefined ? "-" : `${r.seconds.toFixed(1)} s`).padStart(8);
-console.log(`| # | step${" ".repeat(w - 4)} | result  |        s | shard  | first failing call / detail`);
-console.log(`|---|${"-".repeat(w + 2)}|---------|----------|--------|----------------------------`);
-for (const r of rows) console.log(`| ${r.n} | ${r.name.padEnd(w)} | ${r.status.padEnd(7)} | ${secs(r)} | ${(r.shard ?? "-").padEnd(6)} | ${r.detail}`);
+tableLines.push(`| # | step${" ".repeat(w - 4)} | result  |        s | shard  | first failing call / detail`);
+tableLines.push(`|---|${"-".repeat(w + 2)}|---------|----------|--------|----------------------------`);
+for (const r of rows) tableLines.push(`| ${r.n} | ${r.name.padEnd(w)} | ${r.status.padEnd(7)} | ${secs(r)} | ${(r.shard ?? "-").padEnd(6)} | ${r.detail}`);
 const bad = rows.filter((r) => r.status !== "PASS").length;
-console.log(`\n${rows.length - bad}/${rows.length} passed`);
+tableLines.push(`\n${rows.length - bad}/${rows.length} passed`);
 const slow = slowest(rows, 5);
-if (slow.length > 0) console.log(`slowest: ${slow.map((r) => `${r.n} (${r.seconds!.toFixed(0)} s${r.shard !== undefined ? `, ${r.shard}` : ""}) ${r.name.slice(0, 50)}`).join("; ")}`);
-for (const line of shardSummary) console.log(line);
+if (slow.length > 0) tableLines.push(`slowest: ${slow.map((r) => `${r.n} (${r.seconds!.toFixed(0)} s${r.shard !== undefined ? `, ${r.shard}` : ""}) ${r.name.slice(0, 50)}`).join("; ")}`);
+for (const line of shardSummary) tableLines.push(line);
+await writeOut(`${tableLines.join("\n")}\n`);
 process.exit(code !== 0 ? code : bad > 0 ? 1 : 0);
