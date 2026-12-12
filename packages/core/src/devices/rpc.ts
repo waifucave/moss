@@ -604,10 +604,11 @@ const mainCard = (name: string): ApprovalRequest => ({
 });
 
 /** Makes this computer the main one: at once from the user's terminal, otherwise once its card is approved. */
-async function chooseHere(main: NonNullable<DevicesMethodsDeps["main"]>, openCard: CardOpener, name: string, terminal: boolean, log?: (line: string) => void): Promise<ChangeResult> {
+async function chooseHere(main: NonNullable<DevicesMethodsDeps["main"]>, openCard: CardOpener, name: string, terminal: boolean, log?: (line: string) => void, fromPeer = false): Promise<ChangeResult> {
   // A choice that can't move the lease here is refused where it was made, with the sentence saying why and what to do,
-  // before any card opens (the person's yes would move nothing).
-  await said(main.coordinator.checkChooseSelf());
+  // before any card opens (the person's yes would move nothing). Made on another computer, the sentence is read there,
+  // so it names this one.
+  await said(main.coordinator.checkChooseSelf(fromPeer ? name : undefined));
   if (terminal) {
     await said(main.coordinator.chooseSelf());
     return { applied: true };
@@ -646,7 +647,7 @@ export function mountMainChoiceRequests(o: {
     const d = o.registry.get(from);
     if (!d || d.revokedAt !== undefined || !d.runsCore) throw new ContractError("refused", "only a paired computer asks");
     const self = o.registry.self();
-    return chooseHere(o.main, o.openCard, self.name, false, o.log);
+    return chooseHere(o.main, o.openCard, self.name, false, o.log, true);
   });
 }
 
