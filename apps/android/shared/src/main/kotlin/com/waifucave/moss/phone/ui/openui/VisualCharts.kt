@@ -155,7 +155,7 @@ private fun VisualChart(kind: VisualStrings.ChartKind, labels: List<String>, ser
                 drawText(laid, topLeft = Offset(left - 6.dp.toPx() - laid.size.width, y(t) - laid.size.height / 2f))
             }
             for (i in 0 until count) {
-                val laid = measurer.measure(ChartMath.short(names[i], band / density), tick, softWrap = false)
+                val laid = measurer.measure(ChartMath.short(names[i], (band / density).toDouble()), tick, softWrap = false)
                 drawText(laid, topLeft = Offset(x(i) - laid.size.width / 2f, size.height - bottom + 6.dp.toPx()))
             }
             if (kind == VisualStrings.ChartKind.bar) {
