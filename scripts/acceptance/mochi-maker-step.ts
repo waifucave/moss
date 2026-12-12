@@ -15,7 +15,7 @@
 //
 // It passes only with the editor's download wired (the plugin's manifest `downloads`, `downloads.read` of its `index.html`,
 // the panel loading from the download's base).
-import { callTurn, clickTree, fail, layerDocs, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { callTurn, clickTree, fail, layerDocs, openOwnPanel, pressOwnPanel, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 
 export const MOCHI_MAKER_STEP = "the Mochi Maker panel is drawn in a coding session's tab and boots the editor from the plugin's download; one bot tool call (mochi_run) adds a parameter to the open model and a second (mochi_query) reads it back";
 
@@ -46,14 +46,8 @@ export async function mochiMakerStep(ctx: ExampleCtx): Promise<string> {
   done.push("a coding session's tab is up");
 
   // 2. The panel's button, then the editor in its frame.
-  const button = "button[aria-label=\"Mochi Maker\"], button[title=\"Mochi Maker\"]";
-  const pressed = await until("the Mochi Maker panel's button in the session's tab", 60_000, async () => {
-    for (const d of await treeDocs(cdp)) {
-      const c = await cdp.centerOf(d.session, button).catch(() => undefined);
-      if (c !== undefined) { await cdp.click(d.session, c.x, c.y); return true; }
-    }
-    return undefined;
-  });
+  // The panel's button, or its place in the Other panels menu (the bar gives a button of its own to the first three added panels only).
+  const pressed = await openOwnPanel(cdp, "Mochi Maker", 60_000).then(() => true);
   if (pressed !== true) fail("the panel's button was not pressed");
   const layer = await until("the editor booted in the panel (window.mochi in its frame)", 240_000, async () => {
     for (const d of await layerDocs(cdp, PLUGIN)) {
@@ -95,13 +89,7 @@ export async function mochiMakerStep(ctx: ExampleCtx): Promise<string> {
     }
     return undefined;
   };
-  const toggle = async (): Promise<boolean> => {
-    for (const d of await treeDocs(cdp)) {
-      const c = await cdp.centerOf(d.session, button).catch(() => undefined);
-      if (c !== undefined) { await cdp.click(d.session, c.x, c.y); return true; }
-    }
-    return false;
-  };
+  const toggle = (): Promise<boolean> => pressOwnPanel(cdp, "Mochi Maker");
   if (!(await toggle())) fail("the panel's button was not found to close the panel");
   const said = await until("the shell's question before the panel with unsaved work closes", 20_000, async () => (await asked()),
     async () => `the panel's frames: ${(await layerDocs(cdp, PLUGIN)).length}`);
