@@ -856,7 +856,7 @@ export class AgentPeers {
         // Removed: this side no longer has it paired, or the other side revoked this one (`detail.revoked`). A computer that
         // doesn't know this device yet (`detail.unpaired`, as one that just restarted can say) is tried through the window.
         if (isContractError(err, "refused") && err.detail?.revoked === true) {
-          throw new ContractError("refused", `Not delivered: ${computer} was removed from your computers`, { computer, notDelivered: true, why: `${computer} was removed from your computers` });
+          throw new ContractError("refused", `Not delivered: ${computer} was removed from your computers`, { computer, notDelivered: true, removed: true, why: `${computer} was removed from your computers` });
         }
         // Not reached: the window decides.
       }

@@ -149,5 +149,38 @@ describe("the person's message to a bot that runs on another computer", () => {
       expect(Date.now() - at).toBeLessThan(1_200);
       expect(t.asked).toEqual([]);
     });
+
+    /** A computer that serves no door for the person's message, after `afterMs`; its delivery door (the older-MOSS probe) never answers. */
+    function noDoor(o: { afterMs: number }) {
+      const asked: { method: string; timeoutMs: number }[] = [];
+      const link = {
+        request: (method: string, _p: unknown, x?: { timeoutMs?: number }) => new Promise<never>((_r, reject) => {
+          asked.push({ method, timeoutMs: x?.timeoutMs ?? -1 });
+          if (method === "peer.session.send") setTimeout(() => reject(new ContractError("not_found", "this computer serves no `peer.session.send`")), o.afterMs);
+          else setTimeout(() => reject(new ContractError("timeout", "no answer")), x?.timeoutMs ?? 60_000);
+        }),
+      };
+      const transport = { connect: async () => link } as unknown as Parameters<typeof linkBotRelay>[0]["transport"];
+      return { asked, relay: linkBotRelay({ transport, registry, self: () => "Laptop", userAnswerMs: 500 }) };
+    }
+
+    test("the older-MOSS probe is held to what is left of the limit: a delivery door that never answers is read as asleep inside it", async () => {
+      const t = noDoor({ afterMs: 100 });
+      const at = Date.now();
+      const err = await t.relay.sendUser("Studio", "b_alpha", { message, device: "devlaptop000000000", sentAt: 5 }).catch((e: unknown) => e);
+      expect(isContractError(err, "bot_asleep")).toBe(true);
+      expect(Date.now() - at).toBeLessThan(1_200);
+      const probe = t.asked.find((a) => a.method !== "peer.session.send");
+      expect(probe).toBeDefined();
+      expect(probe!.timeoutMs).toBeLessThanOrEqual(400);
+    });
+
+    test("a limit already spent when the receiver says it serves no door is asleep in the usual words, and no probe is sent", async () => {
+      const t = noDoor({ afterMs: 560 });
+      const err = await t.relay.sendUser("Studio", "b_alpha", { message, device: "devlaptop000000000", sentAt: 5 }).catch((e: unknown) => e);
+      expect(isContractError(err, "bot_asleep")).toBe(true);
+      expect((err as Error).message).toBe("can't reach Studio, the computer running the bot");
+      expect(t.asked.map((a) => a.method)).toEqual(["peer.session.send"]);
+    });
   });
 });

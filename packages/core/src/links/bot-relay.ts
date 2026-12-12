@@ -189,7 +189,7 @@ export function linkBotRelay(o: { transport: Pick<LinkTransport, "connect">; reg
         // No door for the person's message there: an older MOSS, which has the delivery door and not this one (it answers a
         // request that is no message as such, "invalid", and does nothing), or a computer whose doors are down (starting or
         // stopping), which is asleep as far as the person is concerned.
-        if (left() < 1) return asleep(computer, e);
+        if (left() < 1) return asleep(computer, new ContractError("offline", `${computer} serves no message door`));
         const older = await link.request(SESSION_DELIVER, {}, { timeoutMs: left() }).then(() => true, (probe: unknown) => failureOf(probe) === "final");
         if (older) throw new ContractError("refused", `Not delivered: ${computer}'s MOSS is older and can't take a message from another computer; update MOSS on ${computer}, then send it again`);
         return asleep(computer, new ContractError("offline", `${computer} serves no message door`));
