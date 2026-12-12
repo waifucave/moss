@@ -102,6 +102,7 @@ import { helloTimedOutOnce, helloTimingLines, silenceReport } from "./ping-silen
 import { parseIpcLine } from "../../apps/desktop/src/main/ui/ipc-stats";
 import { fileLine } from "../../apps/desktop/src/main/file-log";
 import { unkeptEvidence, type EvidenceStats } from "./evidence-lines";
+import { keepTree } from "./keep-tree";
 import { lastOnscreenError, BROWSER_HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_CPU_PERCENT, HOST_IDLE_MESSAGES_PER_S, HOST_IDLE_STEP, HOST_STEP, SURFACE_COPY_HOST_STEP, backgroundPart, hostCommandViaLauncher, hostLockPid, islandTarget, onscreenWindows, startHostLauncher, processAlive, readyCount } from "./host-step";
 import { BACKGROUND_IDS, writeBackground } from "./manifest-fields-step";
 import { checkPageReport } from "./layer-page-step";
@@ -842,18 +843,16 @@ async function cleanup(): Promise<ReapResult | undefined> {
     }
     // The plugins' own logs (a stdio server's stderr: why it crashed), from the same temp home.
     try { cpSync(join(home, "logs", "plugins"), join(keepLogs, "plugins"), { recursive: true }); } catch { /* none, or best effort */ }
-    // The sessions' own event logs (a turn's end reason, its tool results), in the kept logs: file by file, the index database left out, and what could not be copied said.
-    try {
-      const sessionsFrom = join(home, "sessions");
-      const walk = (dir: string, to: string): void => {
-        mkdirSync(to, { recursive: true });
-        for (const e of readdirSync(dir, { withFileTypes: true })) {
-          if (/index\.db/.test(e.name)) continue;
-          try { if (e.isDirectory()) walk(join(dir, e.name), join(to, e.name)); else cpSync(join(dir, e.name), join(to, e.name)); } catch (err) { console.error(`acceptance: could not keep ${join(dir, e.name)}: ${String(err).slice(0, 120)}`); }
-        }
-      };
-      if (existsSync(sessionsFrom)) walk(sessionsFrom, join(keepLogs, "sessions")); else console.error(`acceptance: no sessions folder at ${sessionsFrom}`);
-    } catch (err) { console.error(`acceptance: the sessions' logs were not kept: ${String(err).slice(0, 120)}`); }
+    // The sessions' records, in the kept logs (keep-tree.ts: file by file, no SQLite file, a cap, what could not be copied said): the
+    // sessions folder, and transcripts/, where each session's own event log is (a turn's end reason, its tool results; a bot's under its
+    // own folder, the rest under `_`).
+    for (const part of ["sessions", "transcripts"]) {
+      try {
+        const kept = keepTree(join(home, part), join(keepLogs, part));
+        for (const note of kept.notes) console.error(`acceptance: ${note}`);
+        console.error(`acceptance: kept ${part}/: ${kept.files} file(s), ${(kept.bytes / (1024 * 1024)).toFixed(1)} MiB`);
+      } catch (err) { console.error(`acceptance: the ${part} folder was not kept: ${String(err).slice(0, 120)}`); }
+    }
     // Windows runs: the whole of the home's logs, beside the kept ones (not in them: the verdict reads those), to see a turn's own error.
     if (process.platform === "win32") { try { cpSync(join(home, "logs"), join(keepLogs, "..", "home-logs"), { recursive: true }); } catch { /* best effort */ } }
   }
