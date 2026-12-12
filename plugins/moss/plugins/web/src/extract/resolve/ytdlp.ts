@@ -218,7 +218,7 @@ function diagnostics(r: { stdout: string; stderr: string }): string {
 
 export async function ytDlpFetch(url: string, want: Wanted, d: YtDlpDeps): Promise<YtDlpOutcome> {
   // The person's cookies for this one site, when a refusal brought them: a jar removed whatever way the run ends.
-  const jar: { dir?: string } = {};
+  const jar: { dir?: string; browser?: string } = {};
   try {
     return await fetchWith(url, want, d, jar);
   } finally {
@@ -226,19 +226,20 @@ export async function ytDlpFetch(url: string, want: Wanted, d: YtDlpDeps): Promi
   }
 }
 
-async function fetchWith(url: string, want: Wanted, d: YtDlpDeps, jar: { dir?: string }): Promise<YtDlpOutcome> {
+async function fetchWith(url: string, want: Wanted, d: YtDlpDeps, jar: { dir?: string; browser?: string }): Promise<YtDlpOutcome> {
   const signIn = d.signIn ?? NOT_AVAILABLE_YET;
   let cookieArgs: string[] = [];
   /** After the site refused without the person's sign-in (never before): its cookies from their browser, once. 'retry'
    *  when there are some to try; otherwise what to answer. Refused again with them: their browser's sign-in page. */
   const afterRefusal = async (f: ResolveFailure): Promise<'retry' | Extract<YtDlpOutcome, { kind: 'stopped' }>> => {
     if (jar.dir !== undefined) {
-      return { kind: 'stopped', text: signIn.signIn !== undefined ? await signIn.signIn(url) : failureText(f, url, signIn), failure: f };
+      return { kind: 'stopped', text: signIn.signIn !== undefined ? await signIn.signIn(url, jar.browser) : failureText(f, url, signIn), failure: f };
     }
     if (signIn.cookies === undefined) return { kind: 'stopped', text: failureText(f, url, signIn), failure: f };
     const got = await signIn.cookies(url);
     if (got.kind === 'stopped') return { kind: 'stopped', text: got.text, failure: f };
     jar.dir = await mkdtemp(join(d.tmpDir, 'signin-'));
+    if (got.browser !== undefined) jar.browser = got.browser;
     const file = join(jar.dir, 'cookies.txt');
     await writeFile(file, got.jar, { mode: 0o600 });
     cookieArgs = ['--cookies', file];

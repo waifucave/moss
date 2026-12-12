@@ -480,7 +480,7 @@ describe("the person's sign-in: only after a refusal, through MOSS's sign-in chi
     const seam: SignInSeam = {
       ...NOT_AVAILABLE_YET,
       cookies: async (url) => { asked.cookies.push(url); return answer(); },
-      signIn: async (url) => { asked.signIn.push(url); return "opened the sign-in page: sign in there, then call WebFetch again"; },
+      signIn: async (url, browser) => { asked.signIn.push(browser === undefined ? url : `${url} in ${browser}`); return "opened the sign-in page: sign in there, then call WebFetch again"; },
     };
     return { seam, asked };
   };
@@ -538,10 +538,10 @@ describe("the person's sign-in: only after a refusal, through MOSS's sign-in chi
   });
 
   test("still refused with the person's cookies: the site's sign-in page is opened and the answer says to call again; the jar is gone", async () => {
-    const { seam, asked } = seamOf(async () => ({ kind: "jar", jar: JAR.replace(DUMMY, "not-the-one") }));
+    const { seam, asked } = seamOf(async () => ({ kind: "jar", jar: JAR.replace(DUMMY, "not-the-one"), browser: "chrome" }));
     const { t } = tools({ info: info(), needsCookie: { at: "info", value: DUMMY } }, { [YT]: () => page("<p>x</p>") }, { video: vopts({}, { signIn: seam }) });
     const r = await t.call("WebFetch", { url: YT }, plain);
-    expect(asked).toEqual({ cookies: [YT], signIn: [YT] });
+    expect(asked).toEqual({ cookies: [YT], signIn: [`${YT} in chrome`] });
     expect(textOf(r)).toContain("sign in there, then call WebFetch again");
     expect(fake.runs()).toHaveLength(2);
     expect(leftovers().jars).toEqual([]);

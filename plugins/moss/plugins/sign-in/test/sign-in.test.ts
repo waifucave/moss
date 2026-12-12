@@ -59,7 +59,7 @@ function fakeOutside(o: { def?: string; jars?: Partial<Record<Browser, string>>;
       }
       return { code: 1, stdout: "", stderr: o.said?.[b] ?? `ERROR: could not find ${b} cookies database in "/somewhere"` };
     }
-    events.push(`open:${args[0]}`);
+    events.push(`${program}:${args.join(" ")}`);
     return { code: 0, stdout: "", stderr: "" };
   };
   return { outside, steps, events };
@@ -81,7 +81,8 @@ describe("which browsers are read: at most one that may ask for the Keychain", (
   test("the default browser when yt-dlp reads it; Safari, Firefox or not known: Firefox, then the Chrome family", () => {
     expect(browserOrder("chrome")).toEqual(["chrome"]);
     expect(browserOrder("edge")).toEqual(["edge"]);
-    for (const d of ["safari", "firefox", undefined] as const) expect(browserOrder(d)).toEqual(["firefox", ...CHROMIUM]);
+    expect(browserOrder("firefox")).toEqual(["firefox"]);
+    for (const d of ["safari", undefined] as const) expect(browserOrder(d)).toEqual(["firefox", ...CHROMIUM]);
     expect(browserOrder("safari")).not.toContain("safari" as never);
   });
 
@@ -117,6 +118,9 @@ describe("the one site's cookies", () => {
     expect(jar).toContain("#HttpOnly_accounts.youtube.com\tFALSE");
     expect(parseJar(jar).map((c) => c.name).sort()).toEqual(["LSID", "SID"]);
     expect(siteCookies(parseJar(".com\tTRUE\t/\tFALSE\t0\tx\ty\n.co.uk\tTRUE\t/\tFALSE\t0\tx\ty\n"), "https://bbc.co.uk/v", 0)).toEqual([]);
+    // A short or old address takes the site's own cookies: youtu.be is YouTube's, twitter.com is X's.
+    expect(siteCookies(parseJar(JAR), "https://youtu.be/abc123", 1_000_000).map((c) => c.name).sort()).toEqual(["LSID", "SID"]);
+    expect(siteCookies(parseJar(`.x.com\tTRUE\t/\tTRUE\t0\tauth_token\t${DUMMY}\n`), "https://twitter.com/a/status/1", 0)).toHaveLength(1);
   });
 });
 
@@ -173,6 +177,17 @@ describe("cookies(): a plain line first, the jar gone after, never another site'
     expect("text" in r && r.text).toContain("Safari, whose cookies MOSS doesn't read");
   });
 
+  test("a browser MOSS reads with no sign-in for the site: the site's sign-in page opens in it, and the answer says to call again", async () => {
+    machine("darwin");
+    const { outside, events } = fakeOutside({ def: "com.apple.safari", jars: { firefox: "# Netscape HTTP Cookie File\n.other.example\tTRUE\t/\tFALSE\t0\ta\tb\n" } });
+    const { ctx } = ctxOf(outside, events);
+    const r = await cookies({ url: YT }, ctx);
+    expect(events.filter((e) => !e.startsWith("read:"))).toEqual(["plutil", "note", `open:-b org.mozilla.firefox ${refusedSite(YT).signInUrl}`]);
+    expect("text" in r && r.text).toContain("Firefox has none for it. MOSS opened YouTube's sign-in page");
+    expect("text" in r && r.text).toContain("then call WebFetch again with the same address");
+    expect(readdirSync(root)).toEqual([]);
+  });
+
   test("a jar a stopped host half left behind is removed at start", () => {
     const left = mkdtempSync(join(root, "jar-"));
     writeFileSync(join(left, "cookies.txt"), DUMMY);
@@ -187,8 +202,15 @@ describe("signIn(): the site's sign-in page in the person's browser", () => {
     const { outside, events } = fakeOutside();
     const { ctx } = ctxOf(outside, events);
     const r = await signIn({ url: YT }, ctx);
-    expect(events).toEqual([`open:${refusedSite(YT).signInUrl}`]);
+    expect(events).toEqual(["plutil", `open:${refusedSite(YT).signInUrl}`]);
     expect(r.text).toContain("sign in there, then call WebFetch again");
+    // The browser the cookies came from, when it isn't the default, on a Mac.
+    events.length = 0;
+    await signIn({ url: YT, browser: "chrome" }, ctx);
+    expect(events).toEqual(["plutil", `open:-b com.google.chrome ${refusedSite(YT).signInUrl}`]);
+    events.length = 0;
+    await signIn({ url: YT, browser: "/Applications/Evil.app" }, ctx);
+    expect(events).toEqual(["plutil", `open:${refusedSite(YT).signInUrl}`]);
     expect(refusedSite("http://video.example/v/1").signInUrl).toBe("https://video.example/");
   });
 });

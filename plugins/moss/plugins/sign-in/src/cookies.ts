@@ -29,6 +29,9 @@ export function parseJar(jar: string): JarCookie[] {
   return out;
 }
 
+/** Short or old addresses whose sign-in lives on another site: a youtu.be link is YouTube's, a twitter.com one X's. */
+const SITE_ALIASES: Record<string, string> = { 'youtu.be': 'youtube.com', 'twitter.com': 'x.com', 'mobile.twitter.com': 'x.com' };
+
 /**
  * The cookies of the one SITE a refusal named (its registrable part as the cookies themselves scope it): every cookie
  * whose domain is the address's host, a parent of it, or a host under that parent — so youtube.com's sign-in cookies
@@ -37,7 +40,8 @@ export function parseJar(jar: string): JarCookie[] {
  */
 export function siteCookies(jar: JarCookie[], url: string, nowSec: number): JarCookie[] {
   const u = new URL(url);
-  const labels = u.hostname.toLowerCase().replace(/^www\./, '').split('.');
+  const host = u.hostname.toLowerCase().replace(/^www\./, '');
+  const labels = (SITE_ALIASES[host] ?? host).split('.');
   // The site: the host less a leading `www.`, at least two labels (three when the last two look like `co.uk`).
   const keep = labels.length >= 3 && labels.at(-2)!.length <= 3 && labels.at(-1)!.length === 2 ? 3 : 2;
   const site = labels.slice(-Math.min(keep, labels.length)).join('.');

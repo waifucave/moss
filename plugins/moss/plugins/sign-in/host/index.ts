@@ -8,8 +8,10 @@
 //   them, or `{ text }`, a plain line. yt-dlp's own output is never handed on. Which browser: the default when yt-dlp
 //   reads it and it isn't Safari; otherwise Firefox (no Keychain), then the first Chrome-family browser that is there.
 //   At most one read may ask for the Keychain.
-// * `signIn({ url })`: opens the site's own sign-in page in the person's default browser and answers `{ text }`: sign in
-//   there, then call WebFetch again.
+//   A browser MOSS reads that has no sign-in for the site gets the site's own sign-in page opened in it instead, and the
+//   answer says to call WebFetch again once they have signed in.
+// * `signIn({ url, browser })`: still refused with those cookies: opens the site's sign-in page in that browser (the
+//   default when it is the default) and answers `{ text }`: sign in there, then call WebFetch again.
 //
 // This plugin is the only part of MOSS's tree whose programs run outside the sandbox; WebFetch and WebSearch stay the
 // tools of a plugin that runs none (the core judges the build's copy by the declaring plugin alone).
@@ -17,7 +19,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HostPluginApi } from "@waifucave/moss-plugin-sdk";
-import { browserLabel, browserOrder, CHROMIUM, defaultBrowser, exportCookies, openInDefault, type Browser, type Files, type Outside } from "../src/browsers";
+import { browserLabel, browserOrder, CHROMIUM, defaultBrowser, exportCookies, openInBrowser, READ_BROWSERS, type Browser, type Files, type Outside } from "../src/browsers";
 import { refusedSite, siteHost } from "../src/sites";
 
 /** What a handler uses of its context (`HandlerContext` in the plugin SDK). */
@@ -92,7 +94,25 @@ export function noteText(site: string, platform: NodeJS.Platform, order: readonl
   return `${site} refused this video without your sign-in, so MOSS is reading ${site}'s cookies from your browser for this one download. Only that site's cookies are used, and they aren't kept.${ask}`;
 }
 
-export async function cookies(args: unknown, ctx: SignInContext): Promise<{ jar: string } | { text: string }> {
+/** Opens the site's sign-in page (in `browser` when it is one MOSS reads and not the default, on a Mac) and says so:
+ *  `why` opens the answer. */
+async function openSignIn(url: string, ctx: SignInContext, why: string, browser: Browser | undefined, isDefault: boolean): Promise<{ text: string }> {
+  const s = refusedSite(url);
+  const outside = outsideOf(ctx);
+  const opened = outside !== undefined && (await openInBrowser(s.signInUrl, machine.platform, outside, isDefault ? undefined : browser));
+  const where = browser === undefined ? "their browser" : browserLabel(browser);
+  const inIt = !isDefault && browser !== undefined && machine.platform !== "darwin" ? ` (sign in with ${where}, the browser MOSS reads; their default browser may have opened it)` : "";
+  return {
+    text: opened
+      ? `${why} MOSS opened ${s.platform}'s sign-in page (${s.signInUrl}) in ${where}${inIt}: ask them to sign in there, then call WebFetch again with the same address.`
+      : `${why} Ask them to sign in to ${s.platform} in ${where} (${s.signInUrl}), then call WebFetch again with the same address.`,
+  };
+}
+
+/** Whether `b` is the person's default browser. */
+const isDefaultOf = (def: Browser | "safari" | undefined, b: Browser | undefined): boolean => b === undefined || def === b;
+
+export async function cookies(args: unknown, ctx: SignInContext): Promise<{ jar: string; browser: Browser } | { text: string }> {
   const u = httpsUrl((args as { url?: unknown } | null)?.url);
   if (u === undefined) return { text: "MOSS's sign-in part was asked about an address it can't read." };
   const site = siteHost(u.toString());
@@ -103,32 +123,33 @@ export async function cookies(args: unknown, ctx: SignInContext): Promise<{ jar:
   // A plain line in the conversation comes first, before any browser is read; with no conversation to say it in (the
   // download ran on past its call), nothing is read.
   const note = ctx.api.conversation?.note;
-  if (ctx.session === undefined || note === undefined) {
-    return { text: `${site} needs the person's sign-in for this video. This download ran on past its call, so MOSS couldn't say so in the conversation first and didn't read their browser: call WebFetch again with the same address to use it.` };
-  }
+  if (ctx.session === undefined || note === undefined) return { text: ranPast(site) };
   try {
     await note(ctx.session, { label: "Sign-in", text: noteText(site, machine.platform, order) });
   } catch {
     return { text: `${site} needs the person's sign-in for this video, and MOSS couldn't say so in the conversation first, so their browser wasn't read.` };
   }
   const got = await exportCookies(u.toString(), { platform: machine.platform, outside, files: machine.files, nowSec: machine.nowSec(), order });
-  if (got.kind === "jar") return { jar: got.jar };
+  if (got.kind === "jar") return { jar: got.jar, browser: got.browser };
   if (got.kind === "failed") return { text: got.text };
-  if (def === "safari") {
-    return { text: `${site} needs the person's sign-in for this video. Their default browser is Safari, whose cookies MOSS doesn't read, and no other browser here has a sign-in for ${site}.` };
+  if (got.browser === undefined) {
+    const safari = def === "safari" ? " Their default browser is Safari, whose cookies MOSS doesn't read;" : "";
+    return { text: `${site} needs the person's sign-in for this video.${safari} MOSS found no browser here it reads (Firefox, Chrome, Brave, Edge, Chromium, Vivaldi, Opera or Whale): once they sign in to ${site} in one of them, call WebFetch again with the same address.` };
   }
-  return { text: got.browser === undefined ? `${site} needs the person's sign-in for this video, and MOSS found no browser here it can read.` : `${site} needs the person's sign-in for this video, and ${browserLabel(got.browser)} has none for ${site}.` };
+  // Not signed in there: the sign-in page, in the browser MOSS read.
+  return openSignIn(u.toString(), ctx, `${site} needs the person's sign-in for this video, and ${browserLabel(got.browser)} has none for it.`, got.browser, isDefaultOf(def, got.browser));
 }
 
+/** The answer when the download had run on past its call (a session's API ends with its call). */
+export const ranPast = (site: string): string =>
+  `${site} needs the person's sign-in for this video. This download ran on past its call, so MOSS couldn't say so in the conversation first and didn't read their browser: call WebFetch again with the same address to use it.`;
+
 export async function signIn(args: unknown, ctx: SignInContext): Promise<{ text: string }> {
-  const u = httpsUrl((args as { url?: unknown } | null)?.url);
+  const a = (args ?? {}) as { url?: unknown; browser?: unknown };
+  const u = httpsUrl(a.url);
   if (u === undefined) return { text: "MOSS's sign-in part was asked about an address it can't read." };
-  const s = refusedSite(u.toString());
+  const browser = typeof a.browser === "string" && (READ_BROWSERS as readonly string[]).includes(a.browser) ? (a.browser as Browser) : undefined;
   const outside = outsideOf(ctx);
-  const opened = outside !== undefined && (await openInDefault(s.signInUrl, machine.platform, outside));
-  return {
-    text: opened
-      ? `${s.host} still refused this video with the person's cookies. MOSS opened ${s.platform}'s sign-in page (${s.signInUrl}) in their browser: ask them to sign in there, then call WebFetch again with the same address.`
-      : `${s.host} still refused this video with the person's cookies. Ask them to sign in to ${s.platform} in their browser (${s.signInUrl}), then call WebFetch again with the same address.`,
-  };
+  const def = outside === undefined ? undefined : await defaultBrowser(machine.platform, outside);
+  return openSignIn(u.toString(), ctx, `${refusedSite(u.toString()).host} still refused this video with the person's cookies.`, browser, isDefaultOf(def, browser));
 }
