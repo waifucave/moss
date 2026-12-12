@@ -88,6 +88,38 @@ describe("only the Ubuntu archive sources are kept", () => {
   });
 });
 
+describe("two kept stanzas stay two stanzas", () => {
+  test("two Ubuntu stanzas and a foreign one give two blank-line separated stanzas", () => {
+    const foreign = "Types: deb\nURIs: https://download.docker.com/linux/ubuntu\nSuites: noble\nComponents: stable\n";
+    const { kept } = run(fixture("two", { "sources.list.d/all.sources": `${UBUNTU_2404}\n${foreign}` }));
+    const stanzas = kept["all.sources"]!.trim().split(/\n\s*\n/);
+    expect(stanzas.length).toBe(2);
+    for (const st of stanzas) expect(st.split("\n").filter((l) => l.startsWith("URIs:")).length).toBe(1);
+  });
+});
+
+describe("the Ubuntu index check after an update", () => {
+  // The function is read out of apt-retry.sh and run against a fixture lists folder.
+  const text = readFileSync(join(import.meta.dir, "apt-retry.sh"), "utf8");
+  const fn = text.slice(text.indexOf("ubuntu_index_in()"), text.indexOf("ubuntu_lists_ok()"));
+  function check(names: Record<string, string>): boolean {
+    const dir = mkdtempSync(join(tmp, "lists-"));
+    for (const [n, body] of Object.entries(names)) writeFileSync(join(dir, n), body);
+    return Bun.spawnSync(["bash", "-c", `${fn}\nubuntu_index_in "$1"`, "x", dir]).exitCode === 0;
+  }
+  test("x64 mirror-list names, azure, ports and security names count", () => {
+    expect(check({ "_etc_apt_apt-mirrors.txt_dists_noble_InRelease": "x" })).toBe(true);
+    expect(check({ "_etc_apt_apt-mirrors.txt_dists_noble-updates_InRelease": "x" })).toBe(true);
+    expect(check({ "azure.archive.ubuntu.com_ubuntu_dists_noble_InRelease": "x" })).toBe(true);
+    expect(check({ "ports.ubuntu.com_ubuntu-ports_dists_noble_InRelease": "x" })).toBe(true);
+  });
+  test("an empty file, or only a third-party index, does not count", () => {
+    expect(check({ "_etc_apt_apt-mirrors.txt_dists_noble_InRelease": "" })).toBe(false);
+    expect(check({ "packages.microsoft.com_ubuntu_24.04_prod_dists_noble_Release.gpg": "x" })).toBe(false);
+    expect(check({})).toBe(false);
+  });
+});
+
 describe("the update helper", () => {
   test("refuses off a GitHub-hosted runner, before any sudo", () => {
     const r = Bun.spawnSync(["bash", join(import.meta.dir, "apt-retry.sh"), "update", "-qq"], { env: { PATH: process.env.PATH ?? "" }, stdout: "pipe", stderr: "pipe" });

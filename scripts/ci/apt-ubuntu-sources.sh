@@ -25,7 +25,7 @@ oneline() { # prints the kept lines of a one-line file
 deb822() { # prints the kept stanzas of a deb822 file, blank-line separated
   awk "$LIB"'
     function flush(   i, n, u, ok) {
-      if (stanza != "" && uris != "") { n = split(uris, u, /[ \t]+/); ok = 1; for (i = 1; i <= n; i++) if (u[i] != "" && !ubuntu(u[i])) ok = 0; if (ok) printf "%s\n", stanza }
+      if (stanza != "" && uris != "") { n = split(uris, u, /[ \t]+/); ok = 1; for (i = 1; i <= n; i++) if (u[i] != "" && !ubuntu(u[i])) ok = 0; if (ok) printf "%s\n\n", stanza }
       stanza = ""; uris = ""
     }
     /^[ \t]*$/ { flush(); next }

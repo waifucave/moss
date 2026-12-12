@@ -43,11 +43,16 @@ set_aside() {
   rm -rf "$tmp"
   [ -z "$moved" ] || echo "apt-retry: sources that are not the Ubuntu archive are set aside:$moved ($summary)"
 }
-# After an update on Ubuntu the Ubuntu indexes must be there; if not, say so plainly instead of an install's "no installation candidate".
+# After an update on Ubuntu the Ubuntu indexes must be there; if not, say so plainly instead of an install's "no installation candidate". apt names a list file after
+# its source: <host>_ubuntu_dists_<suite>_InRelease for archive.ubuntu.com or an azure mirror, ports.ubuntu.com_ubuntu-ports_dists_<suite>_InRelease on arm, and _etc_apt_apt-mirrors.txt_dists_<suite>_InRelease
+# for the images' mirror list (mirror+file:/etc/apt/apt-mirrors.txt).
+ubuntu_index_in() { # <lists folder>
+  [ -n "$(find "$1" -maxdepth 1 -size +0 \( -name '*ubuntu_dists_*InRelease' -o -name '*ubuntu_dists_*_Release' -o -name '*ubuntu-ports_dists_*InRelease' -o -name '*ubuntu-ports_dists_*_Release' -o -name '_etc_apt_apt-mirrors.txt_dists_*InRelease' -o -name '_etc_apt_apt-mirrors.txt_dists_*_Release' \) 2>/dev/null | head -1)" ]
+}
 ubuntu_lists_ok() {
   in_container && return 0
   [ -f /etc/os-release ] && grep -qx 'ID=ubuntu' /etc/os-release || return 0
-  [ -n "$(find /var/lib/apt/lists -maxdepth 1 \( -name '*ubuntu*InRelease' -o -name '*ubuntu*_Release' \) -size +0 2>/dev/null | head -1)" ]
+  ubuntu_index_in /var/lib/apt/lists
 }
 apt() { "${SUDO[@]}" env DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 "$@"; }
 # apt's own output is kept and its last lines printed when a try fails (the retry's quiet flag hid the cause once).
