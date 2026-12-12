@@ -349,7 +349,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     await w.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "No sandbox", prompt: 'CALL Bash {"command":"echo ran"}', model: MODEL });
     const n = await waitFor(() => notification(w), "the refusal");
     expect(n.stopReason).toBe("error");
-    expect(n.text ?? "").toMatch(/macOS-only for now|isn't set up on this computer yet/);
+    expect(n.text ?? "").toMatch(/macOS-only for now|isn't set up on this computer yet|in a sandbox.*bubblewrap/);
   });
 
   test("the base options' hooks are kept and the pause goes first; host messaging or a missing root refuses the start", async () => {

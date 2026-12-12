@@ -149,7 +149,9 @@ describeWithEmbeddedRuntime("the in-process agent backend", (spawn) => {
     const off = await inProcessAgentBackend({ ...deps, sandboxReady: () => false }).detect();
     expect(off).toEqual(notAvailableHere(IN_PROCESS_BACKEND_ID));
     expect(off.installed).toBe(false);
-    expect(off.reason).toContain("macOS-only for now");
+    // Linux says what its sandbox needs (bubblewrap); Windows and others keep the older sentence.
+    if (process.platform === "linux") expect(off.reason).toContain("bubblewrap");
+    else expect(off.reason).toContain("macOS-only for now");
     expect((await inProcessAgentBackend({ ...deps, sandboxReady: () => true }).detect()).installed).toBe(true);
     // By default it reads lane K's check itself.
     expect((await inProcessAgentBackend(deps).detect()).installed).toBe(inProcessSandboxReady());
