@@ -33,6 +33,8 @@ export type ToPanel =
 export type ToHost =
   | { op: "state"; state: PanelState }
   | { op: "mine"; nonce: string }
+  /** The person's own Open… over unsaved work: the editor restarts to drop it, and this file (it comes as the bytes) waits at the host for the new frame. */
+  | { op: "keep"; name: string; at: number }
   | { op: "write"; to: { kind: "path"; path: string } | { kind: "grant"; token: string } };
 
 export type SaveAnswer = { saved: true; name: string; to: string } | { saved: false; reason: string };

@@ -213,7 +213,7 @@ async function open(d: ToolDeps, args: Record<string, unknown>): Promise<string>
     const until = Date.now() + wait;
     while (Date.now() < until) {
       await new Promise((res) => setTimeout(res, 100));
-      if (d.frames.pending(app.id) === undefined && d.frames.list(app.id).some((f) => f.state?.ready === true && f.state.name === name && f !== r.frame)) return `Opened ${name} in ${app.title}, in an editor started again to drop the changes.${notes}`;
+      if (d.frames.pending(app.id) === undefined && d.frames.list(app.id).some((f) => f.state?.ready === true && f.state.name === name)) return `Opened ${name} in ${app.title}, in an editor started again to drop the changes.${notes}`;
     }
     refuse(`${name} wasn't opened: ${app.title} was started again to drop the unsaved changes and didn't show the file within ${Math.round(wait / 1000)} s`);
   }

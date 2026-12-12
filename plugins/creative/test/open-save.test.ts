@@ -65,9 +65,10 @@ describe.each([["vectorcraft", "svg", svgFile], ["pdfcraft", "pdf", pdfFile]] as
     expect(w.ctl.view.name).toBe(`A.${ext}`);
   });
 
-  // Neither editor can drop an edited document through its API: a discard restarts the frame (tested below).
-  test.skip("open B over an edited A with discard: the replaced document is closed (forced), the editor's list holds B and not A, A's file is untouched", async () => {
-    const w = await world(appId, { [A]: a0, [B]: b0 });
+  // Neither editor can drop an edited document through its API: a discard restarts the frame, and the host opens the file in it.
+  test("open B over an edited A with discard: the editor restarts and then opens B; its list holds B and not A, A's file is untouched", async () => {
+    let w: Awaited<ReturnType<typeof world>> | undefined;
+    w = await world(appId, { [A]: a0, [B]: b0 }, { reload: () => { w!.craft.docs.splice(0); void w!.editor.refresh(); } });
     await w.tool("CreativeOpen", { path: A, app: appId });
     w.craft.edit("+edit");
     await w.editor.refresh();
@@ -156,6 +157,44 @@ describe.each([["vectorcraft", "svg", svgFile], ["pdfcraft", "pdf", pdfFile]] as
   });
 });
 
+describe.each([["vectorcraft", "svg", svgFile], ["pdfcraft", "pdf", pdfFile]] as const)("%s: the person's own Open… over an edited document", (appId, ext, mk) => {
+  test("on their yes the editor restarts and the chosen file opens in the new frame: B is open, A is gone, A's file untouched; on their no nothing changes", async () => {
+    const a1 = mk("A");
+    const b1 = mk("B");
+    let w: Awaited<ReturnType<typeof world>> | undefined;
+    const restarts: number[] = [];
+    w = await world(appId, { [`home/S/A.${ext}`]: a1 }, { reload: () => { restarts.push(1); w!.craft.docs.splice(0); void w!.editor.refresh(); } });
+    await w.tool("CreativeOpen", { path: `home/S/A.${ext}`, app: appId === "pdfcraft" ? "pdf" : "vector" });
+    w.craft.edit("+edit");
+    await w.editor.refresh();
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(b1)) as never;
+    try {
+      w.picks.open = { name: `B.${ext}`, token: "tok", size: b1.length };
+      // No: nothing changes and nothing restarts.
+      const asked = w.ctl.open();
+      for (let i = 0; i < 200 && w.ctl.view.sheet === undefined; i++) await new Promise((r) => setTimeout(r, 5));
+      expect(w.ctl.view.sheet?.text).toContain("The unsaved changes are lost");
+      w.ctl.answerSheet(false);
+      await asked;
+      expect(restarts).toEqual([]);
+      expect(w.craft.docs.map((d) => d.title)).toEqual([`A.${ext}`]);
+      // Yes.
+      const opening = w.ctl.open();
+      for (let i = 0; i < 200 && w.ctl.view.sheet === undefined; i++) await new Promise((r) => setTimeout(r, 5));
+      w.ctl.answerSheet(true);
+      await opening;
+      for (let i = 0; i < 600 && (w.craft.docs.map((d) => d.title).join() !== `B.${ext}` || w.ctl.view.name !== `B.${ext}`); i++) await new Promise((r) => setTimeout(r, 10));
+      expect(restarts).toEqual([1]);
+      expect(w.craft.docs.map((d) => d.title)).toEqual([`B.${ext}`]);
+      expect(w.ctl.view.name).toBe(`B.${ext}`);
+      expect(w.fs.store.get(`home/S/A.${ext}`)).toEqual(a1);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+});
+
 describe("vector: never saved in place, Save as to .svg only", () => {
   test("a Vector discard over an edited document restarts the editor frame; a clean one closes as before", async () => {
     let reloads = 0;
@@ -165,7 +204,7 @@ describe("vector: never saved in place, Save as to .svg only", () => {
     await w.editor.refresh();
     const r = await w.editor.open("B.svg", svgFile("B"), true);
     expect(r).toMatchObject({ opened: false, restarting: true });
-    await new Promise((res) => setTimeout(res, 600));
+    await new Promise((res) => setTimeout(res, 1300));
     expect(reloads).toBe(1);
   });
 
@@ -402,11 +441,11 @@ describe("pdf: the document's own save, copies, the frame loop", () => {
     await w.editor.refresh();
     const no = await w.tool("CreativeOpen", { path: B, app: "pdf" });
     expect(no.error).toBe(true);
-    await tick(600);
+    await tick(1300);
     expect(reloads).toBe(0);
     const r = await w.editor.open("B.pdf", b0, true);
     expect(r).toMatchObject({ opened: false, restarting: true });
-    await tick(600);
+    await tick(1300);
     expect(reloads).toBe(1);
     expect(craft.clicks).toEqual([]);
     expect(w.fs.store.get(A)).toEqual(a0);

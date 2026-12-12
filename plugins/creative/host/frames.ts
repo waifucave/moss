@@ -44,11 +44,14 @@ export class Frames {
     const frame: Frame = { channel, app: app.id, ...(typeof meta.session === "string" ? { session: meta.session } : {}) };
     this.#frames.set(channel.id, frame);
     channel.onClose(() => this.#frames.delete(channel.id));
-    channel.on((msg, _bytes, reply) => {
+    channel.on((msg, bytes, reply) => {
       const m = msg as { op?: unknown; state?: PanelState; nonce?: unknown };
       if (m.op === "state" && m.state !== undefined && typeof m.state === "object") {
         frame.state = m.state;
         if (frame.state.ready) void this.deliver(frame);
+        void reply?.({ ok: true });
+      } else if (m.op === "keep" && typeof (m as { name?: unknown }).name === "string" && bytes !== undefined) {
+        this.#pending.set(frame.app, { name: (m as { name: string }).name, bytes, at: this.#now() });
         void reply?.({ ok: true });
       } else if (m.op === "mine" && typeof m.nonce === "string") {
         this.#claims.get(m.nonce)?.(frame);

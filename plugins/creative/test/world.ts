@@ -248,7 +248,7 @@ export interface World {
   craft: FakeVector | FakePdf;
   fs: ReturnType<typeof disk>;
   frames: Frames;
-  picks: { save?: FilePickResult };
+  picks: { save?: FilePickResult; open?: { name: string; token: string; size: number } };
   tool(name: string, args: Record<string, unknown>): Promise<{ text: string; error: boolean }>;
 }
 
@@ -277,7 +277,7 @@ export async function world(appId: AppId, files: Record<string, Uint8Array>, o: 
     },
     host: { call: async () => ({ ok: true }) as never, on: () => () => undefined },
     streams: streams.frame(),
-    files: fakeSdkFiles({ pickSave: async () => picks.save ?? { cancelled: true }, pickOpen: async () => ({ cancelled: true }), url: (t) => `https://files.invalid/${t}` }),
+    files: fakeSdkFiles({ pickSave: async () => picks.save ?? { cancelled: true }, pickOpen: async () => (picks.open === undefined ? { cancelled: true } : ({ grants: [picks.open] } as never)), url: (t) => `https://files.invalid/${t}` }),
   });
   const ctl = new PanelController({ api, app, session: "s1", editor, reconnectMs: 5 });
   live.push(ctl);

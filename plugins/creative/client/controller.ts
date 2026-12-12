@@ -243,7 +243,7 @@ export class PanelController {
   async #openBytes(name: string, bytes: Uint8Array, target?: Target, discard = false): Promise<OpenAnswer> {
     const r = await this.#o.editor.open(name, bytes, discard);
     if (!r.opened) {
-      if (!r.unsaved) this.#update({ note: { text: `${name} wasn't opened: ${r.reason}`, error: true } });
+      if (!r.unsaved && r.restarting !== true) this.#update({ note: { text: `${name} wasn't opened: ${r.reason}`, error: true } });
       return r;
     }
     this.#openedAt = (this.#o.now ?? Date.now)();
@@ -271,8 +271,19 @@ export class PanelController {
       if (!r.opened && r.unsaved === true) {
         // Unsaved work is replaced only on the person's own yes.
         const yes = await this.#ask(`${r.reason}. Open ${g.name} in its place? The unsaved changes are lost.`);
-        if (yes) r = await this.#serial(() => this.#openBytes(g.name, bytes, { kind: "grant", token: g.token, name: g.name, writable: false }, true));
-        else this.#update({ note: { text: `${g.name} wasn't opened: ${r.reason}.` } });
+        if (yes && this.#channel === undefined) this.#update({ note: { text: `${g.name} wasn't opened: the panel isn't connected to Creative, and the unsaved changes are kept.`, error: true } });
+        else if (yes) {
+          r = await this.#serial(() => this.#openBytes(g.name, bytes, { kind: "grant", token: g.token, name: g.name, writable: false }, true));
+          // The editor restarts to drop the changes: this file waits at the host, which opens it in the frame that comes back.
+          if (!r.opened && r.restarting === true) {
+            try {
+              await this.#channel!.request({ op: "keep", name: g.name, at: (this.#o.now ?? Date.now)() }, bytes);
+              this.#update({ note: { text: `Opening ${g.name} in a restarted editor…` } });
+            } catch (e) {
+              this.#update({ note: { text: `${g.name} wasn't opened: ${message(e)}`, error: true } });
+            }
+          }
+        } else this.#update({ note: { text: `${g.name} wasn't opened: ${r.reason}.` } });
       }
     } catch (e) {
       this.#update({ note: { text: message(e), error: true } });

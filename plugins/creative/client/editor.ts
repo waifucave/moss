@@ -181,7 +181,7 @@ export abstract class BaseEditor implements EditorLike {
   /** Starts the editor frame again (the document reloads), as the discard of unsaved work: neither editor can drop an edited document
    *  through its API (PdfCraft asks and answers only by a click; VectorCraft answers `{ pending: "saveChanges" }` to every forced close). */
   protected restartFrame(): void {
-    setTimeout(() => (this.o.reload ?? (() => location.reload()))(), 400);
+    setTimeout(() => (this.o.reload ?? (() => location.reload()))(), 1000);
   }
   protected abstract closeShown(force: boolean, ms: number): Promise<{ threw?: string; answer: string }>;
   protected abstract produce(format: string, name: string, own: boolean): Promise<Uint8Array>;
