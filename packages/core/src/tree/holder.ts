@@ -342,6 +342,7 @@ export class LocalHolder implements Holder {
     this.mountGrants = new MountGrants({ os: this.os, now: () => this.#o.clock.now() });
     // A change the fence tells of (its development folders, the plugin registry's records, a bot's workshop) ends every
     // kept verdict at once.
+    // Not stopped: one holder lives as long as its engine and its fence.
     opts.fence?.watch?.(() => { this.#fenceGen++; this.#verdicts.clear(); });
   }
 
@@ -1555,11 +1556,21 @@ export class LocalHolder implements Holder {
   #fenceOrKept(op: "read" | "write", r: Resolved, call: HolderCall, laps?: Laps): { key?: string; settings?: string; kept?: KeptVerdict; at: number } {
     const key = this.#reuseKey(call, op, r.real);
     const settings = key === undefined ? undefined : this.#reuseSettings(call);
+    if (settings === undefined) return this.#fenceNow(op, r, call, laps);
     const held = key === undefined ? undefined : this.#verdicts.get(key);
     const kept = held !== undefined && held.settings === settings && performance.now() - held.at <= VERDICT_REUSE_MS ? held : undefined;
     if (kept === undefined) this.#fenced({ op, path: r.real }, call, laps);
+    // Measured only: 1 for a call served from a kept verdict, 0 otherwise, so the summary's mean of it (printed in ms like
+    // every phase) is the share of calls that reused one.
     laps?.phases.push(["kept", kept === undefined ? 0 : 1]);
-    return { ...(key === undefined ? {} : { key }), ...(settings === undefined ? {} : { settings }), ...(kept === undefined ? {} : { kept }), at: performance.now() };
+    return { key: key!, settings, ...(kept === undefined ? {} : { kept }), at: performance.now() };
+  }
+
+  /** The fence asked as always, nothing kept. */
+  #fenceNow(op: "read" | "write", r: Resolved, call: HolderCall, laps?: Laps): { at: number } {
+    this.#fenced({ op, path: r.real }, call, laps);
+    laps?.phases.push(["kept", 0]);
+    return { at: performance.now() };
   }
 
   /** After the open: a kept verdict holds only for the file it was given for, at the real path it was given for; else the
@@ -1590,9 +1601,11 @@ export class LocalHolder implements Holder {
     return JSON.stringify([as.device, as.sessionId, op, real]);
   }
 
-  /** The settings a kept verdict was given under, by value. */
-  #reuseSettings(call: HolderCall): string {
-    const rules = this.#o.personReads?.();
+  /** The settings a kept verdict was given under, by value; undefined (nothing kept, the fence asked as always) when they
+   *  can't be read. */
+  #reuseSettings(call: HolderCall): string | undefined {
+    let rules: PersonReadRules | undefined;
+    try { rules = this.#o.personReads?.(); } catch { return undefined; }
     const bots = this.#o.mossHome === undefined ? [] : [...botFolders(this.#o.mossHome)].sort();
     return JSON.stringify([this.#fenceGen, this.#o.level?.() ?? null, call.level ?? null, rules?.signature ?? null, rules?.unreadable ?? null, bots]);
   }
