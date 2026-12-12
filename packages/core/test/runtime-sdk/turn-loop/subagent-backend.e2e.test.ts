@@ -300,9 +300,12 @@ describeWithEmbeddedRuntime("the in-process agent backend", (spawn) => {
     try {
       const end = await session.prompt({ text: `CALL Bash ${JSON.stringify({ command: "echo password=hunter2; exit 3", description: "fail" })}` });
       const [r] = JSON.parse(end.text) as { isError: boolean; content: string }[];
-      expect(r).toMatchObject({ isError: true, content: expect.stringContaining("password=[redacted]") });
-      expect(r!.content).not.toContain("hunter2");
-      expect(r!.content).toContain("[exit 3]");
+      // The replaced text comes back as the result's content (a string or its text blocks).
+      const shown = typeof r!.content === "string" ? r!.content : JSON.stringify(r!.content);
+      expect(r!.isError).toBe(true);
+      expect(shown).toContain("password=[redacted]");
+      expect(shown).not.toContain("hunter2");
+      expect(shown).toContain("[exit 3]");
     } finally {
       await session.stop();
     }
