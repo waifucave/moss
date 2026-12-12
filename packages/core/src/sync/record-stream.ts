@@ -84,6 +84,9 @@ export const RECORD_LIMITS: RecordLimits = { pushEntries: 64, valueBytes: 64 * 1
 export interface RecordFrom {
   writer: string;
   via: string;
+  /** A first meeting: this computer holds no version of the item, or only versions it wrote itself (no other computer's
+   *  in its context) and this one was made without seeing them. Always given by the stream. */
+  firstMeeting?: boolean;
 }
 
 /** What a stream's user gives it. `list` and `read` THROW while the items can't be read (a locked store). */
@@ -497,9 +500,10 @@ export class RecordStream<V> {
     const t = this.#records.get(c.id);
     if (t && leq(c.v.vv, t.ctx)) return "old";
     const mac = c.text === undefined ? undefined : this.#mac(c.text);
+    const firstMeeting = !t || (!leq(t.cur.vv, c.v.vv) && Object.keys(t.ctx).every((w) => w === this.#o.self));
     const put = async (): Promise<"locked" | "failed" | undefined> => {
       try {
-        await this.#o.source.apply(c.id, c.value, { writer: c.v.by, via });
+        await this.#o.source.apply(c.id, c.value, { writer: c.v.by, via, firstMeeting });
         return undefined;
       } catch (e) {
         return isLocked(e) ? "locked" : "failed";

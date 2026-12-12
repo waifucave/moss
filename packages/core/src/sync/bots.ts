@@ -19,7 +19,11 @@
 //   wrote itself and they differ, the replaced text is kept as a plain file in the bot's own folder
 //   (`bots/<seg>/kept-instructions/`, never synced, at most `KEPT_MAX` there), and the person is told once per bot, in an
 //   engine notice. Later ordinary edits, once the bot is in step, are plain last-writer-wins with no copy. A first meeting
-//   is two versions made apart (`onConflict`), or a version replacing a bot the stream here held no version of yet.
+//   is a version taken here while this computer held none of the bot, or only its own, made without seeing them
+//   (`RecordFrom.firstMeeting`). The copy is made before the replace: one that can't be made refuses the version, and
+//   the stream takes it again later, so the text is never lost.
+// * **Untouched**, for the default bot below, is this computer's own fact: no person or bot edited her here
+//   (`defaultBotTouched`), and her values are still a build's.
 // * **The default bot, untouched** (as the build made her, the build's own once-per-build refresh included): never offered as
 //   a version of this computer's (`offers`), only takes. So a new computer's fresh one never brings back one the person
 //   archived, and two untouched defaults never fight; once the person or a bot changes her, she syncs as any bot.
@@ -44,7 +48,7 @@ import { syncDir, syncFile } from "../sessions/durable-io";
 import { botSegment } from "../sessions/ids";
 import { INSTRUCTIONS_MAX_CHARS } from "../bots/plugin-bot";
 import type { BotRecordStore, SyncedBotFields } from "../bots/records";
-import { untouchedDefaultBot } from "../bots/default-bot-refresh";
+import { defaultBotTouched, untouchedDefaultBot } from "../bots/default-bot-refresh";
 import { RecordStream, type RecordSource } from "./record-stream";
 
 /** The stream's prefix on the sync methods, and its state file's name. */
@@ -54,6 +58,9 @@ export const BOTS_FILE = "bot-definitions";
 export const BOTS_SCAN_MS = 60_000;
 /** The most bytes one bot's definition takes on the wire: instructions of up to 200,000 characters and a long greeting. */
 export const BOT_VALUE_BYTES = 1024 * 1024;
+/** Entries in one push or pull page of the bots' stream: eight values at the limit stay well inside the link's frame
+ *  (`MAX_FRAME`, 16 MiB). */
+export const BOT_PUSH_ENTRIES = 8;
 /** The folder in a bot's own folder where instructions a first meeting replaced are kept, and how many are kept there. */
 export const KEPT_DIR = "kept-instructions";
 export const KEPT_MAX = 5;
@@ -80,7 +87,7 @@ export function canonicalBot(value: unknown): string {
 
 /** What the bot service gives the sync (`BotService`'s doors for it). */
 export interface BotSyncPort {
-  applySyncedBot(id: string, value: SyncedBotFields): Promise<{ replaced?: string; aside?: string; tell?: boolean }>;
+  applySyncedBot(id: string, value: SyncedBotFields, keep?: (replaced: string) => void): Promise<{ replaced?: string; aside?: string; tell?: boolean }>;
   archiveSyncedBot(id: string): Promise<void>;
 }
 
@@ -118,8 +125,6 @@ const textOf = (t: Text): string => (typeof t === "string" ? t : t.en);
 /** The record store's bots as the stream's source. `apply` goes through the bot service, one change at a time. */
 /** What one `apply` did, for the sync's first-meeting copy and its notices. */
 export interface BotApplied {
-  /** The instructions it replaced here, when they differed (never for an untouched default: the build's, not the person's). */
-  replaced?: string;
   /** Who wrote the version taken. */
   writer: string;
   /** A restore that kept what the syncs had made again here: where the archive's copy went, and whether to tell. */
@@ -131,9 +136,10 @@ export interface BotApplied {
  *  a version of this computer's own, so a new computer's fresh default never brings back one the person archived elsewhere,
  *  and two untouched defaults never fight; it takes what the person's other computers wrote of it. An instructions file
  *  that can't be read counts as changed (the stream's read then leaves the bot as it is). */
-export function untouchedDefault(records: Pick<BotRecordStore, "record" | "syncedInstructions">, id: string): boolean {
+export function untouchedDefault(home: string, records: Pick<BotRecordStore, "record" | "syncedInstructions">, id: string): boolean {
   const record = records.record(id);
   if (record === undefined || record.madeBy.kind !== "default") return false;
+  if (defaultBotTouched(home, id)) return false;
   try {
     return untouchedDefaultBot(record, records.syncedInstructions(id));
   } catch {
@@ -141,7 +147,13 @@ export function untouchedDefault(records: Pick<BotRecordStore, "record" | "synce
   }
 }
 
-export function botDefinitionSource(d: Pick<BotSyncDeps, "home" | "records" | "bots">, onApplied: (id: string, applied: BotApplied) => void): RecordSource<SyncedBotFields> {
+/** `keep`: a first meeting's copy of instructions this computer had, made before they are replaced; it throws when the
+ *  copy can't be made, and the version is then refused (the stream takes it again later). */
+export function botDefinitionSource(
+  d: Pick<BotSyncDeps, "home" | "records" | "bots">,
+  onApplied: (id: string, applied: BotApplied) => void,
+  keep: (id: string, text: string, writer: string) => void = () => {},
+): RecordSource<SyncedBotFields> {
   return {
     list: () => d.records.list().map((v) => v.id),
     read: (id) => {
@@ -158,13 +170,11 @@ export function botDefinitionSource(d: Pick<BotSyncDeps, "home" | "records" | "b
         await d.bots.archiveSyncedBot(id);
         return;
       }
-      const wasDefault = untouchedDefault(d.records, id);
-      const r = await d.bots.applySyncedBot(id, value);
-      onApplied(id, {
-        writer: from.writer,
-        ...(r.replaced === undefined || wasDefault ? {} : { replaced: r.replaced }),
-        ...(r.aside === undefined ? {} : { aside: r.aside, tell: r.tell === true }),
-      });
+      // Only at a first meeting (ruling (a)), and never for an untouched default (her text is the build's, not the
+      // person's): once the bot is in step, a later edit is plain last-writer-wins with no copy.
+      const first = from.firstMeeting === true && !untouchedDefault(d.home, d.records, id);
+      const r = await d.bots.applySyncedBot(id, value, first ? (text) => keep(id, text, from.writer) : undefined);
+      onApplied(id, { writer: from.writer, ...(r.aside === undefined ? {} : { aside: r.aside, tell: r.tell === true }) });
     },
     encode: (value) => canonicalBot(value),
     decode: (text, id) => {
@@ -175,7 +185,7 @@ export function botDefinitionSource(d: Pick<BotSyncDeps, "home" | "records" | "b
       return parsed.success ? (parsed.data as SyncedBotFields) : undefined;
     },
     accepts: (id) => BotId.safeParse(id).success && !isDeletedBot(d.home, id),
-    offers: (id) => !untouchedDefault(d.records, id),
+    offers: (id) => !untouchedDefault(d.home, d.records, id),
   };
 }
 
@@ -214,30 +224,29 @@ export function keepReplacedInstructions(home: string, id: string, text: string,
 /** Starts the bots' definitions' sync on this computer: the stream, and following the records. */
 export async function startBotSync(d: BotSyncDeps): Promise<BotSync> {
   const log = d.log ?? (() => {});
-  /** Instructions the last `apply` of each bot replaced (this computer's text), for a first meeting's `onConflict`. */
-  const replacedBy = new Map<string, string>();
   const nameOf = (device: string): string => {
     const r = d.devices.get(device);
     return r?.computer ?? r?.name ?? "another computer";
   };
-  // Set once the stream is up (`apply` runs only after that).
-  let streamRef: RecordStream<SyncedBotFields> | undefined;
-  const keep = (id: string, text: string, from: string): void => {
+  // A first meeting's copy, made before the replace. One that can't be made throws: the version is refused, nothing is
+  // replaced, and the stream takes it again later.
+  const keep = (id: string, text: string, writer: string): void => {
+    let k: { path: string; first: boolean };
     try {
-      const k = keepReplacedInstructions(d.home, id, text, d.now());
-      if (!k.first) return;
-      const name = textOf(d.records.get(id)?.name ?? id);
-      d.notices?.add({
-        kind: "bot-instructions-kept",
-        text: `${name} was also set up on ${from}, and its instructions from there are used now. The instructions this computer had for ${name} are kept in ${k.path}.`,
-        where: { bot: id },
-      });
+      k = keepReplacedInstructions(d.home, id, text, d.now());
     } catch (e) {
-      log(`bots sync: ${id}'s replaced instructions weren't kept (${e instanceof Error ? e.name : "error"})`);
+      log(`bots sync: ${id}'s instructions weren't kept, so they aren't replaced yet (${e instanceof Error ? e.name : "error"})`);
+      throw e;
     }
+    if (!k.first) return;
+    const name = textOf(d.records.get(id)?.name ?? id);
+    d.notices?.add({
+      kind: "bot-instructions-kept",
+      text: `${name} was also set up on ${nameOf(writer)}, and its instructions from there are used now. The instructions this computer had for ${name} are kept in ${k.path}.`,
+      where: { bot: id },
+    });
   };
   const source = botDefinitionSource(d, (id, a) => {
-    replacedBy.delete(id);
     if (a.aside !== undefined && a.tell === true) {
       const name = textOf(d.records.get(id)?.name ?? id);
       d.notices?.add({
@@ -246,30 +255,18 @@ export async function startBotSync(d: BotSyncDeps): Promise<BotSync> {
         where: { bot: id },
       });
     }
-    if (a.replaced === undefined) return;
-    // The stream held no version of this bot yet (its first look hadn't reached it): the text it replaced was this
-    // computer's own and never in step, a first meeting the stream can't tell as one. Kept now.
-    if (streamRef?.meta(id) === undefined) keep(id, a.replaced, nameOf(a.writer));
-    else replacedBy.set(id, a.replaced);
-  });
+  }, keep);
   const stream = await RecordStream.start<SyncedBotFields>({
     home: d.home, prefix: BOTS_PREFIX, fileName: BOTS_FILE, self: d.self, key: d.key, store: d.secrets, transport: d.transport, registry: d.devices, now: d.now,
-    source, scanEveryMs: d.scanEveryMs ?? BOTS_SCAN_MS, firstScanInBackground: true, limits: { valueBytes: BOT_VALUE_BYTES },
-    // Two versions made apart met. When the one dropped was this computer's and the kept one replaced its instructions
-    // (a first meeting: neither had seen the other's), the replaced text is kept here and the person told, once per bot.
-    onConflict: (id, kept, dropped) => {
-      const text = replacedBy.get(id);
-      replacedBy.delete(id);
-      if (dropped === d.self && text !== undefined) keep(id, text, nameOf(kept));
-    },
+    // At most `BOT_PUSH_ENTRIES` a push: at the 1 MiB value limit, a push stays inside the link's 16 MiB frame.
+    source, scanEveryMs: d.scanEveryMs ?? BOTS_SCAN_MS, firstScanInBackground: true, limits: { valueBytes: BOT_VALUE_BYTES, pushEntries: BOT_PUSH_ENTRIES },
     log: (line) => log(`bots sync: ${line}`),
   });
-  streamRef = stream;
   // Each change of a record is looked at in the stream's queue (never awaited here: the store's listeners run inside a
   // change the stream itself may be applying).
   // An untouched default the person archives here was never offered, so the stream holds no version of it: its removal is
   // made all the same (`removedUnoffered`), and reaches the other computers as any archive does.
-  const untouched = new Set(d.records.list().map((v) => v.id).filter((id) => untouchedDefault(d.records, id)));
+  const untouched = new Set(d.records.list().map((v) => v.id).filter((id) => untouchedDefault(d.home, d.records, id)));
   const offRecords = d.records.watch((change) => {
     if ("removed" in change) {
       const id = change.removed;
@@ -278,7 +275,7 @@ export async function startBotSync(d: BotSyncDeps): Promise<BotSync> {
       return;
     }
     const id = change.bot.id;
-    if (untouchedDefault(d.records, id)) untouched.add(id);
+    if (untouchedDefault(d.home, d.records, id)) untouched.add(id);
     else untouched.delete(id);
     void stream.changed(id).catch(() => undefined);
   });

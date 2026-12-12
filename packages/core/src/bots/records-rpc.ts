@@ -5,6 +5,7 @@
 import { BOTS_METHODS, type ChangeResult } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import type { DurableSessionHost } from "../sessions/durable-host";
+import { mainSessionIdFor } from "../sessions/ids";
 import { projectRecords, readsSealed, type WireEvent } from "../sessions/wire";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import { isPhoneCaller, requirePairedPhone, type PhoneMay } from "../rpc/phone-door";
@@ -93,6 +94,8 @@ export function botRecordMethods(deps: BotRecordMethodsDeps): Record<string, Met
     // parts.
     [M.botConversation.name]: handler(M.botConversation, async ({ id, before, limit }, ctx) => {
       must(id);
+      // A bot listed before its conversation's copy is here: nothing to show yet.
+      if (bots.awaitingBot(id)) return { session: mainSessionIdFor(id), events: [], hasMore: false };
       const session = bots.mainSession(id);
       const opts = { kind: "bot" as const, sealed: !readsSealed(ctx.caller) };
       const length = host.length(session);

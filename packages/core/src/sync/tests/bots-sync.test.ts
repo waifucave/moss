@@ -19,7 +19,9 @@ import { mountPeerUserMessageDoor, peerSessionMethods, sessionsMethods } from ".
 import { linkBotRelay, linkDeliverySender, outboxRelay } from "../../links/bot-relay";
 import { LinkOutbox } from "../../links/outbox";
 import { makeLinkCluster } from "../../links/testing";
-import { BOTS_FILE, KEPT_DIR, startBotSync, type BotSync } from "../bots";
+import { BOT_VALUE_BYTES, BOTS_FILE, KEPT_DIR, KEPT_MAX, keepReplacedInstructions, startBotSync, type BotSync } from "../bots";
+import { RECORD_LIMITS } from "../record-stream";
+import { tombstoneBot } from "../../deletion/tombstones";
 
 setDefaultTimeout(30_000);
 const wall = new SystemClock();
@@ -49,7 +51,7 @@ type Name = "Studio" | "Laptop";
 
 /** `defaultBot`: each computer's move offers the default bot, as a fresh home's does. `secrets`: a computer's store for the
  *  stream's key, given with no status events (so an unlock brings no catch-up of its own). */
-async function computers(o: { linked?: boolean; defaultBot?: boolean; secrets?: Partial<Record<Name, MemorySecretStore>> } = {}) {
+async function computers(o: { linked?: boolean; defaultBot?: boolean; secrets?: Partial<Record<Name, MemorySecretStore>>; ahead?: Partial<Record<Name, number>> } = {}) {
   const names: Name[] = ["Studio", "Laptop"];
   const c = await makeLinkCluster(names, { clock: wall, transport: { failFastMs: 100, dialTimeoutMs: 200 } });
   stops.push(() => c.close());
@@ -75,7 +77,7 @@ async function computers(o: { linked?: boolean; defaultBot?: boolean; secrets?: 
     const logs: string[] = [];
     const sync: BotSync = await startBotSync({
       home, records: b.bots.records!, bots: b.bots, self: dev.id, key: dev.key, secrets: o.secrets?.[name] === undefined ? new MemorySecretStore() : { get: (r) => o.secrets![name]!.get(r), set: (r, v, opts) => o.secrets![name]!.set(r, v, opts) }, transport: dev.transport,
-      devices: dev.registry, now: () => now, notices: { add: (n) => notices.push(n) }, scanEveryMs: 0, log: (l) => logs.push(l),
+      devices: dev.registry, now: () => now + (o.ahead?.[name] ?? 0), notices: { add: (n) => notices.push(n) }, scanEveryMs: 0, log: (l) => logs.push(l),
     });
     stops.push(() => sync.stop());
     const call = (method: string, params: unknown) => b.side.methods({ localDevice: dev.id })[method]!(params, { caller: theApp } as never) as Promise<Record<string, unknown>>;
@@ -268,6 +270,22 @@ describe("a record bot's definition on the person's two computers", () => {
     expect(w.laptop.host.history(made.mainSession).every((x) => (x as { copiedFrom?: string }).copiedFrom === w.studio.dev.id)).toBe(true);
   });
 
+  test("through the app's own doors: a bot made where the bots don't run opens from its record (bot.conversation), is marked read, and the person's user.send waits for the runner's copy, then reaches it", async () => {
+    const w = await computers({ linked: false });
+    const made = (await w.laptop.call("bot.create", { name: "Apart", instructions: "Made apart." })).bot as { id: string; mainSession: string };
+    const opened = (await w.laptop.call("bot.conversation", { id: made.id, limit: 50 })) as { session: string; events: unknown[]; hasMore: boolean };
+    expect(opened).toEqual({ session: made.mainSession, events: [], hasMore: false });
+    expect(await w.laptop.call("bot.markRead", { id: made.id, at: 1 })).toEqual({ ok: true });
+    const sending = w.laptop.call("user.send", { to: { bot: made.id }, text: "sent through user.send", clientMessageId: "m-user-send-1" });
+    await Bun.sleep(200);
+    await w.link();
+    const r = (await sending) as { seq: number };
+    expect(typeof r.seq).toBe("number");
+    await until("the turn on Studio", async () => { await flush(); return spoken(w.studio, made.mainSession).includes("sent through user.send"); });
+    const after = (await w.laptop.call("bot.conversation", { id: made.id, limit: 50 })) as { events: unknown[] };
+    expect(after.events.length).toBeGreaterThan(0);
+  });
+
   test("a message to such a bot while the computer running the bots stays out of reach is answered as an asleep bot's, never as a missing conversation", async () => {
     const w = await computers({ linked: false });
     const made = (await w.laptop.call("bot.create", { name: "Apart", instructions: "Made apart." })).bot as { id: string; mainSession: string };
@@ -372,7 +390,8 @@ describe("a record bot's definition on the person's two computers", () => {
 
   test("a first meeting where this computer's stream held no version of its bot yet (its store was locked when the bot was made): the replaced instructions are kept, and the person told once", async () => {
     const locked = new MemorySecretStore({ locked: "locked by the test" });
-    const w = await computers({ secrets: { Laptop: locked } });
+    // Studio's clock a second ahead: its version is the later write whichever Laptop's stream hears first once it opens.
+    const w = await computers({ secrets: { Laptop: locked }, ahead: { Studio: 1_000 } });
     const l = (await w.laptop.call("bot.create", { name: "Nova", instructions: "Laptop's words, never sent." })).bot as { id: string };
     await w.laptop.sync.stream.changed(l.id);
     expect(w.laptop.sync.stream.meta(l.id)).toBeUndefined();
@@ -393,6 +412,88 @@ describe("a record bot's definition on the person's two computers", () => {
   });
 });
 
+describe("ruling (a) after the first meeting, and the edges", () => {
+  test("two edits made apart after the bot was in step: the later wins with no copy and no notice", async () => {
+    const w = await computers();
+    const made = (await w.studio.call("bot.create", { name: "Nova", instructions: "In step." })).bot as { id: string };
+    await until("Nova on Laptop", () => instructionsOn(w.laptop, made.id) === "In step.");
+    w.c.net.partition(w.laptop.dev.key.publicKey, w.studio.dev.key.publicKey);
+    await until("the link down", () => !w.laptop.dev.transport.links().some((x) => x.peer === w.studio.dev.id && x.up));
+    await w.laptop.call("bot.edit", { id: made.id, patch: { instructions: "Laptop's edit." } });
+    w.tick();
+    await w.studio.call("bot.edit", { id: made.id, patch: { instructions: "Studio's later edit." } });
+    w.c.net.heal(w.laptop.dev.key.publicKey, w.studio.dev.key.publicKey);
+    await until("linked again", () => w.link().then(() => true, () => false));
+    await w.laptop.sync.stream.catchUpFrom(w.studio.dev.id);
+    await w.studio.sync.stream.catchUpFrom(w.laptop.dev.id);
+    await until("Laptop takes the later edit", () => instructionsOn(w.laptop, made.id) === "Studio's later edit.");
+    await Bun.sleep(100);
+    expect(existsSync(join(w.laptop.home, "bots", made.id, KEPT_DIR))).toBe(false);
+    expect(existsSync(join(w.studio.home, "bots", made.id, KEPT_DIR))).toBe(false);
+    expect([...w.laptop.notices, ...w.studio.notices]).toEqual([]);
+  });
+
+  test("a first meeting whose copy can't be kept refuses that version (nothing replaced); once it can be, the version is taken and the copy kept", async () => {
+    const w = await computers({ linked: false });
+    const l = (await w.laptop.call("bot.create", { name: "Nova", instructions: "Laptop's own." })).bot as { id: string };
+    w.tick();
+    const s = (await w.studio.call("bot.create", { name: "Nova", instructions: "Studio's own." })).bot as { id: string };
+    expect(s.id).toBe(l.id);
+    // Something in the way of the kept copies' folder.
+    writeFileSync(join(w.laptop.home, "bots", l.id, KEPT_DIR), "in the way");
+    await w.link();
+    await until("Studio's version refused on Laptop", () => w.laptop.logs.some((x) => x.includes("weren't kept, so they aren't replaced yet")));
+    expect(instructionsOn(w.laptop, l.id)).toBe("Laptop's own.");
+    rmSync(join(w.laptop.home, "bots", l.id, KEPT_DIR));
+    await w.laptop.sync.stream.catchUpFrom(w.studio.dev.id);
+    await until("taken now", () => instructionsOn(w.laptop, l.id) === "Studio's own.");
+    const keptDir = join(w.laptop.home, "bots", l.id, KEPT_DIR);
+    expect(readdirSync(keptDir).map((f) => readFileSync(join(keptDir, f), "utf8"))).toEqual(["Laptop's own."]);
+    expect(w.laptop.notices.map((n) => n.kind)).toEqual(["bot-instructions-kept"]);
+  });
+
+  test("the default bot the person edited to a value that equals a default is theirs: it offers a version", async () => {
+    const w = await computers({ defaultBot: true });
+    await until("Studio's default bot", () => w.studio.bots.records!.has("alpha"));
+    await w.studio.sync.stream.scan();
+    expect(w.studio.sync.stream.meta("alpha")).toBeUndefined();
+    const name = w.studio.bots.records!.get("alpha")!.name;
+    w.tick();
+    await w.studio.call("bot.edit", { id: "alpha", patch: { name } });
+    await w.studio.sync.stream.scan();
+    expect(w.studio.sync.stream.meta("alpha")).toBeDefined();
+  });
+
+  test("a bot made by a bot syncs as any", async () => {
+    const w = await computers();
+    const made = await w.studio.bots.createBot({ name: "Helper", instructions: "Made by a bot." }, { kind: "bot", id: "maker" } as never);
+    await until("Helper on Laptop", () => w.laptop.bots.records!.has(made.id));
+    expect(w.laptop.bots.records!.record(made.id)?.madeBy).toEqual(w.studio.bots.records!.record(made.id)!.madeBy);
+    expect(instructionsOn(w.laptop, made.id)).toBe("Made by a bot.");
+  });
+
+  test("the 1 MiB value limit is the bots' stream's own: instructions past the other streams' 64 KiB cross", async () => {
+    expect(RECORD_LIMITS.valueBytes).toBe(64 * 1024);
+    expect(BOT_VALUE_BYTES).toBe(1024 * 1024);
+    const w = await computers();
+    const long = "x".repeat(100_000);
+    const made = (await w.studio.call("bot.create", { name: "Long", instructions: long })).bot as { id: string };
+    await until("Long on Laptop", () => instructionsOn(w.laptop, made.id) === long);
+  });
+
+  test("a bot deleted here is never taken again: the source refuses its id, and so does adopt", async () => {
+    const w = await computers({ linked: false });
+    const made = (await w.studio.call("bot.create", { name: "Gone", instructions: "Deleted on Laptop." })).bot as { id: string };
+    tombstoneBot(w.laptop.home, made.id, Date.now());
+    await w.link();
+    await w.studio.sync.stream.scan();
+    await Bun.sleep(200);
+    expect(w.laptop.bots.records!.has(made.id)).toBe(false);
+    expect(w.laptop.sync.stream.meta(made.id)).toBeUndefined();
+    expect(() => w.laptop.bots.records!.adopt(made.id, { name: "Gone", madeBy: { kind: "user" }, instructions: "" })).toThrow();
+  });
+});
+
 describe("the record store's side", () => {
   test("a bot adopted where its memory's sync already made its folder keeps its own id, and the memory stays", async () => {
     const home = tempDir();
@@ -407,6 +508,16 @@ describe("the record store's side", () => {
     expect(store.syncedInstructions("nova")).toBe("Hers.");
     // Taken again: an id held here is never adopted twice.
     expect(() => store.adopt("nova", { name: "Nova", madeBy: { kind: "user" }, instructions: "" })).toThrow();
+  });
+
+  test("the kept copies stop at five: the oldest go", () => {
+    const home = tempDir();
+    mkdirSync(join(home, "bots", "nova"), { recursive: true });
+    for (let i = 0; i < KEPT_MAX + 2; i++) keepReplacedInstructions(home, "nova", `copy ${i}`, 1_000 + i);
+    const dir = join(home, "bots", "nova", KEPT_DIR);
+    const kept = readdirSync(dir).sort().map((f) => readFileSync(join(dir, f), "utf8"));
+    expect(KEPT_MAX).toBe(5);
+    expect(kept).toEqual(["copy 2", "copy 3", "copy 4", "copy 5", "copy 6"]);
   });
 
   test("a synced restore where something other than synced memory is in the bot's folder keeps both: what is there stays, the archive's copy goes aside, and the person is told", async () => {

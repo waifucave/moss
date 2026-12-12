@@ -67,7 +67,7 @@ import type { ArchivedBot, BotFace, BotMaker, BotMoveJournal, BotPatch, BotRecor
 import { projectRecords } from "../sessions/wire";
 import { readJson as readJsonFile } from "../sessions/atomic-file";
 import { defaultBotForMove } from "./default-bot";
-import { refreshDefaultBot } from "./default-bot-refresh";
+import { markDefaultBotTouched, refreshDefaultBot } from "./default-bot-refresh";
 import { moveInputs, pendingPluginBots } from "./move";
 import { readMarkFile, type BotRecordStore, type SyncedBotFields } from "./records";
 import type { BotSource } from "./source";
@@ -298,8 +298,8 @@ function summaryLine(text: string): string {
 /** How many times a turn checks its bot's provider again when the plugin changes it while the user is asked. */
 const SETTLE_ROUNDS = 5;
 /** How long the person's message to a record bot waits for the runner's copy of its conversation (`awaitConversation`),
- *  as long as a sign-in waits for its refresher (`SIGNIN_GATE_WAIT_MS`). */
-export const CONVERSATION_COPY_WAIT_MS = 30_000;
+ *  under the app's own 30 s wait for its send, so the app hears the answer (`bot_asleep`). */
+export const CONVERSATION_COPY_WAIT_MS = 20_000;
 
 type WakeInput = Omit<Extract<DeliveredInput, { from: "task" }>, "from">;
 
@@ -346,6 +346,8 @@ export class BotService {
   /** Record bots whose conversation another computer runs and this one doesn't hold yet: opened when the runner's copy
    *  of it arrives (`#add`). */
   readonly #awaitingCopy = new Set<string>();
+  /** The messages waiting for such a copy (`awaitConversation`): each settles when it comes, or at `stop`. */
+  readonly #copyWaits = new Set<(err?: ContractError) => void>();
   readonly #warn: (message: string) => void;
   #offs: Unsubscribe[] = [];
   #sync: Promise<void> = Promise.resolve();
@@ -408,6 +410,8 @@ export class BotService {
   /** Detaches every bot's sessions, leaving them dormant on disk (a shutdown). */
   async stop(): Promise<void> {
     for (const off of this.#offs.splice(0)) off();
+    this.#awaitingCopy.clear();
+    for (const finish of [...this.#copyWaits]) finish(new ContractError("bot_asleep", "the engine is stopping; the draft is kept"));
     for (const w of this.#wakes.values()) w.off();
     this.#wakes.clear();
     await this.#sync;
@@ -456,23 +460,33 @@ export class BotService {
   async awaitConversation(session: string, ms = CONVERSATION_COPY_WAIT_MS): Promise<void> {
     const bot = [...this.#awaitingCopy].find((id) => mainSessionIdFor(id) === session);
     if (bot === undefined) return;
-    // Done once its conversation is open here, or its record is gone (the send then finds no such conversation).
-    const done = () => this.#bots.has(bot) || this.#records?.has(bot) !== true;
+    // Done once its conversation is open here, or its record is gone (the send then finds no such conversation), or the
+    // service stopped.
+    const done = () => this.#bots.has(bot) || this.#records?.has(bot) !== true || !this.#awaitingCopy.has(bot);
     if (done()) return;
     await new Promise<void>((resolve, reject) => {
-      const off = this.#events.add(() => {
-        if (!done()) return;
+      const finish = (err?: ContractError) => {
         clearTimeout(timer);
         off();
-        resolve();
+        this.#copyWaits.delete(finish);
+        if (err === undefined) resolve();
+        else reject(err);
+      };
+      const off = this.#events.add(() => {
+        if (done()) finish();
       });
       const timer = setTimeout(() => {
-        off();
-        if (done()) return resolve();
+        if (done()) return finish();
         const runner = this.#remoteRunner() ?? "the computer running the bots";
-        reject(new ContractError("bot_asleep", `can't reach ${runner}, the computer running ${bot}; the draft is kept`));
+        finish(new ContractError("bot_asleep", `can't reach ${runner}, the computer running ${bot}; the draft is kept`));
       }, ms);
+      this.#copyWaits.add(finish);
     });
+  }
+
+  /** Whether `id` is a record bot listed here from its record alone (`list`), its conversation's copy not here yet. */
+  awaitingBot(id: string): boolean {
+    return this.#awaitingCopy.has(id) && !this.#bots.has(id) && this.#records?.has(id) === true;
   }
 
   has(id: string): boolean {
@@ -753,6 +767,8 @@ export class BotService {
       await this.#freshModels();
       this.#refuseModel(patch.model, `${patch.model} isn't offered by any plugin that is on: pick another model`);
     }
+    // A default bot the person changes is theirs from now on, whatever the values (the bots' sync then offers it).
+    if (this.#need().record(id)?.madeBy.kind === "default") markDefaultBotTouched(this.#o.home, id);
     const v = await this.#need().edit(id, patch);
     await this.settled();
     return v;
@@ -833,7 +849,9 @@ export class BotService {
    * written there), and one held here takes the new fields and instructions. A model this computer doesn't offer is
    * kept (the record's turn falls back, `#recordEffective`). Returns the instructions it replaced, when they differed.
    */
-  async applySyncedBot(id: string, value: SyncedBotFields): Promise<{ replaced?: string; aside?: string; tell?: boolean }> {
+  /** A later version of a bot from another of the person's computers (sync/bots.ts). `keep`: a first meeting's copy of the
+   *  instructions it would replace, made before they are (throwing refuses the version, nothing replaced). */
+  async applySyncedBot(id: string, value: SyncedBotFields, keep?: (replaced: string) => void): Promise<{ replaced?: string; aside?: string; tell?: boolean }> {
     const store = this.#need();
     return this.#serial(async () => {
       let back: { aside?: string; tell: boolean } | undefined;
@@ -849,7 +867,7 @@ export class BotService {
         store.adopt(id, value);
         return aside;
       }
-      const { replaced } = store.takeSynced(id, value);
+      const { replaced } = store.takeSynced(id, value, keep);
       return { ...(replaced === undefined ? {} : { replaced }), ...aside };
     });
   }
@@ -881,7 +899,8 @@ export class BotService {
 
   /** `bot.markRead`: the user has read the bot's conversation up to `at`. */
   markRead(id: string, at: number): void {
-    const live = this.#must(id);
+    // A bot listed before its conversation's copy is here: its mark is kept all the same.
+    const live = this.awaitingBot(id) ? this.#waitingLive(id) : this.#must(id);
     if (live.plugin !== undefined) throw new ContractError("refused", `${id} is a plugin's bot`);
     const file = readMarkFile(this.#o.home, id);
     const before = (readJsonFile(file) as { at?: unknown } | undefined)?.at;

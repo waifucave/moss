@@ -13,13 +13,20 @@ import type { PluginHost } from "../contracts/plugin-host";
 import type { PluginRegistry } from "../contracts/plugin-registry";
 import { ContractError } from "../contracts/common";
 import { MethodError, handler, requireUser, type MethodHandler } from "../rpc/handler";
+import { mainSessionIdFor } from "../sessions/ids";
 import { attachFilesForBot, withFileMarks, type AttachFilesDeps } from "./attach-files";
 
 const M = APP_METHODS;
 
 export interface UserSendMethodsDeps {
   /** Which session is a bot's one conversation. */
-  bots: { has(id: string): boolean; mainSession(id: string): string };
+  bots: {
+    has(id: string): boolean;
+    mainSession(id: string): string;
+    /** A record bot listed before its conversation's copy is here, and the bounded wait for that copy (`BotService`). */
+    awaitingBot?(id: string): boolean;
+    awaitConversation?(session: string): Promise<void>;
+  };
   /** Lane D's handlers (`sessionsMethods`): `session.send` and `session.stageImage`. */
   sessions: Readonly<Record<string, MethodHandler>>;
   /** The session host's record of a user message by its `clientMessageId` (`DurableSessionHost.sentAs`): a resend
@@ -76,6 +83,8 @@ export function userSendMethods(deps: UserSendMethodsDeps): Record<string, Metho
       }
       let id: string;
       if ("bot" in to) {
+        // A bot listed before its conversation's copy is here: the message waits for the copy (then `bot_asleep`).
+        if (deps.bots.awaitingBot?.(to.bot) === true) await deps.bots.awaitConversation?.(mainSessionIdFor(to.bot));
         if (!deps.bots.has(to.bot)) throw new ContractError("not_found", `no bot ${to.bot}`);
         id = deps.bots.mainSession(to.bot);
       } else {

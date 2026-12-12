@@ -52,6 +52,7 @@ import { readOwnFile } from "./own-file";
 import { botStateFile } from "./paths";
 import { GREETING_MAX_CHARS, INSTRUCTIONS_MAX_CHARS } from "./plugin-bot";
 import { MODEL_ID_RE } from "./user-layer";
+import { markDefaultBotTouched } from "./default-bot-refresh";
 
 /** A bot's definition as it crosses the person's computers (`sync/bots.ts`): its record's fields but the format, its id
  *  (the record's key) and when it was made here (each computer's own), and its instructions' text. */
@@ -500,7 +501,7 @@ export class BotRecordStore implements BotRecords {
    * `createdAt` stays this computer's) and its instructions, each written only when it differs. Returns the instructions
    * it replaced when they differed and could be read (the sync keeps a copy at a first meeting), and the new view.
    */
-  takeSynced(id: string, value: SyncedBotFields): { view: BotRecordView; replaced?: string } {
+  takeSynced(id: string, value: SyncedBotFields, keep?: (replaced: string) => void): { view: BotRecordView; replaced?: string } {
     const held = this.#held(id);
     const next = this.#syncedRecord(id, value, held.record.createdAt);
     this.#folders(id);
@@ -508,8 +509,10 @@ export class BotRecordStore implements BotRecords {
     try { before = this.#instructionsOf(held, true); } catch { before = undefined; }
     let replaced: string | undefined;
     if (before !== value.instructions) {
-      writeTextAtomic(instructionsFile(this.#home, id), value.instructions);
       if (before !== undefined && before !== "") replaced = before;
+      // Kept first (a first meeting's copy): one that can't be kept throws, and nothing is replaced.
+      if (replaced !== undefined) keep?.(replaced);
+      writeTextAtomic(instructionsFile(this.#home, id), value.instructions);
     }
     if (JSON.stringify(next) !== JSON.stringify(held.record)) {
       writeJsonAtomic(recordFile(this.#home, id), next, { mode: 0o600 });
@@ -525,6 +528,7 @@ export class BotRecordStore implements BotRecords {
     if (rule === "card") return { written: false, card: true };
     this.#checkFields({ instructions: text });
     this.#folders(id);
+    if (held.record.madeBy.kind === "default") markDefaultBotTouched(this.#home, id);
     writeTextAtomic(instructionsFile(this.#home, id), text);
     this.#emit(id);
     return { written: true };
