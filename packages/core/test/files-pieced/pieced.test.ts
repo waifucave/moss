@@ -3,7 +3,7 @@
 // a tree path of this computer, another computer's over the link, and a picked save file.
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { filesApiRoutes } from "../../src/computers/api";
@@ -662,8 +662,10 @@ describe("a pieced write's temp left on another computer when the link drops", (
 
   test("a leftover's path replaced by another file is kept at the deadline", async () => {
     const { grants, decks, temp } = await dropped();
-    rmSync(join(decks, temp));
-    writeFileSync(join(decks, temp), "SOMEONE ELSE'S");
+    // Another file put in its place (made first, then renamed over it: both exist at once, so it is another file on every
+    // file system, ext4 too, which gives a freed inode number straight to the next file made).
+    writeFileSync(join(decks, "other.tmp"), "SOMEONE ELSE'S");
+    renameSync(join(decks, "other.tmp"), join(decks, temp));
     const due = await grants.sweepLeftovers(Date.now() + MOUNT_GRANT_MAX_MS + 1_000);
     console.log(`a replaced leftover: tried ${due}, still there ${existsSync(join(decks, temp))}, text ${readFileSync(join(decks, temp), "utf8")}`);
     expect(due).toBe(1);
