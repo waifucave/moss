@@ -60,6 +60,8 @@ export interface MediaCtx {
   tmpDir: string;
   /** Free bytes on the temp folder's volume. */
   freeBytes: (dir: string) => Promise<number>;
+  /** The address the call was given (https form): what a download job is keyed on, however the page then redirects. */
+  askedUrl?: string;
   /** When the whole call ends (epoch ms): a download job is waited for up to a little before it. */
   deadlineAt?: number;
   videoCap: number;

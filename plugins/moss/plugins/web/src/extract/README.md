@@ -40,7 +40,11 @@ restarts or lowers the quality. The program is not tied to the call: a cancelled
   from the recorded path; the recorded list is also kept in a small file inside the job's own folder, so a restarted host
   half knows it), each after an `lstat` and never through a link; then the folder is removed. If something unrecorded is
   left, the removal fails, the folder stays, and a log line says so. Never a glob, a pattern, a recursive removal.
-* **Stall.** No new byte for ten minutes ends the job, with yt-dlp's own last words in the answer.
+* **Stall.** No new byte in the job's folder for ten minutes ends the job, with yt-dlp's own last words in the answer. A job
+  that ends without a file but holds a partial (a stall, a full disk, a refusal that comes back later) keeps it until the
+  idle hour, and the next call for the key continues it; one that ends with nothing worth continuing is cleaned at once.
+* **Keyed on the address the bot passed**, not on where a page redirects to, so "call again with the same URL" attaches
+  even when a redirect lands on a different signed address each time.
 * **Free space** is checked before a byte is fetched (yt-dlp's reported size of the chosen streams, a merge counted twice;
   a direct link's Content-Length or Content-Range total), against the job folder's disk, and refuses only what can't fit,
   naming both sizes. With no size reported the download starts, and a disk that fills says how far it got. Never a quiet

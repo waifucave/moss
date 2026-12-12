@@ -14,7 +14,8 @@ import type { Job } from "./jobs";
 
 export type DirectOutcome =
   | { kind: "saved"; file: string; bytes: number }
-  | { kind: "stopped"; text: string };
+  /** `keep`: it ended with a partial file worth carrying on from. */
+  | { kind: "stopped"; text: string; keep?: true };
 
 export interface DirectDeps {
   fetch: CoreFetch;
@@ -56,7 +57,7 @@ export async function directFetch(job: Job, url: string, d: DirectDeps): Promise
     return undefined;
   };
   const said = (): string => (total === undefined ? fmtBytes(have) : `${fmtBytes(Math.min(have, total))} of ${fmtBytes(total)}`);
-  const stalled = (): DirectOutcome => ({ kind: "stopped", text: `no new data came for ${quietFor(job.stalledMs ?? 0)}, so the download was ended at ${said()}` });
+  const stalled = (): DirectOutcome => ({ kind: "stopped", keep: true, text: `no new data came for ${quietFor(job.stalledMs ?? 0)}, so the download was ended at ${said()}` });
 
   // Before a byte is fetched: a size the first plain request gave is checked against the disk.
   const early = await unfit();
@@ -111,6 +112,7 @@ export async function directFetch(job: Job, url: string, d: DirectDeps): Promise
     // Stream the body onto the partial file. A request cut by this plugin's own time (or the core's) keeps its bytes.
     const fh = await open(part, whole ? "w" : "a");
     let got = 0;
+    let clean = false; // the body ended by itself, not by an error
     try {
       const reader = res.body?.getReader();
       if (reader !== undefined) {
@@ -123,7 +125,7 @@ export async function directFetch(job: Job, url: string, d: DirectDeps): Promise
         try {
           for (;;) {
             const { done, value } = await Promise.race([reader.read(), ended]);
-            if (done) break;
+            if (done) { clean = true; break; }
             await fh.write(value);
             got += value.byteLength;
             have += value.byteLength;
@@ -132,9 +134,10 @@ export async function directFetch(job: Job, url: string, d: DirectDeps): Promise
           }
         } catch (err) {
           if (job.ac.signal.aborted) { if (job.stalledMs !== undefined) return stalled(); throw err; }
-          if ((err as NodeJS.ErrnoException)?.code === "ENOSPC") return { kind: "stopped", text: `the disk filled up at ${said()}, so the download stopped` };
+          if ((err as NodeJS.ErrnoException)?.code === "ENOSPC") return { kind: "stopped", keep: true, text: `the disk filled up at ${said()}, so the download stopped` };
           if (got === 0) throw err;
-          // The request ended early (its time ran out): what came is kept, and the next request carries on from it.
+          // A request that ends early (its time ran out, the connection broke) keeps what came, and the next request
+          // carries on from it, when the server answers ranges; a server that doesn't can't be carried on.
         } finally {
           await reader.cancel().catch(() => {});
         }
@@ -142,12 +145,16 @@ export async function directFetch(job: Job, url: string, d: DirectDeps): Promise
     } finally {
       await fh.close().catch(() => {});
     }
-    if (whole) break;
+    if (whole) {
+      if (!clean) return { kind: "stopped", text: `the connection ended at ${said()}, and this server doesn't answer a range, so the file can't be carried on` };
+      break;
+    }
     if (got === 0) {
       if (total === undefined) break;
-      return { kind: "stopped", text: `the server stopped sending at ${said()}` };
+      return { kind: "stopped", keep: true, text: `the server stopped sending at ${said()}` };
     }
-    if (total === undefined && got < d.rangeBytes) break;
+    // No total known: a body that ended by itself with less than was asked for is the end; one that was cut asks again.
+    if (total === undefined && clean && got < d.rangeBytes) break;
   }
   if (total !== undefined && have !== total) return { kind: "stopped", text: `it came to ${fmtBytes(have)}, not the ${fmtBytes(total)} the server said` };
   await rename(part, final);

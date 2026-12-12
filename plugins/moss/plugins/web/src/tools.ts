@@ -223,7 +223,7 @@ export function webTools(o: WebToolsOptions) {
     const timer = setTimeout(() => { timedOut = true; ac.abort(); }, o.totalMs ?? WEB_FETCH_TOTAL_MS);
     const ctx: MediaCtx = {
       fetch: o.fetch, signal: ac.signal, cancelled: () => outer.aborted, blocked,
-      tmpDir: (o.tmpDir ?? tmpdir)(), freeBytes: o.freeBytes ?? statFree, deadlineAt: Date.now() + (o.totalMs ?? WEB_FETCH_TOTAL_MS), videoCap: videoCapBytes(o.maxVideoMB?.()), ...(videoLimitBytes(o.maxVideoMB?.()) === undefined ? {} : { videoLimit: videoLimitBytes(o.maxVideoMB?.())! }), written: new Set(),
+      tmpDir: (o.tmpDir ?? tmpdir)(), freeBytes: o.freeBytes ?? statFree, deadlineAt: Date.now() + (o.totalMs ?? WEB_FETCH_TOTAL_MS), askedUrl: url.toString(), videoCap: videoCapBytes(o.maxVideoMB?.()), ...(videoLimitBytes(o.maxVideoMB?.()) === undefined ? {} : { videoLimit: videoLimitBytes(o.maxVideoMB?.())! }), written: new Set(),
     };
     try {
       const r = await fetchOne(url, mode, ctx, want);

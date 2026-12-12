@@ -38,6 +38,11 @@ function fake(table: Record<string, () => Response>, free = 100 * 1024 ** 3, mor
   const tools = webTools({ fetch, search: noSearch, tmpDir: () => dir, freeBytes: async () => free, video: { jobs }, ...more });
   return { tools, calls, jobs };
 }
+/** A body that delivers `first` and then breaks, as a dropped connection does. */
+const brokenAfter = (first: Uint8Array) => {
+  let sent = false;
+  return new ReadableStream<Uint8Array>({ pull(c) { if (!sent) { sent = true; c.enqueue(first); return; } c.error(new Error("connection reset")); } });
+};
 const links = (r: ToolResult) => r.content.filter((c): c is ResourceLinkItem => c.type === "resource_link");
 const textOf = (r: ToolResult) => r.content.filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n");
 const files = () => readdirSync(dir);
@@ -165,6 +170,39 @@ describe("WebFetch on a media address", () => {
     expect(files().filter((n) => n.startsWith("job-"))).toEqual([]);
   });
 
+  test("a request that ends early is carried on by the next one; a body cut short on a server that takes no range is refused, not kept", async () => {
+    const whole = mp4(true);
+    let requests = 0;
+    const jobs = new JobManager({ pollMs: 20, rangeBytes: 4000, log: () => {} });
+    opened.push(jobs);
+    const cutting: CoreFetch = async (_url, init, opts) => {
+      if (opts?.download !== true) return ok(whole, "video/mp4", { "content-length": String(whole.length) });
+      requests += 1;
+      const [a, b] = /bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get("range") ?? "")!.slice(1).map(Number) as [number, number];
+      const end = Math.min(b, whole.length - 1);
+      const slice = new Uint8Array(whole.subarray(a, end + 1));
+      // The first request's connection breaks after 1500 bytes.
+      const body = requests === 1
+        ? brokenAfter(slice.subarray(0, 1500))
+        : slice;
+      return new Response(body, { status: 206, headers: { "content-type": "video/mp4", "content-range": `bytes ${a}-${end}/${whole.length}` } });
+    };
+    const t1 = webTools({ fetch: cutting, search: noSearch, tmpDir: () => dir, freeBytes: async () => 100 * 1024 ** 3, video: { jobs } });
+    const r = await t1.call("WebFetch", { url: "https://v.example/cut.mp4" }, plain);
+    expect(r.isError).toBeUndefined();
+    expect(readFileSync(pathOf(links(r)[0]!)).equals(whole)).toBe(true);
+    // A server that answers 200 to a range and then breaks: nothing is passed off as whole.
+    const noRange: CoreFetch = async (_url, _init, opts) => {
+      if (opts?.download !== true) return ok(whole, "video/mp4");
+      return new Response(brokenAfter(whole.subarray(0, 2000)), { status: 200, headers: { "content-type": "video/mp4" } });
+    };
+    const t2 = webTools({ fetch: noRange, search: noSearch, tmpDir: () => dir, freeBytes: async () => 100 * 1024 ** 3, video: { jobs } });
+    const r2 = await t2.call("WebFetch", { url: "https://v.example/nocut.mp4" }, plain);
+    expect(r2.isError).toBe(true);
+    expect(textOf(r2)).toContain("this server doesn't answer a range, so the file can't be carried on");
+    expect(links(r2)).toEqual([]);
+  });
+
   test("a server that ignores Range and has more than 2 GiB to send is refused plainly, naming the size", async () => {
     const jobs = new JobManager({ pollMs: 20, log: () => {} });
     opened.push(jobs);
@@ -198,6 +236,7 @@ describe("WebFetch on a media address", () => {
     const [folder, ...rest] = files();
     expect(rest).toEqual([]);
     expect(folder).toMatch(/^job-[0-9a-f]{24}$/);
+    for (let i = 0; i < 500 && readdirSync(join(dir, folder!)).length < 2; i++) await new Promise((r) => setTimeout(r, 10));
     expect(readdirSync(join(dir, folder!)).sort()).toEqual([".moss-job.json", "slow.mp4.part"]);
     clock += 61 * 60_000;
     await jobs.sweep();

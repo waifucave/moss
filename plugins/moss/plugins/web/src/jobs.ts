@@ -16,7 +16,7 @@
 //   something unrecorded is left in it. Never a glob, a pattern, a recursive removal, or a path from a tool call.
 // * A job that gets no new byte for ten minutes is ended (its program's own last words go in the answer).
 import { createHash } from "node:crypto";
-import { lstat, mkdir, readFile, rmdir, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rmdir, unlink, writeFile } from "node:fs/promises";
 import { extname, isAbsolute, join, resolve, sep } from "node:path";
 import { fmtBytes } from "./media";
 import type { JobHooks, Wanted } from "./extract/resolve/ytdlp";
@@ -71,6 +71,10 @@ export class Job {
   total: number | undefined;
   bytes = 0;
   done = false;
+  /** A call took the finished file (a second waiter on the same job finds it taken). */
+  taken = false;
+  /** The job ended without a file and kept its partial: the next call for the key carries on from it. */
+  failed = false;
   stalledMs: number | undefined;
   promise: Promise<Settled<unknown>> = Promise.resolve({ ok: true, value: undefined });
   #samples: { t: number; b: number }[] = [];
@@ -115,11 +119,13 @@ export class Job {
     await this.#persist;
   }
 
-  /** Looks at the recorded files: bytes so far, the rate over the last half minute, and whether anything grew. */
+  /** Looks at the job's folder: the bytes in it (a read only: what is removed later is only what was recorded), the rate
+   *  over the last half minute, and whether anything grew. What a program reports writing is not relied on for this. */
   async poll(): Promise<void> {
     let sum = 0;
-    for (const p of this.records) {
-      const st = await lstat(p).catch(() => undefined);
+    for (const name of await readdir(this.dir).catch(() => [] as string[])) {
+      if (name === RECORD_FILE) continue;
+      const st = await lstat(join(this.dir, name)).catch(() => undefined);
       if (st?.isFile() === true) sum += st.size;
     }
     const t = this.now();
@@ -195,6 +201,11 @@ export class JobManager {
   async call<T>(hash: string, tmpDir: string, start: (job: Job) => Promise<T>, o: { signal: AbortSignal; deadlineAt?: number }): Promise<CallResult<T>> {
     await this.sweep();
     let job = this.jobs.get(hash);
+    // A job that ended without a file and kept its partial: this call starts the key's job again, over the same folder.
+    if (job?.failed === true) {
+      this.jobs.delete(hash);
+      job = undefined;
+    }
     const fresh = job === undefined;
     if (job === undefined) {
       const made = new Job(hash, tmpDir, this.now, this.log);
@@ -262,6 +273,18 @@ export class JobManager {
     const left = rate !== undefined && job.total !== undefined && job.total > done ? (job.total - done) / rate : undefined;
     return `${fresh ? "Download started" : "Still downloading"}: ${of}${rate === undefined ? "" : `, ${fmtBytes(rate)}/s`}${left === undefined ? "" : `, about ${timeLeft(left)} left`}. `
       + "Call WebFetch again with the same URL and options to keep waiting; it does not restart or lower the quality.";
+  }
+
+  /** A job that is over: its files are removed, except that a job which ended without a file and holds a partial keeps it
+   *  (until the idle hour) so that the next call for the key continues it. */
+  async finish(job: Job, o: { keep: boolean }): Promise<void> {
+    await job.poll().catch(() => {});
+    if (o.keep && job.bytes > 0) {
+      job.failed = true;
+      await job.flush();
+      return;
+    }
+    await this.release(job);
   }
 
   /** Ends a job and removes what it recorded (after the hand-back, a failure, or the idle hour). */

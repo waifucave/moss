@@ -186,7 +186,7 @@ export type YtDlpOutcome =
   /** The address isn't one yt-dlp takes (or it has no video): the caller falls back to the page. */
   | { kind: 'not_video' }
   /** It can't be saved, and why, as the model should read it. */
-  | { kind: 'stopped'; text: string; failure?: ResolveFailure };
+  | { kind: 'stopped'; text: string; failure?: ResolveFailure; keep?: true };
 
 /** How long a download was quiet, in words. */
 export function quietFor(ms: number): string {
@@ -222,7 +222,7 @@ export async function ytDlpFetch(url: string, want: Wanted, d: YtDlpDeps): Promi
   await mkdir(d.workDir, { recursive: true, mode: 0o700 });
   const env: NodeJS.ProcessEnv = { ...d.env, DENO_DIR: join(cache, 'deno'), XDG_CACHE_HOME: join(cache, 'xdg') };
   const base = [...baseArgs(d.programs, d.env), ...formatArgs(want)];
-  const exec = (args: string[], more: { timeoutMs?: number; onStdout?: (c: string) => void } = {}) => {
+  const exec = (args: string[], more: { timeoutMs?: number; onStdout?: (c: string) => void; onStderr?: (c: string) => void } = {}) => {
     const opts = { env, signal: d.signal, cwd: d.workDir, ...more };
     return d.launcher === undefined ? run(d.programs.ytDlp, args, opts) : run(d.launcher, [d.programs.ytDlp, ...args], opts);
   };
@@ -231,7 +231,7 @@ export async function ytDlpFetch(url: string, want: Wanted, d: YtDlpDeps): Promi
     const ms = d.hooks.stalledFor();
     if (ms === undefined) throw new Error('stopped');
     const said = diagnostics(r).trim().split('\n').filter((l) => l.trim() !== '').slice(-2).join(' ').slice(-300);
-    return { kind: 'stopped', text: `no new data came for ${quietFor(ms)}, so the download was ended at ${d.hooks.where()}${said === '' ? '' : `. yt-dlp said: ${said}`}` };
+    return { kind: 'stopped', keep: true, text: `no new data came for ${quietFor(ms)}, so the download was ended at ${d.hooks.where()}${said === '' ? '' : `. yt-dlp said: ${said}`}` };
   };
 
   // 1. Ask what it would take, without taking it.
@@ -275,32 +275,42 @@ export async function ytDlpFetch(url: string, want: Wanted, d: YtDlpDeps): Promi
 
   // 3. Take it. Each file it writes is reported as it goes (the job records them); the final path is what it prints last.
   const printed: string[] = [];
-  const onLine = (line: string) => {
-    const t = line.trim();
-    if (t === '') return;
+  /** A line that reports a file being written (on stdout, or on stderr: either may carry it); true when it was one. */
+  const reported = (t: string): boolean => {
     if (t.startsWith(PROGRESS_TAG + '\t')) {
       for (const p of t.split('\t').slice(1)) if (isAbsolute(p)) d.hooks.record(p);
-      return;
+      return true;
     }
     const dest = /^\[download\] Destination: (.+)$/.exec(t) ?? /^\[download\] (.+) has already been downloaded$/.exec(t);
-    if (dest !== null) { if (isAbsolute(dest[1]!)) d.hooks.record(dest[1]!); return; }
-    if (isAbsolute(t)) printed.push(t);
+    if (dest === null) return false;
+    if (isAbsolute(dest[1]!)) d.hooks.record(dest[1]!);
+    return true;
   };
-  let pending = '';
-  const onStdout = (chunk: string) => {
-    pending += chunk;
-    let at: number;
-    while ((at = pending.indexOf('\n')) >= 0) { onLine(pending.slice(0, at)); pending = pending.slice(at + 1); }
+  /** Splits what arrives into lines and hands each whole one to `fn`. */
+  const lines = (fn: (line: string) => void) => {
+    let pending = '';
+    return {
+      push(chunk: string) {
+        pending += chunk;
+        let at: number;
+        while ((at = pending.indexOf('\n')) >= 0) { fn(pending.slice(0, at).trim()); pending = pending.slice(at + 1); }
+      },
+      end() { fn(pending.trim()); pending = ''; },
+    };
   };
+  const fromStdout = lines((t) => { if (t !== '' && !reported(t) && isAbsolute(t)) printed.push(t); });
+  const fromStderr = lines((t) => { if (t !== '') reported(t); });
   const dl = [...baseArgs(d.programs, d.env, true), ...formatArgs(want)];
-  const out = await exec([...dl, '--no-simulate', '--print', 'after_move:filepath', '--restrict-filenames', '-P', d.workDir, '-o', '%(title).60B-%(id).24B.%(ext)s', '--', url], { onStdout });
-  onLine(pending);
+  const out = await exec([...dl, '--no-simulate', '--print', 'after_move:filepath', '--restrict-filenames', '-P', d.workDir, '-o', '%(title).60B-%(id).24B.%(ext)s', '--', url], { onStdout: (c) => fromStdout.push(c), onStderr: (c) => fromStderr.push(c) });
+  fromStdout.end();
+  fromStderr.end();
   if (d.signal.aborted) return stoppedBy(out);
   if (out.code !== 0) {
     const said = diagnostics(out);
-    if (/no space left on device|errno 28|\bENOSPC\b/i.test(said)) return { kind: 'stopped', text: `the disk filled up at ${d.hooks.where()}, so the download stopped` };
+    if (/no space left on device|errno 28|\bENOSPC\b/i.test(said)) return { kind: 'stopped', keep: true, text: `the disk filled up at ${d.hooks.where()}, so the download stopped` };
     const f = classifyYtDlpError(said);
-    return { kind: 'stopped', text: failureText(f, url, signIn), failure: f };
+    // A refusal that comes back later (rate limit, a network failure) leaves a partial worth continuing.
+    return { kind: 'stopped', text: failureText(f, url, signIn), failure: f, ...(f.status === 'rate_limited' || f.status === 'extractor_failed' ? { keep: true as const } : {}) };
   }
   const file = await producedFile(printed, d.workDir);
   if (file === undefined) return { kind: 'stopped', text: 'the video tool finished but wrote no file' };

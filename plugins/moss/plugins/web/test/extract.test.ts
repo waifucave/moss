@@ -491,62 +491,86 @@ describe("the sign-in code is not run in this slice", () => {
 
 describe("download jobs: one per address and options, in the background", () => {
   const HOLD: FakeConfig = { fileBytes: 5000, partBytes: 1000, hold: true };
+  const PLAN = info({ requested_formats: [{ filesize: 5000 }] });
+  // A manager with a short wait: the rows that need a job still going. Rows that need it to be over use the long default.
   const quick = (more: ConstructorParameters<typeof JobManager>[0] = {}) => { jobs = new JobManager({ waitMs: 250, pollMs: 20, log: () => {}, ...more }); };
+  const patient = (more: ConstructorParameters<typeof JobManager>[0] = {}) => { jobs = new JobManager({ waitMs: 60_000, pollMs: 20, log: () => {}, ...more }); };
   const jobFolders = () => readdirSync(tmp).filter((n) => n.startsWith("job-"));
   const sizeOf = (r: ToolResult) => statSync(fileURLToPath(links(r)[0]!.uri)).size;
   const AGAIN = "Call WebFetch again with the same URL and options to keep waiting; it does not restart or lower the quality.";
+  /** Waits for a condition the fake or the job makes true (on a slow machine that takes longer, never a fixed time). */
+  const until = async (what: string, ok: () => boolean) => {
+    for (let i = 0; i < 1500; i++) { if (ok()) return; await new Promise((r) => setTimeout(r, 10)); }
+    throw new Error(`gave up waiting for ${what}`);
+  };
+  const partOf = () => { const [f] = jobFolders(); return f === undefined ? undefined : join(tmp, f, "Some_title-abc123.mp4.part"); };
+  const partIs = (n: number) => () => { const p = partOf(); return p !== undefined && existsSync(p) && statSync(p).size === n; };
+  /** What a bot does: asks again until the file comes. */
+  const askUntilSaved = async (t: ReturnType<typeof host>["t"], args: Record<string, unknown> = { url: YT }) => {
+    let r: ToolResult = await t.call("WebFetch", args, plain);
+    for (let i = 0; i < 100 && links(r).length === 0 && r.isError !== true; i++) r = await t.call("WebFetch", args, plain);
+    return r;
+  };
 
   test("a second call attaches to the running job: one launch, no restart; the first says started, the second still downloading", async () => {
     quick();
-    const { t } = tools({ info: info({ requested_formats: [{ filesize: 5000 }] }), ...HOLD });
+    const { t } = tools({ info: PLAN, ...HOLD });
     const r1 = await t.call("WebFetch", { url: YT }, plain);
     expect(r1.isError).toBeUndefined();
-    expect(textOf(r1)).toMatch(/^Download started: 1000 bytes of 4\.9 KB \(\d+%\)/);
+    expect(textOf(r1)).toMatch(/^Download started: [\d.]+ (bytes|KB) of 4\.9 KB \(\d+%\)/);
     expect(textOf(r1)).toContain(AGAIN);
     expect(links(r1)).toHaveLength(0);
+    await until("the partial file to reach 1000 bytes", partIs(1000));
     const r2 = await t.call("WebFetch", { url: YT }, plain);
-    expect(textOf(r2)).toMatch(/^Still downloading: 1000 bytes of 4\.9 KB/);
+    expect(textOf(r2)).toMatch(/^Still downloading: 1000 bytes of 4\.9 KB \(20%\)/);
     expect(textOf(r2)).toContain(AGAIN);
     expect(fake.downloads()).toHaveLength(1);
     expect(fake.runs().filter((r) => r.args.includes("-J"))).toHaveLength(1);
-    // The same address with other options is another job; the same options in another order are the same job.
-    fake.set({ info: info({ requested_formats: [{ filesize: 5000 }] }), fileBytes: 5000 }); // let it go
-    const r3 = await t.call("WebFetch", { url: YT }, plain);
-    expect(links(r3)).toHaveLength(1);
+    fake.set({ info: PLAN, fileBytes: 5000 }); // let it go
+    const r3 = await askUntilSaved(t);
     expect(sizeOf(r3)).toBe(5000);
     expect(fake.downloads()).toHaveLength(1);
     // Handed back: the job's folder is gone, the file is in the temp folder.
     expect(jobFolders()).toEqual([]);
     expect(readdirSync(tmp).some((n) => n.endsWith("Some_title-abc123.mp4"))).toBe(true);
-  });
+  }, 30_000);
+
+  test("another set of options is another job; the same address and options (as the bot spells them) is the same one", async () => {
+    quick();
+    const { t } = tools({ info: PLAN, ...HOLD });
+    await t.call("WebFetch", { url: YT }, plain);
+    await until("the first download to start", () => fake.downloads().length === 1);
+    await t.call("WebFetch", { url: YT, maxHeight: 720 }, plain);
+    await until("the second download to start", () => fake.downloads().length === 2);
+    await t.call("WebFetch", { url: YT, container: null, fps: null, maxHeight: undefined }, plain); // the first job again
+    expect(jobs.jobs.size).toBe(2);
+    expect(fake.downloads()).toHaveLength(2);
+  }, 30_000);
 
   test("a restart of the host half continues the partial file: the new run is given --continue and the .part grows from its old size", async () => {
     quick();
-    const cfg = { info: info({ requested_formats: [{ filesize: 5000 }] }), ...HOLD };
-    const { t } = tools(cfg);
+    const { t } = tools({ info: PLAN, ...HOLD });
     expect(textOf(await t.call("WebFetch", { url: YT }, plain))).toStartWith("Download started");
-    const [folder] = jobFolders();
-    const part = join(tmp, folder!, "Some_title-abc123.mp4.part");
-    expect(statSync(part).size).toBe(1000);
+    await until("the partial file to reach 1000 bytes", partIs(1000));
+    const part = partOf()!;
     await jobs.close(); // the host half goes: its tool stops, its files stay
     expect(existsSync(part)).toBe(true);
-    quick(); // a new host half
-    fake.set({ info: cfg.info, fileBytes: 5000 });
+    patient(); // a new host half
+    fake.set({ info: PLAN, fileBytes: 5000 });
     const { t: again } = host();
     const r = await again.call("WebFetch", { url: YT }, plain);
-    expect(links(r)).toHaveLength(1);
     expect(sizeOf(r)).toBe(5000);
     expect(fake.downloads()).toHaveLength(2);
     expect(fake.downloads()[1]!.args).toContain("--continue");
     expect(fake.resumes()).toEqual([0, 1000]);
     expect(jobFolders()).toEqual([]);
-  });
+  }, 30_000);
 
   test("after the engine restarts (the temp folder is emptied) the same call starts again from zero and says it started", async () => {
     quick();
-    const cfg = { info: info({ requested_formats: [{ filesize: 5000 }] }), ...HOLD };
-    const { t } = tools(cfg);
+    const { t } = tools({ info: PLAN, ...HOLD });
     expect(textOf(await t.call("WebFetch", { url: YT }, plain))).toStartWith("Download started");
+    await until("the partial file to reach 1000 bytes", partIs(1000));
     await jobs.close();
     for (const n of readdirSync(tmp)) rmSync(join(tmp, n), { recursive: true, force: true }); // clearPluginTemp
     quick();
@@ -554,51 +578,57 @@ describe("download jobs: one per address and options, in the background", () => 
     const r = await again.call("WebFetch", { url: YT }, plain);
     expect(textOf(r)).toStartWith("Download started");
     expect(r.isError).toBeUndefined();
+    await until("the new download to start", () => fake.resumes().length === 2);
     expect(fake.resumes()).toEqual([0, 0]); // no .part to carry on from
     expect(fake.downloads()).toHaveLength(2);
-  });
+  }, 30_000);
 
   test("the progress answer carries the rate and the time left", async () => {
-    quick({ waitMs: 500 });
-    const { t } = tools({ info: info({ requested_formats: [{ filesize: 3_000_000 }] }), fileBytes: 3_000_000, stepBytes: 100_000, stepMs: 40 });
-    const r = await t.call("WebFetch", { url: YT }, plain);
-    const text = textOf(r);
-    expect(text).toMatch(/^Download started: [\d.]+ (KB|MB|bytes) of 2\.9 MB \(\d+%\), [\d.]+ (KB|MB)\/s, about (under a minute|\d+ minutes?) left\. /);
+    quick({ waitMs: 400 });
+    const { t } = tools({ info: info({ requested_formats: [{ filesize: 60_000_000 }] }), fileBytes: 60_000_000, stepBytes: 100_000, stepMs: 40 });
+    let text = "";
+    for (let i = 0; i < 40 && !/\/s/.test(text); i++) text = textOf(await t.call("WebFetch", { url: YT }, plain));
+    expect(text).toMatch(/^(Download started|Still downloading): [\d.]+ (KB|MB) of 57\.2 MB \(\d+%\), [\d.]+ (KB|MB)\/s, about (under a minute|\d+ minutes?) left\. /);
     expect(text).toContain("it does not restart or lower the quality");
-  });
+  }, 30_000);
 
   test("the hour clean-up removes exactly what was recorded and leaves a file nobody recorded, with a log line", async () => {
     let clock = 5_000_000;
     const logs: string[] = [];
     quick({ now: () => clock, log: (l) => logs.push(l) });
-    const { t } = tools({ info: info({ requested_formats: [{ filesize: 5000 }] }), ...HOLD });
+    const { t } = tools({ info: PLAN, ...HOLD });
     expect(textOf(await t.call("WebFetch", { url: YT }, plain))).toStartWith("Download started");
-    const [folder] = jobFolders();
-    const dir = join(tmp, folder!);
+    await until("the partial file to reach 1000 bytes", partIs(1000));
+    const dir = join(tmp, jobFolders()[0]!);
+    await until("the job to record the file", () => existsSync(join(dir, ".moss-job.json")));
     writeFileSync(join(dir, "someone-elses.txt"), "kept");
-    expect(readdirSync(dir).sort()).toEqual([".moss-job.json", "Some_title-abc123.mp4.part", "someone-elses.txt"]);
     clock += 30 * 60_000;
     await jobs.sweep(); // half an hour: still there
-    expect(readdirSync(dir)).toHaveLength(3);
+    expect(readdirSync(dir).sort()).toEqual([".moss-job.json", "Some_title-abc123.mp4.part", "someone-elses.txt"]);
     clock += 31 * 60_000;
     await jobs.sweep(); // an hour with no call for the key
     expect(readdirSync(dir)).toEqual(["someone-elses.txt"]);
     expect(logs.some((l) => l.includes("was left"))).toBe(true);
     expect(jobs.jobs.size).toBe(0);
-  });
+  }, 30_000);
 
-  test("a job that gets no new byte for the stall limit is ended, with where it got to", async () => {
-    quick({ stallMs: 150, waitMs: 5000 });
-    const { t } = tools({ info: info({ requested_formats: [{ filesize: 5000 }] }), fileBytes: 5000, partBytes: 100, hold: true });
+  test("a job that gets no new byte for the stall limit is ended with where it got to, and keeps its partial for the next call", async () => {
+    patient({ stallMs: 1500 });
+    const { t } = tools({ info: PLAN, fileBytes: 5000, partBytes: 100, hold: true });
     const r = await t.call("WebFetch", { url: YT }, plain);
-    expect(textOf(r)).toContain("No video was saved: no new data came for a moment, so the download was ended at 100 bytes of 4.9 KB");
+    expect(textOf(r)).toMatch(/No video was saved: no new data came for \d+ seconds?, so the download was ended at \d+ bytes/);
+    expect(jobFolders()).toHaveLength(1); // the partial stays
+    fake.set({ info: PLAN, fileBytes: 5000 });
+    const again = await t.call("WebFetch", { url: YT }, plain); // the next call carries on from it
+    expect(sizeOf(again)).toBe(5000);
+    expect(fake.downloads()[1]!.args).toContain("--continue");
+    expect(fake.resumes().at(-1)).toBeGreaterThan(0);
     expect(jobFolders()).toEqual([]);
-  });
+  }, 30_000);
 
-  test("the disk is looked at before a byte is fetched: a download that can't fit starts nothing, and a resume counts what is already there", async () => {
-    quick();
-    const cfg = { info: info({ requested_formats: [{ filesize: 5000 }] }), ...HOLD };
-    const { t } = tools(cfg, {}, { freeBytes: async () => 100 });
+  test("the disk is looked at before a byte is fetched: a download that can't fit starts nothing", async () => {
+    patient();
+    const { t } = tools({ info: PLAN, ...HOLD }, {}, { freeBytes: async () => 100 });
     const r = await t.call("WebFetch", { url: YT }, plain);
     expect(textOf(r)).toContain("needs 4.9 KB; 100 bytes free on the disk");
     expect(fake.downloads()).toHaveLength(0);
@@ -606,10 +636,22 @@ describe("download jobs: one per address and options, in the background", () => 
   });
 
   test("with no size given the download starts anyway, and a disk that fills says how far it got", async () => {
-    quick();
+    patient();
     const { t } = tools({ info: info({ requested_formats: [{}], filesize: null, filesize_approx: null }), dlExit: 1, dlStderr: "ERROR: unable to write data: [Errno 28] No space left on device\n" });
     const r = await t.call("WebFetch", { url: YT }, plain);
     expect(textOf(r)).toContain("the disk filled up at 0 bytes, so the download stopped");
     expect(fake.downloads()).toHaveLength(1);
   });
+
+  test("two calls that wait on one job: the first takes the file, the other is told so", async () => {
+    patient();
+    const { t } = tools({ info: PLAN, ...HOLD });
+    const first = t.call("WebFetch", { url: YT }, plain);
+    await until("the partial file to reach 1000 bytes", partIs(1000));
+    const second = t.call("WebFetch", { url: YT }, plain);
+    fake.set({ info: PLAN, fileBytes: 5000 });
+    const both = await Promise.all([first, second]);
+    expect(both.filter((r) => links(r).length === 1)).toHaveLength(1);
+    expect(textOf(both.find((r) => links(r).length === 0)!)).toContain("took the finished file");
+  }, 30_000);
 });

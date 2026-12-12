@@ -64,23 +64,27 @@ export async function viaYtDlp(ctx: MediaCtx, url: string, want: Wanted, o: Vide
   if (p === undefined) return { kind: "unavailable" };
   const jobs = o.jobs ?? sharedJobs();
   await mkdir(ctx.tmpDir, { recursive: true });
-  const r = await jobs.call(jobHash("ytdlp", url, want), ctx.tmpDir, (job) => ytDlpFetch(url, want, {
+  const r = await jobs.call(jobHash("ytdlp", ctx.askedUrl ?? url, want), ctx.tmpDir, (job) => ytDlpFetch(url, want, {
     programs: p, tmpDir: ctx.tmpDir, workDir: job.dir, env: o.env ?? process.env, signal: job.ac.signal, freeBytes: ctx.freeBytes,
     videoLimit: ctx.videoLimit, hooks: job.hooks(), ...(o.signIn === undefined ? {} : { signIn: o.signIn }), fmtBytes,
     ...(o.interpreter === undefined ? {} : { launcher: o.interpreter }),
   }), { signal: ctx.signal, ...(ctx.deadlineAt === undefined ? {} : { deadlineAt: ctx.deadlineAt }) });
   if (!r.done) return { kind: "progress", text: jobs.text(r.job, r.fresh) };
+  // Two calls waiting on one job: the first takes the file.
+  if (r.job.taken) return { kind: "stopped", text: "another call for the same address and options took the finished file" };
+  r.job.taken = true;
+  let keep = false;
   try {
-    if (!r.settled.ok) throw r.settled.error;
+    if (!r.settled.ok) { keep = true; throw r.settled.error; }
     const out = r.settled.value;
     if (out.kind === "not_video") return out;
-    if (out.kind === "stopped") return { kind: "stopped", text: out.text };
+    if (out.kind === "stopped") { keep = out.keep === true; return { kind: "stopped", text: out.text }; }
     const detail = [out.height !== undefined ? `${out.height}p` : "", out.fps !== undefined ? `${Math.round(out.fps)} fps` : ""].filter(Boolean).join(" ");
     const saved = await adopt(ctx, out.file, url, { ...(out.durationSec === undefined ? {} : { durationSec: out.durationSec }), ...(detail === "" ? {} : { detail }), kind: out.audioOnly ? "audio" : "video" });
     if ("stopped" in saved) return { kind: "stopped", text: saved.stopped };
     return { kind: "saved", saved, ...(out.title === undefined ? {} : { title: out.title }), ...(out.uploader === undefined ? {} : { uploader: out.uploader }), ...(out.site === undefined ? {} : { site: out.site }) };
   } finally {
-    await jobs.release(r.job);
+    await jobs.finish(r.job, { keep });
   }
 }
 
@@ -89,19 +93,22 @@ export async function viaYtDlp(ctx: MediaCtx, url: string, want: Wanted, o: Vide
 export async function viaDirect(ctx: MediaCtx, url: string, what: { kind: MediaKind; type: string }, knownSize: number | undefined, o: VideoOptions): Promise<VideoResult> {
   const jobs = o.jobs ?? sharedJobs();
   await mkdir(ctx.tmpDir, { recursive: true });
-  const r = await jobs.call(jobHash("direct", url), ctx.tmpDir, (job) => directFetch(job, url, {
+  const r = await jobs.call(jobHash("direct", ctx.askedUrl ?? url), ctx.tmpDir, (job) => directFetch(job, url, {
     fetch: ctx.fetch, freeBytes: ctx.freeBytes, videoLimit: ctx.videoLimit, type: what.type, mediaKind: what.kind, knownSize, rangeBytes: jobs.rangeBytes,
   }), { signal: ctx.signal, ...(ctx.deadlineAt === undefined ? {} : { deadlineAt: ctx.deadlineAt }) });
   if (!r.done) return { kind: "progress", text: jobs.text(r.job, r.fresh) };
+  if (r.job.taken) return { kind: "stopped", text: "another call for the same address took the finished file" };
+  r.job.taken = true;
+  let keep = false;
   try {
-    if (!r.settled.ok) throw r.settled.error;
+    if (!r.settled.ok) { keep = true; throw r.settled.error; }
     const out = r.settled.value;
-    if (out.kind === "stopped") return { kind: "stopped", text: out.text };
+    if (out.kind === "stopped") { keep = out.keep === true; return { kind: "stopped", text: out.text }; }
     const saved = await adopt(ctx, out.file, url, { kind: what.kind === "audio" ? "audio" : "video" });
     if ("stopped" in saved) return { kind: "stopped", text: saved.stopped };
     return { kind: "saved", saved };
   } finally {
-    await jobs.release(r.job);
+    await jobs.finish(r.job, { keep });
   }
 }
 
