@@ -1,0 +1,107 @@
+package com.waifucave.moss.phone.ui.openui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
+import com.openui.compose.OpenUIState
+import com.openui.compose.OpenUIView
+import kotlinx.coroutines.launch
+
+/**
+ * What a conversation keeps of its replies' interfaces, in memory only (never on disk, gone when the conversation closes):
+ * the verdict on each block (can this library draw it?) and each drawn block's state (what was typed or picked in it), by
+ * the block's place: the message's id and the block's number in it. A reply scrolled away and back finds both as they were.
+ */
+class ReplyBlocks {
+    private val verdicts = mutableStateMapOf<String, Boolean>()
+    private val states = HashMap<String, OpenUIState>()
+
+    /** `true` when the block was drawn without a fault, `false` when it shows as code, `null` while it is unjudged. */
+    fun verdict(key: String): Boolean? = verdicts[key]
+    fun judge(key: String, drawable: Boolean) { if (verdicts[key] != drawable) verdicts[key] = drawable }
+
+    fun state(key: String): OpenUIState = states.getOrPut(key) { OpenUIState(null) }
+
+    fun close() {
+        states.values.forEach { it.close() }
+        states.clear()
+        verdicts.clear()
+    }
+}
+
+/**
+ * What a conversation tells its replies' interfaces: which reply is the newest (its controls wait while the turn runs),
+ * whether a press may send now, and the send itself (it says whether the message went; a refused send lets the person press
+ * again). Without it (cards, questions, anything outside a conversation) a reply's `openui-lang` blocks show as their code.
+ */
+class ReplyInterface(
+    val blocks: ReplyBlocks,
+    val newestReplyId: String?,
+    val running: Boolean,
+    val canPress: Boolean,
+    val send: suspend (String) -> Boolean,
+)
+
+/** The conversation's side of the interfaces its replies draw; `null` outside a conversation (blocks then show as code). */
+val LocalReplyInterface = androidx.compose.runtime.staticCompositionLocalOf<ReplyInterface?> { null }
+
+/**
+ * One `openui-lang` block of a reply, drawn natively by OpenUI's renderer with MOSS's library (the desktop's Block.tsx).
+ * Phones receive whole messages, so a block is drawn whole (`isStreaming` is always false).
+ *
+ * * A block that isn't a program this library can draw (no entry, a component it hasn't, a parse that failed, or more than
+ *   [VisualLibrary.MAX_BLOCK] units) shows as `fallback`, the plain code it is; the reply is never broken.
+ * * `live`: the conversation's turn is running and this is its newest reply. Fields and buttons wait.
+ * * `canSend`: a press may become the person's message (the conversation can take one now). `send` sends it and says
+ *   whether it went.
+ * * Links open through the system's URI handler: http and https with a host (VisualLinks.safe), at most one per press.
+ */
+@Composable
+fun VisualBlock(
+    code: String,
+    key: String,
+    live: Boolean,
+    canSend: Boolean,
+    send: suspend (String) -> Boolean,
+    blocks: ReplyBlocks,
+    fallback: @Composable () -> Unit,
+) {
+    if (code.length > VisualLibrary.MAX_BLOCK || blocks.verdict(key) == false) {
+        fallback()
+        return
+    }
+    val gate = remember(key) { VisualPressGate() }
+    val scope = rememberCoroutineScope()
+    val uri = LocalUriHandler.current
+    val latestSend = rememberUpdatedState(send)
+    SideEffect {
+        gate.send = { text, done -> scope.launch { done(latestSend.value(text)) } }
+        gate.open = { link -> runCatching { uri.openUri(link) } }
+    }
+    LaunchedEffect(live) { gate.turnChanged() }
+    val api = remember(gate, live, gate.sent, canSend) { VisualBlockApi(live = live || gate.sent, canSend = canSend, press = gate::press, plain = gate::plain) }
+    CompositionLocalProvider(LocalVisualBlock provides api) {
+        Box(Modifier.fillMaxWidth().semantics { contentDescription = VisualStrings.REGION; isTraversalGroup = true }) {
+            OpenUIView(
+                source = code,
+                isStreaming = false,
+                library = VisualLibrary.library,
+                state = blocks.state(key),
+                onAction = gate::handle,
+                onError = { errors -> blocks.judge(key, VisualLibrary.drawable(errors)) },
+            )
+        }
+    }
+}
