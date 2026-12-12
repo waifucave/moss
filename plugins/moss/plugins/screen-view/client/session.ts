@@ -1,0 +1,102 @@
+// A remote screen session in this plugin's component, without React (so a test drives it with fakes): the engine calls are the app's door for
+// parts (`useCore().call` of `screen.remote.displays`, `.watch` and `.stop`, each by the capability `screen.remote`); the session's frames
+// are the plugin API's streams (`streams.fromEngine` for the downlink, `streams.intoEngine` for the uplink) on `screen.remote/<session>/<viewer>`,
+// the viewer token being the window's own answer to this plugin's `watch`, which names this plugin as the one viewer. The shared viewer
+// (`@waifucave/moss-plugin-sdk/screen-viewer`) decodes, draws, acknowledges and maps input; closing ends the session on both computers.
+import { ScreenViewer, type ViewerOptions } from "@waifucave/moss-plugin-sdk/screen-viewer";
+import type { Core, Display, Streams } from "./types";
+
+/** The plugin this component is: the one viewer a session it starts may be opened by. */
+export const VIEWER_PLUGIN = "moss/screen-view";
+
+export interface SessionDeps {
+  core: Core;
+  streams: Streams;
+  /** This plugin's id, named in `watch` as the session's one viewer. */
+  plugin?: string;
+}
+
+export type DisplaysResult = { ok: true; displays: Display[]; reason?: string } | { ok: false; why: string };
+
+const said = (e: unknown, lead: string): string => {
+  const m = e instanceof Error ? e.message.trim() : typeof e === "string" ? e.trim() : "";
+  return m === "" ? lead : `${lead} ${m}`;
+};
+
+export async function readDisplays(core: Core, computer: string): Promise<DisplaysResult> {
+  try {
+    const r = await core.call("screen.remote.displays", { computer }) as { displays?: Display[]; reason?: string };
+    return { ok: true, displays: Array.isArray(r?.displays) ? r.displays : [], ...(typeof r?.reason === "string" ? { reason: r.reason } : {}) };
+  } catch (e) {
+    return { ok: false, why: said(e, `${computer}'s displays couldn't be read.`) };
+  }
+}
+
+export interface SessionView {
+  viewer: ScreenViewer;
+  session: string;
+  close(): Promise<void>;
+}
+
+/** The viewer's callbacks (what draws and what is told) the component gives; the transport ones are made here. */
+export type SessionHooks = Pick<ViewerOptions, "draw" | "onState" | "onCursor" | "decoders" | "moveEveryMs" | "now">;
+
+export type Started = { ok: true; view: SessionView } | { ok: false; why: string };
+
+export async function startSession(deps: SessionDeps, computer: string, display: Display, hooks: SessionHooks): Promise<Started> {
+  let a: { session: string; viewer: string; window: number; relayed?: true; mode?: "stills" };
+  try {
+    a = await deps.core.call("screen.remote.watch", { computer, display: display.id, viewerPlugin: deps.plugin ?? VIEWER_PLUGIN });
+  } catch (e) {
+    return { ok: false, why: said(e, `${computer}'s screen couldn't be watched.`) };
+  }
+  const stop = (): Promise<unknown> => Promise.resolve(deps.core.call("screen.remote.stop", { session: a.session })).catch(() => undefined);
+  const name = `screen.remote/${a.session}/${a.viewer}`;
+  let read: ReadableStream<Uint8Array>;
+  let write: WritableStream<Uint8Array>;
+  try {
+    read = await deps.streams.fromEngine(name);
+    write = await deps.streams.intoEngine(name);
+  } catch (e) {
+    // A session whose streams didn't open is ended at once, not left to wait out its attach.
+    await stop();
+    return { ok: false, why: said(e, `${computer}'s screen couldn't be opened.`) };
+  }
+  const writer = write.getWriter();
+  const reader = read.getReader();
+  const viewer = new ScreenViewer({
+    ...hooks,
+    display: { width: display.width, height: display.height },
+    window: a.window,
+    relayed: a.relayed === true,
+    stills: a.relayed === true || a.mode === "stills",
+    send: (bytes) => writer.write(bytes),
+    stop: async () => {
+      await writer.close().catch(() => undefined);
+      await stop();
+    },
+  });
+  // The downlink's pieces go to the viewer in order until it ends; a stream that ends without an `ended` frame is a failure the viewer says.
+  void (async () => {
+    try {
+      for (;;) {
+        const r = await reader.read();
+        if (r.done) return viewer.lost();
+        viewer.feed(r.value);
+      }
+    } catch (e) {
+      viewer.lost(e instanceof Error ? e : new Error(String(e)));
+    }
+  })();
+  return {
+    ok: true,
+    view: {
+      viewer,
+      session: a.session,
+      close: async () => {
+        await viewer.close();
+        await reader.cancel().catch(() => undefined);
+      },
+    },
+  };
+}

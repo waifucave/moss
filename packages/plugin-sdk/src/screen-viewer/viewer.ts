@@ -114,7 +114,6 @@ export class ScreenViewer {
   // input
   readonly #buttons = new Map<Button, { x: number; y: number }>();
   readonly #keys = new Map<string, number>();
-  #at: { x: number; y: number } = { x: 0, y: 0 };
   #lastMoveSent = -Infinity;
   #moveTimer: ReturnType<typeof setTimeout> | undefined;
   #pendingMove: { x: number; y: number } | undefined;
@@ -401,7 +400,6 @@ export class ScreenViewer {
 
   /** The pointer moved to a point of the display. At most one move is sent each `moveEveryMs`; the last is sent when the time is up. */
   move(x: number, y: number): void {
-    this.#at = { x, y };
     if (this.#closed || this.#hidden) return;
     const every = this.#o.moveEveryMs ?? 16;
     const wait = this.#lastMoveSent + every - this.#now();
@@ -434,7 +432,6 @@ export class ScreenViewer {
   /** `button` is the DOM's `MouseEvent.button` (0 left, 1 middle, 2 right); `clicks` its `detail`. */
   down(button: number, x: number, y: number, clicks = 1): void {
     const b = BUTTONS[button] ?? "left";
-    this.#at = { x, y };
     this.#flushMove();
     this.#buttons.set(b, { x, y });
     this.#input({ kind: "down", button: b, x, y, clicks: Math.max(1, Math.min(3, Math.round(clicks) || 1)) });
@@ -442,7 +439,6 @@ export class ScreenViewer {
 
   up(button: number, x: number, y: number, clicks = 1): void {
     const b = BUTTONS[button] ?? "left";
-    this.#at = { x, y };
     this.#flushMove();
     if (!this.#buttons.delete(b)) return;
     this.#input({ kind: "up", button: b, x, y, clicks: Math.max(1, Math.min(3, Math.round(clicks) || 1)) });

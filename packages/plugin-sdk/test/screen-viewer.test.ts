@@ -242,6 +242,19 @@ describe("a relayed session", () => {
 });
 
 describe("the cursor", () => {
+  test("a cursor event that is not the protocol's shape is left out", () => {
+    const seen: unknown[] = [];
+    const r = rig({ onCursor: (c) => seen.push(c) });
+    r.viewer.feed(new Uint8Array([
+      ...frame(5, 0, 0n, json({ ev: "cursor", x: "1", y: 2, shapeId: "a" })),
+      ...frame(5, 0, 0n, json({ ev: "cursor", x: 1, y: 2 })),
+      ...frame(5, 0, 0n, json({ ev: "other", shapeId: "a" })),
+      ...frame(5, 0, 0n, utf8.encode("not json")),
+    ]));
+    expect(seen).toEqual([]);
+    expect(r.viewer.state.phase).toBe("waiting");
+  });
+
   test("a cursor event gives its place in display points and its shape once the shape is known", async () => {
     const seen: unknown[] = [];
     const r = rig({ onCursor: (c) => seen.push(c) });

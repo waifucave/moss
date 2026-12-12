@@ -1,0 +1,28 @@
+{
+  "manifest": 1,
+  "name": "Screen",
+  "description": "Watch and drive the screen of another of your computers: a picker of your computers and their displays, then the live view.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "client": {
+    "entry": "client/index.tsx",
+    "css": [
+      "client/styles.css"
+    ]
+  },
+  "capabilities": [
+    "screen.remote",
+    "computers.read"
+  ],
+  "contributes": {
+    "ui": [
+      {
+        "spot": "panel",
+        "key": "screen",
+        "title": "Screen",
+        "component": "ScreenPanel"
+      }
+    ]
+  }
+}
