@@ -175,9 +175,9 @@ export class Session {
   notices(): string { try { return readFileSync(join(this.mossHome, "notices.json"), "utf8"); } catch { return ""; } }
 
   /** The engine from source, `daemon run`, on this session. Its output goes to a file in the folder. */
-  startEngine(): Subprocess {
+  startEngine(extraEnv: Record<string, string> = {}): Subprocess {
     const out = join(this.root, `engine-${this.#procs.length}.out`);
-    const p = Bun.spawn([process.execPath, CLI_MAIN, "daemon", "run"], { env: this.engineEnv(), cwd: join(CORE, "..", "cli"), stdin: "ignore", stdout: Bun.file(out), stderr: Bun.file(out) });
+    const p = Bun.spawn([process.execPath, CLI_MAIN, "daemon", "run"], { env: this.engineEnv(extraEnv), cwd: join(CORE, "..", "cli"), stdin: "ignore", stdout: Bun.file(out), stderr: Bun.file(out) });
     this.#procs.push(p);
     this.outFile = out;
     return p;

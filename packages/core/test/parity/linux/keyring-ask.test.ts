@@ -7,8 +7,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileSecretsBackend } from "../../../src/secrets/file-backend";
-import { KEYS_LOCKED, asRecheck, keyringAsker, sessionHasDisplay } from "../../../src/secrets/keyring-ask";
-import { memoryVault, openMossSecretStore } from "../../../src/secrets/moss-secret-store";
+import { KEYS_LOCKED, asRecheck, keyringAsker, markBoot, reopenBackoff, sessionHasDisplay } from "../../../src/secrets/keyring-ask";
+import { memoryVault, openMossSecretStore, secretStoreWarning } from "../../../src/secrets/moss-secret-store";
 import type { SecretServiceState } from "../../../src/secrets/secret-service-state";
 
 const MIN = 60_000;
@@ -49,13 +49,55 @@ describe("a use of a locked keyring · linux", () => {
     await expect(store.get(ITEM)).rejects.toThrow(KEYS_LOCKED); // told at once, nothing asked
     expect(Date.now() - t1).toBeLessThan(1_000);
     expect(x.w.reads).toBe(1);
-    x.w.t += 2 * MIN; // 11 minutes after the dismissal
+    x.w.t += 2 * MIN; // 11 minutes after the timeout
+    await expect(store.get(ITEM)).rejects.toThrow(KEYS_LOCKED);
+    expect(x.w.reads).toBe(1); // the first read is still waiting on its prompt: a later ask awaits it, never stacks a second prompt
+  });
+
+  test("a prompt that was dismissed (its read ended) is asked again after 10 minutes, and not before", async () => {
+    const x = await world({ display: true, read: async () => undefined });
+    const store = x.flat();
+    await expect(store.get(ITEM)).rejects.toThrow(KEYS_LOCKED);
+    expect(x.w.reads).toBe(1);
+    x.w.t += 9 * MIN;
+    await expect(store.get(ITEM)).rejects.toThrow(KEYS_LOCKED);
+    expect(x.w.reads).toBe(1);
+    x.w.t += 2 * MIN;
     await expect(store.get(ITEM)).rejects.toThrow(KEYS_LOCKED);
     expect(x.w.reads).toBe(2);
   });
 
-  test("the same holds for the contract store's first use of a locked key", async () => {
+  test("while the engine starts, a read through either store is a re-check: nothing is asked, the start is not held, and the uses after the start ask", async () => {
     const x = await world({ display: true });
+    const done = markBoot();
+    const t0 = Date.now();
+    await expect(x.flat().get(ITEM)).rejects.toThrow(/locked/);
+    const contract = await openMossSecretStore({ home: x.home, service: SERVICE, os: "linux", vault: () => x.vault, serviceState: x.state, keyringAsk: x.asker });
+    await expect(contract.get({ owner: { kind: "device" }, name: "device-key" })).rejects.toThrow(/locked/);
+    expect(Date.now() - t0).toBeLessThan(1_000);
+    expect(x.w.reads).toBe(0);
+    done();
+    await expect(x.flat().get(ITEM)).rejects.toThrow(KEYS_LOCKED);
+    expect(x.w.reads).toBe(1);
+  });
+
+  test("the saved keys are said to be locked in the words of the spec: the store's status reason and its warning", async () => {
+    const x = await world({ display: false });
+    const store = await openMossSecretStore({ home: x.home, service: SERVICE, os: "linux", vault: () => x.vault, serviceState: x.state, keyringAsk: x.asker });
+    expect(store.status().reason).toBe(KEYS_LOCKED);
+    expect(secretStoreWarning(store.status())).toContain(KEYS_LOCKED);
+    expect(secretStoreWarning(store.status())).not.toMatch(/saved logins are locked/);
+  });
+
+  test("the contract store's re-check backs off, doubling from 10 s up to 60 s, and starts over once the keyring opened", () => {
+    const b = reopenBackoff();
+    expect([b.next(), b.next(), b.next(), b.next(), b.next()]).toEqual([10_000, 20_000, 40_000, 60_000, 60_000]);
+    b.reset();
+    expect(b.next()).toBe(10_000);
+  });
+
+  test("the same holds for the contract store's first use of a locked key", async () => {
+    const x = await world({ display: true, read: async () => undefined });
     const store = await openMossSecretStore({ home: x.home, service: SERVICE, os: "linux", vault: () => x.vault, serviceState: x.state, keyringAsk: x.asker });
     expect(store.status().state).toBe("locked");
     const ref = { owner: { kind: "device" as const }, name: "device-key" };

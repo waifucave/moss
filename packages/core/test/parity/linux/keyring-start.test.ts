@@ -45,7 +45,7 @@ describe.skipIf(!KEYRING_ROWS)("the engine and a keyring nobody can unlock · li
         await waitUntil("the engine's line about its saved keys", 15_000, () => /\[secrets\] warning: /.test(s.logText()));
         const line = s.logText().split("\n").find((l) => l.includes("[secrets] warning: ")) ?? "";
         console.log(`[parity] keyring: ${line.replace(/^\S+\s/, "")}`);
-        expect(line).toMatch(/saved logins are (locked|encrypted with a key kept unsealed in a file)/);
+        expect(line).toMatch(/Your saved keys are locked: unlock your keyring|saved logins are encrypted with a key kept unsealed in a file/);
       } finally {
         await s.stopEngine(engine);
       }
@@ -77,7 +77,7 @@ describe.skipIf(!KEYRING_ROWS)("the engine and a keyring nobody can unlock · li
       await waitUntil("the notice that the saved keys are locked", 30_000, () => s.notices().includes("secrets-waiting"));
       toldLocked = true;
       console.log(`[parity] keyring: the notice: ${(/"text":"([^"]*)"/.exec(s.notices())?.[1] ?? "").slice(0, 160)}`);
-      expect(s.logText()).toMatch(/saved logins are locked/);
+      expect(s.logText()).toContain(KEYS_LOCKED);
       expect(readFileSync(join(s.mossHome, "secrets.enc")).toString("hex")).toBe(before);
       // The terminal's own store, in a process of its own, is refused plainly while the keyring is locked, never given a new empty store.
       const read = await s.helper("child-store.ts", ["get", "row-dummy-key"], 20_000);
@@ -147,6 +147,28 @@ describe.skipIf(!KEYRING_ROWS)("a use of a keyring nobody can unlock, on a deskt
       await s.stopEngine(engine);
     }
   }, 150_000);
+});
+
+describe.skipIf(!KEYRING_ROWS)("the engine started on a desktop session over a keyring nobody can unlock · linux", () => {
+  let display: { display: string; stop: () => void } | null = null;
+  let s: Session;
+  beforeAll(async () => {
+    display = await Session.xvfb(95);
+    s = await Session.open({ secretService: "keyring", ...(display ? { display: display.display } : {}) });
+  });
+  afterAll(async () => { await s?.dispose(); display?.stop(); });
+
+  test("with DISPLAY set the socket answers within 45 s, and the boot's reads of the saved keys asked the keyring for nothing", async () => {
+    const engine = s.startEngine({ DISPLAY: display?.display ?? ":95" });
+    try {
+      const took = await s.answers(engine, ANSWER_MS);
+      const asked = s.logText().split("\n").filter((l) => l.includes("asking it to unlock"));
+      console.log(`[parity] keyring: with DISPLAY set the engine answered after ${took} ms; lines about asking the keyring to unlock before the socket answered: ${asked.length}`);
+      expect(asked).toEqual([]);
+    } finally {
+      await s.stopEngine(engine);
+    }
+  }, 120_000);
 });
 
 describe.skipIf(!KEYRING_ROWS)("the engine with no Secret Service at all · linux", () => {
