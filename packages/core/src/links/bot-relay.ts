@@ -105,6 +105,14 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
         if (err instanceof ContractError && err.code === "refused" && err.message.includes("reaches only a bot's main conversation")) {
           throw new ContractError("refused", `Not delivered: ${computer}'s MOSS is older and can't take a message for ${session} from another computer; update MOSS on ${computer}, then send it again`);
         }
+        if (!servesNo(err, DEVICES_METHODS.peerSessionDeliver.name)) throw err;
+        // No door for the person's message there: an older MOSS (it has the delivery door, not this one), or a computer whose doors are down
+        // (starting or stopping: that computer's to come back from). The probe is held to what is left of the try's time, so the answer
+        // still comes inside the send's limit.
+        const spare = x?.timeoutMs === undefined ? timeoutMs : Math.min(timeoutMs, x.timeoutMs - (performance.now() - began));
+        if (spare < 1) throw err;
+        const older = await link.request(SESSION_DELIVER, {}, { timeoutMs: Math.floor(spare) }).then(() => true, (probe: unknown) => failureOf(probe) === "final");
+        if (older) throw new ContractError("refused", `Not delivered: ${computer}'s MOSS is older and can't take a message for ${session} from another computer; update MOSS on ${computer}, then send it again`);
         throw err;
       }
     },

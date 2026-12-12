@@ -50,12 +50,17 @@ describe("the person's message to a bot that runs on another computer", () => {
     expect(t.userInputs("b_alpha")[0]).toMatchObject({ input: { text: "ship it", device: t.laptop.id, relayed: { by: t.laptop.id } } });
   });
 
-  test("a session that is not a bot's conversation refuses it in its own words, never as asleep, and takes nothing", async () => {
+  test("a coding session this computer runs takes it too, once; a side thread refuses it in its own words; an unknown session is not found", async () => {
     const t = await setup();
-    const err = await t.send("s_code", { text: "hello", clientMessageId: "m-code" }).catch((e: unknown) => e);
-    expect(isContractError(err, "refused")).toBe(true);
-    expect((err as ContractError).message).toContain("reaches only a bot's main conversation");
-    expect(t.userInputs("s_code")).toHaveLength(0);
+    const first = await t.send("s_code", { text: "hello", clientMessageId: "m-code" });
+    expect((await t.send("s_code", { text: "hello", clientMessageId: "m-code" }))).toEqual(first);
+    expect(t.userInputs("s_code")).toHaveLength(1);
+    expect(t.userInputs("s_code")[0]).toMatchObject({ input: { text: "hello", relayed: { by: t.laptop.id } } });
+    t.b.host.open({ id: "t_check01", kind: "side-thread", bot: "alpha", computer: "Studio", title: "Check" }, new FakeSessionDriver());
+    const side = await t.send("t_check01", { text: "hello", clientMessageId: "m-side" }).catch((e: unknown) => e);
+    expect(isContractError(side, "refused")).toBe(true);
+    expect((side as ContractError).message).toContain("a side thread takes no messages from the user");
+    expect(t.userInputs("t_check01")).toHaveLength(0);
     const missing = await t.send("b_nobody", { text: "hello", clientMessageId: "m-none" }).catch((e: unknown) => e);
     expect(isContractError(missing, "not_found")).toBe(true);
   });

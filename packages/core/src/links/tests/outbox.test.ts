@@ -924,4 +924,39 @@ describe("the person's own message, tried through the window and never kept", ()
     expect(asked).toHaveLength(1);
     expect(asked[0]!).toBeLessThanOrEqual(300);
   });
+
+  /** Studio and Laptop; Studio serves what `serve` mounts of its doors. */
+  async function toStudio(serve: (studio: Awaited<ReturnType<typeof makeLinkCluster>>["devices"] extends Map<string, infer D> ? D : never) => void, o: { userAnswerMs?: number; offlineWindowMs?: number } = {}) {
+    const c = await makeLinkCluster(["Studio", "Laptop"], { clock, transport: { failFastMs: 100, dialTimeoutMs: 200 } });
+    stops.push(() => c.close());
+    const studio = c.devices.get("Studio")!;
+    const laptop = c.devices.get("Laptop")!;
+    serve(studio);
+    const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), offlineWindowMs: o.offlineWindowMs ?? 300, retryFirstMs: 30, retryMaxMs: 60, ...(o.userAnswerMs === undefined ? {} : { userAnswerMs: o.userAnswerMs }), send: linkDeliverySender({ transport: laptop.transport, registry: laptop.registry, self: () => "Laptop" }) });
+    stops.push(() => outbox.close());
+    return outbox;
+  }
+  const olderWords = "Not delivered: Studio's MOSS is older and can't take a message for c_studio1 from another computer; update MOSS on Studio, then send it again";
+
+  test("a computer with the delivery door and not the message door (an older MOSS) is read as older, in plain words", async () => {
+    const r = onceById();
+    const outbox = await toStudio((studio) => stops.push(mountSessionDelivery(studio.transport, studio.registry, r.take)));
+    const err = await outbox.sendUser("Studio", "c_studio1", params).catch((e: unknown) => e);
+    expect((err as Error).message).toBe(olderWords);
+    expect(isContractError(err, "refused")).toBe(true);
+  });
+
+  test("a computer with no doors up is not read as older: Not delivered, starting or stopping, after the window", async () => {
+    const outbox = await toStudio(() => {});
+    const err = await outbox.sendUser("Studio", "c_studio1", params).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("Not delivered: Studio is starting or stopping");
+  });
+
+  test("the probe for an older MOSS is held to the limit too: a delivery door that never answers still gives an answer inside it", async () => {
+    const outbox = await toStudio((studio) => stops.push(studio.transport.handle("link.session.deliver", () => new Promise(() => {}))), { userAnswerMs: 600, offlineWindowMs: 10_000 });
+    const at = Date.now();
+    const err = await outbox.sendUser("Studio", "c_studio1", params).catch((e: unknown) => e);
+    expect(Date.now() - at).toBeLessThan(1_500);
+    expect((err as Error).message).toMatch(/^Not (delivered|confirmed): Studio /);
+  });
 });

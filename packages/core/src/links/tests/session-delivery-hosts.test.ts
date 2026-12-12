@@ -15,9 +15,8 @@ import { ALPHA_FOLDER, boot, pluginFromFolder, removeTemps, tempDir } from "../.
 import { AGENT_MESSAGE_LABEL, AGENT_REPORT_LABEL, OUTBOUND_DELIVERY_EVENT, outboxHooks, placedAgentMessage } from "../../bots/wiring";
 import { linkBotRelay, linkDeliverySender, mountSessionDelivery, mountSessionDoors, outboxRelay, sessionDeliveryCheck } from "../bot-relay";
 import { LinkOutbox } from "../outbox";
-import { mountUserMessageRelay, relayUserMessage } from "../relay";
-import { MethodError } from "../../rpc/handler";
-import { peerSessionMethods, sessionsMethods } from "../../bots/rpc";
+import { relayUserMessage } from "../relay";
+import { mountPeerUserMessageDoor, peerSessionMethods, sessionsMethods } from "../../bots/rpc";
 import { allowedMethods, SESSIONS_METHODS, type Caller } from "@waifucave/moss-protocol";
 import { readdirSync } from "node:fs";
 import { projectRecords } from "../../sessions/wire";
@@ -79,15 +78,8 @@ async function computers<N extends Name>(names: readonly N[], o: { runner?: Name
     // The person's own message from this computer's app, and the door other computers' relays of it come in by (as the daemon's peer role does).
     const methods = sessionsMethods({ home, computer: name, bots: b.bots, host: b.host, clock, localDevice: dev.id });
     const peer = peerSessionMethods({ bots: b.bots, host: b.host, clock: wall, devices: dev.registry });
-    // The link's door for the relay of the person's message, with the receiver's refusals crossing as the contract's own codes.
-    stops.push(mountUserMessageRelay(dev.transport, dev.registry, async (params, from) => {
-      try {
-        return (await peer["peer.session.send"]!(params, { caller: { kind: "peer", device: from } })) as { seq: number };
-      } catch (err) {
-        if (!(err instanceof MethodError)) throw err;
-        throw ContractError.fromJSON({ code: err.data?.["code"], message: err.message });
-      }
-    }));
+    // The link's door for the relay of the person's message, as the daemon mounts it (daemon-parts.ts).
+    stops.push(mountPeerUserMessageDoor(dev.transport, dev.registry, peer));
     return { ...b, dev, outbox, home, methods, peer };
   };
   const sides = new Map<N, Awaited<ReturnType<typeof side>>>();

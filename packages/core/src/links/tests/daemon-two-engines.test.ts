@@ -246,6 +246,39 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
     }
   });
 
+  test("the person's message to a coding session the other engine runs arrives there once through the real doors, and the engine they sent it through starts no turn for it", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-m11-relay-")));
+    const a = await engine(root, "Alpha");
+    const b = await engine(root, "Beta");
+    try {
+      await pairEngines(a, b);
+      const sideA = a.daemon.mossParts.bots()!;
+      const sideB = b.daemon.mossParts.bots()!;
+      // A coding session the person started on Beta; Alpha's engine holds its copy once the sessions' sync has brought it.
+      const onBeta = new FakeSessionDriver();
+      sideB.host.open({ id: "c_onbeta002", kind: "coding", computer: "Beta", title: "On Beta" }, onBeta);
+      sideB.host.recordCore("c_onbeta002", { type: "assistant_message", threadId: "c_onbeta002", text: "ready" });
+      await until("Alpha holding Beta's copy", () => (sideA.host.runsElsewhere("c_onbeta002") ? true : undefined));
+      // Sent through Alpha's own IPC, as the person's app sends it.
+      const sent = await until("the message sent through Alpha", async () => {
+        const r = await a.app.request("session.send", { id: "c_onbeta002", message: { text: "hello from the other computer", clientMessageId: "m-m11-1" } });
+        if (r["error"] !== undefined) { lastSeenText = JSON.stringify(r["error"]); return undefined; }
+        return r["result"] as { seq: number };
+      });
+      expect(sent.seq).toBeGreaterThanOrEqual(0);
+      await until("Beta's turn", () => (onBeta.turns.length === 1 ? true : undefined));
+      // A resend with the same id lands nothing new there.
+      const again = await ok<{ seq: number }>(a.app, "session.send", { id: "c_onbeta002", message: { text: "hello from the other computer", clientMessageId: "m-m11-1" } });
+      expect(again.seq).toBe(sent.seq);
+      await Bun.sleep(1_000);
+      expect(onBeta.turns.map((t) => (t.input as { text?: string }).text)).toEqual(["hello from the other computer"]);
+      const arrived = sideB.host.history("c_onbeta002").filter((x) => x.type === "input" && x.input.from === "user" && (x.input as { text?: string }).text === "hello from the other computer");
+      expect(arrived).toHaveLength(1);
+    } finally {
+      for (const e of [a, b]) { e.app.close(); e.terminal.close(); }
+    }
+  });
+
   test("a message to a session on an engine that is off is refused Not delivered within the window and never lands; a report held for it waits through the sender's restart and lands once when it starts; its reply comes back; one to an ended session is refused to its sender (lead L10)", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-l10-restart-")));
     const [portA, portB] = [await freePort(), await freePort()];

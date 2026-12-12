@@ -632,7 +632,7 @@ export function contractErrorOf(err: unknown): unknown {
 }
 
 /** `peer.session.send` as another computer's link request: the one door `peerSessionMethods` has for the person's message
- *  to a bot's conversation this computer runs, mounted on the link. A request comes only from a paired, unrevoked
+ *  to a session this computer runs (a bot's conversation, an agent, a coding session), mounted on the link. A request comes only from a paired, unrevoked
  *  computer that runs MOSS (`mountUserMessageRelay`), and is answered by the same handler as the IPC door, with the
  *  relaying computer as its `peer` caller; its refusals cross with their own codes (`contractErrorOf`). */
 export function mountPeerUserMessageDoor(
