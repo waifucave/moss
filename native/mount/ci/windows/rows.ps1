@@ -806,16 +806,18 @@ function Cost([int]$delay, [int]$cap, [switch]$ListOnly) {
   Start-Sleep -Milliseconds 1100; & $git @gitArgs status --porcelain 2>&1 | Out-Null
   }
   Fact "$k.far" @{ repoFiles = @(Get-ChildItem -LiteralPath "$far\repo" -Recurse -File -Exclude '.git' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '\\\.git\\' }).Count; small = @(Get-ChildItem -LiteralPath "$far\small" -Recurse -File -ErrorAction SilentlyContinue).Count; big2000 = @(Get-ChildItem -LiteralPath "$far\big2000" -File).Count }
-  $e = Start-Engine $C
+  $e = Start-Engine $C '' $(if ($ListOnly) { @('--helper-trace') } else { @() })
   $pt = $C.point
   $b = @'
 $pt = '@PT@'; $cap = @CAP@; $out = '@OUT@'
 $git = 'C:\Program Files\Git\cmd\git.exe'; $grep = 'C:\Program Files\Git\usr\bin\grep.exe'
 function Now { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
-function Run([string]$name, [string]$exe, [string[]]$argv) {
-  $o = Join-Path $out "$name.out"; $er = Join-Path $out "$name.err"
+# `$own`: a file the command opens and writes itself (`cmd /c "... >file"`), counted for the lines instead of the file Start-Process hands the child (each
+# line written there costs 5-16 ms on a runner: the listing's own time was hidden behind it, lane WL1).
+function Run([string]$name, [string]$exe, [string[]]$argv, [string]$own = '') {
+  $o = Join-Path $out "$name.out"; $er = Join-Path $out "$name.err"; if ($own) { $o = $own }
   $t0 = Now; $sw = [Diagnostics.Stopwatch]::StartNew()
-  $p = try { Start-Process -FilePath $exe -ArgumentList $argv -WorkingDirectory $pt -RedirectStandardOutput $o -RedirectStandardError $er -NoNewWindow -PassThru -ErrorAction Stop } catch { $why = $_.Exception.Message; $null }
+  $p = try { Start-Process -FilePath $exe -ArgumentList $argv -WorkingDirectory $pt -RedirectStandardOutput $(if ($own) { Join-Path $out "$name.out" } else { $o }) -RedirectStandardError $er -NoNewWindow -PassThru -ErrorAction Stop } catch { $why = $_.Exception.Message; $null }
   if (-not $p) { return "phase=$name from=$t0 to=$(Now) ms=0 rc=NOSTART lines=0 err=$why" }
   $null = $p.Handle
   $done = $p.WaitForExit($cap * 1000)
@@ -828,17 +830,17 @@ function Run([string]$name, [string]$exe, [string[]]$argv) {
 $gs = @('-c', 'safe.directory=*', '-C', 'repo', 'status', '--porcelain')
 Run 'start' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', 'cd')
 if ('@MODE@' -eq 'list') {
-  Run 'listCold' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', 'dir', '/b', 'big2000')
-  Run 'listAgain' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', 'dir', '/b', 'big2000')
+  Run 'listCold' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', ('dir /b big2000 >"' + $out + '\listCold.txt"')) "$out\listCold.txt"
+  Run 'listAgain' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', ('dir /b big2000 >"' + $out + '\listAgain.txt"')) "$out\listAgain.txt"
   Start-Sleep -Seconds 2
-  Run 'listAfter2s' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', 'dir', '/b', 'big2000')
+  Run 'listAfter2s' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', ('dir /b big2000 >"' + $out + '\listAfter2s.txt"')) "$out\listAfter2s.txt"
   # The controls: the same command on a plain local folder, and the live folder listed in this process (.NET).
-  Run 'listLocal' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', 'dir', '/b', '@LOCAL@\big2000')
+  Run 'listLocal' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', ('dir /b @LOCAL@\big2000 >"' + $out + '\listLocal.txt"')) "$out\listLocal.txt"
   $t0 = Now; $sw = [Diagnostics.Stopwatch]::StartNew(); $n = try { [IO.Directory]::GetFiles("$pt\big2000").Count } catch { -1 }; $ms = $sw.ElapsedMilliseconds
   "phase=listDotNet from=$t0 to=$(Now) ms=$ms rc=0 lines=$n err="
   return
 }
-Run 'listCold' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', 'dir', '/b', 'big2000')
+Run 'listCold' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', ('dir /b big2000 >"' + $out + '\listCold.txt"')) "$out\listCold.txt"
 Run 'grepCold' $grep @('-r', '-l', 'needle', 'small')
 Run 'gitCold' $git $gs
 Run 'gitWarm' $git $gs

@@ -77,7 +77,8 @@ note({ event: "start", expect });
   note({ event: "clear-leftover", code: c.exitCode, out: (c.stdout.toString() + c.stderr.toString()).trim().slice(0, 300) });
 }
 
-const child = Bun.spawn([helper, "--mount", mount, "--expect", expect], { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+// `--helper-trace` (the first-listing measurement, lane WL1): the helper told to say its `--trace` lines, which land in the log.
+const child = Bun.spawn([helper, "--mount", mount, "--expect", expect, ...(process.argv.includes("--helper-trace") ? ["--trace"] : [])], { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
 child.stdin.write(`${token}\n`);
 child.stdin.flush();
 const send = (o: unknown) => { try { child.stdin.write(JSON.stringify(o) + "\n"); child.stdin.flush(); } catch { /* gone */ } };
