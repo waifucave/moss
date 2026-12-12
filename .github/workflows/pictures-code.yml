@@ -12,13 +12,15 @@ name: pictures-code
 # Mode `readme` (PICTURES_README=1) takes only the README's two pictures (the canvas with sessions, a session with the model menu
 # open: `readme-*.png`, light, 1280x820), printed as PNGs with their words (`@@TEXT` … `@@ENDTEXT`); it fails on a leak in the
 # words, a picture over 400 KB or a missing one. TMPDIR is a real folder (no symlink in its path), so the throwaway user home
-# is the same path the engine resolves and the window shortens a project's folder to `~/work/<name>`. On lane/l3-readme-pass
+# is the same path the engine resolves and the window shortens a project's folder to `~/work/<name>`. With the dispatch input readme_only
 # only the readme mode runs.
 on:
   workflow_dispatch:
-  push:
-    branches: ["lane/l3-readme-pass"]
-    paths: [".github/workflows/pictures-code.yml", "apps/desktop/scripts/pictures-probe.ts"]
+    inputs:
+      readme_only:
+        description: "Take only the README's pictures"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -63,7 +65,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: ${{ github.ref_name == 'lane/l3-readme-pass' && fromJSON('["readme"]') || fromJSON('["review","readme"]') }}
+        mode: ${{ inputs.readme_only && fromJSON('["readme"]') || fromJSON('["review","readme"]') }}
     env:
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TIME_SCALE: "3"
