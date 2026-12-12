@@ -193,6 +193,36 @@ describe("the window's glue", () => {
   });
 });
 
+describe("the window's glue, bytes before the answer", () => {
+  test("what the engine writes before watch has answered is shown, in order, and acknowledged to main", async () => {
+    const f = fakePort();
+    const answer = f.port.watch;
+    f.port.watch = async (c, d) => {
+      f.send(new Uint8Array([...stillsConfig(), ...still(5n).slice(0, 10)]));
+      f.send(still(5n).slice(10));
+      return answer(c, d);
+    };
+    const started = await startRemoteView(f.port, "Studio", DISPLAY, { ...hooks, draw: () => {} });
+    expect(started.ok).toBe(true);
+    if (!started.ok) return;
+    await settle(30);
+    expect(started.view.viewer.state.phase).toBe("live");
+    expect(acksOf(f.written)).toEqual([5n]);
+    expect(f.consumed.reduce((a, b) => a + b, 0)).toBeGreaterThan(0);
+    await started.view.close();
+  });
+
+  test("a session that ended before the answer is reported ended", async () => {
+    const f = fakePort();
+    const answer = f.port.watch;
+    f.port.watch = async (c, d) => { f.over("the computer went away"); return answer(c, d); };
+    const started = await startRemoteView(f.port, "Studio", DISPLAY, { ...hooks, draw: () => {} });
+    if (!started.ok) throw new Error("not started");
+    expect(started.view.viewer.state.phase).toBe("ended");
+    await started.view.close();
+  });
+});
+
 describe("the entry point: Settings' computers", () => {
   test("every other computer has Watch screen, this one does not, and a press names the computer", async () => {
     const { SettingsPage } = await import("../src/window/settings/SettingsPage");

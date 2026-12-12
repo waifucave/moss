@@ -23,37 +23,66 @@ export type RemoteViewHooks = Pick<ViewerOptions, "draw" | "onState" | "onCursor
 
 export type Started = { ok: true; view: RemoteView } | { ok: false; why: string };
 
-/** Starts a session on `display` of `computer` and makes its viewer. */
+/** The most bytes kept for sessions this window has no viewer for yet (the engine writes as soon as a session attaches, before `watch` has answered). */
+const EARLY_BYTES = 4 * 1024 * 1024;
+
+/** Starts a session on `display` of `computer` and makes its viewer. The port is listened to BEFORE the session is asked for: main forwards the
+ *  downlink as soon as the engine writes, which can be before `watch` answers, and a viewer that missed the config would parse from the middle. */
 export async function startRemoteView(port: RemoteScreenPort, computer: string, display: RemoteDisplay, hooks: RemoteViewHooks): Promise<Started> {
+  let viewer: ScreenViewer | undefined;
+  let session: string | undefined;
+  const early = new Map<string, Uint8Array[]>();
+  let earlyBytes = 0;
+  const earlyEnd = new Map<string, string>();
+  const offData = port.onData((s, bytes) => {
+    if (viewer !== undefined && s === session) {
+      viewer.feed(bytes);
+      // The window has the bytes: the engine's flow control moves on.
+      port.consumed(s, bytes.byteLength);
+      return;
+    }
+    if (viewer !== undefined || earlyBytes + bytes.byteLength > EARLY_BYTES) return;
+    earlyBytes += bytes.byteLength;
+    early.set(s, [...(early.get(s) ?? []), bytes]);
+  });
+  const offEnd = port.onEnd((s, why) => {
+    if (viewer !== undefined && s === session) viewer.lost(new Error(why));
+    else if (viewer === undefined) earlyEnd.set(s, why);
+  });
   const w = await port.watch(computer, display.id);
-  if (!w.ok) return w;
-  const session = w.session;
-  const viewer = new ScreenViewer({
+  if (!w.ok) {
+    offData();
+    offEnd();
+    return w;
+  }
+  const id = w.session;
+  const made = new ScreenViewer({
     ...hooks,
     display: { width: display.width, height: display.height },
     window: w.window,
     relayed: w.relayed,
     stills: w.stills,
-    send: (bytes) => port.write(session, bytes),
-    stop: () => port.stop(session),
+    send: (bytes) => port.write(id, bytes),
+    stop: () => port.stop(id),
   });
-  const offData = port.onData((s, bytes) => {
-    if (s !== session) return;
-    viewer.feed(bytes);
-    // The window has the bytes: the engine's flow control moves on.
-    port.consumed(session, bytes.byteLength);
-  });
-  const offEnd = port.onEnd((s, why) => {
-    if (s === session) viewer.lost(new Error(why));
-  });
+  session = id;
+  viewer = made;
+  // What came before the answer, in order, then what ended.
+  for (const bytes of early.get(id) ?? []) {
+    made.feed(bytes);
+    port.consumed(id, bytes.byteLength);
+  }
+  early.clear();
+  const ended = earlyEnd.get(id);
+  if (ended !== undefined) made.lost(new Error(ended));
   return {
     ok: true,
     view: {
-      viewer, session,
+      viewer: made, session: id,
       close: async () => {
         offData();
         offEnd();
-        await viewer.close();
+        await made.close();
       },
     },
   };

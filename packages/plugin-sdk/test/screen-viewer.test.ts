@@ -41,7 +41,7 @@ class FakeVideoDecoder {
   decode(c: { type: string; timestamp: number }) { this.chunks.push(c); this.decodeQueueSize++; }
   close() { this.state = "closed"; }
   /** The decoder gives back the oldest `n` chunks as pictures. */
-  output(n = 1) { for (let i = 0; i < n; i++) { this.chunks.shift(); this.decodeQueueSize--; this.init.output({ displayWidth: 1920, displayHeight: 1080, close() {} }); } }
+  output(n = 1) { for (let i = 0; i < n; i++) { const c = this.chunks.shift()!; this.decodeQueueSize--; this.init.output({ timestamp: c.timestamp, displayWidth: 1920, displayHeight: 1080, close() {} }); } }
 }
 class FakeChunk { constructor(readonly init: { type: string; timestamp: number }) { Object.assign(this, init); } }
 
@@ -127,6 +127,17 @@ describe("video", () => {
     r.decoder().output(2);
     expect((await r.acks$()).map((a) => a.ts)).toEqual([1n, 2n, 3n]);
     expect((await r.acks$())[2]!.key).toBe(true);
+  });
+
+  test("a decoder that skips a frame's picture does not leave the frame unacknowledged: the later picture settles it", async () => {
+    const r = rig({ window: 8 });
+    r.viewer.feed(new Uint8Array([...config("h264"), ...key(1n), ...delta(2n), ...delta(3n)]));
+    const d = r.decoder();
+    d.chunks.shift(); // frame 1 and 2 never come out
+    d.chunks.shift();
+    d.init.output({ timestamp: 3, displayWidth: 1920, displayHeight: 1080, close() {} });
+    expect((await r.acks$()).map((a) => a.ts)).toEqual([1n, 2n, 3n]);
+    expect(r.drawn).toHaveLength(1);
   });
 
   test("a delta before any keyframe is dropped and acknowledged; the keyframe that follows a config is not asked for", async () => {
@@ -311,6 +322,22 @@ describe("input", () => {
       { kind: "keyUp", code: 8, flags: ["command"] },
       { kind: "wheel", dx: 0, dy: -30 },
       { kind: "text", text: "héllo 😀" },
+    ]);
+  });
+
+  test("a key pressed with Command held is let go at once (the page sends no key-up for it), and its own key-up sends nothing more", async () => {
+    const r = rig();
+    const cmd = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: true };
+    r.viewer.keyDown("MetaLeft", { ...cmd });
+    r.viewer.keyDown("KeyV", cmd);
+    r.viewer.keyUp("KeyV", cmd);
+    r.viewer.keyUp("MetaLeft", { ...cmd, metaKey: false });
+    await r.viewer.settled();
+    expect(await r.inputs$()).toEqual([
+      { kind: "keyDown", code: 55, flags: ["command"] },
+      { kind: "keyDown", code: 9, flags: ["command"] },
+      { kind: "keyUp", code: 9, flags: ["command"] },
+      { kind: "keyUp", code: 55 },
     ]);
   });
 

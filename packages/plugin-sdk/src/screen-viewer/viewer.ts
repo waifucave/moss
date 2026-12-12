@@ -197,14 +197,13 @@ export class ScreenViewer {
     try {
       const decoder = new Decoder({
         output: (frame) => {
-          const slot = this.#inDecoder.shift();
-          if (generation !== this.#generation || this.#closed || this.#hidden) {
-            frame.close();
-            if (slot !== undefined) this.#settle(slot);
-            return;
-          }
-          this.#show({ image: frame, width: frame.displayWidth, height: frame.displayHeight, close: () => frame.close() });
-          if (slot !== undefined) this.#settle(slot);
+          // The picture is the one stamped like a frame in the decoder; a frame the decoder skipped before it is settled with it.
+          const at = this.#inDecoder.findIndex((s) => Number(s.ts) === frame.timestamp);
+          const done = this.#inDecoder.splice(0, at < 0 ? 1 : at + 1);
+          const shown = generation === this.#generation && !this.#closed && !this.#hidden;
+          if (shown) this.#show({ image: frame, width: frame.displayWidth, height: frame.displayHeight, close: () => frame.close() });
+          else frame.close();
+          for (const s of done) this.#settle(s);
         },
         error: (e) => {
           if (generation !== this.#generation || this.#closed) return;
@@ -450,20 +449,24 @@ export class ScreenViewer {
     this.#input({ kind: "wheel", dx, dy });
   }
 
-  /** A key going down, by `KeyboardEvent.code`; a key with no virtual code is not sent (false). A printable key also types its character on the computer. */
+  /** A key going down, by `KeyboardEvent.code`; a key with no virtual code is not sent (false). A printable key also types its character on the computer.
+   *  A key pressed while Command is held gets no key-up from the page on macOS, so it is let go at once (a shortcut is one press). */
   keyDown(code: string, mods: { shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean }): boolean {
     const vk = macKeyCode(code);
     if (vk === undefined) return false;
-    this.#keys.set(code, vk);
     const flags = modifierFlags(mods);
+    const chord = mods.metaKey && !code.startsWith("Meta");
+    if (!chord) this.#keys.set(code, vk);
     this.#input({ kind: "keyDown", code: vk, ...(flags !== undefined ? { flags } : {}) });
+    if (chord) this.#input({ kind: "keyUp", code: vk, ...(flags !== undefined ? { flags } : {}) });
     return true;
   }
 
+  /** A key going up; one that isn't held (a chord's key, already let go, or one released with the focus) sends nothing. */
   keyUp(code: string, mods: { shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean }): boolean {
     const vk = macKeyCode(code);
     if (vk === undefined) return false;
-    this.#keys.delete(code);
+    if (!this.#keys.delete(code)) return true;
     const flags = modifierFlags(mods);
     this.#input({ kind: "keyUp", code: vk, ...(flags !== undefined ? { flags } : {}) });
     return true;

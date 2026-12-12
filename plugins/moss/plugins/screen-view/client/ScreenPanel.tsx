@@ -87,7 +87,7 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
     if (core === undefined || streams === undefined || computer === undefined || starting) return;
     setStarting(true);
     setSaid(undefined);
-    const r = await startSession({ core, streams }, computer, d, { draw, onState: setState, onCursor: setCursor, ...sources?.hooks });
+    const r = await startSession({ core, streams, ...(api?.plugin?.id !== undefined ? { plugin: api.plugin.id } : {}) }, computer, d, { draw, onState: setState, onCursor: setCursor, ...sources?.hooks });
     setStarting(false);
     if (!r.ok) { setSaid(r.why); return; }
     if (gone.current) { void r.view.close(); return; }

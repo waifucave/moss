@@ -1,5 +1,6 @@
 // A remote screen session in this plugin's component, without React (so a test drives it with fakes): the engine calls are the app's door for
-// parts (`useCore().call` of `screen.remote.displays`, `.watch` and `.stop`, each by the capability `screen.remote`); the session's frames
+// parts (`useCore().call` of `screen.remote.displays`, `.watch` and `.stop`; the app's `tree-calls.ts` must class them, each by the capability
+// `screen.remote`, or the call goes to the layer door, which refuses an app-only call); the session's frames
 // are the plugin API's streams (`streams.fromEngine` for the downlink, `streams.intoEngine` for the uplink) on `screen.remote/<session>/<viewer>`,
 // the viewer token being the window's own answer to this plugin's `watch`, which names this plugin as the one viewer. The shared viewer
 // (`@waifucave/moss-plugin-sdk/screen-viewer`) decodes, draws, acknowledges and maps input; closing ends the session on both computers.
