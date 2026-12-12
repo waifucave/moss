@@ -21,7 +21,7 @@ export interface PanelState {
   activeAt: number;
 }
 
-export type OpenAnswer = { opened: true } | { opened: false; reason: string; unsaved?: true };
+export type OpenAnswer = { opened: true } | { opened: false; reason: string; unsaved?: true; restarting?: true };
 
 export type ToPanel =
   | { op: "open"; name: string; path?: string; discard?: boolean; at?: number }

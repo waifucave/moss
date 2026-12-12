@@ -533,6 +533,8 @@ export async function creativeCloseStep(ctx: ExampleCtx): Promise<string> {
       [PDF, "pdf", PLAN, { command: "page.rotate_ccw" }, {}],
       [VECTOR, "vector", LOGO, { command: "shape.rectangle", params: { x: 25, y: 25, width: 30, height: 20 } }, { path: await treePath(ctx, "Logo-close.svg") }],
     ] as const) {
+      // A fresh editor: not whatever the rows before left open in it.
+      await closePanel(ctx, p);
       await editorUp(ctx, p);
       const opened = await tool(ctx, "CreativeOpen", { path: await treePath(ctx, name), app, discard: true });
       if (!opened.text.startsWith("Opened")) fail(`CreativeOpen ${name}: ${opened.text.slice(0, 200)}`);

@@ -9,7 +9,7 @@ import { looksLike, routeSaveEvent, type SaveEvent } from "../shared/save";
 import { bind, describeSnapshot, DIFFERENT_DOCUMENT, isBound, judgeOpen, refOf, shownName, unsavedReason, type Bound, type DocRef, type Snapshot } from "./identity";
 
 export type EditorStatus = "idle" | "loading" | "ready" | "failed";
-export type OpenResult = { opened: true } | { opened: false; reason: string; unsaved?: true };
+export type OpenResult = { opened: true } | { opened: false; reason: string; unsaved?: true; restarting?: true };
 export type CallMethod = "commands" | "docInspect" | "uiInspect" | "execute" | "request" | "screenshot";
 
 /** What the panel needs of an editor (tests give a fake). */
@@ -136,7 +136,7 @@ export abstract class BaseEditor implements EditorLike {
   #busy = 0;
   readonly #change = new Set<() => void>();
 
-  constructor(readonly app: CreativeApp, protected readonly doc: Document = document, protected readonly o: { confirmMs?: number; pollMs?: number; watchMs?: number; startMs?: number; nudgeMs?: number } = {}) {
+  constructor(readonly app: CreativeApp, protected readonly doc: Document = document, protected readonly o: { confirmMs?: number; pollMs?: number; watchMs?: number; startMs?: number; nudgeMs?: number; reload?: () => void } = {}) {
     const c = doc.createElement("canvas");
     c.id = app.canvasId;
     c.className = "creative-canvas";
@@ -178,6 +178,8 @@ export abstract class BaseEditor implements EditorLike {
   protected abstract read(ms: number, full: boolean): Promise<Snapshot>;
   protected abstract sendOpen(name: string, bytes: Uint8Array): Promise<void>;
   /** Asks the editor to close the shown document (forced: unsaved work too). Says what it threw or answered. */
+  /** Starts the editor frame again (the document reloads), where the editor has no way to drop a document with unsaved work. */
+  protected restartFrame?(): void;
   protected abstract closeShown(force: boolean, ms: number): Promise<{ threw?: string; answer: string }>;
   protected abstract produce(format: string, name: string, own: boolean): Promise<Uint8Array>;
   protected abstract afterSaved(): Promise<void>;
@@ -239,6 +241,12 @@ export abstract class BaseEditor implements EditorLike {
     if (replaced !== undefined && prev !== undefined) {
       const was = shownName(replaced);
       if (replaced.dirty === true && !discard) return { opened: false, reason: unsavedReason(was), unsaved: true };
+      // The person has agreed to lose the changes: an editor that cannot close a document with unsaved work (PdfCraft asks, and
+      // its question cannot be answered through its API) is started again in a fresh frame, and the file opens there.
+      if (replaced.dirty === true && discard && this.restartFrame !== undefined) {
+        this.restartFrame();
+        return { opened: false, reason: `${title} restarts to drop the changes to ${was}`, restarting: true };
+      }
       const done = await this.closeShown(discard, CLOSE_MS).catch((e: unknown) => ({ threw: msg(e), answer: "" }));
       let now: Snapshot | undefined;
       try {
@@ -651,6 +659,12 @@ export class PdfEditor extends BaseEditor {
       }
     }
     return last;
+  }
+
+  /** PdfCraft asks about unsaved work, and answers only through a click by label, which needs an accessibility tree this
+   *  frame never builds (seen on CI): the document reloads, shortly, after this open has answered. */
+  protected restartFrame(): void {
+    setTimeout(() => (this.o.reload ?? (() => location.reload()))(), 400);
   }
 
   /** Closes the shown document the way the editor's own source does (pdfcraft v0.23.2): `file.close` is `request_close_tab`

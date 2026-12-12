@@ -253,7 +253,7 @@ export interface World {
 }
 
 /** A panel (real controller and editor) and the host half (real frames and tools), joined by a fake channel. */
-export async function world(appId: AppId, files: Record<string, Uint8Array>, o: { needsInput?: boolean; nudgeMs?: number } = {}): Promise<World> {
+export async function world(appId: AppId, files: Record<string, Uint8Array>, o: { needsInput?: boolean; nudgeMs?: number; reload?: () => void } = {}): Promise<World> {
   const app = appById(appId)!;
   const streams = fakeStreams();
   const fs = disk(files);
@@ -262,7 +262,7 @@ export async function world(appId: AppId, files: Record<string, Uint8Array>, o: 
     if (frames.add(ch, meta ?? ch.meta) !== undefined) servePanel(ch, () => fs);
   });
   const picks: World["picks"] = {};
-  const opts = { confirmMs: 700, pollMs: 5, watchMs: 0, startMs: 700, nudgeMs: o.nudgeMs ?? 10 };
+  const opts = { confirmMs: 700, pollMs: 5, watchMs: 0, startMs: 700, nudgeMs: o.nudgeMs ?? 10, ...(o.reload !== undefined ? { reload: o.reload } : {}) };
   const editor = appId === "vectorcraft" ? new VectorEditor(app, document, opts) : new PdfEditor(app, document, opts);
   const craft = appId === "vectorcraft" ? new FakeVector(app, editor.canvas) : new FakePdf(app, editor.canvas);
   if (craft instanceof FakePdf && o.needsInput === true) craft.needsInput = true;

@@ -20,6 +20,8 @@ export interface ToolDeps {
   timeoutMs?: number;
   /** The limit of a relayed save or copy, which takes longer than any other call (tests shorten it). */
   saveTimeoutMs?: number;
+  /** How long a discard waits for the restarted editor (RESTART_WAIT_MS). */
+  restartWaitMs?: number;
 }
 
 /** The longest text a tool answers with. */
@@ -27,6 +29,7 @@ export const ANSWER_MAX = 100_000;
 /** How long CreativeSave waits for the panel: above its worst case, every step of which is bounded (the editor's save and
  *  a fallback copy, EDITOR_SAVE_MAX_MS 74 s, then its write, WRITE_MS 40 s), so the panel always answers first. */
 export const SAVE_RELAY_MS = 150_000;
+export const RESTART_WAIT_MS = 60_000;
 /** How long CreativeStatus asks an editor for a document's name it hasn't been told. */
 export const STATUS_ASK_MS = 3_000;
 
@@ -203,6 +206,17 @@ async function open(d: ToolDeps, args: Record<string, unknown>): Promise<string>
   // Vector never writes the file it opened in place: say what its saves are.
   const notes = app.inPlace.includes(extOf(path)) ? "" : ` ${app.title} never saves a .${extOf(path)} in place: saving it needs CreativeSave with a path ending .${app.copies[0]}.`;
   if (r.delivered) return `Opened ${baseName(path)} in ${app.title}.${notes}`;
+  if (!r.delivered && "restarting" in r && r.restarting === true) {
+    // The panel starts its editor again to drop the unsaved work; the file opens in the frame that comes back.
+    const name = baseName(path);
+    const wait = d.restartWaitMs ?? RESTART_WAIT_MS;
+    const until = Date.now() + wait;
+    while (Date.now() < until) {
+      await new Promise((res) => setTimeout(res, 100));
+      if (d.frames.pending(app.id) === undefined && d.frames.list(app.id).some((f) => f.state?.ready === true && f.state.name === name && f !== r.frame)) return `Opened ${name} in ${app.title}, in an editor started again to drop the changes.${notes}`;
+    }
+    refuse(`${name} wasn't opened: ${app.title} was started again to drop the unsaved changes and didn't show the file within ${Math.round(wait / 1000)} s`);
+  }
   // The panel's open document has unsaved changes: nothing moved.
   if ("refused" in r) return refuse(`${r.refused}. Save it first, or pass discard: true`);
   // The editor didn't show the file as a document of its own: the panel's open document and its save target are as they were.

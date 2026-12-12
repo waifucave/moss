@@ -16,7 +16,7 @@ export interface PendingOpen { name: string; path?: string; bytes: Uint8Array; a
 
 /** What came of an open: handed to a frame and opened (the editor showed it), refused by it (unsaved work), not opened (the
  *  editor didn't show it: nothing in the panel changed), or kept for the panel. */
-export type OpenResult = { delivered: true; frame: Frame } | { delivered: false; refused: string; frame: Frame } | { delivered: false; failed: string; frame: Frame } | { delivered: false; kept: true; frame?: Frame };
+export type OpenResult = { delivered: true; frame: Frame } | { delivered: false; refused: string; frame: Frame } | { delivered: false; failed: string; frame: Frame } | { delivered: false; kept: true; frame?: Frame; restarting?: true };
 
 /** How long the host half waits for a frame to claim a bot's call as its own tab's. */
 export const CLAIM_WAIT_MS = 400;
@@ -80,6 +80,11 @@ export class Frames {
     if (target?.state?.ready === true && target.state.hidden !== true) {
       const a = await this.#send(target, file, { discard });
       if (a.opened) return { delivered: true, frame: target };
+      // The panel starts its editor again to drop the unsaved work: the file waits for the frame that comes back.
+      if (!a.opened && a.restarting === true) {
+        this.#pending.set(app.id, { ...file, at: this.#now() });
+        return { delivered: false, kept: true, restarting: true, frame: target };
+      }
       return a.unsaved === true ? { delivered: false, refused: a.reason, frame: target } : { delivered: false, failed: a.reason, frame: target };
     }
     this.#pending.set(app.id, { ...file, at: this.#now() });
@@ -102,9 +107,10 @@ export class Frames {
 
   async #send(frame: Frame, file: Omit<PendingOpen, "at">, o: { discard?: boolean; at?: number }): Promise<OpenAnswer> {
     const msg: ToPanel = { op: "open", name: file.name, ...(file.path !== undefined ? { path: file.path } : {}), ...(o.discard === true ? { discard: true } : {}), ...(o.at !== undefined ? { at: o.at } : {}) };
-    const a = (await frame.channel.request(msg, file.bytes, { timeoutMs: OPEN_RELAY_MS })).msg as { opened?: unknown; reason?: unknown; unsaved?: unknown } | null;
+    const a = (await frame.channel.request(msg, file.bytes, { timeoutMs: OPEN_RELAY_MS })).msg as { opened?: unknown; reason?: unknown; unsaved?: unknown; restarting?: unknown } | null;
     // Only the panel's own word that its editor shows the file counts as an open.
     if (a?.opened === true) return { opened: true };
+    if (a?.restarting === true) return { opened: false, reason: "restarting", restarting: true };
     return { opened: false, reason: typeof a?.reason === "string" ? a.reason : "the panel didn't confirm it", ...(a?.unsaved === true ? { unsaved: true as const } : {}) };
   }
 
