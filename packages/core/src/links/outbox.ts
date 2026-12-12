@@ -69,6 +69,9 @@ export const OUTBOX_MAX_BYTES = 64 * 1024 * 1024;
  *  "Not delivered: <computer> is off". Counted from when that computer was first found out of reach, so a message to
  *  one that has been off a while is refused at its first try. Held reports never run out. */
 export const OUTBOX_OFFLINE_WINDOW_MS = 30_000;
+/** How long the person's own message to a session on another computer is tried at most, from the send's start: the apps give a send 30 s,
+ *  so the answer (taken, refused, "Not delivered: <computer> is off", "Not confirmed") always comes first. */
+export const OUTBOX_USER_ANSWER_MS = 25_000;
 /** The label of an agent's report carried as the engine's notice (bots/wiring.ts `placedAgentReport`): held as a report. */
 export const AGENT_REPORT_LABEL = "Agent report";
 /** How long a send waits for its answer before the sender is told it waits for the computer. */
@@ -201,7 +204,7 @@ export interface DeliverySender {
   deliver(computer: string, session: string, input: DeliveredInput, o: { deliveryId: string; fence?: CallFence }): Promise<{ disposition: Disposition; seq: number }>;
   stop(computer: string, session: string, reason: string | undefined, o: { deliveryId: string; fence?: CallFence; seenSeq?: number }): Promise<{ stopped: boolean }>;
   /** One try of the person's own message to a session that runs on `computer` (`peer.session.send`, links/bot-relay.ts). */
-  sendUser?(computer: string, session: string, p: UserRelayParams): Promise<{ seq: number }>;
+  sendUser?(computer: string, session: string, p: UserRelayParams, o?: { timeoutMs?: number }): Promise<{ seq: number }>;
 }
 
 /** What one relay of the person's message carries beside the session: the message as its device sent it (its id, its signature), the device, and the stamp. The same on every try. */
@@ -266,6 +269,8 @@ export interface LinkOutboxOptions {
   maxBytes?: number;
   /** How long a message or a stop is tried for a computer out of reach (`OUTBOX_OFFLINE_WINDOW_MS`); tests shorten it. */
   offlineWindowMs?: number;
+  /** How long the person's own message is tried at most (`OUTBOX_USER_ANSWER_MS`); tests shorten it. */
+  userAnswerMs?: number;
   busyTries?: number;
   busyMaxMs?: number;
   log?(line: string): void;
@@ -381,21 +386,27 @@ export class LinkOutbox {
     if (send === undefined) throw new ContractError("refused", `Not delivered: this computer can't send a message to ${computer}`);
     const key = computer.toLowerCase();
     const first = this.#o.now();
+    // Never past the answer limit, counted from the start of the send; each try is held to what is left of it.
+    const limit = first + (this.#o.userAnswerMs ?? OUTBOX_USER_ANSWER_MS);
     let maybe = false;
     let delay = this.#o.retryFirstMs ?? OUTBOX_RETRY_FIRST_MS;
     for (;;) {
       if (this.#closed) throw new ContractError("closed", `${maybe ? "Not confirmed" : "Not delivered"}: MOSS stopped before ${computer} answered`, { computer, notDelivered: true });
       try {
-        const r = await send.call(this.#o.send, computer, session, p);
+        const r = await send.call(this.#o.send, computer, session, p, { timeoutMs: Math.max(1, limit - this.#o.now()) });
         this.#offSince.delete(key);
         return r;
       } catch (err) {
         const kind = failureOf(err);
-        if (kind === "final") throw err;
+        if (kind === "final") {
+          // The receiver has no such session (its own answer, not the link's): said as what it means for the person.
+          if (err instanceof ContractError && err.code === "not_found" && !/\bserves no `/.test(err.message)) throw new ContractError("not_found", `Not delivered: ${computer} doesn't have that session`, { computer, notDelivered: true });
+          throw err;
+        }
         if (mayHaveLanded(err)) maybe = true;
         const now = this.#o.now();
         if (kind === "computer" && !this.#offSince.has(key)) this.#offSince.set(key, now);
-        const deadline = (kind === "computer" ? this.#offSince.get(key)! : first) + this.#window();
+        const deadline = Math.min((kind === "computer" ? this.#offSince.get(key)! : first) + this.#window(), limit);
         if (now >= deadline) {
           if (kind === "computer") throw notDeliveredOff(computer, err, { mayHaveLanded: maybe });
           throw err;

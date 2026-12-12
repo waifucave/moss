@@ -820,19 +820,19 @@ describe("what an outbox entry waits through", () => {
 describe("the person's own message, tried through the window and never kept", () => {
   const params = { message: { text: "go on", clientMessageId: "m-1" }, device: "devlaptop000000000", sentAt: 5 } as Parameters<NonNullable<DeliverySender["sendUser"]>>[2];
   /** A sender whose `sendUser` answers from a script: each try's params are kept, to show they are the same. */
-  function scripted(answers: (() => Promise<{ seq: number }>)[]) {
+  function scripted(answers: ((o?: { timeoutMs?: number }) => Promise<{ seq: number }>)[], opts: { userAnswerMs?: number; offlineWindowMs?: number } = {}) {
     const tries: unknown[] = [];
     const send: DeliverySender = {
       deliver: async () => { throw new Error("not used"); },
       stop: async () => { throw new Error("not used"); },
-      sendUser: async (_c, _s, p) => {
+      sendUser: async (_c, _s, p, o) => {
         tries.push(structuredClone(p));
         const next = answers.length > 1 ? answers.shift()! : answers[0]!;
-        return next();
+        return next(o);
       },
     };
     const dir = tempDir();
-    const outbox = new LinkOutbox({ dir, now: () => clock.now(), retryFirstMs: 20, retryMaxMs: 40, offlineWindowMs: 300, send });
+    const outbox = new LinkOutbox({ dir, now: () => clock.now(), retryFirstMs: 20, retryMaxMs: 40, offlineWindowMs: opts.offlineWindowMs ?? 300, ...(opts.userAnswerMs === undefined ? {} : { userAnswerMs: opts.userAnswerMs }), send });
     stops.push(() => outbox.close());
     return { tries, outbox, dir };
   }
@@ -848,6 +848,32 @@ describe("the person's own message, tried through the window and never kept", ()
     expect(new Set(t.tries.map((x) => JSON.stringify(x))).size).toBe(1);
     expect(entries(t.dir)).toEqual([]);
     expect(t.outbox.waiting).toBe(0);
+  });
+
+  test("the answer comes within the limit counted from the send's start, even where the window is longer", async () => {
+    const t = scripted([off], { userAnswerMs: 400, offlineWindowMs: 10_000 });
+    const at = Date.now();
+    const err = await t.outbox.sendUser("Studio", "c_studio1", params).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("Not delivered: Studio is off");
+    expect(Date.now() - at).toBeLessThan(1_500);
+    expect(entries(t.dir)).toEqual([]);
+  });
+
+  test("a try that hangs is held to what is left of the limit, and the answer is Not confirmed", async () => {
+    const hangs = (o?: { timeoutMs?: number }) => new Promise<{ seq: number }>((_r, reject) => setTimeout(() => reject(new ContractError("timeout", "no answer")), o?.timeoutMs ?? 60_000));
+    const t = scripted([hangs], { userAnswerMs: 400, offlineWindowMs: 10_000 });
+    const at = Date.now();
+    const err = await t.outbox.sendUser("Studio", "c_studio1", params).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("Not confirmed: Studio went off while it was sent; it may or may not have arrived");
+    expect(Date.now() - at).toBeLessThan(1_500);
+    expect(t.tries).toHaveLength(1);
+  });
+
+  test("a session the receiver does not have is said as Not delivered, naming the computer", async () => {
+    const t = scripted([() => Promise.reject(new ContractError("not_found", "no session c_gone"))]);
+    const err = await t.outbox.sendUser("Studio", "c_gone", params).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("Not delivered: Studio doesn't have that session");
+    expect(t.tries).toHaveLength(1);
   });
 
   test("a try whose answer was lost is Not confirmed, never Not delivered", async () => {

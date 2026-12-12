@@ -85,7 +85,7 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
       const link = await o.transport.connect(device(computer));
       return link.request<{ disposition: Disposition; seq: number }>(SESSION_DELIVER, { id: session, computer: o.self(), deliveryId: x.deliveryId, input: wireInput(input), ...(x.fence ? { fence: x.fence } : {}) }, { timeoutMs });
     },
-    async sendUser(computer, session, p) {
+    async sendUser(computer, session, p, x) {
       const id = deviceOfComputer(o.registry, computer);
       if (!id) throw new ContractError("refused", `Not delivered: ${computer} was removed from your computers`);
       const link = await o.transport.connect(id).catch((err: unknown) => {
@@ -94,7 +94,7 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
       });
       try {
         // Bounded as every try is: a hung answer is a try that may have landed, and the window then decides.
-        return await link.request<{ seq: number }>(DEVICES_METHODS.peerSessionDeliver.name, relayParams(session, p), { timeoutMs });
+        return await link.request<{ seq: number }>(DEVICES_METHODS.peerSessionDeliver.name, relayParams(session, p), { timeoutMs: x?.timeoutMs === undefined ? timeoutMs : Math.min(timeoutMs, x.timeoutMs) });
       } catch (err) {
         // An older MOSS takes this door for a bot's conversation only, and says so.
         if (err instanceof ContractError && err.code === "refused" && err.message.includes("reaches only a bot's main conversation")) {
