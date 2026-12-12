@@ -29,7 +29,9 @@ public struct SettingsScreen: View {
                         NavigationLink { ScreenDisplaysScreen(model: model.displaysModel(), computerName: c.name) } label: {
                             Label("Screen", systemImage: "display")
                         }
-                        .accessibilityIdentifier("settings-screen")
+                        // Longer than 15 bytes on purpose: a shorter literal is stored inline in the x86_64 code, where its last
+                        // eight bytes ("-screen") read as the launch argument the Release check looks for.
+                        .accessibilityIdentifier("settings-screen-watch")
                     } footer: { Text("Watch and control \(c.name)'s screen from this phone.").foregroundStyle(Theme.subtle) }
                 }
                 Section {
