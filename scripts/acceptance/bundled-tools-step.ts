@@ -19,6 +19,7 @@ import { SCENE_TOOLS } from "../../plugins/scene/host/tools";
 import { FILE_TOOLS } from "../../plugins/scene-files/host/tools";
 import { WEB_TOOLS } from "../../plugins/moss/plugins/web/src/tools";
 import { TOOLS as BUILDER_TOOLS, TOOL_NEW } from "../../plugins/moss/plugins/plugin-builder/src/tools";
+import { TOOLS as CREATIVE_TOOLS } from "../../plugins/creative/host/tools";
 import { TOOLS as OFFICE_TOOLS } from "../../plugins/office/host/tools";
 import { callTurn, type ExampleCtx } from "./example-steps";
 import { FAKE_PUBLIC_SITE } from "./fake-exa";
@@ -38,6 +39,7 @@ const SERVERS: Record<string, readonly string[]> = {
   "scene-files/scene-files": FILE_TOOLS.map((t) => t.name),
   "moss/web/web": WEB_TOOLS.map((t) => t.name),
   "office/office": OFFICE_TOOLS.map((t) => t.name),
+  "creative/creative": CREATIVE_TOOLS.map((t) => t.name),
 };
 const WEB: ReadonlySet<string> = new Set(WEB_TOOLS.map((t) => t.name));
 /** Servers only a bot is offered: not called in a code session. */
@@ -92,6 +94,15 @@ const INPUTS: Record<string, Record<string, unknown>> = {
   OfficeRequest: { app: "sheets", method: "acceptance.smoke" },
   OfficeScreenshot: { app: "sheets" },
   OfficeSave: { app: "sheets" },
+  // The Creative tools with no Creative panel open (plugins/creative/host/tools.ts): each reads, or is refused before it reaches anything.
+  CreativeStatus: {},
+  CreativeOpen: { path: "acceptance-smoke.txt" },
+  CreativeCommands: { app: "pdf" },
+  CreativeInspect: { app: "pdf" },
+  CreativeExecute: { app: "pdf", command: "acceptance.smoke" },
+  CreativeRequest: { app: "pdf", method: "acceptance.smoke" },
+  CreativeScreenshot: { app: "pdf" },
+  CreativeSave: { app: "pdf" },
 };
 
 /** The honest refusals a harmless call may get, by tool: the avatar plugin's tools (plugins/moss/plugins/character/server)
@@ -105,6 +116,8 @@ const HONEST: Record<string, RegExp> = {
   ...Object.fromEntries(MOCHI_TOOLS.map((t) => [t.name, /Open the Mochi Maker panel in MOSS Code/])),
   // The Office tools when no Office panel is open, or its editor isn't downloaded or started.
   ...Object.fromEntries(["OfficeOpen", "OfficeCommands", "OfficeInspect", "OfficeExecute", "OfficeRequest", "OfficeScreenshot", "OfficeSave"].map((t) => [t, /panel isn't open|isn't downloaded yet|still (?:downloading|starting)|open but not showing|no Office editor opens/])),
+  // The Creative tools when no Creative panel is open, or its editor isn't downloaded or started.
+  ...Object.fromEntries(["CreativeOpen", "CreativeCommands", "CreativeInspect", "CreativeExecute", "CreativeRequest", "CreativeScreenshot", "CreativeSave"].map((t) => [t, /panel isn't open|isn't downloaded yet|still (?:downloading|starting)|open but not showing|no Creative editor opens/])),
   // The 3D tools that need the panel's view say so when no panel is open (plugins/scene/host/tools.ts).
   scene_look: /Open the 3D panel to let me look/,
   scene_export: /Open the 3D panel to let me export/,

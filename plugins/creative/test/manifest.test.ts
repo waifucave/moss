@@ -1,0 +1,83 @@
+// The Creative plugin's manifest: valid, its two panels with plain names, the preview for .pdf only (never .svg), its pinned
+// downloads, its read-only tools, its files present, and no ArtCraft name where its brand terms keep it out.
+import { describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { validateManifest } from "@waifucave/moss-plugin-sdk";
+import { APPS } from "../shared/apps";
+import { READ_ONLY_TOOLS, TOOLS } from "../host/tools";
+import * as client from "../client/index";
+import * as host from "../host/index";
+
+const ROOT = join(import.meta.dir, "..");
+const raw = readFileSync(join(ROOT, "moss.json"), "utf8");
+const m = JSON.parse(raw) as {
+  id: string; name: string; description: string; capabilities: string[];
+  downloads: Record<string, { url: string; sha256: string; size: number; unpack: string; root: string; title: string }>;
+  contributes: { ui: { spot: string; id: string; key: string; title?: string; icon?: string; component: string }[]; mcpServers: Record<string, { type: string; readOnly: string[]; instructions: string }> };
+};
+
+describe("the Creative manifest", () => {
+  test("is valid, as a top-level plugin named for its folder, with a short id (24+ characters are written as [x] in the app log)", () => {
+    const r = validateManifest(raw, { folderName: "creative" });
+    expect(r.issues.filter((i) => i.severity === "error")).toEqual([]);
+    expect(r.ok).toBe(true);
+    expect(m.id).toBe("creative");
+    expect(m.id.length).toBeLessThan(24);
+  });
+
+  test("two panels with plain names, each drawn by a component the client exports", () => {
+    const panels = m.contributes.ui.filter((u) => u.spot === "panel");
+    expect(panels.map((p) => [p.key, p.title])).toEqual([["vector", "Vector"], ["pdf", "PDF"]]);
+    for (const p of panels) {
+      expect(typeof (client as Record<string, unknown>)[p.component]).toBe("function");
+      expect(existsSync(join(ROOT, p.icon!))).toBe(true);
+    }
+    expect(APPS.map((a) => a.panel)).toEqual(panels.map((p) => p.key) as never);
+  });
+
+  test("the Files panel's preview: .pdf reaches the PDF panel, never .svg (it keeps the stock preview); every preview is the plugin's own component", () => {
+    const previews = m.contributes.ui.filter((u) => u.spot === "file.preview");
+    expect(previews.some((p) => p.key === "application/pdf")).toBe(true);
+    expect(previews.some((p) => /svg/.test(p.key))).toBe(false);
+    // Exactly one preview, the PDF's: Vector registers none (an .ai, .eps or .vectorcraft is opened from the panel's Open… or a bot's CreativeOpen).
+    expect(previews.map((p) => [p.key, p.component])).toEqual([["application/pdf", "CreativePreview"]]);
+    expect(APPS.find((a) => a.id === "vectorcraft")!.mediaTypes).toEqual([]);
+    expect(typeof client.CreativePreview).toBe("function");
+  });
+
+  test("the downloads are the two pinned releases, each unpacked from its root folder", () => {
+    expect(Object.keys(m.downloads).sort()).toEqual(APPS.map((a) => a.id).sort());
+    for (const app of APPS) {
+      const d = m.downloads[app.id]!;
+      expect(d.size).toBe(app.size);
+      expect(d.unpack).toBe("zip");
+      expect(d.url).toBe(`https://github.com/storytold/${app.id}/releases/download/v${app.version}/${app.id}-web-${app.version}.zip`);
+      expect(d.root).toBe(`${app.id}-web-${app.version}`);
+      expect(d.sha256).toMatch(/^[0-9a-f]{64}$/);
+    }
+    expect(m.downloads.vectorcraft!.sha256).toBe("5b51e4b63f54f1e624beba2a65ed7570eac5d14998849bddfdf9d2ca398e4e24");
+    expect(m.downloads.pdfcraft!.sha256).toBe("b5e754838b000e4ad1633cfe9f73b268a3a1dc905ffcfbfdbadd530c9358dedb");
+  });
+
+  test("its tools: one host server, the read-only ones as the server marks them, its instructions present and small", () => {
+    const s = m.contributes.mcpServers.creative!;
+    expect(s.type).toBe("host");
+    expect([...s.readOnly].sort()).toEqual([...READ_ONLY_TOOLS].sort());
+    expect(TOOLS.map((t) => t.name)).toEqual(["CreativeStatus", "CreativeOpen", "CreativeCommands", "CreativeInspect", "CreativeExecute", "CreativeRequest", "CreativeScreenshot", "CreativeSave"]);
+    expect(readFileSync(join(ROOT, s.instructions)).length).toBeLessThanOrEqual(4096);
+    expect(typeof host.mcp.creative).toBe("function");
+    expect(typeof host.ui.open).toBe("function");
+  });
+
+  test("it asks for files and the window's panels only: no network (the engine downloads)", () => {
+    expect([...m.capabilities].sort()).toEqual(["files", "shell.control"]);
+  });
+
+  test("no ArtCraft, VectorCraft or PdfCraft name in its name, titles, icons or description; the licences and notices are kept", () => {
+    const shown = [m.name, m.description, ...m.contributes.ui.map((u) => u.title ?? ""), ...["vector", "pdf"].map((i) => readFileSync(join(ROOT, "assets", `${i}.svg`), "utf8"))].join("\n");
+    expect(shown.replace(/\.vectorcraft/g, "")).not.toMatch(/artcraft|vectorcraft|pdfcraft/i);
+    for (const app of APPS) for (const f of ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE"]) expect(readFileSync(join(ROOT, "LICENSES", app.id, f), "utf8").length).toBeGreaterThan(500);
+    expect(readFileSync(join(ROOT, "README.md"), "utf8")).toContain("Vector and PDF run VectorCraft and PdfCraft by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from their GitHub releases.");
+  });
+});

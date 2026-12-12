@@ -1,0 +1,409 @@
+// One Creative panel's state and actions, apart from how it is drawn: its editor's download (fetched only on the person's
+// press of "Get the editor"), the editor's start, the open document and where its Save writes, the person's Open…, Save and
+// Save as…, and the channel to the host half that relays a bot's calls and carries every write.
+//
+// Rules kept here: opens, saves, copies and adopts run one after another (a save's plan is taken after any open ahead of
+// it, and the name and target are checked again after the editor's save); an open moves the panel's name and target only
+// when the editor's own report confirmed it; the panel's unsaved state is the shown document's own report (a save clears
+// it by the editor's report, a refused save leaves it as it was); a copy made while the document had unsaved changes
+// elsewhere than its own file leaves it unsaved.
+import { openChannel } from "@waifucave/moss-plugin-sdk/ui";
+import type { Channel, FileGrant, PluginApi } from "@waifucave/moss-plugin-sdk";
+import { baseName, OPEN_MAX, type CreativeApp } from "../shared/apps";
+import { looksLike, noteFor, planSave, targetName, type Target } from "../shared/save";
+import { CHANNEL, WHO_EVENT, type OpenAnswer, type PanelState, type SaveAnswer, type ToPanel } from "../shared/wire";
+import { glueLoaderOf, type EditorLike } from "./editor";
+import { DIFFERENT_DOCUMENT, unsavedReason } from "./identity";
+
+export interface PanelView {
+  fetched: PanelState["fetched"];
+  got?: number;
+  size: number;
+  fetchError?: string;
+  editor: EditorLike["status"];
+  editorError?: string;
+  name?: string;
+  target?: Target;
+  dirty: boolean;
+  note?: { text: string; error?: boolean };
+  busy?: string;
+  /** A question the person answers before a Save as… (the .svg rewrite notice). */
+  sheet?: { text: string };
+}
+
+type Api = Pick<PluginApi, "downloads" | "host" | "streams"> & { readonly files?: PluginApi["files"] };
+
+export interface ControllerOptions {
+  api: Api;
+  app: CreativeApp;
+  session?: string;
+  editor: EditorLike;
+  doc?: Pick<Document, "hidden" | "addEventListener" | "removeEventListener">;
+  pollMs?: number;
+  reconnectMs?: number;
+  now?: () => number;
+}
+
+export const WRITE_MS = 40_000;
+
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 300);
+
+export class PanelController {
+  view: PanelView;
+  readonly #o: ControllerOptions;
+  readonly #listeners = new Set<() => void>();
+  #channel?: Channel;
+  #session?: string;
+  #disposed = false;
+  #activeAt: number;
+  #openedAt = 0;
+  #queue: Promise<unknown> = Promise.resolve();
+  /** The document changed elsewhere than its own file: unsaved until a Save of it, an open or an adopt. */
+  #stale = false;
+  #sheet?: (yes: boolean) => void;
+  readonly #undo: (() => void)[] = [];
+
+  constructor(o: ControllerOptions) {
+    this.#o = o;
+    this.#session = o.session;
+    this.#activeAt = (o.now ?? Date.now)();
+    this.view = { fetched: "absent", size: o.app.size, editor: o.editor.status, dirty: o.editor.dirty };
+    this.#undo.push(o.editor.onChange(() => this.#fromEditor()));
+    const doc = o.doc ?? (typeof document === "undefined" ? undefined : document);
+    if (doc !== undefined) {
+      const vis = () => this.#push();
+      doc.addEventListener("visibilitychange", vis);
+      this.#undo.push(() => doc.removeEventListener("visibilitychange", vis));
+    }
+    this.#undo.push(o.api.host.on(WHO_EVENT, (data, call) => {
+      const d = data as { nonce?: unknown; app?: unknown } | null;
+      if (this.#session === undefined || call?.session !== this.#session || d?.app !== o.app.id || typeof d.nonce !== "string") return;
+      void this.#channel?.send({ op: "mine", nonce: d.nonce }).catch(() => undefined);
+    }));
+  }
+
+  subscribe(fn: () => void): () => void {
+    this.#listeners.add(fn);
+    return () => this.#listeners.delete(fn);
+  }
+
+  #serial<T>(job: () => Promise<T>): Promise<T> {
+    const run = this.#queue.then(job, job);
+    this.#queue = run.catch(() => undefined);
+    return run;
+  }
+
+  #update(patch: Partial<PanelView>): void {
+    this.view = { ...this.view, ...patch };
+    for (const fn of [...this.#listeners]) fn();
+    this.#push();
+  }
+
+  #fromEditor(): void {
+    const e = this.#o.editor;
+    this.#update({ editor: e.status, ...(e.error !== undefined ? { editorError: e.error } : {}), dirty: e.dirty || this.#stale, ...(e.name !== undefined ? { name: e.name } : {}) });
+  }
+
+  state(): PanelState {
+    const v = this.view;
+    const hidden = (this.#o.doc ?? (typeof document === "undefined" ? undefined : document))?.hidden ?? false;
+    return {
+      app: this.#o.app.id, ...(this.#session !== undefined ? { session: this.#session } : {}),
+      fetched: v.fetched, ready: v.editor === "ready", hidden, dirty: v.dirty,
+      ...(v.name !== undefined ? { name: v.name } : {}),
+      ...(v.target !== undefined ? { target: v.target.kind === "path" ? v.target.path : `${v.target.name} (picked${v.target.writable ? "" : ", read-only"})` } : {}),
+      activeAt: this.#activeAt,
+    };
+  }
+
+  #push(): void {
+    void this.#channel?.send({ op: "state", state: this.state() }).catch(() => undefined);
+  }
+
+  touched(): void {
+    this.#activeAt = (this.#o.now ?? Date.now)();
+    this.#push();
+  }
+
+  async init(): Promise<void> {
+    void this.#connect();
+    try {
+      const s = await this.#o.api.downloads.status(this.#o.app.id);
+      this.#update({ fetched: s.state, size: s.size || this.#o.app.size, ...(s.got !== undefined ? { got: s.got } : {}), ...(s.error !== undefined ? { fetchError: s.error } : {}) });
+      if (s.state === "ready" && s.base !== undefined) void this.#start(s.base);
+      else if (s.state === "fetching") void this.#follow();
+    } catch (e) {
+      this.#update({ fetched: "failed", fetchError: message(e) });
+    }
+  }
+
+  getEditor(): Promise<void> {
+    this.#update({ fetched: "fetching", got: 0, fetchError: undefined });
+    const fetching = this.#o.api.downloads.fetch(this.#o.app.id);
+    void this.#follow();
+    return fetching.then(
+      (r) => {
+        this.#update({ fetched: "ready", got: this.view.size });
+        void this.#start(r.base);
+      },
+      (e) => this.#update({ fetched: "failed", fetchError: message(e) }),
+    );
+  }
+
+  async #follow(): Promise<void> {
+    while (!this.#disposed && this.view.fetched === "fetching") {
+      await new Promise((r) => setTimeout(r, this.#o.pollMs ?? 500));
+      const s = await this.#o.api.downloads.status(this.#o.app.id).catch(() => undefined);
+      if (s === undefined || this.view.fetched !== "fetching") continue;
+      if (s.state === "fetching") this.#update({ got: s.got ?? 0 });
+      else if (s.state === "failed") this.#update({ fetched: "failed", fetchError: s.error ?? "the download failed" });
+      else if (s.state === "ready" && s.base !== undefined) {
+        this.#update({ fetched: "ready", got: this.view.size });
+        void this.#start(s.base);
+      }
+    }
+  }
+
+  async #start(base: string): Promise<void> {
+    const load = glueLoaderOf(this.#o.api, this.#o.app);
+    await (load === undefined ? this.#o.editor.start(base) : this.#o.editor.start(base, load));
+  }
+
+  async #connect(): Promise<void> {
+    while (!this.#disposed && this.#channel === undefined) {
+      try {
+        await this.#o.api.host.call("hello", {});
+        const ch = await openChannel(this.#o.api, CHANNEL, { app: this.#o.app.id, ...(this.#session !== undefined ? { session: this.#session } : {}) });
+        if (this.#disposed) {
+          void ch.close("the panel closed");
+          return;
+        }
+        this.#channel = ch;
+        ch.on((msg, bytes, reply) => this.#serve(msg as ToPanel, bytes, reply));
+        ch.onClose(() => {
+          if (this.#channel === ch) this.#channel = undefined;
+          if (!this.#disposed) setTimeout(() => void this.#connect(), this.#o.reconnectMs ?? 2000);
+        });
+        this.#push();
+        return;
+      } catch {
+        await new Promise((r) => setTimeout(r, this.#o.reconnectMs ?? 2000));
+      }
+    }
+  }
+
+  async #serve(m: ToPanel, bytes: Uint8Array | undefined, reply: ((msg: unknown, bytes?: Uint8Array) => Promise<void>) & { fail?(t: string): Promise<void> } | undefined): Promise<void> {
+    if (reply === undefined) return;
+    const e = this.#o.editor;
+    switch (m.op) {
+      case "open": {
+        if (bytes === undefined) throw new Error("no file came with the open");
+        const file = bytes;
+        return reply(await this.#serial(async (): Promise<OpenAnswer> => {
+          // Unsaved work is never replaced unasked, and a waiting open never replaces a document opened after it was asked for.
+          if (this.view.dirty && m.discard !== true) return { opened: false, reason: unsavedReason(this.view.name ?? "the open document"), unsaved: true };
+          if (m.at !== undefined && this.#openedAt > m.at) return { opened: false, reason: `${this.view.name ?? "another document"} was opened since` };
+          return this.#openBytes(m.name, file, m.path !== undefined ? { kind: "path", path: m.path } : undefined, m.discard === true);
+        }));
+      }
+      case "call":
+        return reply({ result: await e.call(m.method, m.args) });
+      case "save":
+        return reply(await this.save(false));
+      case "copy": {
+        const r = await this.#serial(async () => {
+          const wasDirty = this.view.dirty;
+          const got = await e.copy(m.format, m.name);
+          // A copy elsewhere doesn't make the document's own file current.
+          if (wasDirty) {
+            this.#stale = true;
+            this.#fromEditor();
+          }
+          return got;
+        });
+        return reply({ name: r.name }, r.bytes);
+      }
+      case "adopt":
+        await this.#serial(async () => {
+          this.#stale = false;
+          this.#update({ target: { kind: "path", path: m.path }, name: baseName(m.path) });
+          await e.saved(baseName(m.path));
+          await e.bindActive(baseName(m.path));
+          this.#fromEditor();
+        });
+        return reply({ ok: true });
+    }
+  }
+
+  openBytes(name: string, bytes: Uint8Array, target?: Target): Promise<OpenAnswer> {
+    return this.#serial(() => this.#openBytes(name, bytes, target));
+  }
+
+  /** A document handed to the editor. It is the open document, and where Save writes, only once the editor has shown it. */
+  async #openBytes(name: string, bytes: Uint8Array, target?: Target, discard = false): Promise<OpenAnswer> {
+    const r = await this.#o.editor.open(name, bytes, discard);
+    if (!r.opened) {
+      if (!r.unsaved) this.#update({ note: { text: `${name} wasn't opened: ${r.reason}`, error: true } });
+      return r;
+    }
+    this.#openedAt = (this.#o.now ?? Date.now)();
+    this.#stale = false;
+    this.#update({ name, dirty: this.#o.editor.dirty, note: { text: `Opened ${name}.` }, ...(target !== undefined ? { target } : { target: undefined }) });
+    return { opened: true };
+  }
+
+  /** Open…: the person picks a file (the pick first, inside their press), read through its media URL. */
+  async open(): Promise<void> {
+    const files = this.#o.api.files;
+    const a = this.#o.app;
+    if (files?.pickOpen === undefined || files.url === undefined) return this.#update({ note: { text: "Open… isn't available here.", error: true } });
+    const picked = await files.pickOpen({ filters: [{ name: a.title, extensions: [...a.opens] }] });
+    if ("cancelled" in picked) return;
+    const g = picked.grants[0];
+    if (g === undefined) return;
+    if (g.size !== undefined && g.size > OPEN_MAX) return this.#update({ note: { text: `${g.name} is ${Math.round(g.size / 1024 / 1024)} MB; the Creative panels open files of up to ${Math.round(OPEN_MAX / 1024 / 1024)} MB.`, error: true } });
+    try {
+      this.#update({ busy: `Opening ${g.name}…` });
+      const res = await fetch(files.url(g.token));
+      if (!res.ok) throw new Error(`reading ${g.name} failed (${res.status})`);
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      let r = await this.openBytes(g.name, bytes, { kind: "grant", token: g.token, name: g.name, writable: false });
+      if (!r.opened && r.unsaved === true) {
+        // Unsaved work is replaced only on the person's own yes.
+        const yes = await this.#ask(`${r.reason}. Open ${g.name} in its place? The unsaved changes are lost.`);
+        if (yes) r = await this.#serial(() => this.#openBytes(g.name, bytes, { kind: "grant", token: g.token, name: g.name, writable: false }, true));
+        else this.#update({ note: { text: `${g.name} wasn't opened: ${r.reason}.` } });
+      }
+    } catch (e) {
+      this.#update({ note: { text: message(e), error: true } });
+    } finally {
+      this.#update({ busy: undefined });
+    }
+  }
+
+  /** A question the person answers in the panel (the sheet): resolves with their answer. */
+  #ask(text: string): Promise<boolean> {
+    this.#sheet?.(false);
+    return new Promise((resolve) => {
+      this.#sheet = (yes) => {
+        this.#sheet = undefined;
+        this.#update({ sheet: undefined });
+        resolve(yes);
+      };
+      this.#update({ sheet: { text } });
+    });
+  }
+
+  answerSheet(yes: boolean): void {
+    this.#sheet?.(yes);
+  }
+
+  async #write(to: Target, bytes: Uint8Array): Promise<void> {
+    const ch = this.#channel;
+    if (ch === undefined) throw new Error("the Creative plugin isn't connected; try again in a moment");
+    const wire = to.kind === "path" ? { kind: "path" as const, path: to.path } : { kind: "grant" as const, token: to.token };
+    try {
+      await ch.request({ op: "write", to: wire }, bytes, { timeoutMs: WRITE_MS });
+    } catch (e) {
+      if ((e as { code?: unknown }).code === "timeout") throw new Error(`the write didn't answer in ${WRITE_MS / 1000} s; it may still complete`);
+      throw e;
+    }
+  }
+
+  /** Save: to the document's own file in its own format (PDF); anything else goes to Save as… (from the person's press), or
+   *  is refused with why (a bot's). Never reports a save that didn't happen. */
+  async save(fromPress = true): Promise<SaveAnswer> {
+    const r = await this.#serial(() => this.#save(fromPress));
+    return "saveAs" in r ? this.saveAs(r.saveAs) : r;
+  }
+
+  async #save(fromPress: boolean): Promise<SaveAnswer | { saveAs: string }> {
+    const a = this.#o.app;
+    const plan = planSave(a, { name: this.view.name ?? "", ...(this.view.target !== undefined ? { target: this.view.target } : {}) });
+    if (plan.action === "save-as") {
+      if (fromPress) return { saveAs: plan.suggestedName };
+      return { saved: false, reason: `${plan.reason}; save it with a path ending .${a.copies[0]}` };
+    }
+    const planned = { name: this.view.name, target: this.view.target };
+    try {
+      this.#update({ busy: "Saving…" });
+      const r = await this.#o.editor.save(plan.format);
+      if (!looksLike(plan.format, r.bytes)) throw new Error(`the editor's file isn't a .${plan.format} file, so nothing was written`);
+      // The document the plan was made for must still be the open one: nothing else may have moved the name or the target.
+      if (this.view.name !== planned.name || this.view.target !== planned.target) throw new Error(DIFFERENT_DOCUMENT);
+      await this.#write(plan.target, r.bytes);
+      const to = plan.target.kind === "path" ? plan.target.path : plan.target.name;
+      this.#stale = false;
+      await this.#o.editor.saved(targetName(plan.target));
+      this.#fromEditor();
+      this.#update({ note: { text: `Saved to ${to}.` } });
+      return { saved: true, name: targetName(plan.target), to };
+    } catch (e) {
+      this.#update({ note: { text: `Not saved: ${message(e)}`, error: true } });
+      return { saved: false, reason: message(e) };
+    } finally {
+      this.#update({ busy: undefined });
+    }
+  }
+
+  /** Save as…: the person picks where (the pick first, inside their press), in a format the editor writes; an .svg opened in
+   *  Vector shows its rewrite notice first. The file picked may be the file that was opened (the dialog asks about replacing
+   *  it). The document's name and target move there only once it is written. */
+  async saveAs(suggested?: string): Promise<SaveAnswer> {
+    const files = this.#o.api.files;
+    const a = this.#o.app;
+    const no = (reason: string, shown = true): SaveAnswer => {
+      if (shown) this.#update({ note: { text: reason, error: true } });
+      return { saved: false, reason };
+    };
+    if (files?.pickSave === undefined) return no("Save as… isn't available here.");
+    const from = this.view.target !== undefined ? targetName(this.view.target) : this.view.name;
+    const note = noteFor(a, from);
+    if (note !== undefined && !(await this.#ask(note))) return no("cancelled", false);
+    const name = suggested ?? `${baseName(this.view.name ?? a.untitled).replace(/\.[^.]*$/, "")}.${a.copies[0]}`;
+    const picked = await files.pickSave({ suggestedName: name, filters: [{ name: a.title, extensions: [...a.copies] }] });
+    if ("cancelled" in picked) return no("cancelled", false);
+    const g: FileGrant | undefined = picked.grants[0];
+    if (g === undefined) return no("nothing was picked", false);
+    const ext = g.name.slice(g.name.lastIndexOf(".") + 1).toLowerCase();
+    if (!a.copies.includes(ext)) return no(`${a.title} saves ${a.copies.map((c) => `.${c}`).join(" or ")} files; choose a name ending in ${a.copies.map((c) => `.${c}`).join(" or ")}`);
+    return this.#serial(() => this.#saveAsTo(g, ext, no));
+  }
+
+  async #saveAsTo(g: FileGrant, format: string, no: (reason: string, shown?: boolean) => SaveAnswer): Promise<SaveAnswer> {
+    try {
+      this.#update({ busy: "Saving…" });
+      const r = await this.#o.editor.copy(format, g.name);
+      if (!looksLike(format, r.bytes)) throw new Error(`the editor's file isn't a .${format} file, so nothing was written`);
+      const target: Target = { kind: "grant", token: g.token, name: g.name, writable: true };
+      await this.#write(target, r.bytes);
+      this.#stale = false;
+      await this.#o.editor.saved(g.name);
+      await this.#o.editor.bindActive(g.name);
+      this.#fromEditor();
+      this.#update({ target, name: g.name, note: { text: `Saved as ${g.name}.` } });
+      return { saved: true, name: g.name, to: g.name };
+    } catch (e) {
+      return no(`Not saved: ${message(e)}`);
+    } finally {
+      this.#update({ busy: undefined });
+    }
+  }
+
+  setSession(session: string | undefined): void {
+    if (session === this.#session || this.#disposed) return;
+    this.#session = session;
+    const old = this.#channel;
+    this.#channel = undefined;
+    void old?.close("the panel's session changed").catch(() => undefined);
+    void this.#connect();
+  }
+
+  dispose(): void {
+    this.#disposed = true;
+    this.#sheet?.(false);
+    for (const u of this.#undo.splice(0)) u();
+    void this.#channel?.close("the panel closed").catch(() => undefined);
+    this.#channel = undefined;
+  }
+}

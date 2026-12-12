@@ -1,0 +1,15 @@
+# Creative
+
+The Vector and PDF panels beside a session run real editors: Vector (.svg, .ai, .eps, .pdf, .vectorcraft) and PDF (.pdf). These tools reach the one the person has open, live.
+
+- Start with `CreativeStatus`: which panels are open and showing, and which file each holds.
+- Open a file with `CreativeOpen {path}`. If its panel isn't open, ask the person to open it (its button in the session's bar); the file waits there.
+- If the open document has unsaved changes, `CreativeOpen` refuses. Save it first, or ask the person; only once they agree to lose the changes, call `CreativeOpen {path, discard: true}`. The replaced document is closed in the editor.
+- `CreativeOpen` answers Opened only once the editor itself shows the file as a document of its own. If it says the file wasn't opened, the panel's open document and where it saves are unchanged.
+- Vector takes a minute to start the first time. Look before you change: `CreativeInspect {app}` for the document, `CreativeScreenshot {app}` for what it looks like.
+- Find commands with `CreativeCommands {app, search}`, then run one with `CreativeExecute {app, command, params}`. `CreativeRequest {app, method, params}` reaches any control method.
+- Save with `CreativeSave {app, path}`. PDF: no path writes the document's own .pdf in place. Vector never saves a file in place: always give a path ending .svg (a Save as). An .ai, .eps or .pdf opened in Vector, and a .vectorcraft, are saved as .svg only. A path may be the file that was opened; for an .svg its markup is then rewritten (shapes, transforms, layers and ids may change).
+- A save is written only when the editor shows the document Creative opened. Otherwise it writes nothing and says so.
+- Don't use the editors' own save or export commands to save: what they hand over is never written.
+- The editors answer only while their panel shows. A call that timed out may still apply later: inspect before you repeat it.
+- `app` is `vector` or `pdf`.

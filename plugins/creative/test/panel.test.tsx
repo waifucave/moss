@@ -1,0 +1,169 @@
+// The panels with the SDK's fakes: the download card ("Get the editor" until the pinned zip is on disk), the starting state,
+// the header per editor, the unsaved dot (and the hold it puts on the shell's close prompt), the .svg sheet, the preview.
+import { afterEach, describe, expect, test } from "bun:test";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { acceptChannels, type DownloadStatus } from "@waifucave/moss-plugin-sdk";
+import { fakeApi, fakeFiles, fakeStreams, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { CreativePanel, CreativePreview } from "../client/index";
+import { glueLoaderOf, installFontsShim, NO_LOADER, PdfEditor, VectorEditor, type EditorLike, type EditorStatus } from "../client/editor";
+import { appById, type CreativeApp } from "../shared/apps";
+import { FakePdf, FakeVector } from "./world";
+
+afterEach(cleanup);
+
+const vector = appById("vectorcraft")!;
+const pdf = appById("pdfcraft")!;
+
+class StubEditor implements EditorLike {
+  status: EditorStatus = "idle";
+  dirty = false;
+  name?: string;
+  started: string[] = [];
+  #change = new Set<() => void>();
+  constructor(readonly app: CreativeApp) {}
+  tell() { for (const f of [...this.#change]) f(); }
+  async start(base: string) { this.started.push(base); this.status = "loading"; this.tell(); }
+  attach() {}
+  async call() { return {}; }
+  async open() { return { opened: true as const }; }
+  async bindActive() {}
+  async save() { return { name: "x", bytes: new Uint8Array() }; }
+  async copy() { return { name: "x", bytes: new Uint8Array() }; }
+  async saved() {}
+  async refresh() {}
+  onChange(fn: () => void) { this.#change.add(fn); return () => this.#change.delete(fn); }
+}
+
+function api(app: CreativeApp, status: DownloadStatus, fetch?: () => Promise<{ base: string }>) {
+  const streams = fakeStreams();
+  acceptChannels({ streams: streams.host }, "creative", () => undefined);
+  return fakeApi({
+    pluginId: "creative",
+    downloads: { status: async () => status, list: async () => [], fetch: fetch ?? (async () => ({ base: `/_x/creative/${app.id}/` })), read: (async () => { throw new Error("no read"); }) as never, import: (async () => { throw new Error("no import"); }) as never },
+    host: { call: async () => ({ ok: true }) as never, on: () => () => undefined },
+    streams: streams.frame(),
+    files: fakeFiles({ pickSave: async () => ({ cancelled: true }), pickOpen: async () => ({ cancelled: true }), url: (t) => `https://files.invalid/${t}` }),
+  });
+}
+
+describe("each panel shows 'Get the editor' until its pinned zip is on disk", () => {
+  for (const app of [vector, pdf]) {
+    test(`${app.title}: the card with its size, source and credit; the press fetches; the editor then starts from the download's base`, async () => {
+      let finish!: (v: { base: string }) => void;
+      const a = api(app, { state: "absent", size: app.size }, () => new Promise((r) => (finish = r)));
+      const editor = new StubEditor(app);
+      render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePanel app={app} editor={editor} /></TestLayer>);
+      await act(() => settle());
+      expect(screen.getByRole("heading", { name: app.title })).toBeTruthy();
+      expect(screen.getByText(new RegExp(`from ${app.source.replace(/\./g, "\\.")}`))).toBeTruthy();
+      expect(screen.getByText(new RegExp(`Based on ${app.editor} ${app.version.replace(/\./g, "\\.")} by the ArtCraft team`))).toBeTruthy();
+      expect(editor.started).toEqual([]);
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Get the editor" })); await settle(); });
+      await act(async () => { finish({ base: `/_x/creative/${app.id}/` }); await settle(); });
+      expect(editor.started).toEqual([`/_x/creative/${app.id}/`]);
+      // The starting state is shown while the editor starts (Vector: its API takes a while to appear).
+      expect(document.querySelector("[data-creative-starting]")?.textContent).toContain(`Starting ${app.title}`);
+      await act(async () => { editor.status = "ready"; editor.tell(); await settle(); });
+      expect(screen.getByRole("button", { name: "Open…" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Save as…" })).toBeTruthy();
+      // Vector never saves in place: it has no plain Save; PDF has one.
+      expect(screen.queryByRole("button", { name: "Save" }) !== null).toBe(app.inPlace.length > 0);
+      expect(document.querySelector(`[data-creative-panel=${app.id}]`)?.getAttribute("data-creative-state")).toBe("ready");
+    });
+  }
+
+  test("an editor already downloaded starts with no press; a failed download says why", async () => {
+    const editor = new StubEditor(pdf);
+    const a = api(pdf, { state: "ready", size: pdf.size, base: "/_x/creative/pdfcraft/" });
+    render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePanel app={pdf} editor={editor} /></TestLayer>);
+    await act(() => settle());
+    expect(editor.started).toEqual(["/_x/creative/pdfcraft/"]);
+    cleanup();
+    const b = api(vector, { state: "failed", size: vector.size, error: "the archive's SHA-256 isn't the pinned one" });
+    render(<TestLayer runtime={runtimeWith({ api: () => b })} pluginId="creative"><CreativePanel app={vector} editor={new StubEditor(vector)} /></TestLayer>);
+    await act(() => settle());
+    expect(screen.getByRole("alert").textContent).toContain("isn't the pinned one");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+});
+
+describe("the unsaved dot follows the editor's report", () => {
+  test("shown while the editor says dirty, gone when it says clean", async () => {
+    const editor = new StubEditor(pdf);
+    const a = api(pdf, { state: "ready", size: pdf.size, base: "/_x/creative/pdfcraft/" });
+    render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePanel app={pdf} editor={editor} /></TestLayer>);
+    await act(() => settle());
+    await act(async () => { editor.status = "ready"; editor.tell(); await settle(); });
+    expect(document.querySelector("[data-creative-dirty]")).toBeNull();
+    await act(async () => { editor.dirty = true; editor.tell(); await settle(); });
+    expect(document.querySelector("[data-creative-dirty]")).not.toBeNull();
+    await act(async () => { editor.dirty = false; editor.tell(); await settle(); });
+    expect(document.querySelector("[data-creative-dirty]")).toBeNull();
+  });
+});
+
+describe("how each editor starts", () => {
+  const load = (f: () => void) => async () => ({ default: async () => f() });
+
+  test("Vector: ready when window.vectorcraft has appeared (no event), downloads captured; fonts URLs resolved against the download", async () => {
+    const editor = new VectorEditor(vector, document, { startMs: 800, watchMs: 0 });
+    const craft = new FakeVector(vector, editor.canvas);
+    const keep = (globalThis as Record<string, unknown>).vectorcraft;
+    delete (globalThis as Record<string, unknown>).vectorcraft;
+    const seen: string[] = [];
+    const win = { fetch: (async (u: string) => { seen.push(u); return new Response("x"); }) as unknown as typeof fetch };
+    const starting = editor.start("http://localhost/_x/creative/vectorcraft/", load(() => setTimeout(() => ((globalThis as Record<string, unknown>).vectorcraft = craft.api()), 200)) as never);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(editor.status).toBe("loading");
+    await starting;
+    expect(editor.status).toBe("ready");
+    expect(craft.captured).toBe(true);
+    installFontsShim("http://localhost/_x/creative/vectorcraft/", win, "http://localhost/");
+    await win.fetch("fonts/63111b5b/NotoSansArabic.ttf" as never);
+    await win.fetch("data/other.json" as never);
+    await win.fetch("https://example.invalid/a" as never);
+    expect(seen).toEqual(["http://localhost/_x/creative/vectorcraft/fonts/63111b5b/NotoSansArabic.ttf", "data/other.json", "https://example.invalid/a"]);
+    (globalThis as Record<string, unknown>).vectorcraft = keep;
+  });
+
+  test("Vector: an API that never appears fails with its reason, not a hang", async () => {
+    const editor = new VectorEditor(vector, document, { startMs: 300, watchMs: 0 });
+    delete (globalThis as Record<string, unknown>).vectorcraft;
+    await editor.start("http://localhost/_x/creative/vectorcraft/", load(() => undefined) as never);
+    expect(editor.status).toBe("failed");
+    expect(editor.error).toContain("didn't start");
+  });
+
+  test("PDF: control is added to the query with the mount token kept, and the editor is ready on its own event", async () => {
+    (window as unknown as { happyDOM?: { setURL(u: string): void } }).happyDOM?.setURL("http://localhost/?mount=tok123");
+    const editor = new PdfEditor(pdf, document, { watchMs: 0 });
+    new FakePdf(pdf, editor.canvas);
+    await editor.start("http://localhost/_x/creative/pdfcraft/", load(() => editor.canvas.dispatchEvent(new Event("pdfcraft:ready"))) as never);
+    expect(editor.status).toBe("ready");
+    const q = new URL(location.href).searchParams;
+    expect(q.get("mount")).toBe("tok123");
+    expect(q.has("control")).toBe(true);
+    expect(editor.canvas.getAttribute("data-host")).toBe("page");
+  });
+
+  test("without downloads.import there is no loader", () => {
+    expect(glueLoaderOf({ downloads: {} }, vector)).toBeUndefined();
+    expect(NO_LOADER).toContain("downloads.import");
+  });
+});
+
+describe("the Files preview", () => {
+  test("a .pdf's press opens the PDF panel and sends the file; a refused open is said, never swallowed", async () => {
+    const calls: unknown[] = [];
+    const a = api(pdf, { state: "absent", size: 1 });
+    (a.host as { call: unknown }).call = async (m: string, args: unknown) => { calls.push([m, args]); return { delivered: true, app: "pdfcraft" }; };
+    render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePreview props={{ path: "home/S/A.pdf", mediaType: "application/pdf" }} /></TestLayer>);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Open in PDF" })); await settle(); await new Promise((r) => setTimeout(r, 20)); });
+    expect(calls[0]).toEqual(["open", { path: "home/S/A.pdf", mediaType: "application/pdf" }]);
+  });
+  test("an unknown media type says no Creative editor opens it", async () => {
+    const a = api(pdf, { state: "absent", size: 1 });
+    render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePreview props={{ path: "home/S/A.svg", mediaType: "image/svg+xml" }} /></TestLayer>);
+    expect(screen.getByText(/No Creative editor opens A\.svg/)).toBeTruthy();
+  });
+});

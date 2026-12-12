@@ -1,0 +1,117 @@
+// The two editors the Creative panels run, one per panel: Vector (VectorCraft) and PDF (PdfCraft), each an unmodified web
+// build from its GitHub release (the manifest's `downloads`, fetched by the engine on the person's press). The panels'
+// titles are plain words; the editors' own names appear only in the credit line.
+
+export type AppId = "vectorcraft" | "pdfcraft";
+export type PanelKey = "vector" | "pdf";
+
+export interface CreativeApp {
+  /** The editor's own id: its download's name, its global (`window.<id>`) and its events' prefix. */
+  id: AppId;
+  /** The panel's key in the manifest and what `shell.openPanel` takes. */
+  panel: PanelKey;
+  /** The panel's title. */
+  title: string;
+  /** The editor, by name, for the credit line only (never in a title or a name). */
+  editor: string;
+  kind: string;
+  source: string;
+  version: string;
+  /** The download's size in bytes (the manifest's `size`). */
+  size: number;
+  /** The glue module and wasm of the pinned build, by their path inside the download. */
+  glue: string;
+  wasm: string;
+  /** The canvas's id the editor looks up. */
+  canvasId: string;
+  /** Formats the editor opens. */
+  opens: readonly string[];
+  /** Formats the document's own Save may write in place (never for Vector: see save.ts). */
+  inPlace: readonly string[];
+  /** Formats a Save as… or a copy is made in. */
+  copies: readonly string[];
+  /** The media types the Files panel's preview sends here. */
+  mediaTypes: readonly string[];
+  untitled: string;
+}
+
+export const MEDIA = {
+  pdf: "application/pdf",
+  ai: "application/illustrator",
+  eps: "application/postscript",
+  vectorcraft: "application/x-vectorcraft",
+} as const;
+
+export const APPS: readonly CreativeApp[] = [
+  {
+    id: "vectorcraft", panel: "vector", title: "Vector", editor: "VectorCraft", kind: "a vector drawing editor",
+    source: "github.com/storytold/vectorcraft", version: "0.25.3", size: 74095340,
+    glue: "vectorcraft-web-1d9588aa1f0d0535.js", wasm: "vectorcraft-web-1d9588aa1f0d0535_bg.wasm", canvasId: "vectorcraft_canvas",
+    opens: ["svg", "ai", "eps", "pdf", "vectorcraft"], inPlace: [], copies: ["svg"],
+    mediaTypes: [], untitled: "Drawing",
+  },
+  {
+    id: "pdfcraft", panel: "pdf", title: "PDF", editor: "PdfCraft", kind: "a PDF editor",
+    source: "github.com/storytold/pdfcraft", version: "0.23.2", size: 49477450,
+    glue: "pdfcraft-web-4f567adfec4b02d7.js", wasm: "pdfcraft-web-4f567adfec4b02d7_bg.wasm", canvasId: "pdfcraft",
+    opens: ["pdf"], inPlace: ["pdf"], copies: ["pdf"],
+    mediaTypes: [MEDIA.pdf], untitled: "Document",
+  },
+];
+
+export const appById = (id: string): CreativeApp | undefined => APPS.find((a) => a.id === id);
+
+/** The editor a bot names: its id, its panel's key or title (any case). */
+export function appNamed(name: string): CreativeApp | undefined {
+  const n = name.trim().toLowerCase();
+  return APPS.find((a) => a.id === n || a.panel === n || a.title.toLowerCase() === n || a.editor.toLowerCase() === n);
+}
+
+export function extOf(name: string): string {
+  const base = name.slice(name.lastIndexOf("/") + 1);
+  const dot = base.lastIndexOf(".");
+  return dot <= 0 ? "" : base.slice(dot + 1).toLowerCase();
+}
+
+export const baseName = (path: string): string => path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+
+/** A file name as the editors compare it: its last part, lower case, a window's ":2" suffix cut off. */
+export function nameKey(name: string): string {
+  return baseName(name).trim().toLowerCase().replace(/:\d+$/, "");
+}
+
+/** Whether two tree paths name the same file: slashes, `.` and `..` resolved, case ignored (the disks here are case-insensitive). */
+export function samePath(a: string, b: string): boolean {
+  const canon = (p: string): string => {
+    const out: string[] = [];
+    for (const part of p.replace(/\\/g, "/").split("/")) {
+      if (part === "" || part === ".") continue;
+      if (part === "..") out.pop();
+      else out.push(part.trim().toLowerCase());
+    }
+    return out.join("/");
+  };
+  return canon(a) !== "" && canon(a) === canon(b);
+}
+
+export function withExt(name: string, ext: string): string {
+  const base = baseName(name);
+  const dot = base.lastIndexOf(".");
+  return `${dot <= 0 ? base : base.slice(0, dot)}.${ext}`;
+}
+
+/** The editor that opens a file, by its name's extension (Vector for a .pdf only when asked: the PDF panel is its home). */
+export function appForFile(name: string): CreativeApp | undefined {
+  const ext = extOf(name);
+  return APPS.find((a) => a.panel === "pdf" && a.opens.includes(ext)) ?? APPS.find((a) => a.opens.includes(ext));
+}
+
+export const appForMediaType = (mediaType: string): CreativeApp | undefined => APPS.find((a) => a.mediaTypes.includes(mediaType));
+
+export const aboutSize = (bytes: number): string => `about ${Math.round(bytes / 1_000_000)} MB`;
+
+export const creditOf = (app: CreativeApp): string => `Based on ${app.editor} ${app.version} by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from its GitHub release.`;
+
+export const OPEN_MAX = 128 * 1024 * 1024 - 64 * 1024;
+export const PENDING_OPEN_MS = 10 * 60_000;
+export const READ_PIECE = 1024 * 1024;

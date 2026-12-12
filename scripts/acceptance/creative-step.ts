@@ -1,0 +1,568 @@
+// The Creative plugin (plugins/creative) in the real headless app, on a coding session's tab: its PDF and Vector panels'
+// editors fetched by the ENGINE from their pinned GitHub releases on the person's press ("Get the editor"); a .pdf opened from
+// the Files panel's preview ("Open in PDF"); a bot in that coding session editing the open document with the creative tools
+// and saving it through MOSS's files; Vector's save rules (an .ai, .eps or .pdf never written in place, an .svg Save as to the
+// same file with its sheet, a Save as .svg that is a real .svg); opening B over an edited A (refused, then with discard,
+// the editor's list holding B and not A); the PDF's file.preview (and none for .svg); closing and reopening each panel with the
+// shell's own "has changes that aren't saved" question. The plugin is one of the repo's top-level plugins, so a source run
+// has it bundled and running with no card; nothing is installed here.
+//
+// The download is the engine's, over the network, so these rows run on GitHub's runners only: off a runner each row says so
+// and skips. Every fact is printed as an evidence line, `creative <os> <fact>=<value>`. Rows say what they assert.
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { callTurn, fail, layerDocs, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
+
+export const CREATIVE_PDF_STEP = "creative: the PDF panel's \"Get the editor\" pressed, the engine fetches the pinned editor from GitHub and it starts; a .pdf opened from the Files preview's \"Open in PDF\"; the coding session's bot rotates a page (CreativeExecute), saves in place (CreativeSave) and the .pdf on disk is still a PDF and changed; CreativeScreenshot answers a picture";
+export const CREATIVE_VECTOR_STEP = "creative: the Vector panel's editor fetched by the engine and started (its API appearing is its start); an .svg opened by the bot, a rectangle added (CreativeExecute), saved as an .svg at a path of its own (CreativeSave): the original is unchanged, the new file is an .svg holding the added shape, and the panel's unsaved dot is gone; CreativeScreenshot answers a picture";
+export const CREATIVE_REFUSAL_STEP = "creative: an .ai, an .eps and a .pdf opened in Vector are never saved in place: the bot's CreativeSave to the file's own path is refused and the file on disk is byte-identical, while a Save as .svg beside it is written";
+export const CREATIVE_SVG_STEP = "creative: an .svg opened in Vector: the panel's Save as… shows the sheet \"The artwork is kept; the file's markup is rewritten: shapes, transforms, layers and ids may change\", and on Continue writes over the same file; the bot's CreativeSave to the same path overwrites it too";
+export const CREATIVE_DISCARD_STEP = "creative: in each panel, opening B over an edited A is refused (\"A has unsaved changes. Save it first, or pass discard: true\"), then opens with discard: true, and the editor's own list holds B and not A";
+export const CREATIVE_PREVIEW_STEP = "creative: the Files panel's preview of a .pdf offers \"Open in PDF\" and that of an .svg and an .ai offer none of the plugin's (only the PDF has a preview)";
+export const CREATIVE_CLOSE_STEP = "creative: a panel with an edited document asks the shell's \"Close X? It has changes that aren't saved\" when closed; after a save it doesn't (no stale question); each panel closed and opened again starts its editor again";
+export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP] as const;
+
+export const PLUGIN_ID = "creative";
+export const SKIPPED_OFF_GITHUB = "creative: runs on GitHub's runners only (the engine downloads the editors)";
+/** The file the unit's app reads its file pickers' answers from, in the run's folder (run.ts sets MOSS_TEST_PICK_FILES). */
+export const UNIT_FILE_PICKS = "unit-files.pick";
+
+export function onRunner(env: Record<string, string | undefined> = process.env): boolean {
+  return env.GITHUB_ACTIONS === "true";
+}
+
+export function osName(platform: NodeJS.Platform = process.platform): string {
+  return platform === "win32" ? "windows" : platform === "darwin" ? "macos" : "linux";
+}
+
+// ---- the files the rows work on ----
+
+const PLAN = "Plan.pdf";
+const PLAN2 = "Plan2.pdf";
+const LOGO = "Logo.svg";
+const LOGO2 = "Logo2.svg";
+const ART_AI = "Art.ai";
+const ART_EPS = "Art.eps";
+const ART_PDF = "Art.pdf";
+
+/** A one-page PDF with a line of text, its xref offsets true. */
+export function onePagePdf(text = "CREATIVE PLAN"): Uint8Array {
+  const content = `BT /F1 18 Tf 20 90 Td (${text}) Tj ET`;
+  const objs = [
+    "<</Type/Catalog/Pages 2 0 R>>",
+    "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+    "<</Type/Page/Parent 2 0 R/MediaBox[0 0 220 160]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>",
+    `<</Length ${content.length}>>\nstream\n${content}\nendstream`,
+    "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+  ];
+  let out = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  objs.forEach((o, i) => {
+    offsets.push(out.length);
+    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<</Size ${objs.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`;
+  return new TextEncoder().encode(out);
+}
+
+/** A small SVG: a rectangle, a circle and a line of text. */
+export function smallSvg(mark = "Logo"): Uint8Array {
+  return new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160" viewBox="0 0 240 160"><rect id="r1" x="10" y="10" width="100" height="70" fill="#cc3344"/><circle id="c1" cx="170" cy="60" r="40" fill="#2255cc"/><text id="t1" x="20" y="130" font-size="18" font-family="sans-serif" fill="#111111">${mark}</text></svg>`);
+}
+
+/** A minimal EPS: a bounding box and a filled rectangle. */
+export function smallEps(): Uint8Array {
+  return new TextEncoder().encode("%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 120 80\n%%EndComments\n1 0 0 setrgbcolor\n10 10 100 60 rectfill\nshowpage\n%%EOF\n");
+}
+
+/** The count of drawn shapes in an .svg's text. */
+export const shapeCount = (svg: string): number => (svg.match(/<(rect|path|polygon|circle|ellipse)\b/g) ?? []).length;
+
+const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex").slice(0, 16);
+const bytesOf = (file: string): Uint8Array => new Uint8Array(readFileSync(file));
+const same = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && sha(a) === sha(b);
+
+interface Run { folder?: string; session?: string; failed?: string }
+const run: Run = {};
+
+const out = (line: string): void => console.error(`creative ${osName()} ${line.replace(/\s+/g, " ").slice(0, 600)}`);
+
+// ---- driving the app (the same moves as the office rows') ----
+
+async function inLayer<T>(ctx: ExampleCtx, expr: string): Promise<{ session: string; value: T } | undefined> {
+  for (const d of await layerDocs(ctx.cdp, PLUGIN_ID)) {
+    const v = await ctx.cdp.evaluate(d.session, expr).catch(() => undefined);
+    if (v !== undefined && v !== null && v !== false && v !== "") return { session: d.session, value: v as T };
+  }
+  return undefined;
+}
+
+async function pressInLayer(ctx: ExampleCtx, what: string, selector: string, text?: string, ms = 30_000): Promise<void> {
+  const at = await until(what, ms, async () => {
+    for (const d of await layerDocs(ctx.cdp, PLUGIN_ID)) {
+      const c = await ctx.cdp.centerOf(d.session, selector, text).catch(() => undefined);
+      if (c !== undefined) return { session: d.session, c };
+    }
+    return undefined;
+  }, () => dumpFrames(ctx.cdp));
+  await ctx.cdp.click(at.session, at.c.x, at.c.y);
+  await sleep(700);
+}
+
+async function pressInTree(ctx: ExampleCtx, what: string, selector: string, text?: string, ms = 30_000): Promise<void> {
+  const at = await until(what, ms, async () => {
+    for (const d of await treeDocs(ctx.cdp)) {
+      const c = await ctx.cdp.centerOf(d.session, selector, text).catch(() => undefined);
+      if (c !== undefined) return { session: d.session, c };
+    }
+    return undefined;
+  }, () => dumpFrames(ctx.cdp));
+  await ctx.cdp.click(at.session, at.c.x, at.c.y);
+  await sleep(700);
+}
+
+const inTreeHas = async (ctx: ExampleCtx, sel: string): Promise<boolean> => {
+  for (const d of await treeDocs(ctx.cdp)) if ((await ctx.cdp.evaluate(d.session, `!!document.querySelector(${JSON.stringify(sel)})`).catch(() => false)) === true) return true;
+  return false;
+};
+
+const inLayerHas = async (ctx: ExampleCtx, sel: string): Promise<boolean> => (await inLayer<boolean>(ctx, `!!document.querySelector(${JSON.stringify(sel)})`)) !== undefined;
+
+interface PanelSel { title: string; key: "vector" | "pdf"; app: string; button: string; view: string; root: string }
+const panelOf = (title: string, key: "vector" | "pdf", app: string): PanelSel => ({ title, key, app, button: `[data-own-panel="${PLUGIN_ID}#${key}"]`, view: `[data-view="${PLUGIN_ID}#${key}"]`, root: `[data-creative-panel=${app}]` });
+const VECTOR = panelOf("Vector", "vector", "vectorcraft");
+const PDF = panelOf("PDF", "pdf", "pdfcraft");
+const stateOf = (ctx: ExampleCtx, p: PanelSel) => inLayer<string>(ctx, `(document.querySelector(${JSON.stringify(p.root)}) || {}).getAttribute?.('data-creative-state') || ''`);
+const isOpen = (ctx: ExampleCtx, p: PanelSel) => inTreeHas(ctx, p.view);
+const nameIn = async (ctx: ExampleCtx, p: PanelSel): Promise<string> => (await inLayer<string>(ctx, `(document.querySelector('${p.root} .creative__name') || {}).textContent || ''`))?.value ?? "";
+const dirtyDot = async (ctx: ExampleCtx, p: PanelSel): Promise<boolean> => inLayerHas(ctx, `${p.root} [data-creative-dirty]`);
+
+async function togglePanel(ctx: ExampleCtx, p: PanelSel, ms: number): Promise<string> {
+  const onBar = `.cl-panel-toggles--own > button${p.button}`;
+  const found = await until(`the ${p.title} panel's button or the Other panels menu`, ms, async () => ((await inTreeHas(ctx, onBar)) ? "bar" : (await inTreeHas(ctx, "[data-own-menu]")) ? "menu" : undefined));
+  if (found === "bar") {
+    await pressInTree(ctx, `the ${p.title} panel's button`, onBar, undefined, 10_000);
+    return "bar";
+  }
+  await pressInTree(ctx, "the Other panels menu", "[data-own-menu]", undefined, 10_000);
+  await pressInTree(ctx, `${p.title} in the Other panels menu`, `[role=menuitemcheckbox]${p.button}`, undefined, 10_000);
+  return "menu";
+}
+
+async function openPanel(ctx: ExampleCtx, p: PanelSel): Promise<string> {
+  let why = "";
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      if (!(await isOpen(ctx, p))) out(`${p.key} toggled_from=${await togglePanel(ctx, p, attempt === 0 ? 45_000 : 15_000)}`);
+      return await until(`the ${p.title} panel's frame`, 20_000, async () => (await stateOf(ctx, p))?.value);
+    } catch (e) {
+      why = String((e as Error).message ?? e).slice(0, 200);
+    }
+  }
+  return fail(`the ${p.title} panel didn't open (${why})`);
+}
+
+/** Closes a panel with nothing unsaved (a panel holding unsaved work asks first: closeAsked says what it answered). */
+async function closePanel(ctx: ExampleCtx, p: PanelSel): Promise<void> {
+  for (let attempt = 0; attempt < 3 && (await isOpen(ctx, p)); attempt++) {
+    await togglePanel(ctx, p, 10_000).catch(() => undefined);
+    await sleep(500);
+    if (await inTreeHas(ctx, "[data-close-confirm]")) await pressInTree(ctx, "Close anyway", "[data-close-confirm] button", "Close anyway", 5_000).catch(() => undefined);
+  }
+}
+
+/** The editor of a panel fetched (on "Get the editor", if it isn't there) and started: how long it took. */
+async function editorUp(ctx: ExampleCtx, p: PanelSel): Promise<number> {
+  const other = p.key === "vector" ? PDF : VECTOR;
+  // Two panels show at most (with the Files panel): the other editor's panel goes.
+  if (await isOpen(ctx, other)) await closePanel(ctx, other);
+  const first = await openPanel(ctx, p);
+  out(`${p.key} panel_state_at_open=${first}`);
+  if (first === "download-absent" || first === "download-failed") {
+    await pressInLayer(ctx, "Get the editor", `${p.root} button.creative__primary`);
+    out(`${p.key} pressed=Get the editor`);
+  }
+  const t0 = Date.now();
+  let progress = "";
+  let sawStarting = false;
+  await until(`the ${p.title} editor ready`, 8 * 60_000, async () => {
+    const s = (await stateOf(ctx, p))?.value;
+    const g = (await inLayer<string>(ctx, `(document.querySelector('${p.root} [data-creative-progress]') || {}).textContent || ''`))?.value;
+    if (g !== undefined && g !== progress) { progress = g; out(`${p.key} progress=${g}`); }
+    if (!sawStarting && (await inLayerHas(ctx, `${p.root} [data-creative-starting]`))) { sawStarting = true; out(`${p.key} starting_state_shown_after_ms=${Date.now() - t0}`); }
+    if (s === "download-failed" || s === "failed") {
+      const why = (await inLayer<string>(ctx, `[...document.querySelectorAll('${p.root} [role=alert]')].map((e) => e.textContent).join(' | ')`))?.value;
+      out(`${p.key} panel_says=${s}: ${why ?? "no reason shown"}`);
+      fail(`the ${p.title} panel says ${s}: ${why ?? "no reason shown"}`);
+    }
+    return s === "ready" ? s : undefined;
+  }, async () => `state ${(await stateOf(ctx, p))?.value ?? "no frame"}; ${await dumpFrames(ctx.cdp)}`);
+  const ms = Date.now() - t0;
+  out(`${p.key} ready_after_ms=${ms}`);
+  return ms;
+}
+
+/** The coding session's tab, with the rows' files in its folder. */
+async function codingTab(ctx: ExampleCtx): Promise<string> {
+  const codeId = (await ensureCodingSession(ctx, { withFile: true })) ?? fail("this run could not start a coding session");
+  const folder = join(dirname(ctx.home), FILES_FOLDER);
+  mkdirSync(folder, { recursive: true });
+  const put = (name: string, bytes: Uint8Array) => { if (!existsSync(join(folder, name))) writeFileSync(join(folder, name), bytes); };
+  put(PLAN, onePagePdf("CREATIVE PLAN"));
+  put(PLAN2, onePagePdf("CREATIVE PLAN TWO"));
+  put(LOGO, smallSvg("Logo"));
+  put(LOGO2, smallSvg("Logo two"));
+  put(ART_AI, onePagePdf("ART AI"));
+  put(ART_EPS, smallEps());
+  put(ART_PDF, onePagePdf("ART PDF"));
+  run.folder = folder;
+  run.session = codeId;
+  await toCodingSession(ctx.cdp, codeId, (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms));
+  return codeId;
+}
+
+async function treePath(ctx: ExampleCtx, name: string): Promise<string> {
+  const computer = (await ctx.rpc.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]?.name ?? fail("computer.list lists no computer");
+  return `home/${computer}/${FILES_FOLDER}/${name}`;
+}
+
+/** A bot's tool call in the coding session; its evidence line. An error answer is returned (not thrown) when `allowError`. */
+async function tool(ctx: ExampleCtx, name: string, input: Record<string, unknown>, allowError = false): Promise<{ text: string; images: number; isError: boolean }> {
+  const session = run.session ?? fail("no coding session");
+  const seen = ctx.requests().length;
+  const r = await callTurn(ctx, session, name, input);
+  const images = ctx.requests().slice(seen).map((q) => q.toolResult?.images ?? 0).reduce((a, b) => Math.max(a, b), 0);
+  out(`${name} ${JSON.stringify(input).slice(0, 120)} isError=${r.result.isError} images=${images} cards=${r.cards.length} text=${r.result.text.slice(0, 300)}`);
+  if (r.result.isError && !allowError) fail(`${name}: ${r.result.text.slice(0, 240)}`);
+  return { text: r.result.text, images, isError: r.result.isError === true };
+}
+
+/** The picture a tool answered: inline, or a PNG file the coding session's bridge saved and named. */
+export function pictureOf(ctx: Pick<ExampleCtx, "home">, r: { text: string; images: number }): string {
+  if (r.images > 0) return `inline images=${r.images}`;
+  const m = /Saved an image to home\/[^/\s]+\/(\S+\.png)/.exec(r.text);
+  if (m === null) return "none: no image and no saved file named";
+  const file = join(dirname(ctx.home), ...m[1]!.split("/"));
+  if (!existsSync(file)) return `none: ${m[1]} isn't in the home`;
+  const b = readFileSync(file);
+  const png = b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
+  const w = png ? Buffer.from(b).readUInt32BE(16) : 0;
+  const h = png ? Buffer.from(b).readUInt32BE(20) : 0;
+  return png && w > 0 && h > 0 ? `file ${m[1]} png ${w}x${h} bytes=${b.length}` : `none: ${m[1]} isn't a PNG`;
+}
+
+const need = (): string => run.folder ?? fail(`needs the first row (${run.failed ?? "not run"})`);
+const guard = <T>(row: string, f: () => Promise<T>) => async (): Promise<T> => {
+  try {
+    return await f();
+  } catch (e) {
+    run.failed = row;
+    throw e;
+  }
+};
+
+/** Waits until the panel's header names `name` (the panel's name moves only when the editor confirmed the open). */
+const named = (ctx: ExampleCtx, p: PanelSel, name: string) => until(`${name} in the ${p.title} panel`, 90_000, async () => ((await nameIn(ctx, p)) === name ? true : undefined));
+
+/** The Files panel with the file selected in its tree (a real press). */
+async function selectInFiles(ctx: ExampleCtx, name: string): Promise<void> {
+  await until("the Files toggle", 30_000, async () => {
+    if (await inTreeHas(ctx, "button.cl-panel-toggle[aria-label=Files][aria-pressed=true]")) return true;
+    await pressInTree(ctx, "the Files toggle", "button.cl-panel-toggle[aria-label=Files][aria-pressed=false]", undefined, 5_000).catch(() => undefined);
+    return undefined;
+  });
+  await pressInTree(ctx, `${name} in the Files tree`, "[role=treeitem]", name, 20_000);
+}
+
+/** A real edit of the open PDF by the bot (view.rotate.cw is only the view: it saves identical bytes and never marks the document unsaved).
+ *  Each candidate is tried until the panel shows the unsaved dot; every try is printed. */
+const PDF_EDITS: readonly { command: string; params?: Record<string, unknown> }[] = [
+  { command: "page.rotate_ccw" }, { command: "page.rotate", params: { degrees: 90 } }, { command: "page.insert_blank" }, { command: "page.duplicate" },
+];
+async function editPdf(ctx: ExampleCtx): Promise<string> {
+  for (const e of PDF_EDITS) {
+    const r = await tool(ctx, "CreativeExecute", { app: "pdf", command: e.command, ...(e.params !== undefined ? { params: e.params } : {}) }, true);
+    const dot = await until(`the unsaved dot after ${e.command}`, 8_000, async () => ((await dirtyDot(ctx, PDF)) ? true : undefined)).then(() => true, () => false);
+    out(`pdf_edit ${e.command} isError=${r.isError} dirty=${dot}`);
+    if (dot) return e.command;
+  }
+  // What the editor says of itself, for the next round.
+  for (const m of ["ui.state", "document.inspect"]) {
+    const r = await tool(ctx, "CreativeRequest", { app: "pdf", method: m }, true);
+    out(`pdf_fact ${m}=${r.text.replace(/\s+/g, " ").slice(0, 500)}`);
+  }
+  return fail("no page command marked the PDF as changed (each try is printed above)");
+}
+
+// ---- the rows ----
+
+/** Row 1: PDF: get the editor, open from the Files preview, rotate and save in place by the bot, a picture. */
+export async function creativePdfStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("pdf", async () => {
+    const state = (await ctx.rpc.request<{ plugin: { state: string } }>("plugin.get", { id: PLUGIN_ID }).catch(() => undefined))?.plugin.state;
+    out(`plugin_state=${state}`);
+    if (state !== "running") fail(`the bundled creative plugin is ${state ?? "not installed"}, not running`);
+    const code = await codingTab(ctx);
+    out(`coding_session=${code}`);
+    const ms = await editorUp(ctx, PDF);
+    const file = join(need(), PLAN);
+    const before = bytesOf(file);
+    out(`plan_before sha=${sha(before)} bytes=${before.length}`);
+    await closePanel(ctx, PDF);
+    // The Files preview's press opens the panel itself and the file in it.
+    await selectInFiles(ctx, PLAN);
+    await pressInLayer(ctx, "the preview's Open in PDF", "[data-creative-preview=pdfcraft] button", "Open in PDF", 20_000);
+    const said = await until("the preview's answer", 90_000, async () => {
+      const t = (await inLayer<string>(ctx, "(document.querySelector('[data-creative-preview] [role=status]') || {}).textContent || ''"))?.value;
+      return t !== undefined && !t.startsWith("Opening") ? t : undefined;
+    }).catch(() => "no answer");
+    out(`preview_said=${said}`);
+    if (!(await isOpen(ctx, PDF))) fail(`the preview's press didn't open the PDF panel (it said: ${said})`);
+    await named(ctx, PDF, PLAN);
+    out(`opened_from_preview=${PLAN}`);
+    const status = await tool(ctx, "CreativeStatus", {});
+    if (!status.text.includes(PLAN)) fail(`CreativeStatus doesn't name ${PLAN} as open`);
+    const edit = await editPdf(ctx);
+    const saved = await tool(ctx, "CreativeSave", { app: "pdf" });
+    if (!saved.text.startsWith("Saved")) fail(`CreativeSave: ${saved.text.slice(0, 200)}`);
+    const after = bytesOf(file);
+    const head = new TextDecoder().decode(after.subarray(0, 5));
+    out(`plan_after sha=${sha(after)} bytes=${after.length} starts=${JSON.stringify(head)} has_rotate=${new TextDecoder("latin1").decode(after).includes("/Rotate")}`);
+    if (head !== "%PDF-") fail(`the saved file isn't a PDF (it starts ${JSON.stringify(head)})`);
+    if (same(before, after)) fail("the .pdf on disk didn't change");
+    const dot = await dirtyDot(ctx, PDF);
+    out(`dirty_after_save=${dot}`);
+    if (dot) fail("the panel still shows unsaved changes after the save");
+    const shot = await tool(ctx, "CreativeScreenshot", { app: "pdf" });
+    const picture = pictureOf(ctx, shot);
+    out(`screenshot ${picture}`);
+    if (picture.startsWith("none")) fail(`CreativeScreenshot answered no picture (${shot.text.slice(0, 160)})`);
+    return `creative ${osName()}: the PDF panel's "Get the editor" fetched the pinned editor through the engine and it started (ready in ${ms} ms); ${PLAN} opened from the Files preview; the bot's CreativeExecute ${edit} and CreativeSave said "${saved.text.slice(0, 60)}"; on disk a PDF that changed; no unsaved dot after; a picture (${picture})`;
+  })();
+}
+
+/** Row 2: Vector: get the editor, open an .svg, add a rectangle, save as an .svg beside it, a picture. */
+export async function creativeVectorStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("vector", async () => {
+    const folder = need();
+    const ms = await editorUp(ctx, VECTOR);
+    const original = bytesOf(join(folder, LOGO));
+    const logo = await treePath(ctx, LOGO);
+    const opened = await tool(ctx, "CreativeOpen", { path: logo, app: "vector" });
+    if (!opened.text.startsWith("Opened")) fail(`CreativeOpen: ${opened.text.slice(0, 200)}`);
+    await named(ctx, VECTOR, LOGO);
+    const inspected = await tool(ctx, "CreativeInspect", { app: "vector" });
+    out(`inspect_title_named=${inspected.text.includes(LOGO)}`);
+    await tool(ctx, "CreativeExecute", { app: "vector", command: "shape.rectangle", params: { x: 20, y: 20, width: 60, height: 40 } });
+    await until("the unsaved dot after the edit", 30_000, async () => ((await dirtyDot(ctx, VECTOR)) ? true : undefined));
+    out("dirty_after_edit=true");
+    const outPath = await treePath(ctx, "Logo-out.svg");
+    const noPath = await tool(ctx, "CreativeSave", { app: "vector" }, true);
+    if (!noPath.isError) fail("CreativeSave with no path wasn't refused in Vector (it never saves in place)");
+    const saved = await tool(ctx, "CreativeSave", { app: "vector", path: outPath });
+    if (!saved.text.startsWith("Saved")) fail(`CreativeSave: ${saved.text.slice(0, 200)}`);
+    const file = join(folder, "Logo-out.svg");
+    if (!existsSync(file)) fail("Logo-out.svg isn't on disk");
+    const text = new TextDecoder().decode(bytesOf(file));
+    const was = shapeCount(new TextDecoder().decode(original));
+    const now = shapeCount(text);
+    out(`logo_out bytes=${text.length} is_svg=${/<svg[\s>]/.test(text)} shapes_before=${was} shapes_after=${now}`);
+    if (!/<svg[\s>]/.test(text)) fail("the saved file isn't an .svg");
+    if (now <= was) fail(`the saved .svg holds no more shapes (${was} → ${now}) than the original: the added rectangle is missing`);
+    if (!same(original, bytesOf(join(folder, LOGO)))) fail(`${LOGO} on disk changed: Vector must never save in place`);
+    const dot = await dirtyDot(ctx, VECTOR);
+    out(`dirty_after_save=${dot}`);
+    if (dot) fail("the panel still shows unsaved changes after the save");
+    const shot = await tool(ctx, "CreativeScreenshot", { app: "vector" });
+    const picture = pictureOf(ctx, shot);
+    out(`screenshot ${picture}`);
+    if (picture.startsWith("none")) fail(`CreativeScreenshot answered no picture (${shot.text.slice(0, 160)})`);
+    return `creative ${osName()}: the Vector panel's editor fetched through the engine and started (ready in ${ms} ms); ${LOGO} opened by the bot, a rectangle added, CreativeSave to Logo-out.svg said "${saved.text.slice(0, 60)}": the new file is an .svg with ${now} shapes (${was} before), ${LOGO} on disk unchanged, no unsaved dot after; a picture (${picture})`;
+  })();
+}
+
+/** Row 3: an .ai, an .eps and a .pdf in Vector are never saved in place. */
+export async function creativeRefusalStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("refusal", async () => {
+    const folder = need();
+    await editorUp(ctx, VECTOR);
+    const lines: string[] = [];
+    for (const [name, required] of [[ART_PDF, true], [ART_AI, false], [ART_EPS, false]] as const) {
+      const path = await treePath(ctx, name);
+      const before = bytesOf(join(folder, name));
+      const opened = await tool(ctx, "CreativeOpen", { path, app: "vector", discard: true }, true);
+      if (opened.isError || !opened.text.startsWith("Opened")) {
+        // The editor's own word: it didn't show the file as a document. A .pdf must open (the probe's did); the others are told.
+        out(`${name} open_failed=${opened.text.slice(0, 200)}`);
+        if (required) fail(`${name} wasn't opened in Vector: ${opened.text.slice(0, 200)}`);
+        lines.push(`${name}: NOT ASSERTED (the editor didn't open it: ${opened.text.slice(0, 80)})`);
+        continue;
+      }
+      await named(ctx, VECTOR, name);
+      const own = await tool(ctx, "CreativeSave", { app: "vector", path }, true);
+      out(`${name} in_place_refused=${own.isError}`);
+      if (!own.isError) fail(`CreativeSave to ${name}'s own path wasn't refused`);
+      if (!same(before, bytesOf(join(folder, name)))) fail(`${name} on disk changed though its save was refused`);
+      const svg = await treePath(ctx, `${name}.out.svg`);
+      const ok = await tool(ctx, "CreativeSave", { app: "vector", path: svg });
+      if (!ok.text.startsWith("Saved")) fail(`Save as .svg of ${name}: ${ok.text.slice(0, 200)}`);
+      const text = new TextDecoder().decode(bytesOf(join(folder, `${name}.out.svg`)));
+      if (!/<svg[\s>]/.test(text)) fail(`the Save as of ${name} isn't an .svg`);
+      if (!same(before, bytesOf(join(folder, name)))) fail(`${name} on disk changed after the Save as`);
+      lines.push(`${name}: in-place save refused, original byte-identical (${sha(before)}), Save as .svg written`);
+    }
+    return `creative ${osName()}: ${lines.join("; ")}`;
+  })();
+}
+
+/** Row 4: an .svg's Save as…: the sheet, the same file overwritten; then the bot's save to the same path. */
+export async function creativeSvgStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("svg", async () => {
+    const folder = need();
+    await editorUp(ctx, VECTOR);
+    const file = join(folder, LOGO2);
+    const before = bytesOf(file);
+    const opened = await tool(ctx, "CreativeOpen", { path: await treePath(ctx, LOGO2), app: "vector", discard: true });
+    if (!opened.text.startsWith("Opened")) fail(`CreativeOpen: ${opened.text.slice(0, 200)}`);
+    await named(ctx, VECTOR, LOGO2);
+    await tool(ctx, "CreativeExecute", { app: "vector", command: "shape.rectangle", params: { x: 30, y: 30, width: 50, height: 30 } });
+    const answers = join(ctx.root, UNIT_FILE_PICKS);
+    writeFileSync(answers, `save=${file}\n`);
+    try {
+      await pressInLayer(ctx, "the panel's Save as…", `${VECTOR.root} [data-creative-save-as]`);
+      const sheet = await until("the Save as sheet", 20_000, async () => (await inLayer<string>(ctx, "(document.querySelector('[data-creative-sheet] p') || {}).textContent || ''"))?.value);
+      out(`sheet_text=${sheet}`);
+      const want = "The artwork is kept; the file's markup is rewritten: shapes, transforms, layers and ids may change";
+      if (sheet !== want) fail(`the sheet says ${JSON.stringify(sheet)}`);
+      await pressInLayer(ctx, "the sheet's Continue", "[data-creative-sheet] button", "Continue");
+      await until("the Save as's note", 60_000, async () => {
+        const n = (await inLayer<string>(ctx, `(document.querySelector('${VECTOR.root} [data-creative-note]') || {}).textContent || ''`))?.value;
+        return n !== undefined && /^(Saved|Not saved)/.test(n) ? n : undefined;
+      });
+    } finally {
+      writeFileSync(answers, "");
+    }
+    const after = bytesOf(file);
+    const text = new TextDecoder().decode(after);
+    out(`logo2 before_sha=${sha(before)} after_sha=${sha(after)} is_svg=${/<svg[\s>]/.test(text)} shapes=${shapeCount(text)}`);
+    if (same(before, after)) fail(`${LOGO2} wasn't overwritten by its Save as…`);
+    if (!/<svg[\s>]/.test(text)) fail("the overwritten file isn't an .svg");
+    // The bot's save to the same path: the same file, overwritten again (with the notice in its answer).
+    await tool(ctx, "CreativeExecute", { app: "vector", command: "shape.rectangle", params: { x: 60, y: 60, width: 30, height: 30 } });
+    const bot = await tool(ctx, "CreativeSave", { app: "vector", path: await treePath(ctx, LOGO2) });
+    const again = bytesOf(file);
+    out(`logo2 bot_sha=${sha(again)} notice_in_answer=${bot.text.includes("markup is rewritten")}`);
+    if (same(after, again)) fail("the bot's save to the same path didn't overwrite the file");
+    if (!bot.text.includes("markup is rewritten")) fail("the bot's answer carries no markup notice (every .svg Vector writes says it)");
+    return `creative ${osName()}: the .svg's Save as… showed the sheet word for word and Continue wrote over ${LOGO2} (${sha(before)} → ${sha(after)}); the bot's CreativeSave to the same path overwrote it again (${sha(again)}) and said the markup is rewritten`;
+  })();
+}
+
+/** Row 5: open B over an edited A in each panel. */
+export async function creativeDiscardStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("discard", async () => {
+    need();
+    const lines: string[] = [];
+    for (const [p, app, a, b, edit] of [[PDF, "pdf", PLAN, PLAN2, { command: "page.rotate_ccw" }], [VECTOR, "vector", LOGO, LOGO2, { command: "shape.rectangle", params: { x: 20, y: 20, width: 40, height: 30 } }]] as const) {
+      await editorUp(ctx, p);
+      const open = async (name: string, discard?: boolean) => tool(ctx, "CreativeOpen", { path: await treePath(ctx, name), app, ...(discard ? { discard: true } : {}) }, true);
+      const first = await open(a, true);
+      if (first.isError) fail(`CreativeOpen ${a}: ${first.text.slice(0, 200)}`);
+      await named(ctx, p, a);
+      if (app === "pdf") await editPdf(ctx);
+      else await tool(ctx, "CreativeExecute", { app, ...edit });
+      await until(`the unsaved dot in ${p.title}`, 30_000, async () => ((await dirtyDot(ctx, p)) ? true : undefined));
+      const refused = await open(b);
+      const want = `${a} has unsaved changes. Save it first, or pass discard: true`;
+      out(`${p.key} refused=${refused.isError} text=${refused.text.slice(0, 200)}`);
+      if (!refused.isError || refused.text !== want) fail(`opening ${b} over the edited ${a}: expected the refusal ${JSON.stringify(want)}, got ${JSON.stringify(refused.text.slice(0, 200))}`);
+      if ((await nameIn(ctx, p)) !== a) fail(`the panel's name moved to ${await nameIn(ctx, p)} though the open was refused`);
+      const done = await open(b, true);
+      if (done.isError || !done.text.startsWith("Opened")) fail(`CreativeOpen ${b} with discard: ${done.text.slice(0, 200)}`);
+      await named(ctx, p, b);
+      const ui = await tool(ctx, "CreativeInspect", { app, what: "ui" });
+      let docs = ui.text;
+      try { const j = JSON.parse(ui.text) as { documents?: unknown }; if (j.documents !== undefined) docs = JSON.stringify(j.documents); } catch { /* the whole text is read */ }
+      out(`${p.key} editor_documents=${docs.slice(0, 300)}`);
+      if (!docs.includes(b)) fail(`the editor's list doesn't hold ${b}: ${docs.slice(0, 200)}`);
+      if (docs.includes(a)) fail(`the editor's list still holds ${a}: ${docs.slice(0, 200)}`);
+      lines.push(`${p.title}: ${b} over the edited ${a} refused, then opened with discard, the editor's list holds ${b} and not ${a}`);
+    }
+    return `creative ${osName()}: ${lines.join("; ")}`;
+  })();
+}
+
+/** Row 6: the Files preview: .pdf offers Open in PDF; .svg offers nothing of the plugin's. */
+export async function creativePreviewStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("preview", async () => {
+    need();
+    await selectInFiles(ctx, PLAN);
+    await until("the .pdf's preview", 20_000, async () => ((await inLayerHas(ctx, "[data-creative-preview=pdfcraft]")) ? true : undefined));
+    out("pdf_preview=Open in PDF offered");
+    await selectInFiles(ctx, LOGO);
+    await sleep(2000);
+    const svg = await inLayerHas(ctx, "[data-creative-preview]");
+    out(`svg_preview_from_creative=${svg}`);
+    if (svg) fail("the plugin offers a preview for an .svg (the stock preview must stay)");
+    // Vector registers no preview: an .ai offers none of the plugin's.
+    await selectInFiles(ctx, ART_AI);
+    await sleep(2000);
+    const ai = await inLayerHas(ctx, "[data-creative-preview]");
+    out(`ai_preview_from_creative=${ai}`);
+    if (ai) fail("the plugin offers a preview for an .ai (only the PDF has one)");
+    return `creative ${osName()}: the Files preview of ${PLAN} offered "Open in PDF"; the previews of ${LOGO} and ${ART_AI} offered none of the plugin's`;
+  })();
+}
+
+/** Row 7: the shell's close question follows the editor's unsaved report; closing and opening again restarts the editor. */
+export async function creativeCloseStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("close", async () => {
+    need();
+    const lines: string[] = [];
+    for (const [p, app, name, edit, save] of [
+      [PDF, "pdf", PLAN, { command: "page.rotate_ccw" }, {}],
+      [VECTOR, "vector", LOGO, { command: "shape.rectangle", params: { x: 25, y: 25, width: 30, height: 20 } }, { path: await treePath(ctx, "Logo-close.svg") }],
+    ] as const) {
+      await editorUp(ctx, p);
+      const opened = await tool(ctx, "CreativeOpen", { path: await treePath(ctx, name), app, discard: true });
+      if (!opened.text.startsWith("Opened")) fail(`CreativeOpen ${name}: ${opened.text.slice(0, 200)}`);
+      await named(ctx, p, name);
+      if (app === "pdf") await editPdf(ctx);
+      else await tool(ctx, "CreativeExecute", { app, ...edit });
+      await until(`the unsaved dot in ${p.title}`, 30_000, async () => ((await dirtyDot(ctx, p)) ? true : undefined));
+      // Closed with unsaved work: the shell asks.
+      await togglePanel(ctx, p, 10_000);
+      const asked = await until("the shell's close question", 15_000, async () => ((await inTreeHas(ctx, "[data-close-confirm]")) ? true : undefined)).then(() => true, () => false);
+      out(`${p.key} close_asked_with_unsaved=${asked}`);
+      if (!asked) fail(`closing the ${p.title} panel with unsaved work didn't ask`);
+      await pressInTree(ctx, "Keep open", "[data-close-confirm] button", "Keep open", 10_000);
+      if (!(await isOpen(ctx, p))) fail(`"Keep open" closed the ${p.title} panel`);
+      // Saved: no stale question.
+      const saved = await tool(ctx, "CreativeSave", { app, ...save });
+      if (!saved.text.startsWith("Saved")) fail(`CreativeSave: ${saved.text.slice(0, 200)}`);
+      await until(`the unsaved dot gone in ${p.title}`, 30_000, async () => ((await dirtyDot(ctx, p)) ? undefined : true));
+      await sleep(1500);
+      await togglePanel(ctx, p, 10_000);
+      await sleep(1500);
+      const stale = await inTreeHas(ctx, "[data-close-confirm]");
+      out(`${p.key} close_asked_after_save=${stale}`);
+      if (stale) fail(`closing the ${p.title} panel after a save still asked about unsaved changes (a stale question)`);
+      if (await isOpen(ctx, p)) fail(`the ${p.title} panel didn't close after its save`);
+      // Opened again: the editor starts again (its download is there).
+      await openPanel(ctx, p);
+      await until(`the ${p.title} editor started again`, 3 * 60_000, async () => ((await stateOf(ctx, p))?.value === "ready" ? true : undefined), async () => `state ${(await stateOf(ctx, p))?.value ?? "no frame"}`);
+      lines.push(`${p.title}: closed with unsaved work it asked (Keep open kept it), after a save it didn't ask and closed, and opened again its editor was ready`);
+    }
+    return `creative ${osName()}: ${lines.join("; ")}`;
+  })();
+}
