@@ -198,6 +198,8 @@ describe("past the record's end, while the exception lets the holder act on", ()
     expect(await rejection(laptop.node.tree.read("home/Studio/held.txt", { as: BOT }))).toMatchObject({ code: "not_main", detail: { fence: "lapsed" } });
     const bash = await laptop.node.tools.run("Bash", { command: "echo hi" }, { session: "s_alpha", sessionKind: "bot", bot: "alpha", callId: "c3", cwd: "home/Studio" });
     expect(bash).toMatchObject({ isError: true, output: { error: "not_main" } });
+    const read = await laptop.node.tools.run("Read", { file_path: "home/Studio/held.txt" }, { session: "s_alpha", sessionKind: "bot", bot: "alpha", callId: "c4" });
+    expect(read).toMatchObject({ isError: true, output: { error: "not_main" } });
     const link = await cluster.net.endpoint(laptop.device).connect(studio.device);
     const fence = leases.get("Laptop1")!.outlasting()!;
     expect(await code(link.request("tree.sent", { sendId: "x", fence }))).toBe("not_main");

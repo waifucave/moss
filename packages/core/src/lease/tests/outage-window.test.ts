@@ -108,12 +108,18 @@ describe("past the record's end, with the handshake out of reach and every link 
     expect(w.m("Laptop").lease.outlasting()).toBeUndefined();
   }, 30_000);
 
-  test("a computer whose link to the holder is down refuses the holder's token", async () => {
+  test("a computer whose link to the holder is down refuses the holder's token, and still does once the link is back, up only since after the record's end", async () => {
     const w = await inWindow(["Studio", "Laptop"]);
     const token = w.token("Studio");
-    w.c.net.partition(w.c.devices.get("Laptop")!.key.publicKey, w.c.devices.get("Studio")!.key.publicKey);
+    const [lk, sk] = [w.c.devices.get("Laptop")!.key.publicKey, w.c.devices.get("Studio")!.key.publicKey];
+    w.c.net.partition(lk, sk);
     await waitFor(() => !w.c.devices.get("Laptop")!.transport.links().some((l) => l.up));
     expect(w.check("Laptop", token, "Studio")).toBe("lapsed");
+    w.c.net.heal(lk, sk);
+    await w.c.devices.get("Laptop")!.transport.connect(w.id("Studio")).catch(() => undefined);
+    await waitFor(() => w.c.devices.get("Laptop")!.transport.links().some((l) => l.peer === w.id("Studio") && l.up));
+    expect(w.check("Laptop", token, "Studio")).toBe("lapsed");
+    expect(w.m("Laptop").lease.outlasting()).toBeUndefined();
   }, 30_000);
 
   test("a peer's claim of a later epoch makes a computer refuse the holder's acts", async () => {

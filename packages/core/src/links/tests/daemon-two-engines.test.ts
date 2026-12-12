@@ -625,10 +625,12 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
       console.log(`[window] ${holderName} (the holder) reads ${otherName}'s file: ${during}`);
       expect(during).toStartWith(`read on ${otherName}: `);
       expect(during).toContain("ON-THE-OTHER");
-      // 6. The other computer's Read of the holder's file is refused, as before this window.
+      // 6. The other computer's Read of the holder's file is refused not_main, as before this window (the tool answers
+      // with the refusal as its error).
       const refused = await readThrough(other, `home/${holderName}/kept-on-holder.md`);
       console.log(`[window] ${otherName} (not the holder) reads ${holderName}'s file: ${refused}`);
-      expect(refused).toStartWith("not_main: ");
+      expect(refused).not.toStartWith("read ");
+      expect(refused).toContain('"error":"not_main"');
     } finally {
       for (const e of [a, b]) { e.app.close(); e.terminal.close(); }
     }
