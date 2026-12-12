@@ -344,6 +344,11 @@ describe("CI for the lanes", () => {
     expect((ci.on.workflow_dispatch!.inputs!.scope as { default: string }).default).toBe("all");
   });
 
+  test("the parity workflow and its scripts start the parity job (it runs on the core's Linux area)", () => {
+    for (const f of [".github/workflows/parity.yml", "scripts/ci/parity/as-standard-user.ps1"]) expect(on([f]), f).toContain("corelinux");
+    expect(ci.jobs["parity"]!.if).toContain("needs.changes.outputs.corelinux == 'true'");
+  });
+
   test("the lane gate is the gate without the Windows jobs, plus the acceptance run and the fence's guard", () => {
     const windows = Object.keys(ci.jobs).filter((id) => runnersOf(ci.jobs[id]!).some((r) => r.startsWith("windows")));
     expect(windows.sort()).toEqual(["acceptance-windows", "cli-windows", "computers-windows", "computers-windows-packaged", "installers-windows","link-windows", "machine-windows", "parity", "sealed-core-windows", "tree-windows", "win-peer-probe", "windows-fence", "windows-fence-guard"]);
