@@ -13,8 +13,9 @@
 // the bot is given at most `OUTPUT_MAX` characters (the Bash tool's own inline size: the start and the end of a longer
 // output) and, when that cut anything, a copy of the whole log in its scratch folder, made new (never written through a
 // link or over a file that is there).
-import { closeSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, writeSync } from "node:fs";
-import { join } from "node:path";
+import { closeSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, writeSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { splitDenyPathsByGlobShape } from "@waifucave/clover-agent-runtime/sandbox";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Caller, Os } from "@waifucave/moss-protocol";
 import type { Fence, FenceContext, SandboxPolicy } from "../contracts/fence";
@@ -88,7 +89,8 @@ export interface ApprovedRunnerOptions {
 /** A fence policy held to a bot's own reach (`reach`: the very sandbox settings its own Bash gets at its level, with its
  *  secret places and the MOSS home's key places read-denied): its write roots are the reach's, never the policy's wider
  *  ones, and the reach's read and write denies are added to the policy's. The network stays the policy's (none). Linux's
- *  fence holds plain paths only, so a pattern there is left to the policy's own denies (as `withPersonReads` does). */
+ *  fence holds plain paths only, so a pattern is not added here: `approvedRunFence` holds the read-deny patterns there by
+ *  the places they name. */
 export function reachPolicy(base: SandboxPolicy, reach: SandboxSettingsConfig | undefined, os: Os): SandboxPolicy {
   const fs = reach?.filesystem;
   if (fs === undefined) return base;
@@ -113,9 +115,117 @@ export function reachFence<F extends Pick<Fence, "policy">>(fence: F, reach: San
 }
 
 /** The fence an allowed command's run is drawn from on macOS and Linux: `fence` with the person's read rules
- *  (`withPersonReads`, as the node's own spawner has them), its every policy then held to the bot's own reach. */
-export function approvedRunFence<F extends Pick<Fence, "policy">>(fence: F, reach: SandboxSettingsConfig | undefined, personReads: () => PersonReadRules | undefined, os: Os): F {
-  return reachFence(withPersonReads(fence, personReads, os), reach, os);
+ *  (`withPersonReads`, as the node's own spawner has them), its every policy then held to the bot's own reach. On Linux,
+ *  whose fence holds named places only, the read-deny patterns (the person's and the reach's) are held as the bot's own
+ *  Bash holds them: each place a pattern names is found when the run starts and read-denied by name
+ *  (`linuxPatternReads`). */
+export function approvedRunFence<F extends Pick<Fence, "policy">>(fence: F, reach: SandboxSettingsConfig | undefined, personReads: () => PersonReadRules | undefined, os: Os, walk: PatternWalkOptions = {}): F {
+  const held = reachFence(withPersonReads(fence, personReads, os), reach, os);
+  if (os !== "linux") return held;
+  // One run draws its policy more than once: the places are found once per run (its context).
+  const drawn = new WeakMap<FenceContext, SandboxPolicy>();
+  const policy = (ctx?: FenceContext): SandboxPolicy => {
+    const had = ctx === undefined ? undefined : drawn.get(ctx);
+    if (had !== undefined) return had;
+    const base = held.policy(ctx);
+    let rules: PersonReadRules | undefined;
+    try { rules = personReads(); } catch { rules = undefined; }
+    const patterns = [...new Set([...(rules?.patterns ?? []), ...(reach?.filesystem?.denyRead ?? []).filter(isPattern)])];
+    const found = patterns.length === 0 ? [] : linuxPatternReads(patterns, base.allowWrite, walk);
+    const out = found.length === 0 ? base : { ...base, denyRead: [...new Set([...base.denyRead, ...found])] };
+    if (ctx !== undefined) drawn.set(ctx, out);
+    return out;
+  };
+  return new Proxy(held, {
+    get(target, key) {
+      if (key === "policy") return policy;
+      const v = Reflect.get(target, key, target) as unknown;
+      return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+    },
+  });
+}
+
+const isPattern = (p: string): boolean => /[*?[]/.test(p);
+
+/** The disk, as the pattern walk reads it (for tests). `kind` never follows a link. */
+export interface PatternWalkFs {
+  kind(path: string): "dir" | "file" | "other" | null;
+  list(dir: string): string[];
+}
+
+export interface PatternWalkOptions {
+  fs?: PatternWalkFs;
+  now?: () => number;
+  /** The walk's bound (`PATTERN_WALK`). */
+  bound?: Partial<Record<keyof typeof PATTERN_WALK, number>>;
+}
+
+/** How far one run's pattern walk goes, as the bot's own Bash's walk on Linux: entries looked at, folders deep, time, and
+ *  how many folders it didn't reach are hidden one by one before their parents are hidden instead. */
+export const PATTERN_WALK = { maxVisited: 400_000, maxDepth: 16, maxMs: 3_000, maxUnwalked: 512 } as const;
+
+const walkDisk: PatternWalkFs = {
+  kind(path) {
+    try { const s = lstatSync(path); return s.isDirectory() ? "dir" : s.isFile() ? "file" : "other"; } catch { return null; }
+  },
+  list(dir) { try { return readdirSync(dir); } catch { return []; } },
+};
+
+const within = (p: string, root: string): boolean => p === root || p.startsWith(root.endsWith("/") ? root : `${root}/`);
+
+/** The places a Linux run read-denies by name for read-deny `patterns`, found as the bot's own Bash's sandbox finds them:
+ *  a pattern with a fixed folder of its own that holds none of the write `roots` is looked for under that folder; any
+ *  other (`**` from the top, or a fixed folder above a root) under the write roots. A file or folder a pattern names is
+ *  listed (a folder whole, nothing under it walked); links are never followed. A walk past its bound (`PATTERN_WALK`)
+ *  lists the folders it didn't reach, so they are hidden from the run rather than read unchecked. */
+export function linuxPatternReads(patterns: readonly string[], roots: readonly string[], o: PatternWalkOptions = {}): string[] {
+  const fs = o.fs ?? walkDisk;
+  const now = o.now ?? Date.now;
+  const bound = { ...PATTERN_WALK, ...o.bound };
+  // Per place: its patterns, and how many folders deep one of them can name (none: any depth, a `**`).
+  const byPlace = new Map<string, { res: RegExp[]; levels: number | undefined }>();
+  for (const p of patterns) {
+    const shape = splitDenyPathsByGlobShape([p]);
+    const source = shape.regexes[0];
+    if (source === undefined) continue;
+    let re: RegExp;
+    try { re = new RegExp(source); } catch { continue; }
+    const fixed = shape.globFixedPrefixes[0] ?? "/";
+    const own = !(fixed === "/" || fixed === "" || roots.some((r) => within(r, fixed)));
+    // A pattern under its own folder with no `**` names places a fixed number of folders down: the walk goes no deeper.
+    const levels = own && !p.includes("**") ? p.slice(fixed.length).split("/").filter((x) => x !== "").length : undefined;
+    for (const place of own ? [fixed] : roots) {
+      const had = byPlace.get(place);
+      byPlace.set(place, { res: [...(had?.res ?? []), re], levels: had === undefined ? levels : had.levels === undefined || levels === undefined ? undefined : Math.max(had.levels, levels) });
+    }
+  }
+  const found = new Set<string>();
+  const unwalked: string[] = [];
+  const until = now() + bound.maxMs;
+  let left = bound.maxVisited;
+  for (const [place, { res, levels }] of byPlace) {
+    if (res.some((re) => re.test(place))) { if (fs.kind(place) !== null) found.add(place); continue; }
+    if (fs.kind(place) !== "dir") continue;
+    const queue: { dir: string; depth: number }[] = [{ dir: place, depth: 0 }];
+    for (let head = 0; head < queue.length; head++) {
+      const { dir, depth } = queue[head]!;
+      if (left <= 0 || depth > bound.maxDepth || now() > until) { unwalked.push(dir); continue; }
+      for (const name of fs.list(dir)) {
+        left--;
+        const path = join(dir, name);
+        if (res.some((re) => re.test(path))) { found.add(path); continue; }
+        if ((levels === undefined || depth + 1 < levels) && fs.kind(path) === "dir") queue.push({ dir: path, depth: depth + 1 });
+      }
+    }
+  }
+  // Past the bound, a folder not reached is hidden; past `maxUnwalked` of them, their parents instead (fewer mounts).
+  let hide = [...new Set(unwalked)];
+  while (hide.length > bound.maxUnwalked) {
+    const up = [...new Set(hide.map((d) => (roots.includes(d) || [...byPlace.keys()].includes(d) ? d : dirname(d))))];
+    if (up.length === hide.length) break;
+    hide = up.filter((d, _i, all) => !all.some((a) => a !== d && within(d, a)));
+  }
+  return [...found, ...hide];
 }
 
 /** The room the line between the start and the end of a cut output takes (it is shorter than this). */

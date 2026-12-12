@@ -2,12 +2,13 @@
 // session, in the recorded folder, with an environment built whole; output cut to the Bash tool's size with the whole of it
 // copied into the bot's scratch folder; a fence held to the bot's own reach. A fake spawner records what it was given.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SandboxPolicy } from "../../contracts/fence";
 import type { FencedRun, FencedRunResult, FencedSpawner } from "../../fence/spawn";
-import { APPROVED_RUN_MAX_MS, OUTPUT_MAX, approvedRunFence, approvedRunner, reachFence, reachPolicy, type ApprovedRunJob } from "../approved-run";
+import { APPROVED_RUN_MAX_MS, OUTPUT_MAX, approvedRunFence, approvedRunner, linuxPatternReads, reachFence, reachPolicy, type ApprovedRunJob } from "../approved-run";
 import { MossFence } from "../../fence/fence";
+import { personReadRules } from "../../fence/person-reads";
 import { botSandboxSettings } from "../../fence/sandbox-settings";
 import { botPaths } from "../paths";
 import { removeTemps, tempDir } from "./fixtures";
@@ -167,5 +168,57 @@ describe("the fence the daemon draws an allowed command's run from", () => {
     for (const d of reach.filesystem?.denyRead ?? []) expect(policy.denyRead).toContain(d);
     // The plain fence the node's own runner uses writes the whole home: wider than the bot's reach.
     expect(fence.policy(fence.contextFor?.(caller as never)).allowWrite).toContain(user);
+  });
+});
+
+describe("on Linux, the read-deny patterns are held as the bot's own Bash holds them", () => {
+  test("a person's pattern rule read-denies each place it names in the folders the run can write, found when it starts; other files stay readable", () => {
+    const user = realpathSync(tempDir());
+    const moss = join(user, ".moss");
+    const paths = botPaths(moss, "alpha");
+    const elsewhere = realpathSync(tempDir());
+    for (const d of [join(moss, "settings"), paths.scratch, paths.root, join(user, "project", "sub")]) mkdirSync(d, { recursive: true });
+    for (const f of [join(user, "project", ".env"), join(user, "project", "sub", ".env"), join(user, "project", "ok.txt"), join(paths.scratch, ".env"), join(elsewhere, ".env")]) writeFileSync(f, "dummy");
+    const fence = new MossFence({ os: "linux", home: user, mossHome: moss, temp: tempDir() });
+    const caller = { kind: "session", sessionId: "b_alpha", sessionKind: "bot", bot: "alpha" } as const;
+    const reach = botSandboxSettings(fence.forCaller(caller as never).policy(), { mossHome: moss, userHome: user, level: "automatic", ownFolders: [paths.scratch, paths.root], os: "linux", pathFolders: [] });
+    const rules = personReadRules({ user: ["Read(**/.env)"], userHome: user, sdkHome: join(moss, "sdk"), os: "linux" });
+    expect(rules.patterns).toHaveLength(1);
+    const ctx = fence.contextFor?.(caller as never);
+    const policy = approvedRunFence(fence, reach, () => rules, "linux").policy(ctx);
+    expect(policy.allowWrite).toContain(join(user, "project"));
+    for (const f of [join(user, "project", ".env"), join(user, "project", "sub", ".env"), join(paths.scratch, ".env")]) expect(policy.denyRead).toContain(f);
+    expect(policy.denyRead).not.toContain(join(user, "project", "ok.txt"));
+    // Outside the folders it can write, as for the bot's own Bash: not held by the command's sandbox.
+    expect(policy.denyRead).not.toContain(join(elsewhere, ".env"));
+    // Held by the places it names: the pattern itself is not given to bubblewrap, which can't match it.
+    expect(policy.denyRead).not.toContain(rules.patterns[0]!);
+    // macOS's fence holds the pattern itself.
+    expect(approvedRunFence(new MossFence({ os: "macos", home: user, mossHome: moss, temp: tempDir() }), reach, () => rules, "macos").policy(ctx).denyRead).toContain(rules.patterns[0]!);
+  });
+
+  test("a pattern with a fixed folder of its own outside the write roots is looked for there", () => {
+    const user = realpathSync(tempDir());
+    for (const d of [join(user, "keys", "a"), join(user, "w")]) mkdirSync(d, { recursive: true });
+    writeFileSync(join(user, "keys", "a", "x.pem"), "dummy");
+    writeFileSync(join(user, "keys", "a", "x.txt"), "dummy");
+    expect(linuxPatternReads([join(user, "keys", "**", "*.pem")], [join(user, "w")])).toEqual([join(user, "keys", "a", "x.pem")]);
+    // With no `**`, the walk goes only as deep as the pattern names.
+    mkdirSync(join(user, "keys", "a", "b"), { recursive: true });
+    writeFileSync(join(user, "keys", "a", "b", "y.pem"), "dummy");
+    const seen: string[] = [];
+    const fs = { kind: (p: string) => (p.endsWith(".pem") || p.endsWith(".txt") ? "file" as const : "dir" as const), list: (d: string) => { seen.push(d); return readdirSync(d); } };
+    expect(linuxPatternReads([join(user, "keys", "*", "*.pem")], [join(user, "w")], { fs })).toEqual([join(user, "keys", "a", "x.pem")]);
+    expect(seen).toEqual([join(user, "keys"), join(user, "keys", "a")]);
+  });
+
+  test("a walk past its bound hides the folders it didn't reach rather than leaving them unread-checked", () => {
+    const user = realpathSync(tempDir());
+    const w = join(user, "w");
+    for (const d of ["a/deep", "b/deep", "c"]) mkdirSync(join(w, d), { recursive: true });
+    const out = linuxPatternReads(["/**/.env"], [w], { bound: { maxVisited: 3 } });
+    expect(out.sort()).toEqual([join(w, "a"), join(w, "b"), join(w, "c")]);
+    // With room, nothing is hidden where no place matches.
+    expect(linuxPatternReads(["/**/.env"], [w])).toEqual([]);
   });
 });
