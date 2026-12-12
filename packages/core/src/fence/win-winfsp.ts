@@ -507,7 +507,13 @@ export function makeWinfspCheck(o: {
           await sleep(1_000);
           l = await look();
           v = winfspProblem({ installed: true, ...l });
-          if (v === null || repairEnded()) break;
+          if (v === null) break;
+          if (repairEnded()) {
+            // The repair stamps its end after its change: this look may have read the state from before it, so read once more.
+            l = await look();
+            v = winfspProblem({ installed: true, ...l });
+            break;
+          }
         }
       }
     }
