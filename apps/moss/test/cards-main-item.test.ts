@@ -2,7 +2,7 @@
 // its title, the ONE thing it asks about and its buttons; every other row sits behind "Show everything this approves", whole.
 // The "Always allow" sentence stays beside its button, in plain words (card-summary.ts `mainFieldNames`, `mainView`; sealed-pages.ts `ownCardPage`).
 import { describe, expect, test } from "bun:test";
-import { alwaysSentence, mainFieldNames, ruleSentence, summarize } from "../src/main/card-summary";
+import { alwaysSentence, HELD_RERUN_NOTE, HELD_RUNS_NOTE, mainFieldNames, ruleSentence, summarize } from "../src/main/card-summary";
 import { ownCardPage } from "../src/main/sealed-pages";
 
 const LONG = "/private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/clv-ui-opFplT/user/.acceptance/story_of_egypt.md";
@@ -214,10 +214,23 @@ describe("a command the bot does not wait for", () => {
   const bash = (tool: string, reason?: string) => ({ kind: "tool", bot: "alpha", fields: { title: text("Run a command?"), what: text(tool), detail: { type: "code" as const, code: JSON.stringify({ command: "git status" }) }, ...(reason === undefined ? {} : { reason: text(reason) }) } });
   test("its line carries the plain note at first look; an ordinary command has none", () => {
     const s = summarize(bash("Bash", held), "Alpha", "/Users/k")!;
-    expect(s.note).toBe("The bot isn't waiting: allowing sends it a message to run this once.");
+    expect(s.note).toBe(HELD_RERUN_NOTE);
     expect(summarize(bash("PowerShell", held), "Alpha", "/Users/k")!.note).toBeDefined();
     expect(summarize(bash("Bash", "Runs a shell command."), "Alpha", "/Users/k")!.note).toBeUndefined();
     expect(summarize(bash("Bash"), "Alpha", "/Users/k")!.note).toBeUndefined();
+  });
+  test("one that runs by itself once allowed: the note says so, and the card shows the folder it runs in above the command", () => {
+    const runs = "Runs a shell command. The bot didn't wait for this: if you allow it, it runs once, by itself, in the background, and the bot gets what it printed.";
+    const card = { kind: "tool", bot: "alpha", fields: {
+      title: text("Run a command?"), what: text("Bash"), command: { type: "code" as const, code: "make deploy" }, reason: text(runs),
+      detail: { type: "rows" as const, rows: [{ label: "Working folder", value: "/Users/k/.moss/scratch/alpha" }] },
+    } };
+    const s = summarize(card, "Alpha", "/Users/k")!;
+    expect(s.note).toBe(HELD_RUNS_NOTE);
+    expect(s.note).toBe("The bot isn't waiting: allowing runs this once, in the background, and sends the bot what it printed.");
+    expect(s.preview).toMatchObject({ kind: "lines", label: "In ~/.moss/scratch/alpha", lines: ["make deploy"] });
+    // The folder row is one of the card's main items, beside the command (drawn as rows wherever the card is drawn).
+    expect(mainFieldNames((n) => n in card.fields)).toEqual(["command", "detail", "reason"]);
   });
 });
 
