@@ -91,6 +91,9 @@ const KEPT: string[] = [
   "window: the test's size let go",
   "window: the test seam says the main window is in front",
   "window: the test seam closes the main window",
+  "window: the test seam reads the main window: shown no, minimized no, focused no, offscreen yes, painting yes, frame rate 60, throttled no, bounds 236,77 1032x775, display 1512x982 at 0,0 scale 2",
+  "window: the test seam reads the main window: shown yes, minimized no, focused yes, offscreen no, painting n/a, frame rate n/a, throttled yes, bounds -1440,-120 800x600, display 2560x1440 at -2560,0 scale 1.5",
+  "window: the test seam reads the main window: none",
   "window: moved by its title area, from (10, 20) to (-4, 8)",
   "window: shown invisible while headless (the sealed smoke's input routing: opacity 0, ignores the mouse)",
   "window: visible-on-xvfb: :99 is served by Xvfb; the host's surfaces are real visible windows",
@@ -409,7 +412,7 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "index.ts": 184, "overlap.ts": 1, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "index.ts": 186, "overlap.ts": 1, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 17, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 13, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });

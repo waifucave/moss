@@ -2547,8 +2547,9 @@ function startFrontSeam(): void {
 }
 
 /** A test-marked build's stand-in for the user closing and reopening the main window (the background part's row): the file named
- *  by MOSS_TEST_WINDOW_FILE holds `close <n>`, `open <n>` or `move <x> <y>`, read every 100 ms; a new line closes the main window, opens it
- *  again (as the tray's Open does) or puts it at a place. Compiled out of a release (the marker gate's TEST_ONLY_APP_STRINGS checks it). */
+ *  by MOSS_TEST_WINDOW_FILE holds `close <n>`, `open <n>`, `move <x> <y>` or `state <n>`, read every 100 ms; a new line closes the main window,
+ *  opens it again (as the tray's Open does), puts it at a place, or says in the log how Electron has it. Compiled out of a release (the
+ *  marker gate's TEST_ONLY_APP_STRINGS checks it). */
 function startWindowSeam(): void {
   if ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") && headless && process.env.MOSS_TEST_WINDOW_FILE) {
     const file = process.env.MOSS_TEST_WINDOW_FILE;
@@ -2568,6 +2569,18 @@ function startWindowSeam(): void {
         // so the drag reads it in the window's own coordinates, right only with the window at the screen's origin).
         const m = /^move (-?\d+) (-?\d+)(?: \d+)?$/.exec(word);
         if (m !== null && mainWindow !== undefined && !mainWindow.isDestroyed()) { mainWindow.setPosition(Number(m[1]), Number(m[2])); log(`window: the test seam moves the main window to (${m[1]}, ${m[2]})`); }
+      } else if (word.startsWith("state")) {
+        // `state <n>`: the main window as Electron has it, in one line, read only (a press row whose page never reads itself visible
+        // prints it). Painting and the frame rate are an offscreen window's own; a window drawn on the screen says n/a for both.
+        const w = mainWindow;
+        const yes = (v: boolean): string => (v ? "yes" : "no");
+        if (w === undefined || w.isDestroyed()) log("window: the test seam reads the main window: none");
+        else {
+          const b = w.getBounds();
+          const d = screen.getDisplayMatching(b);
+          const off = w.webContents.isOffscreen();
+          log(`window: the test seam reads the main window: shown ${yes(w.isVisible())}, minimized ${yes(w.isMinimized())}, focused ${yes(w.isFocused())}, offscreen ${yes(off)}, painting ${off ? yes(w.webContents.isPainting()) : "n/a"}, frame rate ${off ? w.webContents.getFrameRate() : "n/a"}, throttled ${yes(w.webContents.getBackgroundThrottling())}, bounds ${b.x},${b.y} ${b.width}x${b.height}, display ${d.bounds.width}x${d.bounds.height} at ${d.bounds.x},${d.bounds.y} scale ${d.scaleFactor}`);
+        }
       }
     }, 100).unref?.();
   }
