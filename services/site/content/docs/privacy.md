@@ -48,7 +48,7 @@ There is no switch for search alone. To stop it, turn off the *Web search and fe
 moss plugin disable moss/web
 ```
 
-That turns off reading web pages too. A page a bot reads, and a picture or video it saves from the web, is fetched straight from your computer, not through anyone.
+That turns off reading web pages too. A page a bot reads, and a picture or video it saves from the web, is fetched straight from your computer, not through anyone. A video from a video site (YouTube, TikTok and the like) is fetched by a program that comes with MOSS (yt-dlp), also straight from your computer, with none of your sign-ins used.
 
 ## Updates come from GitHub
 

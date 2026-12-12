@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
-import { fileDuration, IMAGE_MAX_BYTES, videoCapBytes, WEB_FETCH_TOTAL_MS } from "../src/media";
+import { fileDuration, IMAGE_MAX_BYTES, videoCapBytes, videoLimitBytes, WEB_FETCH_TOTAL_MS } from "../src/media";
 import type { ResourceLinkItem } from "../src/core-contract";
 import { webTools, type CoreFetch, type ToolResult } from "../src/tools";
 
@@ -157,11 +157,17 @@ describe("WebFetch on a media address", () => {
     expect(files()).toEqual([]);
   });
 
-  test("maxVideoMB is 1024 by default and held to 1 to 2048", () => {
-    expect(videoCapBytes(undefined)).toBe(1024 * 1024 * 1024);
+  test("maxVideoMB is no limit by default; a number is the person's own limit, and the core's 2 GiB still holds a direct save", () => {
+    const GiB2 = 2 * 1024 ** 3;
+    expect(videoLimitBytes(undefined)).toBeUndefined();
+    expect(videoLimitBytes(0)).toBeUndefined();
+    expect(videoLimitBytes(-3)).toBeUndefined();
+    expect(videoLimitBytes("512")).toBe(512 * 1024 * 1024);
+    expect(videoLimitBytes(99_999)).toBe(99_999 * 1024 * 1024);
+    expect(videoCapBytes(undefined)).toBe(GiB2);
+    expect(videoCapBytes(0)).toBe(GiB2);
     expect(videoCapBytes("512")).toBe(512 * 1024 * 1024);
-    expect(videoCapBytes(99_999)).toBe(2048 * 1024 * 1024);
-    expect(videoCapBytes(-3)).toBe(1024 * 1024 * 1024);
+    expect(videoCapBytes(99_999)).toBe(GiB2);
   });
 });
 
@@ -248,11 +254,11 @@ describe("WebFetch on a page with media", () => {
     expect(files()).toEqual([]);
   });
 
-  test("a page with no media says which sites need an extractor", async () => {
+  test("a page with no media says none was found, and (with no video tools in this build) nothing else", async () => {
     const { tools } = fake({ "https://plain.example/": () => html("") });
     const r = await tools.call("WebFetch", { url: "https://plain.example/" }, plain);
     expect(textOf(r)).toContain("Media: none found");
-    expect(textOf(r)).toContain("YouTube, TikTok, Instagram, X");
+    expect(textOf(r)).not.toContain("aren't installed");
   });
 
   test("media all also saves what main holds, the largest srcset entry, up to 10 images", async () => {
