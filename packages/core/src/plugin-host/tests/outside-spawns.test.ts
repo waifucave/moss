@@ -424,6 +424,35 @@ describe("outside.spawn: a plugin talks to a program the engine runs", () => {
     expect(await proc.exited).toEqual({ code: 0, signal: null });
   });
 
+  test("a run holds O(1) however many reads it has had: 20,000 small pieces add no reaction to its end, and at most one exit hook is pending", async () => {
+    const r = rig();
+    const { p } = await r.start();
+    const proc = await p.outside!.spawn("cat", [], { name: "cat" });
+    const child = r.world.children[0]!;
+    const run = r.spawns.runForTest("pa", "cat")!;
+    // What a read adds to a run's `ended` promise is counted: each `then` on it (an `await` makes one) is a reaction held until the program ends.
+    let reactions = 0;
+    const ended = run.ended as Promise<unknown>;
+    const then = ended.then.bind(ended);
+    ended.then = ((...a: Parameters<typeof then>) => { reactions++; return then(...a); }) as typeof ended.then;
+    const pieces = 20_000;
+    for (let i = 0; i < pieces; i++) child.emit(fill(64, i & 255));
+    const out = reader(proc.stdout);
+    let hooks = 0;
+    const watch = setInterval(() => { if (run.onExit !== undefined) hooks = Math.max(hooks, 1); }, 1);
+    const got = await out.readUntil(pieces * 64);
+    clearInterval(watch);
+    expect(got.length).toBe(pieces * 64);
+    expect(out.pieces.length).toBeGreaterThanOrEqual(pieces);
+    expect(reactions).toBeLessThanOrEqual(2);
+    expect(hooks).toBeLessThanOrEqual(1);
+    // Its end settles the hook it has, and nothing is left.
+    child.exit(0);
+    expect((await out.next()).done).toBe(true);
+    expect(await proc.exited).toEqual({ code: 0, signal: null });
+    expect(run.onExit).toBeUndefined();
+  }, 60_000);
+
   test("a spawn that cannot launch is refused with why, and nothing is left running under its name", async () => {
     const r = rig();
     const { p } = await r.start();
@@ -489,6 +518,17 @@ describe("outside.spawn: attachments", () => {
     expect(gone.code).toBeNull();
     expect(gone.why).toContain("the plugin cancelled the stream: done reading");
     expect(r.spawns.has("pa", "cat")).toBe(true);
+  });
+
+  test("another plugin's outside.stop of the same name stops nothing of this one's", async () => {
+    const r = rig({ declared: [{ name: "cat", program: "cat" }] });
+    const { p, q } = await r.start();
+    await p.outside!.spawn("cat", [], { name: "cat" });
+    await q.outside!.stop("cat");
+    await Bun.sleep(60);
+    expect(r.spawns.has("pa", "cat")).toBe(true);
+    expect(r.world.children[0]!.signals).toEqual([]);
+    expect(r.serverStops).toEqual(["qa/cat"]);
   });
 
   test("restart: true stops the run first and starts afresh: a new process, the old one signalled, the old attachment aborted", async () => {

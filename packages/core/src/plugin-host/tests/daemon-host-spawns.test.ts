@@ -12,6 +12,7 @@ import { FakeApprovalBroker } from "../../contracts/fakes/approval-broker";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { openPluginRegistry } from "../../registry/open";
+import { streamsApi } from "../../streams/api";
 import { startPluginHost } from "../daemon-host";
 
 const temps: string[] = [];
@@ -141,6 +142,58 @@ describe("a plugin's spawned program, through the daemon's plugin host", () => {
     } finally {
       await t.close();
     }
+  }, 60_000);
+
+  const spawnPid = (lines: string[]): number | undefined => {
+    const m = lines.map((l) => /spawn echo started \(pid (\d+)\)/.exec(l)).find((x) => x !== null);
+    return m === undefined || m === null ? undefined : Number(m[1]);
+  };
+
+  test("a host half that stopped (the plugin stays on) ends its program: the daemon's hook on the host's stopped state", async () => {
+    const t = await boot();
+    try {
+      expect(await t.talk()).toBe(true);
+      const pid = spawnPid(t.lines)!;
+      expect(alive(pid)).toBe(true);
+      await t.ph.host.stop("talker", "stopped by the test");
+      expect(t.opened.registry.get("talker")?.enabled).toBe(true);
+      expect(await until(() => !alive(pid))).toBe(true);
+      expect(t.lines.some((l) => l.includes("spawn echo stopped") && l.includes("its host half stopped"))).toBe(true);
+    } finally {
+      await t.close();
+    }
+  }, 60_000);
+
+  test("a host half that restarts keeps its program: the same pid, and its next spawn attaches to it", async () => {
+    const t = await boot();
+    try {
+      expect(await t.talk()).toBe(true);
+      const pid = spawnPid(t.lines)!;
+      await t.ph.host.restart("talker");
+      await Bun.sleep(300);
+      expect(alive(pid)).toBe(true);
+      expect(t.lines.some((l) => l.includes("spawn echo stopped"))).toBe(false);
+      // The new host half attaches to the program that kept running (a second `started` line would mean a second program).
+      expect(await t.talk()).toBe(true);
+      expect(t.lines.filter((l) => /spawn echo started/.test(l)).length).toBe(1);
+      expect(alive(pid)).toBe(true);
+    } finally {
+      await t.close();
+    }
+  }, 60_000);
+
+  test("after the plugin host closes, the outside/ offer is withdrawn: opening one of its streams is not found", async () => {
+    const t = await boot();
+    expect(await t.talk()).toBe(true);
+    const hub = t.ph.streams;
+    expect(hub.offerFor("outside/abc/out")).toBeDefined();
+    await t.close();
+    expect(hub.offerFor("outside/abc/out")).toBeUndefined();
+    const api = streamsApi({ hub });
+    const ctx = { pluginId: "talker", process: "own", caller: { kind: "user", client: "app" }, record: { granted: [] }, path: "streams.fromEngine" } as never;
+    let code = "";
+    try { api["streams.fromEngine"]!(ctx, ["outside/abc/out", {}, () => {}]); } catch (e) { code = (e as { code?: string }).code ?? String(e); }
+    expect(code).toBe("not_found");
   }, 60_000);
 
   test("closing the plugin host ends every program", async () => {

@@ -89,6 +89,9 @@ interface Run {
   /** Set once it ended. */
   exit?: { code: number | null; signal: string | null };
   ended: Promise<{ code: number | null; signal: string | null }>;
+  /** The one read in flight asks to be told when the program ends (its drain grace starts then): one slot per run, set while a read
+   *  waits and cleared when it settles, so a run holds O(1) however many reads it has had. */
+  onExit?: () => void;
 }
 
 /** One host half's hold on a spawn's input and output: its two streams. Each `spawn` call makes one. */
@@ -193,6 +196,12 @@ export class PluginSpawns {
   /** The pid of a running spawn (tests and the log). */
   pidOf(pluginId: string, name: string): number | undefined {
     return this.#spawns.get(keyOf(pluginId, name))?.run?.child.pid;
+  }
+
+  /** Tests only: a spawn's current run, to count what it holds (its `ended` promise and its one exit slot). */
+  runForTest(pluginId: string, name: string): { ended: Promise<unknown>; onExit: (() => void) | undefined } | undefined {
+    const run = this.#spawns.get(keyOf(pluginId, name))?.run;
+    return run === undefined ? undefined : { ended: run.ended, get onExit() { return run.onExit; } };
   }
 
   /** The pids of the running spawns of `pluginId` and of its children (a removal waits for them to end). */
@@ -430,13 +439,25 @@ export class PluginSpawns {
   /** The program's next bytes, or null at the end of its output. While it runs, a read waits as long as the program does; once it
    *  has ended, a read waits only the grace for more (a grandchild that still holds the pipe is not waited for). */
   #read(run: Run): Promise<Uint8Array | null> {
-    const read = run.stdout.take();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const idle = run.ended.then(() => new Promise<null>((resolve) => {
-      timer = setTimeout(() => resolve(null), this.#o.drainMs ?? OUTPUT_DRAIN_MS);
-      (timer as { unref?: () => void }).unref?.();
-    }));
-    return Promise.race([read, idle]).finally(() => clearTimeout(timer));
+    return new Promise((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let over = false;
+      const finish = (v: Uint8Array | null) => {
+        if (over) return;
+        over = true;
+        if (timer !== undefined) clearTimeout(timer);
+        if (run.onExit === startGrace) run.onExit = undefined;
+        resolve(v);
+      };
+      const startGrace = () => {
+        if (over || timer !== undefined) return;
+        timer = setTimeout(() => finish(null), this.#o.drainMs ?? OUTPUT_DRAIN_MS);
+        (timer as { unref?: () => void }).unref?.();
+      };
+      void run.stdout.take().then(finish);
+      if (run.exit !== undefined) startGrace();
+      else run.onExit = startGrace;
+    });
   }
 
   /** An attachment of a run that ended, whose output is over: forgotten. */
@@ -460,10 +481,12 @@ export class PluginSpawns {
     void child.exited.then((code) => {
       run.exit = { code, signal: code === null ? (child.exitSignal?.() ?? null) : null };
       finish(run.exit);
+      run.onExit?.();
       this.#exited(s, run);
     }, () => {
       run.exit = { code: null, signal: null };
       finish(run.exit);
+      run.onExit?.();
       this.#exited(s, run);
     });
     for (const w of s.waiters.splice(0)) w.resolve();

@@ -354,7 +354,8 @@ function readableWatch(t: StreamsTransport, path: string, args: unknown[], at: n
     const listener = (raw: unknown) => {
       const e = raw as StreamReadEvent;
       if (e.type === "opened" && incoming === undefined && typeof e.id === "string") {
-        // The reader leaving is told to the plugin's own listener too, as an abort of its own making.
+        // The reader leaving is told to the plugin's own listener too, as an abort of its own making: every reader's `onEvent` hears one
+        // `aborted` (reason "the plugin cancelled the stream: <why>") when its stream is cancelled from this side.
         incoming = new Incoming(t, e.id, finish, (why) => {
           try {
             onEvent?.({ type: "aborted", id: e.id, reason: `the plugin cancelled the stream: ${why}` });
