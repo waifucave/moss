@@ -129,6 +129,9 @@ export const PluginDetail = PluginSummary.extend({
   logTail: z.array(utf16(4000)).max(200),
   /** Computers ticked for `chosen` and for its local servers (§5.2, §9.1), by server name; `*` is its host half. */
   computers: z.record(z.string(), z.array(ComputerName)).optional(),
+  /** The computer the OK this computer holds for the plugin came from, when it was carried with the synced plugin list
+   *  and not given here ("OK'd on <computer>"); absent for an OK given on this computer. */
+  okFrom: ComputerName.optional(),
   pinned: z.boolean(),
 });
 export type PluginDetail = z.infer<typeof PluginDetail>;

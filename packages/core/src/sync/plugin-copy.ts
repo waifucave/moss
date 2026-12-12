@@ -11,7 +11,9 @@
 // bundled, not a development folder), and only while its tree is still the one asked for. It serves only the files the
 // tree hash lists, read under the folder's real path, within the install's caps. The receiving side (`linkCopier`)
 // writes them into a staging folder, checks each file's size and SHA-256, and the install then checks the whole tree
-// hash against the synced record before anything lands; the plugin lands `found`, behind that computer's own OK card.
+// hash against the synced record before anything lands; the plugin lands `found`, behind that computer's own OK card
+// (or counted OK'd when the record carries the person's OK for that tree, `synced-list.ts`). An update to a tree the
+// record carries an OK for is copied the same way and replaces the old tree only after the same check.
 import { chmodSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readSync, realpathSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, resolve, sep } from "node:path";

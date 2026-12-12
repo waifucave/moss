@@ -6,7 +6,9 @@
 // * `indexes.json`: the indexes the user added (by URL), the plugins pinned here, updates coming up, and what a plugin
 //   whose folder went left (`leftovers.ts`);
 // * `synced.json`: the synced plugin list as this computer last wrote or received it (`synced-list.ts`): one record
-//   per top-level plugin, the stream's values. It never holds an OK: what runs here is decided by `installed.json`.
+//   per top-level plugin, the stream's values. Its records can carry the OK another computer gave (`ok`), but that never
+//   decides what runs here: a computer counts it only after checking the files it holds (below), and what runs is
+//   decided by `installed.json`. The entries also keep, beside each record, where an OK that was carried came from.
 // A child's id names a file with `--` for its `/` (§5.1). Writes go through a temporary file and a rename.
 //
 // The rule a future sync of `installed.json` must keep (lane J's question; nothing syncs it yet): an OK is given on a
@@ -15,8 +17,12 @@
 // decides what runs (the registry's approval, the MCP ticks migration, `#okd`, `#runsHere`) may treat a synced-in
 // record as approved. Only `approved: true` approves an input (`core.ts`): the bundled and development-folder paths,
 // and the user's answer on the OK card; anything else, a record with no OK of its own here included, waits.
-// The synced list (`synced-list.ts`) keeps this rule: its records carry no OK, refusal or held card at all, and a record
-// that arrives installs here as `found`, behind this computer's own OK card.
+// The synced list (`synced-list.ts`) keeps this rule with one exception, the owner's word of 2026-12-12 ("carry the OK"): a
+// record carries no refusal or held card, and one that arrives installs here as `found`, behind this computer's own OK
+// card, UNLESS it carries the person's OK for the tree (`ok`: "OK'd for <tree hash> on <device>") from one of their
+// computers now. Then, only if the files here hash (computed here, from the folder) to that tree, this computer writes
+// the same OK a local one writes (`RegistryCore.approveCarried`); a different tree, or a revoked or unknown device,
+// counts for nothing and the card still asks.
 //
 // The fence keeps sessions out of `plugins-state/`; past it (#197's review), each file is schema-checked and, with a key
 // from the secret store, carries an HMAC-SHA256 over its name, its write counter and its body. The counters live in the

@@ -11,20 +11,35 @@
 //
 // A removal syncs as a delete; what the plugin keeps of the user's (its data folder) stays under its id on each computer.
 //
-// Never in a record: an OK, a refusal or a held card (the rule in `state.ts`'s header: an OK is given on a computer for a
-// tree, so a record from another computer is never an OK here); development folders (`moss plugin dev`), which are this
-// computer's; pins (`plugin.pin`, this computer's record); data folders; OK snapshots; the adult confirmation; a
-// plugin's secrets (the keys' own sync); the paths a wrapped server reads on the computer that wrapped it.
+// The one thing about an OK that travels (the owner's word of 2026-12-12, "carry the OK"): `ok`, "OK'd for <tree hash> on
+// <device>", written by a computer that holds the person's OK for the plugin's tree (given on it, or itself carried: they
+// are all the person's computers) and kept when another computer rewrites the record. A computer counts it only when the
+// files it holds hash HERE (computed from the folder on disk, never read off the record) to that tree and `device` is one
+// of the person's computers now (a revoked or unknown device, or a phone, counts for nothing); it then holds the same
+// OK a local one writes (`RegistryCore.approveCarried`), no card, and the Plugins page says where it came from.
+//
+// Never in a record: a refusal, a held card or the OK's snapshot; development folders (`moss plugin dev`), which are this
+// computer's; pins (`plugin.pin`, this computer's record); data folders; the adult confirmation (this computer's own,
+// and it still holds a plugin off here); a plugin's secrets (the keys' own sync); the paths a wrapped server reads on
+// the computer that wrapped it. A refusal given here for a tree stands over a carried OK for it.
 //
 // Applying a record that arrives (`apply`):
 // * from an index or npm: installed here from its source PINNED to the record's tree hash, through the same staging,
 //   validation and folder read as `plugin.install`; a hash that doesn't match is refused, nothing is installed, and the
-//   reason is kept and shown (`problems`, `show`). It lands `found`: it waits for THIS computer's own OK card.
+//   reason is kept and shown (`problems`, `show`). It lands `found` and waits for THIS computer's own OK card, unless the
+//   record carries an OK for that tree that counts here (above).
 // * a local plugin (wrapped, hand-made, bot-written) has no source to fetch: its tree is copied over the link from the
 //   computer that wrote the record, else the one that passed it on (`copyFrom`, `sync/plugin-copy.ts`), checked against
 //   the record's tree hash the same way; without `copyFrom`, it waits, shown.
 // * bundled: already on every computer; only its switches apply.
-// * a plugin already here at another tree: held, shown (an update is the user's click on this computer, §5.1).
+// * a plugin already here at another tree: when the record carries an OK for the new tree that counts here, the new tree
+//   is staged the same way (index and npm pinned to the tree, a local one copied from the computer that wrote the record,
+//   else the one that passed it on), its hash computed here and checked before the swap, and put in the old one's place
+//   (`replaceStaged`); any failure leaves the old tree in place and working, the reason shown, and a computer that is
+//   off is waited for ("updates when <computer> is back", tried again when its link is up). A pinned plugin is not
+//   moved (the pin is this computer's). With no OK for the new tree: held, shown, naming the action that works (the
+//   update card for an index or npm plugin; for a local one `plugin.update` copies the tree, hash-checked, and asks on
+//   this computer's own OK card, `updateHeld`).
 // * a device in its `optedOut`: nothing is installed here.
 // * a delete: the plugin is removed here as `plugin.remove` removes it, its data folder kept (`remove`).
 // What can't be applied is kept (`problems`) and posted as an engine notice (`notices`, kind `plugin-sync`). `apply`
@@ -36,7 +51,9 @@ import { ContractError } from "../contracts/common";
 import type { PluginRecord } from "../contracts/plugin-registry";
 import { parentOf } from "../contracts/plugin-registry-rules";
 import { pluginMcpServerKey } from "../runtime-sdk/turn-loop/plugin-mcp";
-import { installStaged, installStagingDir, newStage, type InstallTarget } from "./install-folder";
+import { installStaged, installStagingDir, manifestVersion, newStage, replaceStaged, type InstallTarget } from "./install-folder";
+import { validatePluginFolder } from "./validate";
+import { folderTreeHash } from "./tree";
 import { INDEX_MAX_BYTES, IndexClient } from "./indexes/client";
 import { stageIndexVersion } from "./indexes/install";
 import { npmMetadata, npmVersionOf, stageNpmVersion } from "./indexes/npm";
@@ -76,7 +93,7 @@ export interface RecordChanges {
 
 export interface SyncedPluginListOptions {
   registry: RegistryCore;
-  folders: Pick<PluginFolders, "installed">;
+  folders: Pick<PluginFolders, "installed" | "updated" | "refresh">;
   store: { loadSynced?(): SyncedListFile; saveSynced?(s: SyncedListFile): void };
   /** The MOSS home (the plugins folder and the install staging folder are in it). */
   home: string;
@@ -92,6 +109,11 @@ export interface SyncedPluginListOptions {
   copyFrom?: (o: { id: string; treeHash: string; from: string; into: string }) => Promise<string>;
   /** This computer's ticks of local MCP servers (`computers/mcp-ticks.ts` through the node's `mcpTicks`). */
   ticks?: { set(server: string, on: boolean): void };
+  /** A computer of the person's by device id: its name in the folder tree, and whether it is one now (runs the core, not
+   *  revoked, never a phone or a browser: `isSyncComputer`). Absent, a carried OK counts for nothing. */
+  computer?: (device: string) => { name: string; paired: boolean } | undefined;
+  /** Whether the plugin is pinned here (`plugin.pin`, this computer's own): a pinned plugin is never moved by a record. */
+  pinned?: (id: string) => boolean;
   /** Shows the person why a record didn't apply here (a hash that doesn't match, a copy that failed). */
   show?: (pluginId: string, why: string) => void;
   /** The engine's notices (`engine-notices/store.ts`): each refusal is one there, per plugin. */
@@ -101,6 +123,19 @@ export interface SyncedPluginListOptions {
 
 /** Whether the plugin's current tree is OK'd on THIS computer (its own OK here, never a record's). */
 export const okdHere = (r: Pick<PluginRecord, "okHash" | "treeHash">): boolean => r.okHash !== undefined && r.okHash === r.treeHash;
+
+/** The plugin's name as a line of text (its `en` text for a translated name). */
+function nameOf(r: Pick<PluginRecord, "id" | "name">): string {
+  const n = r.name as string | { en?: string } | undefined;
+  return typeof n === "string" ? n : n?.en ?? r.id;
+}
+
+/** Every computer a local plugin's tree could be copied from is off. */
+class PeerOffline extends Error {
+  constructor(message: string, readonly devices: string[]) {
+    super(message);
+  }
+}
 
 /** The synced plugin list on one computer: the `RecordSource` the stream reads and applies into. */
 export class SyncedPluginList implements RecordSource<SyncedPlugin> {
@@ -116,6 +151,8 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
   readonly #chains = new Map<string, Promise<void>>();
   /** The ticks set here last, by server key, so a change is set once. */
   readonly #ticked = new Map<string, boolean>();
+  /** Plugins whose update waits for a computer that is off (`PeerOffline`), by the computers it waits for. */
+  readonly #waiting = new Map<string, Set<string>>();
   #offs: (() => void)[] = [];
 
   constructor(o: SyncedPluginListOptions) {
@@ -183,7 +220,16 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
       return;
     }
     const was = this.#file.plugins[id];
-    this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: { value, ...(was?.here === true ? { here: true as const } : {}), ...(was?.heldAt !== undefined ? { heldAt: was.heldAt } : {}), from: from.via } } });
+    this.#save({
+      ...this.#file,
+      plugins: {
+        ...this.#file.plugins,
+        [id]: {
+          value, ...(was?.here === true ? { here: true as const } : {}), ...(was?.heldAt !== undefined ? { heldAt: was.heldAt } : {}),
+          from: from.via, writer: from.writer, ...(was?.okFrom !== undefined ? { okFrom: was.okFrom } : {}),
+        },
+      },
+    });
     // Until its reconcile runs, this computer's own reading of the plugin is never sent over the record that arrived.
     this.#pending.add(id);
     // The install here (a download, a copy) runs after: the stream's `apply` never waits on it.
@@ -262,6 +308,8 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
       if (this.#applying.has(r.id) || this.#pending.has(r.id)) continue;
       const entry = this.#file.plugins[r.id];
       const prev = entry?.value;
+      // The OK carried here counts only while the OK here is still for its tree, and never over a refusal given here.
+      if (entry?.okFrom !== undefined && (r.state === "refused" || r.okHash !== entry.okFrom.treeHash)) this.#setOkFrom(r.id, undefined);
       if (entry?.heldAt !== undefined && r.treeHash === prev?.treeHash) {
         // The tree held back is here now (updated to the record's): the record applies again, its switches included.
         this.#pending.add(r.id);
@@ -275,7 +323,9 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
       // differently: who, a found folder, a wrapped item), so only what the person changes here is read back. A tree
       // that moved on here is this computer's to send whole.
       const same = prev !== undefined && prev.source !== "bundled" && prev.treeHash === r.treeHash;
-      const v = held || same ? withTreeOf(this.#derive(r, recs, prev, prev!.rank), prev!) : this.#derive(r, recs, prev, prev?.rank ?? next);
+      const base = held || same ? withTreeOf(this.#derive(r, recs, prev, prev!.rank), prev!) : this.#derive(r, recs, prev, prev?.rank ?? next);
+      const ok = this.#okOf(r, entry, prev, held);
+      const v: SyncedPlugin = ok === undefined ? base : { ...base, ok };
       if (prev === undefined) next += 1;
       const here = entry?.here === true;
       if (prev !== undefined && canonicalJson(prev) === canonicalJson(v)) {
@@ -286,6 +336,21 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
       this.#write(r.id, v, held ? entry!.heldAt : undefined);
       this.#applyTicks(r.id);
     }
+  }
+
+  /** The OK the record carries, as this computer writes it: the record's own while it is for the record's tree (a switch
+   *  flipped here never rewrites who OK'd it, and two computers never trade the device back and forth); this computer's
+   *  OK for its tree when the record has none (its device the computer a carried OK came from, else this one). A tree
+   *  held back here carries only the record's: this computer's OK for its older tree is never sent over the newer one.
+   *  A refusal or a waiting card here strips nothing. */
+  #okOf(r: PluginRecord, entry: SyncedListFile["plugins"][string] | undefined, prev: SyncedPlugin | undefined, held: boolean): SyncedPlugin["ok"] {
+    if (held) return prev?.ok;
+    const t = r.treeHash;
+    if (t === undefined || r.source === "bundled") return undefined;
+    if (prev?.ok?.treeHash === t) return prev.ok;
+    if (!okdHere(r) || r.state === "refused") return undefined;
+    const from = entry?.okFrom;
+    return { treeHash: t, device: from !== undefined && from.treeHash === t ? from.device : this.#o.self().device };
   }
 
   /** The record of a plugin held here, as its folder and the user's switches show it now. */
@@ -323,8 +388,37 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
 
   /** An entry as written, keeping the computer that sent the record here last. */
   #keep(id: string, e: SyncedListFile["plugins"][string]): SyncedListFile["plugins"][string] {
-    const from = this.#file.plugins[id]?.from;
-    return from === undefined ? e : { ...e, from };
+    const was = this.#file.plugins[id];
+    return {
+      ...e,
+      ...(was?.from !== undefined ? { from: was.from } : {}),
+      ...(was?.writer !== undefined ? { writer: was.writer } : {}),
+      ...(e.okFrom === undefined && was?.okFrom !== undefined ? { okFrom: was.okFrom } : {}),
+    };
+  }
+
+  /** Where a record that arrived came from, as `apply` kept it: for a retry that has no arrival in hand. */
+  #storedFrom(id: string): RecordFrom | undefined {
+    const e = this.#file.plugins[id];
+    const writer = e?.writer ?? e?.from;
+    const via = e?.from ?? e?.writer;
+    return writer !== undefined && via !== undefined ? { writer, via } : undefined;
+  }
+
+  /** The OK this computer holds for the plugin's tree because a record carried it, and the computer it came from (the
+   *  Plugins page's "OK'd on <computer>"): only while the OK here is still for that tree, and never for a local OK. */
+  okFromOf(id: string): string | undefined {
+    const f = this.#file.plugins[id]?.okFrom;
+    const r = this.#o.registry.get(id);
+    if (f === undefined || r === undefined || !okdHere(r) || r.state === "refused" || r.okHash !== f.treeHash) return undefined;
+    return this.#o.computer?.(f.device)?.name ?? "another-computer";
+  }
+
+  #setOkFrom(id: string, okFrom: { treeHash: string; device: string } | undefined): void {
+    const e = this.#file.plugins[id];
+    if (e === undefined || JSON.stringify(e.okFrom) === JSON.stringify(okFrom)) return;
+    const { okFrom: _drop, ...rest } = e;
+    this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: okFrom === undefined ? rest : { ...rest, okFrom } } });
   }
 
   #save(file: SyncedListFile): void {
@@ -371,12 +465,14 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
   }
 
   /** Brings this computer in line with the record (an install pinned to its tree, its switches, its place). */
-  async #reconcile(id: string, from?: RecordFrom): Promise<void> {
+  async #reconcile(id: string, arrived?: RecordFrom): Promise<void> {
     const e = this.#file.plugins[id];
     if (e === undefined) {
       this.#pending.delete(id);
       return;
     }
+    const from = arrived ?? this.#storedFrom(id);
+    this.#waiting.delete(id);
     const v = e.value;
     const r0 = this.#o.registry.get(id);
     this.#applying.add(id);
@@ -385,7 +481,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
         // Opted out here: nothing of it is installed on this computer, and one that is goes (its data kept). The record
         // stays in the list, not in place here, so this removal is never sent as the plugin's.
         this.#problems.delete(id);
-        this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: this.#keep(id, { value: v }) } });
+        if (!this.#stale(id, v)) this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: this.#keep(id, { value: v }) } });
         if (r0 !== undefined && r0.source !== "bundled" && !r0.dev) await this.#removeHere(id);
         return;
       }
@@ -404,13 +500,16 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
         r = await this.#install(id, v, from);
         if (r === undefined) return;
       } else if (r.treeHash !== v.treeHash) {
-        // Another tree than this computer's (an update made on another computer): held back until the person updates it
-        // here. Its switches and scopes still apply; this computer's tree stays as it is.
-        this.#applySwitches(id, v);
-        this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: this.#keep(id, { value: v, heldAt: r.treeHash }) } });
-        this.#problem(id, `another computer has version ${v.version ?? "?"} of it; this computer has ${r.version}. Update it here from Plugins`);
-        return;
+        // Another tree than this computer's (an update made on another computer): put in place when the record carries an
+        // OK for it that counts here; else, or when that can't be done now, held back with this computer's tree as it is.
+        // Its switches and scopes still apply.
+        if (!(await this.#follow(id, r, v, from))) return;
+        r = this.#o.registry.get(id);
       }
+      await this.#countOk(id, v);
+      // A newer record arrived while this one was being applied: its own apply (queued behind this) settles it; this
+      // one's values are never written over it.
+      if (this.#stale(id, v)) return;
       this.#applySwitches(id, v);
       this.#problems.delete(id);
       this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: this.#keep(id, { value: v, here: true }) } });
@@ -422,6 +521,11 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     this.#applyTicks(id);
     // What can't take the record's values here (a switch MOSS's own plugin keeps) is read back and sent as it is.
     this.refreshLocal();
+  }
+
+  /** The entry holds a newer record than `v` (one arrived while `v` was being applied). */
+  #stale(id: string, v: SyncedPlugin): boolean {
+    return this.#file.plugins[id]?.value !== v;
   }
 
   #applySwitches(id: string, v: SyncedPlugin): void {
@@ -490,8 +594,214 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     }
   }
 
+  /** The OK a record carries, if it counts here: for the record's own tree, and named by one of the person's computers now
+   *  that isn't this one (this computer's own OK is the registry's state, never a record's). */
+  #carried(v: SyncedPlugin): { device: string; name: string } | undefined {
+    const ok = v.ok;
+    if (ok === undefined || v.source === "bundled" || v.treeHash === undefined || ok.treeHash !== v.treeHash) return undefined;
+    if (ok.device === this.#o.self().device) return undefined;
+    const c = this.#o.computer?.(ok.device);
+    return c !== undefined && c.paired ? { device: ok.device, name: c.name } : undefined;
+  }
+
+  /** Counts a carried OK here: this computer holds the OK for the tree when the record carries one that counts
+   *  (`#carried`) and the files here, hashed now from the folder on disk, are that tree and the registry reads the same.
+   *  The same state a local OK writes (`approveCarried`), with no card, and where it came from kept for the Plugins page.
+   *  A refusal given here for the tree stands. */
+  async #countOk(id: string, v: SyncedPlugin): Promise<void> {
+    const carried = this.#carried(v);
+    const reg = this.#o.registry;
+    const r = reg.get(id);
+    if (carried === undefined || r === undefined || r.dev || r.source === "bundled" || r.parent !== undefined) return;
+    if (okdHere(r) || r.state === "refused" || r.treeHash !== v.treeHash) return;
+    let here: string;
+    try {
+      here = await folderTreeHash(r.folder);
+    } catch {
+      return;
+    }
+    if (here !== v.ok!.treeHash || here !== r.treeHash) return;
+    if ((await reg.approveCarried(id, here)) === "approved") this.#setOkFrom(id, { treeHash: here, device: carried.device });
+  }
+
+  /** Holds the record's tree back: this computer's tree stays, its switches and scopes still apply, and why is shown. */
+  #holdBack(id: string, r: PluginRecord, v: SyncedPlugin, why: string): false {
+    if (this.#stale(id, v)) return false;
+    this.#applySwitches(id, v);
+    this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: this.#keep(id, { value: v, heldAt: r.treeHash }) } });
+    this.#problem(id, why);
+    return false;
+  }
+
+  /** The plugin here is at another tree than the record's. True: the record's tree is in place now. False: held back (the
+   *  reason shown), this computer's tree untouched and working. */
+  async #follow(id: string, r: PluginRecord, v: SyncedPlugin, from?: RecordFrom): Promise<boolean> {
+    const carried = this.#carried(v);
+    const changed = `another computer has changed it${v.version !== undefined && v.version !== r.version ? ` (version ${v.version})` : ""}`;
+    const mine = `this computer keeps ${r.version}`;
+    if (carried === undefined) {
+      // Nobody's OK for the new tree counts here: this computer's tree stays, and the message names the action that works.
+      const how = v.source === "index" || v.source === "npm"
+        ? "Update it here from Plugins › Updates"
+        : "Update it here from Plugins › Updates: this computer copies the new version from the computer that changed it, and asks for your OK here";
+      return this.#holdBack(id, r, v, `${changed}, and no OK for that change counts here yet; ${mine}. ${how}`);
+    }
+    if (this.#o.pinned?.(id) === true) {
+      return this.#holdBack(id, r, v, `${changed}, and you OK'd that on ${carried.name}; it is pinned here, so ${mine} until you let it update`);
+    }
+    try {
+      await this.#replaceTree(id, r, v, from);
+    } catch (err) {
+      const name = nameOf(r);
+      if (err instanceof PeerOffline) {
+        this.#waiting.set(id, new Set(err.devices));
+        const who = this.#o.computer?.(err.devices[0]!)?.name ?? carried.name;
+        return this.#holdBack(id, r, v, `${name} updates when ${who} is back`);
+      }
+      return this.#holdBack(id, r, v, `${changed}, and you OK'd that on ${carried.name}, but it couldn't be put in place here, so ${mine}, which keeps working: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    return true;
+  }
+
+  /** Puts the record's tree in the place of this computer's: staged as an install is (an index or npm plugin pinned to the
+   *  tree, a local one copied over the link), its hash computed HERE from the staged files and checked against the record
+   *  before anything moves; then swapped in (`replaceStaged`: the old folder comes back if the new one can't go in), and
+   *  read. Any failure leaves the old tree in place. A development folder never gets here. Throws `PeerOffline` when the
+   *  computers a local tree is copied from are all off. */
+  async #replaceTree(id: string, r: PluginRecord, v: SyncedPlugin, from?: RecordFrom): Promise<void> {
+    const want = v.treeHash!;
+    const reg = this.#o.registry;
+    const pluginsDir = join(this.#o.home, "plugins");
+    const os = this.#o.os;
+    const stage = newStage(installStagingDir(this.#o.home));
+    try {
+      const { root, prov } = await this.#fetchTree(id, v, from, stage.dir, pluginsDir);
+      const checked = await validatePluginFolder(root, ...(os ? [{ os }] : []));
+      if (!checked.ok || checked.plugin === undefined || checked.treeHash === undefined) {
+        throw new ContractError("invalid", "the new version isn't a valid plugin");
+      }
+      if (checked.plugin.id !== id) throw new ContractError("invalid", `the new version is ${JSON.stringify(checked.plugin.id)}, not ${id}`);
+      if (checked.treeHash !== want) throw new ContractError("invalid", `its tree hash here (${checked.treeHash}) isn't the one the synced list names (${want}), so it wasn't put in place`);
+      if (v.version !== undefined && manifestVersion(root) !== v.version) throw new ContractError("invalid", `the copy says it is version ${JSON.stringify(manifestVersion(root) ?? null)}, not ${v.version}`);
+      if (reg.get(id)?.dev === true) throw new ContractError("conflict", "a development folder of this computer stands in for it");
+      await replaceStaged(root, { pluginsDir, ...(os ? { os } : {}) }, id);
+    } finally {
+      stage.done();
+    }
+    // Read as the new tree: an index or npm update moves the plugin's provenance with it.
+    if (v.source === "index" || v.source === "npm") {
+      const { index: _i, npm: _n, ...kept } = r.provenance;
+      await this.#o.folders.updated(id, want, { ...kept, ...(v.source === "index" && v.index !== undefined ? { index: { url: v.index.url, version: v.index.version } } : {}), ...(v.source === "npm" && v.npm !== undefined ? { npm: { name: v.npm.name, version: v.npm.version } } : {}) });
+    } else {
+      await this.#o.folders.refresh(join(pluginsDir, id));
+    }
+    await this.#countOk(id, v);
+    // Not OK'd (no OK for it counts here): its own OK card, as a new install's.
+    if (reg.get(id)?.state === "found") await reg.installed(id, "app");
+  }
+
+  /** The record's tree staged under `stageDir`: an index or npm plugin fetched from its source (the index entry's hash or
+   *  the package's own, then the caller's check of the tree hash), a local one copied from the computer that wrote the
+   *  record, else the one that passed it on. Throws with the reason. */
+  async #fetchTree(id: string, v: SyncedPlugin, from: RecordFrom | undefined, stageDir: string, _pluginsDir: string): Promise<{ root: string; prov: { index?: NonNullable<PluginProvenance["index"]>; npm?: NonNullable<PluginProvenance["npm"]> } }> {
+    const want = v.treeHash!;
+    if (v.source === "index" || v.source === "npm") {
+      const client = this.#o.indexes;
+      if (client === undefined) throw new Error("this computer has no index client, so it can't be fetched");
+      if (v.source === "index") {
+        if (v.index === undefined) throw new Error("its record names no index");
+        // The index the record names, read once for this install: it isn't added to this computer's indexes.
+        let entry: { version: string; hash: string; url: string } | undefined;
+        try {
+          const file = IndexClient.parse(await client.fetchBytes(v.index.url, INDEX_MAX_BYTES));
+          entry = file.plugins.find((p) => p.id === id)?.versions.find((x) => x.version === v.index!.version);
+        } catch (err) {
+          throw new Error(`its index (${v.index.url}) couldn't be read: ${(err instanceof Error ? err.message : String(err)).slice(0, 200)}`);
+        }
+        if (entry === undefined) throw new Error(`its index no longer lists version ${v.index.version}`);
+        if (entry.hash !== want) throw new Error(`its index lists another tree for version ${v.index.version} (${entry.hash}) than the synced list names (${want}), so it wasn't installed`);
+        return { root: await stageIndexVersion(client, id, entry, stageDir), prov: { index: { url: v.index.url, version: v.index.version } } };
+      }
+      if (v.npm === undefined) throw new Error("its record names no npm package");
+      const meta = npmVersionOf(await npmMetadata(client, v.npm.name), v.npm.name, v.npm.version);
+      return { root: await stageNpmVersion(client, v.npm.name, meta, stageDir), prov: { npm: { name: v.npm.name, version: v.npm.version } } };
+    }
+    if (this.#o.copyFrom === undefined || from === undefined) throw new Error("it is a local plugin, and copying it from your other computer isn't available on this one yet");
+    // From the computer that wrote the record, else the one that passed it on.
+    const peers = [...new Set([from.writer, from.via])];
+    let copied: string | undefined;
+    let last: unknown;
+    let offline = 0;
+    for (const peer of peers) {
+      try {
+        copied = await this.#o.copyFrom({ id, treeHash: want, from: peer, into: join(stageDir, peer) });
+        break;
+      } catch (err) {
+        last = err;
+        if ((err as { code?: unknown } | null)?.code === "offline") offline += 1;
+      }
+    }
+    if (copied === undefined) {
+      const why = last instanceof Error ? last.message : "it couldn't be copied from your other computer";
+      if (offline === peers.length) throw new PeerOffline(why, peers);
+      throw last instanceof Error ? last : new Error(why);
+    }
+    return { root: copied, prov: {} };
+  }
+
+  /** A local (not index or npm) plugin held back from another computer's tree, which `updateHeld` brings in. */
+  #heldLocal(id: string, e: SyncedListFile["plugins"][string], r: PluginRecord): boolean {
+    return e.heldAt !== undefined && e.heldAt === r.treeHash && e.value.treeHash !== undefined && e.value.treeHash !== r.treeHash
+      && e.value.source !== "index" && e.value.source !== "npm" && e.value.source !== "bundled" && !r.dev && r.parent === undefined && id === r.id;
+  }
+
+  /** The local plugins held back from another computer's version (what `plugin.update` offers for them). */
+  heldLocal(): { id: string; from: string; to: string }[] {
+    const out: { id: string; from: string; to: string }[] = [];
+    for (const [id, e] of Object.entries(this.#file.plugins)) {
+      const r = this.#o.registry.get(id);
+      if (r !== undefined && this.#heldLocal(id, e, r)) out.push({ id, from: r.version, to: e.value.version ?? "?" });
+    }
+    return out;
+  }
+
+  /** The person's update of a plugin held back here (`plugin.update` on a local plugin): the record's tree is copied from
+   *  the computer that wrote it (else the one that passed it on), hash-checked here, and put in place; its OK is this
+   *  computer's own, on its own card, unless the record carries one that counts. Throws the reason. */
+  async updateHeld(id: string): Promise<{ from: string; to: string }> {
+    const e = this.#file.plugins[id];
+    const r = this.#o.registry.get(id);
+    if (e === undefined || r === undefined || !this.#heldLocal(id, e, r)) throw new ContractError("refused", `${id} isn't held back from another computer's version`);
+    const v = e.value;
+    const from = this.#storedFrom(id);
+    let failed: unknown;
+    await this.#queue(id, async () => {
+      this.#applying.add(id);
+      try {
+        await this.#replaceTree(id, r, v, from);
+      } catch (err) {
+        failed = err;
+      } finally {
+        this.#applying.delete(id);
+      }
+    });
+    if (failed !== undefined) {
+      if (failed instanceof PeerOffline) throw new ContractError("offline", `${nameOf(r)} updates when ${this.#o.computer?.(failed.devices[0]!)?.name ?? "the computer that changed it"} is back`);
+      throw new ContractError("failed", failed instanceof Error ? failed.message : String(failed));
+    }
+    // The tree is here now: the record applies as it does when a held tree is updated by hand (its switches, its place).
+    void this.#queue(id, () => this.#reconcile(id));
+    return { from: r.version, to: v.version ?? "?" };
+  }
+
+  /** A link to `device` came up: a plugin that waits for that computer (an update it couldn't copy while it was off) is
+   *  tried again. */
+  peerBack(device: string): void {
+    for (const [id, on] of this.#waiting) if (on.has(device)) void this.#queue(id, () => this.#reconcile(id));
+  }
+
   /** Installs a record's plugin here from its source, pinned to its tree hash; it lands found, waiting for this
-   *  computer's OK card. Undefined (and the reason shown) when it can't be. */
+   *  computer's OK card unless the record carries an OK that counts here. Undefined (and the reason shown) when it can't be. */
   async #install(id: string, v: SyncedPlugin, from?: RecordFrom): Promise<PluginRecord | undefined> {
     if (v.treeHash === undefined) {
       this.#problem(id, "its record names no tree hash, so what to install can't be checked");
@@ -520,53 +830,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     const who: "user-app" | "user-terminal" | "bot" | "plugin" = (by === "bot" && v.bot === undefined) || (by === "plugin" && v.plugin === undefined) ? "user-app" : by;
     const stage = newStage(target.stagingDir);
     try {
-      let root: string;
-      let prov: { index?: NonNullable<PluginProvenance["index"]>; npm?: NonNullable<PluginProvenance["npm"]> } = {};
-      if (v.source === "index" || v.source === "npm") {
-        const client = this.#o.indexes;
-        if (client === undefined) {
-          this.#problem(id, "this computer has no index client, so it can't be fetched");
-          return undefined;
-        }
-        if (v.source === "index") {
-          if (v.index === undefined) return this.#refuse(id, "its record names no index");
-          // The index the record names, read once for this install: it isn't added to this computer's indexes.
-          let entry: { version: string; hash: string; url: string } | undefined;
-          try {
-            const file = IndexClient.parse(await client.fetchBytes(v.index.url, INDEX_MAX_BYTES));
-            entry = file.plugins.find((p) => p.id === id)?.versions.find((x) => x.version === v.index!.version);
-          } catch (err) {
-            return this.#refuse(id, `its index (${v.index.url}) couldn't be read: ${(err instanceof Error ? err.message : String(err)).slice(0, 200)}`);
-          }
-          if (entry === undefined) return this.#refuse(id, `its index no longer lists version ${v.index.version}`);
-          if (entry.hash !== want) return this.#refuse(id, `its index lists another tree for version ${v.index.version} (${entry.hash}) than the synced list names (${want}), so it wasn't installed`);
-          root = await stageIndexVersion(client, id, entry, stage.dir);
-          prov = { index: { url: v.index.url, version: v.index.version } };
-        } else {
-          if (v.npm === undefined) return this.#refuse(id, "its record names no npm package");
-          const meta = npmVersionOf(await npmMetadata(client, v.npm.name), v.npm.name, v.npm.version);
-          root = await stageNpmVersion(client, v.npm.name, meta, stage.dir);
-          prov = { npm: { name: v.npm.name, version: v.npm.version } };
-        }
-      } else {
-        if (this.#o.copyFrom === undefined || from === undefined) {
-          this.#problem(id, "it is a local plugin, and copying it from your other computer isn't available on this one yet");
-          return undefined;
-        }
-        // From the computer that wrote the record, else the one that passed it on.
-        let copied: string | undefined;
-        let last: unknown;
-        for (const peer of [...new Set([from.writer, from.via])]) {
-          try {
-            copied = await this.#o.copyFrom({ id, treeHash: want, from: peer, into: join(stage.dir, peer) });
-            break;
-          } catch (err) {
-            last = err;
-          }
-        }
-        if (copied === undefined) throw last instanceof Error ? last : new Error(`it couldn't be copied from your other computer`);
-        root = copied;
-      }
+      const { root, prov } = await this.#fetchTree(id, v, from, stage.dir, target.pluginsDir);
       await installStaged(root, target, { ...pinned, ...(v.version === undefined ? {} : { version: v.version }), from: { ...prov } });
       await this.#o.folders.installed(id, who, { ...asker, ...prov });
     } catch (err) {
@@ -574,10 +838,11 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     } finally {
       stage.done();
     }
-    const r = reg.get(id);
-    if (r === undefined) return this.#refuse(id, "it was copied in but isn't found");
-    // This computer's own OK card: the record's OK on another computer is never one here.
-    if (r.state === "found") await reg.installed(id, "app");
+    if (reg.get(id) === undefined) return this.#refuse(id, "it was copied in but isn't found");
+    // The record's OK counts here when it names this very tree and one of the person's computers; else this computer's
+    // own OK card (a record's OK on a computer that isn't one of theirs is never one here).
+    await this.#countOk(id, v);
+    if (reg.get(id)?.state === "found") await reg.installed(id, "app");
     return reg.get(id);
   }
 
