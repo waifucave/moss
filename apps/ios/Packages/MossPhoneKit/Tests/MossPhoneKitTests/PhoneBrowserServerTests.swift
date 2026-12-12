@@ -140,7 +140,9 @@ final class PhoneBrowserServerTests: XCTestCase {
         // Over 8 MiB: no pieces, a plain error for that ask.
         await s.reply(["id": 5, "ok": true, "value": String(repeating: "a", count: (8 << 20) + 10)], id: 5)
         let r = try XCTUnwrap(wire.messages.first)
-        XCTAssertEqual((r["id"] as? Int, r["ok"] as? Bool, (r["error"] as? [String: Any])?["code"] as? String), (5, false, "app_failed"))
+        XCTAssertEqual(r["id"] as? Int, 5)
+        XCTAssertEqual(r["ok"] as? Bool, false)
+        XCTAssertEqual((r["error"] as? [String: Any])?["code"] as? String, "app_failed")
         XCTAssertEqual(wire.raw.count, 1)
         XCTAssertNil(PhoneBrowserServer.pieces(of: String(repeating: "a", count: (8 << 20) + 1)))
 
@@ -157,7 +159,8 @@ final class PhoneBrowserServerTests: XCTestCase {
         let sent = flaky.lock.withLock { flaky.sent }
         XCTAssertEqual(sent.count, 2, "the first piece, then the error")
         let last = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(sent[1].utf8)) as? [String: Any])
-        XCTAssertEqual((last["id"] as? Int, last["ok"] as? Bool), (6, false))
+        XCTAssertEqual(last["id"] as? Int, 6)
+        XCTAssertEqual(last["ok"] as? Bool, false)
     }
 
     func testADuplicateTabIdFailsAndLeavesTheTabsOwnerAndAHeldTabIsNotClosed() async throws {
