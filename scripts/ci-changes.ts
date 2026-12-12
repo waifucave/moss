@@ -86,6 +86,8 @@ const READ_BY_SCRIPTSMAC: readonly Pattern[] = [
 const READ_BY_WORKSPACES: readonly Pattern[] = [
   // apps/desktop's file-log test imports the acceptance's evidence list (the one file; the steps' needle scan is a scripts test)
   "scripts/acceptance/evidence-lines.ts",
+  // the opensky plugin's tests and its fetch script use the release's build-file reader and the plugins tree's signing plan
+  "scripts/release/plugin-staging.ts", "scripts/release/plugin-signing.ts",
 ];
 const READ_BY_MACHINE: readonly Pattern[] = ["docs/live-gates/", "native/input/macos/screen.mm"];
 const READ_BY_EXTENSION: readonly Pattern[] = ["packages/core/src/computer-use/browser/"];

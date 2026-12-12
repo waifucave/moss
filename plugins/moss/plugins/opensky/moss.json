@@ -19,11 +19,17 @@
     "bin": {
       "darwin-arm64": "helper/OpenSky Helper.app"
     },
+    "identifier": {
+      "darwin-arm64": "com.waifucave.opensky.helper"
+    },
     "permissions": [
       "accessibility",
       "screen-recording"
     ]
   },
+  "botCode": [
+    "runtime"
+  ],
   "contributes": {
     "mcpServers": {
       "opensky": {

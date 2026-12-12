@@ -147,7 +147,7 @@ const StateSchema = z.object({
   active: z.record(z.string().max(256), z.object({ pluginId: z.string().min(1).max(200), entryId: z.string().min(1).max(256) })).optional(),
 });
 const Fingerprint = z.object({
-  class: z.enum(["data", "web", "code"]), capabilities: z.array(z.string()), networkHosts: z.array(z.string()), helperPermissions: z.array(z.string()),
+  class: z.enum(["data", "web", "code"]), capabilities: z.array(z.string()), networkHosts: z.array(z.string()), helperPermissions: z.array(z.string()), botCode: z.array(z.string()).optional(),
   hookEvents: z.array(z.string()), fetchesCode: z.array(z.string()), addons: z.boolean(), adult: z.boolean(), runs: z.string(), defaults: z.string(),
   reaches: z.string(), dynamicHosts: z.boolean(), label: z.string().optional(), agentBackends: z.string().optional(), agentDefinitions: z.string().optional(),
   fillsDecl: z.string().optional(),

@@ -18,7 +18,8 @@ import { builtinModules } from "node:module";
 import { dirname, isAbsolute, join, posix, relative, sep } from "node:path";
 import { CLIENT_BARE_IMPORTS } from "../../packages/plugin-sdk/src/manifest/schema";
 import { formatBundledManifest, measureBundledTree, type BundledManifest } from "../../packages/core/src/bundled-plugins-dir";
-import { buildPluginForShipping, untarGz, type ShippedPlugin, type ShipTarget } from "../../packages/core/src/registry/ship";
+import { buildPluginForShipping, untarGz, type ShippedPlugin, type ShipTarget, type StagedFolder } from "../../packages/core/src/registry/ship";
+import { botCodeSourceProblems, stagePluginArtifacts, type DeclaredExecutable, type StageOptions } from "./plugin-staging";
 
 /** The bundled plugins' folder in the app's resources (electron-builder.yml), beside `daemon/`. */
 export const BUNDLED_PLUGINS_DIR = "plugins";
@@ -38,6 +39,7 @@ export function leftOut(rel: string): string | undefined {
   if (/^tsconfig.*\.json$/.test(name)) return "a tsconfig";
   if (name === ".env" || name.startsWith(".env.")) return "an environment file";
   if (name === ".DS_Store") return "an OS artifact";
+  if (name === "moss.build.json") return "a build file (plugin-staging.ts), which only the release scripts read";
   return undefined;
 }
 
@@ -150,10 +152,11 @@ export function committedPluginEntries(source: PluginsSource): Array<{ rel: stri
 }
 
 /** Lane B's builder (packages/core/src/registry/ship.ts), as the release calls it. */
-export type PluginBuilder = (folder: string, o: { target: ShipTarget; out: string; include: (rel: string) => boolean; bundled: true }) => Promise<ShippedPlugin>;
+export type PluginBuilder = (folder: string, o: { target: ShipTarget; out: string; include: (rel: string) => boolean; bundled: true; staged?: readonly StagedFolder[] }) => Promise<ShippedPlugin>;
 
-/** A built bundled tree: every file (relative to it), its modules and its native addons, paths prefixed `<id>/`. */
-export interface BuiltBundle { files: string[]; modules: BuiltModule[]; natives: ShippedNative[] }
+/** A built bundled tree: every file (relative to it), its modules and its native addons, paths prefixed `<id>/`; the
+ *  folders its build files staged (plugin-staging.ts) and the programs they declare, likewise. */
+export interface BuiltBundle { files: string[]; modules: BuiltModule[]; natives: ShippedNative[]; staged: StagedFolder[]; executables: DeclaredExecutable[] }
 
 /** A package bun.lock pins: where its tarball comes from (empty for npm's registry) and its integrity. */
 export interface LockEntry { registry: string; integrity: string }
@@ -315,19 +318,27 @@ export function repoInputVetter(root: string, o: { packageFiles?: (id: string) =
  * plugin names goes unshipped (`unshippedPluginDependencies`), and every file the bundler read into a module is
  * tracked at HEAD or in a package bun.lock holds (`unvettedInputs`). Any problem throws, and `dest` is removed.
  */
-export async function buildBundledPlugins(root: string, dest: string, target: ShipTarget, o: { source?: PluginsSource; build?: PluginBuilder; vet?: (inputs: readonly string[]) => Promise<string[]> | string[] } = {}): Promise<BuiltBundle> {
+export async function buildBundledPlugins(root: string, dest: string, target: ShipTarget, o: { source?: PluginsSource; build?: PluginBuilder; vet?: (inputs: readonly string[]) => Promise<string[]> | string[]; stage?: StageOptions | false } = {}): Promise<BuiltBundle> {
   const source = o.source ?? gitPluginsSource(root);
   const build: PluginBuilder = o.build ?? ((folder, opts) => buildPluginForShipping(folder, opts));
   const vet = o.vet ?? repoInputVetter(root);
   rmSync(dest, { recursive: true, force: true });
   const committed = new Set(committedPluginEntries(source).map((e) => e.rel));
   const ids = [...new Set([...committed].map((rel) => rel.split("/")[0]!))].sort();
-  const out: BuiltBundle = { files: [], modules: [], natives: [] };
+  const out: BuiltBundle = { files: [], modules: [], natives: [], staged: [], executables: [] };
   const inputs = new Set<string>();
   try {
     mkdirSync(dest, { recursive: true });
     for (const id of ids) {
-      const built = await build(join(root, BUNDLED_PLUGINS_DIR, id), { target, out: join(dest, id), include: (rel) => committed.has(`${id}/${rel}`), bundled: true });
+      const folder = join(root, BUNDLED_PLUGINS_DIR, id);
+      // What its build files declare (plugin-staging.ts), made for this target before the build: pinned fetches and
+      // helper builds, which aren't committed, so the build copies them as staged folders. `stage: false` makes none.
+      const sourced = botCodeSourceProblems(folder, id, committed);
+      if (sourced.length > 0) throw new Error(sourced.join("; "));
+      const made = o.stage === false ? { staged: [], executables: [] } : await stagePluginArtifacts(folder, target, { log: (line) => console.log(`release/plugins: ${id}: ${line}`), ...o.stage });
+      out.staged.push(...made.staged.map((x) => ({ ...x, folder: `${id}/${x.folder}` })));
+      out.executables.push(...made.executables.map((x) => ({ ...x, file: `${id}/${x.file}` })));
+      const built = await build(folder, { target, out: join(dest, id), include: (rel) => committed.has(`${id}/${rel}`), bundled: true, staged: made.staged });
       out.files.push(...built.files.map((f) => `${id}/${f}`));
       out.modules.push(...built.modules.map((m) => ({ file: `${id}/${m.file}`, kind: m.kind, source: m.source })));
       for (const m of built.modules) for (const i of m.inputs) inputs.add(i);
@@ -337,7 +348,9 @@ export async function buildBundledPlugins(root: string, dest: string, target: Sh
     const problems = [
       ...(await vet([...inputs].sort())),
       ...builtPluginImportProblems(out.modules, out.files, { natives: out.natives, target }),
-      ...unshippedPluginDependencies(out.files, (rel) => readFileSync(join(dest, ...rel.split("/")), "utf8")).map((d) => `${d}: a dependency nothing ships`),
+      // A fetched runtime's own package.json lists what the whole upstream project uses; what it imports is held to
+      // the shipped tree by the build's scan of every copied file, so its list isn't read here.
+      ...unshippedPluginDependencies(out.files.filter((f) => !out.staged.some((x) => x.kind === "fetch" && f.startsWith(`${x.folder}/`))), (rel) => readFileSync(join(dest, ...rel.split("/")), "utf8")).map((d) => `${d}: a dependency nothing ships`),
     ];
     if (problems.length > 0) throw new Error(`the built bundled plugins for ${target}: ${problems.slice(0, 10).join("; ")}${problems.length > 10 ? `; and ${problems.length - 10} more` : ""}`);
     return out;
