@@ -3033,12 +3033,10 @@
       "where": "host"
     },
     "outside.serve": {
-      "where": "own",
-      "notYet": "the engine's supervisor of plugin servers isn't part of the plugin host yet"
+      "where": "own"
     },
     "outside.stop": {
-      "where": "own",
-      "notYet": "the engine's supervisor of plugin servers isn't part of the plugin host yet"
+      "where": "own"
     },
     "ui.send": {
       "where": "host"

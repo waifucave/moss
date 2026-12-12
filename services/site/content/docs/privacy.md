@@ -79,4 +79,6 @@ Some things are downloaded only after you say yes on a card, and come from where
 
 A plugin's card says which hosts its code may reach, and a tool that can reach any public website says so on its card. What a plugin sends there is up to the plugin: install the ones you trust. [Plugins](/docs/plugins/) has more.
 
+MOSS Editor (the VS Code panel) fetches the Open VSX gallery and Open VSX's list of blocked extensions; it sends no telemetry.
+
 If you see MOSS connect anywhere this page doesn't name, please tell us through the [security policy](https://github.com/waifucave/moss/blob/main/SECURITY.md).

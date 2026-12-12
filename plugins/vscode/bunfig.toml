@@ -1,0 +1,3 @@
+# Component tests run in a happy-dom document; the other tests use fakes only (no network, no window, no home, no download, no editor run).
+[test]
+preload = ["./test/setup.ts"]

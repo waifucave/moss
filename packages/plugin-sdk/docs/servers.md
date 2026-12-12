@@ -27,8 +27,9 @@ download's SHA-256 matched and the file is still the one the engine checked (its
 is a plain relative path inside the download, reached through no link. A server the manifest doesn't list doesn't start.
 
 The OK card says that the plugin runs a program as the person, outside MOSS's sandbox, kept running as a server on this
-computer, and that its panel shows pages its own servers serve on this computer. A change to a declared server or its
-program asks again.
+computer, and that its panel shows pages its own servers serve on this computer. A server run from a download meant for
+another platform (the download's `platform`) is not named on a computer it isn't for, as that download's own line isn't. A
+change to a declared server or its program asks again.
 
 ## Start it
 
@@ -68,8 +69,13 @@ The layer of a plugin that declares a server may frame `http://127.0.0.1:*` and 
 layer may. A component frames the `url` it got from its host half.
 
 Its page's own requests (scripts, `ws:` connections) and the frames it holds itself load too; nothing on another host
-does. Not yet in this build: `serve` is wired into the engine separately; until then it answers that this engine
-starts no plugin servers.
+does.
+
+The app's documents are cross-origin isolatable (`Cross-Origin-Embedder-Policy: credentialless`), and a page framed in one
+must opt in to it. The app does that for the server's pages: on every response from a server page's own address (any path
+and query on that loopback host and port, so the page, the frames it nests from its own origin and its workers) it adds
+`Cross-Origin-Resource-Policy: cross-origin` and `Cross-Origin-Embedder-Policy: credentialless`, each only when the server did
+not send that header. A header the server sent is kept as it is, so a server need not send either.
 
 ## Restarts
 

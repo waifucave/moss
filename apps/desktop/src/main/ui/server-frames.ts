@@ -45,3 +45,23 @@ export function serverPageAllowed(url: string, holder: FrameLink | null | undefi
   }
   return false;
 }
+
+/** The two headers that let a page be framed (or run as a worker) inside the app's documents, which are cross-origin isolatable
+ *  (`Cross-Origin-Embedder-Policy: credentialless`): without them Chromium blocks the response (ERR_BLOCKED_BY_RESPONSE). */
+const OPT_IN: readonly (readonly [string, string])[] = [
+  ["Cross-Origin-Resource-Policy", "cross-origin"],
+  ["Cross-Origin-Embedder-Policy", "credentialless"],
+];
+
+/** A response from a server page's address (`isServerPageUrl`: any path and query on that loopback host and port) with the
+ *  opt-in headers it lacks added; undefined when the URL isn't one or the response already has both. A header the server sent is
+ *  never changed or removed, whatever the case of its name. By the time a response arrives the request filter has refused every
+ *  request that wasn't admitted, so this runs only on admitted pages: the page itself, the frames it nests from its own origin,
+ *  and its workers and subresources. */
+export function serverOptInHeaders(url: string, headers: Record<string, string | string[]> | undefined): Record<string, string | string[]> | undefined {
+  if (!isServerPageUrl(url)) return undefined;
+  const have = new Set(Object.keys(headers ?? {}).map((k) => k.toLowerCase()));
+  const missing = OPT_IN.filter(([name]) => !have.has(name.toLowerCase()));
+  if (missing.length === 0) return undefined;
+  return { ...(headers ?? {}), ...Object.fromEntries(missing.map(([name, value]) => [name, [value]])) };
+}
