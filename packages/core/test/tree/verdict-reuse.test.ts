@@ -91,12 +91,15 @@ describe("a peer's run of writes and reads reuses the fence's verdict, and only 
   });
 
   test("a bot folder made inside the window: the next write is fenced again, with the verdict a fresh holder gives", async () => {
-    const { h, make, mossHome, change, builds } = setup();
+    const { h, make, home, mossHome, change, builds } = setup();
     await h.writeAt(A, 0, text("1"), change);
     mkdirSync(join(mossHome, "bots", "newbot", "memory"), { recursive: true });
     let e: { code?: string } | undefined;
     const n = await builds(async () => { e = await refusal(h.writeAt(A, 1, text("2"), change)); });
-    const fresh = await refusal(make().writeAt(A, 2, text("3"), change));
+    // A holder made now, with its own write grant (grants are each holder's): what the fence says of the call today.
+    const f = make();
+    const fg = f.mountGrants.add({ device: "dev_a", session: "s_a", real: realpathSync.native(join(home, "work")), folder: "home/Studio/work", level: "automatic" });
+    const fresh = await refusal(f.writeAt(A, 2, text("3"), { ...change, grant: fg.id }));
     console.log(`verdict reuse: after a bot folder was made, the next write built the fenced set ${n} time(s); ${e === undefined ? "it went through" : `refused (${e.code})`}; a fresh holder: ${fresh === undefined ? "through" : fresh.code}`);
     expect(n).toBe(1);
     expect(e?.code).toBe(fresh?.code);
