@@ -149,7 +149,7 @@ export interface HomeRegistryDeps {
 
 const runDisk = (argv: readonly string[], timeoutMs?: number): number => {
   try {
-    const r = blocking(`${win32.basename(argv[0]!)} (child process)`, () => spawnSync(argv[0]!, argv.slice(1), { stdio: "ignore", windowsHide: true, ...(timeoutMs !== undefined ? { timeout: timeoutMs } : {}) }));
+    const r = blocking("home files icacls (child process)", () => spawnSync(argv[0]!, argv.slice(1), { stdio: "ignore", windowsHide: true, ...(timeoutMs !== undefined ? { timeout: timeoutMs } : {}) }));
     return r.error !== undefined && (r.error as NodeJS.ErrnoException).code === "ETIMEDOUT" ? -1 : r.status ?? 1;
   } catch { return 1; }
 };
