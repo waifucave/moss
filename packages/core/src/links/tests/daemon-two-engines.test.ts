@@ -8,17 +8,25 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSocket } from "node:dgram";
 import { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS, type WritableSocket } from "@waifucave/moss-protocol";
+import { verifyAccountToken } from "@waifucave/moss-service-shared/account-token";
+import { startSignInStub } from "@waifucave/moss-test-harness/signin-stub";
 import { catalogPointDecl } from "../../../../plugin-sdk/src/catalogs/index";
 import { FileSecretStore } from "../../auth/secret-store";
 import { ALPHA_FOLDER, Drivers, pluginFromFolder } from "../../bots/tests/fixtures";
 import { FakePluginRegistry } from "../../contracts/fakes/plugin-registry";
 import { isContractError } from "../../contracts/common";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
+import { Secret } from "../../contracts/secret-store";
 import type { DeliveredInput } from "../../contracts/session-host";
 import { startDaemon, type RunningDaemon } from "../../daemon";
+import { AccountClient } from "../../identity/account";
+import { startFakeAccountService } from "../../identity/account-fake";
+import { DeviceKey } from "../../identity/device-key";
+import type { MainComputerOptions } from "../../lease/main";
 import { KeychainValues, memoryVault, MossSecretStore } from "../../secrets/moss-secret-store";
-import { HandshakeClient } from "../handshake";
+import { HANDSHAKE_AUDIENCE, HandshakeClient } from "../handshake";
 import { startFakeHandshake, type FakeHandshake } from "../handshake-fake";
+import { HandshakeRendezvous } from "../handshake-rendezvous";
 
 setDefaultTimeout(120_000);
 
@@ -29,9 +37,12 @@ if (!built && process.env.MOSS_LINK_REQUIRE_BINARY === "1") throw new Error(`MOS
 const running: RunningDaemon[] = [];
 /** Handshake stand-ins a row started: stopped after the daemons that reach them have stopped. */
 const services: FakeHandshake[] = [];
+/** Other stand-ins (the sign-in and account services, account clients): stopped after the daemons too. */
+const stops: (() => unknown)[] = [];
 afterEach(async () => {
   for (const d of running.splice(0)) await d.stop();
   for (const h of services.splice(0)) h.stop();
+  for (const s of stops.splice(0).reverse()) await s();
 });
 
 /** A raw MOSS connection: requests by id, and every notification the daemon sends. */
@@ -98,8 +109,10 @@ function keptSecrets(home: string): MossSecretStore {
 
 /** `bot`: the engine also holds Alpha (the bots' plugin source), its sessions run on these drivers. `handshake`: the engine
  *  reaches this stand-in for the handshake service, so the pair forms a group and the main computer's lease is shared, as it is
- *  in a running product; without it (the other rows) no lease is shared and each engine holds its own. */
-async function engine(root: string, name: string, port = 0, contractSecrets?: MossSecretStore, bot?: Drivers, handshake?: FakeHandshake): Promise<{ daemon: RunningDaemon; home: string; user: string; app: Conn; terminal: Conn }> {
+ *  in a running product; without it (the other rows) no lease is shared and each engine holds its own. `more`: the lease's
+ *  timings (shorter, so a row's waits stay short), and the person's account (its client over the engine's own secrets, and
+ *  the handshake client that checks its tokens). */
+async function engine(root: string, name: string, port = 0, contractSecrets?: MossSecretStore, bot?: Drivers, handshake?: FakeHandshake, more: EngineMore = {}): Promise<{ daemon: RunningDaemon; home: string; user: string; app: Conn; terminal: Conn }> {
   const home = join(root, name);
   const user = join(root, `${name}-user`);
   mkdirSync(user, { recursive: true });
@@ -109,8 +122,9 @@ async function engine(root: string, name: string, port = 0, contractSecrets?: Mo
     // Loopback only, no relay, nothing published: nothing leaves the machine.
     links: {
       binary: BIN, sidecar: { relay: "disabled", n0Lookup: false, bind: `127.0.0.1:${port}` }, publicTime: null,
-      handshake: handshake === undefined ? null : new HandshakeClient({ baseUrl: handshake.url, clock: { now: () => Date.now() } }),
-      mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name, os: process.platform === "linux" ? "linux" : "macos" },
+      handshake: more.handshakeClient ?? (handshake === undefined ? null : new HandshakeClient({ baseUrl: handshake.url, clock: { now: () => Date.now() } })),
+      ...(more.account === undefined ? {} : { account: more.account }),
+      mainComputer: { watchSleep: false, monotonic: () => performance.now(), ...(more.timings === undefined ? {} : { timings: more.timings }) }, watch: () => () => {}, self: { name, os: process.platform === "linux" ? "linux" : "macos" },
     },
     parts: {
       userHome: user,
@@ -151,6 +165,102 @@ async function pairEngines(a: Engine, b: Engine): Promise<void> {
   }
   const names = async (c: Conn) => (await ok<{ devices: { name: string }[] }>(c, "device.list", {})).devices.map((d) => d.name).sort();
   await until("both listing Alpha and Beta", async () => ((await names(a.app)).join() === "Alpha,Beta" && (await names(b.app)).join() === "Alpha,Beta" ? true : undefined));
+}
+
+interface EngineMore {
+  timings?: MainComputerOptions["timings"];
+  handshakeClient?: HandshakeClient;
+  account?: { account: AccountClient; rendezvous: HandshakeRendezvous };
+}
+
+/** The lease rows' timings: a 12 s lease (the handshake stand-in grants 10 s at least), renewed every 4 s and acted on until
+ *  3 s before it ends, so an outage outlasts a record within a short row. */
+const LEASE_TIMINGS: NonNullable<MainComputerOptions["timings"]> = {
+  ttlMs: 12_000, ttlSec: 12, marginMs: 3_000, renewEveryMs: 4_000, readEveryMs: 4_000, takeoverDelayMs: 1_000, nudgeWaitMs: 1_000, reachTimeoutMs: 2_000, retryMs: 1_000,
+};
+
+/** The sign-in and account services' stand-ins and a handshake stand-in that knows the account's tokens, as in
+ *  `account-directory.test.ts`; everything is stopped after the daemons. `client` makes the account client of an engine
+ *  over that engine's own secrets (its device key), signed in or not yet, with the handshake client that checks its tokens. */
+async function accountStack() {
+  const auth = startSignInStub();
+  stops.push(() => auth.stop());
+  const service = startFakeAccountService({ authUrl: auth.url, anonKey: auth.anonKey });
+  stops.push(() => service.stop());
+  const email = "someone@example.invalid";
+  const password = "correct horse";
+  auth.addUser({ email, password });
+  const tokens = new Map<string, { sub: string; dev: string }>();
+  const hs = startFakeHandshake({ registrationsPerMinute: 100, accountOf: (t) => tokens.get(t) });
+  services.push(hs);
+  // The handshake's token check runs before each request reaches the stand-in.
+  const checking = async (req: Request): Promise<Response> => {
+    const h = req.headers.get("authorization") ?? "";
+    if (h.startsWith("Bearer ") && !tokens.has(h.slice(7))) {
+      const who = await verifyAccountToken(h.slice(7), { issuer: service.issuer, audience: HANDSHAKE_AUDIENCE, jwks: service.jwks }).catch(() => null);
+      if (who) tokens.set(h.slice(7), { sub: who.account, dev: who.device });
+    }
+    return fetch(req);
+  };
+  const signIn = (account: AccountClient) => account.signInWithPassword(email, new Secret(password));
+  const client = async (store: MossSecretStore, signedIn: boolean): Promise<{ account: AccountClient; more: EngineMore }> => {
+    const device = await DeviceKey.loadOrCreate(store);
+    const account = new AccountClient({ config: { authUrl: auth.url, anonKey: auth.anonKey, serviceUrl: service.url }, store, device, clock: { now: () => Date.now() } });
+    stops.push(() => account.close());
+    if (signedIn) await signIn(account);
+    return {
+      account,
+      more: {
+        timings: LEASE_TIMINGS,
+        handshakeClient: new HandshakeClient({ baseUrl: hs.url, clock: { now: () => Date.now() }, fetch: checking }),
+        account: { account, rendezvous: new HandshakeRendezvous({ baseUrl: hs.url, fetch: checking }) },
+      },
+    };
+  };
+  return { hs, client, signIn };
+}
+
+/** Starts engines that hold Alpha (the bots come from plugins, as the bot side's own rows have them). */
+async function withPluginBots<T>(f: () => Promise<T>): Promise<T> {
+  const was = process.env["MOSS_BOT_SOURCE"];
+  process.env["MOSS_BOT_SOURCE"] = "plugins";
+  try {
+    return await f();
+  } finally {
+    if (was === undefined) delete process.env["MOSS_BOT_SOURCE"]; else process.env["MOSS_BOT_SOURCE"] = was;
+  }
+}
+
+type BotSide = NonNullable<ReturnType<RunningDaemon["mossParts"]["bots"]>>;
+
+/** One engine's view of the main computer, for the rows' printouts: the bots it runs, its lease scope, holder, state,
+ *  whether it may act, whether the service answered its last request, the record's end, its links, and its group. */
+function leaseLine(label: string, e: Engine, side: BotSide): string {
+  const l = e.daemon.mossParts.links();
+  const lease = l?.main?.lease;
+  const st = lease?.state();
+  const k = lease?.known();
+  const ups = l === undefined ? "-" : l.transport.links().map((x) => `${l.registry.get(x.peer)?.name ?? x.peer.slice(0, 6)}:${x.up ? "up" : "down"}`).join(",");
+  const left = k?.expiresAt === null || k?.expiresAt === undefined ? "-" : `${Math.round((k.expiresAt - Date.now()) / 1000)}s`;
+  return `${label}: bots=[${side.bots.botsRunHere().join(",")}] scope=${lease?.scopeId() ?? "-"} hasScope=${lease?.hasScope() ?? "-"} main=${st?.main?.slice(0, 6) ?? "-"} holder=${st?.holder?.slice(0, 6) ?? "-"} known=${k?.holder?.slice(0, 6) ?? "-"}@${k?.epoch ?? "-"} left=${left} lease=${st?.state ?? "-"} canAct=${lease?.canAct() ?? "-"} reachable=${lease?.reachable ?? "-"} unknownMembers=${lease?.unknownMembers() ?? "-"} links=[${ups}] group=${l?.registry.group() === undefined ? "none" : "yes"}`;
+}
+
+const runsAlpha = (side: BotSide): boolean => side.bots.botsRunHere().includes("alpha");
+
+/** For `ms`, every 250 ms: exactly one of the two engines runs the bot. Throws at the first moment it isn't, with both
+ *  engines' views. */
+async function exactlyOneThroughout(ms: number, look: () => string, sides: [BotSide, BotSide]): Promise<void> {
+  const end = Date.now() + ms;
+  let printed = 0;
+  while (Date.now() < end) {
+    const n = sides.filter(runsAlpha).length;
+    if (n !== 1) throw new Error(`${n} engines run the bot, ${Math.round((end - Date.now()) / 1000)} s before the window's end (${look()})`);
+    if (Date.now() - printed > 10_000) {
+      printed = Date.now();
+      console.log(`[exactly one] ${look()}`);
+    }
+    await Bun.sleep(250);
+  }
 }
 
 describe.skipIf(!built || process.platform === "win32")("two engines over the real link sidecar (lane XC)", () => {
@@ -342,5 +452,133 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
       for (const e of [a, b]) { e.app.close(); e.terminal.close(); }
     }
     // The offline window (30 s) is waited out once, on top of two engines started twice.
+  }, 300_000);
+
+  test("the main computer, still linked to the other, keeps running the bot after the handshake service stops answering, takes the person's message there, and the other still does not run it", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-m13-outage-")));
+    const hs = startFakeHandshake({ registrationsPerMinute: 100 });
+    services.push(hs);
+    const drivers = { Alpha: new Drivers(), Beta: new Drivers() };
+    const [a, b] = await withPluginBots(async () => [
+      await engine(root, "Alpha", 0, undefined, drivers.Alpha, hs, { timings: LEASE_TIMINGS }),
+      await engine(root, "Beta", 0, undefined, drivers.Beta, hs, { timings: LEASE_TIMINGS }),
+    ] as const);
+    try {
+      await pairEngines(a, b);
+      const sideA = await until("Alpha's bot side", () => a.daemon.mossParts.bots());
+      const sideB = await until("Beta's bot side", () => b.daemon.mossParts.bots());
+      const look = () => `${leaseLine("Alpha", a, sideA)}; ${leaseLine("Beta", b, sideB)}`;
+      const wait = <T>(what: string, f: () => T | undefined | Promise<T | undefined>, ms?: number) => until(what, async () => { lastSeenText = look(); return f(); }, ms);
+      // 1. The group formed on both, the lease on its scope, and exactly one engine runs the bot.
+      await wait("both engines holding the bot alpha and the group's lease scope on both", () => (sideA.bots.has("alpha") && sideB.bots.has("alpha") && [a, b].every((e) => e.daemon.mossParts.links()!.registry.group() !== undefined && e.daemon.mossParts.links()!.main!.lease.hasScope()) ? true : undefined));
+      await wait("exactly one engine running the bot", () => ([sideA, sideB].filter(runsAlpha).length === 1 ? true : undefined), 90_000);
+      console.log(`[outage] formed: ${look()}`);
+      const [holder, other, holderSide, otherSide, holderDrivers, otherDrivers] = runsAlpha(sideA)
+        ? [a, b, sideA, sideB, drivers.Alpha, drivers.Beta] as const
+        : [b, a, sideB, sideA, drivers.Beta, drivers.Alpha] as const;
+      const turnsWith = (d: Drivers, text: string) => d.made.flatMap((m) => m.driver.turns).filter((t) => [t.input, ...t.folded].some((i) => (i as { text?: string }).text === text));
+      const send = async (text: string, id: string) => {
+        const r = await holder.app.request("session.send", { id: "b_alpha", message: { text, clientMessageId: id } });
+        if (r["error"] !== undefined) throw new Error(`session.send: ${JSON.stringify(r["error"])} (${look()})`);
+      };
+      // 2. With the service up, the holder's own IPC starts the bot's turn there.
+      await send("before the outage", "m-m13-1");
+      await wait("the holder's turn for the message sent before the outage", () => (turnsWith(holderDrivers, "before the outage").length === 1 ? true : undefined), 30_000);
+      for (const m of holderDrivers.made) if (m.driver.running) m.driver.end();
+      // 3. The handshake service stops answering; the engines' own link stays up.
+      services.splice(services.indexOf(hs), 1);
+      hs.stop();
+      const holderLease = holder.daemon.mossParts.links()!.main!.lease;
+      await wait("the holder finding the service out of reach", () => (holderLease.reachable === false ? true : undefined), 30_000);
+      console.log(`[outage] the service is out of reach: ${look()}`);
+      // 4. Well past the record the holder last renewed.
+      const recordEnd = holderLease.known().expiresAt ?? Date.now();
+      await wait("well past the cached record's end", () => (Date.now() > recordEnd + 8_000 ? true : undefined), 60_000);
+      console.log(`[outage] past the record's end: ${look()}`);
+      const linkUp = (e: Engine) => e.daemon.mossParts.links()!.transport.links().some((x) => x.up);
+      expect({ holderLink: linkUp(holder), otherLink: linkUp(other) }).toEqual({ holderLink: true, otherLink: true });
+      // 5. The holder still runs the bot, and the other does not.
+      expect({ holderRuns: runsAlpha(holderSide), otherRuns: runsAlpha(otherSide) }).toEqual({ holderRuns: true, otherRuns: false });
+      // 6. The person's message through the holder's own IPC starts the bot's turn there.
+      await send("during the outage", "m-m13-2");
+      await wait("the holder's turn for the message sent during the outage", () => (turnsWith(holderDrivers, "during the outage").length === 1 ? true : undefined), 30_000);
+      console.log(`[outage] after the turn: ${look()}`);
+      expect(turnsWith(otherDrivers, "during the outage")).toHaveLength(0);
+      expect(runsAlpha(otherSide)).toBe(false);
+    } finally {
+      for (const e of [a, b]) { e.app.close(); e.terminal.close(); }
+    }
+  }, 300_000);
+
+  test("a computer signed in to the account and one with no account, paired with no restart, run the bot on exactly one of them, and it stays one", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-m13-mixed-")));
+    const s = await accountStack();
+    const homeA = join(root, "Alpha");
+    mkdirSync(homeA, { recursive: true });
+    const keysA = keptSecrets(homeA);
+    const signedIn = await s.client(keysA, true);
+    const drivers = { Alpha: new Drivers(), Beta: new Drivers() };
+    // Alpha starts signed in; Beta starts alone, with no account and no group.
+    const [a, b] = await withPluginBots(async () => [
+      await engine(root, "Alpha", 0, keysA, drivers.Alpha, s.hs, signedIn.more),
+      await engine(root, "Beta", 0, undefined, drivers.Beta, s.hs, { timings: LEASE_TIMINGS }),
+    ] as const);
+    try {
+      const sideA = await until("Alpha's bot side", () => a.daemon.mossParts.bots());
+      const sideB = await until("Beta's bot side", () => b.daemon.mossParts.bots());
+      const look = () => `${leaseLine("Alpha", a, sideA)}; ${leaseLine("Beta", b, sideB)}`;
+      const wait = <T>(what: string, f: () => T | undefined | Promise<T | undefined>, ms?: number) => until(what, async () => { lastSeenText = look(); return f(); }, ms);
+      const scope = (e: Engine) => e.daemon.mossParts.links()!.main!.lease.scopeId();
+      // 1. Before the pairing each runs its own bot: Alpha on the account's lease, Beta on its own.
+      await wait("Alpha running the bot on the account's lease and Beta on its own", () => (sideA.bots.has("alpha") && sideB.bots.has("alpha") && runsAlpha(sideA) && runsAlpha(sideB) && scope(a) === "account" && scope(b) === "local" ? true : undefined), 90_000);
+      console.log(`[mixed] before the pairing: ${look()}`);
+      // 2. They pair, with no restart.
+      await pairEngines(a, b);
+      console.log(`[mixed] paired: ${look()}`);
+      // 3. Within a bounded wait exactly one engine runs the bot, and it stays one.
+      await wait("exactly one engine running the bot after the pairing", () => ([sideA, sideB].filter(runsAlpha).length === 1 ? true : undefined), 60_000);
+      console.log(`[mixed] one runs it: ${look()}`);
+      await exactlyOneThroughout(40_000, look, [sideA, sideB]);
+      console.log(`[mixed] after 40 s: ${look()}`);
+    } finally {
+      for (const e of [a, b]) { e.app.close(); e.terminal.close(); }
+    }
+  }, 300_000);
+
+  test("two computers with no account, paired into a group, still run the bot on exactly one of them after one signs in to the account", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-m13-signin-")));
+    const s = await accountStack();
+    const homeA = join(root, "Alpha");
+    mkdirSync(homeA, { recursive: true });
+    const keysA = keptSecrets(homeA);
+    // Alpha has the account's client but isn't signed in yet.
+    const later = await s.client(keysA, false);
+    const drivers = { Alpha: new Drivers(), Beta: new Drivers() };
+    const [a, b] = await withPluginBots(async () => [
+      await engine(root, "Alpha", 0, keysA, drivers.Alpha, s.hs, later.more),
+      await engine(root, "Beta", 0, undefined, drivers.Beta, s.hs, { timings: LEASE_TIMINGS }),
+    ] as const);
+    try {
+      await pairEngines(a, b);
+      const sideA = await until("Alpha's bot side", () => a.daemon.mossParts.bots());
+      const sideB = await until("Beta's bot side", () => b.daemon.mossParts.bots());
+      const look = () => `${leaseLine("Alpha", a, sideA)}; ${leaseLine("Beta", b, sideB)}`;
+      const wait = <T>(what: string, f: () => T | undefined | Promise<T | undefined>, ms?: number) => until(what, async () => { lastSeenText = look(); return f(); }, ms);
+      const scope = (e: Engine) => e.daemon.mossParts.links()!.main!.lease.scopeId();
+      // 1. The group formed on both, the lease on its scope, and exactly one engine runs the bot.
+      await wait("both engines on the group's lease scope", () => (sideA.bots.has("alpha") && sideB.bots.has("alpha") && [a, b].every((e) => e.daemon.mossParts.links()!.registry.group() !== undefined && scope(e).startsWith("group:")) ? true : undefined), 90_000);
+      await wait("exactly one engine running the bot in the group", () => ([sideA, sideB].filter(runsAlpha).length === 1 ? true : undefined), 90_000);
+      console.log(`[sign-in] the group's lease: ${look()}`);
+      // 2. Alpha signs in to the account.
+      await s.signIn(later.account);
+      await wait("Alpha on the account's lease scope", () => (scope(a) === "account" ? true : undefined), 60_000);
+      console.log(`[sign-in] Alpha signed in: ${look()}`);
+      // 3. Within a bounded wait exactly one engine runs the bot, and it stays one.
+      await wait("exactly one engine running the bot after the sign-in", () => ([sideA, sideB].filter(runsAlpha).length === 1 ? true : undefined), 60_000);
+      await exactlyOneThroughout(40_000, look, [sideA, sideB]);
+      console.log(`[sign-in] after 40 s: ${look()}`);
+    } finally {
+      for (const e of [a, b]) { e.app.close(); e.terminal.close(); }
+    }
   }, 300_000);
 });
