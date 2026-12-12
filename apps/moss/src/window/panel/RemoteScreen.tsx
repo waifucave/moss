@@ -3,7 +3,7 @@
 // the shared viewer's (H.264 through WebCodecs, or still pictures on a slow relay, which the panel says); the person's pointer, wheel,
 // keys and typed text go to the computer as their own input. What is held is let go when the panel loses the focus or is hidden, and the
 // session ends on both computers when the panel closes.
-import { displayPoint, RELAY_NOTICE, wheelPixels, type CursorShape, type Picture, type ViewerState } from "@waifucave/moss-plugin-sdk/screen-viewer";
+import { cursorTransform, displayPoint, RELAY_NOTICE, wheelPixels, type CursorShape, type Picture, type ViewerState } from "@waifucave/moss-plugin-sdk/screen-viewer";
 import { useEffect, useRef, useState } from "react";
 import type { RemoteDisplay, RemoteScreenPort } from "../../shared/remote-screen";
 import { remoteScreenPort, startRemoteView, type RemoteView, type RemoteViewHooks } from "./remote-view";
@@ -153,13 +153,15 @@ export function RemoteScreen(props: { computer: string; onClose: () => void; por
               }}
               onPointerUp={(e) => { const p = pointOf(e); if (p !== undefined) viewer?.up(e.button, p.x, p.y, e.detail); }}
               onPointerMove={(e) => { const p = pointOf(e); if (p !== undefined) viewer?.move(p.x, p.y); }}
+              onPointerCancel={() => viewer?.releaseButtons()}
+              onLostPointerCapture={() => viewer?.releaseButtons()}
               onContextMenu={(e) => e.preventDefault()}
             >
               <canvas ref={canvas} style={{ width: "100%", height: "100%", display: "block", pointerEvents: "none" }} />
               {cursor?.shape !== undefined ? (
                 <img
                   alt="" draggable={false} src={`data:image/png;base64,${cursor.shape.png}`} data-remote-cursor
-                  style={{ position: "absolute", pointerEvents: "none", left: `${(cursor.x / shown.display.width) * 100}%`, top: `${(cursor.y / shown.display.height) * 100}%`, transform: `translate(${-cursor.shape.hotspot.x}px, ${-cursor.shape.hotspot.y}px)` }}
+                  style={{ position: "absolute", pointerEvents: "none", left: `${(cursor.x / shown.display.width) * 100}%`, top: `${(cursor.y / shown.display.height) * 100}%`, transformOrigin: "0 0", transform: cursorTransform(box.current?.getBoundingClientRect().width, shown.display.width, cursor.shape.hotspot) }}
                 />
               ) : null}
               {state.phase === "waiting" ? <span className="screen__wait" data-remote-waiting>{state.stills ? "Waiting for the first picture…" : "Connecting…"}</span> : null}

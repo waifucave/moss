@@ -4,7 +4,7 @@
 // on a slow relay, which the panel says); the pointer, wheel, keys and typed text go to the computer as the person's own input in the display's
 // points. What is held is let go when the focus leaves or the panel is hidden, and the session ends on both computers when the panel goes away.
 import { usePluginApi, useCore } from "@waifucave/moss-plugin-sdk/ui";
-import { displayPoint, RELAY_NOTICE, wheelPixels, type CursorShape, type Picture, type ViewerState } from "@waifucave/moss-plugin-sdk/screen-viewer";
+import { cursorTransform, displayPoint, RELAY_NOTICE, wheelPixels, type CursorShape, type Picture, type ViewerState } from "@waifucave/moss-plugin-sdk/screen-viewer";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { readDisplays, startSession, type SessionHooks, type SessionView } from "./session";
@@ -182,13 +182,15 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
             }}
             onPointerUp={(e) => { const p = pointOf(e); if (p !== undefined) viewer?.up(e.button, p.x, p.y, e.detail); }}
             onPointerMove={(e) => { const p = pointOf(e); if (p !== undefined) viewer?.move(p.x, p.y); }}
+            onPointerCancel={() => viewer?.releaseButtons()}
+            onLostPointerCapture={() => viewer?.releaseButtons()}
             onContextMenu={(e) => e.preventDefault()}
           >
             <canvas ref={canvas} className="cl-screen__canvas" />
             {cursor?.shape !== undefined ? (
               <img
                 alt="" draggable={false} src={`data:image/png;base64,${cursor.shape.png}`} className="cl-screen__cursor" data-screen-cursor
-                style={{ left: `${(cursor.x / shown.display.width) * 100}%`, top: `${(cursor.y / shown.display.height) * 100}%`, transform: `translate(${-cursor.shape.hotspot.x}px, ${-cursor.shape.hotspot.y}px)` }}
+                style={{ left: `${(cursor.x / shown.display.width) * 100}%`, top: `${(cursor.y / shown.display.height) * 100}%`, transformOrigin: "0 0", transform: cursorTransform(box.current?.getBoundingClientRect().width, shown.display.width, cursor.shape.hotspot) }}
               />
             ) : null}
             {state.phase === "waiting" ? <span className="cl-screen__over" data-screen-waiting>{state.stills ? "Waiting for the first picture…" : "Connecting…"}</span> : null}

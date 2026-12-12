@@ -137,6 +137,17 @@ describe("the screen panel", () => {
     expect(inputs(r.written).map((i) => i.kind)).toEqual(["down", "up"]);
   });
 
+  test("a pointer taken away (cancelled) lets go of a button held", async () => {
+    const r = rig();
+    const view = await watching(r);
+    const box = view.container.querySelector("[data-screen-view]") as HTMLElement;
+    box.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1440, height: 900, right: 1440, bottom: 900, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    await act(async () => { fireEvent.pointerDown(box, { clientX: 100, clientY: 50, button: 0, detail: 1, pointerId: 1 }); });
+    await act(async () => { fireEvent.pointerCancel(box, { pointerId: 1 }); });
+    await sleep();
+    expect(inputs(r.written).map((i) => i.kind)).toEqual(["down", "up"]);
+  });
+
   test("Stop watching ends the session on the engine, and the panel going ends its streams, which ends it there", async () => {
     const a = rig();
     const va = await watching(a);

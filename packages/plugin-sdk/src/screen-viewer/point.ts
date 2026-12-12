@@ -25,3 +25,11 @@ export function wheelPixels(e: { deltaX: number; deltaY: number; deltaMode: numb
   const clamp = (v: number) => Math.max(-100_000, Math.min(100_000, v));
   return { dx: clamp(0 - e.deltaX * k) || 0, dy: clamp(0 - e.deltaY * k) || 0 };
 }
+
+/** Where the cursor picture goes: the view is scaled on the page (its width in CSS pixels over the display's width in points), so the picture and
+ *  its hotspot are scaled by the same ratio. The transform is applied with its origin at the picture's top-left corner. A view with no size is unscaled. */
+export function cursorTransform(viewCssWidth: number | undefined, displayWidth: number, hotspot: { x: number; y: number }): string {
+  const r = viewCssWidth !== undefined && viewCssWidth > 0 && displayWidth > 0 ? viewCssWidth / displayWidth : 1;
+  const n = (v: number) => Math.round(v * 100) / 100;
+  return `translate(${n(-hotspot.x * r)}px, ${n(-hotspot.y * r)}px) scale(${n(r * 1000) / 1000})`;
+}

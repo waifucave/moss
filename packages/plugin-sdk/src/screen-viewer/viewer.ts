@@ -218,7 +218,8 @@ export class ScreenViewer {
           // One bad frame: the next keyframe opens a new decoder, and the computer is asked for one.
           this.#waitKey = true;
           this.#asked = true;
-          // The first frame lost carries the ask; with none in the decoder, an ack of the last frame does.
+          // The first frame lost carries the ask; with none in the decoder, an ack of the last frame does. That ack's timestamp is already settled on
+          // the engine, which ignores it (screen/host.ts onAck: no such frame in flight) and still takes the keyframe flag.
           if (lost.length === 0) this.#ackNow(true);
           lost.forEach((s, i) => this.#settle(s, i === 0));
         },
@@ -371,7 +372,7 @@ export class ScreenViewer {
     if (this.#moveTimer !== undefined) clearTimeout(this.#moveTimer);
     this.#moveTimer = undefined;
     this.#releaseDecoders();
-    await this.#chain.catch(() => undefined);
+    // Not after the send chain: a write stuck on a dead uplink must not hold the session open on the engine.
     if (this.#stopped) return;
     this.#stopped = true;
     try {
@@ -484,6 +485,17 @@ export class ScreenViewer {
   }
 
   /** Lets go of every button and key held: the view lost the focus, is hidden or closing. */
+  /** The pointer was taken away (cancelled, or its capture lost): the buttons held are let go, keys stay. */
+  releaseButtons(): void {
+    if (this.#closed) return;
+    if (this.#moveTimer !== undefined) clearTimeout(this.#moveTimer);
+    this.#moveTimer = undefined;
+    this.#pendingMove = undefined;
+    const held = [...this.#buttons];
+    this.#buttons.clear();
+    for (const [b, p] of held) this.#write(encodeInput({ kind: "up", button: b, x: p.x, y: p.y, clicks: 1 }));
+  }
+
   releaseAll(): void {
     if (this.#closed) return;
     if (this.#moveTimer !== undefined) clearTimeout(this.#moveTimer);

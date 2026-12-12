@@ -1,5 +1,6 @@
 // The shared screen viewer (`src/screen-viewer`): frames in and pictures out, acks and keyframe requests, the window, the relayed notice
 // and stills, the key table, pointer points, release on hide, and stop on close. Fakes stand for the decoders, the draw and the uplink.
+import { cursorTransform } from "../src/screen-viewer/point";
 import { describe, expect, test } from "bun:test";
 import { SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_RELAY_NOTICE, SCREEN_TEXT_MAX } from "@waifucave/moss-protocol";
 import {
@@ -127,6 +128,17 @@ describe("video", () => {
     r.decoder().output(2);
     expect((await r.acks$()).map((a) => a.ts)).toEqual([1n, 2n, 3n]);
     expect((await r.acks$())[2]!.key).toBe(true);
+  });
+
+  test("a decoder error with nothing in the decoder asks for a keyframe with exactly one ack of the last timestamp", async () => {
+    const r = rig();
+    r.viewer.feed(new Uint8Array([...config("h264"), ...key(4n)]));
+    r.decoder().output(1);
+    await r.acks$();
+    const before = r.acks().length;
+    r.decoder().init.error({ name: "EncodingError" });
+    const after = (await r.acks$()).slice(before);
+    expect(after).toEqual([{ ts: 4n, key: true }]);
   });
 
   test("a decoder that skips a frame's picture does not leave the frame unacknowledged: the later picture settles it", async () => {
@@ -276,6 +288,26 @@ describe("the cursor", () => {
   });
 });
 
+describe("input, a pointer taken away", () => {
+  test("releaseButtons lets go of the buttons held and leaves the keys", async () => {
+    const r = rig();
+    r.viewer.down(0, 5, 6);
+    r.viewer.keyDown("KeyA", { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false });
+    r.viewer.releaseButtons();
+    r.viewer.releaseButtons();
+    expect((await r.inputs$()).map((i) => i.kind)).toEqual(["down", "keyDown", "up"]);
+  });
+});
+
+describe("the cursor picture's place", () => {
+  test("the picture and its hotspot are scaled by how much the view is scaled on the page", () => {
+    expect(cursorTransform(720, 1440, { x: 4, y: 8 })).toBe("translate(-2px, -4px) scale(0.5)");
+    expect(cursorTransform(1440, 1440, { x: 4, y: 8 })).toBe("translate(-4px, -8px) scale(1)");
+    expect(cursorTransform(0, 1440, { x: 4, y: 8 })).toBe("translate(-4px, -8px) scale(1)");
+    expect(cursorTransform(undefined, 1440, { x: 4, y: 8 })).toBe("translate(-4px, -8px) scale(1)");
+  });
+});
+
 describe("input", () => {
   test("a point of the page is a point of the display in points, brought to the edge", async () => {
     const box = { left: 100, top: 50, width: 720, height: 450 };
@@ -416,6 +448,13 @@ describe("input", () => {
 });
 
 describe("closing", () => {
+  test("a write that never settles does not hold the stop: it goes out at once", async () => {
+    const r = rig({ send: () => new Promise<void>(() => {}) });
+    r.viewer.down(0, 1, 1);
+    await r.viewer.close();
+    expect(r.stops()).toBe(1);
+  });
+
   test("close releases what is held, drops the decoder and stops the session once, however often it is asked", async () => {
     const r = rig();
     r.viewer.feed(new Uint8Array([...config("h264"), ...key(1n)]));

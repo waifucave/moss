@@ -152,6 +152,17 @@ describe("the side panel's remote screen", () => {
     expect(inputsOf(f.written).map((i) => i.kind)).toEqual(["down", "up"]);
   });
 
+  test("a pointer taken away (cancelled) lets go of a button held", async () => {
+    const f = fakePort();
+    const r = await open(f);
+    const view = r.container.querySelector("[data-remote-view]") as HTMLElement;
+    view.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1440, height: 900, right: 1440, bottom: 900, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    await act(async () => { fireEvent.pointerDown(view, { clientX: 100, clientY: 50, button: 0, detail: 1, pointerId: 1 }); });
+    await act(async () => { fireEvent.pointerCancel(view, { pointerId: 1 }); });
+    await settle();
+    expect(inputsOf(f.written).map((i) => i.kind)).toEqual(["down", "up"]);
+  });
+
   test("a session that ends on its own says why, and Back returns to the displays", async () => {
     const f = fakePort();
     const r = await open(f);
