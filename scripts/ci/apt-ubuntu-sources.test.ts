@@ -133,6 +133,7 @@ describe("workflows: an apt update on a hosted Ubuntu runner goes through the he
   const OWN_UPDATE = [
     { file: "ci.yml", has: "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends gpgv sqv apt-utils ca-certificates unzip" }, // the container legs
     { file: "ci.yml", has: "docker run --rm debian:12" }, // inside a Debian container
+    { file: "parity.yml", has: "apt-get install -y -qq --no-install-recommends ca-certificates unzip git" }, // the no-systemd leg's Debian container
     { file: "deb-mount.yml", has: "ci@127.0.0.1" }, // inside the cloud image's VM
     { file: "cowork-guest-image-build.yml", has: "sudo apt-get update -qq" }, // its two host-tool lines are pinned by guest-image-build-gates.test.ts
   ];
