@@ -1,7 +1,7 @@
 // A bot's failing Bash command on macOS is reported with its exit code. The command runs under the REAL process
 // holder (built here from the runtime package's native source), through BotSessionDriver on the embedded runtime with the
 // scripted fake model, at fully automatic. The runtime's macOS holder reports a command's own exit code since 0.0.113.
-import { afterAll, expect, setDefaultTimeout } from "bun:test";
+import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
