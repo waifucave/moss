@@ -130,6 +130,12 @@ export class SceneGraph {
     return this.entries.get(id)?.object;
   }
 
+  /** The model node whose pose handle is being dragged (the Pose bar): a document change doesn't put its pose back meanwhile. */
+  private heldPose: string | undefined;
+  holdPose(id: string | undefined): void {
+    this.heldPose = id;
+  }
+
   /** A model node's loaded copy of its file (what is posed or rigged), or undefined while it loads or for a shape. */
   modelOf(id: string): Object3D | undefined {
     return this.entries.get(id)?.model;
@@ -184,8 +190,10 @@ export class SceneGraph {
       e.object.name = n.name;
       e.object.visible = n.visible;
       applyMaterial(e.object, n.material);
-      if (e.model !== undefined) applyDocPose(e.model, n.pose);
-      e.applied = dragging ? "" : applied;
+      // A figure whose pose handle is held keeps the pose being dragged; the document's comes back at the next change after release.
+      const held = this.heldPose === n.id;
+      if (e.model !== undefined && !held) applyDocPose(e.model, n.pose);
+      e.applied = dragging || held ? "" : applied;
     }
     this.sweep();
     this.hooks.changed();

@@ -30,6 +30,24 @@ export function webglAvailable(): boolean {
   }
 }
 
+/** The selection outline's colour: the theme's text colour read where the view is drawn (dark on a light theme, light on a dark
+ *  one), else a neutral grey; never a hue of its own. */
+export const OUTLINE_FALLBACK = 0x8c8c8c;
+export function outlineColor(at: Element | undefined = typeof document === "undefined" ? undefined : document.documentElement): number {
+  try {
+    if (at === undefined) return OUTLINE_FALLBACK;
+    const css = getComputedStyle(at).getPropertyValue("--moss-color-text").trim();
+    if (css === "") return OUTLINE_FALLBACK;
+    const c = new Color();
+    c.setStyle(css);
+    // A theme whose text has a colour of its own still gets a plain outline.
+    const hsl = c.getHSL({ h: 0, s: 0, l: 0 });
+    return hsl.s < 0.08 ? c.getHex() : OUTLINE_FALLBACK;
+  } catch {
+    return OUTLINE_FALLBACK;
+  }
+}
+
 const SNAP_MIN = 64;
 const SNAP_MAX = 2048;
 
@@ -167,7 +185,7 @@ export class SceneView {
     if (object === undefined) this.handles?.detach();
     else {
       this.handles?.attach(object);
-      this.selection = new BoxHelper(object, 0x4da3ff);
+      this.selection = new BoxHelper(object, outlineColor(this.canvas));
       this.selection.visible = !this.posing;
       this.scene.add(this.selection);
       if (this.posing) {

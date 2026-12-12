@@ -321,6 +321,7 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
         <PoseBar ctx={{
           node, object: node === undefined ? undefined : node.kind.type === "model" ? graphRef.current?.modelOf(node.id) : graphRef.current?.objectOf(node.id),
           send, say: setMessage, view: viewRef.current,
+          holding: (on) => graphRef.current?.holdPose(on && node !== undefined ? node.id : undefined),
           rig: async () => { if (node !== undefined) { const r = await rigNode(node.id); setMessage(r.ok ? r.note : r.error); } },
         }} />
       ) : null}

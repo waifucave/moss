@@ -21,6 +21,8 @@ export interface PoseCtx {
   rig(): Promise<void>;
   /** The 3D view, for the handles; none: the bar's buttons only. */
   view?: HandleHost;
+  /** A handle is held (true) or let go (false): the scene's own pose for the node waits meanwhile. */
+  holding?(on: boolean): void;
 }
 
 type Pins = Partial<Record<Effector, boolean>>;
@@ -39,8 +41,8 @@ export function PoseBar({ ctx }: { ctx: PoseCtx }) {
     return "error" in rig ? [] : EFFECTORS.filter((e) => rig.sk.roles[e] !== undefined);
   }, [object, posable]);
   // The handles read the live pins and balance without being made again.
-  const live = useRef({ pins, balance, node, send: ctx.send, say: ctx.say });
-  live.current = { pins, balance, node, send: ctx.send, say: ctx.say };
+  const live = useRef({ pins, balance, node, send: ctx.send, say: ctx.say, holding: ctx.holding });
+  live.current = { pins, balance, node, send: ctx.send, say: ctx.say, holding: ctx.holding };
   const handles = useRef<PoseHandles | undefined>(undefined);
 
   const write = async (pose: DocPose | null) => {
@@ -58,6 +60,7 @@ export function PoseBar({ ctx }: { ctx: PoseCtx }) {
     };
     const h = new PoseHandles(view, object, {
       start: (e) => {
+        live.current.holding?.(true);
         // The pinned effectors are held exactly where they were when the drag began, so they never creep.
         const rig = poseRigOf(object);
         held = {};
@@ -71,6 +74,7 @@ export function PoseBar({ ctx }: { ctx: PoseCtx }) {
       },
       move: (e, p) => void solveTo(e, p),
       release: (e, p) => {
+        live.current.holding?.(false);
         const r = solveTo(e, p);
         if (!r.ok) return live.current.say(r.error);
         live.current.say(r.note);

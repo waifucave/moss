@@ -6,6 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Group, Object3D } from "three";
 import { ScenePanel } from "../client";
+import { SceneGraph } from "../client/graph";
 import { PoseBar, type PoseCtx } from "../client/pose/PoseBar";
 import { P } from "../client/pose/strings";
 import { EVENT_MESH_OP } from "../shared/contract";
@@ -119,5 +120,25 @@ describe("the panel and the bot's pose requests", () => {
     expect(done?.args).toMatchObject({ id: "r1", ok: false });
     expect(String(done?.args.error)).toMatch(/3D view/);
     expect(calls.some((c) => c.name === "apply")).toBe(false);
+  });
+});
+
+describe("the graph while a pose handle is held", () => {
+  test("a document change mid-drag doesn't put the dragged figure's pose back; after release the document's pose returns", async () => {
+    const graph = new SceneGraph({ loadModel: async () => figure(), changed: () => {} });
+    const base = { v: 1 as const, next: 2, nodes: [modelNode] };
+    graph.apply({ ...base, rev: 1 });
+    await flush();
+    const model = graph.modelOf("n1")!;
+    expect(model).toBeDefined();
+    const arm = model.getObjectByName("leftUpperArm")!;
+    graph.holdPose("n1");
+    arm.rotation.z = 1;
+    graph.apply({ ...base, rev: 2, nodes: [{ ...modelNode, name: "Renamed" }] });
+    expect(arm.rotation.z).toBeCloseTo(1, 6);
+    graph.holdPose(undefined);
+    graph.apply({ ...base, rev: 3, nodes: [{ ...modelNode, name: "Renamed" }] });
+    expect(arm.rotation.z).toBeCloseTo(0, 6);
+    graph.dispose();
   });
 });

@@ -45,27 +45,57 @@ interface Card { id: string; kind: string; session?: string; hash?: string; opti
 type Ev = { type?: unknown; seq?: unknown; text?: unknown; output?: unknown; isError?: unknown; [k: string]: unknown };
 
 /** One tool call by the session's (fake) model, its tool cards approved over RPC as the app's sealed frame does: the result. */
-async function callTool(s: SceneRowCtx, tool: string, input: unknown, ms = 150_000): Promise<{ output: string; isError: boolean; cards: number }> {
+/** The plain Approve of a card's sealed buttons (run.ts's PLAIN_APPROVE: never "Always allow"). */
+const PLAIN_APPROVE = ".seal-button[data-kind=approve]:not(.quiet):not([data-remember])";
+
+/** Presses a card's plain Approve where the window draws it (her conversation shows it with her tab open), as a person does: the
+ *  card's sealed button page found by its address, the pointer moved there, the page's ready-to-answer mark waited for, a trusted
+ *  click. An answer sent over the run's own connection is refused for a card drawn in a window (the engine takes a press only
+ *  from the connection whose window draws it: `cardPressGate`, packages/core/src/surfaces/routing.ts), so the press is the only
+ *  honest way. Says where it pressed, or fails with what it found. */
+async function pressInWindow(s: SceneRowCtx, card: Card): Promise<string> {
+  const prefix = `moss-sealed://card/${encodeURIComponent(card.id)}/button:`;
+  const page = await s.until(`the ${card.kind} card's Approve button drawn in the window`, 30_000, async () => {
+    for (const d of await s.cdp.documents()) {
+      if (!decodeURIComponent(d.url).startsWith(decodeURIComponent(prefix)) && !d.url.startsWith(prefix)) continue;
+      if ((await s.cdp.evaluate(d.session, `!!document.querySelector(${JSON.stringify(PLAIN_APPROVE)})`).catch(() => false)) === true) return d;
+    }
+    return undefined;
+  }, 300);
+  const btn = await s.until("the card's Approve button's place", 10_000, () => s.cdp.centerOf(page.session, PLAIN_APPROVE), 300);
+  await s.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: btn.x, y: btn.y, button: "none", buttons: 0 }, page.session).catch(() => undefined);
+  await s.until("the card's sealed page ready to answer", 15_000, async () => ((await s.cdp.evaluate(page.session, "document.body.dataset.ready ?? 'none'").catch(() => "gone")) === "yes" ? true : undefined), 100);
+  await sleep(300);
+  await s.cdp.click(page.session, btn.x, btn.y);
+  await s.until(`the ${card.kind} card answered by the press`, 10_000, async () => ((await s.c.request<{ cards: Card[] }>("card.list")).cards.some((c) => c.id === card.id) ? undefined : true), 300);
+  return `pressed Approve on the ${card.kind} card in the window`;
+}
+
+/** Sends `ACCEPTANCE-CALL <tool> <input>` in the row's session and waits for that turn to end; a card the turn raises in this
+ *  session (a tool of a plugin that isn't contained asks first at the default level) is approved once by a press in the window.
+ *  The last tool result of the turn, and the presses made. */
+async function callTool(s: SceneRowCtx, tool: string, input: unknown, ms = 150_000): Promise<{ output: string; isError: boolean; cards: number; pressed: string[] }> {
   const text = `ACCEPTANCE-CALL ${tool} ${JSON.stringify(input)}`;
   const before = new Set((await s.c.request<{ cards: Card[] }>("card.list")).cards.map((c) => c.id));
   const sent = await s.c.request<{ seq: number }>("session.send", { id: s.session, message: { text, clientMessageId: randomUUID() } }, 30_000);
-  const answered = new Set<string>();
+  const pressed: string[] = [];
+  const seen = new Set<string>();
+  let failed: string | undefined;
   const events = await s.until(`the ${tool} turn to end`, ms, async () => {
     for (const card of (await s.c.request<{ cards: Card[] }>("card.list")).cards) {
-      if (before.has(card.id) || answered.has(card.id) || (card.session !== undefined && card.session !== s.session)) continue;
-      const option = card.options.find((o) => o.kind === "approve" && o.remember !== "always");
-      if (option === undefined) continue;
-      const frame = await s.c.request<{ channel: string }>("card.frame", { id: card.id }).catch(() => undefined);
-      if (frame === undefined) continue;
-      const r = await s.c.request<{ accepted: boolean }>("card.answer", { id: card.id, hash: card.hash, option: option.id, proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() } }).catch(() => undefined);
-      if (r?.accepted === true) answered.add(card.id);
+      if (before.has(card.id) || seen.has(card.id) || (card.session !== undefined && card.session !== s.session)) continue;
+      seen.add(card.id);
+      if (!card.options.some((o) => o.kind === "approve" && o.remember !== "always")) s.fail(`${tool}'s turn raised a ${card.kind} card with no plain Approve`);
+      // A press that failed ends the wait with its own reason (the turn would otherwise just run out of time).
+      try { pressed.push(await pressInWindow(s, card)); } catch (err) { failed = `${tool}'s ${card.kind} card couldn't be approved by a press in the window: ${err instanceof Error ? err.message : String(err)}`; return []; }
     }
     const all = (await s.c.request<{ events: Ev[] }>("session.history", { id: s.session, limit: 500 })).events;
     return ownTurnEvents(all, sent.seq, text);
   }, 500);
+  if (failed !== undefined) s.fail(failed);
   const result = events.filter((e) => e.type === "tool_result").at(-1);
   if (result === undefined) s.fail(`${tool} gave no result in its turn (events: ${events.map((e) => String(e.type)).join(", ").slice(0, 300)})`);
-  return { output: String(result!.output ?? ""), isError: result!.isError === true, cards: answered.size };
+  return { output: String(result!.output ?? ""), isError: result!.isError === true, cards: pressed.length, pressed };
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -244,55 +274,100 @@ export async function sceneRow(s: SceneRowCtx): Promise<string> {
   try {
     return await figureHalf(s, { cdp, session: facts0.session, capture, region, dpr, boxed });
   } catch (e) {
+    // A red reads as the figure's, never the panel's: the figure half names itself, and the box half's verdict follows.
     const why = e instanceof Error ? e.message : String(e);
-    s.fail(why.includes(boxed) ? why : `${why} (the box half passed: ${boxed})`);
+    s.fail(`the figure half failed: ${why} (the box half passed: ${boxed})`);
   }
 }
 
 interface FigureCtx { cdp: Cdp; session: string; capture(): Promise<Buffer>; region(f: Facts): Rect; dpr: number; boxed: string }
 
+/** How much of two same-sized regions changed: the share of pixels whose luminance moved more than 16, and the changed pixels'
+ *  bounding box as shares of the region's width and height. */
+function changed(a: ReturnType<typeof stats>, b: ReturnType<typeof stats>): { share: number; w: number; h: number } {
+  if (a.w !== b.w || a.h !== b.h || a.w === 0 || a.h === 0) return { share: 0, w: 0, h: 0 };
+  let n = 0, x0 = a.w, x1 = -1, y0 = a.h, y1 = -1;
+  for (let y = 0; y < a.h; y++) for (let x = 0; x < a.w; x++) {
+    if (Math.abs(a.lum[y * a.w + x]! - b.lum[y * a.w + x]!) <= 16) continue;
+    n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  return n === 0 ? { share: 0, w: 0, h: 0 } : { share: n / (a.w * a.h), w: (x1 - x0 + 1) / a.w, h: (y1 - y0 + 1) / a.h };
+}
+const pct = (v: number) => `${(v * 100).toFixed(2)}%`;
+
+/** The figure is on screen: hiding it alone (same camera, nothing else in the scene) changes at least this share of the canvas,
+ *  over a patch at least this tall; the pose moves at least this share. */
+export const MIN_FIGURE_SHARE = 0.005;
+export const MIN_FIGURE_HEIGHT = 0.15;
+export const MIN_POSE_SHARE = 0.001;
+
 async function figureHalf(s: SceneRowCtx, k: FigureCtx): Promise<string> {
-  const { cdp, capture, region, dpr, boxed } = k;
+  const { cdp, capture, region, dpr } = k;
   const facts0 = { session: k.session };
+  const inFrame = (js: string) => cdp.evaluate(facts0.session, js).catch(() => undefined);
+  const press = async (what: string, selector: string, text: string) => {
+    const at = await cdp.centerOf(facts0.session, selector, text).catch(() => undefined);
+    if (at === undefined) s.fail(`the panel has no ${what}`);
+    await cdp.click(facts0.session, at!.x, at!.y);
+  };
+  // The box goes first, so the figure is the scene's only thing: whatever changes from here is the figure's.
+  await press("Remove button for the box", ".moss-scene__tree [role=treeitem] .moss-scene__icon", "=Remove box");
+  await s.until("the box gone from the panel's list", 10_000, async () => ((await inFrame("document.querySelectorAll('.moss-scene__tree [role=treeitem]').length")) === 0 ? true : undefined), 300);
   mkdirSync(s.folder, { recursive: true });
   copyFileSync(FIGURE_VRM, join(s.folder, "alpha.vrm"));
   const added2 = await callTool(s, "scene_add_model", { path: `${s.treeFolder}/alpha.vrm`, name: "Figure", position: [1.4, 0, 0] });
-  if (added2.isError) s.fail(`scene_add_model refused the figure: ${added2.output.slice(0, 300)} (${boxed})`);
-  const inFrame = (js: string) => cdp.evaluate(facts0.session, js).catch(() => undefined);
+  if (added2.isError) s.fail(`scene_add_model refused the figure: ${added2.output.slice(0, 300)}`);
   await s.until("the figure in the panel's list, loaded", 90_000, async () => ((await inFrame("[...document.querySelectorAll('.moss-scene__tree [role=treeitem]')].some((e) => /Figure/.test(e.textContent || '')) && !document.querySelector('.moss-scene__overlay[role=status]')")) === true ? true : undefined), 500);
+  // Nothing selected, so Fit to view frames the whole scene: the figure.
+  await press("Fit to view button", ".moss-scene__bar button", "Fit to view");
+  await sleep(1_500);
+  const fr = (await cdp.evaluate(facts0.session, FACTS_JS)) as Facts;
+  const rr = region(fr);
+  const rest = await capture();
+  // The figure hidden by its own eye in the list, then shown again: the same camera, so what changed is the figure alone.
+  await press("Hide button for the figure", ".moss-scene__tree [role=treeitem] .moss-scene__icon", "=Hide Figure");
+  await sleep(800);
+  const none = await capture();
+  await press("Show button for the figure", ".moss-scene__tree [role=treeitem] .moss-scene__icon", "=Show Figure");
+  await sleep(800);
+  const restS = stats(rest, rr, dpr);
+  const drawn = changed(stats(none, rr, dpr), restS);
   // A hand raised and reached forward, the feet held, the weight kept over them: world metres, the figure standing at x 1.4.
   const posed = await callTool(s, "scene_pose", { node: "Figure", targets: { rightHand: [1.2, 1.45, 0.3], leftHand: [1.75, 1.05, 0.35] }, pins: { leftFoot: true, rightFoot: true }, balance: true });
-  if (posed.isError) s.fail(`scene_pose refused: ${posed.output.slice(0, 300)} (${boxed})`);
+  if (posed.isError) s.fail(`scene_pose refused: ${posed.output.slice(0, 300)}`);
+  await sleep(1_500);
+  const posedNow = await capture();
+  const moved = changed(restS, stats(posedNow, rr, dpr));
+  const figureMeasured = `canvas ${Math.round(rr.w)}x${Math.round(rr.h)} css, the box removed first: hiding the figure changed ${pct(drawn.share)} of the canvas over a patch ${pct(drawn.w)} wide and ${pct(drawn.h)} tall; scene_pose then changed ${pct(moved.share)} over ${pct(moved.w)} x ${pct(moved.h)}`;
+  console.error(`acceptance: scene figure pixels: ${figureMeasured}`);
+  const restShot = s.keep("scene-figure-rest.png", rest);
+  s.keep("scene-figure-hidden.png", none);
+  const posedFile = s.keep("scene-figure-posed.png", posedNow);
+  if (drawn.share < MIN_FIGURE_SHARE || drawn.h < MIN_FIGURE_HEIGHT) s.fail(`the figure isn't drawn: hiding it hardly changed the canvas (${figureMeasured}; captures ${restShot}, logs/scene-figure-hidden.png)`);
+  if (moved.share < MIN_POSE_SHARE) s.fail(`scene_pose didn't change the picture (${figureMeasured}; captures ${restShot}, ${posedFile})`);
   // Selected in the list, Pose mode on, framed.
   const item = await cdp.centerOf(facts0.session, ".moss-scene__tree [role=treeitem] .moss-scene__name", "Figure").catch(() => undefined)
     ?? await cdp.centerOf(facts0.session, ".moss-scene__tree [role=treeitem]", "Figure").catch(() => undefined);
-  if (item === undefined) s.fail(`the figure has no row to select in the panel's list (${boxed})`);
+  if (item === undefined) s.fail("the figure has no row to select in the panel's list");
   await cdp.click(facts0.session, item!.x, item!.y);
   await sleep(400);
-  const poseButton = await cdp.centerOf(facts0.session, ".moss-scene__bar button", "=Pose").catch(() => undefined);
-  if (poseButton === undefined) s.fail(`the panel has no Pose button (${boxed})`);
-  await cdp.click(facts0.session, poseButton!.x, poseButton!.y);
+  await press("Pose button", ".moss-scene__bar button", "=Pose");
   const bar = await s.until("the Pose bar with its pins", 20_000, async () => {
     const v = await inFrame("(() => { const b = document.querySelector('.moss-scene__pose'); if (!b) return null; return [...b.querySelectorAll('button[aria-pressed]')].map((x) => x.textContent).join(', '); })()");
     return typeof v === "string" && v !== "" ? v : undefined;
   }, 300);
-  // The Pose bar takes room above the view: the view is read again before the framing, so the two captures are the same size.
+  // The Pose bar takes room above the view; framed again on the selected figure for the picture.
   await sleep(500);
-  const f15 = (await cdp.evaluate(facts0.session, FACTS_JS)) as Facts;
-  const unframed = await capture();
-  const fit2 = await cdp.centerOf(facts0.session, ".moss-scene__bar button", "Fit to view").catch(() => undefined);
-  if (fit2 !== undefined) await cdp.click(facts0.session, fit2.x, fit2.y);
+  await press("Fit to view button", ".moss-scene__bar button", "Fit to view");
   await sleep(1_500);
   const f2 = (await cdp.evaluate(facts0.session, FACTS_JS)) as Facts;
   const posedShot = await capture();
   const pictures2 = await s.picture("scene-pose");
   const shot2 = s.keep("scene-pose.png", posedShot);
-  const r2 = region(f2);
-  const p2 = stats(posedShot, r2, dpr);
-  const change2 = middleChange(stats(unframed, region(f15), dpr), p2);
-  const measured2 = `canvas ${Math.round(r2.w)}x${Math.round(r2.h)} css: luminance variance ${p2.variance.toFixed(1)}, ${p2.colours} colours, middle change when the figure was framed ${change2.toFixed(1)}`;
+  const p2 = stats(posedShot, region(f2), dpr);
+  const measured2 = `${figureMeasured}; in Pose mode luminance variance ${p2.variance.toFixed(1)}, ${p2.colours} colours`;
   console.error(`acceptance: scene pose pixels: ${measured2}; pose bar: ${bar}`);
-  if (p2.variance < MIN_VARIANCE) s.fail(`the posed figure's canvas is blank in the window's capture (${measured2}; capture ${shot2})`);
-  if (change2 < MIN_MIDDLE_CHANGE) s.fail(`the canvas did not change when the posed figure was framed (${measured2}; capture ${shot2})`);
-  return `${boxed}; then the figure (the alpha VRM) was added by scene_add_model${added2.cards > 0 ? ` (${added2.cards} card approved)` : ""} and posed by scene_pose ("${posed.output.slice(0, 160)}"), shown in Pose mode with the Pose bar (${bar}): ${measured2}${pictures2.length > 0 ? `; pictures: ${pictures2.length}` : ""}`;
+  if (p2.variance < MIN_VARIANCE) s.fail(`the posed figure's canvas is blank in Pose mode (${measured2}; capture ${shot2})`);
+  const pressedNote = added2.pressed.length > 0 ? ` (${added2.pressed.join("; ")})` : "";
+  return `${k.boxed}; then the box was removed, the figure (the alpha VRM) added by scene_add_model${pressedNote}, drawn, and posed by scene_pose ("${posed.output.slice(0, 160)}"), shown in Pose mode with the Pose bar (${bar}): ${measured2}${pictures2.length > 0 ? `; pictures: ${pictures2.length}` : ""}`;
 }

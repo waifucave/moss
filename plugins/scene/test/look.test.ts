@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { Color } from "three";
 import { TOKEN_NAMES } from "@waifucave/moss-plugin-sdk";
 import { HANDLE_COLORS } from "../client/pose/handles";
+import { OUTLINE_FALLBACK, outlineColor } from "../client/view";
 
 const root = join(import.meta.dir, "..");
 const files = (dir: string): string[] => readdirSync(dir).flatMap((f) => { const p = join(dir, f); return statSync(p).isDirectory() ? files(p) : /\.(css|tsx?)$/.test(f) ? [p] : []; });
@@ -28,5 +29,20 @@ describe("the look", () => {
       const hsl = new Color(hex).getHSL({ h: 0, s: 0, l: 0 });
       expect(hsl.s, what).toBeLessThan(0.08);
     }
+  });
+
+  test("the selection outline is the theme's text colour or a neutral grey, never the old blue", () => {
+    const grey = (hex: number) => new Color(hex).getHSL({ h: 0, s: 0, l: 0 }).s < 0.08;
+    expect(grey(OUTLINE_FALLBACK)).toBe(true);
+    const el = document.createElement("div");
+    document.body.append(el);
+    el.style.setProperty("--moss-color-text", "#1d1d1f");
+    expect(outlineColor(el)).toBe(0x1d1d1f);
+    el.style.setProperty("--moss-color-text", "#4da3ff");
+    expect(outlineColor(el)).toBe(OUTLINE_FALLBACK);
+    el.style.removeProperty("--moss-color-text");
+    expect(grey(outlineColor(el))).toBe(true);
+    expect(readFileSync(join(root, "client", "view.ts"), "utf8")).not.toMatch(/0x4da3ff/i);
+    el.remove();
   });
 });
