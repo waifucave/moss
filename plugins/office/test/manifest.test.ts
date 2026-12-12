@@ -89,9 +89,9 @@ describe("the Office manifest", () => {
     expect(all["photocraft-cli-linux-x64"]).toBeUndefined();
   });
 
-  test("its host runs in a process of its own that may run programs (the command-line programs), and asks for nothing more", () => {
+  test("its host runs in a process of its own that may run programs (the command-line programs) with the person's picks out of its fence (they reach it through files.*, so a Save as never replaces the process)", () => {
     const host = (m as unknown as { host: Record<string, unknown> }).host;
-    expect([host.process, host.programs]).toEqual(["own", true]);
+    expect([host.process, host.programs]).toEqual(["own", { picks: "files" }]);
   });
 
   test("its tools: one host server, the read-only ones listed as the server marks them, its instructions present", () => {

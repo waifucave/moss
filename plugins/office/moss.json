@@ -11,7 +11,9 @@
     "entry": "host/index.ts",
     "runtime": "bun",
     "process": "own",
-    "programs": true
+    "programs": {
+      "picks": "files"
+    }
   },
   "client": {
     "entry": "client/index.tsx",
