@@ -16,6 +16,7 @@ import * as panelFiles from "@waifucave/moss-plugin-panel-files/client";
 import * as panelTerminal from "@waifucave/moss-plugin-panel-terminal/client";
 import * as pill from "@waifucave/moss-plugin-pill/client";
 import * as pluginIndex from "@waifucave/moss-plugin-plugin-index/client";
+import * as screenView from "@waifucave/moss-plugin-screen-view/client";
 import * as settings from "@waifucave/moss-plugin-settings/client";
 import * as shell from "@waifucave/moss-plugin-shell/client";
 import * as sidebar from "@waifucave/moss-plugin-sidebar/client";
@@ -39,6 +40,7 @@ export const modules: Record<MossChildId, Record<string, unknown>> = {
   "moss/canvas": canvas,
   "moss/settings": settings,
   "moss/browser-view": browserView,
+  "moss/screen-view": screenView,
   "moss/archive": archive,
   "moss/plugin-index": pluginIndex,
   "moss/island": island,

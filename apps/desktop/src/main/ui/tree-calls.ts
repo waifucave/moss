@@ -48,6 +48,7 @@ export const SESSIONS_START = "sessions.start";
 export const SESSIONS_READ = "sessions.read";
 export const SESSIONS_DELETE = "sessions.delete";
 export const DATA_DELETE = "data.delete";
+export const SCREEN_REMOTE = "screen.remote";
 
 export interface TreeCall {
   disposition: Disposition;
@@ -207,6 +208,12 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "account.signOut": press(DATA_DELETE),
   "home.erase": press(DATA_DELETE),
   "bot.delete": press(BOTS_EDIT),
+  // Another of the person's own computers' screen (the Screen panel): role app and userOnly (protocol/src/screen.ts), so the core carries
+  // them only to the person's own paired computer over the link; the watched computer's own consent is unchanged. The list of displays and
+  // the stop are reads; starting to watch is the person's own press on a display's Watch (the panel starts one nowhere else).
+  "screen.remote.displays": read(SCREEN_REMOTE),
+  "screen.remote.watch": press(SCREEN_REMOTE),
+  "screen.remote.stop": read(SCREEN_REMOTE),
   // Not served by the daemon.
   "models.catalog": { disposition: "unserved" },
   "session.changes": { disposition: "unserved" },
