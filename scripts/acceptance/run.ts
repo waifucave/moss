@@ -121,6 +121,7 @@ import { ACP_BACKEND_STEP, acpBackendStep } from "./acp-backend-step";
 import { CANVAS_BOT_REACH_STEP, canvasBotReachStep, CANVAS_CROSS_SESSION_STEP, canvasCrossSessionStep, CANVAS_CHILD_STEP, CANVAS_SUBAGENT_STEP, CANVAS_TITLE_STEP, CANVAS_WAITING_STEP, canvasChildStep, canvasSubagentStep, canvasTitleStep, canvasWaitingStep } from "./canvas-step";
 import { BUILDER_EXAMPLES_STEP, builderExamplesStep } from "./builder-examples-step";
 import { WORKSHOP_POINTS_STEP, workshopPointsStep } from "./workshop-points-step";
+import { FIGCRAFT_STEP, figcraftStep } from "./figcraft-probe-step";
 import { OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS } from "./office-step";
 import { callText, WORKSHOP_STEP, workshopStep } from "./workshop-step";
 import { BOT_RECORDS_ENV, BOT_RECORDS_STEP, botRecordsWrong } from "./bot-records-step";
@@ -5771,7 +5772,7 @@ async function otherUnitsRun(app: { exe: string; args: string[] }, ids: readonly
       await uiPhase(app, true, session, pressing, new Set(windowIds.flatMap((id) => windowIndexes(id)!)), bot);
     }
   }
-  const windowed = ids.filter((id) => id === "examples" || id === "bundled-tools" || id === "cards" || id === "workshop" || id === "arrivals" || id === "addons" || id === "archive" || id === "acp" || id === "builder-examples" || id === "workshop-points" || id === "browser" || id === "plugin-app" || id === "canvas" || id === "office");
+  const windowed = ids.filter((id) => id === "examples" || id === "bundled-tools" || id === "cards" || id === "workshop" || id === "arrivals" || id === "addons" || id === "archive" || id === "acp" || id === "builder-examples" || id === "workshop-points" || id === "browser" || id === "plugin-app" || id === "canvas" || id === "office" || id === "figcraft-probe");
   if (windowed.length > 0) await unitWindow(app, windowed, session, undefined, bot);
   if (ids.includes("release")) await releaseSteps(app);
   if (ids.includes("cold")) await coldStartStep(app, 1);
@@ -5952,6 +5953,8 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [OFFICE_EXPORT_STEP, () => officeExportStep(ctx)],
     [OFFICE_PANEL_SAVE_STEP, () => officePanelSaveStep(ctx)],
     [OFFICE_DOCS_STEP, () => officeDocsStep(ctx)],
+    // The figcraft probe: FigCraft in a fixture plugin's own panel frame (the engine's download on the runner).
+    [FIGCRAFT_STEP, () => figcraftStep(ctx)],
     [OFFICE_BIG_SAVE_STEP, () => officeBigSaveStep(ctx)],
     [OFFICE_PICTURES_STEP, () => officePicturesStep(ctx)],
     [OFFICE_OPEN_SAVE_STEP, () => officeOpenSaveStep(ctx)],

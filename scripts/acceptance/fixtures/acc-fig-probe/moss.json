@@ -1,0 +1,39 @@
+{
+  "manifest": 1,
+  "id": "acc-fig-probe",
+  "name": "Acceptance figcraft probe",
+  "description": "The acceptance run's probe for one more ArtCraft web build (a design editor) in a top-level plugin's own panel frame: the panel downloads its pinned release through the engine on the person's press, starts the editor in page host mode, and prints what it can do (its API, a picture, the file types it opens and writes, an edit, a save, how its worker and font files resolve). Nothing here is a product.",
+  "version": "0.0.1",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun"
+  },
+  "client": {
+    "entry": "client/index.tsx"
+  },
+  "downloads": {
+    "figcraft": {
+      "url": "https://github.com/storytold/figcraft/releases/download/v0.20.0/figcraft-web-0.20.0.zip",
+      "sha256": "cc35a8151ceaf5ebd8651069c8d02279d88e1f6d577175eddf48afd4b77577d8",
+      "size": 13022548,
+      "unpack": "zip",
+      "root": "figcraft-web-0.20.0",
+      "title": "FigCraft 0.20.0 (design editor)"
+    }
+  },
+  "contributes": {
+    "ui": [
+      {
+        "spot": "panel",
+        "id": "fig",
+        "key": "fig",
+        "title": "Fig probe",
+        "icon": "assets/fig.svg",
+        "component": "FigPanel"
+      }
+    ]
+  }
+}
