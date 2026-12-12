@@ -134,8 +134,7 @@ import { testBuildLinks } from "./ipc/test-build-links";
 import { mailRelaysOf, PluginRelayMailbox } from "./sync/relay-mailbox";
 import { botApprovalCheck, botPathsJudge, botToolRequest, fileToolCheckOptions, type BundledToolKind } from "./approvals/bot-check";
 import { deferredCommands, type ApprovedRuns, type DeferredCommands } from "./bots/deferred-commands";
-import { APPROVED_RUN_MAX_MS, approvedRunner, reachFence } from "./bots/approved-run";
-import { withPersonReads } from "./fence/person-fence";
+import { APPROVED_RUN_MAX_MS, approvedRunFence, approvedRunner } from "./bots/approved-run";
 import { heldChangeNotice, putAwayNotice } from "./fence/quarantine-log";
 import { builtCopy } from "./approvals/bundled-tools";
 import { sendMessageTarget } from "./bots/tools";
@@ -5341,18 +5340,18 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           const ff = winFileFence(ctx);
           return botSandbox(withBotKeyReads(withSecretReads(sandboxOf(ctx), ff), ff), { ...(ff.userHome === undefined ? {} : { userHome: ff.userHome }), ...(ff.os === undefined ? {} : { os: ff.os }) });
         };
-        const approvedSpawnFence = withPersonReads(fence, personReads, hostOs());
         const approvedRuns: ApprovedRuns = {
           runner: approvedRunner({
             mossHome, userHome: fence.home, os: hostOs(), log: (line) => console.error(line),
             caller: (job) => ({ kind: "session", sessionId: job.sessionId, sessionKind: "bot", ...(job.bot === undefined ? {} : { bot: job.bot }) }) as BotSessionContext["caller"],
-            spawner: (job) => winSpawner ?? fencedSpawner({ fence: reachFence(approvedSpawnFence, approvedReach(job), hostOs()), onPutAway: (e) => void engineNotices.add(putAwayNotice(e)), onHeldChange: (e) => void engineNotices.add(heldChangeNotice(e)) }),
+            spawner: (job) => winSpawner ?? fencedSpawner({ fence: approvedRunFence(fence, approvedReach(job), personReads, hostOs()), onPutAway: (e) => void engineNotices.add(putAwayNotice(e)), onHeldChange: (e) => void engineNotices.add(heldChangeNotice(e)) }),
             ...(winSpawner === undefined ? {} : { windows: (job: { sessionId: string; bot: string | undefined }) => ({ sandbox: approvedReach(job) }) }),
           }),
           here: () => main.self,
           levelOf: (computer) => node?.registry.get(computer)?.level,
           gate: {
             get paused() { return side()?.gate.paused ?? false; },
+            main: { runsHere: () => side()?.gate.main.runsHere() ?? false },
             mayAct: (view) => side()?.gate.mayAct(view) ?? false,
             watch: (fn) => side()?.gate.watch(fn) ?? (() => {}),
           },
@@ -5475,6 +5474,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // Windows (lane WS7) the core's background commands too.
           stopTask: async (ctx: BotSessionContext, id: string) =>
             (await waitingCommands?.stopTask(ctx.sessionId, id)) ?? (process.platform === "win32" ? answerWindowsTask(ctx.sessionId, "TaskStop", { task_id: id }) : null),
+          stopReaches: process.platform === "win32" ? "background" : "approved",
         });
         // Whether the conversation's shell can already write `folder`: inside its drawn write roots now (at accept edits
         // the home's ordinary top-level folders), by real paths only. On any doubt, no (the card is asked).

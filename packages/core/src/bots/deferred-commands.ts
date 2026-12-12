@@ -218,7 +218,7 @@ export interface ApprovedRuns {
   levelOf: (computer: string) => Level | undefined;
   /** The bots' gate: a command waits while the bots are paused, and doesn't start (or is stopped) where this computer no
    *  longer runs the bots' conversations. Without it, neither holds. */
-  gate?: { readonly paused: boolean; mayAct(view: { kind: "bot" }): boolean; watch(fn: () => void): () => void };
+  gate?: { readonly paused: boolean; readonly main: { runsHere(): boolean }; mayAct(view: { kind: "bot" }): boolean; watch(fn: () => void): () => void };
   /** The count caps of a bot's background commands (Windows: each holds one of the sandbox's accounts): why this one
    *  can't start now, given how many of this module's runs go on in the session and in all. Undefined: it may. */
   cap?: (sessionId: string, mine: { session: number; all: number }) => string | undefined;
@@ -312,6 +312,9 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
   const running = new Map<string, Running>();
   /** Allowed commands the person's yes queued while the bots were paused, in this run only: they start at the resume. */
   const waiting = new Set<string>();
+  /** The results kept in this computer's log while the bot's conversation runs on another computer: each is delivered once,
+   *  by its delivery id, when the conversation runs here again (the bots coming back here, or the next start). */
+  const heldResults = new Set<string>();
   let stopping = false;
 
   const stateOf = (sessionId: string): State => {
@@ -447,19 +450,43 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
     }
   };
 
+  /** Whether the bot's conversation runs on this computer now. A result is delivered only where its record is: never sent on
+   *  to another computer (no other computer reads this one's results), but kept until the conversation runs here again. */
+  const deliversHere = (sessionId: string): boolean => {
+    const view = o.host.get(sessionId);
+    if (view === undefined) return false;
+    // The bots' gate says where their conversations run now (the conversation's own `computer` follows it a moment later).
+    // Paused, it is still this computer's: the message waits for the resume as any other does.
+    const gate = o.runs?.gate;
+    if (gate !== undefined) return gate.paused ? gate.main.runsHere() : gate.mayAct({ kind: "bot" });
+    const here = o.runs?.here();
+    return here === undefined || view.computer === here;
+  };
+
   /** Tells the bot the one result of an allowed command (its end, or why it didn't run), once. */
   const tell = async (sessionId: string, callId: string): Promise<boolean> => {
     const state = stateOf(sessionId);
     const res = state.results.get(callId);
     if (res === undefined || res.text === "" || state.resultDelivered.has(callId)) return false;
+    const k = cardKey(sessionId, callId);
+    if (!deliversHere(sessionId)) {
+      if (!heldResults.has(k)) warn(`${sessionId}: how the allowed command ${callId} ran is kept until the bot's conversation runs on this computer again`);
+      heldResults.add(k);
+      watchGate();
+      return false;
+    }
+    heldResults.delete(k);
     state.resultDelivered.add(callId);
     const input: DeliveredInput = { from: "task", task: res.task, status: res.status, label: ANSWER_LABEL, text: res.text, approval: res.approval, deliveryId: resultDeliveryIdOf(callId) };
     try {
       await o.host.deliver(sessionId, input);
       return true;
     } catch (err) {
+      // Kept: tried again when the bots' place changes (they run here again), and at the next start.
       state.resultDelivered.delete(callId);
-      warn(`${sessionId}: how the allowed command ${callId} ran was recorded but not sent to the bot yet (it is sent at the next start): ${err instanceof Error ? err.message : String(err)}`);
+      heldResults.add(k);
+      watchGate();
+      warn(`${sessionId}: how the allowed command ${callId} ran was recorded but not sent to the bot yet (it is tried again when the bots run here again, and at the next start): ${err instanceof Error ? err.message : String(err)}`);
       return false;
     }
   };
@@ -591,6 +618,11 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
         const [sessionId, callId] = k.split("\u0000") as [string, string];
         begin(sessionId, callId);
       }
+      // The bots run here again: the results kept meanwhile are delivered, each once.
+      for (const k of [...heldResults]) {
+        const [sessionId, callId] = k.split("\u0000") as [string, string];
+        void tell(sessionId, callId);
+      }
     });
   };
 
@@ -663,6 +695,7 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
       if (cardId !== undefined) n += o.broker.withdrawHeld({ cardId });
     }
     for (const k of [...waiting]) if (k.startsWith(`${sessionId}\u0000`)) waiting.delete(k);
+    for (const k of [...heldResults]) if (k.startsWith(`${sessionId}\u0000`)) heldResults.delete(k);
     return n;
   };
 

@@ -12,6 +12,7 @@ import { MossApprovalBroker } from "../../approvals/broker";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { projectRecord } from "../../sessions/wire";
 import type { BotSessionContext } from "../service";
+import type { MainComputer } from "../main-computer";
 import type { ApprovedRunEnd, ApprovedRunJob, ApprovedRunner } from "../approved-run";
 import {
   ALREADY_WAITING_REPLY, ALREADY_WAITING_REPLY_OUTSIDE, ANSWERED_EVENT, ANSWER_LABEL, APPROVED_TASK_ID, ASKED_EVENT, CARD_SENTENCE, CARD_SENTENCE_OUTSIDE, FINISHED_EVENT,
@@ -41,13 +42,13 @@ function fakeRunner() {
 }
 
 /** A bot side on `home` with the real broker, the deferred commands over a fake runner and the approval check over them. */
-async function world(o: { home?: string; level?: Level; clock?: FakeClock; failAnswerOnce?: boolean; runs?: false; here?: string } = {}) {
+async function world(o: { home?: string; level?: Level; clock?: FakeClock; failAnswerOnce?: boolean; runs?: false; here?: string; main?: MainComputer } = {}) {
   const home = o.home ?? tempDir();
   const clock = o.clock ?? new FakeClock();
   const levels = { now: o.level ?? ("ask-risky" as Level) };
   const broker = new MossApprovalBroker({ clock, levels: () => levels.now, localComputer: "Studio", verify: () => true });
   const plugins = (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs;
-  const b = await boot({ home, plugins, clock, approvals: broker });
+  const b = await boot({ home, plugins, clock, approvals: broker, ...(o.main === undefined ? {} : { main: o.main }) });
   // The bot side's host, as the module sees it; `failAnswerOnce`: the first answer's record fails (a full disk).
   let failAnswer = o.failAnswerOnce === true;
   const host = {
@@ -63,8 +64,9 @@ async function world(o: { home?: string; level?: Level; clock?: FakeClock; failA
   const fake = fakeRunner();
   const computer = b.host.get("b_alpha")!.computer;
   const tasks: string[] = [];
+  const warnings: string[] = [];
   const deferred = deferredCommands({
-    host, broker, clock,
+    host, broker, clock, warn: (line) => warnings.push(line),
     ...(o.runs === false ? {} : { runs: {
       runner: fake.runner, here: () => o.here ?? computer, levelOf: () => levels.now, gate: b.gate, limitMs: LIMIT_MS,
       tasks: { started: (_s, id) => tasks.push(`+${id}`), ended: (_s, id) => tasks.push(`-${id}`) },
@@ -89,7 +91,7 @@ async function world(o: { home?: string; level?: Level; clock?: FakeClock; failA
   const seqOf = (pick: (r: ReturnType<typeof b.host.history>[number]) => boolean) => b.host.history("b_alpha").findIndex(pick);
   return {
     b, broker, clock, deferred, ctx, check: (c: BotSessionContext) => check(c, () => origin.now), origin, levels, call, cards, answer, events, notices, results, seqOf, home,
-    jobs: fake.jobs, tasks, computer, shutdown: () => b.shutdown(),
+    jobs: fake.jobs, tasks, computer, warnings, shutdown: () => b.shutdown(),
   };
 }
 
@@ -431,6 +433,70 @@ describe("how a running command ends", () => {
     await flush();
     expect(w.results()[0]!.text).toStartWith("The Bash command the person allowed could not start (a fenced process can't be started on this computer); it did not run:");
     await w.shutdown();
+  });
+});
+
+/** This computer as the bots' runner, until `away()` hands them to another computer and `back()` takes them again. */
+function movableMain(self = "Studio") {
+  let here = true;
+  const fns = new Set<() => void>();
+  const main: MainComputer = {
+    self, runner: () => (here ? self : "Laptop"), main: () => (here ? self : "Laptop"), runsHere: () => here, epoch: () => 1, release: async () => {},
+    watch: (fn) => { fns.add(fn); return () => fns.delete(fn); },
+  };
+  const set = (v: boolean) => { here = v; for (const fn of [...fns]) fn(); };
+  return { main, away: () => set(false), back: () => set(true) };
+}
+
+describe("the bots moving to another computer", () => {
+  test("a run ended by the move keeps its result in this computer's log, never sent on; it is delivered once, by its delivery id, when the bots run here again", async () => {
+    const m = movableMain();
+    const w = await world({ main: m.main });
+    await w.call("Bash", cmd("npm run serve"));
+    const callId = w.events(ASKED_EVENT)[0]!.callId as string;
+    await w.answer(w.cards()[0]!, "approve");
+    await flush();
+    expect(w.jobs).toHaveLength(1);
+    m.away();
+    await flush();
+    expect(w.jobs[0]!.job.signal.aborted).toBe(true);
+    // Recorded with its message, and kept: nothing is delivered while the conversation runs elsewhere.
+    expect(w.events(FINISHED_EVENT)).toMatchObject([{ callId, how: "moved" }]);
+    expect(w.results()).toHaveLength(0);
+    m.back();
+    await flush();
+    const res = w.results();
+    expect({ delivered: res.length, warnings: w.warnings }).toMatchObject({ delivered: 1 });
+    expect(res[0]).toMatchObject({ deliveryId: resultDeliveryIdOf(callId), approval: { outcome: "cut-off" } });
+    expect(res[0]!.text).toContain("this computer stopped running your conversation");
+    // Moving away and back again delivers nothing twice, and runs nothing again.
+    m.away();
+    m.back();
+    await flush();
+    expect(w.results()).toHaveLength(1);
+    expect(w.jobs).toHaveLength(1);
+    await w.shutdown();
+  });
+
+  test("a result kept while the bots ran elsewhere is delivered once at the next start that runs them here", async () => {
+    const home = tempDir();
+    const m = movableMain();
+    const first = await world({ home, main: m.main });
+    await first.call("Bash", cmd("make deploy"));
+    const callId = first.events(ASKED_EVENT)[0]!.callId as string;
+    await first.answer(first.cards()[0]!, "approve");
+    await flush();
+    m.away();
+    await flush();
+    expect(first.results()).toHaveLength(0);
+    await first.deferred.stopAll();
+    await first.shutdown();
+    const again = await world({ home });
+    expect(await again.deferred.restore("b_alpha")).toEqual({ raised: 0, delivered: 1 });
+    await flush();
+    expect(again.results().map((r) => r.deliveryId)).toEqual([resultDeliveryIdOf(callId)]);
+    expect(again.jobs).toHaveLength(0);
+    await again.shutdown();
   });
 });
 
