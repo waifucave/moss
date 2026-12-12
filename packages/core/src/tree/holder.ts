@@ -1587,7 +1587,8 @@ export class LocalHolder implements Holder {
       }
     }
     if (laps !== undefined) t = laps.part("fFloor", t);
-    const verdict = this.#check(op, as, call, laps);
+    // The peer floor was just asked above for these same paths, in this same synchronous check: not asked again.
+    const verdict = this.#check(op, as, call, laps, as.kind === "peer");
     if (laps !== undefined) laps.part("fCheck", t);
     if (!verdict.allowed) {
       throw new ContractError("fenced", fencedOutText(as, verdict.path), { computer: this.#o.name(), reason: verdict.reason });
@@ -1694,16 +1695,17 @@ export class LocalHolder implements Holder {
   }
 
   /** The fence's verdict, as is and folded (review B1): refused when either refuses. */
-  #check(op: FenceOp, as: Caller, call?: HolderCall, laps?: Laps): FenceVerdict | PersonRuleVerdict {
-    return this.#oneSet(() => this.#checkNow(op, as, call, laps));
+  #check(op: FenceOp, as: Caller, call?: HolderCall, laps?: Laps, floorAsked = false): FenceVerdict | PersonRuleVerdict {
+    return this.#oneSet(() => this.#checkNow(op, as, call, laps, floorAsked));
   }
 
-  /** `laps` (measured only): the check's own parts, inside the fence phase's `fCheck`. */
-  #checkNow(op: FenceOp, as: Caller, call?: HolderCall, laps?: Laps): FenceVerdict | PersonRuleVerdict {
+  /** `laps` (measured only): the check's own parts, inside the fence phase's `fCheck`. `floorAsked`: `#fencedNow` asked the
+   *  peer floor for these same paths a moment ago in the same synchronous check (and threw had it refused). */
+  #checkNow(op: FenceOp, as: Caller, call?: HolderCall, laps?: Laps, floorAsked = false): FenceVerdict | PersonRuleVerdict {
     let t = laps === undefined ? 0 : performance.now();
     // Another computer's call: never more than a bot here (fence/peer-floor.ts, the same rule its Bash is held to): no
     // write, removal or move onto a place that runs later, and none of the user's secret places, read or written.
-    if (as.kind === "peer") {
+    if (as.kind === "peer" && !floorAsked) {
       const floor = { userHome: this.#o.home, mossHome: this.#o.mossHome ?? join(this.#o.home, MOSS_HOME_NAME), os: this.os };
       const writes = op.op === "write" || op.op === "delete" || op.op === "move";
       for (const p of op.op === "move" ? [op.path, op.to] : [op.path]) {
