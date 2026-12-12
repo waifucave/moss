@@ -35,14 +35,16 @@ describe("the sign-in point", () => {
     expect(none.kind === "stopped" && none.text).toContain("MOSS's sign-in part isn't running");
     const thrown = await pointSignIn(pointsOf(() => { throw new Error("PROBE_SECRET=dummy123"); }).points).cookies!(YT);
     expect(thrown.kind === "stopped" && thrown.text).not.toContain("dummy123");
+    const closed = await pointSignIn(pointsOf(() => { throw Object.assign(new Error("ended"), { code: "closed" }); }).points).cookies!(YT);
+    expect(closed.kind === "stopped" && closed.text).toContain("ran on past its call");
     const big = await pointSignIn(pointsOf(() => ({ jar: "x".repeat(SIGN_IN_JAR_MAX + 1) })).points).cookies!(YT);
     expect(big.kind).toBe("stopped");
   });
 
   test("signIn asks for the sign-in page and answers its words", async () => {
     const { points, calls } = pointsOf(() => ({ text: "MOSS opened YouTube's sign-in page" }));
-    expect(await pointSignIn(points).signIn!(YT)).toBe("MOSS opened YouTube's sign-in page");
-    expect(calls.map((c) => c.field)).toEqual(["signIn"]);
+    expect(await pointSignIn(points).signIn!(YT, "chrome")).toBe("MOSS opened YouTube's sign-in page");
+    expect(calls.map((c) => [c.field, c.args])).toEqual([["signIn", { url: YT, browser: "chrome" }]]);
   });
 
   test("the point is web's own and private; the sign-in child fills it and runs the yt-dlp web runs", () => {

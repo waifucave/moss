@@ -34,15 +34,15 @@ export interface SessionSource {
 }
 
 /** What the sign-in child answered for one site: its cookies as a Netscape jar (that site's alone), or what to say. */
-export type SiteCookies = { kind: 'jar'; jar: string } | { kind: 'stopped'; text: string };
+export type SiteCookies = { kind: 'jar'; jar: string; browser?: string } | { kind: 'stopped'; text: string };
 
 export interface SignInSeam {
   /** The line WebFetch gives when a site refused without the person's sign-in and nothing else can be tried. */
   refusedText(host: string): string;
   /** After the site refused (never before): that one site's cookies from the person's browser. Absent: none is tried. */
   cookies?(url: string): Promise<SiteCookies>;
-  /** Refused again with them: the site's sign-in page opened in the person's browser; the words for the answer. */
-  signIn?(url: string): Promise<string>;
+  /** Refused again with them: the site's sign-in page opened in the browser they came from; the words for the answer. */
+  signIn?(url: string, browser?: string): Promise<string>;
   wechat: SessionSource;
 }
 

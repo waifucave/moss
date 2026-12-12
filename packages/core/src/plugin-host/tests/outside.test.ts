@@ -4,7 +4,7 @@
 // outside the fence (it reads a file the fence refuses the plugin); a program it doesn't name is refused. A plugin that
 // names neither is refused both. A change to the list is a change card; OK'd, a new process has the new fence. Temp homes; nothing opens a window.
 import { afterAll, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { PLUGIN_API_VERSION } from "@waifucave/moss-plugin-sdk";
@@ -122,7 +122,7 @@ test("a file the build staged for a tree runs outside for a plugin of the build'
   const sha = (p: string) => createHash("sha256").update(readFileSync(p)).digest("hex");
   const staged = [join(tool, "tool"), join(tool, "lib", "part.txt"), join(dir, "kit", "top")];
   const digests = new Map(staged.map((p) => [p, sha(p)]));
-  const programs = ["staged:bin/tool/tool", "staged:bin/loose", "staged:top", "staged:bin/../top"];
+  const programs = ["staged:bin/tool/tool", "staged:bin/loose", "staged:top", "staged:bin/../top", "staged:BIN/Tool/tool"];
   const api = outsideApi({ userHome, mossHome, path: () => "", staged: { dir, digests, built: (id) => id === "kit/exporter" } });
   const run = (pluginId: string, program: string) => (api["outside.run"] as (c: unknown, a: unknown[]) => Promise<{ code: number; stdout: string }>)({ pluginId, record: { manifest: { host: { outside: { programs } } }, folder: join(dir, "kit", "plugins", "exporter") } }, [program]);
   const refused = async (pluginId: string, program: string) => { try { await run(pluginId, program); return "ran"; } catch (e) { return (e as Error).message; } };
@@ -142,6 +142,29 @@ test("a file the build staged for a tree runs outside for a plugin of the build'
   expect(await refused("kit/exporter", "staged:bin/tool/tool")).toContain("lib/extra.so isn't what the build shipped");
   rmSync(join(tool, "lib"), { recursive: true });
   expect(await refused("kit/exporter", "staged:bin/tool/tool")).toContain("lib/part.txt isn't what the build shipped");
+  mkdirSync(join(tool, "lib"));
+  writeFileSync(join(tool, "lib", "part.txt"), "part");
+  expect(await run("kit/exporter", "staged:bin/tool/tool")).toMatchObject({ code: 0 });
+  // A link in its folder is refused: a symlink in a staged file's place (even to the same bytes), a symlink or a hard
+  // link planted beside it.
+  const same = join(userHome, "same.txt");
+  writeFileSync(same, "part");
+  rmSync(join(tool, "lib", "part.txt"));
+  symlinkSync(same, join(tool, "lib", "part.txt"));
+  expect(await refused("kit/exporter", "staged:bin/tool/tool")).toContain("lib/part.txt isn't what the build shipped");
+  rmSync(join(tool, "lib", "part.txt"));
+  writeFileSync(join(tool, "lib", "part.txt"), "part");
+  symlinkSync(same, join(tool, "lib", "more.txt"));
+  expect(await refused("kit/exporter", "staged:bin/tool/tool")).toContain("lib/more.txt isn't what the build shipped");
+  rmSync(join(tool, "lib", "more.txt"));
+  linkSync(same, join(tool, "lib", "hard.txt"));
+  expect(await refused("kit/exporter", "staged:bin/tool/tool")).toContain("lib/hard.txt isn't what the build shipped");
+  rmSync(join(tool, "lib", "hard.txt"));
+  // Another case of the same path is not the staged path (the folder may be case-insensitive): refused.
+  expect(await refused("kit/exporter", "staged:BIN/Tool/tool")).toContain("isn't a file MOSS's build staged");
+  // The program itself gone (to come back later): refused.
+  rmSync(join(tool, "tool"));
+  expect(await refused("kit/exporter", "staged:bin/tool/tool")).toContain("isn't what the build shipped");
   // No staged copy on this computer: refused.
   const none = outsideApi({ userHome, mossHome, path: () => "" });
   await expect((none["outside.run"] as (c: unknown, a: unknown[]) => Promise<unknown>)({ pluginId: "kit/exporter", record: { manifest: { host: { outside: { programs } } } } }, ["staged:bin/tool/tool"])).rejects.toThrow("isn't of MOSS's verified build");

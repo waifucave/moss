@@ -28,6 +28,8 @@ const hostOf = (url: string): string => {
 /** Why the child couldn't be asked, in words with nothing of what it holds: its error's own message only when short. */
 function unreachable(url: string, err: unknown): string {
   const code = (err as { code?: unknown } | null)?.code;
+  // A session's calls end with its call: a download that ran on past it can't ask (nor say so in the conversation).
+  if (code === "closed") return `${hostOf(url)} needs the person's sign-in for this video. This download ran on past its call, so their browser wasn't read: call WebFetch again with the same address to use it.`;
   const why = code === "not_installed" || code === "plugin_stopped" ? "MOSS's sign-in part isn't running" : "MOSS's sign-in part didn't answer";
   return `${hostOf(url)} needs the person's sign-in for this video, and ${why}, so their browser's cookies weren't read.`;
 }
@@ -43,18 +45,20 @@ export function pointSignIn(points: Pick<HostPluginApi["points"], "entries" | "c
       try {
         const e = await entry();
         if (e === undefined) return { kind: "stopped", text: unreachable(url, { code: "not_installed" }) };
-        const r = await points.call<{ jar?: unknown; text?: unknown }>(SIGN_IN_POINT, { pluginId: e.pluginId, entryId: e.entryId }, "cookies", { url }, { timeoutMs: SIGN_IN_CALL_MS });
-        if (typeof r?.jar === "string" && r.jar.length > 0 && r.jar.length <= SIGN_IN_JAR_MAX) return { kind: "jar", jar: r.jar };
+        const r = await points.call<{ jar?: unknown; browser?: unknown; text?: unknown }>(SIGN_IN_POINT, { pluginId: e.pluginId, entryId: e.entryId }, "cookies", { url }, { timeoutMs: SIGN_IN_CALL_MS });
+        if (typeof r?.jar === "string" && r.jar.length > 0 && r.jar.length <= SIGN_IN_JAR_MAX) {
+          return { kind: "jar", jar: r.jar, ...(typeof r.browser === "string" && /^[a-z]{1,16}$/.test(r.browser) ? { browser: r.browser } : {}) };
+        }
         return { kind: "stopped", text: text(r?.text) ?? unreachable(url, undefined) };
       } catch (err) {
         return { kind: "stopped", text: unreachable(url, err) };
       }
     },
-    async signIn(url: string): Promise<string> {
+    async signIn(url: string, browser?: string): Promise<string> {
       try {
         const e = await entry();
         if (e === undefined) return unreachable(url, { code: "not_installed" });
-        const r = await points.call<{ text?: unknown }>(SIGN_IN_POINT, { pluginId: e.pluginId, entryId: e.entryId }, "signIn", { url }, { timeoutMs: 60_000 });
+        const r = await points.call<{ text?: unknown }>(SIGN_IN_POINT, { pluginId: e.pluginId, entryId: e.entryId }, "signIn", browser === undefined ? { url } : { url, browser }, { timeoutMs: 60_000 });
         return text(r?.text) ?? unreachable(url, undefined);
       } catch (err) {
         return unreachable(url, err);

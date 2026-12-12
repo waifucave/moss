@@ -25,6 +25,8 @@ export type Browser = 'firefox' | 'chrome' | 'brave' | 'edge' | 'chromium' | 'vi
 /** Every Chrome-family store is encrypted against the system's key store: reading one may ask for it (the macOS
  *  Keychain). Firefox's is plain. */
 export const CHROMIUM: readonly Browser[] = ['chrome', 'brave', 'edge', 'chromium', 'vivaldi', 'opera', 'whale'];
+/** Every browser MOSS reads. */
+export const READ_BROWSERS: readonly Browser[] = ['firefox', ...CHROMIUM];
 
 const LABELS: Record<Browser | 'safari', string> = {
   safari: 'Safari', firefox: 'Firefox', chrome: 'Chrome', brave: 'Brave', edge: 'Edge', chromium: 'Chromium', opera: 'Opera', vivaldi: 'Vivaldi', whale: 'Whale',
@@ -81,11 +83,11 @@ export async function defaultBrowser(platform: NodeJS.Platform, outside: Outside
 }
 
 /** The browsers an export tries, in order: the default when yt-dlp reads it and it isn't Safari (whose store sits
- *  behind the system's Full Disk Access, which MOSS never asks for); otherwise Firefox (no Keychain), then the
- *  Chrome-family browsers. `exportCookies` stops at the first Chrome-family one that is there, so at most one asks for
- *  the Keychain. */
+ *  behind the system's Full Disk Access, which MOSS never asks for); with Safari or a default not known, Firefox (no
+ *  Keychain), then the Chrome-family browsers. `exportCookies` stops at the first Chrome-family one that is there, so
+ *  at most one asks for the Keychain. */
 export function browserOrder(def: Browser | 'safari' | undefined): Browser[] {
-  if (def !== undefined && def !== 'safari' && def !== 'firefox') return [def];
+  if (def !== undefined && def !== 'safari') return [def];
   return ['firefox', ...CHROMIUM];
 }
 
@@ -162,10 +164,12 @@ export async function exportCookies(url: string, o: { platform: NodeJS.Platform;
   return last;
 }
 
-/** Opens `url` in the person's default browser, outside the sandbox. True once the opener ran. */
-export async function openInDefault(url: string, platform: NodeJS.Platform, outside: Outside): Promise<boolean> {
+/** Opens `url` outside the sandbox: in `browser` on a Mac (`open -b`), elsewhere in the person's default browser
+ *  (the answer names the browser to sign in to when it isn't the default). True once the opener ran. */
+export async function openInBrowser(url: string, platform: NodeJS.Platform, outside: Outside, browser?: Browser): Promise<boolean> {
   try {
-    const r = platform === 'darwin' ? await outside('open', [url], { timeoutMs: 15_000 })
+    const bundle = browser === undefined ? undefined : Object.entries(MAC_BUNDLES).find(([, n]) => n === browser)?.[0];
+    const r = platform === 'darwin' ? await outside('open', bundle === undefined ? [url] : ['-b', bundle, url], { timeoutMs: 15_000 })
       : platform === 'win32' ? await outside('explorer', [url], { timeoutMs: 15_000 })
       : await outside('xdg-open', [url], { timeoutMs: 15_000 });
     // explorer answers 1 even when it opened the address.
