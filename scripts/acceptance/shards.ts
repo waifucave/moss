@@ -63,6 +63,7 @@ import { SCHEDULED_ROUTINE_STEP } from "./routine-schedule-step";
 import { RELEASE_AHEAD_STEP, RELEASE_BEHIND_STEP, RELEASE_INSTALL_STEP } from "./release-step";
 import { MOSS_STEPS } from "./moss-step";
 import { OFFICE_STEPS } from "./office-step";
+import { EFFECTCRAFT_PROBE_STEPS } from "./effectcraft-probe-step";
 import { SETUP_STEPS } from "./setup-step";
 import { CANVAS_STEPS } from "./canvas-step";
 import { MCP_APPS_STEPS } from "./mcp-apps-step";
@@ -72,7 +73,7 @@ import { MOUNT_STEPS } from "./mount-step";
 import { BROWSER_HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_STEP, HOST_STEP, SURFACE_COPY_HOST_STEP } from "./host-step";
 import { ROWS_ELSEWHERE } from "./elsewhere";
 
-export type UnitId = "computers" | "main" | "chain" | "setup" | "window-1" | "window-2" | "window-3" | "examples" | "bundled-tools" | "cards" | "workshop" | "reopen" | "arrivals" | "addons" | "archive" | "acp" | "builder-examples" | "workshop-points" | "release" | "browser" | "plugin-app" | "models" | "moss" | "cold" | "idle" | "host" | "browser-host" | "surface-copy-host" | "canvas" | "canvas-app" | "office";
+export type UnitId = "computers" | "main" | "chain" | "setup" | "window-1" | "window-2" | "window-3" | "examples" | "bundled-tools" | "cards" | "workshop" | "reopen" | "arrivals" | "addons" | "archive" | "acp" | "builder-examples" | "workshop-points" | "release" | "browser" | "plugin-app" | "models" | "moss" | "cold" | "idle" | "host" | "browser-host" | "surface-copy-host" | "canvas" | "canvas-app" | "office" | "effectcraft-probe";
 
 export interface Unit {
   id: UnitId;
@@ -148,6 +149,8 @@ const OTHERS: readonly Unit[] = [
   // second file over an edited one and the two for a panel opened again add to it: 650. The two rows of the save guard (a file
   // the editor can't keep refused in four editors' fixtures, and Save as) add about 60 s each, not yet measured: 770.
   { id: "office", rows: OFFICE_STEPS, phase: "parallel", estimate: 770 },
+  // The filmcraft probe (effectcraft-probe-step.ts): EffectCraft in a fixture plugin's own panel frame, downloaded by the engine on the runner.
+  { id: "effectcraft-probe", rows: EFFECTCRAFT_PROBE_STEPS, phase: "parallel", estimate: 600 },
   { id: "cold", rows: [COLD_START_STEP], phase: "serial", estimate: 16 },
   { id: "idle", rows: [IDLE_STEP], phase: "serial", estimate: 45 },
   // lane HS: the background host's rows start their own daemon (and the host) on a home no other unit has used: beside other
@@ -224,8 +227,8 @@ export function chainOwnRuns(asked: readonly UnitId[] | undefined, all: readonly
 /** The units whose rows need the engine's source seam (the host units start their host through MOSS_HOST_COMMAND, which a
  *  packaged core ignores, and a test-marked core never starts a host through the OS; the canvas unit's "Open in MOSS" asks the
  *  acceptance daemon's own `launchProgram`, which only the source daemon has): they stay source-only. */
-// `office` downloads its editor from GitHub, so it never runs in the packaged try on the owner's Mac: source runs on runners only.
-export const SOURCE_ONLY_UNITS: readonly UnitId[] = ["host", "browser-host", "surface-copy-host", "canvas-app", "computers", "office"];
+// `office` and `effectcraft-probe` download their editors from GitHub, so they never run in the packaged try on the owner's Mac: source runs on runners only.
+export const SOURCE_ONLY_UNITS: readonly UnitId[] = ["host", "browser-host", "surface-copy-host", "canvas-app", "computers", "office", "effectcraft-probe"];
 
 /** What a packaged run (a try's test twin, scripts/try/run.sh) names with `--units`: every unit there is but the
  *  source-only ones, with `main` for the chain and the window's three. A run with no `--units` is the table from before

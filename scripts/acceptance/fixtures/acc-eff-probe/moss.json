@@ -1,0 +1,39 @@
+{
+  "manifest": 1,
+  "id": "acc-eff-probe",
+  "name": "Acceptance effectcraft probe",
+  "description": "The acceptance run's probe for one more ArtCraft web build (a motion graphics editor) in a top-level plugin's own panel frame: the panel downloads its pinned release through the engine on the person's press, starts the editor in page host mode, and prints what it can do (its API, a picture, the file types it opens and writes, an edit, a save, how its worker and font files resolve). Nothing here is a product.",
+  "version": "0.0.1",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun"
+  },
+  "client": {
+    "entry": "client/index.tsx"
+  },
+  "downloads": {
+    "effectcraft": {
+      "url": "https://github.com/storytold/effectcraft/releases/download/v0.26.0/effectcraft-web-0.26.0.zip",
+      "sha256": "90a61a506926a33ea283c4949bbb3eb0856373e91dae989dd5ce2b213e663c9a",
+      "size": 28492575,
+      "unpack": "zip",
+      "root": "effectcraft-web-0.26.0",
+      "title": "EffectCraft 0.26.0 (motion graphics editor)"
+    }
+  },
+  "contributes": {
+    "ui": [
+      {
+        "spot": "panel",
+        "id": "eff",
+        "key": "eff",
+        "title": "Eff probe",
+        "icon": "assets/eff.svg",
+        "component": "EffPanel"
+      }
+    ]
+  }
+}

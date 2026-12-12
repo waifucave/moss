@@ -9,7 +9,7 @@
 // that every unit that exists is in one.
 export const ON_GITHUB: readonly string[] = [
   "chain", "window-1", "window-2", "window-3", "workshop", "plugin-app", "browser", "bundled-tools", "examples", "reopen", "host", "cards", "moss", "setup",
-  "arrivals", "addons", "archive", "acp", "workshop-points", "models", "builder-examples", "browser-host", "surface-copy-host", "canvas", "canvas-app", "office",
+  "arrivals", "addons", "archive", "acp", "workshop-points", "models", "builder-examples", "browser-host", "surface-copy-host", "canvas", "canvas-app", "office", "effectcraft-probe",
   // Lane XC: two engines over the real link sidecar (macOS and Linux; ci.yml keeps it out of the Windows set for now).
   "computers",
 ];
