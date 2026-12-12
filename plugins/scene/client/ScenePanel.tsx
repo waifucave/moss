@@ -24,6 +24,10 @@ import { loadModel } from "./model-load";
 import { S } from "./strings";
 import { Tree } from "./Tree";
 import { partsOf } from "./sculpt/parts";
+import { PoseBar } from "./pose/PoseBar";
+import { Poser } from "./pose/poser";
+import { saveRigged } from "./pose/save-rig";
+import { P } from "./pose/strings";
 import { SceneView, webglAvailable, type Mode } from "./view";
 import { writeOut, type WriteDeps } from "./write-out";
 
@@ -63,6 +67,7 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
   const [editOpen, setEditOpen] = useState(false);
   const [editTick, setEditTick] = useState(0);
   const [paintAsked, setPaintAsked] = useState(0);
+  const [poseOpen, setPoseOpen] = useState(false);
   const dragging = useRef<string | undefined>(undefined);
   const lastDragSend = useRef(0);
 
@@ -153,6 +158,7 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
   }, [doc]);
   useEffect(() => { viewRef.current?.select(selected); }, [selected, doc]);
   useEffect(() => { viewRef.current?.setMode(mode); }, [mode]);
+  useEffect(() => { viewRef.current?.setPosing(poseOpen); }, [poseOpen]);
 
   // ---- the host: the document, its changes, and the requests only an open panel can answer ------------------------
   useEffect(() => {
@@ -197,12 +203,45 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
     }
   }
 
-  /** The bot's `scene_decimate` / `scene_paint`: the same steps the person's buttons take, with the same undo. */
+  /** Rigs a model node's mesh, saves it as a new glb beside its file and points the node at it (the Rig button and scene_rig). */
+  async function rigNode(id: string): Promise<{ ok: true; note: string } | { ok: false; error: string }> {
+    const graph = graphRef.current;
+    const n = docRef.current.nodes.find((x) => x.id === id);
+    if (graph === undefined || n === undefined) return { ok: false, error: `no node ${id} in the scene` };
+    if (n.kind.type !== "model") return { ok: false, error: `${id} is not a model` };
+    const model = graph.modelOf(id);
+    if (model === undefined) return { ok: false, error: "the model is still loading in the panel: try again in a moment" };
+    const r = Poser.rig(model);
+    if (!r.ok) return r;
+    const saved = await saveRigged(api.points as never, r.object, n.kind.path);
+    if (!saved.ok) return saved;
+    const set = await sendRef.current({ op: "setModel", ref: id, path: saved.path });
+    if (set?.ok !== true) return { ok: false, error: set !== undefined && !set.ok ? set.error : S.callFailed };
+    return { ok: true, note: `${r.note} ${P.rigged(saved.path.split("/").at(-1) ?? saved.path)}` };
+  }
+
+  /** The bot's `scene_rig`, `scene_pose` and `scene_pose_reset`: the Pose bar's own steps; a pose is written to the scene. */
+  async function answerPoseOp(req: Extract<MeshOpRequest, { op: "rig" | "pose" | "poseReset" }>): Promise<{ ok: true; note: string } | { ok: false; error: string }> {
+    if (req.op === "rig") return rigNode(req.node);
+    const graph = graphRef.current!;
+    const model = graph.modelOf(req.node);
+    if (model === undefined) return { ok: false, error: graph.objectOf(req.node) === undefined ? `no node ${req.node} in the scene` : "the model is still loading in the panel (or it is not a model): try again in a moment" };
+    const r = req.op === "poseReset" ? Poser.reset(model) : Poser.pose(model, { targets: req.targets as never, pins: req.pins as never, balance: req.balance, settle: req.settle });
+    if (!r.ok) return r;
+    const set = await sendRef.current({ op: "setPose", ref: req.node, pose: req.op === "poseReset" ? null : (r.pose ?? null) });
+    if (set?.ok !== true) return { ok: false, error: set !== undefined && !set.ok ? set.error : S.callFailed };
+    viewRef.current?.render();
+    return { ok: true, note: r.note };
+  }
+
+  /** The bot's mesh tools (`scene_decimate`, `scene_paint`) and pose tools: the same steps the person's buttons take. */
   async function answerMeshOp(req: MeshOpRequest): Promise<void> {
     const done = (r: { ok: true; note: string } | { ok: false; error: string }) => call("meshOpDone", { id: req.id, ...r }).catch(() => {});
     const graph = graphRef.current, editors = editorsRef.current;
-    if (graph === undefined || editors === undefined || viewRef.current === undefined) return void (await done({ ok: false, error: E.noView }));
+    const posing = req.op === "rig" || req.op === "pose" || req.op === "poseReset";
+    if (graph === undefined || editors === undefined || viewRef.current === undefined) return void (await done({ ok: false, error: posing ? P.noView : E.noView }));
     try {
+      if (req.op === "rig" || req.op === "pose" || req.op === "poseReset") return void (await done(await answerPoseOp(req)));
       const object = graph.objectOf(req.node);
       if (object === undefined) return void (await done({ ok: false, error: `no node ${req.node} in the scene` }));
       if (graph.loading > 0 && partsOf(object, req.node).length === 0) return void (await done({ ok: false, error: "the model is still loading in the panel: try again in a moment" }));
@@ -270,12 +309,20 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
         <span role="group" aria-label="Handles" className="moss-scene__modes">
           {MODES.map((m) => <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}>{S.modes[m]}</button>)}
         </span>
-        {gpu ? <button type="button" aria-pressed={editOpen} onClick={() => setEditOpen((v) => !v)}>{E.edit}</button> : null}
+        {gpu ? <button type="button" aria-pressed={editOpen} onClick={() => { setEditOpen((v) => !v); setPoseOpen(false); }}>{E.edit}</button> : null}
+        {gpu ? <button type="button" title={P.poseTitle} aria-pressed={poseOpen} onClick={() => { setPoseOpen((v) => !v); setEditOpen(false); }}>{P.pose}</button> : null}
         <button type="button" onClick={() => viewRef.current?.fit(selected === null ? undefined : graphRef.current?.objectOf(selected))}>{S.fit}</button>
         <Spot name={TOOLBAR_SPOT} props={{ scope, formats: MODEL_FORMATS.map((f) => f.ext), exports: EXPORT_FORMATS.map((f) => f.ext) }} />
       </div>
       {editOpen && gpu ? (
         <SculptBar ctx={{ graph: graphRef.current, view: viewRef.current, editors: editorsRef.current, node, tick: editTick, paintAsked, send, say: setMessage, points: api.points as never }} />
+      ) : null}
+      {poseOpen && gpu ? (
+        <PoseBar ctx={{
+          node, object: node === undefined ? undefined : node.kind.type === "model" ? graphRef.current?.modelOf(node.id) : graphRef.current?.objectOf(node.id),
+          send, say: setMessage, view: viewRef.current,
+          rig: async () => { if (node !== undefined) { const r = await rigNode(node.id); setMessage(r.ok ? r.note : r.error); } },
+        }} />
       ) : null}
       {message !== null ? <p className="moss-scene__note" role="status">{message}</p> : null}
       <div className="moss-scene__view" ref={boxRef}>

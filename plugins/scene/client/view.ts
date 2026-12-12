@@ -49,6 +49,8 @@ export class SceneView {
   private dragging = false;
   /** A mesh is being sculpted or painted: the left button is the brush's, so the handles and picking step aside. */
   private editing = false;
+  /** Posing a figure: its own handles are drawn and dragged, so the move handles, the outline and picking step aside. */
+  private posing = false;
   private down: { x: number; y: number } | undefined;
   private width = 0;
   private height = 0;
@@ -97,7 +99,7 @@ export class SceneView {
       const onUp = (e: PointerEvent) => {
         const d = this.down;
         this.down = undefined;
-        if (d === undefined || this.editing || this.dragging || this.handles?.axis != null) return;
+        if (d === undefined || this.editing || this.posing || this.dragging || this.handles?.axis != null) return;
         if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
         this.pickAt(e);
       };
@@ -127,6 +129,22 @@ export class SceneView {
     this.render();
   }
 
+  /** Pose mode on or off: the move handles and the selection outline are hidden and a click doesn't pick. */
+  setPosing(on: boolean): void {
+    if (this.posing === on) return;
+    this.posing = on;
+    const helper = this.handles?.getHelper();
+    if (helper !== undefined) helper.visible = !on && !this.editing && this.selected !== undefined;
+    if (this.handles !== undefined) this.handles.enabled = !on && !this.editing;
+    if (this.selection !== undefined) this.selection.visible = !on;
+    this.render();
+  }
+
+  /** The camera's own drag on or off (off while a pose handle is dragged). */
+  setOrbit(on: boolean): void {
+    this.orbit.enabled = on;
+  }
+
   get isDragging(): boolean {
     return this.dragging;
   }
@@ -150,7 +168,12 @@ export class SceneView {
     else {
       this.handles?.attach(object);
       this.selection = new BoxHelper(object, 0x4da3ff);
+      this.selection.visible = !this.posing;
       this.scene.add(this.selection);
+      if (this.posing) {
+        const helper = this.handles?.getHelper();
+        if (helper !== undefined) helper.visible = false;
+      }
     }
     this.render();
   }

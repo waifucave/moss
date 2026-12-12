@@ -69,7 +69,7 @@ function withSlices(g: BufferGeometry, p: ReturnType<typeof points>, minY: numbe
     for (let bin = first; bin <= last; bin++) {
       const y = minY + (bin + 0.5) * step;
       for (let e = 0; e < 3; e++) {
-        const A = P3[e], B = P3[(e + 1) % 3];
+        const A = P3[e]!, B = P3[(e + 1) % 3]!;
         if ((A[1] - y) * (B[1] - y) > 0 || A[1] === B[1]) continue;
         const f = (y - A[1]) / (B[1] - A[1]);
         cut.push(A[0] + (B[0] - A[0]) * f, A[2] + (B[2] - A[2]) * f);
