@@ -15,7 +15,10 @@ import { join, relative } from "node:path";
 import { deflateSync, gunzipSync } from "node:zlib";
 import { downloadFilesFolder } from "../../packages/core/src/plugin-downloads/paths";
 import { fail, layerDocs, leave, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
-import { distinctColours, dumpFrames, ensureCodingSession, readPng, toCodingSession } from "./ui-steps";
+import { dumpFrames, ensureCodingSession, toCodingSession } from "./ui-steps";
+import { outsideMoss, shotSummary } from "./photocraft-outside";
+
+export { shotSummary };
 import { parseIndex, type IndexNames } from "./fixtures/acc-photo-probe/shared/names";
 
 export const PHOTOCRAFT_STEP = "photocraft-probe: the fixture plugin installed behind its OK card; its panel's \"Get the editor\" pressed, the engine fetches PhotoCraft 0.24.6 from GitHub and checks its sha256; the editor starts in the panel's own frame, answers its API, shows an opened picture, takes an edit and saves bytes (its file types, worker, font and CSP facts printed)";
@@ -651,27 +654,6 @@ async function drive(ctx: ExampleCtx, kind: Kind, pass: Pass): Promise<ProbeResu
   return result;
 }
 
-/** A photograph of the window in a few numbers: its size, its distinct colours (those covering at least 0.2% of it), and how many of its pixels differ from the last photograph. */
-export function shotSummary(png: Uint8Array, prev: Uint8Array | undefined): { text: string; changed: number } {
-  const now = readPng(Buffer.from(png));
-  const colours = distinctColours(Buffer.from(png)).colours;
-  let changed = -1;
-  if (prev !== undefined) {
-    const was = readPng(Buffer.from(prev));
-    if (was.width === now.width && was.height === now.height) {
-      changed = 0;
-      for (let y = 0; y < now.height; y++) {
-        const a = now.rows[y]!, b = was.rows[y]!;
-        for (let x = 0; x < now.width; x++) {
-          const o = x * now.bpp;
-          if (a[o] !== b[o] || a[o + 1] !== b[o + 1] || a[o + 2] !== b[o + 2]) changed++;
-        }
-      }
-    }
-  }
-  return { text: `${now.width}x${now.height} colours=${colours} changed_since_last=${changed < 0 ? "no earlier photograph" : changed}`, changed };
-}
-
 /** The passes of one app: the asserted one first, then what the brief asks to be told besides. */
 export function passesFor(_kind: Kind, earlier: (ProbeResult | undefined)[]): Pass[] {
   // p1: the page as it is shipped (what its relative URLs do inside a plugin document: facts). p2: the same with the plugin's fetch shim (relative URLs resolve against
@@ -706,6 +688,12 @@ async function appRow(ctx: ExampleCtx, kind: Kind): Promise<string> {
       }
       if (i <= 1) queue = passesFor(kind, Object.values(results));
     }
+    // The same build outside MOSS: a plain static server and the runner's own Chrome (PhotoCraft's own contract, with no MOSS code in the way).
+    await outsideMoss({
+      root: downloadFilesFolder(ctx.home, PLUGIN_ID, DOWNLOADS[kind].name, DOWNLOADS[kind].sha256), platform: process.platform, emit: (l) => emit(kind, l),
+      open: { name: "probe.png", bytes: probePng() },
+      samples: [{ name: "sample.bmp", bytes: probeBmp() }, { name: "sample.tiff", bytes: probeTiff() }, { name: "layers.ora", bytes: probeOra() }, { name: "layers.psd", bytes: probePsd() }],
+    }).catch((e: unknown) => emit(kind, `outside.ERROR=${String((e as Error).message ?? e).slice(0, 300)}`));
     const best = [results.p1, results.p2, results.p3].find((x) => x?.ready === true) ?? results.p1;
     const v = judge(os, best);
     emit(kind, `verdict=${v.verdict}: ${v.why}`);

@@ -8,8 +8,9 @@ import { join } from "node:path";
 import { inflateSync } from "node:zlib";
 import { validateManifest } from "../../packages/plugin-sdk/src/index";
 import { DOWNLOADS, PHOTOCRAFT_PROBE_STEPS, PLUGIN_ID, judge, needleScan, onRunner, osName, passesFor, pieces, probeBmp, probeOra, probePixel, probePng, probePngOf, probePsd, probeTiff, shotSummary, summarizeTree } from "./photocraft-probe-step";
+import { findChrome } from "./photocraft-outside";
 import { parseIndex } from "./fixtures/acc-photo-probe/shared/names";
-import { commandIds, magicOf, oraLayerFiles, pick, psdLayerCount, summarize, toBytes, zipNames } from "./fixtures/acc-photo-probe/client/probe";
+import { commandIds, comparePx, magicOf, oraLayerFiles, pixelsOf, pick, psdLayerCount, summarize, toBytes, zipNames } from "./fixtures/acc-photo-probe/client/probe";
 
 const FIXTURE = join(import.meta.dir, "fixtures", "acc-photo-probe");
 
@@ -273,5 +274,23 @@ describe("the fixtures and the photograph summary", () => {
     expect(first.text).toContain("8x8");
     expect(shotSummary(a, a).changed).toBe(0);
     expect(shotSummary(probePngOf(8, 8, [1, 2, 3, 255]), a).changed).toBeGreaterThan(0);
+  });
+});
+
+describe("the run outside MOSS", () => {
+  test("it finds Chrome by an override first, then the usual places, and names what it looked at", () => {
+    expect(findChrome("darwin", (p) => p === "/x/chrome", { CHROME_BIN: "/x/chrome" }).path).toBe("/x/chrome");
+    expect(findChrome("linux", (p) => p === "/usr/bin/chromium", {}).path).toBe("/usr/bin/chromium");
+    const none = findChrome("linux", () => false, {});
+    expect(none.path).toBeUndefined();
+    expect(none.tried).toContain("/usr/bin/google-chrome");
+  });
+
+  test("the comparison functions it sends into the page stand alone as source text", () => {
+    // Their source is put in the page as an expression: it must not lean on anything of the module around it.
+    const cmp = new Function(`return (${comparePx.toString()})`)() as typeof comparePx;
+    expect(cmp({ w: 1, h: 1, px: new Uint8ClampedArray([1, 2, 3, 255]) }, { w: 1, h: 1, px: new Uint8ClampedArray([1, 2, 3, 255]) })).toContain("identical");
+    expect(cmp({ w: 1, h: 1, px: new Uint8ClampedArray([1, 2, 3, 255]) }, { w: 1, h: 1, px: new Uint8ClampedArray([9, 2, 3, 255]) })).toContain("opaque pixels: 1/1 differ");
+    expect(typeof new Function(`return (${pixelsOf.toString()})`)()).toBe("function");
   });
 });
