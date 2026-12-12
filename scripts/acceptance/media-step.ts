@@ -97,6 +97,9 @@ export function sniff(format: string, b: Uint8Array): string {
     case "otio": try { return JSON.stringify(JSON.parse(new TextDecoder().decode(b))).includes("OTIO_SCHEMA") ? "ok" : "JSON with no OTIO_SCHEMA"; } catch { return found; }
     case "fcp7xml": return new TextDecoder().decode(b.subarray(0, 4000)).includes("<xmeml") ? "ok" : found;
     case "aaf": return [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1].every((x, i) => b[i] === x) ? "ok" : found;
+    case "png": return b[0] === 0x89 && head.slice(1, 4) === "PNG" ? "ok" : found;
+    case "mov": case "mp4": return head.slice(4, 8) === "ftyp" || head.includes("moov") || head.includes("mdat") || head.includes("wide") ? "ok" : found;
+    case "mxf": return [0x06, 0x0e, 0x2b, 0x34].every((x, i) => b[i] === x) ? "ok" : found;
     default: return `no sniff for ${format}`;
   }
 }
@@ -117,6 +120,23 @@ export function describeDiff(a: string, b: string): string {
   };
   const ka = keys(a), kb = keys(b);
   return `lengths ${a.length}/${b.length} first_difference_at=${i} before=${around(a)} after=${around(b)} only_before=[${ka.filter((k) => !kb.includes(k))}] only_after=[${kb.filter((k) => !ka.includes(k))}] same_keys_same_order=${JSON.stringify(ka) === JSON.stringify(kb)}`;
+}
+
+/** Every path at which two parsed JSON values differ, with both values (`a.b[2]`), at most `max` of them, and how many more there were. */
+export function jsonDiff(a: unknown, b: unknown, max = 40): string[] {
+  const found: string[] = [];
+  const show = (v: unknown) => (v === undefined ? "(absent)" : JSON.stringify(v)?.slice(0, 160));
+  const walk = (x: unknown, y: unknown, at: string): void => {
+    if (JSON.stringify(x) === JSON.stringify(y)) return;
+    const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object";
+    if (isObj(x) && isObj(y) && Array.isArray(x) === Array.isArray(y)) {
+      for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) walk((x as Record<string, unknown>)[k], (y as Record<string, unknown>)[k], Array.isArray(x) ? `${at}[${k}]` : `${at}.${k}`);
+      return;
+    }
+    found.push(`${at || "(root)"}: ${show(x)} -> ${show(y)}`);
+  };
+  walk(a, b, "");
+  return found.length > max ? [...found.slice(0, max), `${found.length - max} more`] : found;
 }
 
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex").slice(0, 16);
@@ -442,7 +462,15 @@ export async function mediaOpenSaveStep(ctx: ExampleCtx): Promise<string> {
     const unchanged = bytesOf(join(folder, EDIT));
     out(`no_change_save text=${same0.text.slice(0, 80)} sha_before=${sha(projectBefore)} sha_after=${sha(unchanged)} recorded_paths_before=${JSON.stringify(recordedPaths(new TextDecoder().decode(projectBefore)))} after=${JSON.stringify(recordedPaths(new TextDecoder().decode(unchanged)))}`);
     if (same0.isError) fail(`MediaSave with no change: ${same0.text.slice(0, 200)}`);
-    if (!same(projectBefore, unchanged)) out(`no_change_diff ${describeDiff(new TextDecoder().decode(projectBefore), new TextDecoder().decode(unchanged))}`);
+    if (!same(projectBefore, unchanged)) {
+      const ta = new TextDecoder().decode(projectBefore), tb = new TextDecoder().decode(unchanged);
+      out(`no_change_diff ${describeDiff(ta, tb)}`);
+      let pa: unknown, pb: unknown, parsed = "";
+      try { pa = JSON.parse(ta); parsed += "before_parses=true "; } catch { parsed += "before_parses=false "; }
+      try { pb = JSON.parse(tb); parsed += "after_parses=true"; } catch { parsed += "after_parses=false"; }
+      out(`no_change_diff_parse ${parsed}`);
+      if (pa !== undefined && pb !== undefined) for (const l of jsonDiff(pa, pb)) out(`no_change_changed ${l}`);
+    }
     if (!same(projectBefore, unchanged)) fail("a save with no change wrote a different .fcproj (sha before and after are printed above)");
     const edit = await editProject(ctx);
     const clips1 = await clipCount(ctx);
@@ -590,7 +618,16 @@ async function tryEveryFormat(ctx: ExampleCtx): Promise<void> {
     const at = `/exports/try-${f.id}.${f.extension}`;
     const r = await tool(ctx, "MediaExecute", { command: "file.exportMedia", params: { format: f.id, path: at, range: "entire", wait: true } }, true);
     const bytes = r.isError ? undefined : await sizeOf(at);
-    out(`try format=${f.id} ${r.isError ? `REFUSED ${r.text.slice(0, 160)}` : `bytes=${bytes ?? "no file listed"}`}`);
+    let seen = "";
+    if (bytes !== undefined) {
+      const h = await tool(ctx, "MediaInspect", { what: "head", path: at }, true);
+      try {
+        const j = JSON.parse(h.text) as { hex: string };
+        const b = new Uint8Array(j.hex.split(" ").map((x) => parseInt(x, 16)));
+        seen = ` sniff=${sniff(f.extension === "mov" ? "mov" : f.id === "png" ? "png" : f.extension, b)} head=${j.hex.slice(0, 47)}`;
+      } catch { seen = ` sniff=unreadable (${h.text.slice(0, 80)})`; }
+    }
+    out(`try format=${f.id} ${r.isError ? `REFUSED ${r.text.slice(0, 160)}` : `bytes=${bytes ?? "no file listed"}${seen}`}`);
   }
   for (const [name, command, ext] of [["edl", "file.exportEdl", "edl"], ["otio", "file.exportOtio", "otio"], ["fcp7xml", "file.exportFcp7Xml", "xml"], ["aaf", "file.exportAaf", "aaf"]] as const) {
     const at = `/exports/try-${name}.${ext}`;

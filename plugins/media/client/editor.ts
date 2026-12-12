@@ -342,6 +342,11 @@ export class FilmEditor implements EditorLike {
           const list = (await this.execute("export.formats", {})) as unknown;
           const rows = Array.isArray(list) ? list : [];
           answer = rows.map((r) => { const o = (r ?? {}) as Record<string, unknown>; return `${String(o.id)}:${String(o.extension)}${o.available === false ? ":unavailable" : ""}${o.imageSequence === true ? ":sequence" : ""}`; });
+        } else if (what === "head") {
+          // The first 32 bytes of a file the editor holds (hex and printable text): what a file is, without its contents.
+          const b = toBytes(await this.#ask((a) => a.readFile(String(args[1] ?? "")), CALL_MS, "readFile"));
+          const h = (b ?? new Uint8Array()).subarray(0, 32);
+          answer = { path: args[1], size: b?.length ?? 0, hex: [...h].map((x) => x.toString(16).padStart(2, "0")).join(" "), text: [...h].map((x) => (x >= 32 && x < 127 ? String.fromCharCode(x) : ".")).join("") };
         } else if (what === "media") {
           // Short: each media file's own line, none of the editor's identity and proxy fields.
           const rows = await this.mediaRows();

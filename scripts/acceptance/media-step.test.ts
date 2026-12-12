@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MEDIA_STEPS, describeDiff, recordedPaths, smallPng, sniff } from "./media-step";
+import { MEDIA_STEPS, describeDiff, jsonDiff, recordedPaths, smallPng, sniff } from "./media-step";
 
 describe("the media unit's helpers", () => {
   test("four rows, each named for the plugin", () => {
@@ -37,5 +37,19 @@ describe("the media unit's helpers", () => {
     const d = describeDiff('{"a":1,"project":{"x":1}}', '{"a":1,"project":{"x":2,"y":3}}');
     expect(d).toContain("first_difference_at=22");
     expect(d).toContain("only_after=[project.y]");
+  });
+
+  test("the paths at which two JSON values differ, both values, and a count past the limit", () => {
+    expect(jsonDiff({ a: 1, b: { c: [1, 2] } }, { a: 1, b: { c: [1, 3] }, d: 4 })).toEqual(["b.c[1]: 2 -> 3", "d: (absent) -> 4"]);
+    const many = jsonDiff({}, Object.fromEntries(Array.from({ length: 45 }, (_, i) => [`k${i}`, i])));
+    expect(many).toHaveLength(41);
+    expect(many.at(-1)).toBe("5 more");
+  });
+
+  test("more magic: PNG, MOV and MXF", () => {
+    expect(sniff("png", new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).toBe("ok");
+    expect(sniff("mov", new Uint8Array([0, 0, 0, 20, 0x66, 0x74, 0x79, 0x70]))).toBe("ok");
+    expect(sniff("mxf", new Uint8Array([0x06, 0x0e, 0x2b, 0x34]))).toBe("ok");
+    expect(sniff("mov", new Uint8Array([1, 2, 3]))).toContain("found");
   });
 });
