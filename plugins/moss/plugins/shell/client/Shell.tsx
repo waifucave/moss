@@ -134,7 +134,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const shown = dialog ? under : route;
   const session = shown?.route === "agent" ? sessions?.find((s) => s.id === shown.params.session) : undefined;
   const kind: SessionKind | undefined = shown?.route === "agent" ? (session?.kind ?? "agent") : undefined;
-  const tabSession = session?.id;
+  // Before the sessions list has loaded the route's id stands for the tab's session (a panel opened that early gets it at once); once it has, only a session the list holds does.
+  const tabSession = sessions === undefined ? (shown?.route === "agent" ? shown.params.session : undefined) : session?.id;
   const key = tabKey(shown);
   const open = panels[key] ?? [];
   const agent = agents[key];

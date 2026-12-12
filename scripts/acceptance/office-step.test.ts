@@ -6,7 +6,8 @@ import { listEntries } from "../../packages/core/src/browser/headless/unzip";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CELL_PARTS, DOC_PARTS, minimalDocx, minimalXlsx, OFFICE_STEPS, onRunner, osName, pictureOf, storedZip, xlsxFacts, zipFacts } from "./office-step";
+import { inflateSync } from "node:zlib";
+import { bigDocx, docxWithPictures, lostMedia, mediaOf, pptxWithPicture, xlsxWithPicture, CELL_PARTS, DOC_PARTS, minimalDocx, noisePng, minimalXlsx, OFFICE_STEPS, onRunner, osName, pictureOf, storedZip, xlsxFacts, zipFacts } from "./office-step";
 
 describe("the office rows' helpers", () => {
   test("the workbook the run writes is a zip the repo's reader lists, with xl/workbook.xml", () => {
@@ -22,6 +23,32 @@ describe("the office rows' helpers", () => {
     expect(zipFacts(d, "Quarterly report.", "word/document.xml", DOC_PARTS)).toEqual({ zip: true, main: true, has: true, parts: 3 });
   });
 
+  test("the noise picture is a valid PNG whose data is its own size, and the big document keeps it in word/media/", () => {
+    const png = noisePng(64, 32);
+    expect(Array.from(png.subarray(1, 4))).toEqual([0x50, 0x4e, 0x47]);
+    // The IDAT chunk follows the signature (8 bytes) and the IHDR chunk (25): its length, its type, then the zlib data.
+    expect(new TextDecoder().decode(png.subarray(37, 41))).toBe("IDAT");
+    const data = inflateSync(png.subarray(41, 41 + new DataView(png.buffer).getUint32(33, false)));
+    expect(data.length).toBe(32 * 65);
+    const d = bigDocx(300_000);
+    const entries = listEntries(d);
+    expect(entries.map((e) => e.name)).toEqual(["[Content_Types].xml", "_rels/.rels", "word/_rels/document.xml.rels", "word/document.xml", "word/media/noise.png", "word/media/small.png"]);
+    expect(entries.find((e) => e.name === "word/media/noise.png")!.size).toBeGreaterThan(300_000);
+    expect(zipFacts(d, "Big report.", "word/document.xml", DOC_PARTS)).toMatchObject({ zip: true, main: true, has: true, parts: 6 });
+  });
+
+  test("the picture fixtures are zips with their media part, and the media's hashes say what an editor kept", () => {
+    const png = noisePng(8, 8, 2);
+    const names = (b: Uint8Array) => listEntries(b).map((e) => e.name);
+    expect(names(docxWithPictures([{ name: "p1.png", bytes: png }]))).toContain("word/media/p1.png");
+    expect(names(xlsxWithPicture(png))).toEqual(expect.arrayContaining(["xl/drawings/drawing1.xml", "xl/media/image1.png"]));
+    expect(names(pptxWithPicture(png))).toEqual(expect.arrayContaining(["ppt/slides/slide1.xml", "ppt/media/image1.png"]));
+    const before = mediaOf(pptxWithPicture(png));
+    expect([...before.keys()]).toEqual(["ppt/media/image1.png"]);
+    expect(lostMedia(before, new Map([["ppt/media/renamed.png", [...before.values()][0]!]]))).toEqual([]);
+    expect(lostMedia(before, new Map())).toEqual(["ppt/media/image1.png"]);
+  });
+
   test("a file that isn't a zip, or a value outside the cell parts, says so", () => {
     expect(xlsxFacts(new TextEncoder().encode("%PDF-1.7"), "x")).toEqual({ zip: false, workbook: false, has: false, parts: 0 });
     expect(xlsxFacts(storedZip({ "a.xml": "<a>OFFICE-ROW-42</a>" }), "OFFICE-ROW-42")).toEqual({ zip: true, workbook: false, has: false, parts: 1 });
@@ -34,7 +61,7 @@ describe("the office rows' helpers", () => {
     expect(onRunner({ GITHUB_ACTIONS: "true" })).toBe(true);
     expect(onRunner({})).toBe(false);
     expect([osName("darwin"), osName("linux"), osName("win32")]).toEqual(["macos", "linux", "windows"]);
-    expect(OFFICE_STEPS.length).toBe(5);
+    expect(OFFICE_STEPS.length).toBe(10);
   });
 
   test("a tool's picture is found inline, or as the PNG file a coding session's bridge saved and named", () => {
