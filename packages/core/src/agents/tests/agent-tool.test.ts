@@ -1191,7 +1191,29 @@ describe("K-M2 review", () => {
     expect(w.report("prompt").filter((x) => String(x["text"]).includes("Go on."))).toHaveLength(1);
   });
 
-  test("a stopped agent with no daemon record, or one placed on another computer, is not resumable and keeps the old refusal", async () => {
+  test("the person's message to a stopped agent starts its next turn on its saved session, once; with no record it is refused as stopped before this version", async () => {
+    const w = make({ durableHost: true, script: [[{ say: "one" }], [{ say: "two" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    await w.manager.stop(r.sessionId, { bot: "alpha" });
+    const message = { text: "Go on.", device: "dev-phone", sentAt: w.clock.now(), clientMessageId: "c_one" };
+    await w.host.sendUser(r.sessionId, message);
+    await waitFor(() => w.report("session").length === 2 ? true : undefined, "the resumed session");
+    await waitFor(() => w.host.get(r.sessionId)?.status === "idle" ? true : undefined, "idle again");
+    expect(w.report("session").map((x) => x["how"])).toEqual(["new", "resume"]);
+    // Sent again, it is the first one's answer: no second turn.
+    await w.host.sendUser(r.sessionId, message);
+    await flush();
+    expect(w.report("prompt").filter((x) => String(x["text"]).includes("Go on."))).toHaveLength(1);
+    // Stopped again, with nothing naming its saved session: refused, saying why.
+    await w.manager.stop(r.sessionId, { bot: "alpha" });
+    rmSync(join(w.mossHome, "run", "agents", `${r.sessionId}.json`));
+    const err = await w.host.sendUser(r.sessionId, { ...message, clientMessageId: "c_two" }).catch((e: unknown) => e);
+    expect((err as Error).message).toContain("it was stopped before this version: start a new agent");
+    expect(w.host.get(r.sessionId)?.status).toBe("stopped");
+  });
+
+  test("a stopped agent with no daemon record, or one this computer holds no record of on another computer, is not resumable and keeps the refusal", async () => {
     const w = make({ durableHost: true, script: [[{ say: "one" }]] });
     const r = await w.delegate();
     await waitFor(() => notification(w), "the first notification");
