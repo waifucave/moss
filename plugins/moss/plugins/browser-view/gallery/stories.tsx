@@ -2,9 +2,10 @@
 // (`fake-api.ts`) that never draws a live view, so the frame shows its placeholder: the dashed box is where the
 // browser's live view goes.
 import { runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BrowserChrome } from "../client/BrowserChrome";
 import { BrowserPanel } from "../client/BrowserPanel";
+import { FIT, deviceViewport, type DeviceChoice, type DeviceKind } from "../client/device";
 import type { AnnotateTool, TabView } from "../client/types";
 import { fakeBrowser } from "./fake-api";
 import { TAB_VIEWS, TABS, tabView } from "./fixtures";
@@ -33,6 +34,36 @@ function Annotating({ tool: initial = null }: { tool?: AnnotateTool | null }) {
   return (
     <div className="story-browser cl-browser-panel">
       <BrowserChrome tab={TABS[0]} onBack={noop} onReload={noop} onNavigate={noop} annotate={{ tool, onTool: setTool }} />
+    </div>
+  );
+}
+
+/** The chrome in a device, in a panel of the story's own size: the stage is as big as the panel leaves it. */
+function Device({ initial }: { initial: DeviceChoice }) {
+  const [choice, setChoice] = useState(initial);
+  const [stage, setStage] = useState<HTMLDivElement | null>(null);
+  const [room, setRoom] = useState<{ width: number; height: number } | null>(null);
+  useEffect(() => {
+    if (!stage) return;
+    const observer = new ResizeObserver(([e]) => e && setRoom({ width: Math.floor(e.contentRect.width), height: Math.floor(e.contentRect.height) }));
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [stage]);
+  return (
+    <div className="story-browser cl-browser-panel">
+      <BrowserChrome
+        tab={TABS[0]}
+        onBack={noop}
+        onReload={noop}
+        onNavigate={noop}
+        device={{
+          choice,
+          onKind: (kind: DeviceKind) => setChoice((c) => ({ ...c, kind })),
+          onRotate: () => setChoice((c) => ({ ...c, rotated: !c.rotated })),
+          size: deviceViewport(choice, room),
+          stageRef: setStage,
+        }}
+      />
     </div>
   );
 }
@@ -100,5 +131,29 @@ export const browserStories: Story[] = [
     width: 720,
     height: 480,
     render: () => <Annotating tool="box" />,
+  },
+  {
+    id: "browser-view/device-fit",
+    title: "The device control, on Fit",
+    notes: "Fit is the default: the page fills the panel as it always did. Phone and Tablet are one press away; rotate waits for a device.",
+    width: 720,
+    height: 480,
+    render: () => <Device initial={FIT} />,
+  },
+  {
+    id: "browser-view/device-phone",
+    title: "A phone",
+    notes: "The page at 390 by 844 CSS pixels, our own drawn bezel around the frame (the live view covers the frame, so nothing is drawn inside it). Too small a panel cuts each side to what fits; the true size is read out beside the control.",
+    width: 720,
+    height: 560,
+    render: () => <Device initial={{ kind: "phone", rotated: false }} />,
+  },
+  {
+    id: "browser-view/device-tablet",
+    title: "A tablet, rotated",
+    notes: "The page at 820 by 1180, sides swapped, cut to the room the panel leaves.",
+    width: 900,
+    height: 640,
+    render: () => <Device initial={{ kind: "tablet", rotated: true }} />,
   },
 ];
