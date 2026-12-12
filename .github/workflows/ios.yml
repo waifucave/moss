@@ -19,6 +19,10 @@ on:
         description: "The commit whose apps/ios the before pictures are drawn from (the lane's merge-base)"
         type: string
         default: ""
+      tall_card_repeat:
+        description: "Run only the tall-card test this many times (stops at the first failure), and skip the audits, to catch an intermittent failure with its step prints"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -110,9 +114,13 @@ jobs:
           exit $FOUND
       - name: The cards' drawn buttons (a cut card's Allow waits; the provider is drawn)
         id: cardgate
+        env:
+          TALL_CARD_REPEAT: ${{ inputs.tall_card_repeat }}
         run: |
           DEST="id=$SIM"
-          xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO -only-testing:MOSSUITests/CardGateUITests -resultBundlePath "$RUNNER_TEMP/cardgate.xcresult" 2>&1 | grep -E "Test Case|error:|XCTAssert|Executed|TEST (SUCC|FAIL)|IW " | cut -c1-400 ; exit ${PIPESTATUS[0]}
+          ONLY="-only-testing:MOSSUITests/CardGateUITests"
+          if [ -n "$TALL_CARD_REPEAT" ]; then ONLY="-only-testing:MOSSUITests/CardGateUITests/testATallCardOpenedAtItsBottomWaitsForItsHeading -test-iterations $TALL_CARD_REPEAT -run-tests-until-failure"; fi
+          xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO $ONLY -resultBundlePath "$RUNNER_TEMP/cardgate.xcresult" 2>&1 | grep -E "Test Case|error:|XCTAssert|Executed|TEST (SUCC|FAIL)|IW " | cut -c1-400 ; exit ${PIPESTATUS[0]}
       # The bundle holds only the FAKE app's screens (sample data, no person's words or computer): a screenshot and the
       # view hierarchy at each failed card test. Kept for pushes and manual runs, never uploaded from a pull request's run.
       - name: Keep the cards' test results (screenshot and view hierarchy at each failure)
@@ -129,12 +137,12 @@ jobs:
       # Also runs the reply interface's drawn presses (VisualAnswersUITests): a gate like the audits.
       - name: Accessibility audits at the default and the largest text size (MOSS)
         id: moss_audit
-        if: success() || (failure() && steps.cardgate.outcome == 'failure')
+        if: ${{ !inputs.tall_card_repeat && (success() || (failure() && steps.cardgate.outcome == 'failure')) }}
         run: |
           DEST="id=$SIM"
           xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO -skip-testing:MOSSUITests/CardGateUITests -resultBundlePath "$RUNNER_TEMP/audits-moss.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui-moss.log" | grep -E "AUDIT|VISUAL|Test Case .*Visual|error:|Executed|TEST (SUCC|FAIL)" | cut -c1-400 ; exit ${PIPESTATUS[0]}
       - name: Accessibility audits at the default and the largest text size (MOSS Code)
-        if: success() || (failure() && (steps.cardgate.outcome == 'failure' || steps.moss_audit.outcome == 'failure'))
+        if: ${{ !inputs.tall_card_repeat && (success() || (failure() && (steps.cardgate.outcome == 'failure' || steps.moss_audit.outcome == 'failure'))) }}
         run: |
           DEST="id=$SIM"
           xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSSCode -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO -resultBundlePath "$RUNNER_TEMP/audits-code.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui-code.log" | grep -E "AUDIT|VISUAL|Test Case .*Visual|error:|Executed|TEST (SUCC|FAIL)" | cut -c1-400 ; exit ${PIPESTATUS[0]}
@@ -142,7 +150,7 @@ jobs:
       # at each failed contrast, known or not, so its cause can be read. Kept for pushes and manual runs, never uploaded
       # from a pull request's run.
       - name: Keep the audits' pictures of each failed contrast
-        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        if: ${{ !cancelled() && github.event_name != 'pull_request' && !inputs.tall_card_repeat }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: audits-xcresult
