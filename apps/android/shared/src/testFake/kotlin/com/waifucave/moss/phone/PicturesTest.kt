@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
@@ -31,10 +32,10 @@ import org.robolectric.annotation.GraphicsMode
 import java.util.Locale
 import java.util.TimeZone
 
-/** One picture: which app, what it was launched to show, and the text scale. */
-data class Picture(val name: String, val code: Boolean, val launch: FakeLaunch, val fontScale: Float = 1f, val press: String? = null)
+/** One picture: which app, what it was launched to show, and the text scale. `waitFor` is a text the screen shows once its work off the main thread is done. */
+data class Picture(val name: String, val code: Boolean, val launch: FakeLaunch, val fontScale: Float = 1f, val press: String? = null, val waitFor: String? = null)
 
-private fun moss(name: String, launch: FakeLaunch, fontScale: Float = 1f, press: String? = null) = Picture("moss-$name", false, launch.still(), fontScale, press)
+private fun moss(name: String, launch: FakeLaunch, fontScale: Float = 1f, press: String? = null, waitFor: String? = null) = Picture("moss-$name", false, launch.still(), fontScale, press, waitFor)
 private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f) = Picture("code-$name", true, launch.still(), fontScale)
 
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
@@ -70,6 +71,8 @@ val PICTURES = listOf(
     moss("31-several-questions", FakeLaunch.of(Screen.conversation, scenario = Scenario.severalQuestions, openID = "luna")),
     moss("30-question-ends", FakeLaunch.of(Screen.conversation, scenario = Scenario.questionEnds, openID = "luna", scrollTop = true)),
     moss("27-question-tall", FakeLaunch.of(Screen.conversation, scenario = Scenario.tallQuestion, openID = "luna")),
+    // The tab Alpha has open: its pictures are decoded off the main thread, so the picture waits for "Live".
+    moss("32-browser", FakeLaunch.of(Screen.browser, scenario = Scenario.browserTab), waitFor = "Live"),
     moss("25-file-too-big", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(bigFile = true))),
     moss("32-visual-reply", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply)),
     moss("33-visual-reply-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply), fontScale = 2f),
@@ -135,6 +138,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             }
         }
         compose.waitForIdle()
+        picture.waitFor?.let { text -> compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }
         picture.press?.let { compose.onNodeWithText(it).performClick(); compose.waitForIdle() }
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
