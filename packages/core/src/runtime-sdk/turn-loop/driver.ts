@@ -63,6 +63,7 @@ import { modelProviderKey } from "../model-plugins";
 import { mossSessions } from "../sessions";
 import { NO_HOOKS, turnOutcomeOf, type HookSession, type TurnHooks } from "./hooks";
 import { harnessPrompt, mcpChangesSince, mcpFingerprint, type PromptComputer, type PromptMcpServer } from "./prompt";
+import { toolsLoadingNote } from "./plugin-mcp";
 import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
 import { formatTurnInput, TASK_NOTIFICATION_FRAME } from "./input";
 import { botPageCalls, type PageCallDoors } from "./page-calls";
@@ -343,6 +344,8 @@ export interface BotDriverDeps {
   /** `settled`: waits (briefly) for the first listing of a server just installed or enabled, so the turn that starts
    *  right after sees its tools (`PluginMcp.settled`). */
   mcp?: { servers(ctx: BotSessionContext): readonly BotMcpServer[]; runner: McpRunner; settled?(signal?: AbortSignal): Promise<void>;
+    /** The bundled plugins the first turn went ahead without, still unlisted, handed out once (`PluginMcp.takeFirstTurnLeft`). */
+    takeFirstTurnLeft?(): readonly string[];
     /** MCP Apps: every tool of a server with the page it names (even an app-only one), and `resources/read` of a page on the
      *  connection that serves the tool (`PluginMcp.uiTools`, `readUi`). */
     ui?: { tools(server: string, tool: string): { name: string; ui?: { resourceUri?: string; visibility: readonly ("model" | "app")[] } }[]; read(server: string, tool: string, uri: string, as: Caller, o?: { signal?: AbortSignal }): Promise<UiResourceContent[]> } };
@@ -2441,6 +2444,7 @@ export class BotSessionDriver implements SessionDriver {
     let inc: Incarnation;
     // A server just installed or enabled is listed first (briefly), so the open below gives the runtime its tools.
     await this.#d.mcp?.settled?.(ctl.signal).catch(() => {});
+    const loading = this.#d.mcp?.takeFirstTurnLeft?.() ?? [];
     try {
       inc = await this.#ensureOpen();
     } catch (err) {
@@ -2465,7 +2469,7 @@ export class BotSessionDriver implements SessionDriver {
       this.#messageIn(formatTurnInput(folded, this.#ctx.kind), ctl.signal, (text) => this.#foldIn(book, { text, index }), () => book.closed);
     });
     try {
-      return await this.#hostTurn(ctl, inc, book, notes, await firstIn);
+      return await this.#hostTurn(ctl, inc, book, notes, await firstIn, loading);
     } finally {
       book.closed = true;
       offFold();
@@ -2473,7 +2477,7 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   /** A host turn once its input went through the hooks: its runtime turns, then its end. */
-  async #hostTurn(ctl: TurnControl, inc: Incarnation, book: InputBook, notes: readonly { label: string; text: string; pluginId: string; hook: string }[], first: string): Promise<TurnEnd> {
+  async #hostTurn(ctl: TurnControl, inc: Incarnation, book: InputBook, notes: readonly { label: string; text: string; pluginId: string; hook: string }[], first: string, loading: readonly string[] = []): Promise<TurnEnd> {
     const hs = this.#hookSession;
     const nowServers = this.#promptServers(keptServers(this.#mcpServers(), this.#reservedNames()));
     const mcpNote = mcpChangesSince(this.#builtMcp, nowServers);
@@ -2484,6 +2488,7 @@ export class BotSessionDriver implements SessionDriver {
     const lead = [
       ...(cut.length === 0 ? [] : [formatTurnInput({ from: "notice", label: "Background tasks cut off", text: cutTasksNote(cut) }, this.#ctx.kind)]),
       ...(mcpNote === undefined ? [] : [mcpNote]),
+      ...(loading.length === 0 ? [] : [formatTurnInput({ from: "notice", label: "Tools loading", text: toolsLoadingNote(loading) }, this.#ctx.kind)]),
       ...notes.map((n) => formatTurnInput({ from: "note", label: n.label, text: n.text, by: { kind: "hook", pluginId: n.pluginId, hook: n.hook } }, this.#ctx.kind)),
       ...carried,
     ];
