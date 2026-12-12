@@ -25,7 +25,7 @@ const exe = process.platform === "win32" ? ".exe" : "";
 // The engine build's flags (packages/cli/package.json, `compile:core`; scripts/build-daemon.ts's defines), with the repo root as the compile root.
 const COMPILE_FLAGS = [
   "--define", DIST_BUILD_DEFINE, "--define", testBuildDefineArg(false),
-  "--compile", "--no-macros", "--root", root, "--no-compile-autoload-bunfig", "--no-compile-autoload-dotenv", "--no-compile-autoload-tsconfig", "--no-compile-autoload-package-json",
+  "--compile", "--root", root, "--no-compile-autoload-bunfig", "--no-compile-autoload-dotenv", "--no-compile-autoload-tsconfig", "--no-compile-autoload-package-json",
   "--define", "MOSS_PLUGIN_RUN_PROBE=false",
 ];
 
@@ -35,7 +35,7 @@ try {
   for (const name of ["bare", "guarded"] as const) {
     const entry = join(root, "scripts", "ci", "probes", `unhandled-${name}.ts`);
     const out = join(work, `unhandled-${name}${exe}`);
-    const built = spawnSync(process.execPath, ["build", ...COMPILE_FLAGS, entry, "--outfile", out], { cwd: root, encoding: "utf8" });
+    const built = spawnSync(process.execPath, ["build", "--no-macros", ...COMPILE_FLAGS, entry, "--outfile", out], { cwd: root, encoding: "utf8" });
     if (built.status !== 0) {
       console.log(`[unhandled] ${name}: the compile failed (code ${built.status}): ${`${built.stdout}${built.stderr}`.trim().slice(0, 600)}`);
       failed = true;
