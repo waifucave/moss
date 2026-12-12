@@ -148,4 +148,17 @@ describe("workflows: an apt update on a hosted Ubuntu runner goes through the he
     }
     expect(found).toEqual([]);
   });
+
+  // A script a job runs can update apt itself: Playwright's `install --with-deps` does, as root. The files that call it are listed here
+  // (a new one shows up as a difference), and the job that runs them sets the sources aside with the helper before it.
+  test("Playwright's --with-deps runs only in the galleries, and the gallery job sets the sources aside before them", () => {
+    const withDeps = Bun.spawnSync(["git", "grep", "-l", "-e", "--with-deps", "--", ":!*.md", ":!*.test.ts"], { cwd: root, stdout: "pipe" }).stdout.toString().trim().split("\n").filter(Boolean).sort();
+    expect(withDeps).toEqual(["plugins/moss/plugins/base-theme/gallery/ci.ts", "plugins/moss/plugins/canvas/gallery/ci.ts", "plugins/moss/plugins/shell/gallery/ci.ts"]);
+    const ci = readFileSync(join(root, ".github", "workflows", "ci.yml"), "utf8");
+    const job = ci.slice(ci.indexOf("\n  gallery:\n"), ci.indexOf("\n  gallery:\n") + 4000);
+    const aside = job.indexOf("run: bash scripts/ci/apt-retry.sh update -qq");
+    const render = job.indexOf("run: bun scripts/workspaces.ts run gallery");
+    expect(aside).toBeGreaterThan(0);
+    expect(render).toBeGreaterThan(aside);
+  });
 });
