@@ -118,11 +118,15 @@ export function approvedRunFence<F extends Pick<Fence, "policy">>(fence: F, reac
   return reachFence(withPersonReads(fence, personReads, os), reach, os);
 }
 
-/** The start and the end of a long output, cut to `OUTPUT_MAX` characters with a line between. */
+/** The room the line between the start and the end of a cut output takes (it is shorter than this). */
+const CUT_LINE_ROOM = 80;
+/** How much of the start, and of the end, a cut output keeps: with the line between, at most `OUTPUT_MAX` in all. */
+const CUT_HALF = Math.floor((OUTPUT_MAX - CUT_LINE_ROOM) / 2);
+
+/** The start and the end of a long output, with a line between: at most `OUTPUT_MAX` characters in all. */
 function cutOutput(head: string, tail: string, total: number): string {
   if (total <= OUTPUT_MAX) return head;
-  const half = Math.floor(OUTPUT_MAX / 2);
-  return `${head.slice(0, half)}\n… (${total - 2 * half} characters left out here) …\n${tail.slice(-half)}`;
+  return `${head.slice(0, CUT_HALF)}\n… (${total - 2 * CUT_HALF} characters left out here) …\n${tail.slice(-CUT_HALF)}`;
 }
 
 export function approvedRunner(o: ApprovedRunnerOptions): ApprovedRunner {
@@ -168,10 +172,9 @@ export function approvedRunner(o: ApprovedRunnerOptions): ApprovedRunner {
       let total = 0;
       let written = 0;
       let full = false;
-      const half = Math.floor(OUTPUT_MAX / 2);
       const put = (text: string): void => {
         if (head.length < OUTPUT_MAX) head += text.slice(0, OUTPUT_MAX - head.length);
-        tail = (tail + text).slice(-half);
+        tail = (tail + text).slice(-CUT_HALF);
         total += text.length;
         if (full || fd === undefined) return;
         const bytes = Buffer.from(text, "utf8");
@@ -224,8 +227,7 @@ export function approvedRunner(o: ApprovedRunnerOptions): ApprovedRunner {
         const head = first.toString("utf8");
         const tail = last.toString("utf8");
         const file = copyOut(job, log);
-        const half = Math.floor(OUTPUT_MAX / 2);
-        return { output: `${head.slice(0, half)}\n… (the middle is left out here) …\n${tail.slice(-half)}`, ...(file === undefined ? {} : { file }) };
+        return { output: `${head.slice(0, CUT_HALF)}\n… (the middle is left out here) …\n${tail.slice(-CUT_HALF)}`, ...(file === undefined ? {} : { file }) };
       } catch {
         return { output: "" };
       } finally {

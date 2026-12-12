@@ -72,13 +72,15 @@ describe("an allowed command's run", () => {
     expect(await refused.runner.run(refused.job())).toEqual({ kind: "refused", reason: "no fence here", output: "" });
   });
 
-  test("a long output is cut to the Bash tool's size; all of it is copied into the bot's scratch folder", async () => {
+  test("a long output is cut to the Bash tool's size, the line between included; all of it is copied into the bot's scratch folder", async () => {
     const big = `${"h".repeat(40_000)}${"t".repeat(40_000)}`;
     const w = setup((r) => { r.onOutput?.(big, "stdout"); return exited(""); });
     const end = await w.runner.run(w.job());
-    expect(end.output.length).toBeLessThan(OUTPUT_MAX + 100);
-    expect(end.output.startsWith("h".repeat(15_000))).toBe(true);
-    expect(end.output.endsWith("t".repeat(15_000))).toBe(true);
+    expect(end.output.length).toBeLessThanOrEqual(OUTPUT_MAX);
+    expect(end.output.length).toBeGreaterThan(OUTPUT_MAX - 100);
+    expect(end.output.startsWith("h".repeat(14_900))).toBe(true);
+    expect(end.output.endsWith("t".repeat(14_900))).toBe(true);
+    expect(end.output).toContain(`(${80_000 - 2 * Math.floor((OUTPUT_MAX - 80) / 2)} characters left out here)`);
     expect(end.file).toBe(join(w.home, "scratch", "alpha", "moss-approved-apr_0123456789ab.log"));
     expect(readFileSync(end.file!, "utf8")).toBe(big);
   });
@@ -102,6 +104,16 @@ describe("an allowed command's run", () => {
     expect(existsSync(join(w.home, "logs", "approved"))).toBe(true);
     expect(w.runner.soFar({ sessionId: "b_alpha", bot: "alpha", taskId: "apr_0123456789ab" })).toEqual({ output: "half done\n" });
     expect(w.runner.soFar({ sessionId: "b_alpha", bot: "alpha", taskId: "apr_ffffffffffff" })).toEqual({ output: "" });
+  });
+
+  test("what a long run cut off by the engine's stop had printed is cut to the Bash tool's size, the line between included", async () => {
+    const w = setup((r) => { r.onOutput?.(`${"h".repeat(40_000)}${"t".repeat(40_000)}`, "stdout"); return exited(""); });
+    await w.runner.run(w.job());
+    const soFar = w.runner.soFar({ sessionId: "b_alpha", bot: "alpha", taskId: "apr_0123456789ab" });
+    expect(soFar.output.length).toBeLessThanOrEqual(OUTPUT_MAX);
+    expect(soFar.output.startsWith("h".repeat(14_900))).toBe(true);
+    expect(soFar.output.endsWith("t".repeat(14_900))).toBe(true);
+    expect(soFar.output).toContain("(the middle is left out here)");
   });
 
   test("one task id runs once: a second run of the same id is refused (its log is made new)", async () => {
