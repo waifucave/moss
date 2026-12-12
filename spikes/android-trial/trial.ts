@@ -34,9 +34,10 @@ function run(cmd: string, args: string[], timeoutMs = 20_000) {
   const r = spawnSync(cmd, args, { maxBuffer: 256 * 1024 * 1024, timeout: timeoutMs });
   return { out: (r.stdout ?? Buffer.alloc(0)) as Buffer, err: String(r.stderr ?? ""), code: r.status, ms: now() - t };
 }
+const EMU = `${process.env.ANDROID_HOME ?? process.env.ANDROID_SDK_ROOT ?? "/usr/local/lib/android/sdk"}/emulator/emulator`;
 const adb = (...a: string[]) => run("adb", a);
 const sh = (cmd: string) => adb("shell", cmd);
-const pngDims = (b: Buffer) => (b.length > 24 && b.readUInt32BE(1) === 0x504e4700 ? `${b.readUInt32BE(16)}x${b.readUInt32BE(20)}` : "n/a");
+const pngDims = (b: Buffer) => (b.length > 24 && b.readUInt32BE(0) === 0x89504e47 ? `${b.readUInt32BE(16)}x${b.readUInt32BE(20)}` : "n/a");
 
 // ------------------------------------------------------------------ protobuf, by hand
 function varint(n: number): number[] {
@@ -249,7 +250,7 @@ function startMover(): ChildProcess {
 // ------------------------------------------------------------------ modes
 async function modeEnv() {
   row("env", "load", { phase: "start", load_1_5_15: load(), cores: run("nproc", []).out.toString().trim() });
-  row("env", "versions", { emulator: run("emulator", ["-version"]).out.toString().split("\n").find((l) => /version/i.test(l)) ?? "?", adb: run("adb", ["version"]).out.toString().split("\n")[0], bun: Bun.version, kernel: run("uname", ["-r"]).out.toString().trim() });
+  row("env", "versions", { emulator: (() => { const r = run(EMU, ["-version"]); return (r.out.toString() + r.err).split("\n").find((l) => /version/i.test(l)) ?? "?"; })(), adb: run("adb", ["version"]).out.toString().split("\n")[0], bun: Bun.version, kernel: run("uname", ["-r"]).out.toString().trim() });
   const t0 = Number(process.env.T0 ?? 0);
   const up = sh("cat /proc/uptime").out.toString().split(" ")[0];
   row("env", "boot", { action_start_to_trial_start_s: t0 ? Math.round(Date.now() / 1000 - t0) : "n/a", guest_uptime_s: up, boot_completed: sh("getprop sys.boot_completed").out.toString().trim(), sdk: sh("getprop ro.build.version.sdk").out.toString().trim(), abi: sh("getprop ro.product.cpu.abi").out.toString().trim() });
@@ -272,10 +273,10 @@ async function modeAdb() {
   try {
     const first = adb("exec-out", "screencap", "-p");
     row(P, "still", { first_frame_ms: Math.round(first.ms), bytes: first.out.length, frame_wxh: pngDims(first.out), format: "png" });
-    const mover = startMover(); const t = now(); let n = 0, total = 0;
-    while (now() - t < STREAM_MS) { total += adb("exec-out", "screencap", "-p").out.length; n++; }
+    const mover = startMover(); const t = now(); let n = 0, total = 0; const seen = new Set<string>();
+    while (now() - t < STREAM_MS) { const o = adb("exec-out", "screencap", "-p").out; total += o.length; seen.add(sha(o)); n++; }
     mover.kill();
-    row(P, "stills_loop", { frames_10s: n, avg_fps: (n / ((now() - t) / 1000)).toFixed(2), bytes_10s: total, avg_frame_bytes: n ? Math.round(total / n) : 0, screen_moving: "uimode night toggled every second" });
+    row(P, "stills_loop", { frames_10s: n, avg_fps: (n / ((now() - t) / 1000)).toFixed(2), bytes_10s: total, distinct_frames: seen.size, avg_frame_bytes: n ? Math.round(total / n) : 0, screen_moving: "uimode night toggled every second" });
   } catch (e) { fail(P, "still", e); }
   // h264 stream
   try {
@@ -352,13 +353,13 @@ async function modeGrpc() {
     const f = await getShot();
     const { img, fields } = imgBytes(f.last!);
     row(P, "still", { first_frame_ms: Math.round(f.firstMs), bytes: img.length, frame_wxh: pngDims(img), format: "png (native size)", message_fields: fields });
-    const mover = startMover(); const t = now(); let n = 0, total = 0;
-    while (now() - t < STREAM_MS) { total += imgBytes((await getShot()).last!).img.length; n++; }
+    const mover = startMover(); const t = now(); let n = 0, total = 0; const seen = new Set<string>();
+    while (now() - t < STREAM_MS) { const im = imgBytes((await getShot()).last!).img; total += im.length; seen.add(sha(im)); n++; }
     mover.kill();
-    row(P, "stills_loop", { frames_10s: n, avg_fps: (n / ((now() - t) / 1000)).toFixed(2), bytes_10s: total, avg_frame_bytes: n ? Math.round(total / n) : 0, screen_moving: "uimode night toggled every second" });
+    row(P, "stills_loop", { frames_10s: n, avg_fps: (n / ((now() - t) / 1000)).toFixed(2), bytes_10s: total, distinct_frames: seen.size, avg_frame_bytes: n ? Math.round(total / n) : 0, screen_moving: "uimode night toggled every second" });
   } catch (e) { fail(P, "still", e); }
   // 3. stream, native and scaled
-  for (const v of [{ name: "png native", w: 0, h: 0 }, { name: "png 360 wide", w: 360, h: Math.round((360 * SIZE.h) / SIZE.w) }]) {
+  for (const v of [{ name: "png native", w: 0, h: 0 }, { name: "png half size", w: Math.round(SIZE.w / 2), h: Math.round(SIZE.h / 2) }]) {
     try {
       const mover = startMover();
       const r = await call("streamScreenshot", enc.imageFormat(v), { token: useTok, streamMs: STREAM_MS });
@@ -385,7 +386,7 @@ async function modeGrpc() {
 async function modeEnd() {
   row("env", "load", { phase: "end", load_1_5_15: load() });
   for (const f of ["grpc-use-token", "grpc-use-jwt", "grpc-allowlist", "grpc"]) {
-    const r = run("emulator", [`-help-${f}`]);
+    const r = run(EMU, [`-help-${f}`]);
     const txt = (r.out.toString() + r.err).trim().split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 14).join(" | ");
     console.log(`HELP -${f}: ${txt.slice(0, 1200)}`);
   }
