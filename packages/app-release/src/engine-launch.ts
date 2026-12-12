@@ -156,20 +156,34 @@ function sha256(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
+/** The files that sit beside `moss-core` in a Linux bundle (core's `engineSidecars("linux")`, which a test holds this list to: this package
+ *  imports the protocol and the update feed, never the core). `engine install` run from the copied engine finds them beside it. */
+export const LINUX_ENGINE_SIDECARS = ["moss-plugin-bun", "moss-link"] as const;
+
+function copyIfDifferent(from: string, to: string): void {
+  const same = existsSync(to) && statSync(to).size === statSync(from).size && sha256(to) === sha256(from);
+  if (same) return;
+  mkdirSync(dirname(to), { recursive: true });
+  const temp = `${to}.new-${process.pid}`;
+  copyFileSync(from, temp);
+  chmodSync(temp, 0o755);
+  renameSync(temp, to);
+}
+
 /** On Linux the app copies the daemon out of the AppImage (§3.1), since the AppImage's mount goes away when the app
  *  quits and the login unit must point at a file that stays: `$XDG_DATA_HOME/moss/bin/moss-core`, replaced
- *  atomically when the AppImage carries a different one. */
+ *  atomically when the AppImage carries a different one. The files beside it (`LINUX_ENGINE_SIDECARS`) come with it: `engine
+ *  install` runs from the copy and takes them from beside it. A sidecar the AppImage doesn't carry is skipped here (the install
+ *  then names it). */
 export function copyOutOfAppImage(bundled: string, env: NodeJS.ProcessEnv, userHome: string): string {
   const dataHome = env.XDG_DATA_HOME !== undefined && env.XDG_DATA_HOME !== "" ? env.XDG_DATA_HOME : join(userHome, ".local", "share");
-  const target = join(dataHome, env.MOSS_PROFILE === "dev" ? "moss-dev" : "moss", "bin", DAEMON_BINARY_NAME);
-  const same = existsSync(target) && statSync(target).size === statSync(bundled).size && sha256(target) === sha256(bundled);
-  if (!same) {
-    mkdirSync(dirname(target), { recursive: true });
-    const temp = `${target}.new-${process.pid}`;
-    copyFileSync(bundled, temp);
-    chmodSync(temp, 0o755);
-    renameSync(temp, target);
+  const dir = join(dataHome, env.MOSS_PROFILE === "dev" ? "moss-dev" : "moss", "bin");
+  const target = join(dir, DAEMON_BINARY_NAME);
+  for (const f of LINUX_ENGINE_SIDECARS) {
+    const from = join(dirname(bundled), f);
+    if (existsSync(from)) copyIfDifferent(from, join(dir, f));
   }
+  copyIfDifferent(bundled, target);
   return target;
 }
 
