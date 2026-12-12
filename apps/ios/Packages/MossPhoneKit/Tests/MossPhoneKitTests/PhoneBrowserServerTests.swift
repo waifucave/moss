@@ -15,8 +15,8 @@ final class PhoneBrowserServerTests: XCTestCase {
         PhoneBrowserServer(backend: backend, computer: "Sam-phone") { wire.write($0) }
     }
 
-    func until(_ what: String, _ f: () -> Bool) async {
-        for _ in 0..<200 { if f() { return }; try? await Task.sleep(for: .milliseconds(25)) }
+    func until(_ what: String, _ condition: @MainActor () async -> Bool) async {
+        for _ in 0..<200 { if await condition() { return }; try? await Task.sleep(for: .milliseconds(25)) }
         XCTFail("timed out waiting for \(what)")
     }
 
