@@ -130,8 +130,11 @@ export class FakeSessionHost implements SessionHost {
     return [...(this.#sessions.get(id)?.wrote ?? [])];
   }
 
-  async interrupt(id: string): Promise<void> {
+  /** `by: "user"`: the person's Stop, as the real host takes it: their own messages waiting in line come out of it (the real
+   *  host also records each not run); another session's stay. */
+  async interrupt(id: string, o: { by?: "user" } = {}): Promise<void> {
     const s = this.#live(id);
+    if (o.by === "user" && s.running) s.queue = s.queue.filter((i) => i.from !== "user");
     if (s.running) await this.#interruptStep(s);
   }
 

@@ -109,6 +109,9 @@ export const OWED_DONE_EVENT = "delivery_done";
 /** The first wait before an owed delivery is tried again, doubling to `OWED_RETRY_MAX_MS`. */
 export const OWED_RETRY_MS = 5_000;
 export const OWED_RETRY_MAX_MS = 600_000;
+/** Why the person's own message was not run: they pressed Stop before the model took it (the `why` of its `inputs_dropped`
+ *  record, shown on the message as `message_delivery` `not_delivered`). */
+export const STOPPED_BEFORE_RUN_WHY = "not run: you pressed Stop before it ran";
 /** Why a note was not delivered to a session whose driver can't fold (an ACP agent): it takes notes only at a turn's start. */
 const UNFOLDED_NOTE_WHY = "this agent takes no notes while it works";
 /** The label of the message a sender gets when its message was not delivered. */
@@ -605,7 +608,11 @@ class Replay {
         // An input put back in line: where the host put it, and never a second answer to its sender's id.
         if (r.requeues !== undefined) {
           this.turn?.back.add(r.requeues);
-          putBack(r.disposition === "note" ? this.pending : this.queue, { seq: r.seq, input: r.input, order: r.requeues });
+          // One already in line moves (the person's Stop sets another session's waiting message to wait for the next turn).
+          const order = r.requeues;
+          this.queue = this.queue.filter((q) => orderOf(q) !== order);
+          this.pending = this.pending.filter((q) => orderOf(q) !== order);
+          putBack(r.disposition === "note" ? this.pending : this.queue, { seq: r.seq, input: r.input, order });
           break;
         }
         if (r.input.from === "user") rememberClientId(this.clientIds, r.input.clientMessageId, { seq: r.seq, disposition: r.disposition });
@@ -680,6 +687,8 @@ class Replay {
           const gone = new Set(Array.isArray(r.event["orders"]) ? (r.event["orders"] as unknown[]).filter((n): n is number => typeof n === "number") : []);
           this.queue = this.queue.filter((q) => !gone.has(orderOf(q)));
           this.pending = this.pending.filter((q) => !gone.has(orderOf(q)));
+          // Dropped from the running turn too (the person's Stop): a restart that finds it cut off doesn't put them back.
+          if (r.event.type === INPUTS_DROPPED_EVENT) for (const order of gone) this.turn?.back.add(order);
           if (Array.isArray(r.event["owed"])) {
             for (const e of r.event["owed"] as { [key: string]: unknown }[]) {
               const owed = typeof e === "object" && e !== null ? owedOf({ type: OWED_EVENT, ...e }) : undefined;
@@ -1234,17 +1243,31 @@ export class DurableSessionHost implements SessionHost {
     this.graph.tasksGone(id);
   }
 
-  /** Interrupts the session's current step. `by: "user"`: the person's Stop (`session.interrupt`), which the turn's own
-   *  inputs don't undo: its start and its untaken folds that were the person's stay in the conversation as sent, not run
-   *  again, and another session's wait for the next turn (`#ended`). Without it (the lease going, the person's new
-   *  message) a cut-off turn's inputs go back in line as before. */
+  /** Interrupts the session's current step. `by: "user"`: the person's Stop (`session.interrupt`), which nothing they sent
+   *  undoes: their messages still waiting in line are taken out of it, and the stopped turn's start and untaken folds that
+   *  were theirs are not put back (`#ended`); each is recorded not run (`STOPPED_BEFORE_RUN_WHY`), so a restart doesn't run
+   *  it either. Another session's messages, waiting or of the stopped turn, wait for the next turn instead of starting one.
+   *  Without it (the lease going, the person's new message) a cut-off turn's inputs go back in line as before. */
   async interrupt(id: string, o: { by?: "user" } = {}): Promise<void> {
     const s = this.#live(id);
+    const stopping = s.running !== undefined || s.compacting !== undefined;
     // The user's interrupt stops any compaction between turns, forced ones too (their message alone doesn't).
     s.compacting?.abort.abort("interrupted");
+    if (o.by === "user" && stopping) this.#holdLine(s);
     if (!s.running) return;
     if (o.by === "user") s.running.stoppedByUser = true;
     await this.#interruptStep(s);
+  }
+
+  /** The person's Stop on what waits in line: their own messages come out of it, recorded not run; another session's wait
+   *  for the next turn (recorded put back as notes, so a restart agrees). */
+  #holdLine(s: Hosted): void {
+    if (s.queue.length === 0) return;
+    const mine = s.queue.filter((i) => i.input.from === "user");
+    const others = s.queue.filter((i) => i.input.from !== "user");
+    s.queue = [];
+    this.#dropItems(s, mine, STOPPED_BEFORE_RUN_WHY);
+    this.#putBack(s, others, { wait: true });
   }
 
   /** `TaskStop`, or the session ending. A synced copy of a session another computer runs is stopped there
@@ -2369,7 +2392,8 @@ export class DurableSessionHost implements SessionHost {
     // A turn the person stopped puts none of their own messages back (they stay in the conversation as sent, not run
     // again: the Stop holds), and what other sessions sent waits for the next turn instead of starting one.
     const stopped = running.stoppedByUser === true;
-    const back = this.#untaken(s, running, end).filter((i) => !stopped || i.input.from !== "user");
+    const untaken = this.#untaken(s, running, end);
+    const back = untaken.filter((i) => !stopped || i.input.from !== "user");
     running.folds.close();
     // A call still open when the turn ended (its agent stopped, or failed, without saying the call ended) ended with it:
     // recorded interrupted, so it never reads as running or as done.
@@ -2377,6 +2401,8 @@ export class DurableSessionHost implements SessionHost {
     // What the turn didn't take goes back in line before its end is recorded: a crash between the two leaves the turn
     // running in the log, and the next start puts back only what isn't back yet.
     this.#putBack(s, back, { wait: stopped });
+    // The person's own messages of it the model never took: recorded not run, so the conversation says so.
+    if (stopped) this.#dropItems(s, untaken.filter((i) => i.input.from === "user"), STOPPED_BEFORE_RUN_WHY);
     // An agent's report of this turn, owed before the turn's end is recorded (a crash between the two delivers it at the
     // next start): one per turn end, named by the turn's start, so a retry is taken once. A stop reports on its own.
     // A turn that ended by itself while a stop was on its way (it finished first) still reports, before the stop's own.

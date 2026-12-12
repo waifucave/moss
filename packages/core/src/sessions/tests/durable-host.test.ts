@@ -12,7 +12,7 @@ import { advanceAndSettle, FakeClock, flush } from "../../contracts/fakes/clock"
 import { runSessionHostConformance, type SessionHostHarness } from "../../contracts/conformance/session-host";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import type { DeliveredInput, SessionDriver, SessionRecord, TurnControl, TurnEnd, TurnInput, UserInput } from "../../contracts/session-host";
-import { DurableSessionHost, INTERRUPT_GRACE_MS, PUMP_RETRY_MS, WROTE_BOTS_MAX } from "../durable-host";
+import { COMPACTION_HOLD_MAX_MS, DurableSessionHost, INTERRUPT_GRACE_MS, PUMP_RETRY_MS, WROTE_BOTS_MAX } from "../durable-host";
 import { projectRecords } from "../wire";
 import { MAX_RECORD_BYTES } from "../event-log";
 import { sessionLogPath, sessionMetaPath } from "../ids";
@@ -2203,5 +2203,150 @@ describe("DurableSessionHost: the person's Stop (lead L10, M17)", () => {
     await flush();
     expect(d.turns.map((t) => textOf(t.input))).toEqual(["work", "more", "work"]);
     expect(host.waiting("s_side")).toBe(1);
+  });
+});
+
+describe("DurableSessionHost: the person's Stop takes their waiting messages out of line (lead L10, M18)", () => {
+  const botSpec = { id: "b_alpha", kind: "bot" as const, bot: "alpha", computer: "Studio" };
+  const firstSeqOf = (host: DurableSessionHost, id: string, text: string) =>
+    host.history(id).find((r) => r.type === "input" && r.requeues === undefined && textOf(r.input) === text)!.seq;
+  /** The messages the conversation marks as not run (`message_delivery` `not_delivered`), and why. */
+  const notRun = (host: DurableSessionHost, id: string) =>
+    projectRecords(host.history(id), { kind: "bot" }).filter((e) => e.type === "message_delivery" && e.state === "not_delivered").flatMap((e) => (e.messages as number[]).map((seq) => ({ seq, why: e.why })));
+  const turnsOf = (d: AckingDriver) => d.turns.map((t) => textOf(t.input));
+
+  /** A sends and runs; B interrupts it, so A goes back in line behind B; B runs. */
+  async function aThenB() {
+    const t = durable();
+    const d = new AckingDriver();
+    t.host.open(botSpec, d);
+    await t.host.sendUser("b_alpha", user("A", 1));
+    await flush();
+    expect(await t.host.sendUser("b_alpha", user("B", 2))).toMatchObject({ disposition: "interrupted" });
+    await advanceAndSettle(t.clock, INTERRUPT_GRACE_MS + 1);
+    expect(turnsOf(d)).toEqual(["A", "B"]);
+    expect(t.host.waiting("b_alpha")).toBe(1);
+    return { ...t, d };
+  }
+
+  test("send A, send B, the person's Stop during B: A doesn't start, and A and B are marked not run", async () => {
+    const { clock, host, d } = await aThenB();
+    await host.interrupt("b_alpha", { by: "user" });
+    await advanceAndSettle(clock, INTERRUPT_GRACE_MS + 1);
+    expect(turnsOf(d)).toEqual(["A", "B"]);
+    expect(host.waiting("b_alpha")).toBe(0);
+    expect(host.get("b_alpha")?.status).toBe("idle");
+    const marks = notRun(host, "b_alpha");
+    expect(marks.map((m) => m.seq).sort((x, y) => x - y)).toEqual([firstSeqOf(host, "b_alpha", "A"), firstSeqOf(host, "b_alpha", "B")]);
+    for (const m of marks) expect(m.why).toContain("Stop");
+  });
+
+  test("a message B whose start the model took is not marked; A, still waiting, is", async () => {
+    const { clock, host, d } = await aThenB();
+    d.last.ctl.inputsTaken!(1);
+    await host.interrupt("b_alpha", { by: "user" });
+    await advanceAndSettle(clock, INTERRUPT_GRACE_MS + 1);
+    expect(turnsOf(d)).toEqual(["A", "B"]);
+    expect(notRun(host, "b_alpha").map((m) => m.seq)).toEqual([firstSeqOf(host, "b_alpha", "A")]);
+  });
+
+  test("a message waiting behind a forced compaction, then the person's Stop: it doesn't run", async () => {
+    const { clock, host } = durable();
+    const d = new AckingDriver();
+    host.open(botSpec, d);
+    await host.deliver("b_alpha", plugin("a"));
+    await flush();
+    d.last.ctl.record({ type: "compaction", phase: "started", reason: "full" });
+    expect(await host.sendUser("b_alpha", user("now"))).toMatchObject({ disposition: "interrupted" });
+    expect(host.waiting("b_alpha")).toBe(1);
+    await host.interrupt("b_alpha", { by: "user" });
+    d.last.end({ reason: "interrupted" });
+    await flush();
+    await advanceAndSettle(clock, COMPACTION_HOLD_MAX_MS + 1);
+    expect(turnsOf(d)).toEqual(["a"]);
+    expect(host.waiting("b_alpha")).toBe(0);
+    expect(host.get("b_alpha")?.status).toBe("idle");
+    expect(notRun(host, "b_alpha").map((m) => m.seq)).toEqual([firstSeqOf(host, "b_alpha", "now")]);
+  });
+
+  test("the person's Stop, then a restart: the messages taken out of line don't run there either", async () => {
+    const { home, clock, host } = await aThenB();
+    await host.interrupt("b_alpha", { by: "user" });
+    await advanceAndSettle(clock, INTERRUPT_GRACE_MS + 1);
+    await host.close();
+    const again = new DurableSessionHost({ home, clock });
+    const d2 = new AckingDriver();
+    again.open(botSpec, d2);
+    await flush();
+    expect(d2.turns).toHaveLength(0);
+    expect(again.waiting("b_alpha")).toBe(0);
+    expect(notRun(again, "b_alpha")).toHaveLength(2);
+  });
+
+  test("the engine ending between the person's Stop and the turn's end: what the Stop took out of line doesn't run after the restart", async () => {
+    const { home, clock, host } = await aThenB();
+    await host.interrupt("b_alpha", { by: "user" });
+    // The engine dies here, the stopped turn not yet ended.
+    const again = new DurableSessionHost({ home, clock });
+    const d2 = new AckingDriver();
+    again.open(botSpec, d2);
+    await flush();
+    expect(turnsOf(d2)).not.toContain("A");
+  });
+
+  test("another session's message waiting in line at the person's Stop waits, and is delivered once with the person's next message", async () => {
+    const { home, clock, host } = durable();
+    const d = new AckingDriver();
+    host.open(botSpec, d);
+    await host.deliver("b_alpha", plugin("p"));
+    await flush();
+    // The person's message interrupts; p goes back in line behind it.
+    expect(await host.sendUser("b_alpha", user("B"))).toMatchObject({ disposition: "interrupted" });
+    await advanceAndSettle(clock, INTERRUPT_GRACE_MS + 1);
+    expect(turnsOf(d)).toEqual(["p", "B"]);
+    await host.interrupt("b_alpha", { by: "user" });
+    await advanceAndSettle(clock, INTERRUPT_GRACE_MS + 1);
+    // It starts no turn by itself.
+    expect(turnsOf(d)).toEqual(["p", "B"]);
+    expect(host.get("b_alpha")?.status).toBe("idle");
+    expect(notRun(host, "b_alpha").map((m) => m.seq)).toEqual([firstSeqOf(host, "b_alpha", "B")]);
+    await host.close();
+    // Nor after a restart; it is handed to the person's next turn, once.
+    const again = new DurableSessionHost({ home, clock });
+    const d2 = new AckingDriver();
+    again.open(botSpec, d2);
+    await flush();
+    expect(d2.turns).toHaveLength(0);
+    await again.sendUser("b_alpha", user("C"));
+    await flush();
+    expect(turnsOf(d2)).toEqual(["C"]);
+    expect(d2.last.folded.map(textOf)).toEqual(["p"]);
+    const events = projectRecords(again.history("b_alpha"), { kind: "bot" });
+    expect(events.filter((e) => e.type === "turn_started").at(-1)!.messages).toEqual([firstSeqOf(again, "b_alpha", "C"), firstSeqOf(again, "b_alpha", "p")]);
+    expect(events.filter((e) => e.type === "plugin_message")).toHaveLength(1);
+    d2.last.ctl.inputsTaken!(2);
+    d2.last.end({ reason: "end_turn" });
+    await flush();
+    expect(d2.turns).toHaveLength(1);
+    expect(again.waiting("b_alpha")).toBe(0);
+  });
+
+  test("an interrupt that isn't the person's (the lease going) takes nothing out of line and marks nothing", async () => {
+    const { host, d } = await aThenB();
+    await host.interrupt("b_alpha");
+    d.last.end({ reason: "interrupted" });
+    await flush();
+    expect(turnsOf(d)).toEqual(["A", "B", "A"]);
+    expect(host.waiting("b_alpha")).toBe(1);
+    expect(notRun(host, "b_alpha")).toEqual([]);
+  });
+
+  test("the person's new message without a Stop: the cut start of their earlier one runs after it", async () => {
+    const { host, d } = await aThenB();
+    d.last.ctl.inputsTaken!(1);
+    d.last.end({ reason: "end_turn" });
+    await flush();
+    expect(turnsOf(d)).toEqual(["A", "B", "A"]);
+    expect(notRun(host, "b_alpha")).toEqual([]);
   });
 });
