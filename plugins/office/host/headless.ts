@@ -1,0 +1,302 @@
+// The Office tools without a panel: when the editor's panel isn't showing, a bot's OfficeOpen, OfficeExecute, OfficeInspect,
+// OfficeCommands and OfficeSave are done by the app's own command-line program (WordCraft, GridCraft, DeckCraft: the
+// manifest's `<app>-cli-*` downloads), one process per call, never the app's window and never its MCP server.
+//
+// The program works on a COPY of the document in this plugin's own temp folder (the plugin sees nothing else of the person's
+// files): OfficeOpen copies the file in through the files API, each OfficeExecute runs the program on the copy and keeps its
+// result as the copy, and OfficeSave writes the copy back through `writeInPlace`, the same guarded write a panel's save uses
+// (a result that lacks content the original had is refused and the file is left as it was).
+//
+// The program is asked for on first use: a sealed card (`api.confirm`) names it and its size, and only a yes starts the
+// engine's download (`api.downloads.fetch`). A no refuses plainly and downloads nothing.
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
+import { APPS, appForFile, baseName, CLI_SIZES, extOf, samePath, type AppId, type OfficeApp } from "../shared/apps";
+import { copyFormat, looksLike } from "../shared/save";
+import { isRefusalText, refusalText } from "../shared/save-guard";
+import { readWhole, sameFile, writeDocument, writeInPlace, type FileCalls, type SaveGuards } from "./files";
+
+/** What one run of the program came to. */
+export interface RunResult { code: number; stdout: string; stderr: string }
+/** Starts a program (a test's seam): its path, its arguments, the folder it runs in. */
+export type Runner = (program: string, args: string[], cwd: string, timeoutMs: number) => Promise<RunResult>;
+
+export interface HeadlessDownloads {
+  list(): Promise<string[]>;
+  status(name: string): Promise<DownloadStatus>;
+  fetch(name: string): Promise<{ base: string }>;
+  program(name: string, path: string): Promise<{ path: string; dir: string }>;
+}
+
+export interface HeadlessDeps {
+  files: FileCalls;
+  guards: SaveGuards;
+  downloads: HeadlessDownloads;
+  /** `api.confirm`: a sealed card from this plugin; the person's answer. */
+  confirm(text: string): Promise<boolean>;
+  run?: Runner;
+  /** Where the copies live (the plugin's own temp folder). */
+  tmpRoot?: string;
+  platform?: NodeJS.Platform;
+  /** One program run's limit. */
+  timeoutMs?: number;
+}
+
+/** The program's download is named `<app id>-cli-<platform>`; its file in the download, by platform. */
+export function programPath(app: AppId, platform: NodeJS.Platform): string {
+  return platform === "win32" ? `${app}-cli.exe` : platform === "darwin" ? `${app}-cli` : `bin/${app}-cli`;
+}
+
+/** How each program takes a file in and out. */
+const CLI: Record<AppId, { prog: string; in: string; out: string; inspect: string[] }> = {
+  wordcraft: { prog: "wordcraft-cli", in: "--file", out: "--save", inspect: ["inspect"] },
+  gridcraft: { prog: "gridcraft-cli", in: "--in", out: "--out", inspect: ["info", "--json"] },
+  deckcraft: { prog: "deckcraft-cli", in: "--in", out: "--save", inspect: ["info"] },
+};
+
+/** The size a program's download is, as its card says it (decimal megabytes). */
+export const sizeText = (bytes: number): string => `${Math.round(bytes / 1_000_000)} MB`;
+
+/** The card's words. */
+export function cardText(app: OfficeApp, bytes: number): string {
+  return `${app.editor}'s command-line program, ${sizeText(bytes)} from github.com. Office would download it so a bot can work on ${app.kind === "a word processor" ? ".docx" : app.id === "gridcraft" ? ".xlsx" : ".pptx"} files while the ${app.title} panel isn't showing, and run it on this computer (no window opens). Download it now?`;
+}
+
+class Refusal extends Error {}
+const refuse = (m: string): never => {
+  throw new Refusal(m);
+};
+export const isRefusal = (e: unknown): e is Refusal => e instanceof Refusal;
+
+/** The program as a process: no display, no window, a folder of its own to work in. */
+export const spawnProgram: Runner = async (program, args, cwd, timeoutMs) => {
+  const env: Record<string, string> = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: cwd, TMPDIR: cwd, TMP: cwd, TEMP: cwd, LANG: "C.UTF-8" };
+  if (process.platform === "win32") for (const k of ["SystemRoot", "SYSTEMROOT", "windir", "ComSpec", "PATHEXT"]) if (process.env[k] !== undefined) env[k] = process.env[k]!;
+  const p = Bun.spawn([program, ...args], { cwd, env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const timer = setTimeout(() => p.kill(), timeoutMs);
+  try {
+    const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+    return { code, stdout, stderr };
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+/** A document the program works on: its copy, and the file it was read from. */
+interface Copy {
+  dir: string;
+  /** The file's name in `dir` (the format the program keeps it in). */
+  file: string;
+  /** The tree path it was read from, and saves to (absent: a file the program can't write back, saved with a path). */
+  target?: string;
+  dirty: boolean;
+}
+
+const ext = (name: string) => extOf(name);
+
+export class Headless {
+  readonly #copies = new Map<AppId, Copy>();
+  readonly #ready = new Map<AppId, string>();
+  readonly #asking = new Map<AppId, Promise<boolean>>();
+  #seq = 0;
+
+  constructor(private readonly d: HeadlessDeps) {}
+
+  #run = (program: string, args: string[], cwd: string) => (this.d.run ?? spawnProgram)(program, args, cwd, this.d.timeoutMs ?? 120_000);
+  #platform = () => this.d.platform ?? process.platform;
+
+  /** The program's name among this computer's downloads. */
+  async #nameOf(app: OfficeApp): Promise<string> {
+    const name = (await this.d.downloads.list()).find((n) => n.startsWith(`${app.id}-cli`));
+    return name ?? refuse(`${app.editor}'s command-line program isn't offered for this computer, so ${app.title} needs its panel showing.`);
+  }
+
+  /** The program's file, asking the person (once, with a sealed card) before it is downloaded. */
+  async program(app: OfficeApp): Promise<string> {
+    const cached = this.#ready.get(app.id);
+    if (cached !== undefined) return cached;
+    const name = await this.#nameOf(app);
+    const st = await this.d.downloads.status(name);
+    if (st.state !== "ready") {
+      let ask = this.#asking.get(app.id);
+      if (ask === undefined) {
+        ask = this.d.confirm(cardText(app, CLI_SIZES[name] ?? 0)).finally(() => this.#asking.delete(app.id));
+        this.#asking.set(app.id, ask);
+      }
+      if (!(await ask)) {
+        return refuse(`Not downloaded: you said no to ${app.editor}'s command-line program. Nothing was downloaded. Don't ask again unless the person wants it: ${app.title} works with its panel showing (its "${app.title}" button in the session's bar).`);
+      }
+      try {
+        await this.d.downloads.fetch(name);
+      } catch (e) {
+        return refuse(`${app.editor}'s command-line program couldn't be downloaded: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    const placed = await this.d.downloads.program(name, programPath(app.id, this.#platform()));
+    this.#ready.set(app.id, placed.path);
+    return placed.path;
+  }
+
+  /** One run of the program in `dir`; refuses with the program's own words when it fails. */
+  async #exec(prog: string, args: string[], dir: string): Promise<string> {
+    let r: RunResult;
+    try {
+      r = await this.#run(prog, args, dir);
+    } catch (e) {
+      return refuse(`the command-line program didn't start: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    if (r.code !== 0) return refuse(`the command-line program failed (exit ${r.code}): ${(r.stderr.trim() || r.stdout.trim() || "no message").slice(0, 1500)}`);
+    return r.stdout.trim();
+  }
+
+  /** The copy of the document the program works on: the one open, or `path` opened now. */
+  async #copyFor(app: OfficeApp, path: unknown): Promise<Copy> {
+    if (typeof path === "string" && path !== "") {
+      const have = this.#copies.get(app.id);
+      if (have?.target === undefined || !(samePath(have.target, path) || (await sameFile(this.d.files, have.target, path)))) await this.open(app, path, false);
+    }
+    return this.#copies.get(app.id) ?? refuse(`no ${app.title} document is open without the panel: pass the file's path (or OfficeOpen it first).`);
+  }
+
+  /** Whether a file is the one a copy here was made from. */
+  hasCopyOf(path: string): AppId | undefined {
+    for (const [id, c] of this.#copies) if (c.target !== undefined && samePath(c.target, path)) return id;
+    return undefined;
+  }
+
+  dirtyCopy(app: AppId): { target?: string } | undefined {
+    const c = this.#copies.get(app);
+    return c?.dirty === true ? { ...(c.target !== undefined ? { target: c.target } : {}) } : undefined;
+  }
+
+  /** Lets go of an app's copy (the person showed the panel, or discarded it). */
+  forget(app: AppId): void {
+    const c = this.#copies.get(app);
+    if (c === undefined) return;
+    this.#copies.delete(app);
+    rmSync(c.dir, { recursive: true, force: true });
+  }
+
+  async open(app: OfficeApp, path: string, discard: boolean): Promise<string> {
+    const e = ext(path);
+    if (![...app.writes, ...app.importOnly].includes(e)) refuse(`${app.title} doesn't open .${e || "(no extension)"} files`);
+    const old = this.#copies.get(app.id);
+    if (old?.dirty === true && discard !== true && !(old.target !== undefined && samePath(old.target, path))) refuse(`${baseName(old.target ?? "the document")} has changes that aren't saved. Save it first, or pass discard: true to replace it.`);
+    // The file is read before the program is asked for: a path that isn't a file is refused without a card.
+    const data = await readWhole(this.d.files, path);
+    const prep = await this.d.guards.prepare(path, data);
+    const prog = await this.program(app);
+    const root = this.d.tmpRoot ?? tmpdir();
+    mkdirSync(root, { recursive: true });
+    const dir = mkdtempSync(join(root, `office-${app.id}-`));
+    const importOnly = app.importOnly.includes(e);
+    const file = `doc.${importOnly ? app.native : e}`;
+    try {
+      if (importOnly) {
+        writeFileSync(join(dir, `in.${e}`), data);
+        await this.#exec(prog, ["convert", `in.${e}`, file], dir);
+        rmSync(join(dir, `in.${e}`), { force: true });
+      } else {
+        writeFileSync(join(dir, file), data);
+      }
+    } catch (err) {
+      rmSync(dir, { recursive: true, force: true });
+      throw err;
+    }
+    if (old !== undefined) this.forget(app.id);
+    prep.accept();
+    this.#copies.set(app.id, { dir, file, ...(importOnly ? {} : { target: path }), dirty: false });
+    const notes = prep.opened.notes;
+    return `Opened ${baseName(path)} with ${app.editor}'s command-line program (no panel; the file is changed only by OfficeSave).${importOnly ? ` ${app.title} can't write .${e}: saving it needs OfficeSave with a path ending .${app.native}.` : ""}${notes.length > 0 ? ` ${notes.join(" ")}` : ""}`;
+  }
+
+  async execute(app: OfficeApp, command: string, params: unknown, path: unknown): Promise<string> {
+    const c = await this.#copyFor(app, path);
+    const prog = await this.program(app);
+    const cli = CLI[app.id];
+    const out = `next.${ext(c.file)}`;
+    const p = params !== null && typeof params === "object" && Object.keys(params as object).length > 0 ? JSON.stringify(params) : undefined;
+    const cmd = p === undefined ? command : `${command}=${p}`;
+    const said = await this.#exec(prog, ["run", cli.in, c.file, "--cmd", cmd, cli.out, out], c.dir);
+    renameSync(join(c.dir, out), join(c.dir, c.file));
+    c.dirty = true;
+    return `${said === "" ? "Done." : said}\n(applied to the document's copy; OfficeSave writes it to ${c.target !== undefined ? baseName(c.target) : "a path you give"})`;
+  }
+
+  async inspect(app: OfficeApp, path: unknown): Promise<string> {
+    const c = await this.#copyFor(app, path);
+    const prog = await this.program(app);
+    return this.#exec(prog, [...CLI[app.id].inspect, c.file], c.dir);
+  }
+
+  async commands(app: OfficeApp, search: string, path: unknown): Promise<string> {
+    const have = typeof path === "string" && path !== "" ? await this.#copyFor(app, path) : this.#copies.get(app.id);
+    const prog = await this.program(app);
+    const own = have === undefined ? mkdtempSync(join(this.d.tmpRoot ?? tmpdir(), `office-${app.id}-cmds-`)) : undefined;
+    let all: string;
+    try {
+      all = await this.#exec(prog, ["commands"], have?.dir ?? own!);
+    } finally {
+      if (own !== undefined) rmSync(own, { recursive: true, force: true });
+    }
+    const lines = all.split("\n");
+    const q = search.trim().toLowerCase();
+    const found = q === "" ? lines : lines.filter((l) => l.toLowerCase().includes(q));
+    return `${found.length} of ${lines.length} lines${q !== "" ? ` matching "${q}"` : ""}:\n${found.join("\n")}`;
+  }
+
+  async save(app: OfficeApp, to: unknown): Promise<string> {
+    const c = this.#copies.get(app.id) ?? refuse(`no ${app.title} document is open without the panel: OfficeOpen a file first.`);
+    const own = typeof to !== "string" || to === "" || (c.target !== undefined && (samePath(c.target, to) || (await sameFile(this.d.files, c.target, to))));
+    if (own) {
+      if (c.target === undefined) refuse(`Not saved: this document came from a format ${app.title} can't write: OfficeSave with a path ending .${app.native}.`);
+      const data = new Uint8Array(readFileSync(join(c.dir, c.file)));
+      const w = await writeInPlace(this.d.files, this.d.guards, c.target!, data);
+      if (!w.written) {
+        const why = refusalText(w.refused);
+        return refuse(`Not saved: ${why}${isRefusalText(why) ? ". The original file is unchanged. OfficeSave with a path of its own writes a copy, or tell the person to use Save as." : ""}`);
+      }
+      c.dirty = false;
+      return `Saved ${baseName(c.target!)} (${data.length} bytes) at ${c.target}.`;
+    }
+    const path = to as string;
+    const f = copyFormat(app, path);
+    if ("refused" in f) refuse(f.refused);
+    const prog = await this.program(app);
+    const outName = `copy-${++this.#seq}.${(f as { format: string }).format}`;
+    await this.#exec(prog, ["convert", c.file, outName], c.dir);
+    const data = new Uint8Array(readFileSync(join(c.dir, outName)));
+    rmSync(join(c.dir, outName), { force: true });
+    if (!looksLike((f as { format: string }).format, data)) refuse(`the program's file isn't a .${(f as { format: string }).format} file, so nothing was written`);
+    try {
+      await writeDocument(this.d.files, path, data);
+      this.d.guards.forget(path);
+    } catch (e) {
+      return refuse(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    return `Saved ${baseName(path)} (${data.length} bytes) at ${path}. The open document keeps its own file.`;
+  }
+
+  /** For OfficeStatus: where each app's headless side stands. */
+  async status(): Promise<Record<string, unknown>> {
+    const out: Record<string, unknown> = {};
+    for (const app of APPS) {
+      let program = "unknown";
+      try {
+        program = (await this.d.downloads.status(await this.#nameOf(app))).state;
+      } catch {
+        program = "not offered for this computer";
+      }
+      const c = this.#copies.get(app.id);
+      out[app.panel] = { program, ...(c !== undefined ? { file: c.target ?? c.file, unsaved: c.dirty } : {}) };
+    }
+    return out;
+  }
+
+  /** The app a path belongs to by its extension. */
+  appOf(path: string): OfficeApp | undefined {
+    return appForFile(path);
+  }
+}

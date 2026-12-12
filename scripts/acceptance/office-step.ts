@@ -12,6 +12,9 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus, loadavg } from "node:os";
 import { dirname, join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { downloadNameFolder } from "../../packages/core/src/plugin-downloads/paths";
+import { thisPlatform } from "../../packages/core/src/registry/core";
 import { entryData, listEntries } from "../../packages/core/src/browser/headless/unzip";
 import { callTurn, fail, layerDocs, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
@@ -28,7 +31,10 @@ export const OFFICE_REOPEN_EARLY_STEP = "office: a panel that was closed opens a
 export const OFFICE_REOPEN_STEP = "office: a panel that was closed opens again and its editor starts (Slides, Sheets, Documents): each panel is closed, opened again from the bar or the Other panels menu, and its frame answers ready";
 export const OFFICE_GUARD_STEP = "office: a file whose content the editor can't keep (a Strict .xlsx, a .pptx with an equation, a .docx with a 3D model, an .xlsx with a slicer) is never written over: the bot's OfficeSave says the line and what is missing, the panel's Save shows the line with a Save as… offer, and the file on disk is byte-identical";
 export const OFFICE_SAVE_AS_STEP = "office: Save as writes the new file and leaves the original untouched: a Strict .xlsx refused in place is written by the panel's Save as… offer and by the bot's OfficeSave with a path, and the original on disk is byte-identical";
-export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_OPEN_SAVE_STEP, OFFICE_REOPEN_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP] as const;
+export const OFFICE_HEADLESS_NO_STEP = "office: with the Documents panel closed, a bot's OfficeOpen of a .docx asks the person (a card naming WordCraft's command-line program and its size); answered no, the bot is told plainly and nothing is downloaded";
+export const OFFICE_HEADLESS_SHEETS_STEP = "office: with the Sheets panel closed, a bot's OfficeOpen asks for GridCraft's command-line program (answered yes, the engine downloads it), then OfficeExecute and OfficeSave on an .xlsx are done by that program: the cell holds the bot's value on disk, and no GridCraft application process is running";
+export const OFFICE_HEADLESS_DOCS_DECK_STEP = "office: with their panels closed, the command-line programs do a .docx (text added, saved, and exported to a .pdf by OfficeSave with a path) and a .pptx (a slide added, saved): both on disk, the .pdf a PDF, no editor application running";
+export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_OPEN_SAVE_STEP, OFFICE_REOPEN_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP] as const;
 
 export const PLUGIN_ID = "office";
 export const SKIPPED_OFF_GITHUB = "office: runs on GitHub's runners only (the engine downloads the editor)";
@@ -1411,4 +1417,122 @@ export async function officeSaveAsStep(ctx: ExampleCtx): Promise<string> {
   if (!botFacts.zip || !botFacts.workbook) fail("the bot's Save as file isn't a workbook package");
   if (!same(before, final)) fail(`the original changed after the bot's Save as (${sha(before)} → ${sha(final)})`);
   return `office ${osName()}: ${GUARD_STRICT} (${before.length} bytes, ${sha(before)}) refused in place with the line; the panel's Save as… wrote ${copy.split(/[\\/]/).pop()} (${made.length} bytes, a workbook package) and the bot's OfficeSave with a path wrote ${botCopy.split(/[\\/]/).pop()} (${botMade.length} bytes); the original on disk is byte-identical (${sha(final)})`;
+}
+
+
+// ---- the tools without a panel: the apps' command-line programs (plugins/office/host/headless.ts) ----
+
+/** Every process on this computer by name, to see that no editor application runs (the programs are `<app>-cli`). */
+function processNames(): string[] {
+  const r = process.platform === "win32" ? spawnSync("tasklist", ["/FO", "CSV", "/NH"], { encoding: "utf8" }) : spawnSync("ps", ["-A", "-o", "comm="], { encoding: "utf8" });
+  const lines = (r.stdout ?? "").split("\n").map((l) => l.trim()).filter((l) => l !== "");
+  return process.platform === "win32" ? lines.map((l) => l.split('","')[0]!.replace(/^"/, "")) : lines.map((l) => l.slice(l.lastIndexOf("/") + 1));
+}
+
+/** The editor applications (not their command-line programs) among the processes: none may run. */
+function editorProcesses(): string[] {
+  return processNames().filter((n) => /^(wordcraft|gridcraft|deckcraft)(\.exe)?$/i.test(n));
+}
+
+const cliName = (app: string): string => `${app}-cli-${thisPlatform()}`;
+
+/** Whether any version of the program's download is placed in the run's home. */
+function programPlaced(ctx: ExampleCtx, app: string): boolean {
+  return existsSync(downloadNameFolder(ctx.home, PLUGIN_ID, cliName(app)));
+}
+
+async function headlessFile(ctx: ExampleCtx, name: string, bytes: Uint8Array): Promise<{ file: string; path: string }> {
+  if (run.folder === undefined) fail("needs the first row (no folder of the coding session)");
+  const file = join(run.folder!, name);
+  writeFileSync(file, bytes);
+  return { file, path: await treePath(ctx, name) };
+}
+
+async function noPanel(ctx: ExampleCtx, p: PanelSel): Promise<void> {
+  await closePanel(ctx, p);
+  if (await isOpen(ctx, p)) fail(`the ${p.title} panel wouldn't close`);
+}
+
+/** Row 13: no panel, the first use asks; a no refuses plainly and downloads nothing. */
+export async function officeHeadlessNoStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (run.failed !== undefined || run.session === undefined) fail(`needs the first row (${run.failed ?? "not run"})`);
+  await noPanel(ctx, DOCS);
+  const { path } = await headlessFile(ctx, "Headless-no.docx", minimalDocx());
+  if (programPlaced(ctx, "wordcraft")) fail("WordCraft's command-line program is already placed: the first use can't be asked");
+  const r = await callTurn(ctx, run.session!, "OfficeOpen", { path, app: "documents" }, { deny: true });
+  out(`no isError=${r.result.isError} cards=${JSON.stringify(r.cards).slice(0, 400)} text=${r.result.text.slice(0, 300)}`);
+  if (r.cards.length === 0) fail("no card asked before the program was downloaded");
+  if (!/command-line program/.test(r.cards.join(" "))) fail(`the card doesn't name the program: ${r.cards.join("; ").slice(0, 300)}`);
+  if (!r.result.isError || !/you said no to WordCraft's command-line program\. Nothing was downloaded/.test(r.result.text)) fail(`the bot wasn't told plainly: ${r.result.text.slice(0, 240)}`);
+  if (programPlaced(ctx, "wordcraft")) fail("WordCraft's command-line program was downloaded after a no");
+  return `office ${osName()}: with Documents closed, the bot's OfficeOpen raised a card naming the command-line program (${r.cards[0]!.slice(0, 120)}); answered no, the bot was told "${r.result.text.slice(0, 100)}" and nothing was downloaded`;
+}
+
+/** Row 14: the Sheets way: asked, yes, then the program edits and saves the workbook. */
+export async function officeHeadlessSheetsStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (run.failed !== undefined || run.session === undefined) fail(`needs the first row (${run.failed ?? "not run"})`);
+  await noPanel(ctx, SHEETS);
+  const { file, path } = await headlessFile(ctx, "Headless-budget.xlsx", minimalXlsx());
+  const before = new Uint8Array(readFileSync(file));
+  const asked = await callTurn(ctx, run.session!, "OfficeOpen", { path, app: "sheets" });
+  out(`open isError=${asked.result.isError} cards=${JSON.stringify(asked.cards).slice(0, 300)} text=${asked.result.text.slice(0, 240)}`);
+  if (asked.result.isError || !asked.result.text.startsWith("Opened")) fail(`OfficeOpen: ${asked.result.text.slice(0, 240)}`);
+  if (asked.cards.length === 0) fail("the first use raised no card");
+  if (!programPlaced(ctx, "gridcraft")) fail("the card was answered yes but GridCraft's command-line program isn't placed");
+  if (await isOpen(ctx, SHEETS)) fail("the Sheets panel opened: the program should do the work");
+  const exec = await tool(ctx, "OfficeExecute", { app: "sheets", command: "cell.set", params: { cell: "A2", input: MARK } });
+  out(`execute said ${exec.text.slice(0, 200)}`);
+  // Nothing is written until the save.
+  if (sha(new Uint8Array(readFileSync(file))) !== sha(before)) fail("the file on disk changed before OfficeSave");
+  const saved = await tool(ctx, "OfficeSave", { app: "sheets" });
+  if (!saved.text.startsWith("Saved")) fail(`OfficeSave: ${saved.text.slice(0, 200)}`);
+  const { line } = onDisk(file, before, MARK, "xl/workbook.xml", CELL_PARTS);
+  const apps = editorProcesses();
+  out(`editor_processes=${apps.join(",") || "none"}`);
+  if (apps.length > 0) fail(`an editor application is running: ${apps.join(", ")}`);
+  if (await isOpen(ctx, SHEETS)) fail("the Sheets panel opened during the work");
+  return `office ${osName()}: with Sheets closed, the bot's OfficeOpen raised a card and, answered yes, the engine placed GridCraft's command-line program; OfficeExecute set A2 to ${MARK} and OfficeSave said "${saved.text.slice(0, 80)}"; on disk ${line}; no editor application was running and the Sheets panel stayed closed`;
+}
+
+/** Row 15: the Word and Deck ways. */
+export async function officeHeadlessDocsDeckStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (run.failed !== undefined || run.session === undefined) fail(`needs the first row (${run.failed ?? "not run"})`);
+  await noPanel(ctx, DOCS);
+  await noPanel(ctx, DECKS);
+  const word = await headlessFile(ctx, "Headless-report.docx", minimalDocx());
+  const wordBefore = new Uint8Array(readFileSync(word.file));
+  const opened = await tool(ctx, "OfficeOpen", { path: word.path, app: "documents" });
+  if (!opened.text.startsWith("Opened")) fail(`OfficeOpen of the .docx: ${opened.text.slice(0, 200)}`);
+  await tool(ctx, "OfficeExecute", { app: "documents", command: "text.insert", params: { text: ` ${DOC_MARK}` } });
+  const saved = await tool(ctx, "OfficeSave", { app: "documents" });
+  if (!saved.text.startsWith("Saved")) fail(`OfficeSave of the .docx: ${saved.text.slice(0, 200)}`);
+  const { line } = onDisk(word.file, wordBefore, DOC_MARK, "word/document.xml", DOC_PARTS);
+  const pdfName = "Headless-report.pdf";
+  const pdfPath = await treePath(ctx, pdfName);
+  const exported = await tool(ctx, "OfficeSave", { app: "documents", path: pdfPath });
+  if (!exported.text.startsWith("Saved")) fail(`OfficeSave to a .pdf: ${exported.text.slice(0, 200)}`);
+  const pdf = new Uint8Array(readFileSync(join(run.folder!, pdfName)));
+  const head = new TextDecoder().decode(pdf.subarray(0, 5));
+  out(`pdf bytes=${pdf.length} starts=${JSON.stringify(head)}`);
+  if (head !== "%PDF-") fail(`the exported file isn't a PDF (it starts ${JSON.stringify(head)})`);
+  // The deck: a slide added.
+  const deck = await headlessFile(ctx, "Headless-deck.pptx", pptxWithPicture(noisePng(8, 8, 2)));
+  const deckBefore = new Uint8Array(readFileSync(deck.file));
+  const slidesOf = (b: Uint8Array): number => new Set(new TextDecoder("latin1").decode(b).match(/ppt\/slides\/slide\d+\.xml/g) ?? []).size;
+  const dOpened = await tool(ctx, "OfficeOpen", { path: deck.path, app: "slides" });
+  if (!dOpened.text.startsWith("Opened")) fail(`OfficeOpen of the .pptx: ${dOpened.text.slice(0, 200)}`);
+  await tool(ctx, "OfficeExecute", { app: "slides", command: "slide.new", params: { layout: "titleOnly", title: "Headless slide" } });
+  const dSaved = await tool(ctx, "OfficeSave", { app: "slides" });
+  if (!dSaved.text.startsWith("Saved")) fail(`OfficeSave of the .pptx: ${dSaved.text.slice(0, 200)}`);
+  const deckAfter = new Uint8Array(readFileSync(deck.file));
+  out(`deck slides before=${slidesOf(deckBefore)} after=${slidesOf(deckAfter)} bytes=${deckAfter.length}`);
+  if (sha(deckAfter) === sha(deckBefore)) fail("the .pptx on disk didn't change");
+  if (slidesOf(deckAfter) <= slidesOf(deckBefore)) fail(`the .pptx has ${slidesOf(deckAfter)} slide parts after the added slide, from ${slidesOf(deckBefore)}`);
+  const apps = editorProcesses();
+  out(`editor_processes=${apps.join(",") || "none"}`);
+  if (apps.length > 0) fail(`an editor application is running: ${apps.join(", ")}`);
+  return `office ${osName()}: with Documents and Slides closed, WordCraft's and DeckCraft's command-line programs did the work: the .docx holds ${DOC_MARK} (${line}) and exported to a ${pdf.length}-byte PDF, the .pptx went from ${slidesOf(deckBefore)} to ${slidesOf(deckAfter)} slide parts; no editor application was running`;
 }

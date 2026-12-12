@@ -88,7 +88,8 @@ const INPUTS: Record<string, Record<string, unknown>> = {
   // anything (OfficeOpen of a .txt is refused by its name, before any file is read).
   OfficeStatus: {},
   OfficeOpen: { path: "acceptance-smoke.txt" },
-  OfficeCommands: { app: "sheets" },
+  // A path that isn't a file: with no panel showing the command-line program would be asked for (a card, a download), and a file that isn't there is refused before it.
+  OfficeCommands: { app: "sheets", path: "home/acceptance/none.xlsx" },
   OfficeInspect: { app: "sheets" },
   OfficeExecute: { app: "sheets", command: "acceptance.smoke" },
   OfficeRequest: { app: "sheets", method: "acceptance.smoke" },
@@ -115,7 +116,7 @@ const HONEST: Record<string, RegExp> = {
   // The Mochi Maker tools say so when no Mochi Maker panel is open for the session (the run opens none).
   ...Object.fromEntries(MOCHI_TOOLS.map((t) => [t.name, /Open the Mochi Maker panel in MOSS Code/])),
   // The Office tools when no Office panel is open, or its editor isn't downloaded or started.
-  ...Object.fromEntries(["OfficeOpen", "OfficeCommands", "OfficeInspect", "OfficeExecute", "OfficeRequest", "OfficeScreenshot", "OfficeSave"].map((t) => [t, /panel isn't open|isn't downloaded yet|still (?:downloading|starting)|open but not showing|no Office editor opens/])),
+  ...Object.fromEntries(["OfficeOpen", "OfficeCommands", "OfficeInspect", "OfficeExecute", "OfficeRequest", "OfficeScreenshot", "OfficeSave"].map((t) => [t, /panel isn't open|isn't downloaded yet|still (?:downloading|starting)|open but not showing|no Office editor opens|document is open without the panel|doesn't exist|panel showing/])),
   // The Creative tools when no Creative panel is open, or its editor isn't downloaded or started.
   ...Object.fromEntries(["CreativeOpen", "CreativeCommands", "CreativeInspect", "CreativeExecute", "CreativeRequest", "CreativeScreenshot", "CreativeSave"].map((t) => [t, /panel isn't open|isn't downloaded yet|still (?:downloading|starting)|open but not showing|no Creative editor opens/])),
   // The 3D tools that need the panel's view say so when no panel is open (plugins/scene/host/tools.ts).

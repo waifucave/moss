@@ -8,6 +8,7 @@ import type { SaveAnswer, ToPanel } from "../shared/wire";
 import { lastWrite, readWhole, sameFile, writeDocument, type FileCalls, type SaveGuards } from "./files";
 import { RELAY_TIMEOUT_MS, type Frame, type Frames } from "./frames";
 import { isRefusalText } from "../shared/save-guard";
+import type { Headless } from "./headless";
 
 export interface ToolDef { name: string; description: string; inputSchema: Record<string, unknown>; annotations?: Record<string, unknown> }
 export type ToolContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
@@ -19,6 +20,8 @@ export interface ToolDeps {
   /** What each open document held when it was opened (a write back to its file is checked against it). */
   guards: SaveGuards;
   downloads: { status(name: string): Promise<DownloadStatus> };
+  /** The tools without a panel (headless.ts): absent, a panel that isn't showing is refused as it always was. */
+  headless?: Headless;
   /** How long OfficeOpen waits for the editor's round trip of the document, to say what it can't keep (tests shorten it). */
   checkWaitMs?: number;
   /** The relay's limit (tests shorten it). */
@@ -38,14 +41,15 @@ export const CHECK_WAIT_MS = 15_000;
 export const STATUS_ASK_MS = 3_000;
 
 const APP_PARAM = { type: "string", description: "The editor: documents, sheets or slides (wordcraft, gridcraft, deckcraft also work)." };
+const DOC_PARAM = { type: "string", description: "Only without the app's panel showing: the file the command-line program works on (opened if it isn't already)." };
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length > 0 ? { required } : {}), additionalProperties: false });
 
 export const TOOLS: readonly ToolDef[] = [
   { name: "OfficeStatus", description: "Which Office editors (Documents, Sheets, Slides) are downloaded, which panels are open and showing, and each one's open file and unsaved state.", inputSchema: obj({}), annotations: { readOnlyHint: true } },
-  { name: "OfficeOpen", description: "Opens a .docx/.odt/.doc, .xlsx/.xls/.ods or .pptx/.ppt file in its editor's panel. If the panel isn't open, the file waits there and the answer says to ask the person to open the panel.", inputSchema: obj({ path: { type: "string", description: "The file's path." }, app: APP_PARAM, discard: { type: "boolean", description: "Replace a document with unsaved changes (they are lost)." } }, ["path"]) },
-  { name: "OfficeCommands", description: "The editor's commands (ids, titles and parameters), optionally only those matching `search`. Use them with OfficeExecute.", inputSchema: obj({ app: APP_PARAM, search: { type: "string" } }, ["app"]), annotations: { readOnlyHint: true } },
-  { name: "OfficeInspect", description: "The open document's structure (`what: \"document\"`, the default) or the editor's interface state (`\"ui\"`), as JSON.", inputSchema: obj({ app: APP_PARAM, what: { type: "string", enum: ["document", "ui"] }, params: { type: "object" } }, ["app"]), annotations: { readOnlyHint: true } },
-  { name: "OfficeExecute", description: "Runs one of the editor's commands (from OfficeCommands) on the open document, with its parameters.", inputSchema: obj({ app: APP_PARAM, command: { type: "string" }, params: { type: "object" } }, ["app", "command"]) },
+  { name: "OfficeOpen", description: "Opens a .docx/.odt/.doc, .xlsx/.xls/.ods or .pptx/.ppt file. With the editor's panel showing: in the panel. With no panel showing: the editor's command-line program works on a copy (OfficeExecute, OfficeSave); a file held by a panel that isn't showing is refused.", inputSchema: obj({ path: { type: "string", description: "The file's path." }, app: APP_PARAM, discard: { type: "boolean", description: "Replace a document with unsaved changes (they are lost)." } }, ["path"]) },
+  { name: "OfficeCommands", description: "The editor's commands (ids, titles and parameters), optionally only those matching `search`. Use them with OfficeExecute.", inputSchema: obj({ app: APP_PARAM, search: { type: "string" }, path: DOC_PARAM }, ["app"]), annotations: { readOnlyHint: true } },
+  { name: "OfficeInspect", description: "The open document's structure (`what: \"document\"`, the default) or the editor's interface state (`\"ui\"`), as JSON.", inputSchema: obj({ app: APP_PARAM, what: { type: "string", enum: ["document", "ui"] }, params: { type: "object" }, path: DOC_PARAM }, ["app"]), annotations: { readOnlyHint: true } },
+  { name: "OfficeExecute", description: "Runs one of the editor's commands (from OfficeCommands) on the open document, with its parameters.", inputSchema: obj({ app: APP_PARAM, command: { type: "string" }, params: { type: "object" }, path: DOC_PARAM }, ["app", "command"]) },
   { name: "OfficeRequest", description: "Calls any method of the editor's control channel (e.g. Sheets' sheet.read or cell.get, Documents' ui.render) and answers its result.", inputSchema: obj({ app: APP_PARAM, method: { type: "string" }, params: { type: "object" } }, ["app", "method"]) },
   { name: "OfficeScreenshot", description: "A picture of the editor as it is drawn now.", inputSchema: obj({ app: APP_PARAM }, ["app"]), annotations: { readOnlyHint: true } },
   { name: "OfficeSave", description: "Saves the open document. With no path: to its own file, in its own format (a new document, or one in a format the editor only reads, needs a path). With a path: a copy there, in the format its extension names.", inputSchema: obj({ app: APP_PARAM, path: { type: "string" } }, ["app"]) },
@@ -64,6 +68,7 @@ const json = (v: unknown): string => {
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 class Refusal extends Error {}
+export { Refusal };
 const refuse = (m: string): never => {
   throw new Refusal(m);
 };
@@ -88,6 +93,22 @@ async function readyFrame(d: ToolDeps, app: OfficeApp): Promise<Frame> {
   return frame;
 }
 
+/** Whether a tool's call goes to the app's showing panel or to its command-line program; refuses when the file is held by a panel that isn't showing. */
+async function route(d: ToolDeps, app: OfficeApp, path?: unknown): Promise<"panel" | "headless"> {
+  if (d.headless === undefined) return "panel";
+  const frames = d.frames.list(app.id);
+  if (frames.some((f) => f.state?.ready === true && f.state.hidden !== true && f.state.fetched === "ready")) return "panel";
+  if (typeof path === "string" && path !== "") {
+    const held = [...frames.map((f) => f.state?.target), d.frames.pending(app.id)?.path].filter((t): t is string => typeof t === "string");
+    for (const t of held) {
+      if (samePath(t, path) || (await sameFile(d.files, t, path))) return refuse(`${baseName(path)} is open in the ${app.title} panel, which isn't showing, so the command-line program won't touch it (two editors on one file). Bring the panel into view (${button(app)}) or close the file there.`);
+    }
+  }
+  return "headless";
+}
+
+const NO_PANEL = (app: OfficeApp, what: string): string => `${what} needs the ${app.title} panel showing (its editor draws it); without the panel only OfficeOpen, OfficeCommands, OfficeInspect (the document), OfficeExecute and OfficeSave work, through the command-line program.`;
+
 async function relay(d: ToolDeps, frame: Frame, msg: ToPanel, timeoutMs = d.timeoutMs ?? RELAY_TIMEOUT_MS): Promise<{ msg: unknown; bytes?: Uint8Array }> {
   try {
     return await frame.channel.request(msg, undefined, { timeoutMs });
@@ -109,10 +130,18 @@ export async function runTool(d: ToolDeps, name: string, raw: unknown): Promise<
     switch (name) {
       case "OfficeStatus":
         return text(json(await status(d)));
-      case "OfficeOpen":
+      case "OfficeOpen": {
+        const path = typeof args.path === "string" ? args.path : refuse("OfficeOpen needs a path");
+        const app = typeof args.app === "string" && args.app !== "" ? appOf(args) : appForFile(path) ?? refuse(`${baseName(path)}: no Office editor opens .${extOf(path) || "(no extension)"} files`);
+        if (await route(d, app, path) === "headless") return text(await d.headless!.open(app, path, args.discard === true));
+        const mine = d.headless?.dirtyCopy(app.id);
+        if (mine !== undefined) refuse(`${app.title} has changes made without the panel${mine.target !== undefined ? ` to ${baseName(mine.target)}` : ""} that aren't saved: OfficeSave first, so the panel doesn't open an older file.`);
+        d.headless?.forget(app.id);
         return text(await open(d, args));
+      }
       case "OfficeCommands": {
         const app = appOf(args);
+        if (await route(d, app, args.path) === "headless") return text(await d.headless!.commands(app, typeof args.search === "string" ? args.search : "", args.path));
         const list = commandList(result(await relay(d, await readyFrame(d, app), { op: "call", method: "commands", args: [] })));
         const q = typeof args.search === "string" ? args.search.trim().toLowerCase() : "";
         const found = q === "" ? list : list.filter((c) => JSON.stringify(c).toLowerCase().includes(q));
@@ -120,21 +149,25 @@ export async function runTool(d: ToolDeps, name: string, raw: unknown): Promise<
       }
       case "OfficeInspect": {
         const app = appOf(args);
+        if (await route(d, app, args.path) === "headless") return args.what === "ui" ? refuse(NO_PANEL(app, "The editor's interface state")) : text(await d.headless!.inspect(app, args.path));
         const method = args.what === "ui" ? "uiInspect" : "docInspect";
         return text(json(result(await relay(d, await readyFrame(d, app), { op: "call", method, args: args.params === undefined ? [] : [args.params] }))));
       }
       case "OfficeExecute": {
         const app = appOf(args);
         if (typeof args.command !== "string" || args.command === "") refuse("OfficeExecute needs a command (see OfficeCommands)");
+        if (await route(d, app, args.path) === "headless") return text(await d.headless!.execute(app, args.command, args.params, args.path));
         return text(json(result(await relay(d, await readyFrame(d, app), { op: "call", method: "execute", args: [args.command, args.params ?? {}] }))));
       }
       case "OfficeRequest": {
         const app = appOf(args);
         if (typeof args.method !== "string" || args.method === "") refuse("OfficeRequest needs a method");
+        if (await route(d, app) === "headless") refuse(NO_PANEL(app, "OfficeRequest"));
         return text(json(result(await relay(d, await readyFrame(d, app), { op: "call", method: "request", args: [args.method, args.params ?? {}] }))));
       }
       case "OfficeScreenshot": {
         const app = appOf(args);
+        if (await route(d, app) === "headless") refuse(NO_PANEL(app, "OfficeScreenshot"));
         const frame = await readyFrame(d, app);
         let shot: { data?: unknown } | null;
         try {
@@ -203,6 +236,7 @@ export async function status(d: ToolDeps): Promise<unknown> {
       ...(p !== undefined ? { waitingToOpen: p.path ?? p.name } : {}),
     };
   }
+  if (d.headless !== undefined) out.withoutPanel = await d.headless.status();
   const w = lastWrite();
   if (w !== undefined) out.lastSave = { wrote: `${w.bytes} bytes by the pieced write` };
   return out;
@@ -241,6 +275,7 @@ const SAVE_AS_HINT = " The original file is unchanged. OfficeSave with a path of
 
 async function save(d: ToolDeps, args: Record<string, unknown>): Promise<string> {
   const app = appOf(args);
+  if (await route(d, app) === "headless") return d.headless!.save(app, args.path);
   const frame = await readyFrame(d, app);
   // A path that is the open document's own file (the same path spelled another way, or the same file by the files API's own
   // id: a link) is its Save, not a copy: checked against the document the editor shows, and by the guard, inside the panel's

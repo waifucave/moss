@@ -9,7 +9,9 @@
   },
   "host": {
     "entry": "host/index.ts",
-    "runtime": "bun"
+    "runtime": "bun",
+    "process": "own",
+    "programs": true
   },
   "client": {
     "entry": "client/index.tsx",
@@ -45,6 +47,114 @@
       "unpack": "zip",
       "root": "deckcraft-web-0.20.0",
       "title": "DeckCraft 0.20.0 (presentation editor)"
+    },
+    "wordcraft-cli-darwin-arm64": {
+      "url": "https://github.com/storytold/wordcraft/releases/download/v0.21.0/wordcraft-cli-0.21.0-macos-universal.zip",
+      "sha256": "10affbdc798ba17bd5d136422ac94d460fe006fa738412f2d0fcc76b387dcfd0",
+      "size": 120870652,
+      "unpack": "zip",
+      "root": "wordcraft-cli-0.21.0-macos-universal",
+      "title": "WordCraft 0.21.0 command-line program (macOS)",
+      "platform": "darwin-arm64"
+    },
+    "wordcraft-cli-linux-x64": {
+      "url": "https://github.com/storytold/wordcraft/releases/download/v0.21.0/wordcraft-0.21.0-linux-x86_64.tar.gz",
+      "sha256": "c2528a92a18eed37bd19439323cf86fb67d05088b5c9ef925a5105c2e9b5dde7",
+      "size": 173578039,
+      "unpack": "tar.gz",
+      "root": "wordcraft-0.21.0-linux-x86_64",
+      "title": "WordCraft 0.21.0 command-line program (Linux x64)",
+      "platform": "linux-x64"
+    },
+    "wordcraft-cli-linux-arm64": {
+      "url": "https://github.com/storytold/wordcraft/releases/download/v0.21.0/wordcraft-0.21.0-linux-aarch64.tar.gz",
+      "sha256": "ccc5fe7b0b705c13dd7ab136f16a62689f58a7abbd85f3f98da9735488b3b0be",
+      "size": 167189607,
+      "unpack": "tar.gz",
+      "root": "wordcraft-0.21.0-linux-aarch64",
+      "title": "WordCraft 0.21.0 command-line program (Linux arm64)",
+      "platform": "linux-arm64"
+    },
+    "wordcraft-cli-windows-x64": {
+      "url": "https://github.com/storytold/wordcraft/releases/download/v0.21.0/wordcraft-0.21.0-windows-x64-portable.zip",
+      "sha256": "84a967c288c661a6ed08575501e33608cc975da788725a1a3fce170a714b66e0",
+      "size": 174731870,
+      "unpack": "zip",
+      "root": "wordcraft-0.21.0-windows-x64-portable",
+      "title": "WordCraft 0.21.0 command-line program (Windows x64)",
+      "platform": "windows-x64"
+    },
+    "gridcraft-cli-darwin-arm64": {
+      "url": "https://github.com/storytold/gridcraft/releases/download/v0.20.0/gridcraft-cli-0.20.0-macos-universal.zip",
+      "sha256": "bc35bdc767ee4e058688d4c96b70946163bfb2ed5aea009af6d9521d2b14f9cd",
+      "size": 21049868,
+      "unpack": "zip",
+      "root": "gridcraft-cli-0.20.0-macos-universal",
+      "title": "GridCraft 0.20.0 command-line program (macOS)",
+      "platform": "darwin-arm64"
+    },
+    "gridcraft-cli-linux-x64": {
+      "url": "https://github.com/storytold/gridcraft/releases/download/v0.20.0/gridcraft-0.20.0-linux-x86_64.tar.gz",
+      "sha256": "c990bb81168d50382ac5194b09cb93db4cd37a21ccd517c190f5557f57233165",
+      "size": 63805153,
+      "unpack": "tar.gz",
+      "root": "gridcraft-0.20.0-linux-x86_64",
+      "title": "GridCraft 0.20.0 command-line program (Linux x64)",
+      "platform": "linux-x64"
+    },
+    "gridcraft-cli-linux-arm64": {
+      "url": "https://github.com/storytold/gridcraft/releases/download/v0.20.0/gridcraft-0.20.0-linux-aarch64.tar.gz",
+      "sha256": "34afda8d11522185d13c54e2ca9d6d7d28d54be5c1e1894ab90fd928c36bcf53",
+      "size": 61259583,
+      "unpack": "tar.gz",
+      "root": "gridcraft-0.20.0-linux-aarch64",
+      "title": "GridCraft 0.20.0 command-line program (Linux arm64)",
+      "platform": "linux-arm64"
+    },
+    "gridcraft-cli-windows-x64": {
+      "url": "https://github.com/storytold/gridcraft/releases/download/v0.20.0/gridcraft-0.20.0-windows-x64-portable.zip",
+      "sha256": "947fc02b71b3b9a7ee69fa4e3f3c769427349f2e2da588a2c06bf471021563ca",
+      "size": 63113797,
+      "unpack": "zip",
+      "root": "gridcraft-0.20.0-windows-x64-portable",
+      "title": "GridCraft 0.20.0 command-line program (Windows x64)",
+      "platform": "windows-x64"
+    },
+    "deckcraft-cli-darwin-arm64": {
+      "url": "https://github.com/storytold/deckcraft/releases/download/v0.20.0/deckcraft-cli-0.20.0-macos-universal.zip",
+      "sha256": "bf4bbf5e44cc6f764c6ef8b6c1aad1479e7ea10871177b0aee752aeeec567dc0",
+      "size": 96301900,
+      "unpack": "zip",
+      "root": "deckcraft-cli-0.20.0-macos-universal",
+      "title": "DeckCraft 0.20.0 command-line program (macOS)",
+      "platform": "darwin-arm64"
+    },
+    "deckcraft-cli-linux-x64": {
+      "url": "https://github.com/storytold/deckcraft/releases/download/v0.20.0/deckcraft-0.20.0-linux-x86_64.tar.gz",
+      "sha256": "3ba276cb994b598aa20dfc3d32aaa39a025deeac59aeaba2c55c120b07d920c8",
+      "size": 111511787,
+      "unpack": "tar.gz",
+      "root": "deckcraft-0.20.0-linux-x86_64",
+      "title": "DeckCraft 0.20.0 command-line program (Linux x64)",
+      "platform": "linux-x64"
+    },
+    "deckcraft-cli-linux-arm64": {
+      "url": "https://github.com/storytold/deckcraft/releases/download/v0.20.0/deckcraft-0.20.0-linux-aarch64.tar.gz",
+      "sha256": "f0a66c96490484d99cdcd1c2079ee378551e45171f12e1e54beb3b8387b8fea4",
+      "size": 108231120,
+      "unpack": "tar.gz",
+      "root": "deckcraft-0.20.0-linux-aarch64",
+      "title": "DeckCraft 0.20.0 command-line program (Linux arm64)",
+      "platform": "linux-arm64"
+    },
+    "deckcraft-cli-windows-x64": {
+      "url": "https://github.com/storytold/deckcraft/releases/download/v0.20.0/deckcraft-0.20.0-windows-x64-portable.zip",
+      "sha256": "742230a2cc80460cac8346d91454e80bdde6b3d722055a517cf61ab8aa9e14b5",
+      "size": 111137479,
+      "unpack": "zip",
+      "root": "deckcraft-0.20.0-windows-x64-portable",
+      "title": "DeckCraft 0.20.0 command-line program (Windows x64)",
+      "platform": "windows-x64"
     }
   },
   "contributes": {
