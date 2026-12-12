@@ -149,8 +149,9 @@ export async function outsideServersStep(ctx: ExampleCtx): Promise<string> {
   const done: string[] = [];
   const fixture = writeServers(join(ctx.root, "servers-src"), join(ctx.root, "servers-bin"), process.execPath);
   try {
-    // Installed from its folder over the core's door, as the units before it do: the window is on a coding session's tab here (the
-    // Mochi Maker row's), where the sidebar's Plugins entry doesn't open the Add page (run 48901736611, row 182).
+    // Installed from its folder over the core's door. The row before it (Mochi Maker) closes its panel, which held unsaved work; while
+    // a panel holds such work the shell asks "Leave this tab?" before any tab change and nothing here answers it, so the Plugins page
+    // is not driven through the sidebar by this row (run 48901736611, row 182).
     const installed = await rpc.request<{ id: string }>("plugin.install", { source: { from: "folder", path: fixture.dir } }, 60_000);
     if (installed.id !== SERVERS_ID) fail(`the fixture installed as ${installed.id}`);
     const ok = await until(`${SERVERS_ID}'s OK card`, 60_000, async () => (await rpc.request<{ cards: { id: string; kind: string; pluginId?: string }[] }>("card.list", {})).cards.find((c) => c.kind === "plugin-ok" && c.pluginId === SERVERS_ID));

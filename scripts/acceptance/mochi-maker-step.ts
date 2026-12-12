@@ -9,10 +9,13 @@
 //  4. The session's turn calls `mochi_run` with one `param.create`; the tool reaches the panel for THIS session and the
 //     editor's history shows it, authored as the agent.
 //  5. A second call, `mochi_query` on the new parameter, answers with it: read back through the tool, not the editor.
+//  6. The panel's own button is pressed again, as the person closes it: the model holds unsaved work, so the shell asks
+//     "Close Mochi Maker? It has changes that aren't saved." first; "Close anyway" closes it and the panel's frames go.
+//     (It also leaves the window clear: while a panel holds unsaved work the shell asks before ANY tab change.)
 //
 // It passes only with the editor's download wired (the plugin's manifest `downloads`, `downloads.read` of its `index.html`,
 // the panel loading from the download's base).
-import { callTurn, fail, layerDocs, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { callTurn, clickTree, fail, layerDocs, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 
 export const MOCHI_MAKER_STEP = "the Mochi Maker panel is drawn in a coding session's tab and boots the editor from the plugin's download; one bot tool call (mochi_run) adds a parameter to the open model and a second (mochi_query) reads it back";
 
@@ -82,5 +85,32 @@ export async function mochiMakerStep(ctx: ExampleCtx): Promise<string> {
   const read = await callTurn(ctx, session, "mochi_query", { ref: `@param:${PARAMETER}` });
   if (read.result.isError || !read.result.text.includes(PARAMETER)) fail(`${read.called} did not read ${PARAMETER} back: ${read.result.text.slice(0, 300)}`);
   done.push(`${read.called} read it back (${read.result.text.replace(/\s+/g, " ").slice(0, 80)}…)`);
+
+  // 6. Closing the panel with unsaved work asks first; Close anyway closes it.
+  const question = "Close Mochi Maker? It has changes that aren't saved.";
+  const asked = async (): Promise<string | undefined> => {
+    for (const d of await treeDocs(cdp)) {
+      const said = String(await cdp.evaluate(d.session, "(document.querySelector('[data-close-confirm] .cl-confirm__text') || {}).textContent || ''").catch(() => ""));
+      if (said !== "") return said;
+    }
+    return undefined;
+  };
+  const toggle = async (): Promise<boolean> => {
+    for (const d of await treeDocs(cdp)) {
+      const c = await cdp.centerOf(d.session, button).catch(() => undefined);
+      if (c !== undefined) { await cdp.click(d.session, c.x, c.y); return true; }
+    }
+    return false;
+  };
+  if (!(await toggle())) fail("the panel's button was not found to close the panel");
+  const said = await until("the shell's question before the panel with unsaved work closes", 20_000, async () => (await asked()),
+    async () => `the panel's frames: ${(await layerDocs(cdp, PLUGIN)).length}`);
+  if (said !== question) fail(`the question was "${said}", not "${question}"`);
+  if ((await layerDocs(cdp, PLUGIN)).length === 0) fail("the panel's frames were gone before Close anyway was pressed");
+  await clickTree(cdp, "Close anyway", ".cl-confirm__button", "Close anyway");
+  await until("the panel's frames gone from the window", 30_000, async () => ((await layerDocs(cdp, PLUGIN)).length === 0 ? true : undefined),
+    async () => `the panel's frames: ${(await layerDocs(cdp, PLUGIN)).map((d) => d.url.split("?")[0]).join(", ")}`);
+  if ((await asked()) !== undefined) fail("the question is still on screen after Close anyway");
+  done.push("closing the panel with unsaved work asked \"Close Mochi Maker? It has changes that aren't saved.\" first; Close anyway closed it and its frames are gone");
   return done.join("; ");
 }
