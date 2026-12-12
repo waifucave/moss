@@ -9,7 +9,7 @@ import { usePluginApi, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { previewTypeOf } from "./media";
-import { FilesPanel, FilesTitle } from "./FilesPanel";
+import { FilesPanel, FilesTitle, openersFor } from "./FilesPanel";
 import type { FileEntry } from "./types";
 
 export interface FilesEntryProps {
@@ -32,7 +32,7 @@ export function FilesEntry({ props }: { props: FilesEntryProps }) {
   const { entries: openers } = useSpotEntries("file.open");
   const [where, setWhere] = useState<{ root: string; computer: string } | undefined>(undefined);
   const [listing, setListing] = useState<Record<string, FileEntry[]>>({});
-  const [open, setOpen] = useState<{ path: string; text: string; mediaType?: string } | undefined>(undefined);
+  const [open, setOpen] = useState<{ path: string; text: string; mediaType?: string; binary?: true } | undefined>(undefined);
   const [matches, setMatches] = useState<{ query: string; items: { path: string; line: number; text: string }[]; truncated?: boolean } | undefined>(undefined);
 
   const list = (path: string) => {
@@ -98,7 +98,8 @@ export function FilesEntry({ props }: { props: FilesEntryProps }) {
           // A file with a known media type goes to the `file.preview` spot (no text read); any other file is read as text.
           const mediaType = previewTypeOf(path);
           if (mediaType !== undefined) setOpen({ path, text: "", mediaType });
-          else files.readText(path).then((text) => setOpen({ path, text }), () => undefined);
+          // A file the read refuses as not text opens only where a plugin offers to open its extension (`file.open`): its ways in show.
+          else files.readText(path).then((text) => setOpen({ path, text }), () => (openersFor(path, openers).length > 0 ? setOpen({ path, text: "", binary: true }) : undefined));
         }}
         {...(open ? { open } : {})}
         onSearch={(query) =>

@@ -78,11 +78,8 @@ export function extensionOf(path: string): string {
   return dot <= 0 ? "" : name.slice(dot + 1).toLowerCase();
 }
 
-/** Text that is not text: a read of a binary file (NUL, or the replacement character a failed decode leaves). */
-const looksBinary = (text: string) => text.includes("\u0000") || text.includes("\ufffd");
-
 /** The `file.open` entries that name this file's extension (each entry lists the extensions it opens). */
-function openersFor(path: string, all: readonly OpenEntry[] | undefined): readonly OpenEntry[] {
+export function openersFor(path: string, all: readonly OpenEntry[] | undefined): readonly OpenEntry[] {
   const ext = extensionOf(path);
   return ext === "" || all === undefined ? [] : all.filter((e) => Array.isArray(e.fields.extensions) && e.fields.extensions.includes(ext));
 }
@@ -104,11 +101,11 @@ function OpenRows({ path, skip, entries }: { path: string; skip?: ReadonlySet<st
   );
 }
 
-/** A file read as text. Where a plugin offers to open its extension: a binary one shows only the way in (alone, or the list, where
- *  a preview would be), a text one shows it above its lines. */
-function TextFile({ open, entries, children }: { open: { path: string; text: string }; entries: readonly OpenEntry[]; children: ReactElement }): ReactElement {
+/** A file read as text. Where a plugin offers to open its extension: a file the read refused as not text (`binary`) shows only the way
+ *  in (alone, or the list, where a preview would be), a text one shows it above its lines. */
+function TextFile({ open, entries, children }: { open: { path: string; text: string; binary?: true }; entries: readonly OpenEntry[]; children: ReactElement }): ReactElement {
   if (entries.length === 0) return children;
-  if (!looksBinary(open.text)) return <>{<OpenRows path={open.path} entries={entries} />}{children}</>;
+  if (open.binary !== true) return <>{<OpenRows path={open.path} entries={entries} />}{children}</>;
   return (
     <div className="cl-files__file">
       <div className="cl-files__path">
