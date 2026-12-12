@@ -893,7 +893,7 @@ describe("a host of its own that runs programs (`host.programs`, the owner's vid
     const base = { ...min(), engines: { moss: "^1.0.0" } };
     const files = validateManifest({ ...base, host: { entry: "host/index.ts", process: "own", programs: { picks: "files" } } });
     expect([files.ok, files.hostPrograms, files.hostProgramsPicksViaFiles]).toEqual([true, true, true]);
-    expect(describeOk(files, { os: "macos", sandboxed: true })).toContain("It runs programs on this computer, limited to its own folders; the files you pick reach it only through MOSS's files.");
+    expect(describeOk(files, { os: "macos", sandboxed: true })).toContain("It runs programs on this computer, limited to its own folders; the files you pick reach its host only through MOSS's files.");
     expect(describeOk(files, { os: "linux", sandboxed: false })).toContain("It runs programs on this computer.");
     // `true` is unchanged: no such flag, the picks line.
     const fenced = validateManifest({ ...base, host: { entry: "host/index.ts", process: "own", programs: true } });

@@ -64,7 +64,7 @@ export function downloadsApi(store: Pick<PluginDownloads, "status" | "fetch" | "
     },
     "downloads.program": (ctx, args) => {
       if (!hostRunsPrograms(ctx.record.manifest)) {
-        throw new ContractError("refused", `${ctx.pluginId}'s host half doesn't run programs: its manifest's host needs "process": "own" and "programs": true`);
+        throw new ContractError("refused", `${ctx.pluginId}'s host half doesn't run programs: its manifest's host needs "process": "own" and "programs": true (or { "picks": "files" })`);
       }
       const { name, d } = ownDownload(ctx, args);
       const path = stringArg(args, 1, "a file's path", 4096);

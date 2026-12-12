@@ -2073,7 +2073,7 @@ export function helperUseOkLine(owner: string): string {
 /** The OK card's line for a host half that runs programs (`host.programs`), where the plugin fence holds them. */
 export const HOST_PROGRAMS_OK_LINE = "It runs programs on this computer, limited to its own folder and the files you pick.";
 /** The same for `host.programs: { picks: "files" }`: the files the user picks reach the plugin through MOSS's files only. */
-export const HOST_PROGRAMS_FILES_OK_LINE = "It runs programs on this computer, limited to its own folders; the files you pick reach it only through MOSS's files.";
+export const HOST_PROGRAMS_FILES_OK_LINE = "It runs programs on this computer, limited to its own folders; the files you pick reach its host only through MOSS's files.";
 /** `host.programs` as declared: `true`, or `{ picks: "files" }`. */
 export function hostProgramsDeclared(v: unknown): boolean {
   return v === true || (isObject(v) && v.picks === "files");
