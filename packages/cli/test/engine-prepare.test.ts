@@ -105,6 +105,20 @@ describe("engine prepare", () => {
     }
   });
 
+  test("after the login start retired the item (macOS: both plists deleted, the job still loaded), the app's start registers it again and starts the engine", async () => {
+    const { existsSync } = await import("node:fs");
+    const { loginEnable, loginUnitPath, retireLoginItem } = await import("@waifucave/moss-core");
+    const w = world();
+    await loginEnable(w.specOf(w.bin), { register: async () => true, unregister: async () => {}, query: async () => "on" });
+    const retired = await retireLoginItem(w.specOf(w.bin), async () => ({ ok: true, out: "" }));
+    expect(retired.removed.length).toBe(1);
+    expect(existsSync(loginUnitPath(w.specOf(w.bin))!)).toBe(false);
+    expect(await w.run()).toBe(0);
+    expect(w.calls).toEqual(["install", "register on", "start"]);
+    expect(existsSync(loginUnitPath(w.specOf(w.bin))!)).toBe(true);
+    expect(w.last()).toMatchObject({ registered: true, start: "answered" });
+  });
+
   test("an app that is leaving (it sent SIGTERM) has its placement finished and nothing started", async () => {
     const w = world({ leaving: true });
     expect(await w.run()).toBe(0);

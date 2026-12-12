@@ -26,6 +26,10 @@ export type KeyItemKind = "key" | "sign-in";
 
 /** The Codex sign-in's slot in the named store. */
 export const CODEX_SIGN_IN_NAME = "codex-oauth:default";
+/** The xAI sign-in's slot (the bundled xAI plugin's device sign-in lands there). */
+export const XAI_SIGN_IN_NAME = "xai-oauth:default";
+/** The OAuth slots in the named store that are sign-ins. Never `anthropic:console` (each computer's own `ant` renews it). */
+export const NAMED_SIGN_IN_NAMES: readonly string[] = [CODEX_SIGN_IN_NAME, XAI_SIGN_IN_NAME];
 /** The tool keys in the named store. */
 export const TOOL_KEY_NAMES: readonly string[] = [EXA_API_KEY_SECRET, WEB_SEARCH_API_KEY_SECRET];
 /** The MCP sign-ins' prefixes in the named store (`mcp-oauth-client:` and `mcp-oauth-client-secret:` included). */
@@ -62,7 +66,7 @@ export function isMcpSignInName(name: string): boolean {
   return MCP_SIGN_IN_PREFIXES.some((p) => name.startsWith(p) && name.length > p.length);
 }
 
-/** Whether an item is a sign-in (lane KS2's stream): the Codex sign-in, an MCP sign-in, or a plugin's oauth-pkce token
+/** Whether an item is a sign-in (lane KS2's stream): the Codex or xAI sign-in, an MCP sign-in, or a plugin's oauth-pkce token
  *  (with no `isPluginSignIn` every plugin item counts as one). */
 export function isSignInItem(item: KeyItemId, deps: KeyItemDeps = {}): boolean {
   return keyItemKind(item, deps) === "sign-in";
@@ -73,7 +77,7 @@ export function keyItemKind(item: KeyItemId, deps: KeyItemDeps = {}): KeyItemKin
   if (!SECRET_NAME_RE.test(item.name)) return undefined;
   if (item.store === "named") {
     if (item.name === ANTHROPIC_CONSOLE_CREDENTIAL_SECRET_NAME) return undefined;
-    if (item.name === CODEX_SIGN_IN_NAME || isMcpSignInName(item.name)) return "sign-in";
+    if (NAMED_SIGN_IN_NAMES.includes(item.name) || isMcpSignInName(item.name)) return "sign-in";
     if (isProviderKeySlot(item.name) || TOOL_KEY_NAMES.includes(item.name)) return "key";
     return undefined;
   }
@@ -110,6 +114,16 @@ export function pluginSignInsOf(registry: { get(pluginId: string): { manifest?: 
 /** A synced item's record id in its stream: `named:<name>` or `plugin:<pluginId>:<name>`. */
 export function keyRecordId(item: KeyItemId): string {
   return item.store === "named" ? `named:${item.name}` : `plugin:${item.pluginId}:${item.name}`;
+}
+
+/** The sign-in stream's record an item belongs to: one record per sign-in, so an MCP server's client registration and
+ *  client secret are its token's record (`named:mcp-oauth:<id>`). Undefined for an item that isn't a sign-in. */
+export function signInRecordIdOf(item: KeyItemId, deps: KeyItemDeps = {}): string | undefined {
+  if (keyItemKind(item, deps) !== "sign-in") return undefined;
+  if (item.store === "named") {
+    for (const p of MCP_SIGN_IN_PREFIXES) if (p !== "mcp-oauth:" && item.name.startsWith(p)) return `named:mcp-oauth:${item.name.slice(p.length)}`;
+  }
+  return keyRecordId(item);
 }
 
 /** The item a record id names, or undefined when it names none. */
@@ -165,7 +179,7 @@ export async function rotationItems(o: {
   }
   if (o.named) {
     const more = await Promise.resolve().then(() => o.moreNamed?.() ?? []).catch((): string[] => []);
-    const names = new Set([...namedKeyNames(), CODEX_SIGN_IN_NAME, ...more]);
+    const names = new Set([...namedKeyNames(), ...NAMED_SIGN_IN_NAMES, ...more]);
     for (const name of names) {
       if (keyItemKind({ store: "named", name }) === undefined) continue;
       const v = await o.named.get(name).catch(() => null);

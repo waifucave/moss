@@ -9,7 +9,7 @@ import { CLIENT_BARE_IMPORTS } from "@waifucave/moss-plugin-sdk";
 import { CORE_CSP, IMPORT_MAP, connectionAllowlist, layerCsp, layerDocument, layerHeaders } from "../src/main/ui/documents";
 import { appShortcut, fallbackMayShow, fallbackOnVisibility, sealedInputAllowed } from "../src/main/shortcuts";
 import { builtClientFile, builtClientUrl, mediaType, pluginFile } from "../src/main/ui/files";
-import { trayMenu } from "../src/main/tray-menu";
+import { pairStatusLine, trayMenu } from "../src/main/tray-menu";
 import { linuxSession, mainWindowPlan, surfaceDrawsOffscreen, surfaceWindowPlan, webPreferences, windowsHasAcrylic } from "../src/main/window";
 
 describe("documents and headers (S9, decision 94)", () => {
@@ -216,6 +216,15 @@ describe("the tray", () => {
     expect(safe.map((m) => m.label ?? m.type)).toEqual(["Open MOSS Code", "Manage Plugins…", "Restart Normally", "separator", "Quit MOSS Code"]);
     // In the app's language.
     expect(trayMenu({ safeMode: false }, actions, { lang: "fr", strings: { "moss.core.tray.quit": "Quitter MOSS" } }).at(-1)?.label).toBe("Quitter MOSS");
+  });
+
+  test("while the app is still dialing (a first hello that timed out, say) the tray says MOSS is starting, as the window does; only once the pair is stuck, that it isn't running", () => {
+    const failed = { kind: "unavailable", reason: "the daemon refused the app (timeout)" } as const;
+    expect(pairStatusLine(failed, false)).toBe("Starting MOSS…");
+    expect(pairStatusLine({ kind: "starting-daemon" }, false)).toBe("Starting MOSS…");
+    expect(pairStatusLine(failed, true)).toBe("MOSS Code isn't running");
+    expect(pairStatusLine({ kind: "reconnecting", since: 0 }, false)).toBe("Reconnecting to MOSS…");
+    expect(pairStatusLine({ kind: "connecting" }, false)).toBeUndefined();
   });
 });
 

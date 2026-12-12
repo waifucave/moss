@@ -3360,6 +3360,8 @@ if (import.meta.main) {
   case "supervise": {
     // The restart loop the login unit runs: starts the daemon and restarts it after a crash; a
     // clean stop (a Quit) ends the loop so the crash-only OS unit does not bring it back.
+    // First: with no MOSS app installed any more, the login item is retired and this exits 0 (login-start-check.ts).
+    await (await import("./login-start-check")).loginStartCheckOrExit();
     await runSupervise();
     process.exit(0);
     break;

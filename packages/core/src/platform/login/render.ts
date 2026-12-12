@@ -190,7 +190,9 @@ export function renderLaunchdPlist(spec: LoginSpec): string {
  *  `KeepAlive`, after 1 s as S7 measured (`supervise` restarts the daemon itself; this restarts
  *  `supervise`). `enable` hooks it to `default.target` (the login trigger); disabled, it can still be
  *  started with `systemctl --user start`. `ConditionPathExists` makes it inert once the binary is
- *  gone: a deb or rpm removal runs as root and can't reach the user's units (lane M). */
+ *  gone. The binary is the home's engine copy, which a deb's or rpm's removal (run as root, out of
+ *  reach of the user's units) leaves: once no app is installed, the next login start retires the
+ *  unit itself (app-presence.ts, retire.ts). */
 export function renderSystemdUnit(spec: LoginSpec): string {
   const env = [systemdEnv("MOSS_HOME", spec.home)];
   if (spec.profile === "dev") env.push(systemdEnv("MOSS_PROFILE", "dev"));

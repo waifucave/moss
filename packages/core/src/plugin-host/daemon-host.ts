@@ -53,7 +53,8 @@ import { filePluginSettings, PluginSettings, settingsApi } from "./api/settings"
 import { fileSyncedStores, storageApi, SyncedStores } from "./api/storage";
 import { assetPath, pluginDataFolder, pluginPath } from "./paths";
 import { CorePluginHost, type HostedRecord } from "./core-host";
-import { downloadsApi, PluginDownloads } from "../plugin-downloads";
+import { downloadsApi, hostRunsPrograms, PluginDownloads, programDownloadFolders } from "../plugin-downloads";
+import { thisPlatform } from "../registry/core";
 import type { VerifiedFiles } from "./runtime";
 import { hostProcessLaunch, spawnHostProcess, type HostProcessLaunch } from "./launch";
 import type { RpcPeer } from "./link";
@@ -86,18 +87,21 @@ export function pluginTempFolder(home: string, key: string): string {
 /** What one host process's fence holds (2f): its plugin tree's folder, its data and temp folders, what every host process
  *  reads, and its network. A process of one plugin's own that runs programs (`host.programs`, a top-level plugin's or a
  *  child of MOSS's own `moss` tree) gets any program and forks, the package managers' installs read-only, and the
- *  files the user picked for it, within the same walls; every other host runs only its Bun and starts no process. */
+ *  files the user picked for it, within the same walls; every other host runs only its Bun and starts no process.
+ *  `downloadReads`: its own downloads' folders for this computer (`downloads.program`), read only, and only for a process
+ *  that runs programs. */
 export function hostProcessFence(o: {
   mossHome: string; userHome: string; tree: string; tmp: string; data: string; key: string;
   reads: readonly string[]; outsideReads: readonly string[]; helperReads: readonly string[]; helperSocket?: string;
   network: PluginFenceInput["network"]; execBun: string; programs?: { read: readonly string[]; write: readonly string[] };
+  downloadReads?: readonly string[];
 }): PluginFenceInput {
   const helperSockets = o.helperSocket !== undefined ? { sockets: [o.helperSocket] } : {};
   const read = [o.tree, ...o.reads, ...o.outsideReads, ...o.helperReads];
   return o.programs !== undefined
     ? {
       mossHome: o.mossHome, userHome: o.userHome,
-      read, write: [o.data, o.tmp, ...o.programs.write], exec: "any", tools: true, network: o.network,
+      read: [...read, ...(o.downloadReads ?? [])], write: [o.data, o.tmp, ...o.programs.write], exec: "any", tools: true, network: o.network,
       ...(o.programs.read.length > 0 ? { picked: o.programs.read } : {}), ...helperSockets,
     }
     : {
@@ -112,6 +116,8 @@ export interface DaemonPluginHost {
   readonly host: PluginHost;
   /** The registry it serves. */
   readonly registry: PluginRegistry;
+  /** The one stream hub: a core feature offers named streams on it (`StreamHub.offer`) to components, host halves and the app's window. */
+  readonly streams: StreamHub;
   /** One plugin's own items, read-only: the owner is fixed as `{ kind: "plugin", pluginId }`. */
   readonly pluginSecrets: PluginSecrets;
   /** A plugin tree's network proxy, for a hook or MCP server of one of its plugins (2g); undefined once closed. */
@@ -420,16 +426,16 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   const pickWaits = new Map<string, () => void>();
   const picksKey = (p: { read: readonly string[]; write: readonly string[] }) => JSON.stringify([[...p.read].sort(), [...p.write].sort()]);
   // A host half of its own that runs programs (`host.programs`, valid only with `process: "own"`), by its OK'd tree.
-  const runsPrograms = (pluginId: string): boolean => {
-    const host = o.registry.get(pluginId)?.manifest?.host as { process?: unknown; programs?: unknown } | undefined;
-    return host?.process === "own" && host.programs === true;
-  };
+  const runsPrograms = (pluginId: string): boolean => hostRunsPrograms(o.registry.get(pluginId)?.manifest);
+  // Its own downloads' folders for this computer, which a process that runs programs reads (`downloads.program`): one
+  // per name, so a new pin of a name is in it without a restart; a change of names restarts it (`fenceKey`).
+  const downloadReadsNow = (pluginId: string): string[] => programDownloadFolders(o.home, pluginId, o.registry.get(pluginId)?.manifest, thisPlatform());
   // What an own process's fence holds of programs now: undefined for none, else its picks.
   const programsNow = (pluginId: string) => (runsPrograms(pluginId) ? o.picked?.(pluginId) ?? { read: [], write: [] } : undefined);
   /** P5: the folders its manifest names to read outside its sandbox, as its own process's fence takes them. */
   const outsideReadsNow = (pluginId: string): string[] => outsideReadFolders(o.registry.get(pluginId), { userHome: o.userHome ?? noUserHome(), mossHome: o.home });
   const fenceKey = (programs: { read: readonly string[]; write: readonly string[] } | undefined, pluginId?: string) =>
-    `${programs === undefined ? "no programs" : picksKey(programs)}|${pluginId === undefined ? "" : outsideReadsNow(pluginId).join("\u0000")}`;
+    `${programs === undefined ? "no programs" : picksKey(programs)}|${pluginId === undefined ? "" : outsideReadsNow(pluginId).join("\u0000")}|${pluginId === undefined ? "" : downloadReadsNow(pluginId).join("\u0000")}`;
   // A live own process whose fence no longer says what its plugin's OK'd tree and picks say (it gained or lost
   // `programs`, or its picks changed): it must not serve the plugin again.
   const staleOwn = (pluginId: string): { key: string; live: { peer: RpcPeer; kill(): void } } | undefined => {
@@ -508,7 +514,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     const helperReads = helper !== undefined ? [helper.data] : [];
     const fence = hostProcessFence({
       mossHome: o.home, userHome, tree, tmp, data, key, reads: l.reads ?? [], outsideReads, helperReads, ...(helper !== undefined ? { helperSocket: helper.socket } : {}),
-      network, execBun: l.cmd[0]!, ...(programs !== undefined ? { programs } : {}),
+      network, execBun: l.cmd[0]!, ...(programs !== undefined ? { programs, downloadReads: key.startsWith("own:") ? downloadReadsNow(dataOf) : [] } : {}),
     });
     // A process of its own that reads the user's folders (`host.outside`) is told the one home the door and the fence use.
     const env = { ...l.env, ...(key.startsWith("own:") ? { HOME: userHome } : {}), ...(proxy?.env ?? {}), ...(programs !== undefined ? toolCacheEnv(tmp) : {}), TMPDIR: tmp, TMP: tmp, TEMP: tmp };
@@ -887,6 +893,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   return {
     host,
     registry: o.registry,
+    streams,
     pluginSecrets: pluginSecretsOf(o.secrets),
     proxyFor,
     helperFor: (pluginId) => (closed ? undefined : helpers.access(pluginId)),

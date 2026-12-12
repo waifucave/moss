@@ -25,6 +25,8 @@ export { resolveMossCaller, isFencedCaller, gateMossRequest, SessionProcesses, t
 export { mossCall } from "./ipc/moss-client";
 export { UpdateGate, UpdateRestartingRefusal, isUpdateRestarting, UPDATE_RESTARTING_MESSAGE, type BusySource, type GateVerdict } from "./update/gate";
 export { type SelfUpdate } from "./update/service";
+// The login start's own check: no MOSS app installed any more retires the login item (`moss-core supervise`, login-start-check.ts).
+export { appPresence, isServerHome, loginCheckApplies, retireLoginItem, repointHostUnit, SERVER_RECORD, type AppPresence, type RetireResult } from "./platform/login";
 export { INSTALL_MARKER, parseInstallMarker, readInstallMarker, removeInstallMarker, updatesItself, writeInstallMarker, type InstallChannel, type InstallKind, type InstallMarker } from "./update/install-marker";
 export { createMossServer, MossRpcError, bridgeMethodHandlers, laneMethodHandlers, type LaneMethodHandler, type MossConn, type MossServer, type MossServerDeps, type MossHandler, type BridgeGate, type BridgeMethods, type BridgeVerdict } from "./ipc/moss";
 export { linkClientServer, mountMossRemoteClients, LINK_CONN_ID_BASE, type MossRemoteClientsOptions } from "./ipc/link-clients";

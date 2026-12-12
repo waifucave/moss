@@ -208,3 +208,9 @@ jobs:
       - name: Parity rows
         working-directory: packages/core
         run: bun test --timeout 120000 ./test/parity/linux/
+
+      - name: Parity · the bots' headless browser (restriction on, no MOSS profile)
+        working-directory: packages/core
+        env:
+          MOSS_HEADLESS_TESTS: "1"
+        run: bun test --timeout 300000 ./test/parity/linux/headless-userns-live.test.ts

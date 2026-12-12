@@ -19,9 +19,6 @@ export type CoreFetch = (url: string, init?: RequestInit, opts?: KeyedFetchOptio
 
 /** An image is at most 25 MB. */
 export const IMAGE_MAX_BYTES = 25 * 1024 * 1024;
-/** The `maxVideoMB` setting: 1024 by default, at most 2048 (audio counts as video). */
-export const VIDEO_DEFAULT_MB = 1024;
-export const VIDEO_MAX_MB = 2048;
 /** The whole WebFetch call ends at 9 minutes. */
 export const WEB_FETCH_TOTAL_MS = 9 * 60_000;
 /** A save is refused or stopped when the temp folder's volume would have under this free after it. */
@@ -36,11 +33,18 @@ const NOTES_MAX = 8;
 
 export type MediaMode = "auto" | "none" | "all";
 
-/** The `maxVideoMB` setting (a number or a string) as bytes: 1 to 2048 MB, 1024 when it isn't a usable number. */
-export function videoCapBytes(setting: unknown): number {
+/** The `maxVideoMB` setting (a number or a string) as bytes: the person's own limit, or `undefined` for none (0, the
+ *  default, and anything that isn't a number of at least 1). It never lowers quality by itself: unset, the best a site
+ *  has is saved. */
+export function videoLimitBytes(setting: unknown): number | undefined {
   const n = typeof setting === "number" ? setting : typeof setting === "string" ? Number(setting.trim()) : NaN;
-  const mb = Number.isFinite(n) && n >= 1 ? Math.min(Math.floor(n), VIDEO_MAX_MB) : VIDEO_DEFAULT_MB;
-  return Math.min(mb * 1024 * 1024, TOOL_FILE_MAX_BYTES, PUBLIC_DOWNLOAD_MAX_BYTES);
+  return Number.isFinite(n) && n >= 1 ? Math.floor(n) * 1024 * 1024 : undefined;
+}
+
+/** What a direct save may write: the person's limit if there is one, and in any case what the core lets a fetch read
+ *  (`PUBLIC_DOWNLOAD_MAX_BYTES`) and a tool hand back (`TOOL_FILE_MAX_BYTES`), 2 GiB each. */
+export function videoCapBytes(setting: unknown): number {
+  return Math.min(videoLimitBytes(setting) ?? Infinity, TOOL_FILE_MAX_BYTES, PUBLIC_DOWNLOAD_MAX_BYTES);
 }
 
 /** A reason the media could not be saved; its text goes to the model as it stands. */
@@ -57,6 +61,8 @@ export interface MediaCtx {
   /** Free bytes on the temp folder's volume. */
   freeBytes: (dir: string) => Promise<number>;
   videoCap: number;
+  /** The person's own `maxVideoMB` limit in bytes; `undefined` is none. */
+  videoLimit?: number;
   /** Every file this call has written and not removed: a cancel removes them. */
   written: Set<string>;
 }
@@ -94,8 +100,8 @@ const EXT_TYPES: Record<string, string> = {
   mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", wav: "audio/wav", flac: "audio/flac", oga: "audio/ogg", opus: "audio/ogg",
 };
 
-const mediaType = (header: string | null): string => (header ?? "").split(";")[0]!.trim().toLowerCase();
-const pathExt = (u: string): string => {
+export const mediaType = (header: string | null): string => (header ?? "").split(";")[0]!.trim().toLowerCase();
+export const pathExt = (u: string): string => {
   try {
     return /\.([a-z0-9]{1,5})$/i.exec(new URL(u).pathname)?.[1]?.toLowerCase() ?? "";
   } catch {
@@ -440,6 +446,8 @@ export interface Saved {
   type: string;
   bytes: number;
   durationSec?: number;
+  /** More about a video a site's tool saved: its picture size and frame rate. */
+  detail?: string;
   url: string;
 }
 
@@ -546,7 +554,7 @@ export async function saveResponse(ctx: MediaCtx, res: Response, url: string, wa
 /** One line on what was saved. */
 export function describeSaved(s: Saved): string {
   const what = s.kind === "hls" ? "video (HLS stream)" : s.kind;
-  return `${what}, ${s.type}, ${fmtBytes(s.bytes)}${s.durationSec === undefined ? "" : `, ${fmtDuration(s.durationSec)} long`}`;
+  return `${what}, ${s.type}, ${fmtBytes(s.bytes)}${s.durationSec === undefined ? "" : `, ${fmtDuration(s.durationSec)} long`}${s.detail === undefined ? "" : `, ${s.detail}`}`;
 }
 
 // ---- finding media in a page -------------------------------------------------------------------------------------

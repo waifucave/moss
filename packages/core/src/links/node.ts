@@ -10,7 +10,7 @@
 // sign-out while running (m10 of H-M1's review).
 import type { Clock } from "../contracts/clock";
 import type { Lease, LeaseState } from "../contracts/lease";
-import type { Unsubscribe } from "../contracts/common";
+import { Listeners, type Unsubscribe } from "../contracts/common";
 import type { SecretStore } from "../contracts/secret-store";
 import type { SecretStore as NamedSecretStore } from "../auth/secret-store";
 import type { AccountClient } from "../identity/account";
@@ -110,6 +110,10 @@ export interface DeviceLinks {
   programKeys?: NonNullable<DeviceLinksOptions["programKeys"]>;
   /** What a revocation needs (devices.revoke, `revokeDevice`), with the group's quorum removal. */
   revokeOptions(): RevokeOptions;
+  /** A device the person revoked HERE, through `revokeOptions` (the devices.revoke door): never one this computer learns
+   *  was revoked elsewhere (the account's list, a peer), so one computer acts on each revocation (the sign-in sync's
+   *  `claimFrom`). */
+  onRevokedHere(fn: (device: string) => void): Unsubscribe;
   /** The shared clock (§6.4): the lease's holder is the reference. What every stamp a message carries reads. */
   clock: SharedClock;
   /** Publishes this device's addresses to its pairs and the account, and sends pending registrations and revocations
@@ -398,8 +402,22 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
   });
 
   let mailReading = false;
+  // The revoke door's registry: the same registry, whose `revoke` also tells `onRevokedHere`.
+  const revokedHere = new Listeners<string>();
+  const doorRegistry = new Proxy(registry, {
+    get(t, p) {
+      if (p === "revoke") {
+        return async (id: string, reason?: string) => {
+          await t.revoke(id, reason);
+          revokedHere.emit(id);
+        };
+      }
+      const v: unknown = Reflect.get(t, p, t);
+      return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+    },
+  });
   const revokeOptions = (): RevokeOptions => ({
-    registry, store: o.store, ...(o.handshake ? { handshake: o.handshake } : {}), ...(o.account ? { account: o.account } : {}),
+    registry: doorRegistry, store: o.store, ...(o.handshake ? { handshake: o.handshake } : {}), ...(o.account ? { account: o.account } : {}),
     ...(o.services ? { services: o.services } : {}),
     ...(groups ? { removeGroupMember: (group: string, member: string, device?: string) => groups.removeMember(group, member, device) } : {}),
   });
@@ -446,6 +464,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     key, boxKey, registry, wire, transport, pairing, ...(directory ? { directory } : {}),
     ...(accountDirectory ? { accountDirectory } : {}), ...(driver ? { driver } : {}), ...(main ? { main } : {}), clock: sharedClock,
     ...(groups ? { groups } : {}), ...(memory ? { memory } : {}), revokeOptions,
+    onRevokedHere: (fn) => revokedHere.add(fn),
     ...(o.programKeys ? { programKeys: o.programKeys } : {}),
     async refresh() {
       if (driver) await driver.refresh();

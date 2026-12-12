@@ -126,6 +126,61 @@ export const StreamChunkWire = z.discriminatedUnion("kind", [
 ]);
 export type StreamChunkWire = z.infer<typeof StreamChunkWire>;
 
+// -------------------------------------------------------------------------------------------------
+// The person's phone as a place for tabs (`browser.phone`)
+// -------------------------------------------------------------------------------------------------
+//
+// The engine opens a link stream labelled `browser.phone` (priority `control`) to a paired phone and asks it to run tabs
+// in the phone's own browser view; the phone serves it while MOSS is open on it. One JSON message per stream write; a
+// message larger than `PHONE_BROWSER_FRAME_BYTES` is cut into consecutive parts (`PhoneBrowserPart`, never interleaved
+// with another message) and one over `PHONE_BROWSER_MESSAGE_BYTES` is a broken stream. The phone says first
+// `{ ev: "ready", v: 1 }`; with no ready in a few seconds, or no stream at all, the phone is asleep to the engine.
+//
+//   engine -> phone   { id, method, params }          method: tab.open | tab.command | tab.list
+//   phone -> engine   { id, ok: true, value }  or  { id, ok: false, error: { code, message } }
+//   phone -> engine   { ev: "tab.changed", tab } | { ev: "tab.closed", id, by } | { ev: "tab.held", id, held } | { ev: "tab.stalled", id, sinceMs }
+//
+// `tab.open` takes `{ id, owner, url? }` and answers the tab; `tab.command` takes `{ id, command }` where `command` is one of
+// `close`, `navigate`, `screenshot` and `cdp` of `app.tab.command`, the `cdp` ones being the Browser tool's nine DevTools
+// methods only (`Input.dispatchKeyEvent`, `Input.dispatchMouseEvent`, `Input.insertText`, `Page.createIsolatedWorld`,
+// `Page.getFrameTree`, `Page.getNavigationHistory`, `Page.navigateToHistoryEntry`, `Page.reload`, `Runtime.evaluate`), which
+// the phone carries out with its own web view; `tab.list` answers `{ tabs }`. `tab.held` is the person taking a tab on the
+// phone (`held: true`) or leaving it (`false`): while held, the bot's commands are refused as on a desktop.
+export const PHONE_BROWSER_LABEL = "browser.phone";
+export const PHONE_BROWSER_FRAME_BYTES = 512 * 1024;
+export const PHONE_BROWSER_MESSAGE_BYTES = 8 * 1024 * 1024;
+/** What the Browser tool tells a bot (and the person) about a tab on the phone, plainly. */
+export const PHONE_BROWSER_LIMITS =
+  "A tab on the phone runs in the phone's own web view, only while MOSS is open on the phone. Its clicks and typing are JavaScript events, so pages see them as untrusted, and a few pages refuse them.";
+/** What a call on a phone that isn't serving says. */
+export const PHONE_BROWSER_ASLEEP = "the phone's browser is asleep: MOSS isn't open on it";
+
+export const PhoneBrowserRequest = z.object({
+  id: z.number().int().nonnegative(),
+  method: z.enum(["tab.open", "tab.command", "tab.list"]),
+  params: z.record(z.string(), z.unknown()),
+});
+export type PhoneBrowserRequest = z.infer<typeof PhoneBrowserRequest>;
+
+export const PhoneBrowserReply = z.discriminatedUnion("ok", [
+  z.object({ id: z.number().int().nonnegative(), ok: z.literal(true), value: z.unknown() }),
+  z.object({ id: z.number().int().nonnegative(), ok: z.literal(false), error: z.object({ code: utf16(64, 1), message: utf16(2048) }) }),
+]);
+export type PhoneBrowserReply = z.infer<typeof PhoneBrowserReply>;
+
+export const PhoneBrowserEvent = z.discriminatedUnion("ev", [
+  z.object({ ev: z.literal("ready"), v: z.literal(1) }),
+  z.object({ ev: z.literal("tab.changed"), tab: z.unknown() }),
+  z.object({ ev: z.literal("tab.closed"), id: utf16(128, 1), by: z.enum(["user", "page", "crash"]).optional() }),
+  z.object({ ev: z.literal("tab.held"), id: utf16(128, 1), held: z.boolean() }),
+  z.object({ ev: z.literal("tab.stalled"), id: utf16(128, 1), sinceMs: z.number().nonnegative() }),
+]);
+export type PhoneBrowserEvent = z.infer<typeof PhoneBrowserEvent>;
+
+/** One piece of a message too large for one write. */
+export const PhoneBrowserPart = z.object({ part: z.number().int().nonnegative(), of: z.number().int().positive().max(64), data: z.string() });
+export type PhoneBrowserPart = z.infer<typeof PhoneBrowserPart>;
+
 const Tab = z.object({ id: utf16(128, 1) });
 const API = { roles: ["app", "layer"] as const, capability: "browser" };
 

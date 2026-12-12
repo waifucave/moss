@@ -19,7 +19,7 @@ import { COMPONENT_CALLS, fromLayerWire, listenerArgOf, toLayerWire } from "../c
 import { fetchUntilReady, importFromDownload } from "../api/downloads";
 import type { HostMessageCall, PluginApi, ShellAccount, ShellApp, ShellState, Unsubscribe } from "../api/plugin-api";
 import type { StreamMeta, StreamOpenEvent, StreamOpenOptions, StreamReadEvent } from "../api/plugin-api";
-import { acceptStreams, openPicture, openStream, pointStream, type StreamsTransport } from "../api/streams";
+import { acceptStreams, openFromEngine, openIntoEngine, openPicture, openStream, pointStream, type StreamsTransport } from "../api/streams";
 import type {
   AppViewProps, CardButtonProps, CardComponents, CardElementProps, CardFieldProps, EntryProps, SpotElementProps, UiApi, UiComponent,
 } from "../api/ui-api";
@@ -1109,6 +1109,8 @@ export function usePluginApi(): PluginApi {
       streams: {
         open: (name: string, opts?: StreamOpenOptions, onEvent?: (e: StreamOpenEvent) => void) => openStream(layerStreams(part.mount, part.entry.pluginId), name, opts, onEvent),
         accept: (name: string, onStream: (s: ReadableStream<Uint8Array>, meta: StreamMeta) => void) => acceptStreams(layerStreams(part.mount, part.entry.pluginId), name, onStream),
+        fromEngine: (name: string, opts?: { meta?: unknown; signal?: AbortSignal }) => openFromEngine(layerStreams(part.mount, part.entry.pluginId), name, opts),
+        intoEngine: (name: string, opts?: { meta?: unknown; signal?: AbortSignal }) => openIntoEngine(layerStreams(part.mount, part.entry.pluginId), name, opts),
       } as unknown as Partial<PluginApi["streams"]>,
       // A live picture's frames a component reads are a Web stream made from a watch; publishing is a host half's.
       pictures: {

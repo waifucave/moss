@@ -977,6 +977,13 @@ export interface DownloadsApi {
   read(name: string, path: string, opts: { encoding: "utf8" }): Promise<string>;
   read(name: string, path: string, opts?: { encoding?: undefined }): Promise<Uint8Array>;
   read(name: string, path: string, opts?: { encoding?: "utf8" }): Promise<string | Uint8Array>;
+  /** A program file of its own ready download, for its host half to run itself (`host.process: "own"` with
+   *  `host.programs: true`, whose fence reads its own downloads for this computer, never writes them). `path` is a plain
+   *  path inside the files `base` serves: the file the download placed, still of the size and time it had then, reached
+   *  through no link; it is made executable (0755). Answers its real `path` and `dir`, the download's files folder (a
+   *  program's own folder to run in). Refused with why otherwise: not ready, changed, another platform's, or a host half
+   *  that doesn't run programs. A host half in a process of its own only. */
+  program(name: string, path: string): Promise<{ path: string; dir: string }>;
   /** A component's import of an ES module (`.js` or `.mjs`) of its own download, once it is ready (waiting as `fetch`
    *  does): a web build's glue code, which a built client can't `import()` by a computed name. `path` is relative to the
    *  download's `base`: no `..`, `.` or empty part, no `\`, `?`, `#` or scheme. The module's own relative imports resolve
@@ -1047,6 +1054,12 @@ export interface StreamsApi {
    *  `meta`. The readable acknowledges the bytes as they are read, so a slow reader slows the writer; `cancel()` cancels
    *  the stream. The returned function stops accepting and aborts the streams still being read. */
   accept(name: string, onStream: (stream: ReadableStream<Uint8Array>, meta: StreamMeta) => void): StreamsAcceptHandle;
+  /** A named stream a core feature offers (`StreamHub.offer`), read by this half: the engine writes, the readable gives the bytes
+   *  (and acknowledges them as they are read). Needs the capability the offer names (the screen's: `screen.remote`); a plugin that
+   *  doesn't hold it is refused, and a name nothing offers is not found. Any core feature can offer one: nothing here knows what flows. */
+  fromEngine(name: string, options?: { meta?: unknown; signal?: AbortSignal }): Promise<ReadableStream<Uint8Array>>;
+  /** The same, the other way: this half writes (`write` any number of `Uint8Array`s, `close()` ends it) and the engine reads. */
+  intoEngine(name: string, options?: { meta?: unknown; signal?: AbortSignal }): Promise<WritableStream<Uint8Array>>;
   /** What `open`'s writable stands on: one piece (at most 32 KiB) of stream `id`, resolving once the daemon has room. Only the writing end's half. */
   write(id: string, bytes: Uint8Array): Promise<void>;
   /** What `close()` stands on: no more pieces; the reader's stream ends once it has them all. */

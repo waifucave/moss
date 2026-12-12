@@ -308,7 +308,7 @@ function startAndQuit(key: AppKey, dirs: Record<AppKey, string>, version: string
   const env = { MOSS_NO_AUTOLAUNCH: "1" }; // for `moss status` only: it must not start an engine itself
   const out = join(scratch, `moss-smoke-person-${key}-${process.pid}-${Date.now()}.out`);
   const proc = start(app, ["--moss-headless"], {}, out);
-  let said: ReturnType<typeof parseStatus>;
+  let said: ReturnType<typeof parseStatus> = undefined;
   let running = false;
   try {
     for (let i = 0; i < 120 && !running && !proc.exited(); i++) {
@@ -316,8 +316,13 @@ function startAndQuit(key: AppKey, dirs: Record<AppKey, string>, version: string
       running = /"running":\s*true/.test(run([core, "autostart", "status", "--json"], env, 20_000).out);
     }
     if (running) {
-      const r = run([core, "status"], env, 20_000);
-      said = r.status === 0 ? parseStatus(r.out) : undefined;
+      // The engine has only just answered: its first seconds may refuse a look. Tried for up to 30 s; a try that gave no status line
+      // is printed (exit code and its last lines), so a status that never comes says why.
+      for (let t = 1; t <= 10 && said === undefined; t++) {
+        const r = run([core, "status"], env, 20_000);
+        said = r.status === 0 ? parseStatus(r.out) : undefined;
+        if (said === undefined) { console.log(`installer-smoke: ${step}: \`moss-core status\` try ${t} gave no status line (exit ${r.status}): ${r.out.trim().split(/\r?\n/).slice(-4).join(" | ").slice(0, 400)}`); sleep(3000); }
+      }
     }
     // The app writes its record under the home at its launch (the host's definition is chosen from those records).
     for (let i = 0; i < 20 && !existsSync(join(process.env.USERPROFILE ?? "", ".moss", "apps", `${key}.json`)); i++) sleep(1000);

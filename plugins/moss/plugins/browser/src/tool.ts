@@ -8,7 +8,7 @@
 //
 // Every refusal and every API error comes back as a tool error in plain words (`ToolResult.isError`); nothing throws.
 import { actingFor, type Acting } from "./caller";
-import { describeError, HELD_SENTENCE, ToolFailure } from "./errors";
+import { describeError, HELD_PHONE_SENTENCE, HELD_SENTENCE, ToolFailure } from "./errors";
 import {
   classifyTarget, dangerousDomainOf, dangerousSentence, FRAME_FOCUS_SENTENCE, type ElementFacts, type FocusReport,
   nativePicker, NO_FOCUS_SENTENCE, normalizeUrl, pickerValueHint, SECURE_FIELD_SENTENCE, shortUrl, cssSelectorRefusal,
@@ -19,7 +19,7 @@ import {
   type PageScrollTo, type PageSelect, type PageSetValue,
 } from "./page";
 import { parseArgs, WAIT_DEFAULT_MS, WAIT_TEXT_MAX, type BrowserArgs } from "./schema";
-import type { BrowserApi, Caller, PluginApi, ScreenshotFormat, TabOwner, TabView, Viewport } from "./types";
+import { PHONE_BROWSER_LIMITS, type BrowserApi, type Caller, type PluginApi, type ScreenshotFormat, type TabOwner, type TabView, type Viewport } from "./types";
 
 export type ToolContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 
@@ -99,6 +99,8 @@ export class BrowserTool {
   /** Each session's current tab: the one it last opened or used. */
   private readonly lastTab = new Map<string, string>();
   private readonly shots = new Map<string, Shot>();
+  /** The sessions already told what a tab on the phone can't do. */
+  private readonly limitsTold = new Set<string>();
   private readonly locks = new Map<string, Promise<void>>();
   private readonly mac: boolean;
   private readonly pollMs: number;
@@ -172,7 +174,8 @@ export class BrowserTool {
   private async tabsOf(who: Acting): Promise<TabView[]> {
     const computer = this.computer;
     const views = await this.browser().tabs({ owner: who.owner, ...(computer === undefined ? {} : { computer }) });
-    return views.filter((v) => sameOwner(v.owner, who.owner) && (computer === undefined || v.computer === computer));
+    // Its own tabs, wherever they are: on this computer or on the person's phone (the core returns this tool's own only).
+    return views.filter((v) => sameOwner(v.owner, who.owner));
   }
 
   private async resolveTab(a: BrowserArgs, who: Acting): Promise<TabView> {
@@ -232,7 +235,7 @@ export class BrowserTool {
     const tab = await this.resolveTab(a, who);
     return await this.locked(tab.id, async () => {
       // Looking stays open while the person holds the tab; everything else waits for them (the core refuses it too).
-      if (tab.heldByUser && a.verb !== "screenshot") throw new ToolFailure(HELD_SENTENCE);
+      if (tab.heldByUser && a.verb !== "screenshot") throw new ToolFailure(this.computer !== undefined && tab.computer !== this.computer ? HELD_PHONE_SENTENCE : HELD_SENTENCE);
       // The approval was for the site the tab was on when it was checked: a page can move itself before the act runs.
       if (checkedHost !== undefined && ACTING_VERBS.has(a.verb)) {
         const now = (await this.tabsOf(who)).find((t) => t.id === tab.id);
@@ -267,6 +270,7 @@ export class BrowserTool {
         v.id === current ? "your current tab" : "",
         v.loading ? "loading" : "",
         v.heldByUser ? "the person has taken it over" : v.place === "shown" ? "shown in the browser view" : "",
+        this.computer !== undefined && v.computer !== this.computer ? "on the phone" : "",
       ].filter((s) => s !== "");
       const title = v.title.trim() === "" ? "(no title)" : `"${cut(v.title.trim(), 120)}"`;
       return `${v.id}: ${title} at ${shortUrl(v.url)}${notes.length > 0 ? ` (${notes.join(", ")})` : ""}`;
@@ -276,13 +280,17 @@ export class BrowserTool {
 
   private async openVerb(a: BrowserArgs, who: Acting): Promise<ToolResult> {
     const url = a.url === undefined ? undefined : this.checkUrl(a.url);
-    const computer = this.computer;
+    const computer = a.computer ?? this.computer;
     const view = await this.browser().open({ owner: who.owner, ...(url === undefined ? {} : { url }), ...(computer === undefined ? {} : { computer }) });
     this.lastTab.set(who.key, view.id);
+    // A tab on the phone: its limits are said once to each session.
+    const phone = this.computer !== undefined && view.computer !== this.computer;
+    const limits = phone && !this.limitsTold.has(who.key) ? ` ${PHONE_BROWSER_LIMITS}` : "";
+    if (phone) this.limitsTold.add(who.key);
     const landed = await this.guardLanding(view);
     if (landed !== undefined) return failure(`Opened tab ${view.id}, but: ${landed}`);
     const where = url === undefined ? `Opened a blank tab, ${view.id}.` : `Opened ${this.describe(view)}.`;
-    return ok(`${where} It's your current tab now: to go somewhere else, navigate it rather than opening another.`);
+    return ok(`${where} It's your current tab now: to go somewhere else, navigate it rather than opening another.${limits}`);
   }
 
   private async closeVerb(tab: TabView): Promise<ToolResult> {

@@ -41,6 +41,7 @@ export const S = {
     reload: "Couldn't reload the page.",
     show: "Couldn't show the page here.",
     giveBack: "Couldn't give the tab back.",
+    device: "Couldn't set the device preview.",
   },
   /** The browser view's plugin has no browser to drive (the plugin API has no `browser`). */
   unavailable: "The browser isn't available here.",

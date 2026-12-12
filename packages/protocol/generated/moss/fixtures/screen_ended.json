@@ -1,0 +1,8 @@
+{
+  "type": "screen_ended",
+  "ts": 1781270000000,
+  "stream": "sc_k3x9a7mq2c4d",
+  "display": 1,
+  "reason": "failed",
+  "message": "the screen helper stopped"
+}

@@ -17,7 +17,7 @@ Each app has its own installer for each system. Install MOSS, MOSS Code, or both
 
 ## macOS
 
-You need macOS 27 or later on a Mac with Apple silicon.
+You need macOS 26 or later on a Mac with Apple silicon.
 
 1. Open the `.dmg`.
 2. Drag MOSS (or MOSS Code) into Applications.

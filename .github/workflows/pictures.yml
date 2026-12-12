@@ -10,15 +10,17 @@ name: pictures
 #
 # The README's MOSS pictures (`readme-*.png`, light, 1280x820, the fake engine's README world) are drawn in `pictures · moss`, each
 # printed as a PNG with its words (`@@TEXT <name>` … `@@ENDTEXT <name>`); the job fails on a leak in the words (README-LEAKS.txt),
-# on a picture over 400 KB, or on a missing one. On lane/l3-readme-pass only the README's pictures are made.
+# on a picture over 400 KB, or on a missing one. With the dispatch input readme_only the README's pictures only are made.
 #
 # The log format, per picture: `@@BEGIN <job> <name> <bytes> <sha256>`, lines `@@D <base64>`, `@@END <job> <name>`. macOS jobs
 # print a JPEG made with sips (quality 85) to keep the log small; Linux prints the PNG as drawn. The reader checks every hash.
 on:
   workflow_dispatch:
-  push:
-    branches: ["lane/l3-readme-pass"]
-    paths: [".github/workflows/pictures.yml", "apps/moss/**", "apps/desktop/**", "plugins/moss/plugins/**"]
+    inputs:
+      readme_only:
+        description: "Take only the README's pictures"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -105,7 +107,7 @@ jobs:
 
       - name: Render MOSS (every scene, light and dark, usual and narrow)
         id: render
-        if: ${{ github.ref_name != 'lane/l3-readme-pass' }}
+        if: ${{ !inputs.readme_only }}
         continue-on-error: true
         working-directory: apps/moss
         run: bun run scripts/render.ts "$RUNNER_TEMP/pictures/moss"
@@ -129,7 +131,7 @@ jobs:
           [ -f "$dir/README-HOVER.txt" ] && cat "$dir/README-HOVER.txt" || echo "no README match in a hover title or label"
 
       - name: Print the pictures (usual size first)
-        if: ${{ !cancelled() && github.ref_name != 'lane/l3-readme-pass' }}
+        if: ${{ !cancelled() && !inputs.readme_only }}
         run: |
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-usual '-usual\.png$'
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-narrow '-narrow\.png$'
@@ -149,7 +151,7 @@ jobs:
 
   acceptance:
     name: pictures · ${{ matrix.unit }}
-    if: ${{ github.ref_name != 'lane/l3-readme-pass' }}
+    if: ${{ !inputs.readme_only }}
     runs-on: macos-latest
     timeout-minutes: 45
     strategy:
@@ -205,7 +207,7 @@ jobs:
 
   galleries:
     name: pictures · galleries (pretend world)
-    if: ${{ github.ref_name != 'lane/l3-readme-pass' }}
+    if: ${{ !inputs.readme_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:

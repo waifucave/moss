@@ -7,7 +7,7 @@ import { buildSite, type BuildResult } from "../src/build";
 import { checkSite } from "../src/check";
 import { configProblem, readConfig, REPO_ROOT, SITE_DIR, withSwitches } from "../src/config";
 import { docFile, readOutline, sourcePath } from "../src/docs";
-import { allInstallerNames, releaseUrl } from "../src/downloads";
+import { allInstallerNames, downloads, releaseUrl } from "../src/downloads";
 import { pendingMarks, PENDING_KINDS, renderDoc } from "../src/markdown";
 import { templateFiles } from "../../../packages/plugin-sdk/src/templates/index";
 import { runCodeCommand } from "../../../packages/cli/src/code-cli";
@@ -316,6 +316,14 @@ describe("the commands the docs print", () => {
     for (const c of commands) expect([c, /^moss plugin new bot\b/.test(c)]).toEqual([c, false]);
     // And none sends a reader to the bare template list, which still offers it.
     for (const c of commands) expect([c, /^moss plugin new\s*$/.test(c)]).toEqual([c, false]);
+  });
+});
+
+describe("the macOS floor", () => {
+  test("the download area and the install page both say macOS 26 on Apple silicon", () => {
+    const mac = downloads("1.0.0", base.repository)[0]!.systems.find((s) => s.key === "mac")!;
+    expect(mac.detail).toBe("macOS 26 or later, Apple silicon");
+    expect(readFileSync(join(SITE_DIR, "content", "docs", "install.md"), "utf8")).toContain("You need macOS 26 or later on a Mac with Apple silicon.");
   });
 });
 

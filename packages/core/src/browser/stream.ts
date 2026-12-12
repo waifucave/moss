@@ -81,7 +81,8 @@
 // the free relays), there is no video. Whatever `codecs` and `maxKbps` the receiver asked for, the stream is whole JPEG
 // pictures (a `jpeg` config, then keyframes only), scaled to at most 960 px wide at a low quality, looked at once a second
 // and sent when the page changed since the last one sent, and at least every 5 s (the app is asked for its newest picture
-// when the page draws nothing). `browser.stream`'s answer carries `relayed: true, mode: "stills"`, and so does the link
+// when the page draws nothing, and at the end of the second when a changed picture came inside it and was passed over,
+// so a change shows a second late at most). `browser.stream`'s answer carries `relayed: true, mode: "stills"`, and so does the link
 // stream's `meta` (`StreamLinkMeta`); a receiver that doesn't know them draws the pictures like any other jpeg stream. A
 // stream that starts on a direct link and falls back to a relay becomes stills in place: a new config (jpeg), then
 // pictures, on the same link stream (its `meta` stays as opened, the config is what changed). A stills stream never goes
@@ -420,7 +421,11 @@ interface Viewer {
   /** On a relayed link: pictures only, about one a second, when changed. */
   stills: boolean;
   stillCheckedAt: number;
+  /** A picture came inside the gap and was passed over: the app is asked for its newest at the gap's end. */
+  stillPending: boolean;
   stillSentAt: number;
+  /** When the app was last asked for the picture the refresh is due for: asked once, then it waits for the picture or the next refresh. */
+  stillAskedAt?: number;
   stillHash?: string;
   /** How many may be out at once (the tuning's `maxUnacked`, or what this receiver asked for). */
   window: number;
@@ -502,7 +507,7 @@ export class TabStreams {
     const now = this.now();
     const viewer: Viewer = {
       id, tab: args.tab, device: args.device, link: stream, group, maxKbps, kbps: maxKbps, ...(codecs !== undefined ? { codecs } : {}),
-      stills, stillCheckedAt: -Infinity, stillSentAt: now,
+      stills, stillCheckedAt: -Infinity, stillPending: false, stillSentAt: now,
       backlog: 0, configSent: false, needKey: true, calmSince: now, done: false, offEnd: () => {}, offData: () => {}, unacked: [], window, acking: false, acks: new StreamAckReader(), sent: 0, dropped: 0, lowered: 0, raised: 0,
     };
     viewer.offData = stream.onData((bytes) => this.onAck(viewer, bytes));
@@ -563,8 +568,10 @@ export class TabStreams {
     v.needKey = true;
     v.unacked.length = 0;
     v.stillCheckedAt = -Infinity;
+    v.stillPending = false;
     v.stillSentAt = this.now();
     delete v.stillHash;
+    delete v.stillAskedAt;
     const app = this.opts.app();
     let group = [...this.groups.values()].find((g) => g.tab === v.tab && g.stills && suits(g, ["jpeg"]));
     const fresh = group === undefined;
@@ -669,13 +676,28 @@ export class TabStreams {
     }
     const now = this.now();
     const due = new Set<AppStream>();
-    for (const v of this.viewers.values()) if (v.stills && !v.done && v.configSent && now - v.stillSentAt >= this.tuning.stillsRefreshMs) due.add(v.group);
+    for (const v of this.viewers.values()) {
+      if (!v.stills || v.done || !v.configSent) continue;
+      if (now - v.stillSentAt >= this.tuning.stillsRefreshMs) {
+        // Once, then the picture (or the next refresh) is waited for: not on every tick.
+        if (v.stillAskedAt === undefined || v.stillAskedAt < v.stillSentAt || now - v.stillAskedAt >= this.tuning.stillsRefreshMs) {
+          v.stillAskedAt = now;
+          due.add(v.group);
+        }
+      }
+      // A picture that came inside the gap was passed over: at the gap's end the app is asked for its newest, so a change
+      // is shown a second late at most, not up to the 5 s refresh.
+      else if (v.stillPending && now - v.stillCheckedAt >= this.tuning.stillsMinGapMs) {
+        v.stillPending = false;
+        due.add(v.group);
+      }
+    }
     for (const g of due) this.askKey(g, true);
   }
 
   private keepRefreshing(): void {
     if (this.refresher !== undefined) return;
-    this.refresher = setInterval(() => this.refreshStills(), 1000);
+    this.refresher = setInterval(() => this.refreshStills(), 250);
     (this.refresher as { unref?: () => void }).unref?.();
   }
 
@@ -723,8 +745,9 @@ export class TabStreams {
       let still: string | undefined;
       if (v.stills) {
         // A relayed link's viewer: a picture is looked at once a second, and sent if the page changed or 5 s have passed.
-        if (now - v.stillCheckedAt < this.tuning.stillsMinGapMs) { v.dropped++; continue; }
+        if (now - v.stillCheckedAt < this.tuning.stillsMinGapMs) { v.dropped++; v.stillPending = true; continue; }
         v.stillCheckedAt = now;
+        v.stillPending = false;
         still = createHash("sha1").update(chunk.data).digest("hex");
         if (still === v.stillHash && now - v.stillSentAt < this.tuning.stillsRefreshMs) { v.dropped++; continue; }
       }
@@ -735,12 +758,14 @@ export class TabStreams {
       if (v.needKey && (!chunk.key || v.backlog > low)) {
         // Deltas wait for a keyframe; so does a keyframe while the link is still full (newest only, for video).
         v.dropped++;
+        if (v.stills) v.stillPending = true; // a still passed over here is fetched again at the next gap
         continue;
       }
       if (v.acking && v.unacked.length >= v.window) {
         // The window's frames (two unless the receiver asked for more) are out and unanswered: this one waits for
         // nothing, and the deltas after it wait for a keyframe (the link's buffers must never hold more than the
         // window's frames of the picture).
+        if (v.stills) v.stillPending = true;
         if (now - v.unacked[0]!.at > this.tuning.ackTimeoutMs) {
           v.unacked.length = 0; // acks stopped: let the window go and start again from a keyframe
           v.needKey = true;

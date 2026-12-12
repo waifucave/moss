@@ -243,7 +243,7 @@ describe("the SDK's fake API", () => {
     expect(await api.downloads.fetch("editor").then(() => "ok", (e: Error) => e.message)).toBe("the fake API has no downloads.fetch");
     expect(await api.downloads.read("editor", "index.html", { encoding: "utf8" }).then(() => "ok", (e: Error) => e.message)).toBe("the fake API has no downloads.read");
     expect(await api.downloads.import("editor", "glue.js").then(() => "ok", (e: Error) => e.message)).toBe("the fake API has no downloads.import");
-    const mine = fakeApi({ downloads: { list: async () => ["editor"], status: async () => ({ state: "ready", size: 3, base: "/_x/test.plugin/editor/" }), fetch: async () => ({ base: "/_x/test.plugin/editor/" }), read: (async () => "<p>") as never, import: (async () => ({})) as never } });
+    const mine = fakeApi({ downloads: { list: async () => ["editor"], status: async () => ({ state: "ready", size: 3, base: "/_x/test.plugin/editor/" }), fetch: async () => ({ base: "/_x/test.plugin/editor/" }), read: (async () => "<p>") as never, program: async () => ({ path: "/x", dir: "/" }), import: (async () => ({})) as never } });
     expect(await mine.downloads.fetch("editor")).toEqual({ base: "/_x/test.plugin/editor/" });
   });
 });
@@ -257,6 +257,9 @@ describe("the API catalog", () => {
     // `read` is a host half's own read (any kind of file, HTML included), never a component's.
     expect(API_CALLS["downloads.read"]).toEqual({ where: "host" });
     expect(COMPONENT_CALLS.has("downloads.read")).toBe(false);
+    // A program of its own download: a host half in a process of its own (the core refuses one without `programs`).
+    expect(API_CALLS["downloads.program"]).toEqual({ where: "own" });
+    expect(COMPONENT_CALLS.has("downloads.program")).toBe(false);
     // `import` is a component's, made in its layer by the SDK (a host half has `read`).
     expect(API_CALLS["downloads.import"]).toEqual({ where: "ui" });
     expect(COMPONENT_CALLS.has("downloads.import")).toBe(true);
