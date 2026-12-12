@@ -82,7 +82,14 @@ export const realServerWorld: ServerWorld = {
       stdout: child.stdout,
       stderr: child.stderr,
       exited: child.exited.then((code) => (child.signalCode !== null && child.signalCode !== undefined ? null : code)),
-      kill: (signal) => child.kill(signal),
+      kill: (signal) => {
+        // A `.cmd` plan's process is `cmd.exe`: ending it alone leaves the program under it listening with the old token, so its whole tree
+        // is ended first (`taskkill /T /F`), then the process itself as everywhere else. Every other program is signalled as before.
+        if (plan.verbatim && child.pid > 0) {
+          try { Bun.spawnSync([join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), "/PID", String(child.pid), "/T", "/F"], { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true, timeout: 10_000 }); } catch { /* the kill below is the fallback */ }
+        }
+        child.kill(signal);
+      },
     };
   },
   freePort: () => new Promise((resolve, reject) => {
