@@ -27,6 +27,16 @@ test("the validator: valid lists pass and are reported; a bad entry, a child, or
   expect(codes({ outside: { programs: ["codex"] } })).toEqual(["outside_own_process"]);
   const child = validateManifest({ manifest: 1, name: "Kid", engines: { moss: "^1.0.0" }, host: { entry: "host/index.ts", process: "own", outside: { programs: ["codex"] } } }, { parent: { id: "acme", namespace: "acme" }, folderName: "kid" });
   expect(child.issues.filter((i) => i.severity === "error").map((i) => i.code)).toContain("outside_top_only");
+  // A child of the app's own trees (the staged copy's `bundled`) may name them; a third-party tree's child still may not.
+  const kid = { manifest: 1, name: "Kid", engines: { moss: "^1.0.0" }, host: { entry: "host/index.ts", process: "own", outside: { programs: ["codex"] } } };
+  const errors = (opts: Parameters<typeof validateManifest>[1]) => validateManifest(kid, opts).issues.filter((i) => i.severity === "error").map((i) => i.code);
+  expect(errors({ parent: { id: "moss", namespace: "moss" }, folderName: "kid", bundled: true })).toEqual([]);
+  expect(validateManifest(kid, { parent: { id: "moss", namespace: "moss" }, folderName: "kid", bundled: true }).outside.programs).toEqual(["codex"]);
+  expect(errors({ parent: { id: "moss", namespace: "moss" }, folderName: "kid" })).toContain("outside_top_only");
+  expect(errors({ parent: { id: "acme", namespace: "acme" }, folderName: "kid", bundled: false })).toContain("outside_top_only");
+  // The other rules still hold for the bundled child: a process of its own.
+  const shared = { ...kid, host: { entry: "host/index.ts", outside: { programs: ["codex"] } } };
+  expect(validateManifest(shared, { parent: { id: "moss", namespace: "moss" }, folderName: "kid", bundled: true }).issues.map((i) => i.code)).toContain("outside_own_process");
   expect(validateManifest(manifest({ process: "own" }), { folderName: "reader" }).outside).toEqual({ programs: [], read: [], servers: [] });
 });
 

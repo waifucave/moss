@@ -129,6 +129,29 @@ test("a tree that names programs outside its sandbox has no card-free tool: read
   expect(lists("gitter", () => true)).toEqual([false, false, false, false, false]);
 });
 
+test("the build's copy is judged by the declaring plugin alone: a child that names a program asks for its own tools, its siblings' tools hold as before", () => {
+  const server = { type: "host", tools: { find: "preload", page: "preload" }, webSearch: ["find"], webFetch: ["page"] };
+  const record = (id: string, o: { outside?: boolean; tools?: boolean }) => ({
+    id, state: "running", enabled: true, dev: false, okHash: "sha256:a", treeHash: "sha256:a", capabilities: [], granted: [], provenance: {}, source: "bundled",
+    manifest: { host: { entry: "host/index.js", process: "own", ...(o.outside === true ? { outside: { programs: ["tool"] } } : {}) }, ...(o.tools === true ? { contributes: { mcpServers: { web: server } } } : {}) },
+  });
+  const tree = (withChild: boolean) => [record("kit", {}), record("kit/fetcher", { tools: true }), ...(withChild ? [record("kit/exporter", { outside: true, tools: true })] : [])];
+  const regOf = (records: ReturnType<typeof tree>) => ({ get: (id: string) => records.find((r) => r.id === id), list: () => records }) as never;
+  const built = () => true;
+  const withChild = regOf(tree(true));
+  const without = regOf(tree(false));
+  // The child that names a program is judged outside; its sibling and the top are not.
+  expect([treeRunsOutside(withChild, "kit/exporter", built), treeRunsOutside(withChild, "kit/fetcher", built), treeRunsOutside(withChild, "kit", built)]).toEqual([true, false, false]);
+  // The sibling's web tools are judged exactly as without the child: nothing new asks.
+  const web = (reg: never, id: string) => [pluginWebTool(reg, id, "web", "find", { built }) ?? false, pluginWebTool(reg, id, "web", "page", { built }) ?? false];
+  expect(web(withChild, "kit/fetcher")).toEqual(web(without, "kit/fetcher"));
+  expect(web(withChild, "kit/fetcher")).toEqual(["web-search", "web-fetch"]);
+  // The declaring child's own tools ask.
+  expect(web(withChild, "kit/exporter")).toEqual([false, false]);
+  // Outside the build's copy the whole tree is judged, as before.
+  expect([treeRunsOutside(withChild, "kit/fetcher"), treeRunsOutside(withChild, "kit/fetcher", () => false)]).toEqual([true, true]);
+});
+
 test("a named folder that holds the user's home or MOSS's, or lies in MOSS's, is refused with why: at install and when its folder is read", async () => {
   const { validatePluginFolder } = await import("../../registry/validate");
   const { readPluginFolder } = await import("../../registry/folders");
