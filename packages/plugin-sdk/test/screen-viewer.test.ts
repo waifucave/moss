@@ -1,0 +1,397 @@
+// The shared screen viewer (`src/screen-viewer`): frames in and pictures out, acks and keyframe requests, the window, the relayed notice
+// and stills, the key table, pointer points, release on hide, and stop on close. Fakes stand for the decoders, the draw and the uplink.
+import { describe, expect, test } from "bun:test";
+import { SCREEN_RELAY_NOTICE, SCREEN_TEXT_MAX } from "@waifucave/moss-protocol";
+import {
+  displayPoint, encodeAck, encodeInput, FrameReader, macKeyCode, modifierFlags, ScreenViewer, wheelPixels,
+  type Decoders, type Picture, type ViewerOptions, type ViewerState,
+} from "../src/screen-viewer";
+
+const utf8 = new TextEncoder();
+const text = new TextDecoder();
+
+function frame(kind: number, flags: number, ts: bigint, payload: Uint8Array = new Uint8Array(0)): Uint8Array {
+  const out = new Uint8Array(16 + payload.byteLength);
+  const v = new DataView(out.buffer);
+  v.setUint8(0, 1); v.setUint8(1, kind); v.setUint8(2, flags); v.setBigInt64(4, ts); v.setUint32(12, payload.byteLength);
+  out.set(payload, 16);
+  return out;
+}
+const json = (o: unknown) => utf8.encode(JSON.stringify(o));
+const config = (codec: "h264" | "jpeg", w = 1920, h = 1080) => frame(1, 0, 0n, json({ codec, width: w, height: h, codecString: codec === "h264" ? "avc1.42E028" : "jpeg" }));
+const key = (ts: bigint, data = [1, 2, 3]) => frame(2, 1, ts, new Uint8Array(data));
+const delta = (ts: bigint) => frame(2, 0, ts, new Uint8Array([9]));
+const ended = (reason: string, message?: string) => frame(3, 0, 0n, json({ reason, ...(message !== undefined ? { message } : {}) }));
+
+/** An ack read back: its timestamp and whether it asked for a keyframe. */
+function readAck(b: Uint8Array): { ts: bigint; key: boolean } {
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  expect(v.getUint8(1)).toBe(4);
+  return { ts: v.getBigInt64(4), key: (v.getUint8(2) & 1) === 1 };
+}
+
+class FakeVideoDecoder {
+  static made: FakeVideoDecoder[] = [];
+  state: "configured" | "closed" = "configured";
+  decodeQueueSize = 0;
+  configured: unknown;
+  chunks: { type: string; timestamp: number }[] = [];
+  constructor(readonly init: { output(f: unknown): void; error(e: unknown): void }) { FakeVideoDecoder.made.push(this); }
+  configure(c: unknown) { this.configured = c; }
+  decode(c: { type: string; timestamp: number }) { this.chunks.push(c); this.decodeQueueSize++; }
+  close() { this.state = "closed"; }
+  /** The decoder gives back the oldest `n` chunks as pictures. */
+  output(n = 1) { for (let i = 0; i < n; i++) { this.chunks.shift(); this.decodeQueueSize--; this.init.output({ displayWidth: 1920, displayHeight: 1080, close() {} }); } }
+}
+class FakeChunk { constructor(readonly init: { type: string; timestamp: number }) { Object.assign(this, init); } }
+
+function rig(over: Partial<ViewerOptions> = {}, decodeImage?: Decoders["decodeImage"]) {
+  FakeVideoDecoder.made = [];
+  const sent: Uint8Array[] = [];
+  const drawn: Picture[] = [];
+  const states: ViewerState[] = [];
+  let stops = 0;
+  const decoders: Decoders = {
+    decodeImage: decodeImage ?? (async () => ({ image: {} as CanvasImageSource, width: 960, height: 540, close() {} })),
+    VideoDecoder: FakeVideoDecoder as unknown as typeof VideoDecoder,
+    EncodedVideoChunk: FakeChunk as unknown as typeof EncodedVideoChunk,
+  };
+  const viewer = new ScreenViewer({
+    display: { width: 1440, height: 900 }, window: 2, moveEveryMs: 0, decoders,
+    send: (b) => { sent.push(b); },
+    stop: () => { stops++; },
+    draw: (p) => { drawn.push(p); },
+    onState: (s) => states.push(s),
+    ...over,
+  });
+  const inputs = () => sent.filter((b) => b[1] === 6).map((b) => JSON.parse(text.decode(b.slice(16))));
+  const acks = () => sent.filter((b) => b[1] === 4).map(readAck);
+  const acks$ = async () => { await viewer.settled(); await new Promise((d) => setTimeout(d, 0)); await viewer.settled(); return acks(); };
+  const inputs$ = async () => { await viewer.settled(); return inputs(); };
+  return { acks$, inputs$, viewer, sent, drawn, states, inputs, acks, stops: () => stops, decoder: () => FakeVideoDecoder.made.at(-1)! };
+}
+
+describe("the frame format", () => {
+  test("a reader cuts frames from bytes that arrive in any pieces, and keeps the timestamp exact", async () => {
+    const all = new Uint8Array([...config("h264"), ...key(9007199254740993n), ...ended("stopped", "bye")]);
+    const reader = new FrameReader();
+    const out = [...reader.push(all.slice(0, 5)), ...reader.push(all.slice(5, 40)), ...reader.push(all.slice(40))];
+    expect(out.map((f) => f.kind)).toEqual(["config", "frame", "ended"]);
+    const f = out[1]!;
+    expect(f.kind === "frame" && f.timestamp).toBe(9007199254740993n);
+    expect(f.kind === "frame" && f.key).toBe(true);
+    expect(out[2]).toEqual({ kind: "ended", ended: { reason: "stopped", message: "bye" } });
+  });
+
+  test("an ack carries the frame's timestamp and bit 0 when a keyframe is needed; an input is kind 6 with its JSON", async () => {
+    expect(readAck(encodeAck(123456789012n))).toEqual({ ts: 123456789012n, key: false });
+    expect(readAck(encodeAck(5n, true))).toEqual({ ts: 5n, key: true });
+    const b = encodeInput({ kind: "keyDown", code: 36 });
+    expect([b[0], b[1], b[2]]).toEqual([1, 6, 0]);
+    expect(JSON.parse(text.decode(b.slice(16)))).toEqual({ kind: "keyDown", code: 36 });
+  });
+
+  test("a frame that is not the format is refused, a cursor event is read, an unknown kind is skipped", async () => {
+    expect(() => new FrameReader().push(new Uint8Array(16).fill(7))).toThrow();
+    const ev = frame(5, 0, 0n, json({ ev: "cursor", x: 10, y: 20, shapeId: "arrow" }));
+    const out = new FrameReader().push(new Uint8Array([...frame(77, 0, 0n), ...ev]));
+    expect(out).toEqual([{ kind: "event", event: { ev: "cursor", x: 10, y: 20, shapeId: "arrow" } }]);
+  });
+});
+
+describe("video", () => {
+  test("a config and a keyframe configure the decoder and draw a picture; the ack waits for the decode and carries the exact timestamp", async () => {
+    const r = rig();
+    r.viewer.feed(config("h264"));
+    expect(r.decoder().configured).toEqual({ codec: "avc1.42E028", codedWidth: 1920, codedHeight: 1080, optimizeForLatency: true });
+    r.viewer.feed(key(1_000_000n));
+    expect(await r.acks$()).toEqual([]);
+    expect(r.decoder().chunks[0]).toMatchObject({ type: "key", timestamp: 1_000_000 });
+    r.decoder().output();
+    expect(r.drawn).toHaveLength(1);
+    expect(await r.acks$()).toEqual([{ ts: 1_000_000n, key: false }]);
+    expect(r.viewer.state.phase).toBe("live");
+  });
+
+  test("acks go out in the order the frames came, even when a later one is dropped first", async () => {
+    const r = rig({ window: 8 });
+    r.viewer.feed(new Uint8Array([...config("h264"), ...key(1n), ...delta(2n)]));
+    r.decoder().decodeQueueSize = 9; // the decoder is behind: the next delta is dropped at once
+    r.viewer.feed(delta(3n));
+    expect(await r.acks$()).toEqual([]);
+    r.decoder().decodeQueueSize = 2;
+    r.decoder().output(2);
+    expect((await r.acks$()).map((a) => a.ts)).toEqual([1n, 2n, 3n]);
+    expect((await r.acks$())[2]!.key).toBe(true);
+  });
+
+  test("a delta before any keyframe is dropped and acknowledged; the keyframe that follows a config is not asked for", async () => {
+    const r = rig();
+    r.viewer.feed(new Uint8Array([...config("h264"), ...delta(1n)]));
+    expect(await r.acks$()).toEqual([{ ts: 1n, key: false }]);
+    expect(r.decoder().chunks).toHaveLength(0);
+  });
+
+  test("a decode error asks for a keyframe, drops the deltas until one comes, and opens a new decoder", async () => {
+    const r = rig({ window: 8 });
+    r.viewer.feed(new Uint8Array([...config("h264"), ...key(1n), ...delta(2n)]));
+    r.decoder().init.error({ name: "EncodingError" });
+    expect(await r.acks$()).toEqual([{ ts: 1n, key: true }, { ts: 2n, key: false }]);
+    r.viewer.feed(delta(3n));
+    expect((await r.acks$()).at(-1)).toEqual({ ts: 3n, key: false });
+    expect(FakeVideoDecoder.made).toHaveLength(1);
+    r.viewer.feed(key(4n));
+    expect(FakeVideoDecoder.made).toHaveLength(2);
+    expect(r.decoder().chunks[0]!.type).toBe("key");
+    r.decoder().output();
+    expect((await r.acks$()).at(-1)).toEqual({ ts: 4n, key: false });
+  });
+
+  test("a dropped delta (the decoder behind) asks for a keyframe once", async () => {
+    const r = rig({ window: 8 });
+    r.viewer.feed(new Uint8Array([...config("h264"), ...key(1n)]));
+    r.decoder().output();
+    r.decoder().decodeQueueSize = 9;
+    r.viewer.feed(new Uint8Array([...delta(2n), ...delta(3n)]));
+    expect((await r.acks$()).slice(1)).toEqual([{ ts: 2n, key: true }, { ts: 3n, key: false }]);
+  });
+
+  test("a frame past the window is dropped, so no more than the window is ever unacknowledged", async () => {
+    const r = rig({ window: 2 });
+    r.viewer.feed(new Uint8Array([...config("h264"), ...key(1n), ...delta(2n), ...delta(3n), ...delta(4n)]));
+    // two in flight and one allowed of slack: the fourth frame is dropped and acknowledged after the earlier ones
+    expect(r.decoder().chunks.map((c) => c.timestamp)).toEqual([1, 2, 3]);
+    r.decoder().output(3);
+    expect((await r.acks$()).map((a) => a.ts)).toEqual([1n, 2n, 3n, 4n]);
+  });
+
+  test("a new config (a resize, or video turned into stills) drops the decoder and waits for a keyframe", async () => {
+    const r = rig({ window: 8 });
+    r.viewer.feed(new Uint8Array([...config("h264"), ...key(1n)]));
+    const first = r.decoder();
+    r.viewer.feed(config("h264", 1280, 720));
+    expect(first.state).toBe("closed");
+    expect(await r.acks$()).toEqual([{ ts: 1n, key: false }]);
+    r.viewer.feed(delta(2n));
+    expect((await r.acks$()).at(-1)).toEqual({ ts: 2n, key: false });
+    r.viewer.feed(key(3n));
+    expect(r.decoder().configured).toMatchObject({ codedWidth: 1280, codedHeight: 720 });
+  });
+
+  test("a codec this window cannot decode ends the view with a reason", async () => {
+    const r = rig({ decoders: { decodeImage: async () => { throw new Error("none"); } } });
+    r.viewer.feed(config("h264"));
+    expect(r.viewer.state.phase).toBe("ended");
+    expect(r.viewer.state.message).toContain("can't decode h264");
+  });
+
+  test("an ended frame ends the view with the computer's message; a stream that stops with none says it failed", async () => {
+    const a = rig();
+    a.viewer.feed(ended("failed", "the screen helper stopped"));
+    expect(a.viewer.state).toMatchObject({ phase: "ended", message: "the screen helper stopped" });
+    const b = rig();
+    b.viewer.lost();
+    expect(b.viewer.state.phase).toBe("ended");
+  });
+});
+
+describe("a relayed session", () => {
+  test("it says it is relayed and shows stills: every picture is drawn and acknowledged, and nothing stalls the view", async () => {
+    const r = rig({ relayed: true, stills: true, window: 1 });
+    expect(r.viewer.state).toMatchObject({ relayed: true, stills: true, phase: "waiting" });
+    expect(SCREEN_RELAY_NOTICE).toContain("slow relay");
+    r.viewer.feed(config("jpeg", 960, 540));
+    r.viewer.feed(key(10n));
+    await Promise.resolve(); await Promise.resolve(); await new Promise((d) => setTimeout(d, 0));
+    expect(r.drawn).toHaveLength(1);
+    expect(await r.acks$()).toEqual([{ ts: 10n, key: false }]);
+    r.viewer.feed(key(20n));
+    await new Promise((d) => setTimeout(d, 0));
+    expect(r.drawn).toHaveLength(2);
+    expect((await r.acks$()).map((a) => a.ts)).toEqual([10n, 20n]);
+    expect(r.viewer.state).toMatchObject({ phase: "live", relayed: true });
+  });
+
+  test("while a picture decodes only the newest waits; the older one is acknowledged as dropped, in order", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((d) => { release = d; });
+    const r = rig({ window: 8 }, async () => { await gate; return { image: {} as CanvasImageSource, width: 960, height: 540, close() {} }; });
+    r.viewer.feed(new Uint8Array([...config("jpeg"), ...key(1n), ...key(2n), ...key(3n)]));
+    expect(await r.acks$()).toEqual([]);
+    release();
+    await new Promise((d) => setTimeout(d, 0));
+    expect((await r.acks$()).map((a) => a.ts)).toEqual([1n, 2n, 3n]);
+    expect(r.drawn).toHaveLength(2); // the first and the newest
+  });
+
+  test("a picture that cannot be decoded is still acknowledged", async () => {
+    const r = rig({}, async () => { throw new Error("bad jpeg"); });
+    r.viewer.feed(new Uint8Array([...config("jpeg"), ...key(1n)]));
+    await new Promise((d) => setTimeout(d, 0));
+    expect(await r.acks$()).toEqual([{ ts: 1n, key: false }]);
+    expect(r.drawn).toEqual([]);
+  });
+
+  test("stills that are not relayed (another device's relay) say so without the relay notice", async () => {
+    const r = rig({ stills: true });
+    expect(r.viewer.state).toMatchObject({ stills: true, relayed: false });
+  });
+});
+
+describe("the cursor", () => {
+  test("a cursor event gives its place in display points and its shape once the shape is known", async () => {
+    const seen: unknown[] = [];
+    const r = rig({ onCursor: (c) => seen.push(c) });
+    r.viewer.feed(frame(5, 0, 0n, json({ ev: "cursor", x: 5, y: 6, shapeId: "ibeam" })));
+    r.viewer.feed(frame(5, 0, 0n, json({ ev: "cursorShape", shapeId: "ibeam", png: "AAAA", hotspot: { x: 3, y: 4 } })));
+    r.viewer.feed(frame(5, 0, 0n, json({ ev: "cursor", x: 7, y: 8, shapeId: "ibeam" })));
+    expect(seen).toEqual([{ x: 5, y: 6 }, { x: 7, y: 8, shape: { png: "AAAA", hotspot: { x: 3, y: 4 } } }]);
+  });
+});
+
+describe("input", () => {
+  test("a point of the page is a point of the display in points, brought to the edge", async () => {
+    const box = { left: 100, top: 50, width: 720, height: 450 };
+    const display = { width: 1440, height: 900 };
+    expect(displayPoint(box, display, 460, 275)).toEqual({ x: 720, y: 450 });
+    expect(displayPoint(box, display, 0, 0)).toEqual({ x: 0, y: 0 });
+    expect(displayPoint(box, display, 9999, 9999)).toEqual({ x: 1440, y: 900 });
+    expect(displayPoint({ ...box, width: 0 }, display, 1, 1)).toBeUndefined();
+  });
+
+  test("the wheel is negated and lines are pixels", async () => {
+    expect(wheelPixels({ deltaX: 0, deltaY: 10, deltaMode: 0 })).toEqual({ dx: 0, dy: -10 });
+    expect(wheelPixels({ deltaX: 2, deltaY: -1, deltaMode: 1 })).toEqual({ dx: -80, dy: 40 });
+  });
+
+  test("the key table has the computer's codes, the non-alphabetical ones included", async () => {
+    const want: Record<string, number> = { KeyA: 0, KeyZ: 6, KeyB: 11, Digit6: 22, Digit5: 23, Digit9: 25, Digit7: 26, Digit8: 28, Digit0: 29, Enter: 36, Space: 49, Backspace: 51, Escape: 53, Tab: 48, MetaLeft: 55, ShiftLeft: 56, AltLeft: 58, ControlLeft: 59, ArrowLeft: 123, ArrowRight: 124, ArrowDown: 125, ArrowUp: 126, Delete: 117, F1: 122, F12: 111, Backquote: 50, Minus: 27, Equal: 24 };
+    for (const [code, vk] of Object.entries(want)) expect([code, macKeyCode(code)]).toEqual([code, vk]);
+    expect(macKeyCode("MediaPlayPause")).toBeUndefined();
+    expect(modifierFlags({ shiftKey: true, ctrlKey: false, altKey: true, metaKey: true })).toEqual(["shift", "option", "command"]);
+    expect(modifierFlags({ shiftKey: false, ctrlKey: false, altKey: false, metaKey: false })).toBeUndefined();
+  });
+
+  test("a press, a release, keys with their held modifiers, and typed text go as the computer's inputs", async () => {
+    const r = rig();
+    r.viewer.move(10, 20);
+    r.viewer.down(0, 10, 20, 2);
+    r.viewer.up(0, 11, 21, 2);
+    r.viewer.down(2, 5, 5);
+    r.viewer.up(2, 5, 5);
+    expect(r.viewer.keyDown("KeyC", { shiftKey: false, ctrlKey: false, altKey: false, metaKey: true })).toBe(true);
+    expect(r.viewer.keyUp("KeyC", { shiftKey: false, ctrlKey: false, altKey: false, metaKey: true })).toBe(true);
+    expect(r.viewer.keyDown("MediaTrackNext", { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false })).toBe(false);
+    r.viewer.wheel(0, -30);
+    r.viewer.text("héllo 😀");
+    await r.viewer.settled();
+    expect(await r.inputs$()).toEqual([
+      { kind: "move", x: 10, y: 20 },
+      { kind: "down", button: "left", x: 10, y: 20, clicks: 2 },
+      { kind: "up", button: "left", x: 11, y: 21, clicks: 2 },
+      { kind: "down", button: "right", x: 5, y: 5, clicks: 1 },
+      { kind: "up", button: "right", x: 5, y: 5, clicks: 1 },
+      { kind: "keyDown", code: 8, flags: ["command"] },
+      { kind: "keyUp", code: 8, flags: ["command"] },
+      { kind: "wheel", dx: 0, dy: -30 },
+      { kind: "text", text: "héllo 😀" },
+    ]);
+  });
+
+  test("text longer than one input is cut, never inside a surrogate pair", async () => {
+    const r = rig();
+    r.viewer.text("a".repeat(SCREEN_TEXT_MAX - 1) + "😀" + "b");
+    await r.viewer.settled();
+    const parts = (await r.inputs$()).map((i) => i.text as string);
+    expect(parts.join("")).toBe("a".repeat(SCREEN_TEXT_MAX - 1) + "😀" + "b");
+    for (const p of parts) expect(p.length).toBeLessThanOrEqual(SCREEN_TEXT_MAX);
+    expect(parts).toHaveLength(2);
+  });
+
+  test("pointer moves are spaced, and the last one is sent when the time is up", async () => {
+    let t = 1000;
+    const r = rig({ moveEveryMs: 16, now: () => t });
+    r.viewer.move(1, 1);
+    t += 5;
+    r.viewer.move(2, 2);
+    r.viewer.move(3, 3);
+    expect(await r.inputs$()).toEqual([{ kind: "move", x: 1, y: 1 }]);
+    await new Promise((d) => setTimeout(d, 30));
+    await r.viewer.settled();
+    expect(await r.inputs$()).toEqual([{ kind: "move", x: 1, y: 1 }, { kind: "move", x: 3, y: 3 }]);
+  });
+
+  test("a press sends the move that waited before it", async () => {
+    let t = 1000;
+    const r = rig({ moveEveryMs: 16, now: () => t });
+    r.viewer.move(1, 1);
+    r.viewer.move(4, 4);
+    r.viewer.down(0, 4, 4);
+    await r.viewer.settled();
+    expect((await r.inputs$()).map((i) => i.kind)).toEqual(["move", "move", "down"]);
+  });
+
+  test("everything held is released on a blur or when the panel is hidden, and nothing is sent while it is hidden", async () => {
+    const r = rig();
+    const none = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
+    r.viewer.down(0, 30, 40);
+    r.viewer.keyDown("ShiftLeft", { ...none, shiftKey: true });
+    r.viewer.keyDown("KeyA", { ...none, shiftKey: true });
+    r.viewer.releaseAll();
+    await r.viewer.settled();
+    expect((await r.inputs$()).slice(-3)).toEqual([
+      { kind: "up", button: "left", x: 30, y: 40, clicks: 1 },
+      { kind: "keyUp", code: 56 },
+      { kind: "keyUp", code: 0 },
+    ]);
+    r.viewer.releaseAll();
+    const n = (await r.inputs$()).length;
+    r.viewer.down(2, 1, 1);
+    r.viewer.hide();
+    await r.viewer.settled();
+    expect((await r.inputs$()).slice(n)).toEqual([{ kind: "down", button: "right", x: 1, y: 1, clicks: 1 }, { kind: "up", button: "right", x: 1, y: 1, clicks: 1 }]);
+    r.viewer.move(5, 5);
+    r.viewer.keyDown("KeyB", none);
+    await r.viewer.settled();
+    expect(await r.inputs$()).toHaveLength(n + 2);
+  });
+
+  test("a hidden view decodes nothing and acknowledges what comes; when it is shown a keyframe is wanted", async () => {
+    const r = rig({ window: 8 });
+    r.viewer.feed(new Uint8Array([...config("h264"), ...key(1n)]));
+    r.decoder().output();
+    r.viewer.hide();
+    r.viewer.feed(delta(2n));
+    expect(r.decoder().chunks).toHaveLength(0);
+    expect((await r.acks$()).at(-1)).toEqual({ ts: 2n, key: true });
+    r.viewer.show();
+    r.viewer.feed(delta(3n));
+    expect((await r.acks$()).at(-1)).toEqual({ ts: 3n, key: true });
+    r.viewer.feed(key(4n));
+    expect(r.decoder().chunks).toHaveLength(1);
+  });
+});
+
+describe("closing", () => {
+  test("close releases what is held, drops the decoder and stops the session once, however often it is asked", async () => {
+    const r = rig();
+    r.viewer.feed(new Uint8Array([...config("h264"), ...key(1n)]));
+    r.viewer.down(0, 7, 8);
+    const decoder = r.decoder();
+    await Promise.all([r.viewer.close(), r.viewer.close()]);
+    await r.viewer.close();
+    expect(r.stops()).toBe(1);
+    expect(decoder.state).toBe("closed");
+    expect((await r.inputs$()).at(-1)).toEqual({ kind: "up", button: "left", x: 7, y: 8, clicks: 1 });
+    r.viewer.feed(delta(2n));
+    r.viewer.down(0, 1, 1);
+    await r.viewer.settled();
+    expect(await r.inputs$()).toHaveLength(2);
+  });
+
+  test("a session that fails to stop is not an error for the view", async () => {
+    const r = rig({ stop: () => { throw new Error("no such session"); } });
+    await r.viewer.close();
+    expect(r.viewer.closed).toBe(true);
+  });
+});

@@ -1,0 +1,104 @@
+// The screen link's frame format, as a viewer reads and writes it (protocol `screen.ts`; the browser stream's header, `packages/core/src/browser/stream.ts`):
+// a 16-byte header (version 1, kind, flags, reserved, an i64 timestamp in microseconds, a u32 payload length), then the payload.
+// Both the MOSS Code plugin and MOSS's window use this one reader and writer.
+import { SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, ScreenControlEvent, type ScreenInput } from "@waifucave/moss-protocol";
+
+export const FRAME_VERSION = 1;
+export const FRAME_HEADER_BYTES = 16;
+/** A frame's payload is at most this: a longer one is a broken stream. */
+export const FRAME_PAYLOAD_MAX = 16 * 1024 * 1024;
+export const FRAME_KIND = { config: 1, frame: 2, ended: 3, ack: 4, event: SCREEN_FRAME_EVENT, input: SCREEN_FRAME_INPUT } as const;
+/** An ack's flags bit 0: "I need a keyframe". A frame's flags bit 0: it is a keyframe. */
+export const FLAG_KEYFRAME = 1;
+
+const utf8 = new TextEncoder();
+const text = new TextDecoder();
+
+export type Config = { codec: "h264" | "vp8" | "jpeg"; width: number; height: number; codecString: string };
+export type Ended = { reason: "stopped" | "closed" | "failed"; message?: string };
+
+/** One frame as the viewer reads it. `timestamp` is the exact i64 of the header, echoed unchanged in an ack. */
+export type ScreenFrame =
+  | { kind: "config"; config: Config }
+  | { kind: "frame"; key: boolean; timestamp: bigint; data: Uint8Array }
+  | { kind: "ended"; ended: Ended }
+  | { kind: "event"; event: ScreenControlEvent };
+
+/** Cuts bytes that arrive in any pieces into whole frames. A broken frame throws; a frame of a kind this viewer doesn't know is skipped. */
+export class FrameReader {
+  private buf = new Uint8Array(0);
+
+  push(bytes: Uint8Array): ScreenFrame[] {
+    const all = new Uint8Array(this.buf.byteLength + bytes.byteLength);
+    all.set(this.buf, 0);
+    all.set(bytes, this.buf.byteLength);
+    const out: ScreenFrame[] = [];
+    let at = 0;
+    while (all.byteLength - at >= FRAME_HEADER_BYTES) {
+      const view = new DataView(all.buffer, at, FRAME_HEADER_BYTES);
+      const length = view.getUint32(12);
+      if (view.getUint8(0) !== FRAME_VERSION) throw new Error("not a screen frame");
+      if (length > FRAME_PAYLOAD_MAX) throw new Error(`a frame's payload is at most ${FRAME_PAYLOAD_MAX} bytes`);
+      const end = at + FRAME_HEADER_BYTES + length;
+      if (end > all.byteLength) break;
+      const parsed = parse(view.getUint8(1), view.getUint8(2), view.getBigInt64(4), all.slice(at + FRAME_HEADER_BYTES, end));
+      if (parsed !== undefined) out.push(parsed);
+      at = end;
+    }
+    this.buf = all.slice(at);
+    return out;
+  }
+}
+
+function parse(kind: number, flags: number, timestamp: bigint, payload: Uint8Array): ScreenFrame | undefined {
+  if (kind === FRAME_KIND.frame) return { kind: "frame", key: (flags & FLAG_KEYFRAME) !== 0, timestamp, data: payload };
+  if (kind === FRAME_KIND.config) {
+    const c = json(payload) as Partial<Config> | undefined;
+    if (c === undefined || (c.codec !== "h264" && c.codec !== "vp8" && c.codec !== "jpeg")) throw new Error("a screen config this viewer can't read");
+    const width = Number(c.width), height = Number(c.height);
+    if (!(width > 0) || !(height > 0)) throw new Error("a screen config with no size");
+    return { kind: "config", config: { codec: c.codec, width, height, codecString: typeof c.codecString === "string" ? c.codecString : c.codec } };
+  }
+  if (kind === FRAME_KIND.ended) {
+    const e = json(payload) as { reason?: unknown; message?: unknown } | undefined;
+    const reason = e?.reason === "closed" || e?.reason === "stopped" ? e.reason : "failed";
+    return { kind: "ended", ended: typeof e?.message === "string" ? { reason, message: e.message.slice(0, 200) } : { reason } };
+  }
+  if (kind === FRAME_KIND.event) {
+    const parsed = ScreenControlEvent.safeParse(json(payload));
+    return parsed.success ? { kind: "event", event: parsed.data } : undefined;
+  }
+  return undefined;
+}
+
+function json(payload: Uint8Array): unknown {
+  try {
+    return JSON.parse(text.decode(payload));
+  } catch {
+    return undefined;
+  }
+}
+
+function header(kind: number, flags: number, timestamp: bigint, length: number): Uint8Array {
+  const out = new Uint8Array(FRAME_HEADER_BYTES + length);
+  const view = new DataView(out.buffer);
+  view.setUint8(0, FRAME_VERSION);
+  view.setUint8(1, kind);
+  view.setUint8(2, flags);
+  view.setBigInt64(4, timestamp);
+  view.setUint32(12, length);
+  return out;
+}
+
+/** The viewer's ack for the frame stamped `timestamp`: kind 4, no payload; `needKeyframe` sets flags bit 0. */
+export function encodeAck(timestamp: bigint, needKeyframe = false): Uint8Array {
+  return header(FRAME_KIND.ack, needKeyframe ? FLAG_KEYFRAME : 0, timestamp, 0);
+}
+
+/** One input as the uplink's kind 6 frame (timestamp 0), its payload one JSON `ScreenInput`. */
+export function encodeInput(input: ScreenInput): Uint8Array {
+  const payload = utf8.encode(JSON.stringify(input));
+  const out = header(FRAME_KIND.input, 0, 0n, payload.byteLength);
+  out.set(payload, FRAME_HEADER_BYTES);
+  return out;
+}

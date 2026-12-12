@@ -1,0 +1,501 @@
+// One watched screen, in the viewer's page: the downlink's bytes come in (`feed`), pictures go out (`draw`), acks and inputs go
+// back (`send`). Free of React, the DOM and the transport, so a test drives it with fakes (the way the browser view's `LiveView` is built).
+//
+//   * Pictures. H.264 (Annex B) goes to a `VideoDecoder`, a still is one whole JPEG decoded as an image, newest first. A new config
+//     (the display's size changed, or a relay turned the video into stills) drops the decoder and waits for a keyframe.
+//   * Acks. Every frame is acknowledged once, in the order it arrived, when it has been decoded or dropped (the computer keeps
+//     at most `window` frames unacknowledged). A decode error or a dropped delta asks for a keyframe (flags bit 0), once.
+//   * A relayed session shows `SCREEN_RELAY_NOTICE` (`state.relayed`) and its stills; it never waits on video.
+//   * Input. Pointer points are the display's own; keys are the computer's virtual key codes; what is held (buttons, keys) is released
+//     when the view is hidden, loses the focus or closes.
+import { SCREEN_TEXT_MAX, type ScreenInput } from "@waifucave/moss-protocol";
+import { encodeAck, encodeInput, FrameReader, type Config, type Ended, type ScreenFrame } from "./frames";
+import { macKeyCode, modifierFlags } from "./keys";
+
+/** One picture to draw; the viewer closes it once `draw` returned. */
+export interface Picture {
+  image: CanvasImageSource;
+  width: number;
+  height: number;
+  close(): void;
+}
+
+/** What decodes: the browser's own by default (`browserDecoders()`), fakes in tests. */
+export interface Decoders {
+  decodeImage(jpeg: Uint8Array): Promise<Picture>;
+  VideoDecoder?: typeof VideoDecoder;
+  EncodedVideoChunk?: typeof EncodedVideoChunk;
+}
+
+export function browserDecoders(): Decoders {
+  return {
+    decodeImage: async (jpeg) => {
+      const bitmap = await createImageBitmap(new Blob([jpeg as Uint8Array<ArrayBuffer>], { type: "image/jpeg" }));
+      return { image: bitmap, width: bitmap.width, height: bitmap.height, close: () => bitmap.close() };
+    },
+    ...(typeof VideoDecoder === "function" && typeof EncodedVideoChunk === "function" ? { VideoDecoder, EncodedVideoChunk } : {}),
+  };
+}
+
+export interface CursorShape {
+  /** Base64 PNG. */
+  png: string;
+  hotspot: { x: number; y: number };
+}
+
+export type ViewerPhase = "waiting" | "live" | "ended";
+
+export interface ViewerState {
+  phase: ViewerPhase;
+  /** The session runs through a relay: it carries stills, and the view says `SCREEN_RELAY_NOTICE`. */
+  relayed: boolean;
+  /** The pictures are stills (always when `relayed`; also when another device's relay made the shared capture stills). */
+  stills: boolean;
+  /** Why it ended (the computer's message, or ours). */
+  message?: string;
+}
+
+export interface ViewerOptions {
+  /** The watched display's size in points: where a pointer is, and what the cursor's points are relative to. */
+  display: { width: number; height: number };
+  /** The frames the computer may have unacknowledged for this viewer (the session's `window`). */
+  window: number;
+  relayed?: boolean;
+  /** `watch`'s `mode: "stills"`, when it says so. */
+  stills?: boolean;
+  /** Writes bytes on the uplink; the viewer sends one frame at a time, in order. */
+  send(bytes: Uint8Array): Promise<void> | void;
+  /** Ends the session (`screen.remote.stop`), once, when the view goes away. */
+  stop(): Promise<void> | void;
+  draw(picture: Picture): void;
+  onState?(state: ViewerState): void;
+  /** Where the pointer is on the remote display (display points; it may lie outside the display), and its shape when known. */
+  onCursor?(cursor: { x: number; y: number; shape?: CursorShape }): void;
+  decoders?: Decoders;
+  /** The least time between two pointer moves sent (16 ms by default; 0 sends every one). */
+  moveEveryMs?: number;
+  now?: () => number;
+}
+
+/** Deltas waiting in the decoder past this many mean it can't keep up: drop them until the next keyframe. */
+export const DECODE_QUEUE_MAX = 3;
+const BUTTONS = ["left", "middle", "right"] as const;
+export type Button = (typeof BUTTONS)[number];
+
+interface Slot {
+  ts: bigint;
+  done: boolean;
+  needKey: boolean;
+}
+
+export class ScreenViewer {
+  readonly #o: ViewerOptions;
+  readonly #d: Decoders;
+  readonly #reader = new FrameReader();
+  readonly #now: () => number;
+  #state: ViewerState;
+  #config: Config | undefined;
+  #video: VideoDecoder | undefined;
+  /** The frames not yet acknowledged, oldest first; an ack goes out for the head once it is done. */
+  readonly #slots: Slot[] = [];
+  /** The frames the decoder holds, oldest first (its outputs come in this order). */
+  #inDecoder: Slot[] = [];
+  #lastTs = 0n;
+  /** Waiting for a keyframe, and whether the computer has been asked for one (a config's keyframe comes unasked). */
+  #waitKey = true;
+  #asked = true;
+  #generation = 0;
+  #imageBusy = false;
+  #imageNext: { slot: Slot; data: Uint8Array } | undefined;
+  #hidden = false;
+  #closed = false;
+  #stopped = false;
+  #chain: Promise<void> = Promise.resolve();
+  // input
+  readonly #buttons = new Map<Button, { x: number; y: number }>();
+  readonly #keys = new Map<string, number>();
+  #at: { x: number; y: number } = { x: 0, y: 0 };
+  #lastMoveSent = -Infinity;
+  #moveTimer: ReturnType<typeof setTimeout> | undefined;
+  #pendingMove: { x: number; y: number } | undefined;
+  readonly #shapes = new Map<string, CursorShape>();
+
+  constructor(o: ViewerOptions) {
+    this.#o = o;
+    this.#d = o.decoders ?? browserDecoders();
+    this.#now = o.now ?? Date.now;
+    this.#state = { phase: "waiting", relayed: o.relayed === true, stills: o.relayed === true || o.stills === true };
+  }
+
+  get state(): ViewerState {
+    return this.#state;
+  }
+
+  get closed(): boolean {
+    return this.#closed;
+  }
+
+  // ---- the downlink ----
+
+  /** The next bytes of the downlink, in any pieces. */
+  feed(bytes: Uint8Array): void {
+    if (this.#closed) return;
+    let frames: ScreenFrame[];
+    try {
+      frames = this.#reader.push(bytes);
+    } catch (e) {
+      this.#end({ reason: "failed", message: e instanceof Error ? e.message : String(e) });
+      return;
+    }
+    for (const f of frames) {
+      if (this.#closed) break;
+      if (f.kind === "config") this.#configure(f.config);
+      else if (f.kind === "frame") this.#frame(f.key, f.timestamp, f.data);
+      else if (f.kind === "event") this.#event(f.event);
+      else this.#end(f.ended);
+    }
+  }
+
+  /** The downlink finished or broke without an `ended` frame. */
+  lost(error?: Error): void {
+    if (this.#closed || this.#state.phase === "ended") return;
+    this.#end({ reason: "failed", message: error === undefined ? "the stream ended without saying why" : `the stream broke: ${error.message.slice(0, 200)}` });
+  }
+
+  #set(patch: Partial<ViewerState>): void {
+    this.#state = { ...this.#state, ...patch };
+    this.#o.onState?.(this.#state);
+  }
+
+  #end(ended: Ended): void {
+    if (this.#state.phase === "ended") return;
+    this.#releaseDecoders();
+    this.#set({ phase: "ended", ...(ended.message !== undefined ? { message: ended.message } : { message: ended.reason === "failed" ? "the screen stopped working" : "the screen was stopped" }) });
+  }
+
+  #configure(config: Config): void {
+    this.#generation++;
+    this.#releaseDecoders();
+    this.#config = config;
+    // A keyframe follows a config unasked.
+    this.#waitKey = true;
+    this.#asked = true;
+    if (config.codec === "jpeg") {
+      if (!this.#state.stills) this.#set({ stills: true });
+      return;
+    }
+    if (this.#state.stills && !this.#state.relayed) this.#set({ stills: false });
+    if (!this.#d.VideoDecoder || !this.#d.EncodedVideoChunk) {
+      this.#end({ reason: "failed", message: `this window can't decode ${config.codec} video` });
+      return;
+    }
+    this.#openVideo(config);
+  }
+
+  #openVideo(config: Config): void {
+    const generation = this.#generation;
+    const Decoder = this.#d.VideoDecoder!;
+    try {
+      const decoder = new Decoder({
+        output: (frame) => {
+          const slot = this.#inDecoder.shift();
+          if (generation !== this.#generation || this.#closed || this.#hidden) {
+            frame.close();
+            if (slot !== undefined) this.#settle(slot);
+            return;
+          }
+          this.#show({ image: frame, width: frame.displayWidth, height: frame.displayHeight, close: () => frame.close() });
+          if (slot !== undefined) this.#settle(slot);
+        },
+        error: (e) => {
+          if (generation !== this.#generation || this.#closed) return;
+          this.#video = undefined;
+          const lost = this.#inDecoder;
+          this.#inDecoder = [];
+          if ((e as { name?: string } | undefined)?.name === "NotSupportedError") {
+            for (const s of lost) this.#settle(s);
+            this.#end({ reason: "failed", message: `this window can't decode ${config.codec} video (${config.codecString})` });
+            return;
+          }
+          // One bad frame: the next keyframe opens a new decoder, and the computer is asked for one.
+          this.#waitKey = true;
+          this.#asked = true;
+          // The first frame lost carries the ask; with none in the decoder, an ack of the last frame does.
+          if (lost.length === 0) this.#ackNow(true);
+          lost.forEach((s, i) => this.#settle(s, i === 0));
+        },
+      });
+      // H.264 with no `description` is Annex B, as the computer writes it (the SPS and PPS in band before each keyframe).
+      decoder.configure({ codec: config.codecString, codedWidth: config.width, codedHeight: config.height, optimizeForLatency: true });
+      this.#video = decoder;
+    } catch {
+      this.#end({ reason: "failed", message: `this window can't decode ${config.codec} video (${config.codecString})` });
+    }
+  }
+
+  #frame(key: boolean, ts: bigint, data: Uint8Array): void {
+    const slot: Slot = { ts, done: false, needKey: false };
+    this.#slots.push(slot);
+    this.#lastTs = ts;
+    const config = this.#config;
+    if (config === undefined || this.#state.phase === "ended") return this.#settle(slot);
+    // A hidden view decodes nothing: every frame is dropped, and the first keyframe wanted afterwards is asked for once.
+    if (this.#hidden) return this.#drop(slot);
+    if (this.#waitKey && !key) return this.#drop(slot);
+    // More frames out than the window allows: the computer isn't pacing itself to us; drop deltas.
+    if (!key && this.#slots.length > this.#o.window + 1) return this.#drop(slot);
+    this.#waitKey = false;
+    if (key) this.#asked = false;
+    if (config.codec === "jpeg") return this.#image(slot, data);
+    if (this.#video === undefined || this.#video.state === "closed") {
+      this.#openVideo(config);
+      if (this.#video === undefined) return this.#settle(slot);
+    }
+    if (!key && this.#video.decodeQueueSize > DECODE_QUEUE_MAX) return this.#drop(slot);
+    try {
+      this.#inDecoder.push(slot);
+      this.#video.decode(new this.#d.EncodedVideoChunk!({ type: key ? "key" : "delta", timestamp: Number(ts), data }));
+    } catch {
+      this.#inDecoder = this.#inDecoder.filter((s) => s !== slot);
+      this.#releaseDecoders();
+      this.#waitKey = true;
+      this.#asked = false;
+      this.#drop(slot);
+    }
+  }
+
+  /** A frame not shown: acknowledged as dropped, and a keyframe asked for once, unless one is already on its way. */
+  #drop(slot: Slot): void {
+    const ask = !this.#asked;
+    this.#asked = true;
+    this.#settle(slot, ask);
+  }
+
+  /** Newest picture first: while one decodes, only the latest that arrived meanwhile waits, and an older one is acknowledged as dropped. */
+  #image(slot: Slot, data: Uint8Array): void {
+    if (this.#imageBusy) {
+      const old = this.#imageNext;
+      this.#imageNext = { slot, data };
+      if (old !== undefined) this.#settle(old.slot);
+      return;
+    }
+    this.#imageBusy = true;
+    const generation = this.#generation;
+    void this.#d.decodeImage(data).then(
+      (picture) => {
+        if (generation !== this.#generation || this.#closed || this.#hidden) picture.close();
+        else this.#show(picture);
+      },
+      () => {
+        // One bad picture: every still is whole, the next replaces it.
+      },
+    ).finally(() => {
+      this.#settle(slot);
+      this.#imageBusy = false;
+      const next = this.#imageNext;
+      this.#imageNext = undefined;
+      if (next === undefined) return;
+      if (this.#closed) this.#settle(next.slot);
+      else this.#image(next.slot, next.data);
+    });
+  }
+
+  #show(picture: Picture): void {
+    try {
+      this.#o.draw(picture);
+    } finally {
+      picture.close();
+    }
+    if (this.#state.phase !== "live") this.#set({ phase: "live" });
+  }
+
+  #releaseDecoders(): void {
+    const v = this.#video;
+    this.#video = undefined;
+    if (v !== undefined && v.state !== "closed") {
+      try { v.close(); } catch { /* already closed */ }
+    }
+    for (const s of this.#inDecoder.splice(0)) this.#settle(s);
+    const next = this.#imageNext;
+    this.#imageNext = undefined;
+    if (next !== undefined) this.#settle(next.slot);
+  }
+
+  /** Marks a frame done and sends the acks that are due, in the order the frames came. */
+  #settle(slot: Slot, needKey = false): void {
+    if (slot.done) return;
+    slot.done = true;
+    slot.needKey = needKey;
+    while (this.#slots.length > 0 && this.#slots[0]!.done) {
+      const head = this.#slots.shift()!;
+      this.#write(encodeAck(head.ts, head.needKey));
+    }
+  }
+
+  /** An ack with nothing to hang it on (the decoder failed with no frame in it): the last frame's timestamp, asking for a keyframe. */
+  #ackNow(needKey: boolean): void {
+    this.#write(encodeAck(this.#lastTs, needKey));
+  }
+
+  #event(event: Extract<ScreenFrame, { kind: "event" }>["event"]): void {
+    if (event.ev === "cursorShape") {
+      if (this.#shapes.size >= 64) this.#shapes.delete(this.#shapes.keys().next().value!);
+      this.#shapes.set(event.shapeId, { png: event.png, hotspot: event.hotspot });
+      return;
+    }
+    const shape = this.#shapes.get(event.shapeId);
+    this.#o.onCursor?.({ x: event.x, y: event.y, ...(shape !== undefined ? { shape } : {}) });
+  }
+
+  // ---- the view's own state ----
+
+  /** The view is covered or its panel is hidden: what is held is released and no picture is decoded until `show`. */
+  hide(): void {
+    if (this.#closed || this.#hidden) return;
+    this.releaseAll();
+    this.#hidden = true;
+  }
+
+  /** The view is back: the next frame wanted is a keyframe, and the computer is told so with the next ack. */
+  show(): void {
+    if (this.#closed || !this.#hidden) return;
+    this.#hidden = false;
+    this.#waitKey = true;
+    this.#asked = false;
+  }
+
+  /** Ends the view: what is held is released, the decoders go, and the session is stopped on the engine (once). */
+  async close(): Promise<void> {
+    if (this.#closed) return;
+    this.releaseAll();
+    this.#closed = true;
+    this.#generation++;
+    if (this.#moveTimer !== undefined) clearTimeout(this.#moveTimer);
+    this.#moveTimer = undefined;
+    this.#releaseDecoders();
+    await this.#chain.catch(() => undefined);
+    if (this.#stopped) return;
+    this.#stopped = true;
+    try {
+      await this.#o.stop();
+    } catch {
+      // The session may be over already.
+    }
+  }
+
+  // ---- input ----
+
+  #input(input: ScreenInput): void {
+    if (this.#closed || this.#hidden) return;
+    this.#write(encodeInput(input));
+  }
+
+  #write(bytes: Uint8Array): void {
+    this.#chain = this.#chain.then(() => this.#o.send(bytes)).catch(() => undefined);
+  }
+
+  /** Waits for what was sent so far (tests). */
+  settled(): Promise<void> {
+    return this.#chain;
+  }
+
+  /** The pointer moved to a point of the display. At most one move is sent each `moveEveryMs`; the last is sent when the time is up. */
+  move(x: number, y: number): void {
+    this.#at = { x, y };
+    if (this.#closed || this.#hidden) return;
+    const every = this.#o.moveEveryMs ?? 16;
+    const wait = this.#lastMoveSent + every - this.#now();
+    if (wait <= 0) return this.#sendMove({ x, y });
+    this.#pendingMove = { x, y };
+    if (this.#moveTimer === undefined) {
+      this.#moveTimer = setTimeout(() => {
+        this.#moveTimer = undefined;
+        const p = this.#pendingMove;
+        this.#pendingMove = undefined;
+        if (p !== undefined && !this.#closed && !this.#hidden) this.#sendMove(p);
+      }, wait);
+    }
+  }
+
+  #sendMove(p: { x: number; y: number }): void {
+    this.#pendingMove = undefined;
+    this.#lastMoveSent = this.#now();
+    this.#input({ kind: "move", x: p.x, y: p.y });
+  }
+
+  /** Sends a move that is waiting before a press or release, so the order is the person's. */
+  #flushMove(): void {
+    if (this.#moveTimer !== undefined) clearTimeout(this.#moveTimer);
+    this.#moveTimer = undefined;
+    const p = this.#pendingMove;
+    if (p !== undefined) this.#sendMove(p);
+  }
+
+  /** `button` is the DOM's `MouseEvent.button` (0 left, 1 middle, 2 right); `clicks` its `detail`. */
+  down(button: number, x: number, y: number, clicks = 1): void {
+    const b = BUTTONS[button] ?? "left";
+    this.#at = { x, y };
+    this.#flushMove();
+    this.#buttons.set(b, { x, y });
+    this.#input({ kind: "down", button: b, x, y, clicks: Math.max(1, Math.min(3, Math.round(clicks) || 1)) });
+  }
+
+  up(button: number, x: number, y: number, clicks = 1): void {
+    const b = BUTTONS[button] ?? "left";
+    this.#at = { x, y };
+    this.#flushMove();
+    if (!this.#buttons.delete(b)) return;
+    this.#input({ kind: "up", button: b, x, y, clicks: Math.max(1, Math.min(3, Math.round(clicks) || 1)) });
+  }
+
+  /** The DOM wheel's deltas as pixels (`wheelPixels`). */
+  wheel(dx: number, dy: number): void {
+    if (dx === 0 && dy === 0) return;
+    this.#input({ kind: "wheel", dx, dy });
+  }
+
+  /** A key going down, by `KeyboardEvent.code`; a key with no virtual code is not sent (false). A printable key also types its character on the computer. */
+  keyDown(code: string, mods: { shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean }): boolean {
+    const vk = macKeyCode(code);
+    if (vk === undefined) return false;
+    this.#keys.set(code, vk);
+    const flags = modifierFlags(mods);
+    this.#input({ kind: "keyDown", code: vk, ...(flags !== undefined ? { flags } : {}) });
+    return true;
+  }
+
+  keyUp(code: string, mods: { shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean }): boolean {
+    const vk = macKeyCode(code);
+    if (vk === undefined) return false;
+    this.#keys.delete(code);
+    const flags = modifierFlags(mods);
+    this.#input({ kind: "keyUp", code: vk, ...(flags !== undefined ? { flags } : {}) });
+    return true;
+  }
+
+  /** Text that came without keys (an input method's commit, dictation, an emoji picker): a key press already types its own character. */
+  text(text: string): void {
+    for (let at = 0; at < text.length;) {
+      let end = Math.min(text.length, at + SCREEN_TEXT_MAX);
+      // Not between the halves of a surrogate pair.
+      if (end < text.length && text.charCodeAt(end - 1) >= 0xd800 && text.charCodeAt(end - 1) <= 0xdbff) end--;
+      this.#input({ kind: "text", text: text.slice(at, end) });
+      at = end;
+    }
+  }
+
+  /** Lets go of every button and key held: the view lost the focus, is hidden or closing. */
+  releaseAll(): void {
+    if (this.#closed) return;
+    if (this.#moveTimer !== undefined) clearTimeout(this.#moveTimer);
+    this.#moveTimer = undefined;
+    this.#pendingMove = undefined;
+    // Sent even while hidden: a hide releases first and then covers the view.
+    const held = [...this.#buttons];
+    const keys = [...this.#keys.values()];
+    this.#buttons.clear();
+    this.#keys.clear();
+    for (const [b, p] of held) this.#write(encodeInput({ kind: "up", button: b, x: p.x, y: p.y, clicks: 1 }));
+    for (const vk of keys) this.#write(encodeInput({ kind: "keyUp", code: vk }));
+  }
+}
