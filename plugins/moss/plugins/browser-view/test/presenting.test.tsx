@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { BrowserPanel } from "../client/BrowserPanel";
 import { chromeMajor, deviceUserAgent } from "../client/device";
+import { deviceMetadata } from "../client/presenting";
 import { fakeBrowser, type FakeBrowser } from "../gallery/fake-api";
 import { tabView } from "../gallery/fixtures";
 import { installResizeObserver, resize } from "./resize";
@@ -94,6 +95,32 @@ describe("the device preview on the tab shown here", () => {
     expect(methods(calls)).toEqual([...THREE, ...THREE]);
     expect(String(calls[2]![2].userAgent)).toContain("Mobile");
     expect(String(calls[5]![2].userAgent)).not.toContain("Mobile");
+  });
+
+  test("the phone's user agent override carries client hints for an Android phone: mobile", async () => {
+    const api = fakeBrowser([A]);
+    await mount(api);
+    await choose("Phone");
+    const meta = emu(api)[2]![2].userAgentMetadata as Record<string, unknown>;
+    expect(meta).toMatchObject({ platform: "Android", platformVersion: "14.0.0", architecture: "", model: "", mobile: true });
+    expect((meta.brands as { brand: string }[]).map((b) => b.brand)).toContain("Chromium");
+    expect(String(meta.fullVersion)).toMatch(/^\d+\.0\.0\.0$/);
+    expect((meta.fullVersionList as unknown[]).length).toBe((meta.brands as unknown[]).length);
+  });
+
+  test("the tablet's client hints are Android and not mobile, as an Android tablet's Chrome sends", async () => {
+    const api = fakeBrowser([A]);
+    await mount(api);
+    await choose("Tablet");
+    const meta = emu(api)[2]![2].userAgentMetadata as Record<string, unknown>;
+    expect(meta).toMatchObject({ platform: "Android", mobile: false });
+  });
+
+  test("the panel's own brands are used when it has them", () => {
+    const own = { userAgent: "Chrome/151.0.0.0", brands: [{ brand: "Chromium", version: "151" }, { brand: "Acme", version: "9" }] };
+    const meta = deviceMetadata("phone", own) as { brands: unknown; fullVersionList: unknown };
+    expect(meta.brands).toEqual(own.brands);
+    expect(meta.fullVersionList).toEqual([{ brand: "Chromium", version: "151.0.0.0" }, { brand: "Acme", version: "9.0.0.0" }]);
   });
 
   test("Rotate sends nothing", async () => {
