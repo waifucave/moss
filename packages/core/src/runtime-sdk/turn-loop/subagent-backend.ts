@@ -272,7 +272,8 @@ class InProcessSession implements AgentSession {
     // After a call, the plugins' tool.after hooks may change its result; the next request waits while the pause holds,
     // and the call itself is never cut off.
     PostToolUse: [this.#pluginsAfter(), this.#afterCall()],
-    PostToolUseFailure: [this.#afterCall()],
+    // A command that exits nonzero comes back as a failure (agent runtime 0.0.115): the plugins' hooks see it as they see one that exits 0.
+    PostToolUseFailure: [this.#pluginsAfterFailedBash(), this.#afterCall()],
     // The pause and a cancel, then the plugins' tool.before hooks (their own matcher, so the pause check that is also
     // put last, below, never runs the plugins' hooks a second time).
     PreToolUse: [this.#pauseBefore(), this.#pluginsBefore()],
@@ -393,6 +394,23 @@ class InProcessSession implements AgentSession {
         const result = await hooks.toolAfter(this.#hookSession(), { name, callId: input.tool_use_id ?? toolUseId ?? "" }, input.tool_input, input.tool_response, signal);
         if (result === input.tool_response) return {};
         return { hookSpecificOutput: { hookEventName: "PostToolUse", ...(name.startsWith("mcp__") ? { updatedMCPToolOutput: result } : { updatedToolOutput: result }) } };
+      }],
+    };
+  }
+
+  /** A Bash command that exited nonzero (a failure to the runtime, its text ending `[exit N]`): the plugins' tool.after hooks see
+   *  its text, as for a command that exits 0. They only observe it: the runtime keeps a failure's own text. Another tool's failure
+   *  goes to them no more than before. */
+  #pluginsAfterFailedBash(): HookCallbackMatcher {
+    return {
+      timeout: 600,
+      hooks: [async (raw, toolUseId, { signal }) => {
+        const hooks = this.deps.hooks?.();
+        if (hooks === undefined || hooks === "none") return {};
+        const input = raw as { tool_name?: string; tool_input?: unknown; tool_use_id?: string; error?: unknown };
+        if (input.tool_name !== "Bash" || typeof input.error !== "string") return {};
+        try { await hooks.toolAfter(this.#hookSession(), { name: "Bash", callId: input.tool_use_id ?? toolUseId ?? "" }, input.tool_input, input.error, signal); } catch { /* a hook never fails the call */ }
+        return {};
       }],
     };
   }

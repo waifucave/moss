@@ -1,7 +1,8 @@
 // A bot's failing Bash command on macOS is reported with its exit code. The command runs under the REAL process
 // holder (built here from the runtime package's native source), through BotSessionDriver on the embedded runtime with the
-// scripted fake model, at fully automatic. The runtime's macOS holder reports a command's own exit code since 0.0.113.
-import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
+// scripted fake model, at fully automatic. The runtime's macOS holder reports a command's own exit code since 0.0.113, and since
+// 0.0.115 a command that exits nonzero is a tool error (`isError: true`) with `[exit N]` still in its text.
+import { afterAll, expect, setDefaultTimeout } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -39,7 +40,7 @@ function buildHolder(base: string): string {
 }
 
 darwinDescribe("a bot's Bash command under the real process holder (macOS)", () => {
-  darwinTest("a failing command is reported as failed, with its exit code", async () => {
+  darwinTest("a failing command is reported as failed, with its exit code and the error mark", async () => {
     const base = realpathSync(mkdtempSync(join(tmpdir(), "bash-exit-")));
     temps.push(base);
     const user = join(base, "u");
@@ -105,16 +106,13 @@ darwinDescribe("a bot's Bash command under the real process holder (macOS)", () 
       const r = results.find((x) => x.name === "Bash");
       console.log(`bash exit 3 under the real holder: ${JSON.stringify(r)?.slice(0, 300)}`);
       expect(r).toBeDefined();
-      // What the runtime delivers: the command's own exit code, in the result's text.
+      // What the runtime delivers: the command's own exit code, in the result's text, and the error mark.
       expect(r!.content).toContain("[exit 3]");
+      expect(r!.isError).toBe(true);
       expect(cards).toEqual([]);
     } finally {
       await driver.stop().catch(() => {});
       await host.shutdown(EMBEDDED_SHUTDOWN_BUDGET_MS).catch(() => {});
     }
   });
-
-  // The error mark on that result is not set by the runtime yet (the result above has isError false). Printed as a todo, not
-  // skipped; the bump that carries the runtime's fix turns it into the assertion `expect(r!.isError).toBe(true)`.
-  test.todo("a bot's failing Bash command carries the error mark (runtime fix pending)");
 });

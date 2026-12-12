@@ -1818,6 +1818,44 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     }
   }, 60_000);
 
+  // Agent runtime 0.0.115: a command that exits nonzero is a tool error (`isError: true`, `[exit N]` in its text) and reaches the
+  // hooks as a failure, not as a completed call. It gets what a command that exits 0 gets.
+  darwinTest("a failing Bash on the real runtime: the error mark and [exit 3] for the model, its left-out roots logged, tool.after and the observer see it; a succeeding Bash is unchanged", async () => {
+    const home = tempHome();
+    const leftOut = "[sandbox: left out of this command's writable folders (read-only to it): /h/a (too many protected paths for one command's sandbox)]";
+    const logs: string[] = [];
+    const after: { tool: string; text: string }[] = [];
+    const observed: { tool: string; text: string }[] = [];
+    const hooks: TurnHooks = { ...NO_HOOKS, toolAfter: async (_s, tool, _input, result) => { after.push({ tool: tool.name, text: String(result) }); return result; } };
+    const driver = new BotSessionDriver(context(home, "winter-test/calls"), deps(home, spawn, {
+      hooks, log: (l) => logs.push(l),
+      observe: { toolResult: (_c, tool, response) => observed.push({ tool, text: String(response) }) },
+    }));
+    try {
+      const failing = JSON.stringify({ command: `echo ${JSON.stringify(leftOut)}; exit 3`, description: "fail" });
+      const end = await driver.turn(user(`CALL Bash ${failing}`), control());
+      expect(end.reason).toBe("end_turn");
+      const [r] = results(end);
+      expect(r).toMatchObject({ name: "Bash", isError: true });
+      expect(r!.content).toContain("[exit 3]");
+      expect(logs.filter((l) => l.includes("write roots left out of its sandbox")).length).toBe(1);
+      expect(logs.find((l) => l.includes("write roots left out"))).toContain("/h/a (too-many-mounts)");
+      expect(after).toHaveLength(1);
+      expect(after[0]!.text).toContain("[exit 3]");
+      expect(observed).toHaveLength(1);
+      expect(observed[0]).toMatchObject({ tool: "Bash" });
+      expect(observed[0]!.text).toContain("[exit 3]");
+      // A command that exits 0: no error mark, seen by the same two, its notes logged as before.
+      const ok = await driver.turn(user(`CALL Bash ${JSON.stringify({ command: `echo ${JSON.stringify(leftOut)}`, description: "ok" })}`), control());
+      expect(results(ok)[0]).toMatchObject({ name: "Bash", isError: false });
+      expect(after).toHaveLength(2);
+      expect(observed).toHaveLength(2);
+      expect(logs.filter((l) => l.includes("write roots left out of its sandbox")).length).toBe(2);
+    } finally {
+      await driver.stop();
+    }
+  }, 60_000);
+
   test("a core tool that ends the turn (RequestAccess): the runtime stops after its round, reopens under the changed sandbox and goes on in the same host turn, with no new turn for the observers", async () => {
     const home = tempHome();
     let roots = ["/granted/none"];
