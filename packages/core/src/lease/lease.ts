@@ -53,9 +53,10 @@ export interface MainLeaseOptions {
   ttlSec?: number;
   /** The computer the user chose as main, or the one chosen for them (main-choice.ts). */
   main?: () => string | null;
-  /** Past the deadline (on the monotonic clock), whether this holder may still act: no other computer could take
-   *  over, or it has had a live link to each one that could since before `deadline`. */
-  mayOutlast?: (deadline: number) => boolean;
+  /** Past the deadline (on the monotonic clock), whether the record's holder may still act: no other computer could
+   *  take over, or this device has had a live link to each one that could since before `deadline`. With `holder` (a
+   *  receiver judging another computer's tenure), that computer must be one of them, its link counted like the rest. */
+  mayOutlast?: (deadline: number, holder?: string) => boolean;
   /** How long a peer's claim of a later epoch may go without a service answer before it stops the holder: 2 s, or a
    *  ninetieth of a test lease under 10 s. */
   claimAnswerMs?: number;
@@ -81,6 +82,9 @@ export class MainLease implements Lease {
   #reachable = true;
   /** On the monotonic clock: when this device stops acting on its lease, unless an exception holds. */
   #deadline: number | null = null;
+  /** On the monotonic clock: when the last record another computer holds ends, less the margin, as this device saw it
+   *  (`outlasting`). None until a record from the service comes, after a wake, and after a scope change. */
+  #recordEnd: number | null = null;
   #woke = false;
   /** Open claims of a newer epoch in this scope, per peer: the newest each named, when it last named one, and since
    *  when one has been open unanswered (monotonic). */
@@ -139,8 +143,30 @@ export class MainLease implements Lease {
     const claimed = this.#claimedAbove();
     if (claimed && (!this.#reachable || this.#claimUnanswered())) return false;
     if (this.#mono() < this.#deadline) return true;
-    if (claimed) return false;
-    return this.#o.mayOutlast?.(this.#deadline) ?? false;
+    return this.#exceptionHolds(this.#deadline);
+  }
+
+  /** The spec's exception to fencing (§6.4), the one rule for acting past the record's end: no peer's claim of a later
+   *  epoch is open, and `mayOutlast` holds on this device's own links and monotonic clock for `deadline`. The holder's
+   *  `canAct` (and so the bots' `runsHere`) judges its own tenure with it; `outlasting` judges another computer's with
+   *  it, for the acts that computer asks of this one. */
+  #exceptionHolds(deadline: number, holder?: string): boolean {
+    if (this.#claimedAbove()) return false;
+    return this.#o.mayOutlast?.(deadline, holder) ?? false;
+  }
+
+  /** Past the end of the last record the service gave this device, the record's token while its holder may act on
+   *  through the exception (`#exceptionHolds`), as this device judges it: on the holder, its own `canAct`; on another
+   *  computer, the same rule on this computer's own links and clock, from the record's end as it saw it, with a live
+   *  link to that holder. The record's scope, epoch and holder, as named by this device's own last record, never by a
+   *  peer. Undefined while the record is live (its ordinary token), released, held by no device this one can name, or
+   *  held here alone. A computer takes another's acts in that window only from the holder it names (tree/fencing.ts). */
+  outlasting(): { scope: string; epoch: number; holder: string } | undefined {
+    if (this.#local || !this.hasScope()) return undefined;
+    const k = this.#known;
+    if (k.holder === null || k.holderRaw === null || k.expiresAt === null || this.#o.clock.now() < k.expiresAt) return undefined;
+    const acts = k.holder === this.self ? this.canAct() : this.#recordEnd !== null && this.#exceptionHolds(this.#recordEnd, k.holder);
+    return acts ? { scope: this.scopeId(), epoch: k.epoch, holder: k.holder } : undefined;
   }
 
   async acquire(opts: { byUser?: boolean } = {}): Promise<LeaseState> {
@@ -197,6 +223,8 @@ export class MainLease implements Lease {
 
   wake(): void {
     this.#woke = true;
+    // Another computer's tenure is judged again only from a record the service gives after the wake.
+    this.#recordEnd = null;
     this.#changed();
   }
 
@@ -389,6 +417,7 @@ export class MainLease implements Lease {
     if (!this.#scopes.includes(id)) this.#scopes.push(id);
     else this.#scopes.push(...this.#scopes.splice(this.#scopes.indexOf(id), 1));
     this.#deadline = null;
+    this.#recordEnd = null;
     this.#known = { holder: null, holderRaw: null, epoch: 0, expiresAt: null };
     this.#lastHolder = null;
     this.#claims.clear();
@@ -471,6 +500,8 @@ export class MainLease implements Lease {
     // Never step back to an older record (a read that crossed a newer push).
     if (r.epoch < this.#known.epoch) return;
     this.#known = { ...r };
+    // Where the record ends on this device's monotonic clock, less the margin for clock error.
+    this.#recordEnd = r.expiresAt === null ? null : this.#mono() + (r.expiresAt - this.#o.clock.now()) - this.marginMs;
     if (r.holder !== null) this.#lastHolder = r.holder;
     this.#raise(r.epoch);
     if (r.holder !== this.self) this.#deadline = null;

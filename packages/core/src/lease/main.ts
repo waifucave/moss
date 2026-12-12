@@ -64,7 +64,7 @@ export function startMainComputer(o: MainComputerOptions): MainComputerHandle {
   const monotonic = o.monotonic ?? (() => machineClocks().boot());
   const lease = new MainLease({
     self: o.self, scope: o.scope, clock: o.clock, monotonic, main: () => choice.current(),
-    mayOutlast: (deadline) => coordinator?.mayOutlast(deadline) ?? false,
+    mayOutlast: (deadline, holder) => coordinator?.mayOutlast(deadline, holder) ?? false,
     ...(o.timings?.ttlMs === undefined ? {} : { ttlMs: o.timings.ttlMs }),
     ...(o.timings?.marginMs === undefined ? {} : { marginMs: o.timings.marginMs }),
     ...(o.timings?.ttlSec === undefined ? {} : { ttlSec: o.timings.ttlSec }),

@@ -36,7 +36,8 @@ import type { MainChoice } from "./main-choice";
 
 /** The link's own messages for the lease (they never leave the link; not protocol methods). */
 export const LEASE_LINK = {
-  /** request → `{ready}`: can the receiver take the lease now (it reaches the handshake)? */
+  /** request `{scope?}` → `{ready}`: can the receiver take the lease now (it reaches the handshake, and it is on the
+   *  asker's lease record, `scope`; an older asker names none)? */
   ready: "link.lease.ready",
   /** notify: take the lease now if it's free (a hand-over, a hand-back, or a nudge to the main). */
   take: "link.lease.take",
@@ -154,8 +155,12 @@ export class LeaseCoordinator {
       if (v.up) this.#announceEpochTo(v.peer);
       this.#kick();
     }));
-    this.#offs.push(t.handle(LEASE_LINK.ready, async (_p, from) => {
+    this.#offs.push(t.handle(LEASE_LINK.ready, async (p, from) => {
       if (!this.#isComputer(from)) throw new ContractError("refused", "only a paired computer asks");
+      // A computer on another lease record can't take the asker's: were it to say ready, the asker would release a
+      // lease nobody takes, and take it again.
+      const scope = (p as { scope?: unknown } | undefined)?.scope;
+      if (typeof scope === "string" && scope !== this.lease.scopeId()) return { ready: false };
       await this.lease.refresh().catch(() => undefined);
       // A computer that just handed its bots over (it's quitting or about to sleep) doesn't take them back.
       // Nor does one that doesn't vote in the group yet: the service would refuse it the lease (lane I's rule). Nor one
@@ -211,12 +216,15 @@ export class LeaseCoordinator {
   /** `mayOutlast` for the lease: past its deadline the holder acts on only while no other computer could take over,
    *  or while it has had a live link to each one that could since before `deadline` passed (§6.4; H-M2's check 3,
    *  L3). A computer that can't be reached might be on, and one whose link came back after the deadline may have
-   *  taken over meanwhile. */
-  mayOutlast(deadline: number = Number.POSITIVE_INFINITY): boolean {
+   *  taken over meanwhile. With `holder`, this computer judges that computer's tenure, not its own (lease.ts
+   *  `outlasting`): the holder must be one of the other computers, so its own link is one of those counted. */
+  mayOutlast(deadline: number = Number.POSITIVE_INFINITY, holder?: string): boolean {
     // A group member this computer can't name might have taken over: no exception while the service lists one.
     if (this.lease.unknownMembers() > 0) return false;
+    const others = this.#otherComputers();
+    if (holder !== undefined && !others.some((d) => d.id === holder)) return false;
     const up = new Set(this.#o.transport.links().filter((l) => l.up).map((l) => l.peer));
-    return this.#otherComputers().every((d) => {
+    return others.every((d) => {
       const since = this.#upSince.get(d.id);
       // Up without a break since before the deadline, and heard from lately (not just a link not yet seen to drop).
       return up.has(d.id) && since !== undefined && since < deadline && (this.#o.transport.recentlyHeard?.(d.id) ?? true);
@@ -303,7 +311,7 @@ export class LeaseCoordinator {
       const [peer, scope] = beside[0]!;
       const x = this.#nameOf(peer);
       const on = scope === "account" ? "its account's lease" : "the lease of its group";
-      throw new ContractError("refused", `${who.Subject} can't become the main computer: ${who.it} has no account and no group with ${x}, and ${x} is on ${on}. Sign ${who.subject} in to the same account as ${x}, or make ${x} the main computer from ${x}.`);
+      throw new ContractError("refused", `${who.Subject} can't become the main computer: ${who.it} has no account and no group with ${x}, and ${x} is on ${on}. Sign ${who.subject} in to the same account as ${x}.`);
     }
     await this.lease.refresh().catch(() => undefined);
     // The lease moves only through its record at the handshake: out of reach, nothing can move it here now.
@@ -582,7 +590,7 @@ export class LeaseCoordinator {
     this.#handingBack = (async () => {
       try {
         const link = await this.#o.transport.connect(main);
-        const r = await link.request<{ ready?: boolean }>(LEASE_LINK.ready, {}, { timeoutMs: 10_000 });
+        const r = await link.request<{ ready?: boolean }>(LEASE_LINK.ready, { scope: this.lease.scopeId() }, { timeoutMs: 10_000 });
         if (!r?.ready) return;
         // While it asked, the user may have made this computer the main (chooseSelf), or another computer: the bots
         // stay here unless `main` is still the main, so a choice made meanwhile never sends them away.

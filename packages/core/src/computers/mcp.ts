@@ -548,7 +548,7 @@ export function serveMirror(o: { transport: LinkTransport; self: () => string; m
     if (!o.mayCall(from)) throw new ContractError("refused", "this computer isn't paired with yours");
     const p = MirrorParams.safeParse(raw);
     if (!p.success) throw new ContractError("invalid", `mcp.mirror: ${p.error.issues[0]?.message ?? "bad params"}`);
-    checkActFence(o.fence, p.data.fence, "mcp.mirror");
+    checkActFence(o.fence, p.data.fence, "mcp.mirror", from);
     if (!o.install) throw new ContractError("not_installed", `${o.self()} can't install MCP servers yet`);
     const as: Caller = { kind: "peer", device: from, ...(p.data.session ? { sessionId: p.data.session } : {}) };
     await judgePeer({
