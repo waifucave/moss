@@ -51,6 +51,8 @@ class FakeEngineClient(
         severalQuestions,
         /** Paired; the one card waiting is a plugin's OK card with a checkbox per child plugin. */
         pluginOk,
+        /** Paired; the replies of Alpha and of the coding session c2 hold interfaces (a table and chart, a form, a calculator, a block that can't be drawn, a choice). */
+        visualReply,
     }
 
     class Failure(message: String) : Exception(message)
@@ -112,6 +114,10 @@ class FakeEngineClient(
             Scenario.tallCard -> cardList = mutableListOf(SampleData.tallCard)
             Scenario.pluginOk -> cardList = mutableListOf(SampleData.pluginOkCard)
             Scenario.questionEnds -> { cardList = mutableListOf(); conversations["s_luna"] = SampleData.questionEnds.toMutableList() }
+            Scenario.visualReply -> {
+                conversations["s_alpha"] = SampleData.visualConversation(MessageRole.bot).toMutableList()
+                conversations["c2"] = SampleData.visualConversation(MessageRole.agent).toMutableList()
+            }
             Scenario.cardStates -> {
                 // The first card ran out of time; the third one is answered on another device.
                 val i = cardList.indexOfFirst { it.id == "card_0a1b2c3d" }

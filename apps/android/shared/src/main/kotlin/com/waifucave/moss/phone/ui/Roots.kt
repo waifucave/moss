@@ -35,6 +35,8 @@ data class AppLaunch(
     val confirmUnpair: Boolean = false,
     /** Opens conversations at their first message. */
     val scrollTop: Boolean = false,
+    /** Opens conversations with this message's row at the top of the list. */
+    val scrollTo: String? = null,
     /** Which bot or session to open. */
     val openID: String? = null,
     val composer: ComposerPreset = ComposerPreset(),
@@ -164,7 +166,7 @@ fun MossApp(engine: EngineClient, launch: AppLaunch = AppLaunch(), dark: Boolean
                             startSearching = launch.screen == AppLaunch.Screen.search)
                         is MossDest.Conversation -> {
                             val model = remember(dest) { ConversationModel(ConversationModel.Source.OfBot(dest.bot), client, autoSend = sample?.sendsOnOpen) }
-                            ConversationScreen(model, cards, onBack = { stack.removeAt(stack.lastIndex) }, preset = launch.composer, startsAtTop = launch.scrollTop)
+                            ConversationScreen(model, cards, onBack = { stack.removeAt(stack.lastIndex) }, preset = launch.composer, startsAtTop = launch.scrollTop, scrollTo = launch.scrollTo)
                         }
                         MossDest.NeedsYou -> NeedsYouScreen(cards, owners::of) {
                             stack.removeAt(stack.lastIndex)
@@ -244,7 +246,7 @@ fun MossCodeApp(engine: EngineClient, launch: AppLaunch = AppLaunch(), dark: Boo
                         onNew = { stack.add(CodeDest.NewSession) }, onOpen = { stack.add(CodeDest.Session(it)) })
                     is CodeDest.Session -> {
                         val model = remember(dest) { ConversationModel(ConversationModel.Source.OfSession(dest.session), client, autoSend = sample?.sendsOnOpen) }
-                        ConversationScreen(model, cards, onBack = { stack.removeAt(stack.lastIndex) }, preset = launch.composer, startsAtTop = launch.scrollTop)
+                        ConversationScreen(model, cards, onBack = { stack.removeAt(stack.lastIndex) }, preset = launch.composer, startsAtTop = launch.scrollTop, scrollTo = launch.scrollTo)
                     }
                     CodeDest.NeedsYou -> NeedsYouScreen(cards, owners::of) {
                         stack.removeAt(stack.lastIndex)
