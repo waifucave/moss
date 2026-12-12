@@ -1,0 +1,68 @@
+// Every test process gets a throwaway home, and the real one is guarded. Imported by every package's test preload,
+// first or right after ./per-process-tmp (which it imports itself, so the home lands in this process's temp root).
+//
+// 1. The home this process started with (`os.homedir()`, read here before anything changes HOME) is kept as the
+//    real home.
+// 2. Under a test (`underTest()`, src/auth/test-isolation.ts), HOME (and USERPROFILE on Windows) is pointed at a fresh
+//    folder in this process's temp root, before any other module reads it. From here on `os.homedir()` is that folder
+//    in every test, and in every child spawned with `env: { ...process.env, … }`.
+// 3. The file-system guard (./real-home-fs-guard.ts) watches the REAL home's app folders (`.moss*`, `.clover*`,
+//    `.winter*`, `.claude*`): a call that still reaches one another way (`os.userInfo()` read earlier, a path written
+//    out, a variable copied before the switch) fails the test that made it, or the file for a call outside any test.
+//    `MOSS_TEST_REAL_HOME_GUARD=off` leaves the guard out (to measure what it costs); the throwaway home stays.
+//    `MOSS_TEST_THROWAWAY_HOME=off` keeps the starting HOME instead (to compare); the guard stays.
+//
+// Known limits, as ./per-process-tmp.ts states for TMPDIR: `Bun.spawn`/`Bun.spawnSync` with NO `env` option hand the
+// child the environment the process STARTED with, so such a child keeps the real HOME; and the guard is in this
+// process only (not in a child, a Worker, or a daemon a test spawns).
+import "./per-process-tmp";
+import { mkdtempSync, realpathSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, afterEach } from "bun:test";
+import { underTest } from "../src/auth/test-isolation";
+import { describeRefusals, guardedHomes, guardHomes, guardStillWrapped, installRealHomeFsGuard, takeRefusals } from "./real-home-fs-guard";
+
+/** The home this process started with, before the switch below. */
+export const realHomeAtStart: string = homedir();
+
+/** The throwaway home this process's tests see as `os.homedir()` (undefined when this process is not under a test). */
+export let throwawayHome: string | undefined;
+
+/** `MOSS_TEST_THROWAWAY_HOME=off` keeps the starting HOME (to compare a run with and without the switch); the guard stays. */
+const switchHome = process.env.MOSS_TEST_THROWAWAY_HOME !== "off";
+
+if (!switchHome) {
+  // As asked: HOME stays the starting one.
+} else if (underTest()) {
+  throwawayHome = mkdtempSync(join(realpathSync(tmpdir()), "moss-test-home-"));
+  process.env.HOME = throwawayHome;
+  if (process.platform === "win32") process.env.USERPROFILE = throwawayHome;
+} else {
+  process.stderr.write("throwaway-home: this process is not marked as a test (NODE_ENV is not \"test\" and no test keychain variable is set), so HOME is left as it is; the real-home guard still runs\n");
+}
+
+export const realHomeFsGuardOn = process.env.MOSS_TEST_REAL_HOME_GUARD !== "off";
+
+if (realHomeFsGuardOn) {
+  installRealHomeFsGuard([realHomeAtStart]);
+  // A refused call fails the test that made it, or the file for one made outside a test, even where the caller swallowed the refusal.
+  // And the guard must still be in place at each file's end (a later mock of `node:fs` would drop it).
+  try {
+    afterEach(() => {
+      const r = takeRefusals();
+      if (r.length > 0) throw new Error(describeRefusals(r));
+    });
+    afterAll(async () => {
+      const r = takeRefusals();
+      if (r.length > 0) throw new Error(describeRefusals(r));
+      const esm = await import("node:fs");
+      if (!guardStillWrapped({ statSync: esm.statSync, realpathSync: esm.realpathSync })) throw new Error("the real-home file-system guard is no longer in place: something in this file mocked node:fs over it");
+    });
+  } catch { /* loaded outside the test runner (a compiled fixture child): no hooks */ }
+}
+
+/** Guards these homes too (core adds the account's home from the password database). */
+export function guardRealHomesToo(more: readonly string[]): void {
+  if (realHomeFsGuardOn) guardHomes([...guardedHomes(), ...more]);
+}
