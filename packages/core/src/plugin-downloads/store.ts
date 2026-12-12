@@ -187,8 +187,7 @@ export class PluginDownloads {
   /** A removed plugin: its fetches stopped, its remembered failures and its folder gone (removed off the engine's thread;
    *  the promise settles once it is). */
   forget(pluginId: string): Promise<void> {
-    // Only a top-level plugin names downloads; a child's id would name its parent's folder of one download.
-    if (pluginId.includes("/")) return Promise.resolve();
+    // A child's id (`moss/<child>`) has a folder of its own (`moss/@<child>`), removed alone.
     // Its fetches there now are stopped at once (a fetch asked for right after sees them stopping, and starts afresh once
     // this removal is done), and their placements (an unpack between two entries, its staging being removed) are waited
     // for, so nothing of theirs is written after the folder goes.
