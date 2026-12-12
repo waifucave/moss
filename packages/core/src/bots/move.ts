@@ -158,10 +158,16 @@ export function preSplitBots(home: string, before: number | undefined): Map<stri
     // The conversation's meta, under the id the state file names, else the folder's own.
     const metaId = fromState ?? named(pluginIdFromSegment(seg));
     const meta = metaId === undefined ? undefined : readSmallJson(join(dir, `${sessionFileStem(mainSessionIdFor(metaId))}.meta.json`)) as { kind?: unknown; bot?: unknown; startedAt?: unknown; title?: unknown } | undefined;
+    const metaMatches = meta !== undefined && meta.kind === "bot" && named(meta.bot) === metaId;
+    const datedAt = (ok: boolean) => fromState !== undefined && typeof state?.firstSeen === "number" ? state.firstSeen : ok && typeof meta?.startedAt === "number" ? meta.startedAt : undefined;
+    // The log is opened only for a folder whose date already qualifies.
+    const early = datedAt(metaMatches);
+    if (early === undefined || (fromState === undefined && !metaMatches)) continue;
+    if (before !== undefined && !(early < before)) continue;
     // A conversation the sessions' sync copied here is another computer's: not a record of a bot this home wrote.
-    const metaOk = meta !== undefined && meta.kind === "bot" && named(meta.bot) === metaId && !startsWithCopy(join(dir, `${sessionFileStem(mainSessionIdFor(metaId!))}.ndjson`));
+    const metaOk = metaMatches && !startsWithCopy(join(dir, `${sessionFileStem(mainSessionIdFor(metaId!))}.ndjson`));
     const id = fromState ?? (metaOk ? metaId : undefined);
-    const at = fromState !== undefined && typeof state?.firstSeen === "number" ? state.firstSeen : metaOk && typeof meta.startedAt === "number" ? meta.startedAt : undefined;
+    const at = datedAt(metaOk);
     if (id === undefined || at === undefined) continue;
     const found: PreSplitBot = { id, at };
     if (metaOk && typeof meta.title === "string" && meta.title.trim() !== "") found.title = meta.title.trim().slice(0, 200);

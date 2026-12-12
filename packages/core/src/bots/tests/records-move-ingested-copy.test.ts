@@ -127,46 +127,49 @@ describe("the move on a home that holds another computer's bot conversation", ()
     await second.shutdown();
   });
 
-  test("an archived, empty-instruction record an earlier start made is left as it is, with a copy of the same id beside it", async () => {
-    // The record as an earlier start left it: moved, archived, no instructions, made by the move.
+  test("a later start leaves a copy dated before the journal where the sync put it, and the archived record an earlier start made is as it was", async () => {
+    // The other computer's conversation began before this home's move first completed: by its date alone it would qualify.
     const clock = new FakeClock();
-    const home = tempDir();
-    const seed = await boot({ home, clock, plugins: [], botSource: "records" });
-    await seed.shutdown();
-    const at = journalAt(home);
-    const id = "field-notes";
-    const session = mainSessionIdFor(id);
-    mkdirSync(join(home, "transcripts", botSegment(id)), { recursive: true });
-    writeFileSync(sessionMetaPath(home, id, session), JSON.stringify({ meta: 1, id: session, kind: "bot", bot: id, startedAt: at - 5_000, computer: "This", title: "Field notes" }));
-    writeFileSync(sessionLogPath(home, id, session), `${JSON.stringify({ seq: 0, sessionId: session, ts: at - 4_000, epoch: 0, type: "driver", event: { type: "status" } })}\n`);
-    clock.advance(60_000);
-    const earlier = await boot({ home, clock, plugins: [], botSource: "records" });
-    expect(earlier.bots.archivedBots().some((a) => a.id === id)).toBe(true);
-    await earlier.shutdown();
-    const recordFile = join(home, "archive", "bots", botSegment(id), "bot", "bot.json");
-    const recordBefore = readFileSync(recordFile, "utf8");
-    console.log(`an archived record from an earlier start: ${recordBefore.replace(/\s+/g, " ").slice(0, 300)}`);
-    // The other computer's conversation of that id arrives afterwards.
-    clock.advance(60_000);
     const laptop = await boot({ home: tempDir(), clock, plugins: [], botSource: "records", computer: "Laptop" });
-    const made = await laptop.bots.createBot({ name: "Field notes", instructions: "You keep field notes." }, { kind: "user" });
-    expect(made.id).toBe(id);
+    const made = await laptop.bots.createBot({ name: "Other notes", instructions: "You keep other notes." }, { kind: "user" });
     await laptop.host.sendUser(made.mainSession, { text: "hello", device: "laptop000000000000", sentAt: clock.now(), clientMessageId: "m-1" });
     await flush();
     laptop.drivers.for(made.mainSession).end({ text: "hi" });
     await flush();
-    const middle = await boot({ home, clock, plugins: [], botSource: "records" });
-    const copy = laptop.host.get(made.mainSession)!;
-    let outcome = "taken";
-    try { middle.host.ingest(copy, laptop.host.history(made.mainSession), { from: "laptop-device", late: false }); } catch (e) { outcome = String(e).slice(0, 120); }
-    console.log(`the copy arriving beside the archived record: ${outcome}`);
-    await middle.shutdown();
+    clock.advance(60_000);
+    // The record as an earlier start left it: moved, archived, no instructions, made by the move.
+    const home = tempDir();
+    const seed = await boot({ home, clock, plugins: [], botSource: "records" });
+    await seed.shutdown();
+    const at = journalAt(home);
+    const own = "field-notes";
+    const ownSession = mainSessionIdFor(own);
+    mkdirSync(join(home, "transcripts", botSegment(own)), { recursive: true });
+    writeFileSync(sessionMetaPath(home, own, ownSession), JSON.stringify({ meta: 1, id: ownSession, kind: "bot", bot: own, startedAt: at - 5_000, computer: "This", title: "Field notes" }));
+    writeFileSync(sessionLogPath(home, own, ownSession), `${JSON.stringify({ seq: 0, sessionId: ownSession, ts: at - 4_000, epoch: 0, type: "driver", event: { type: "status" } })}\n`);
+    clock.advance(60_000);
+    const earlier = await boot({ home, clock, plugins: [], botSource: "records" });
+    expect(earlier.bots.archivedBots().some((a) => a.id === own)).toBe(true);
+    // The copy arrives while this start runs; its date is before the journal's.
+    earlier.host.ingest(laptop.host.get(made.mainSession)!, laptop.host.history(made.mainSession), { from: "laptop-device", late: false });
+    expect(laptop.host.get(made.mainSession)!.startedAt).toBeLessThan(at);
+    await earlier.shutdown();
+    const recordFile = join(home, "archive", "bots", botSegment(own), "bot", "bot.json");
+    const recordBefore = readFileSync(recordFile, "utf8");
+    const journalBefore = JSON.stringify(readFileSync(join(home, ...BOT_MOVE_JOURNAL.split("/")), "utf8"));
+    console.log(`an archived record from an earlier start: ${recordBefore.replace(/\s+/g, " ").slice(0, 300)}`);
     clock.advance(60_000);
     const later = await boot({ home, clock, plugins: [], botSource: "records" });
-    expect(later.bots.archivedBots().filter((a) => a.id === id).length).toBe(1);
+    console.log(`archived after the later start: ${JSON.stringify(later.bots.archivedBots().map((a) => a.id))}; copy in transcripts: ${existsSync(sessionMetaPath(home, made.id, made.mainSession))}`);
+    // The earlier record is as it was, and the copy made no record.
+    expect(later.bots.archivedBots().map((a) => a.id)).toEqual([own]);
     expect(readFileSync(recordFile, "utf8")).toBe(recordBefore);
-    expect(later.bots.records!.journal()?.bots.filter((b) => b.id === id).length).toBe(1);
-    expect(existsSync(sessionMetaPath(home, id, session))).toBe(true);
+    expect(JSON.stringify(readFileSync(join(home, ...BOT_MOVE_JOURNAL.split("/")), "utf8"))).toBe(journalBefore);
+    expect(later.bots.records!.get(made.id)).toBeUndefined();
+    // The copy is where the sync put it and still known to the host.
+    expect(existsSync(sessionMetaPath(home, made.id, made.mainSession))).toBe(true);
+    expect(existsSync(join(home, "archive", "bots", botSegment(made.id)))).toBe(false);
+    expect(later.host.head(made.mainSession)).toBeGreaterThan(0);
     await later.shutdown();
     await laptop.shutdown();
   });
