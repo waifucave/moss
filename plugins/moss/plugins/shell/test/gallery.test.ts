@@ -267,9 +267,20 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
   test("a refused choice: the real conversation shows the engine's own sentence under it, the choice can be pressed again; the other screens show no such notice", async () => {
     const f = () => frame("choice-refused");
     const notice = () => [...f().querySelectorAll('.cl-conversation [role="status"], [role="status"]')].find((el) => el.textContent?.startsWith("Not delivered")) as HTMLElement | undefined;
+    // The screen names its choice for the picture-taker (shoot.mjs clicks it for real); here it is pressed as the conversation's own
+    // tests press a reply's button (test/openui.test.tsx: a click marked as the person's, which happy-dom lets a test make).
+    const holder = f().querySelector("[data-press-choice]");
+    expect(holder?.getAttribute("data-press-choice")).toBe("Open the pull request");
+    const choiceButton = () => [...f().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Open the pull request" && !b.closest(".cl-composer"));
+    await until(() => choiceButton() !== undefined, 5_000);
+    const button = choiceButton()!;
+    const View = (button.ownerDocument.defaultView ?? globalThis) as unknown as { MouseEvent: typeof MouseEvent };
+    const click = new View.MouseEvent("click", { bubbles: true, cancelable: true });
+    Object.defineProperty(click, "isTrusted", { value: true });
+    button.dispatchEvent(click);
     await until(() => notice() !== undefined, 5_000);
     expect(notice()?.textContent).toBe("Not delivered: Laptop is off. You can press it again.");
-    const choice = [...f().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Open the pull request");
+    const choice = choiceButton();
     expect(choice?.disabled).toBe(false);
     expect([...frame("send-refused").querySelectorAll('[role="status"]')].some((el) => el.textContent?.startsWith("Not delivered"))).toBe(false);
   });

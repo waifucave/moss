@@ -127,8 +127,9 @@ interface ScreenConfig {
   /** Words typed into the composer and sent with its Send button once the screen has drawn: the screen then shows what the real
    *  composer does with the refusal the world gives (the page that takes the pictures can't press anything itself). */
   pressSend?: string;
-  /** The label of a button in a reply's interface, pressed once it has drawn (the page can't press anything itself): the screen then shows
-   *  what the real conversation does with the refusal the world gives. */
+  /** The label of a button in a reply's interface that the picture-taker presses with a real click before the shot (shoot.mjs; a reply's
+   *  button acts only on the person's own input, which the page itself can't make): the screen then shows what the real conversation
+   *  does with the refusal the world gives. Named on the screen's holder as `data-press-choice`. */
   pressChoice?: string;
 }
 
@@ -140,24 +141,12 @@ function Screen({ config }: { config: ScreenConfig }) {
   const holder = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const words = config.pressSend;
-    const choice = config.pressChoice;
-    if (words === undefined && choice === undefined) return;
+    if (words === undefined) return;
     let press: ReturnType<typeof setTimeout> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // What is pressed comes when its plugin has drawn: looked for every 200 ms (for up to 10 s), then used once.
+    // The composer comes when its plugin has drawn: looked for every 200 ms (for up to 10 s), then typed into and sent once.
     const attempt = (left: number): void => {
       timer = setTimeout(() => {
-        if (choice !== undefined) {
-          // A button of the reply's interface, by its label (the composer's own buttons are not it), clicked as a person clicks.
-          const button = [...(holder.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === choice && !b.closest(".cl-composer"));
-          if (!button) { if (left > 0) attempt(left - 1); return; }
-          // A reply's button acts only on a click the page counts as the person's (`isTrusted`); the page that takes the pictures
-          // has no person, so this click is marked as theirs the way the conversation's own tests mark theirs (test/openui.test.tsx).
-          const click = new MouseEvent("click", { bubbles: true, cancelable: true });
-          Object.defineProperty(click, "isTrusted", { value: true });
-          button.dispatchEvent(click);
-          return;
-        }
         const box = holder.current?.querySelector<HTMLTextAreaElement>(".cl-composer textarea");
         if (!box) { if (left > 0) attempt(left - 1); return; }
         // The same typing and the same click a person makes: React hears the input event, and Send is the composer's own button.
@@ -168,9 +157,9 @@ function Screen({ config }: { config: ScreenConfig }) {
     };
     attempt(50);
     return () => { if (timer !== undefined) clearTimeout(timer); if (press !== undefined) clearTimeout(press); };
-  }, [config.pressSend, config.pressChoice]);
+  }, [config.pressSend]);
   return (
-    <div ref={holder} style={{ display: "contents" }}>
+    <div ref={holder} style={{ display: "contents" }} {...(config.pressChoice !== undefined ? { "data-press-choice": config.pressChoice } : {})}>
       <TestLayer runtime={runtime}>
         <Spot name="app.root" props={{ translucent: true, start: config.start }} />
       </TestLayer>
