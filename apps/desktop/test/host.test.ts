@@ -156,6 +156,20 @@ describe("the windows (decision 86)", () => {
     expect(p.material).toBe("none");
     expect(p.options).toMatchObject({ backgroundColor: "#F5F5F5", titleBarStyle: "hidden" });
   });
+
+  test("Linux on Wayland (which ignores setPosition): the system frame, no overlay; X11, Windows and macOS are as they were", () => {
+    const base = { acrylic: false, title: "MOSS Code", dark: false, solid: "#F5F5F5", symbol: "#1F1F1F", webPreferences: prefs };
+    const w = mainWindowPlan({ ...base, platform: "linux", wayland: true });
+    expect(w.material).toBe("none");
+    expect(w.options).toMatchObject({ frame: true, backgroundColor: "#F5F5F5", show: false });
+    expect(w.options.titleBarStyle).toBeUndefined();
+    expect(w.options.titleBarOverlay).toBeUndefined();
+    expect(mainWindowPlan({ ...base, platform: "linux", wayland: false })).toEqual(mainWindowPlan({ ...base, platform: "linux" }));
+    expect(mainWindowPlan({ ...base, platform: "linux", wayland: false }).options).toMatchObject({ titleBarStyle: "hidden", titleBarOverlay: { height: 45 } });
+    // The flag means nothing off Linux.
+    expect(mainWindowPlan({ ...base, platform: "win32", wayland: true }).options).toMatchObject({ titleBarStyle: "hidden" });
+    expect(mainWindowPlan({ ...base, platform: "darwin", wayland: true }).options).toMatchObject({ titleBarStyle: "hiddenInset" });
+  });
 });
 
 describe("the tray", () => {
