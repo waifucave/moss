@@ -114,7 +114,7 @@ process.exit(failed === 0 ? 0 : 1);
 `;
 
 const STUDY_PHRASE = "Read through the docs site and write me study notes";
-const HELD_PHRASE = "Draft the release notes for version 2.4 from the merged changes";
+const HELD_PHRASE = "Could the same burst happen in the login limiter as well";
 
 function scripts(dirs: { web: string; api: string; mobile: string }): Script[] {
   const calls = (list: { tool: string; input: Record<string, unknown> }[]) => `ACCEPTANCE-CALLS ${J(list)}`;
@@ -173,8 +173,8 @@ function scripts(dirs: { web: string; api: string; mobile: string }): Script[] {
       afterTools: "Updated the notes: the river paragraph now reads in the right season.",
     },
     // README only: a session that messages another (a line on the canvas; its directive is set once the other's id is known), and one held open (working).
-    { phrase: STUDY_PHRASE, title: "Docs site study notes", reply: "Passing that on.", afterTools: "I told the changelog session where the docs notes will be, so it can link them from the 2.4 entry." },
-    { phrase: HELD_PHRASE, title: "Release notes draft", directive: "ACCEPTANCE-SLOW", reply: "Drafting the release notes." },
+    { phrase: STUDY_PHRASE, title: "Docs site study notes", reply: "Passing that on.", afterTools: "I let the navigation session know where the docs notes will be." },
+    { phrase: HELD_PHRASE, title: "Rate limiter bursts", directive: "ACCEPTANCE-SLOW", reply: "Drafting the release notes." },
   ];
 }
 
@@ -631,29 +631,27 @@ export async function run(ctx: Ctx): Promise<void> {
     };
     await seed(join(userHome, "work", "docs-site"), [table[3]!.phrase], "a plain answer (docs-site)");
     await seed(api, [table[2]!.phrase], "a Read (api-server)");
-    await seed(mobile, [table[4]!.phrase], "a Bash (mobile-app)");
+    const navSession = await seed(mobile, [table[4]!.phrase], "a Bash (mobile-app)");
+    if (README) {
+      // One session messages the one just made (the canvas draws a line between them, the two side by side in its column).
+      const study = table.find((t) => t.phrase === STUDY_PHRASE);
+      if (study === undefined) throw new Error("no study script");
+      study.directive = `ACCEPTANCE-CALLS ${J([{ tool: "SendMessage", input: { to: navSession, message: "I am checking the docs site too: the navigation notes will be in docs-site/NOTES.md." } }])}`;
+      const id = await start(join(userHome, "work", "docs-site"), STUDY_PHRASE);
+      made.push({ id, what: "a session that messages another (docs-site)" });
+      await turnEnded(id, 1);
+      await turnEnded(navSession, 2).catch(() => say("02: the navigation session did not answer the message"));
+    }
     webSession = await seed(web, [table[0]!.phrase, table[1]!.phrase], "Read, Bash, then Edit and Bash (web-app)");
+    if (README) {
+      // A second question to the api-server session, its turn held open: that block is working (it kept its title from the first).
+      const apiId = made.find((m) => m.what.includes("api-server"))?.id;
+      if (apiId !== undefined) { await send(apiId, HELD_PHRASE); await sleep(5_000); }
+    }
     say(`the relay saw ${relay!.seen()} model requests; the cards answered while seeding: ${sweeper.answered().join(", ") || "none"}`);
     const after = readFileSync(join(web, "src", "auth", "session.ts"), "utf8");
     say(`the web-app Edit ${after.includes("session.clear();\n  redirect(res, \"/login\")") ? "applied" : "did NOT apply"} on disk`);
   });
-  if (README) {
-    // One session messages another (the canvas draws a line between them) and one more runs, its turn held open.
-    await scene(cdp, "02", "sessions that talk and work", 5 * 60_000, async () => {
-      const changelog = made.find((m) => m.what.includes("plain answer"))?.id;
-      const study = table.find((t) => t.phrase === STUDY_PHRASE);
-      if (changelog === undefined || study === undefined) throw new Error("no session to message");
-      study.directive = `ACCEPTANCE-CALLS ${J([{ tool: "SendMessage", input: { to: changelog, message: "The docs notes will be in docs-site/NOTES.md: please link them from the 2.4 entry." } }])}`;
-      const id = await start(join(userHome, "work", "docs-site"), STUDY_PHRASE);
-      made.push({ id, what: "a session that messages another (docs-site)" });
-      await turnEnded(id, 1);
-      await turnEnded(changelog, 2).catch(() => say("02: the changelog session did not answer the message"));
-      const held = await start(api, HELD_PHRASE);
-      made.push({ id: held, what: "a session held open (api-server)" });
-      await until("the held session's title", 60_000, async () => (await rpc.request<{ session: { title?: string } }>("session.get", { id: held })).session.title).catch(() => say("02: the held session has no title"));
-      await sleep(3_000);
-    });
-  }
   sweeper.stop();
 
   await scene(cdp, "02", "start page with sessions", 3 * 60_000, async () => {
