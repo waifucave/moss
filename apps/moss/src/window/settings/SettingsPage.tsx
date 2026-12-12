@@ -27,7 +27,7 @@ export const LEVELS: readonly { value: Level; label: string }[] = [
 
 type Section = { kind: "general" } | { kind: "bot"; id: string };
 
-export function SettingsPage(props: { bots: BotRow[]; strip?: ReactNode; bot?: string; onSetupGuide?: () => void; pairing?: PairingRow | undefined; devicesRev?: number }) {
+export function SettingsPage(props: { bots: BotRow[]; strip?: ReactNode; bot?: string; onSetupGuide?: () => void; onWatchScreen?: (computer: string) => void; pairing?: PairingRow | undefined; devicesRev?: number }) {
   const [section, setSection] = useState<Section>(props.bot !== undefined ? { kind: "bot", id: props.bot } : { kind: "general" });
   // Opened again on a bot (the side panel's settings button) or on the account: follow it.
   useEffect(() => { setSection(props.bot !== undefined ? { kind: "bot", id: props.bot } : { kind: "general" }); }, [props.bot]);
@@ -51,7 +51,7 @@ export function SettingsPage(props: { bots: BotRow[]; strip?: ReactNode; bot?: s
           ))}
         </nav>
         <div className="page__body ma2-body">
-          {bot !== undefined ? <BotPage key={bot.id} bot={bot} /> : <General {...(props.onSetupGuide !== undefined ? { onSetupGuide: props.onSetupGuide } : {})} pairing={props.pairing} devicesRev={props.devicesRev ?? 0} />}
+          {bot !== undefined ? <BotPage key={bot.id} bot={bot} /> : <General {...(props.onSetupGuide !== undefined ? { onSetupGuide: props.onSetupGuide } : {})} {...(props.onWatchScreen !== undefined ? { onWatchScreen: props.onWatchScreen } : {})} pairing={props.pairing} devicesRev={props.devicesRev ?? 0} />}
         </div>
       </div>
     </main>
@@ -84,7 +84,7 @@ const KIND_WORDS: Record<string, string> = { desktop: "Computer", laptop: "Compu
 // The account, keys and sign-ins, approval levels and devices
 // ---------------------------------------------------------------------------------------------
 
-function General(props: { onSetupGuide?: () => void; pairing?: PairingRow | undefined; devicesRev: number }) {
+function General(props: { onSetupGuide?: () => void; onWatchScreen?: (computer: string) => void; pairing?: PairingRow | undefined; devicesRev: number }) {
   const [s, setS] = useState<SettingsView | undefined>(undefined);
   const load = (): void => { void bridge().settings().then(setS); };
   // Read again when a device came, went or was added by a pairing (the engine's `device_changed`).
@@ -116,6 +116,7 @@ function General(props: { onSetupGuide?: () => void; pairing?: PairingRow | unde
             {s.computers.map((c) => (
               <li key={c.name} data-computer={c.name}>
                 <span>{c.name}</span>
+                {props.onWatchScreen !== undefined && c.self !== true ? <button type="button" className="text-button" data-watch-screen onClick={() => props.onWatchScreen?.(c.name)}>Watch screen</button> : null}
                 <Pick
                   value={c.level} label={`${c.name}'s approval level`} button="Change" onSave={(v) => void level(c.name, v)}
                   options={[...(LEVELS.some((l) => l.value === c.level) ? [] : [{ value: c.level, label: c.level }]), ...LEVELS]}
