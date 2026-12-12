@@ -111,7 +111,7 @@ export const OWED_RETRY_MS = 5_000;
 export const OWED_RETRY_MAX_MS = 600_000;
 /** Why the person's own message was not run: they pressed Stop before the model took it (the `why` of its `inputs_dropped`
  *  record, shown on the message as `message_delivery` `not_delivered`). */
-export const STOPPED_BEFORE_RUN_WHY = "not run: you pressed Stop before it ran";
+export const STOPPED_BEFORE_RUN_WHY = "you pressed Stop before it ran";
 /** Why a note was not delivered to a session whose driver can't fold (an ACP agent): it takes notes only at a turn's start. */
 const UNFOLDED_NOTE_WHY = "this agent takes no notes while it works";
 /** The label of the message a sender gets when its message was not delivered. */
