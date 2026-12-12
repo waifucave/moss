@@ -176,6 +176,8 @@ describe.skipIf(process.platform === "win32")("the moss subagent on macOS and Li
     const off = await inProcessAgentBackend({ ...deps, sandboxReady: () => false }).detect();
     expect(off).toEqual(notAvailableHere(IN_PROCESS_BACKEND_ID));
     expect(off.sandboxed).toBe(false);
-    expect(off.reason).toContain("macOS-only for now");
+    // macOS: the embedded runtime's own reason; Linux: bubblewrap's (lane W5's), never the Windows setup button.
+    expect(off.reason).toContain(process.platform === "darwin" ? "macOS-only for now" : "bubblewrap");
+    expect(off.reason).not.toContain("press the setup button");
   });
 });
