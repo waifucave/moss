@@ -5565,9 +5565,9 @@ async function computersRun(): Promise<void> {
       }).catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
       // No command from here: only file tools, on the live folder's own path.
       const name = `after-drop-${Date.now().toString(36)}.md`;
-      const rd = await callOn("Read", { file_path: join(point, "project", "notes.md") });
-      const gl = await callOn("Glob", { pattern: "*.md", path: join(point, "project") });
-      const wr = await callOn("Write", { file_path: join(point, "project", name), content: "after the drop\n" });
+      const rd = await callOn("Read", { file_path: join(point!, "project", "notes.md") });
+      const gl = await callOn("Glob", { pattern: "*.md", path: join(point!, "project") });
+      const wr = await callOn("Write", { file_path: join(point!, "project", name), content: "after the drop\n" });
       const disk = existsSync(onBeta(name)) ? readFileSync(onBeta(name), "utf8") : "absent";
       const bad = [
         rd === undefined || rd.isError || !rd.text.includes(BETA_NOTE) ? `Read: ${rd?.text.slice(0, 240) ?? "no result"}` : undefined,
