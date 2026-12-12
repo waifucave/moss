@@ -23,6 +23,7 @@ export const modules = [
   "moss/usage",
   "moss/voice",
   "moss/devices",
+  "moss/delegation",
 ] as const;
 
 export type MossChildId = (typeof modules)[number];

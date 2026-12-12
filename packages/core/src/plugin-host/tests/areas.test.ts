@@ -36,7 +36,7 @@ function world(o: { granted?: string[]; running?: boolean; length?: number; reco
       bots: { has: (id: string) => id === "luna", list: () => [{ id: "luna" }], get: (id: string) => (id === "luna" ? { id: "luna" } : undefined), onEvent: () => () => {} },
     }) as never,
     node: () => ({
-      registry: { list: () => [{ name: "Studio" }], get: (n: string) => (n === "Studio" ? { name: "Studio" } : undefined), watch: () => () => {} },
+      registry: { self: () => ({ name: "Studio" }), list: () => [{ name: "Studio" }], get: (n: string) => (n === "Studio" ? { name: "Studio" } : undefined), watch: () => () => {} },
       holds: {},
       tree: {
         stat: async (path: string, opts: { as: Caller }) => (treeCalls.push({ path, as: opts.as }), null),

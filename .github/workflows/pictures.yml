@@ -21,6 +21,10 @@ on:
         description: "Take only the README's pictures"
         type: boolean
         default: false
+      stories:
+        description: "Which gallery pictures the galleries job prints: a regex on each picture's path under the gallery folder"
+        type: string
+        default: '^(canvas/.*|shell/png/[a-z]+/screen--.*)\.png$'
 
 permissions:
   contents: read
@@ -228,8 +232,11 @@ jobs:
           MOSS_GALLERY_OUT: ${{ runner.temp }}/gallery
         run: bun scripts/workspaces.ts run gallery
 
-      - name: Print the pictures (the canvas, the shell's whole-window screens)
+      - name: Print the pictures (the canvas, the shell's whole-window screens, or the `stories` pattern)
         if: ${{ !cancelled() }}
+        env:
+          STORIES: ${{ inputs.stories }}
         run: |
           ( cd "$RUNNER_TEMP/gallery" 2>/dev/null && find . -type f -name '*.png' | sed 's|^\./||' | awk -F/ '{print $1}' | sort | uniq -c ) || true
-          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/gallery" galleries '^(canvas/.*|shell/png/[a-z]+/screen--.*)\.png$'
+          filter="${STORIES:-}"; [ -n "$filter" ] || filter='^(canvas/.*|shell/png/[a-z]+/screen--.*)\.png$'
+          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/gallery" galleries "$filter"
