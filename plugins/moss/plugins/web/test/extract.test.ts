@@ -547,6 +547,25 @@ describe("the person's sign-in: only after a refusal, through MOSS's sign-in chi
     expect(leftovers().jars).toEqual([]);
   });
 
+  test("a stop of the download ends the wait for the cookies at once; their late answer is dropped and no jar is written", async () => {
+    let release: (v: { kind: "jar"; jar: string }) => void = () => {};
+    const held = new Promise<{ kind: "jar"; jar: string }>((r) => { release = r; });
+    const { seam, asked } = seamOf(() => held);
+    const { t } = tools({ info: info(), needsCookie: { at: "info", value: DUMMY } }, {}, { video: vopts({}, { signIn: seam }) });
+    const ac = new AbortController();
+    const call = t.call("WebFetch", { url: YT }, ac.signal);
+    while (asked.cookies.length === 0) await new Promise((r) => setTimeout(r, 10));
+    ac.abort();
+    expect(textOf(await call)).toBe("Cancelled.");
+    const started = Date.now();
+    await jobs.close(); // the job is stopped while the cookies are still being waited for (close gives up after 5 s)
+    expect(Date.now() - started).toBeLessThan(2_000);
+    release({ kind: "jar", jar: JAR });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(fake.runs()).toHaveLength(1);
+    expect(leftovers()).toEqual({ jars: [], dummyOnDisk: false });
+  });
+
   test("the sign-in child's plain line is the answer when it has no cookies to give, and nothing is retried", async () => {
     const { seam } = seamOf(async () => ({ kind: "stopped", text: "Chrome on Windows locks its cookies to itself (app-bound encryption), so MOSS can't read them" }));
     const { t } = tools({ info: info(), needsCookie: { at: "info", value: DUMMY } }, { [YT]: () => page("<p>x</p>") }, { video: vopts({}, { signIn: seam }) });

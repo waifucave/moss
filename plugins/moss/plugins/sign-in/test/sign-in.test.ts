@@ -130,9 +130,9 @@ describe("cookies(): a plain line first, the jar gone after, never another site'
     const { outside, events } = fakeOutside({ def: "com.google.chrome", jars: { chrome: JAR } });
     const { ctx, notes } = ctxOf(outside, events);
     const r = await cookies({ url: YT }, ctx);
-    expect(events).toEqual(["plutil", "note", "read:chrome"]);
-    expect(notes[0]).toContain("youtube.com refused this video without your sign-in");
-    expect(notes[0]).toContain("your Mac may ask once");
+    // The note before any call outside the sandbox: before the default browser is looked up, before any read.
+    expect(events).toEqual(["note", "plutil", "read:chrome"]);
+    expect(notes[0]).toBe("youtube.com needs your sign-in for this video. MOSS reads this one site's cookies from your browser and doesn't keep them; your computer may ask once for access to the browser's saved keys.");
     expect("jar" in r && r.jar.includes(DUMMY)).toBe(true);
     expect(JSON.stringify(r)).not.toContain(OTHER);
     expect(readdirSync(root)).toEqual([]);
@@ -144,7 +144,7 @@ describe("cookies(): a plain line first, the jar gone after, never another site'
     const { outside, events } = fakeOutside({ def: "com.google.chrome", jars: { chrome: JAR } });
     const { ctx } = ctxOf(outside, events, null);
     const r = await cookies({ url: YT }, ctx);
-    expect(events.filter((e) => e.startsWith("read:"))).toEqual([]);
+    expect(events).toEqual([]); // nothing ran outside the sandbox
     expect("text" in r && r.text).toContain("call WebFetch again");
   });
 
@@ -182,7 +182,7 @@ describe("cookies(): a plain line first, the jar gone after, never another site'
     const { outside, events } = fakeOutside({ def: "com.apple.safari", jars: { firefox: "# Netscape HTTP Cookie File\n.other.example\tTRUE\t/\tFALSE\t0\ta\tb\n" } });
     const { ctx } = ctxOf(outside, events);
     const r = await cookies({ url: YT }, ctx);
-    expect(events.filter((e) => !e.startsWith("read:"))).toEqual(["plutil", "note", `open:-b org.mozilla.firefox ${refusedSite(YT).signInUrl}`]);
+    expect(events.filter((e) => !e.startsWith("read:"))).toEqual(["note", "plutil", `open:-b org.mozilla.firefox ${refusedSite(YT).signInUrl}`]);
     expect("text" in r && r.text).toContain("Firefox has none for it. MOSS opened YouTube's sign-in page");
     expect("text" in r && r.text).toContain("then call WebFetch again with the same address");
     expect(readdirSync(root)).toEqual([]);
