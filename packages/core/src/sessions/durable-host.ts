@@ -65,7 +65,7 @@
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
-  clampSentAt, pluginIdToSegment, SessionView as SessionViewSchema, TRANSIENT_EVENT_TYPES,
+  clampSentAt, pluginIdToSegment, SessionView as SessionViewSchema, STOPPED_BEFORE_RUN_WHY, TRANSIENT_EVENT_TYPES,
   type Caller, type SessionFailure, type SessionKind, type SessionLinkKind, type SessionStarter, type SessionStatus, type SessionView, type TurnOrigin,
 } from "@waifucave/moss-protocol";
 import type { TitleSource } from "../contracts/session-titles";
@@ -109,9 +109,6 @@ export const OWED_DONE_EVENT = "delivery_done";
 /** The first wait before an owed delivery is tried again, doubling to `OWED_RETRY_MAX_MS`. */
 export const OWED_RETRY_MS = 5_000;
 export const OWED_RETRY_MAX_MS = 600_000;
-/** Why the person's own message was not run: they pressed Stop before the model took it (the `why` of its `inputs_dropped`
- *  record, shown on the message as `message_delivery` `not_delivered`). */
-export const STOPPED_BEFORE_RUN_WHY = "you pressed Stop before it ran";
 /** Why a note was not delivered to a session whose driver can't fold (an ACP agent): it takes notes only at a turn's start. */
 const UNFOLDED_NOTE_WHY = "this agent takes no notes while it works";
 /** The label of the message a sender gets when its message was not delivered. */

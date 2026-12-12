@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SessionView } from "@waifucave/moss-protocol";
+import { STOPPED_BEFORE_RUN_WHY, type SessionView } from "@waifucave/moss-protocol";
 import { ContractError, isContractError } from "../../contracts/common";
 import { FakeApprovalBroker } from "../../contracts/fakes/approval-broker";
 import { advanceAndSettle, FakeClock, flush } from "../../contracts/fakes/clock";
@@ -2239,6 +2239,15 @@ describe("DurableSessionHost: the person's Stop takes their waiting messages out
     const marks = notRun(host, "b_alpha");
     expect(marks.map((m) => m.seq).sort((x, y) => x - y)).toEqual([firstSeqOf(host, "b_alpha", "A"), firstSeqOf(host, "b_alpha", "B")]);
     for (const m of marks) expect(m.why).toContain("Stop");
+  });
+
+  test("the not-run reason is exactly the protocol's words, the same on every message the Stop kept from running", async () => {
+    expect(STOPPED_BEFORE_RUN_WHY).toBe("you pressed Stop before this ran");
+    const { clock, host } = await aThenB();
+    await host.interrupt("b_alpha", { by: "user" });
+    await advanceAndSettle(clock, INTERRUPT_GRACE_MS + 1);
+    const whys = notRun(host, "b_alpha").map((m) => m.why);
+    expect(whys).toEqual(["you pressed Stop before this ran", "you pressed Stop before this ran"]);
   });
 
   test("a message B whose start the model took is not marked; A, still waiting, is", async () => {
