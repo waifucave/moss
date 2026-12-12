@@ -24,6 +24,14 @@ public struct SettingsScreen: View {
                         Text("Not paired").foregroundStyle(Theme.subtle)
                     }
                 } header: { FormHeader("Paired computer") }
+                if let c = model.computer {
+                    Section {
+                        NavigationLink { ScreenDisplaysScreen(model: model.displaysModel(), computerName: c.name) } label: {
+                            Label("Screen", systemImage: "display")
+                        }
+                        .accessibilityIdentifier("settings-screen")
+                    } footer: { Text("Watch and control \(c.name)'s screen from this phone.").foregroundStyle(Theme.subtle) }
+                }
                 Section {
                     Button("Unpair \(model.computer?.name ?? "computer")", role: .destructive) { model.confirmingUnpair = true }
                         .disabled(model.computer == nil)
