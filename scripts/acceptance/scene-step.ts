@@ -6,11 +6,19 @@
 //
 // With MOSS_ACCEPT_RENDERS set, the window is pictured with the panel open, light and dark, BEFORE the row's checks, so a blank canvas
 // is still printed by pictures.yml's `pictures · canvas-app` job.
+//
+// Then the posed figure: the alpha figure's VRM (a humanoid skeleton) copied into the run's home, added to the scene by the session's
+// scene_add_model, posed by its scene_pose (a hand target, the feet pinned, balance on), selected in the panel and shown in Pose
+// mode with the Pose bar and the target handles; pictured (`scene-pose`) and read from the capture as the box was.
+import { randomUUID } from "node:crypto";
+import { copyFileSync, mkdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { ownTurnEvents } from "./turn-end";
 import { readPng } from "./ui-steps";
 import type { Cdp } from "./cdp";
 import type { MossClient } from "./client";
 
-export const SCENE_PANEL_STEP = "the 3D panel draws in the real app: a coding session's panel bar opens the bundled 3D plugin's panel, a box added from its Add list shows in its list, and the panel's canvas in the window's own capture is not blank (its pixels vary, and its middle changed when the box came); the row says the frame's WebGL renderer";
+export const SCENE_PANEL_STEP = "the 3D panel draws in the real app: a coding session's panel bar opens the bundled 3D plugin's panel, a box added from its Add list shows in its list, and the panel's canvas in the window's own capture is not blank (its pixels vary, and its middle changed when the box came); the row says the frame's WebGL renderer; then a humanoid figure added and posed by the session's scene_add_model and scene_pose shows in Pose mode with the Pose bar, its canvas changed again";
 
 export interface SceneRowCtx {
   c: MossClient;
@@ -23,6 +31,40 @@ export interface SceneRowCtx {
   picture(name: string): Promise<string[]>;
   /** Writes a capture into the unit's logs (a failed row's evidence); its name there. */
   keep(name: string, png: Buffer): string;
+  /** The session whose tab shows the panel, the run's home and its computer's name: the figure is copied there and added by tree path. */
+  session: string;
+  home: string;
+  computer: string;
+}
+
+/** The alpha figure's VRM in the repository (a humanoid skeleton of plain nodes). */
+const FIGURE_VRM = resolve(import.meta.dir, "..", "..", "plugins", "moss", "plugins", "alpha-figure", "vrm", "alpha.vrm");
+
+interface Card { id: string; kind: string; session?: string; hash?: string; options: { id: string; kind: string; remember?: string }[] }
+type Ev = { type?: unknown; seq?: unknown; text?: unknown; output?: unknown; isError?: unknown; [k: string]: unknown };
+
+/** One tool call by the session's (fake) model, its tool cards approved over RPC as the app's sealed frame does: the result. */
+async function callTool(s: SceneRowCtx, tool: string, input: unknown, ms = 150_000): Promise<{ output: string; isError: boolean; cards: number }> {
+  const text = `ACCEPTANCE-CALL ${tool} ${JSON.stringify(input)}`;
+  const before = new Set((await s.c.request<{ cards: Card[] }>("card.list")).cards.map((c) => c.id));
+  const sent = await s.c.request<{ seq: number }>("session.send", { id: s.session, message: { text, clientMessageId: randomUUID() } }, 30_000);
+  const answered = new Set<string>();
+  const events = await s.until(`the ${tool} turn to end`, ms, async () => {
+    for (const card of (await s.c.request<{ cards: Card[] }>("card.list")).cards) {
+      if (before.has(card.id) || answered.has(card.id) || (card.session !== undefined && card.session !== s.session)) continue;
+      const option = card.options.find((o) => o.kind === "approve" && o.remember !== "always");
+      if (option === undefined) continue;
+      const frame = await s.c.request<{ channel: string }>("card.frame", { id: card.id }).catch(() => undefined);
+      if (frame === undefined) continue;
+      const r = await s.c.request<{ accepted: boolean }>("card.answer", { id: card.id, hash: card.hash, option: option.id, proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() } }).catch(() => undefined);
+      if (r?.accepted === true) answered.add(card.id);
+    }
+    const all = (await s.c.request<{ events: Ev[] }>("session.history", { id: s.session, limit: 500 })).events;
+    return ownTurnEvents(all, sent.seq, text);
+  }, 500);
+  const result = events.filter((e) => e.type === "tool_result").at(-1);
+  if (result === undefined) s.fail(`${tool} gave no result in its turn (events: ${events.map((e) => String(e.type)).join(", ").slice(0, 300)})`);
+  return { output: String(result!.output ?? ""), isError: result!.isError === true, cards: answered.size };
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -194,5 +236,48 @@ export async function sceneRow(s: SceneRowCtx): Promise<string> {
   if (a.w === 0 || a.h === 0) s.fail(`the canvas region is empty in the capture (${measured}; ${graphics}; capture ${shot})`);
   if (a.variance < MIN_VARIANCE) s.fail(`the 3D panel's canvas is blank in the window's capture (${measured}; ${graphics}; capture ${shot})`);
   if (change < MIN_MIDDLE_CHANGE) s.fail(`the 3D panel's canvas did not change when the box was added (${measured}; ${graphics}; capture ${shot})`);
-  return `${id}'s 3D panel opened from the session's ${where === "bar" ? "panel bar" : "Other panels menu"}, a box added from its Add list showed in its list, and its canvas drew: ${measured}; graphics: ${graphics}${pictures.length > 0 ? `; pictures: ${pictures.length}` : ""}`;
+  const boxed = `${id}'s 3D panel opened from the session's ${where === "bar" ? "panel bar" : "Other panels menu"}, a box added from its Add list showed in its list, and its canvas drew: ${measured}; graphics: ${graphics}${pictures.length > 0 ? `; pictures: ${pictures.length}` : ""}`;
+
+  // ---- the posed figure ----------------------------------------------------------------------------------------------
+  mkdirSync(join(s.home, "scene-figure"), { recursive: true });
+  copyFileSync(FIGURE_VRM, join(s.home, "scene-figure", "alpha.vrm"));
+  const added2 = await callTool(s, "scene_add_model", { path: `home/${s.computer}/scene-figure/alpha.vrm`, name: "Figure", position: [1.4, 0, 0] });
+  if (added2.isError) s.fail(`scene_add_model refused the figure: ${added2.output.slice(0, 300)} (${boxed})`);
+  const inFrame = (js: string) => cdp.evaluate(facts0.session, js).catch(() => undefined);
+  await s.until("the figure in the panel's list, loaded", 90_000, async () => ((await inFrame("[...document.querySelectorAll('.moss-scene__tree [role=treeitem]')].some((e) => /Figure/.test(e.textContent || '')) && !document.querySelector('.moss-scene__overlay[role=status]')")) === true ? true : undefined), 500);
+  // A hand raised and reached forward, the feet held, the weight kept over them: world metres, the figure standing at x 1.4.
+  const posed = await callTool(s, "scene_pose", { node: "Figure", targets: { rightHand: [1.2, 1.45, 0.3], leftHand: [1.75, 1.05, 0.35] }, pins: { leftFoot: true, rightFoot: true }, balance: true });
+  if (posed.isError) s.fail(`scene_pose refused: ${posed.output.slice(0, 300)} (${boxed})`);
+  // Selected in the list, Pose mode on, framed.
+  const item = await cdp.centerOf(facts0.session, ".moss-scene__tree [role=treeitem] .moss-scene__name", "Figure").catch(() => undefined)
+    ?? await cdp.centerOf(facts0.session, ".moss-scene__tree [role=treeitem]", "Figure").catch(() => undefined);
+  if (item === undefined) s.fail(`the figure has no row to select in the panel's list (${boxed})`);
+  await cdp.click(facts0.session, item!.x, item!.y);
+  await sleep(400);
+  const poseButton = await cdp.centerOf(facts0.session, ".moss-scene__bar button", "Pose").catch(() => undefined);
+  if (poseButton === undefined) s.fail(`the panel has no Pose button (${boxed})`);
+  await cdp.click(facts0.session, poseButton!.x, poseButton!.y);
+  const bar = await s.until("the Pose bar with its pins", 20_000, async () => {
+    const v = await inFrame("(() => { const b = document.querySelector('.moss-scene__pose'); if (!b) return null; return [...b.querySelectorAll('button[aria-pressed]')].map((x) => x.textContent).join(', '); })()");
+    return typeof v === "string" && v !== "" ? v : undefined;
+  }, 300);
+  // The Pose bar takes room above the view: the view is read again before the framing, so the two captures are the same size.
+  await sleep(500);
+  const f15 = (await cdp.evaluate(facts0.session, FACTS_JS)) as Facts;
+  const unframed = await capture();
+  const fit2 = await cdp.centerOf(facts0.session, ".moss-scene__bar button", "Fit to view").catch(() => undefined);
+  if (fit2 !== undefined) await cdp.click(facts0.session, fit2.x, fit2.y);
+  await sleep(1_500);
+  const f2 = (await cdp.evaluate(facts0.session, FACTS_JS)) as Facts;
+  const posedShot = await capture();
+  const pictures2 = await s.picture("scene-pose");
+  const shot2 = s.keep("scene-pose.png", posedShot);
+  const r2 = region(f2);
+  const p2 = stats(posedShot, r2, dpr);
+  const change2 = middleChange(stats(unframed, region(f15), dpr), p2);
+  const measured2 = `canvas ${Math.round(r2.w)}x${Math.round(r2.h)} css: luminance variance ${p2.variance.toFixed(1)}, ${p2.colours} colours, middle change when the figure was framed ${change2.toFixed(1)}`;
+  console.error(`acceptance: scene pose pixels: ${measured2}; pose bar: ${bar}`);
+  if (p2.variance < MIN_VARIANCE) s.fail(`the posed figure's canvas is blank in the window's capture (${measured2}; capture ${shot2})`);
+  if (change2 < MIN_MIDDLE_CHANGE) s.fail(`the canvas did not change when the posed figure was framed (${measured2}; capture ${shot2})`);
+  return `${boxed}; then the figure (the alpha VRM) was added by scene_add_model${added2.cards > 0 ? ` (${added2.cards} card approved)` : ""} and posed by scene_pose ("${posed.output.slice(0, 160)}"), shown in Pose mode with the Pose bar (${bar}): ${measured2}${pictures2.length > 0 ? `; pictures: ${pictures2.length}` : ""}`;
 }

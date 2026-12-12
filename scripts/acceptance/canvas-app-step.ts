@@ -123,6 +123,7 @@ export async function canvasAppUnit(x: CanvasAppUnitCtx): Promise<void> {
       openSessionTab: () => openTab(s, cp),
       picture: (name) => picture(s, rootDoc(s), name, name),
       keep: (name, png) => { writeFileSync(join(x.logs, name), png); return `logs/${name}`; },
+      session: cp.made ?? "", home: x.userHome, computer: await computerOf(c),
     }));
   } catch (err) {
     const why = `the canvas unit's app couldn't be started and driven: ${x.why(err)}`;
