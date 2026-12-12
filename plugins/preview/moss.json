@@ -17,6 +17,7 @@
     "outside": {
       "programs": [
         "xcrun",
+        "plutil",
         "download:baguette/Baguette"
       ]
     }

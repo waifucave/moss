@@ -6,7 +6,7 @@
 // Exports (the plugin SDK's host module): start(api) / stop(), and `ui`, what the panel calls: status, fetchTool, boot, install, launch, open,
 // close, tap, swipe, key, type.
 import { devicePoint } from "../shared/geometry";
-import { BAGUETTE, DEFAULT_PIXELS_PER_POINT, DOWNLOAD, ENDED_EVENT, FRAMES_STREAM, KEY_CODES, PIXELS_PER_POINT_BY_FAMILY, TYPE_MAX, XCRUN, type Device, type Done, type OpenAnswer, type PicturePoint, type PictureSwipe, type StatusAnswer, type ToolState } from "../shared/protocol";
+import { BAGUETTE, DEFAULT_PIXELS_PER_POINT, DOWNLOAD, ENDED_EVENT, FRAMES_STREAM, KEY_CODES, PIXELS_PER_POINT_BY_FAMILY, PLUTIL, TYPE_MAX, XCRUN, type Device, type Done, type OpenAnswer, type PicturePoint, type PictureSwipe, type StatusAnswer, type ToolState } from "../shared/protocol";
 import { makeStartStream, type StartStream, type StreamHandle } from "./stream-source";
 
 type Run = { code: number | null; stdout: string; stderr: string };
@@ -51,6 +51,8 @@ export class PreviewHost {
   #session: Session | undefined;
   /** The simulators as last listed, for the scale of a device a touch is sent to. */
   #known: Device[] = [];
+  /** `mainScreenScale` by device type bundle, as read (undefined: it couldn't be). */
+  readonly #profiles = new Map<string, number | undefined>();
   /** How long the exit code is waited for once the output has ended. */
   static readonly EXIT_WAIT_MS = 2000;
 
@@ -73,16 +75,18 @@ export class PreviewHost {
       return { devices: [], problem: err instanceof Error ? err.message : String(err) };
     }
     if (r.code !== 0) return { devices: [], problem: why(r) };
-    const families = await this.#families();
+    const types = await this.#types();
     try {
       const all = (JSON.parse(r.stdout) as { devices?: Record<string, { udid?: unknown; name?: unknown; state?: unknown; deviceTypeIdentifier?: unknown }[]> }).devices ?? {};
       const out: Device[] = [];
       for (const [runtime, list] of Object.entries(all)) {
         for (const d of list) {
           if (typeof d.udid !== "string" || !UDID_RE.test(d.udid) || typeof d.name !== "string") continue;
-          const family = typeof d.deviceTypeIdentifier === "string" ? families.get(d.deviceTypeIdentifier) : undefined;
-          const scale = family === undefined ? undefined : PIXELS_PER_POINT_BY_FAMILY[family];
-          out.push({ udid: d.udid, name: d.name, state: typeof d.state === "string" ? d.state : "", runtime: runtimeName(runtime), scale: scale ?? DEFAULT_PIXELS_PER_POINT, scaleSource: scale === undefined ? "default" : "productFamily" });
+          const type = typeof d.deviceTypeIdentifier === "string" ? types.get(d.deviceTypeIdentifier) : undefined;
+          const read = type === undefined ? undefined : await this.#profileScale(type.bundlePath);
+          const byFamily = type?.family === undefined ? undefined : PIXELS_PER_POINT_BY_FAMILY[type.family];
+          const scale = read ?? byFamily ?? DEFAULT_PIXELS_PER_POINT;
+          out.push({ udid: d.udid, name: d.name, state: typeof d.state === "string" ? d.state : "", runtime: runtimeName(runtime), scale, scaleSource: read !== undefined ? "profile" : byFamily !== undefined ? "productFamily" : "default" });
         }
       }
       this.#known = out;
@@ -92,17 +96,35 @@ export class PreviewHost {
     }
   }
 
-  /** Each device type's product family ("iPhone", "iPad"), by identifier; none when simctl can't say. */
-  async #families(): Promise<Map<string, string>> {
-    const out = new Map<string, string>();
+  /** Each device type's product family ("iPhone", "iPad") and bundle folder, by identifier; none when simctl can't say. */
+  async #types(): Promise<Map<string, { family?: string; bundlePath?: string }>> {
+    const out = new Map<string, { family?: string; bundlePath?: string }>();
     try {
       const r = await this.#api.outside.run(XCRUN, ["simctl", "list", "devicetypes", "-j"], { timeoutMs: SHORT_MS });
       if (r.code !== 0) return out;
-      for (const t of (JSON.parse(r.stdout) as { devicetypes?: { identifier?: unknown; productFamily?: unknown }[] }).devicetypes ?? []) {
-        if (typeof t.identifier === "string" && typeof t.productFamily === "string") out.set(t.identifier, t.productFamily);
+      for (const t of (JSON.parse(r.stdout) as { devicetypes?: { identifier?: unknown; productFamily?: unknown; bundlePath?: unknown }[] }).devicetypes ?? []) {
+        if (typeof t.identifier !== "string") continue;
+        out.set(t.identifier, {
+          ...(typeof t.productFamily === "string" ? { family: t.productFamily } : {}),
+          ...(typeof t.bundlePath === "string" && t.bundlePath.startsWith("/") && t.bundlePath.endsWith(".simdevicetype") && !t.bundlePath.includes("\0") ? { bundlePath: t.bundlePath } : {}),
+        });
       }
     } catch { /* the default scale stands */ }
     return out;
+  }
+
+  /** The device type's own `mainScreenScale`, read from its profile.plist by plutil; none when it can't be read. Kept per type. */
+  async #profileScale(bundlePath: string | undefined): Promise<number | undefined> {
+    if (bundlePath === undefined) return undefined;
+    if (this.#profiles.has(bundlePath)) return this.#profiles.get(bundlePath);
+    let scale: number | undefined;
+    try {
+      const r = await this.#api.outside.run(PLUTIL, ["-extract", "mainScreenScale", "raw", "-o", "-", `${bundlePath}/Contents/Resources/profile.plist`], { timeoutMs: SHORT_MS });
+      const n = r.code === 0 ? Number(r.stdout.trim()) : Number.NaN;
+      if (Number.isFinite(n) && n >= 1 && n <= 4) scale = n;
+    } catch { /* the product family's scale stands */ }
+    this.#profiles.set(bundlePath, scale);
+    return scale;
   }
 
   /** Pixels to a point for a device: from the last listing, listing again when the device isn't in it. */

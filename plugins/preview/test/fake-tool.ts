@@ -20,6 +20,7 @@ export function fakeRun(answer: (c: RunCall) => Reply = () => ({})) {
 }
 
 export const IPAD = "7B1C2D3E-4F50-4A61-8B72-93A4B5C6D7E8";
+export const SE = "0D9E8F7A-6B5C-4D3E-8F2A-1B0C9D8E7F6A";
 const TYPE = "com.apple.CoreSimulator.SimDeviceType.";
 
 /** `simctl list devices -j`'s answer for two phones (one booted) and a tablet. */
@@ -29,6 +30,7 @@ export const SIMCTL_LIST = JSON.stringify({
       { udid: UDID, name: "iPhone 17", state: "Booted", isAvailable: true, deviceTypeIdentifier: `${TYPE}iPhone-17` },
       { udid: "11111111-2222-3333-4444-555555555555", name: "iPhone 17 Pro", state: "Shutdown", isAvailable: true, deviceTypeIdentifier: `${TYPE}iPhone-17-Pro` },
       { udid: IPAD, name: "iPad Pro 11-inch", state: "Booted", isAvailable: true, deviceTypeIdentifier: `${TYPE}iPad-Pro-11-inch` },
+      { udid: SE, name: "iPhone SE (3rd generation)", state: "Shutdown", isAvailable: true, deviceTypeIdentifier: `${TYPE}iPhone-SE-3rd-generation` },
     ],
   },
 });
@@ -38,12 +40,24 @@ export const SIMCTL_TYPES = JSON.stringify({
   devicetypes: [
     { identifier: `${TYPE}iPhone-17`, name: "iPhone 17", productFamily: "iPhone", bundlePath: "/Xcode/iPhone 17.simdevicetype" },
     { identifier: `${TYPE}iPhone-17-Pro`, name: "iPhone 17 Pro", productFamily: "iPhone", bundlePath: "/Xcode/iPhone 17 Pro.simdevicetype" },
+    { identifier: `${TYPE}iPhone-SE-3rd-generation`, name: "iPhone SE (3rd generation)", productFamily: "iPhone", bundlePath: "/Xcode/iPhone SE 3.simdevicetype" },
     { identifier: `${TYPE}iPad-Pro-11-inch`, name: "iPad Pro 11-inch", productFamily: "iPad", bundlePath: "/Xcode/iPad Pro.simdevicetype" },
   ],
 });
 
-/** What xcrun prints for the two listings, by the arguments. */
-export const simctlAnswer = (c: RunCall): Reply => (c.program === "xcrun" && c.args[1] === "list" ? { stdout: c.args[2] === "devicetypes" ? SIMCTL_TYPES : SIMCTL_LIST } : {});
+/** `mainScreenScale` as plutil prints it, by device type bundle (a real number prints with decimals). */
+const PROFILE_SCALE: Record<string, string> = { "/Xcode/iPhone 17.simdevicetype": "3.000000", "/Xcode/iPhone 17 Pro.simdevicetype": "3.000000", "/Xcode/iPhone SE 3.simdevicetype": "2.000000", "/Xcode/iPad Pro.simdevicetype": "2.000000" };
+
+/** What xcrun prints for the two listings, and plutil for a device type's profile, by the arguments. */
+export const simctlAnswer = (c: RunCall): Reply => {
+  if (c.program === "xcrun" && c.args[1] === "list") return { stdout: c.args[2] === "devicetypes" ? SIMCTL_TYPES : SIMCTL_LIST };
+  if (c.program === "plutil") {
+    const bundle = String(c.args[c.args.length - 1]).replace("/Contents/Resources/profile.plist", "");
+    const v = PROFILE_SCALE[bundle];
+    return v === undefined ? { code: 1, stderr: "no such file" } : { stdout: `${v}\n` };
+  }
+  return {};
+};
 
 /** One AVCC chunk: a 4-byte big-endian length (tag and payload), the tag, the payload. */
 export function chunk(tag: number, payload: Uint8Array): Uint8Array {

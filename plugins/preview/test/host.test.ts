@@ -4,8 +4,8 @@ import { describe, expect, test } from "bun:test";
 import { PreviewHost, type PreviewHostApi } from "../host/index";
 import { CANT_STREAM_YET, makeStartStream, SPAWN_NAME, SPAWNS_ENTRY } from "../host/stream-source";
 import { AVCC_TAG } from "../shared/avcc";
-import { BAGUETTE, ENDED_EVENT, FRAMES_STREAM, XCRUN } from "../shared/protocol";
-import { bytes, chunk, fakeRun, fakeStream, fakeStreams, IPAD, simctlAnswer, UDID } from "./fake-tool";
+import { BAGUETTE, ENDED_EVENT, FRAMES_STREAM, PLUTIL, XCRUN } from "../shared/protocol";
+import { bytes, chunk, fakeRun, fakeStream, fakeStreams, IPAD, SE, simctlAnswer, UDID } from "./fake-tool";
 
 type Download = { state: "absent" | "fetching" | "ready" | "failed"; size: number; got?: number; error?: string };
 
@@ -69,9 +69,10 @@ describe("the simulators", () => {
     const s = await t.host.status();
     expect(t.run.calls[0]).toMatchObject({ program: XCRUN, args: ["simctl", "list", "devices", "available", "-j"] });
     expect(s.devices).toEqual([
-      { udid: UDID, name: "iPhone 17", state: "Booted", runtime: "iOS 26.2", scale: 3, scaleSource: "productFamily" },
-      { udid: "11111111-2222-3333-4444-555555555555", name: "iPhone 17 Pro", state: "Shutdown", runtime: "iOS 26.2", scale: 3, scaleSource: "productFamily" },
-      { udid: IPAD, name: "iPad Pro 11-inch", state: "Booted", runtime: "iOS 26.2", scale: 2, scaleSource: "productFamily" },
+      { udid: UDID, name: "iPhone 17", state: "Booted", runtime: "iOS 26.2", scale: 3, scaleSource: "profile" },
+      { udid: "11111111-2222-3333-4444-555555555555", name: "iPhone 17 Pro", state: "Shutdown", runtime: "iOS 26.2", scale: 3, scaleSource: "profile" },
+      { udid: IPAD, name: "iPad Pro 11-inch", state: "Booted", runtime: "iOS 26.2", scale: 2, scaleSource: "profile" },
+      { udid: SE, name: "iPhone SE (3rd generation)", state: "Shutdown", runtime: "iOS 26.2", scale: 2, scaleSource: "profile" },
     ]);
   });
 
@@ -210,6 +211,29 @@ describe("touch and typing", () => {
     expect(t.run.calls.find((c) => c.program === BAGUETTE)).toMatchObject({ program: BAGUETTE, args: ["tap", "--udid", UDID, "--x", "201", "--y", "437", "--width", "402", "--height", "874"] });
   });
 
+  test("the scale is the device type's own mainScreenScale, read by plutil from its profile.plist: a 2x iPhone is divided by two", async () => {
+    const t = make();
+    await t.host.tap({ udid: SE, x: 374, y: 666, frameWidth: 750, frameHeight: 1334 });
+    expect(t.run.calls.find((c) => c.program === BAGUETTE)?.args).toEqual(["tap", "--udid", SE, "--x", "187", "--y", "333", "--width", "375", "--height", "667"]);
+    const plists = t.run.calls.filter((c) => c.program === PLUTIL).map((c) => c.args.join(" "));
+    expect(plists).toContain("-extract mainScreenScale raw -o - /Xcode/iPhone SE 3.simdevicetype/Contents/Resources/profile.plist");
+    // Each type's profile is read once.
+    expect(new Set(plists).size).toBe(plists.length);
+  });
+
+  test("when the profile can't be read the product family's usual scale stands, and the list says so", async () => {
+    const t = make({ run: fakeRun((c) => (c.program === PLUTIL ? { code: 1, stderr: "denied" } : simctlAnswer(c))) });
+    const s = await t.host.status();
+    expect(s.devices.map((d) => [d.name, d.scale, d.scaleSource])).toEqual([
+      ["iPhone 17", 3, "productFamily"], ["iPhone 17 Pro", 3, "productFamily"], ["iPad Pro 11-inch", 2, "productFamily"], ["iPhone SE (3rd generation)", 3, "productFamily"],
+    ]);
+  });
+
+  test("a scale plutil prints that is no scale is not used", async () => {
+    const t = make({ run: fakeRun((c) => (c.program === PLUTIL ? { stdout: "banana\n" } : simctlAnswer(c))) });
+    expect((await t.host.status()).devices.map((d) => d.scaleSource)).toEqual(["productFamily", "productFamily", "productFamily", "productFamily"]);
+  });
+
   test("a tablet's pixels are divided by two, an iPhone's by three: the scale comes from the device type's product family", async () => {
     const t = make();
     await t.host.tap({ udid: IPAD, x: 820, y: 1180, frameWidth: 1640, frameHeight: 2360 });
@@ -220,7 +244,7 @@ describe("touch and typing", () => {
   test("a device type simctl can't name is read as an iPhone, and the list says the scale was the default", async () => {
     const t = make({ run: fakeRun((c) => (c.args[2] === "devicetypes" ? { code: 1, stderr: "no types" } : simctlAnswer(c))) });
     const s = await t.host.status();
-    expect(s.devices.map((d) => [d.scale, d.scaleSource])).toEqual([[3, "default"], [3, "default"], [3, "default"]]);
+    expect(s.devices.map((d) => [d.scale, d.scaleSource])).toEqual([[3, "default"], [3, "default"], [3, "default"], [3, "default"]]);
   });
 
   test("a swipe is the device-point swipe", async () => {

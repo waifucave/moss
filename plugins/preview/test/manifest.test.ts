@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { validateManifest } from "@waifucave/moss-plugin-sdk";
-import { BAGUETTE, DOWNLOAD, XCRUN } from "../shared/protocol";
+import { BAGUETTE, DOWNLOAD, PLUTIL, XCRUN } from "../shared/protocol";
 import * as host from "../host/index";
 
 const root = join(import.meta.dir, "..");
@@ -46,9 +46,9 @@ describe("moss.json", () => {
     expect(d?.platform).toBe("darwin-arm64");
   });
 
-  test("outside the sandbox it runs xcrun and the tool from its own download, and no server, no capability, no program of its own", () => {
+  test("outside the sandbox it runs xcrun, plutil and the tool from its own download, and no server, no capability, no program of its own", () => {
     expect(manifest.host.process).toBe("own");
-    expect(manifest.host.outside?.programs).toEqual([XCRUN, BAGUETTE]);
+    expect(manifest.host.outside?.programs).toEqual([XCRUN, PLUTIL, BAGUETTE]);
     expect(BAGUETTE).toBe(`download:${DOWNLOAD}/Baguette`);
     expect(manifest.host.outside?.servers).toBeUndefined();
     expect(manifest.host.programs).toBeUndefined();

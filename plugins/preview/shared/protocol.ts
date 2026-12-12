@@ -4,6 +4,8 @@
 export const DOWNLOAD = "baguette";
 export const BAGUETTE = "download:baguette/Baguette";
 export const XCRUN = "xcrun";
+/** The system's property-list reader, for a device type's `mainScreenScale`. */
+export const PLUTIL = "plutil";
 /** The byte stream the host half opens to the panel: baguette's AVCC chunks, as they came. */
 export const FRAMES_STREAM = "frames";
 /** The stream's picture is in pixels, the tool's touches in points. An iPhone's screen is three pixels to a point, an iPad's two; a device whose
@@ -16,9 +18,9 @@ export const KEY_CODES = ["Enter", "Backspace", "Tab", "Escape", "ArrowUp", "Arr
 export const TYPE_MAX = 1024;
 
 /** A simulator as `simctl` lists it. */
-/** `scale`: pixels to a point, from the device type's product family (`scaleSource: "productFamily"`), or the default when the type isn't known.
- *  The type's own `mainScreenScale` (in its profile.plist) would be exact, but reading it needs a program the manifest doesn't name. */
-export interface Device { udid: string; name: string; state: string; runtime: string; scale: number; scaleSource: "productFamily" | "default" }
+/** `scale`: pixels to a point. `scaleSource` says where it came from: the device type's own `mainScreenScale` (`profile`, read with plutil from its
+ *  profile.plist), else its product family's usual (`productFamily`), else the default for a type simctl couldn't name. */
+export interface Device { udid: string; name: string; state: string; runtime: string; scale: number; scaleSource: "profile" | "productFamily" | "default" }
 
 export type ToolState =
   | { kind: "ready" }

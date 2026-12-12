@@ -16,7 +16,7 @@ const text = (key: string) => en.strings[key] ?? `MISSING ${key}`;
 afterEach(cleanup);
 const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 10))));
 
-const READY_STATUS: StatusAnswer = { tool: { kind: "ready" }, devices: [{ udid: UDID, name: "iPhone 17", state: "Booted", runtime: "iOS 26.2", scale: 3, scaleSource: "productFamily" }] };
+const READY_STATUS: StatusAnswer = { tool: { kind: "ready" }, devices: [{ udid: UDID, name: "iPhone 17", state: "Booted", runtime: "iOS 26.2", scale: 3, scaleSource: "profile" }] };
 
 interface Fakes { calls: { name: string; args: any }[]; push(bytes: Uint8Array): Promise<void>; accepted(): string[]; reattach(): Promise<void>; emit(event: string, data: unknown): Promise<void> }
 
@@ -124,7 +124,7 @@ describe("the panel's states", () => {
   });
 
   test("a device that is off has a Boot button; there is no screen to show until it is on", async () => {
-    const f = fakes({ tool: { kind: "ready" }, devices: [{ udid: UDID, name: "iPhone 17", state: "Shutdown", runtime: "iOS 26.2", scale: 3, scaleSource: "productFamily" }] }, STREAMING);
+    const f = fakes({ tool: { kind: "ready" }, devices: [{ udid: UDID, name: "iPhone 17", state: "Shutdown", runtime: "iOS 26.2", scale: 3, scaleSource: "profile" }] }, STREAMING);
     mount(f);
     await flush();
     expect(screen.queryByText(text("preview.show"))).toBeNull();
