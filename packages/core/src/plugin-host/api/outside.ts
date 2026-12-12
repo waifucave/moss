@@ -24,11 +24,12 @@
 // * Everything else the plugin does stays fenced as before.
 import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, resolve, sep } from "node:path";
+import { isAbsolute, join, resolve, sep, win32 } from "node:path";
 import { OUTSIDE_OUTPUT_MAX, OUTSIDE_TIMEOUT_MAX_MS, OUTSIDE_TIMEOUT_MS } from "@waifucave/moss-plugin-sdk/api-calls";
 import { ContractError } from "../../contracts/common";
 import type { PluginRecord } from "../../contracts/plugin-registry";
 import { parseDownloadProgram, type PluginDownloads } from "../../plugin-downloads";
+import { spawnPlan } from "../../agents/process/spawn-plan";
 import type { PluginServers } from "./outside-servers";
 import type { ApiHandlers } from "./router";
 
@@ -82,7 +83,12 @@ const real = (p: string): string => {
     return resolve(p);
   }
 };
-const inside = (p: string, root: string) => p === root || p.startsWith(root.endsWith(sep) ? root : root + sep);
+/** Whether `p` is `root` or inside it. Windows paths compare without regard to case (`C:\Users` is `c:\users`). */
+const inside = (p: string, root: string, windows: boolean = process.platform === "win32") => {
+  const a = windows ? p.toLowerCase() : p;
+  const r = windows ? root.toLowerCase() : root;
+  return a === r || a.startsWith(r.endsWith(sep) ? r : r + sep);
+};
 
 /** The folders a plugin's host process reads outside its sandbox: its manifest's `host.outside.read`, in the user's home,
  *  as real paths; never the MOSS home or anything in it, and never the whole home. */
@@ -101,20 +107,42 @@ export function outsideReadFolders(record: Pick<PluginRecord, "manifest"> | unde
   return [...new Set(out)];
 }
 
+/** What Windows runs by name: `PATHEXT`'s programs MOSS can start (`.exe`, `.com`, and `.cmd`/`.bat` through `cmd.exe`), in its order. */
+function windowsExtensions(pathext: string | undefined): string[] {
+  const listed = (pathext ?? "").split(";").map((e) => e.trim().toLowerCase()).filter((e) => /^\.(exe|com|cmd|bat)$/.test(e));
+  return listed.length > 0 ? [...new Set(listed)] : [".com", ".exe", ".bat", ".cmd"];
+}
+
+/** The value of an environment variable by its name as the platform spells it: on Windows a copy of the environment
+ *  keeps the spelling the system gave (`Path`, not `PATH`), and names are case-insensitive. */
+export function envValue(env: Readonly<Record<string, string | undefined>>, name: string, windows: boolean = process.platform === "win32"): string | undefined {
+  if (!windows) return env[name];
+  const key = Object.keys(env).find((k) => k.toLowerCase() === name.toLowerCase());
+  return key === undefined ? undefined : env[key];
+}
+
 /** Where a named program is: an absolute path as it is; a bare name, the first executable file of that name on `PATH`,
- *  skipping any PATH folder inside one of `skip` (the MOSS home, the plugin's own folder and what it can write). */
-export function findProgram(name: string, path: string | undefined, skip: readonly string[] = []): string | undefined {
-  if (isAbsolute(name)) return name;
+ *  skipping any PATH folder inside one of `skip` (the MOSS home, the plugin's own folder and what it can write).
+ *  On Windows the folders are split on `;`, the name is tried with each of `PATHEXT`'s program extensions (`.exe`,
+ *  `.com`, `.cmd`, `.bat`; one that already has one is tried as it is), and there is no execute bit to look for. */
+export function findProgram(name: string, path: string | undefined, skip: readonly string[] = [], o: { platform?: NodeJS.Platform; pathext?: string } = {}): string | undefined {
+  const windows = (o.platform ?? process.platform) === "win32";
+  if ((windows ? win32 : { isAbsolute }).isAbsolute(name)) return name;
   const roots = skip.map(real);
-  for (const dir of (path ?? "").split(":")) {
-    if (dir === "" || !isAbsolute(dir)) continue;
+  const extensions = windows ? windowsExtensions(o.pathext ?? envValue(process.env, "PATHEXT", true)) : [""];
+  const names = windows ? [...(extensions.some((e) => name.toLowerCase().endsWith(e)) ? [name] : []), ...extensions.map((e) => name + e)] : [name];
+  for (const raw of (path ?? "").split(windows ? ";" : ":")) {
+    const dir = windows ? raw.trim().replace(/^"(.*)"$/, "$1") : raw;
+    if (dir === "" || !(windows ? win32 : { isAbsolute }).isAbsolute(dir)) continue;
     const d = real(dir);
-    if (roots.some((r) => inside(d, r))) continue;
-    const at = join(dir, name);
-    try {
-      const st = statSync(at);
-      if (st.isFile() && (st.mode & 0o111) !== 0) return at;
-    } catch { /* not here */ }
+    if (roots.some((r) => inside(d, r, windows))) continue;
+    for (const n of names) {
+      const at = join(dir, n);
+      try {
+        const st = statSync(at);
+        if (st.isFile() && (windows || (st.mode & 0o111) !== 0)) return at;
+      } catch { /* not here */ }
+    }
   }
   return undefined;
 }
@@ -142,7 +170,7 @@ async function capped(stream: ReadableStream<Uint8Array> | null | undefined, max
  *  without MOSS's own variables. */
 export function userEnv(): Record<string, string> {
   const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(MOSS|WAIFUCAVE)_/.test(k)) env[k] = v;
+  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !(process.platform === "win32" ? /^(MOSS|WAIFUCAVE)_/i : /^(MOSS|WAIFUCAVE)_/).test(k)) env[k] = v;
   return env;
 }
 
@@ -189,7 +217,7 @@ export function outsideApi(o: {
       if (inside(real(cwd), moss)) throw new ContractError("refused", `outside.run doesn't run a program in MOSS's own folder (${opts.cwd as string})`);
       const timeoutMs = typeof opts.timeoutMs === "number" && Number.isFinite(opts.timeoutMs) ? Math.min(OUTSIDE_TIMEOUT_MAX_MS, Math.max(1_000, Math.floor(opts.timeoutMs))) : OUTSIDE_TIMEOUT_MS;
       const env = userEnv();
-      const { at } = resolveOutsideProgram(program, ctx, { mossHome: o.mossHome, path: o.path?.() ?? env.PATH, writable: o.writable?.(ctx.pluginId) ?? [], ...(o.downloads !== undefined ? { downloads: o.downloads } : {}) });
+      const { at } = resolveOutsideProgram(program, ctx, { mossHome: o.mossHome, path: o.path?.() ?? envValue(env, "PATH"), writable: o.writable?.(ctx.pluginId) ?? [], ...(o.downloads !== undefined ? { downloads: o.downloads } : {}) });
       // `closeInputAfter`: the program's input stays open after `input` is written, until its output holds this text.
       const closeAfter = opts.closeInputAfter;
       if (closeAfter !== undefined) {
@@ -198,7 +226,15 @@ export function outsideApi(o: {
       }
       let timedOut = false;
       const held = typeof closeAfter === "string";
-      const child = Bun.spawn([at, ...(argv as string[])], {
+      // A `.cmd` or `.bat` (an npm bin's shim) runs through `cmd.exe` with each part quoted, as every other program MOSS starts does.
+      let plan: ReturnType<typeof spawnPlan>;
+      try {
+        plan = spawnPlan(at, argv as string[]);
+      } catch (err) {
+        throw new ContractError("invalid", `outside.run can't pass ${program} those arguments: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      const child = Bun.spawn([plan.file, ...plan.args], {
+        windowsVerbatimArguments: plan.verbatim,
         cwd, env, stdin: held ? "pipe" : typeof opts.input === "string" ? new TextEncoder().encode(opts.input) : "ignore", stdout: "pipe", stderr: "pipe",
       });
       const timer = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, timeoutMs);

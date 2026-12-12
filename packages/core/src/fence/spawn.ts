@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import { AgentJob } from "../platform/win-job";
 import { noteSpawned } from "../auth/moss-caller";
+import { findGitBash, type GitBashSources } from "./git-bash";
 import type { Caller, Os } from "@waifucave/moss-protocol";
 
 export interface FencedRun {
@@ -121,11 +122,11 @@ export function hookSpawner(os: Os, fenced: FencedSpawner = FENCED_SPAWN_NOT_YET
   return os === "macos" ? fenced : RUN_AS_USER;
 }
 
-/** Windows: Git Bash from its two standard installs (for all users, then for this user), for hooks written for
- *  Claude Code; never found through PATH, which a bot's Bash could change. Else `cmd` (the controller's ruling). */
-export function windowsHookShell(env: Readonly<Record<string, string | undefined>> = process.env, exists: (path: string) => boolean = existsSync): { shell: RunShell; argv: (command: string) => string[] } {
-  const places = [env.ProgramFiles && win32.join(env.ProgramFiles, "Git", "bin", "bash.exe"), env.LOCALAPPDATA && win32.join(env.LOCALAPPDATA, "Programs", "Git", "bin", "bash.exe")];
-  const bash = places.find((p): p is string => typeof p === "string" && exists(p));
+/** Windows: Git Bash by the one lookup (`findGitBash`: the setting `gitBashPath`, the two standard installs, the registry's
+ *  install folder, Scoop), for hooks written for Claude Code; never found through PATH, which a bot's Bash could change.
+ *  Else `cmd` (the controller's ruling). */
+export function windowsHookShell(env: Readonly<Record<string, string | undefined>> = process.env, exists: (path: string) => boolean = existsSync, sources?: GitBashSources): { shell: RunShell; argv: (command: string) => string[] } {
+  const bash = findGitBash(env, exists, sources);
   if (bash) return { shell: "git-bash", argv: (command) => [bash, "-c", command] };
   const cmd = env.SystemRoot ? win32.join(env.SystemRoot, "System32", "cmd.exe") : "cmd.exe";
   return { shell: "cmd", argv: (command) => [cmd, "/d", "/s", "/c", `"${command}"`] };
