@@ -105,8 +105,8 @@ darwinDescribe("a bot's Bash command under the real process holder (macOS)", () 
       const r = results.find((x) => x.name === "Bash");
       console.log(`bash exit 3 under the real holder: ${JSON.stringify(r)?.slice(0, 300)}`);
       expect(r).toBeDefined();
-      expect(r!.isError).toBe(true);
-      expect(r!.content).toMatch(/exit code:? ?3/i);
+      // One assertion, so a failure prints the whole result (the error mark and the text) in its message.
+      expect(r).toMatchObject({ isError: true, content: expect.stringMatching(/exit code:? ?3/i) });
       expect(cards).toEqual([]);
     } finally {
       await driver.stop().catch(() => {});
