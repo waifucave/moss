@@ -5,13 +5,13 @@
 //
 // The shell hands it where `main` is (`route`) and a way to go elsewhere (`navigate`): B's catalog gives `sidebar` no
 // props, so how the sidebar moves the shell is a question for B and E.
-import type { SessionView } from "@waifucave/moss-plugin-sdk";
+import type { ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
 import { fieldText } from "./local";
 import { Spot, useCore, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState } from "react";
 import { Sidebar } from "./Sidebar";
 import { S } from "./strings";
-import type { AgentStatus, AppGlyph, SidebarApp, SidebarProject, SidebarRoute } from "./types";
+import type { AgentStatus, AppGlyph, LinkState, SidebarApp, SidebarProject, SidebarRoute } from "./types";
 
 /** `main`'s route, as the shell holds it. */
 export interface ShellRoute {
@@ -84,6 +84,14 @@ export function agentStatus(s: SessionView): AgentStatus {
   }
 }
 
+/** The link banner from the computers list: the chosen main's mark (`isMain`, the computer that runs the bots: the lease's
+ *  holder while it holds, else the chosen main) on a computer that is not this one and is not online means the main can't be
+ *  confirmed now. This computer, or an online main, or no main mark (a single computer): no banner. */
+export function linkOf(computers: readonly { name: string; isMain: boolean; state: string; link?: string }[]): LinkState | undefined {
+  const main = computers.find((c) => c.isMain && c.link !== "self");
+  return main !== undefined && main.state !== "online" ? { state: "unreachable", main: main.name } : undefined;
+}
+
 /** A session that has been archived leaves the sidebar's lists (the Archive page is where it lives). One that has stopped or
  *  failed stays, marked, so what ended and what went wrong are seen. */
 export function leftTheList(s: SessionView): boolean {
@@ -112,10 +120,20 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     else setOwnCollapsed(v);
   };
   const [account, setAccount] = useState<{ name: string; detail?: string }>({ name: "" });
+  const [link, setLink] = useState<LinkState | undefined>(undefined);
   const core = useCore();
 
   useEffect(() => {
     let live = true;
+    // The link to the main computer: its mark on the computers list, read once and kept by the watch (`computers.read`).
+    const known = new Map<string, ComputerView>();
+    const showLink = (): void => setLink(linkOf([...known.values()]));
+    void api.computers?.list?.().then((all) => { if (!live) return; for (const c of all) known.set(c.name, c); showLink(); }, () => undefined);
+    const stopComputers = api.computers?.watch?.((c: ComputerView) => {
+      for (const [k, v] of known) if (v.device === c.device && k !== c.name) known.delete(k);
+      known.set(c.name, c);
+      showLink();
+    });
     // The account row: who is signed in, and which computer this is.
     void Promise.all([core?.call("account.status", {}).catch(() => undefined), api.computers?.list?.().catch(() => [])]).then(([a, computers]) => {
       if (!live) return;
@@ -151,6 +169,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       live = false;
       if (timer !== undefined) clearTimeout(timer);
       stop?.();
+      stopComputers?.();
     };
   }, [api, core]);
 
@@ -199,6 +218,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       apps={apps}
       renderAppBadge={(app) => (app.badgeRef !== undefined ? <Spot name="sidebar.app" only={app.badgeRef} props={{}} /> : null)}
       account={account}
+      {...(link ? { link } : {})}
       onNew={() => go({ kind: "new" })}
       onNewSession={() => go({ kind: "new" })}
       {...(core ? { onDeleteSession: (id: string) => void (core.call as (m: string, p: unknown) => Promise<unknown>)("session.delete", { id }).catch(() => undefined) } : {})}
