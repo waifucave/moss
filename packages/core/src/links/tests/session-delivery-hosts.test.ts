@@ -15,6 +15,10 @@ import { ALPHA_FOLDER, boot, pluginFromFolder, removeTemps, tempDir } from "../.
 import { AGENT_MESSAGE_LABEL, AGENT_REPORT_LABEL, OUTBOUND_DELIVERY_EVENT, outboxHooks, placedAgentMessage } from "../../bots/wiring";
 import { linkBotRelay, linkDeliverySender, mountSessionDelivery, mountSessionDoors, outboxRelay, sessionDeliveryCheck } from "../bot-relay";
 import { LinkOutbox } from "../outbox";
+import { mountUserMessageRelay, relayUserMessage } from "../relay";
+import { PEER_SESSION_DELIVER, peerSessionMethods, sessionsMethods } from "../../bots/rpc";
+import { allowedMethods, SESSIONS_METHODS, type Caller } from "@waifucave/moss-protocol";
+import { readdirSync } from "node:fs";
 import { projectRecords } from "../../sessions/wire";
 import { botToolDefs } from "../../bots/tools";
 import { makeLinkCluster } from "../testing";
@@ -32,7 +36,7 @@ const alphaOn = (runner: string) => (self: string): MainComputer => ({
   self, runner: () => runner, main: () => runner, runsHere: () => self === runner, epoch: () => undefined, release: async () => {}, watch: () => () => {},
 });
 
-type Name = "Studio" | "Laptop" | "Desk";
+type Name = "Studio" | "Laptop" | "Desk" | "Rogue";
 /** Which of the session doors a computer serves: both, only the delivery's (an older MOSS, from before the stop's), none
  *  (its doors aren't up). */
 type Doors = "both" | "deliver" | "none";
@@ -42,8 +46,9 @@ async function twoComputers() {
 }
 
 /** `windowMs`: how long a message or a stop is tried for a computer out of reach (short here; 30 s in MOSS). */
-async function computers<N extends Name>(names: readonly N[], o: { runner?: Name; doors?: Partial<Record<N, Doors>>; peerAgents?: Partial<Record<N, Map<string, { device: string; bot?: string }>>>; windowMs?: number } = {}) {
-  const c = await makeLinkCluster(names, { clock: wall, transport: { failFastMs: 100, dialTimeoutMs: 200 } });
+async function computers<N extends Name>(names: readonly N[], o: { runner?: Name; doors?: Partial<Record<N, Doors>>; peerAgents?: Partial<Record<N, Map<string, { device: string; bot?: string }>>>; windowMs?: number; pairOnly?: readonly (readonly [N, N])[] } = {}) {
+  const c = await makeLinkCluster(names, { clock: wall, pairAll: o.pairOnly === undefined, transport: { failFastMs: 100, dialTimeoutMs: 200 } });
+  for (const [a, b] of o.pairOnly ?? []) await c.pair(a, b);
   stops.push(() => c.close());
   const clock = new FakeClock();
   const plugins = (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs;
@@ -70,7 +75,11 @@ async function computers<N extends Name>(names: readonly N[], o: { runner?: Name
         check: sessionDeliveryCheck({ host: b.host, bots: b.bots, computer: () => name }),
       }));
     }
-    return { ...b, dev, outbox };
+    // The person's own message from this computer's app, and the door other computers' relays of it come in by (as the daemon's peer role does).
+    const methods = sessionsMethods({ home, computer: name, bots: b.bots, host: b.host, clock, localDevice: dev.id });
+    const peer = peerSessionMethods({ bots: b.bots, host: b.host, clock: wall, devices: dev.registry });
+    stops.push(mountUserMessageRelay(dev.transport, dev.registry, (params, from) => peer["peer.session.send"]!(params, { caller: { kind: "peer", device: from } }) as Promise<{ seq: number }>));
+    return { ...b, dev, outbox, home, methods, peer };
   };
   const sides = new Map<N, Awaited<ReturnType<typeof side>>>();
   for (const name of names) sides.set(name, await side(name));
@@ -358,6 +367,167 @@ describe("the person's message to a session another computer runs", () => {
     const err = await w.laptop.host.sendUser("c_project1", typed).catch((e: unknown) => e);
     expect((err as Error).message).toBe("Not delivered: Project runs on Studio; send it there.");
     expect(w.laptop.host.history("c_project1")).toHaveLength(before);
+  });
+});
+
+describe("the person's own message, relayed to the computer that runs the session", () => {
+  const M = SESSIONS_METHODS;
+  const theApp: Caller = { kind: "user", client: "app" };
+  const aPhone: Caller = { kind: "user", client: "ios", device: "phone00000000000000" };
+  type Side = { methods: Record<string, (p: unknown, ctx: { caller: Caller }) => Promise<unknown>> };
+  const sendFrom = (side: Side, id: string, text: string, clientMessageId: string, caller: Caller = theApp) =>
+    side.methods[M.sessionSend.name]!({ id, message: { text, clientMessageId } }, { caller }) as Promise<{ seq: number }>;
+  const heard = (host: { history(id: string): readonly { type: string; input?: unknown }[] }, id: string) =>
+    host.history(id).flatMap((x) => (x.type === "input" && (x.input as { from?: string }).from === "user" ? [(x.input as { text: string }).text] : []));
+  const spoken = (d: FakeSessionDriver) => d.turns.map((t) => (t.input as { text: string }).text);
+  const outboxFiles = (home: string) => readdirSync(join(home, "run", "outbox")).filter((n) => n.endsWith(".json") && n !== "wrote.json");
+  const asRelay = (w: { laptop: { dev: { id: string } } }) => ({ kind: "peer", device: w.laptop.dev.id }) as Caller;
+
+  test("a message to a coding session another of his computers runs is delivered there once", async () => {
+    const w = await twoComputers();
+    const first = await sendFrom(w.laptop, "c_project1", "run the tests", "m-1");
+    await flush();
+    expect(spoken(w.driver)).toEqual(["run the tests"]);
+    // The same message sent again (its id is the same) lands nowhere new and answers the first.
+    expect(await sendFrom(w.laptop, "c_project1", "run the tests", "m-1")).toEqual(first);
+    await flush();
+    expect(spoken(w.driver)).toEqual(["run the tests"]);
+    expect(heard(w.studio.host, "c_project1")).toEqual(["run the tests"]);
+    // Nothing is written into Laptop's copy by the send, and nothing waits or is kept on Laptop.
+    expect(heard(w.laptop.host, "c_project1")).toEqual([]);
+    expect(w.laptop.outbox.waiting).toBe(0);
+    expect(outboxFiles(w.laptop.home)).toEqual([]);
+    // It arrived as the other computer's relay of the person's words, which Studio's own level and cards then govern.
+    expect(w.studio.host.history("c_project1").some((x) => x.type === "input" && (x.input as { relayed?: { by: string } }).relayed?.by === w.laptop.dev.id)).toBe(true);
+  });
+
+  test("a phone's message to a coding session another of his computers runs is delivered there once, as it is to a bot's conversation", async () => {
+    const w = await twoComputers();
+    await sendFrom(w.laptop, "c_project1", "from the phone", "m-phone", aPhone);
+    await sendFrom(w.laptop, "c_project1", "from the phone", "m-phone", aPhone);
+    await flush();
+    expect(spoken(w.driver)).toEqual(["from the phone"]);
+    // A phone's own connection never has the relay door: it is the computers' alone.
+    expect(allowedMethods("remote").has("peer.session.send")).toBe(false);
+    expect(allowedMethods("web").has("peer.session.send")).toBe(false);
+  });
+
+  test("a message to an agent another of his computers runs is delivered there once", async () => {
+    const w = await twoComputers();
+    const agent = new FakeSessionDriver();
+    w.studio.host.open({ id: "a_helper1", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", title: "helper", backend: "fake" }, agent);
+    w.laptop.host.ingest(w.studio.host.get("a_helper1")!, w.studio.host.history("a_helper1"), { from: w.studio.dev.id, late: false });
+    await sendFrom(w.laptop, "a_helper1", "go on with the second part", "m-agent");
+    await sendFrom(w.laptop, "a_helper1", "go on with the second part", "m-agent");
+    await flush();
+    expect(spoken(agent)).toEqual(["go on with the second part"]);
+    expect(heard(w.studio.host, "a_helper1")).toEqual(["go on with the second part"]);
+  });
+
+  test("a message to a stopped agent another of his computers keeps resumes it on its keeper, once", async () => {
+    const w = await computers(["Studio", "Laptop"]);
+    const second = new FakeSessionDriver();
+    w.studio.host.setResumer(async (view) => { w.studio.host.reopenStopped(view.id, second); return true; });
+    await w.studio.host.stop("c_project1", "stopped");
+    w.laptop.host.ingest(w.studio.host.get("c_project1")!, w.studio.host.history("c_project1"), { from: w.studio.dev.id, late: false });
+    expect(w.laptop.host.get("c_project1")?.status).toBe("stopped");
+    await sendFrom(w.laptop, "c_project1", "please go on", "m-resume");
+    await sendFrom(w.laptop, "c_project1", "please go on", "m-resume");
+    await flush();
+    expect(spoken(second)).toEqual(["please go on"]);
+    expect(w.studio.host.get("c_project1")?.status).not.toBe("stopped");
+    expect(heard(w.studio.host, "c_project1")).toEqual(["please go on"]);
+    expect(heard(w.laptop.host, "c_project1")).toEqual([]);
+  });
+
+  test("a side thread takes no message from the person, here or relayed: the same words, nothing written", async () => {
+    const w = await twoComputers();
+    const side = new FakeSessionDriver();
+    w.studio.host.open({ id: "t_check01", kind: "side-thread", bot: "alpha", computer: "Studio", title: "Check" }, side);
+    w.laptop.host.ingest(w.studio.host.get("t_check01")!, w.studio.host.history("t_check01"), { from: w.studio.dev.id, late: false });
+    const sender = await sendFrom(w.laptop, "t_check01", "hello", "m-side").catch((e: unknown) => e);
+    expect((sender as Error).message).toBe("a side thread takes no messages from the user");
+    // Asked of the computer that runs it directly, it answers the same.
+    const params = { id: "t_check01", message: { text: "hello", clientMessageId: "m-side-2" }, device: w.laptop.dev.id, sentAt: wall.now() };
+    const receiver = await relayUserMessage(w.laptop.dev.transport, w.studio.dev.id, params).catch((e: unknown) => e);
+    expect(String((receiver as Error).message)).toContain("a side thread takes no messages from the user");
+    await flush();
+    expect(heard(w.studio.host, "t_check01")).toEqual([]);
+    expect(heard(w.laptop.host, "t_check01")).toEqual([]);
+    expect(side.turns).toEqual([]);
+  });
+
+  test("a relayed message from a device that is not one of his paired computers is refused, and nothing is written", async () => {
+    const w = await computers(["Studio", "Laptop", "Rogue"], { pairOnly: [["Studio", "Laptop"]] });
+    const params = { id: "c_project1", message: { text: "let me in", clientMessageId: "m-rogue" }, device: w.laptop.dev.id, sentAt: wall.now() };
+    // It has no link to Studio at all.
+    const err = await relayUserMessage(w.at("Rogue").dev.transport, w.studio.dev.id, params).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    // And what the door itself is handed from a device its registry doesn't hold is refused too.
+    const direct = await w.studio.peer["peer.session.send"]!(params, { caller: { kind: "peer", device: w.at("Rogue").dev.id } }).catch((e: unknown) => e);
+    expect((direct as Error).message).toContain("comes only from a paired computer");
+    await flush();
+    expect(heard(w.studio.host, "c_project1")).toEqual([]);
+    expect(w.driver.turns).toEqual([]);
+  });
+
+  test("a relayed message from a revoked computer is refused, and nothing is written", async () => {
+    const w = await twoComputers();
+    await w.studio.dev.registry.revoke(w.laptop.dev.id);
+    const params = { id: "c_project1", message: { text: "still me", clientMessageId: "m-revoked" }, device: w.laptop.dev.id, sentAt: wall.now() };
+    const direct = await w.studio.peer["peer.session.send"]!(params, { caller: asRelay(w) }).catch((e: unknown) => e);
+    expect((direct as Error).message).toContain("comes only from a paired computer");
+    const sent = await sendFrom(w.laptop, "c_project1", "still me", "m-revoked-2").catch((e: unknown) => e);
+    expect(sent).toBeInstanceOf(Error);
+    await flush();
+    expect(heard(w.studio.host, "c_project1")).toEqual([]);
+    expect(w.driver.turns).toEqual([]);
+  });
+
+  test("a computer removed from his computers is not delivered to, and says so", async () => {
+    const w = await twoComputers();
+    await w.laptop.dev.registry.revoke(w.studio.dev.id);
+    const err = await sendFrom(w.laptop, "c_project1", "anyone?", "m-removed").catch((e: unknown) => e);
+    expect((err as Error).message).toBe("Studio was removed from your computers");
+    expect(heard(w.studio.host, "c_project1")).toEqual([]);
+  });
+
+  test("when the computer running it is off the answer is Not delivered after the window, and nothing is held", async () => {
+    const w = await twoComputers();
+    w.c.net.partition(w.studio.dev.key.publicKey);
+    const at = Date.now();
+    const err = await sendFrom(w.laptop, "c_project1", "are you there", "m-off").catch((e: unknown) => e);
+    expect((err as { data?: { code?: string } }).data?.code).toBe("computer_offline");
+    expect((err as Error).message).toBe("Not delivered: Studio is off");
+    expect(Date.now() - at).toBeLessThan(3_000);
+    expect(w.laptop.outbox.waiting).toBe(0);
+    expect(outboxFiles(w.laptop.home)).toEqual([]);
+    expect(heard(w.laptop.host, "c_project1")).toEqual([]);
+    // Studio comes back: it never lands.
+    w.c.net.heal(w.studio.dev.key.publicKey);
+    await Bun.sleep(500);
+    expect(w.driver.turns).toEqual([]);
+    expect(heard(w.studio.host, "c_project1")).toEqual([]);
+  });
+
+  test("a computer that comes back within the window takes the message once", async () => {
+    const w = await computers(["Studio", "Laptop"], { windowMs: 5_000 });
+    w.c.net.partition(w.studio.dev.key.publicKey);
+    const sent = sendFrom(w.laptop, "c_project1", "hello again", "m-back");
+    await Bun.sleep(300);
+    w.c.net.heal(w.studio.dev.key.publicKey);
+    expect((await sent).seq).toBeGreaterThanOrEqual(0);
+    await flush();
+    expect(spoken(w.driver)).toEqual(["hello again"]);
+    expect(outboxFiles(w.laptop.home)).toEqual([]);
+  });
+
+  test("a session that runs on the sending computer takes the message as before, with no relay", async () => {
+    const w = await twoComputers();
+    await sendFrom(w.studio, "c_project1", "here", "m-here");
+    await flush();
+    expect(spoken(w.driver)).toEqual(["here"]);
+    expect(w.studio.host.history("c_project1").some((x) => x.type === "input" && (x.input as { relayed?: unknown }).relayed !== undefined)).toBe(false);
   });
 });
 

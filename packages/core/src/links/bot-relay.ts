@@ -3,6 +3,11 @@
 //
 // * **The user's message** goes as `peer.session.send` (relay.ts), as its device sent it, signature and all; the
 //   computer running the bot checks the signature and decides whether the turn is the user's.
+//   The same door takes the person's message for any other session the receiving computer runs (an agent, a coding session;
+//   a side thread answers as it does the person's own message there, that it takes none): only from a paired, unrevoked
+//   computer of his, with the same checks (rpc.ts `peerSessionMethods`). The sender tries it through the offline window like
+//   any message (outbox.ts `sendUser`: in memory, never written or held, every try the same params) and is told "Not delivered:
+//   <computer> is off" past it; a bot's conversation still goes at once and is kept as a draft.
 // * **Another session's message** (a bot's `SendMessage`, a routine's result, an agent's report) goes as the link's own
 //   `link.session.deliver`. The receiver takes it only from a paired computer, and only as what it says it is (a bot's
 //   or a routine's message is never the user's: lane D's host keeps `originOf`):
@@ -54,6 +59,9 @@ const DELIVERY_TIMEOUT_MS = 30_000;
 export interface LinkBotRelay {
   sendUser(computer: string, session: string, p: { message: RelayParams["message"]; device: string; sentAt: number }): Promise<{ seq: number }>;
   deliver(computer: string, session: string, input: DeliveredInput): Promise<{ disposition: Disposition; seq: number }>;
+  /** The person's message to a session other than a bot's conversation that runs on `computer` (an agent, a coding session):
+   *  tried through the offline window and then refused "Not delivered: <computer> is off" (outbox.ts `sendUser`); never held. */
+  sendUserToSession?(computer: string, session: string, p: { message: RelayParams["message"]; device: string; sentAt: number }): Promise<{ seq: number }>;
 }
 
 /** The device a computer's tree name names, among the paired computers. */
@@ -77,6 +85,18 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
       const link = await o.transport.connect(device(computer));
       return link.request<{ disposition: Disposition; seq: number }>(SESSION_DELIVER, { id: session, computer: o.self(), deliveryId: x.deliveryId, input: wireInput(input), ...(x.fence ? { fence: x.fence } : {}) }, { timeoutMs });
     },
+    async sendUser(computer, session, p) {
+      const link = await o.transport.connect(device(computer));
+      try {
+        return await link.request<{ seq: number }>(DEVICES_METHODS.peerSessionDeliver.name, relayParams(session, p));
+      } catch (err) {
+        // An older MOSS takes this door for a bot's conversation only, and says so.
+        if (err instanceof ContractError && err.code === "refused" && err.message.includes("reaches only a bot's main conversation")) {
+          throw new ContractError("refused", `Not delivered: ${computer}'s MOSS is older and can't take a message for ${session} from another computer; update MOSS on ${computer}, then send it again`);
+        }
+        throw err;
+      }
+    },
     async stop(computer, session, reason, x) {
       const link = await o.transport.connect(device(computer));
       try {
@@ -96,6 +116,13 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
       }
     },
   };
+}
+
+/** The params of one relay of the person's message (the same on every try; checked as `relayUserMessage` checks them). */
+function relayParams(session: string, p: { message: RelayParams["message"]; device: string; sentAt: number }): RelayParams {
+  const parsed = DEVICES_METHODS.peerSessionDeliver.params.safeParse({ id: session, message: p.message, device: p.device, sentAt: p.sentAt });
+  if (!parsed.success) throw new ContractError("invalid", "peer.session.send: bad params");
+  return parsed.data;
 }
 
 /** The receiving transport's own answer that it serves no `method` (links/transport.ts `serve`). */
@@ -367,6 +394,7 @@ export function outboxRelay(relay: LinkBotRelay, outbox: LinkOutbox | undefined)
   if (outbox === undefined) return relay;
   return {
     sendUser: (computer, session, p) => relay.sendUser(computer, session, p),
+    sendUserToSession: (computer, session, p) => outbox.sendUser(computer, session, p),
     deliver: (computer, session, input) => outbox.deliver(computer, session, input),
     stop: (computer, session, reason, o) => outbox.stop(computer, session, reason, o),
     attach: (hooks) => outbox.attach(hooks),

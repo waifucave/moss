@@ -24,6 +24,8 @@
 //   arrived". A stop's refusal says the session may still be running there. Such a message found on the drive at a start
 //   goes on as any other (one that may have landed then), refused only if its computer is off past the window, its
 //   sender told once the bot side is in; one held on a busy or lease lane for a computer that is on stays queued.
+//   The person's own message to such a session (`sendUser`) uses the same window and answers but is never an entry: nothing of it is
+//   written, held or sent again after a restart.
 // * **Retried.** An entry that couldn't go (the computer is off or still starting, the link dropped, the answer never
 //   came, the receiver doesn't have the sending session's copy yet) is tried again when that computer's link comes back,
 //   and on a backoff (1 s doubling to a minute) while anything waits. No timer runs while the outbox is empty. The
@@ -54,6 +56,7 @@ import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { DeliveredInput, Disposition } from "../contracts/session-host";
 import { removeFileDurably, writeJsonAtomic } from "../sessions/atomic-file";
 import type { CallFence } from "./peer-call";
+import type { RelayParams } from "./relay";
 import { SESSION_ID_PREFIX } from "../sessions/ids";
 
 /** A delivery id as the protocol carries it (`DeliveryId`). */
@@ -197,7 +200,12 @@ function finalReason(err: unknown, session: string): string {
 export interface DeliverySender {
   deliver(computer: string, session: string, input: DeliveredInput, o: { deliveryId: string; fence?: CallFence }): Promise<{ disposition: Disposition; seq: number }>;
   stop(computer: string, session: string, reason: string | undefined, o: { deliveryId: string; fence?: CallFence; seenSeq?: number }): Promise<{ stopped: boolean }>;
+  /** One try of the person's own message to a session that runs on `computer` (`peer.session.send`, links/bot-relay.ts). */
+  sendUser?(computer: string, session: string, p: UserRelayParams): Promise<{ seq: number }>;
 }
+
+/** What one relay of the person's message carries beside the session: the message as its device sent it (its id, its signature), the device, and the stamp. The same on every try. */
+export type UserRelayParams = Pick<RelayParams, "message" | "device" | "sentAt">;
 
 /** Where an entry goes now: another computer, or this one (a bot's conversation whose runner moved here meanwhile). */
 export type OutboxRoute = { computer: string } | { here: true };
@@ -298,6 +306,8 @@ export class LinkOutbox {
   readonly #trying = new Set<Entry>();
   /** When the backoff's timer fires. */
   #timerAt = 0;
+  /** The person's messages waiting out a computer's window (`sendUser`): woken when that computer's link comes up. */
+  readonly #userWakes = new Set<{ key: string; wake(): void }>();
 
   constructor(o: LinkOutboxOptions) {
     this.#o = o;
@@ -309,6 +319,7 @@ export class LinkOutbox {
       this.#offs.push(o.watchLinks((computer) => {
         // It is back: a later failure starts a new window.
         this.#offSince.delete(computer.toLowerCase());
+        for (const w of [...this.#userWakes]) if (w.key === computer.toLowerCase()) w.wake();
         this.#kick(computer);
       }));
     }
@@ -358,6 +369,52 @@ export class LinkOutbox {
     return answer.ok as { stopped: boolean };
   }
 
+
+  /** The person's own message to `session`, which runs on `computer` (a coding session, an agent; never a bot's
+   *  conversation, which goes at once and is kept as a draft). Tried for a computer out of reach through the same window as a
+   *  message, then refused "Not delivered: <computer> is off". Kept in memory only: nothing of it is written here, held
+   *  or sent again after a restart, since the person is told the answer. Every try carries the same params (the message's own
+   *  id), which the receiver takes once. A try that may have landed is "Not confirmed", never "Not delivered". The receiver's
+   *  own refusal is the answer as it gave it. */
+  async sendUser(computer: string, session: string, p: UserRelayParams): Promise<{ seq: number }> {
+    const send = this.#o.send.sendUser;
+    if (send === undefined) throw new ContractError("refused", `Not delivered: this computer can't send a message to ${computer}`);
+    const key = computer.toLowerCase();
+    const first = this.#o.now();
+    let maybe = false;
+    let delay = this.#o.retryFirstMs ?? OUTBOX_RETRY_FIRST_MS;
+    for (;;) {
+      if (this.#closed) throw new ContractError("closed", `${maybe ? "Not confirmed" : "Not delivered"}: MOSS stopped before ${computer} answered`, { computer, notDelivered: true });
+      try {
+        const r = await send.call(this.#o.send, computer, session, p);
+        this.#offSince.delete(key);
+        return r;
+      } catch (err) {
+        const kind = failureOf(err);
+        if (kind === "final") throw err;
+        if (mayHaveLanded(err)) maybe = true;
+        const now = this.#o.now();
+        if (kind === "computer" && !this.#offSince.has(key)) this.#offSince.set(key, now);
+        const deadline = (kind === "computer" ? this.#offSince.get(key)! : first) + this.#window();
+        if (now >= deadline) {
+          if (kind === "computer") throw notDeliveredOff(computer, err, { mayHaveLanded: maybe });
+          throw err;
+        }
+        await new Promise<void>((resolve) => {
+          const wake = { key, wake: () => done() };
+          const timer = setTimeout(() => done(), Math.min(delay, Math.max(1, deadline - now)));
+          const done = () => {
+            clearTimeout(timer);
+            this.#userWakes.delete(wake);
+            resolve();
+          };
+          this.#userWakes.add(wake);
+        });
+        delay = Math.min(delay * 2, this.#o.retryMaxMs ?? OUTBOX_RETRY_MAX_MS);
+      }
+    }
+  }
+
   /** Tries everything waiting now (a link came up, or a test). */
   flush(): void {
     this.#kickAll();
@@ -365,6 +422,7 @@ export class LinkOutbox {
 
   close(): void {
     this.#closed = true;
+    for (const w of [...this.#userWakes]) w.wake();
     for (const off of this.#offs.splice(0)) off();
     if (this.#timer !== undefined) clearTimeout(this.#timer);
     this.#timer = undefined;

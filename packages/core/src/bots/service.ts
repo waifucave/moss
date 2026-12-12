@@ -154,6 +154,9 @@ export interface BotRelay {
   /** `peer.session.send`: the message as its device sent it (its signature too, which the runner checks), the device,
    *  and this computer's stamp. */
   sendUser(computer: string, session: string, p: { message: UserMessageInput; device: string; sentAt: number }): Promise<{ seq: number }>;
+  /** The person's message to a session other than a bot's conversation (an agent, a coding session) that runs on `computer`:
+   *  tried through the outbox's window, then refused "Not delivered: <computer> is off"; never held, never kept as a draft. */
+  sendUserToSession?(computer: string, session: string, p: { message: UserMessageInput; device: string; sentAt: number }): Promise<{ seq: number }>;
   /** Another session's message. `waitingFor` (`seq` is then 0: recorded nowhere yet): an agent's report or a routine's
    *  result held in the outbox for that computer, which arrives once when it is back, or a message that computer answers
    *  but hasn't taken yet. A message for a computer that stays off through the outbox's window is refused, "Not
@@ -538,6 +541,13 @@ export class BotService {
     if (runner === undefined) return this.#o.host.sendUser(live.mainSession, input);
     if (!this.#o.relay) throw new ContractError("bot_asleep", `can't reach ${runner}, the computer running ${id}; the draft is kept`);
     return this.#o.relay.sendUser(runner, live.mainSession, { message: { ...message, sentAt: input.sentAt }, device: input.device, sentAt: input.sentAt });
+  }
+
+  /** The person's message to a session that isn't a bot's conversation and runs on `computer`, another computer (an agent, a
+   *  coding session): relayed there as it was sent (§6.4). Refused plainly where this computer has no way to it. */
+  async sendUserToSession(computer: string, id: string, input: Omit<UserInput, "from">, message: UserMessageInput): Promise<{ seq: number }> {
+    if (!this.#o.relay?.sendUserToSession) throw new ContractError("refused", `Not delivered: ${id} runs on ${computer}, and this computer has no way to send it there`);
+    return this.#o.relay.sendUserToSession(computer, id, { message: { ...message, sentAt: input.sentAt }, device: input.device, sentAt: input.sentAt });
   }
 
   /** Another session's message to a bot's conversation, wherever it runs: the host forwards it to the runner when that

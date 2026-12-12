@@ -730,13 +730,20 @@ describe("the new sessions methods", () => {
     await peer({ id: "b_alpha", message: { ...m, text: "delete it", clientMessageId: "m-del", signature }, device: phone.id, sentAt: clock.now() }, fromLaptop);
     await flush();
     expect(d.turns[1]!.origin).toBe("peer");
-    // Only a bot's main conversation: never an agent's or a coding session's next prompt (review B2).
+    // An agent or a coding session this computer runs takes the person's relayed message too, on the same terms, from a paired computer of his.
+    const desk = await makeFakePhone();
+    await registry.add({ id: desk.id, name: "Desk", kind: "desktop", runsCore: true, computer: "Desk", publicKey: desk.publicKey }, { via: "account", account: "acct_1" });
+    const fromDesk: MethodContext = { caller: { kind: "peer", device: desk.id } };
     b.host.open({ id: "s_agent", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", backend: "codex" }, new FakeSessionDriver({ canFold: false }));
     b.host.open({ id: "s_code", kind: "coding", computer: "Studio", backend: "codex" }, new FakeSessionDriver({ canFold: false }));
     for (const id of ["s_agent", "s_code"]) {
-      const refused = await thrown(peer({ id, message: { ...m, clientMessageId: `m-${id}` }, device: phone.id, sentAt: clock.now() }, fromLaptop));
-      expect(refused instanceof MethodError && refused.message).toContain("reaches only a bot's main conversation");
+      const params = { id, message: { ...m, clientMessageId: `m-${id}` }, device: phone.id, sentAt: clock.now() };
+      // Not from a device its registry doesn't hold as a paired computer: nothing is written.
+      const stranger = await thrown(peer(params, fromLaptop));
+      expect(stranger instanceof MethodError && stranger.message).toContain("comes only from a paired computer");
       expect(b.host.history(id).some((r) => r.type === "input")).toBe(false);
+      await peer(params, fromDesk);
+      expect(b.host.history(id).filter((r) => r.type === "input" && r.input.from === "user" && r.input.relayed?.by === desk.id)).toHaveLength(1);
     }
     // peer.session.deliver: another computer's session's message, never the user's, naming the computer it came from.
     // Synced routines: Alpha's r_tick runs on Laptop, r_home on Studio.

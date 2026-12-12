@@ -816,3 +816,71 @@ describe("what an outbox entry waits through", () => {
     expect(taken).toEqual(["kept"]);
   });
 });
+
+describe("the person's own message, tried through the window and never kept", () => {
+  const params = { message: { text: "go on", clientMessageId: "m-1" }, device: "devlaptop000000000", sentAt: 5 } as Parameters<NonNullable<DeliverySender["sendUser"]>>[2];
+  /** A sender whose `sendUser` answers from a script: each try's params are kept, to show they are the same. */
+  function scripted(answers: (() => Promise<{ seq: number }>)[]) {
+    const tries: unknown[] = [];
+    const send: DeliverySender = {
+      deliver: async () => { throw new Error("not used"); },
+      stop: async () => { throw new Error("not used"); },
+      sendUser: async (_c, _s, p) => {
+        tries.push(structuredClone(p));
+        const next = answers.length > 1 ? answers.shift()! : answers[0]!;
+        return next();
+      },
+    };
+    const dir = tempDir();
+    const outbox = new LinkOutbox({ dir, now: () => clock.now(), retryFirstMs: 20, retryMaxMs: 40, offlineWindowMs: 300, send });
+    stops.push(() => outbox.close());
+    return { tries, outbox, dir };
+  }
+  const off = () => Promise.reject(new ContractError("computer_offline", "Studio is off"));
+  const lost = () => Promise.reject(new ContractError("timeout", "no answer"));
+
+  test("a computer that is off through the window is Not delivered, and nothing is written", async () => {
+    const t = scripted([off]);
+    const err = await t.outbox.sendUser("Studio", "c_studio1", params).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("Not delivered: Studio is off");
+    expect(isContractError(err, "computer_offline")).toBe(true);
+    expect(t.tries.length).toBeGreaterThan(1);
+    expect(new Set(t.tries.map((x) => JSON.stringify(x))).size).toBe(1);
+    expect(entries(t.dir)).toEqual([]);
+    expect(t.outbox.waiting).toBe(0);
+  });
+
+  test("a try whose answer was lost is Not confirmed, never Not delivered", async () => {
+    const t = scripted([lost, off]);
+    const err = await t.outbox.sendUser("Studio", "c_studio1", params).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("Not confirmed: Studio went off while it was sent; it may or may not have arrived");
+    expect(entries(t.dir)).toEqual([]);
+  });
+
+  test("a try whose answer was lost, sent again with the same params, lands once on the second", async () => {
+    const t = scripted([lost, async () => ({ seq: 7 })]);
+    expect(await t.outbox.sendUser("Studio", "c_studio1", params)).toEqual({ seq: 7 });
+    expect(t.tries).toHaveLength(2);
+    expect(t.tries[0]).toEqual(t.tries[1]);
+    expect(entries(t.dir)).toEqual([]);
+  });
+
+  test("the receiver's own refusal is the answer, at the first try", async () => {
+    const t = scripted([() => Promise.reject(new ContractError("refused", "a side thread takes no messages from the user"))]);
+    const err = await t.outbox.sendUser("Studio", "t_side0001", params).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("a side thread takes no messages from the user");
+    expect(t.tries).toHaveLength(1);
+  });
+
+  test("a computer on an older MOSS, which takes the relay for a bot's conversation only, is said so", async () => {
+    const c = await makeLinkCluster(["Studio", "Laptop"], { clock });
+    stops.push(() => c.close());
+    const studio = c.devices.get("Studio")!;
+    const laptop = c.devices.get("Laptop")!;
+    stops.push(studio.transport.handle("peer.session.send", async () => { throw new ContractError("refused", "peer.session.send reaches only a bot's main conversation; c_studio1 is a coding session"); }));
+    const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), send: linkDeliverySender({ transport: laptop.transport, registry: laptop.registry, self: () => "Laptop" }) });
+    stops.push(() => outbox.close());
+    const err = await outbox.sendUser("Studio", "c_studio1", params).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("Not delivered: Studio's MOSS is older and can't take a message for c_studio1 from another computer; update MOSS on Studio, then send it again");
+  });
+});
