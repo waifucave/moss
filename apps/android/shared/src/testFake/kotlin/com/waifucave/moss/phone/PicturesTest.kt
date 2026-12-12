@@ -73,6 +73,9 @@ val PICTURES = listOf(
     moss("27-question-tall", FakeLaunch.of(Screen.conversation, scenario = Scenario.tallQuestion, openID = "luna")),
     // The tab Alpha has open: its pictures are decoded off the main thread, so the picture waits for "Live".
     moss("37-browser", FakeLaunch.of(Screen.browser, scenario = Scenario.browserTab), waitFor = "Live"),
+    // The computer's screen (Settings, Screen): its displays, and the live view of the main one (stills, the pointer, the relay line).
+    moss("38-screen-displays", FakeLaunch.of(Screen.screenDisplays, scenario = Scenario.screenShare), waitFor = "Main display"),
+    moss("39-screen-watch", FakeLaunch.of(Screen.screenWatch, scenario = Scenario.screenShare), waitFor = "Live"),
     moss("25-file-too-big", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(bigFile = true))),
     moss("32-visual-reply", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply)),
     moss("33-visual-reply-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply), fontScale = 2f),

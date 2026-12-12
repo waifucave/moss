@@ -22,8 +22,14 @@ A conversation whose bot or coding session has a browser tab open on the compute
 tab (`TabWatchScreen`, `TabWatchModel`), as on the iPhone. H.264 goes through `MediaCodec` (low-latency mode on Android 11 and
 newer) onto a `SurfaceView`, whole JPEG pictures through `BitmapFactory`; VP8 is said to be unsupported. "Take over" holds the tab
 (the bot waits): taps, a one-finger drag, a two-finger pan and the keyboard then go to the tab, and "Give back" or leaving the
-screen lets the bot go on. Over a slow relay the computer sends pictures only, and the screen says so. Not here yet: the phone's
-own screen viewer, and the phone as a browser place for a bot.
+screen lets the bot go on. Over a slow relay the computer sends pictures only, and the screen says so. Not here yet: the phone as a browser place for a bot.
+
+Settings has a Screen row (`ScreenFlow`, `ScreenWatchModel`): the paired computer's displays, then the live view of one, decoded
+as the tab view is. A drag moves the pointer like a trackpad (a tap clicks, a two-finger tap right-clicks, a two-finger drag
+scrolls, hold then drag drags), or "Direct touch" puts it where the finger is; a mouse or trackpad pointer acts where it points;
+the soft keyboard sends text and Return, Backspace, Tab, Escape and the arrows as keys, and a hardware keyboard's keys go as the
+computer's key codes with their modifiers. Input is in the display's own points. A cancelled touch, lost keyboard focus and
+leaving the screen let go of every button and key held before the watch stops.
 
 The one permission is the camera (`android.permission.CAMERA`, not required: `android.hardware.camera.any` is optional). It is asked
 for once, when the pairing screen shows its scanner and after a line saying what it is for, to read the QR code on the computer

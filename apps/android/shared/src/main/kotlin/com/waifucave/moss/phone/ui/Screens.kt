@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -79,7 +80,7 @@ private fun ValueRow(label: String, value: String) {
 
 /** Settings: the paired computer, Unpair behind a confirmation, and the app's version. */
 @Composable
-fun SettingsScreen(model: SettingsModel, appName: String, onUnpaired: () -> Unit, onBack: () -> Unit) {
+fun SettingsScreen(model: SettingsModel, appName: String, onUnpaired: () -> Unit, onBack: () -> Unit, onScreen: (() -> Unit)? = null) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val now = nowMs()
@@ -96,6 +97,19 @@ fun SettingsScreen(model: SettingsModel, appName: String, onUnpaired: () -> Unit
                     HorizontalDivider(Modifier.padding(start = 16.dp), color = c.stroke)
                     ValueRow("Status", model.lastSeenText(now))
                 } else Text("Not paired", style = MossType.body, color = c.secondary, modifier = Modifier.padding(16.dp))
+            }
+            val computerName = model.computer?.name
+            if (onScreen != null && computerName != null) {
+                Spacer(Modifier.height(22.dp))
+                Group {
+                    Text(
+                        "Screen", style = MossType.body, color = c.text,
+                        modifier = Modifier.fillMaxWidth().testTag("settings-screen-watch").clickable(role = Role.Button, onClick = onScreen)
+                            .heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 15.dp),
+                    )
+                }
+                Text("Watch and control $computerName's screen from this phone.", style = MossType.footnote, color = c.secondary,
+                    modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp))
             }
             Spacer(Modifier.height(22.dp))
             Group {
