@@ -1,6 +1,6 @@
 # Creative
 
-The Vector and PDF panels beside a session run real editors: Vector (.svg, .ai, .eps, .pdf, .vectorcraft) and PDF (.pdf). These tools reach the one the person has open, live.
+The Vector, PDF and Design panels beside a session run real editors: Vector (.svg, .ai, .eps, .pdf, .vectorcraft), PDF (.pdf) and Design (.figcraft, .fig, .json). These tools reach the one the person has open, live.
 
 - Start with `CreativeStatus`: which panels are open and showing, and which file each holds.
 - Open a file with `CreativeOpen {path}`. If its panel isn't open, ask the person to open it (its button in the session's bar); the file waits there.
@@ -12,4 +12,5 @@ The Vector and PDF panels beside a session run real editors: Vector (.svg, .ai, 
 - A save is written only when the editor shows the document Creative opened. Otherwise it writes nothing and says so.
 - Don't use the editors' own save or export commands to save: what they hand over is never written.
 - The editors answer only while their panel shows. A call that timed out may still apply later: inspect before you repeat it.
-- `app` is `vector` or `pdf`.
+- Design: a .figcraft opens and saves in place (CreativeSave with no path, or with its own path). A .fig is opened as a copy and a REST .json read-only; neither is written in place: a .fig is opened as a copy; save as .figcraft, or export a .fig under another name. A .figcraft Save as makes that file the document's own. A .fig, .png, .jpg, .webp, .svg or .pdf is an export under another name, never the document's file. A Figma-written .fig may lose effects, images and prototype data. Design's file commands take no path in the browser: save with CreativeSave, not `file.save` or `file.export`.
+- `app` is `vector`, `pdf` or `design`.

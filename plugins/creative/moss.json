@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "creative",
   "name": "Creative",
-  "description": "Vector and PDF panels beside a session: a vector drawing editor for .svg, .ai, .eps, .pdf and .vectorcraft files, and a PDF editor for .pdf files. Each editor is open source, downloaded unmodified from its GitHub release when you first ask for it. Files open from the Files panel or with Open…, and save back through MOSS; bots read and edit the open drawing or PDF with its tools.",
+  "description": "Vector, PDF and Design panels beside a session: a vector drawing editor for .svg, .ai, .eps, .pdf and .vectorcraft files, a PDF editor for .pdf files, and a design editor for .figcraft files (a .fig opens as a copy, a REST .json read-only). Each editor is open source, downloaded unmodified from its GitHub release when you first ask for it. Files open from the Files panel or with Open…, and save back through MOSS; bots read and edit the open drawing, PDF or design with its tools.",
   "version": "1.0.0",
   "engines": {
     "moss": "^1.0.0"
@@ -37,6 +37,14 @@
       "unpack": "zip",
       "root": "pdfcraft-web-0.23.2",
       "title": "PdfCraft 0.23.2 (PDF editor)"
+    },
+    "figcraft": {
+      "url": "https://github.com/storytold/figcraft/releases/download/v0.20.0/figcraft-web-0.20.0.zip",
+      "sha256": "cc35a8151ceaf5ebd8651069c8d02279d88e1f6d577175eddf48afd4b77577d8",
+      "size": 13022548,
+      "unpack": "zip",
+      "root": "figcraft-web-0.20.0",
+      "title": "FigCraft 0.20.0 (design editor)"
     }
   },
   "contributes": {
@@ -71,6 +79,14 @@
         "title": "PDF",
         "icon": "assets/pdf.svg",
         "component": "PdfPanel"
+      },
+      {
+        "spot": "panel",
+        "id": "design",
+        "key": "design",
+        "title": "Design",
+        "icon": "assets/design.svg",
+        "component": "DesignPanel"
       },
       {
         "spot": "file.preview",

@@ -1,4 +1,4 @@
-// The Creative plugin's components: the two panels (Vector, PDF), each one editor parameterised by its app, and the Files
+// The Creative plugin's components: the three panels (Vector, PDF, Design), each one editor parameterised by its app, and the Files
 // panel's preview of a file the plugin opens, which opens it in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useHoldAwake, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
@@ -89,6 +89,7 @@ function Header({ app, view, ctl }: { app: CreativeApp; view: PanelView; ctl: Pa
         <button type="button" disabled={!ready} onClick={() => void ctl.open()}>Open…</button>
         {app.inPlace.length > 0 ? <button type="button" disabled={!ready} onClick={() => void ctl.save()} data-creative-save="">Save</button> : null}
         <button type="button" disabled={!ready} onClick={() => void ctl.saveAs()} data-creative-save-as="">Save as…</button>
+        {app.exports.length > 0 ? <button type="button" disabled={!ready} onClick={() => void ctl.saveAs(undefined, "export")} data-creative-export="">Export…</button> : null}
       </div>
       {view.busy !== undefined || view.note !== undefined ? (
         <p className={`creative__note${view.note?.error === true ? " creative__note--error" : ""}`} role="status" data-creative-note="">{view.busy ?? view.note?.text}</p>
@@ -106,6 +107,7 @@ const panelFor = (id: AppId) => {
 
 export const VectorPanel = panelFor("vectorcraft");
 export const PdfPanel = panelFor("pdfcraft");
+export const DesignPanel = panelFor("figcraft");
 
 /** The Files panel's preview of a file the plugin opens: its name and a button that opens it in its panel. */
 export function CreativePreview({ props }: { props: { path: string; mediaType: string } }) {
