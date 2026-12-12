@@ -4,19 +4,21 @@ import { describe, expect, test } from "bun:test";
 import { PreviewHost, type PreviewHostApi } from "../host/index";
 import { CANT_STREAM_YET, makeStartStream, SPAWN_NAME, SPAWNS_ENTRY } from "../host/stream-source";
 import { AVCC_TAG } from "../shared/avcc";
-import { BAGUETTE, FRAMES_STREAM, XCRUN } from "../shared/protocol";
-import { bytes, chunk, fakeRun, fakeStream, fakeStreams, SIMCTL_LIST, UDID } from "./fake-tool";
+import { BAGUETTE, ENDED_EVENT, FRAMES_STREAM, XCRUN } from "../shared/protocol";
+import { bytes, chunk, fakeRun, fakeStream, fakeStreams, IPAD, simctlAnswer, UDID } from "./fake-tool";
 
 type Download = { state: "absent" | "fetching" | "ready" | "failed"; size: number; got?: number; error?: string };
 
 function make(o: { download?: Download; run?: ReturnType<typeof fakeRun>; streams?: ReturnType<typeof fakeStreams>; source?: ReturnType<typeof fakeStream> | "fail" } = {}) {
-  const run = o.run ?? fakeRun((c) => (c.program === XCRUN && c.args[1] === "list" ? { stdout: SIMCTL_LIST } : {}));
+  const run = o.run ?? fakeRun(simctlAnswer);
   const streams = o.streams ?? fakeStreams();
   const fetched: string[] = [];
   const download: Download = o.download ?? { state: "ready", size: 45_994_033 };
+  const sent: { event: string; data: unknown }[] = [];
   const started: { program: string; args: readonly string[] }[] = [];
   const api: PreviewHostApi = {
     outside: { run: run.run, stop: async () => {} },
+    ui: { send: (event, data) => { sent.push({ event, data }); } },
     streams: streams.api,
     downloads: {
       status: async () => download,
@@ -30,7 +32,7 @@ function make(o: { download?: Download; run?: ReturnType<typeof fakeRun>; stream
       return (o.source ?? fakeStream([])).handle;
     },
   });
-  return { host, run, streams, fetched, started, download };
+  return { host, run, streams, fetched, started, download, sent };
 }
 
 const tail = (c: { args: readonly string[] }) => c.args.slice(1);
@@ -67,8 +69,9 @@ describe("the simulators", () => {
     const s = await t.host.status();
     expect(t.run.calls[0]).toMatchObject({ program: XCRUN, args: ["simctl", "list", "devices", "available", "-j"] });
     expect(s.devices).toEqual([
-      { udid: UDID, name: "iPhone 17", state: "Booted", runtime: "iOS 26.2" },
-      { udid: "11111111-2222-3333-4444-555555555555", name: "iPhone 17 Pro", state: "Shutdown", runtime: "iOS 26.2" },
+      { udid: UDID, name: "iPhone 17", state: "Booted", runtime: "iOS 26.2", scale: 3, scaleSource: "productFamily" },
+      { udid: "11111111-2222-3333-4444-555555555555", name: "iPhone 17 Pro", state: "Shutdown", runtime: "iOS 26.2", scale: 3, scaleSource: "productFamily" },
+      { udid: IPAD, name: "iPad Pro 11-inch", state: "Booted", runtime: "iOS 26.2", scale: 2, scaleSource: "productFamily" },
     ]);
   });
 
@@ -128,12 +131,42 @@ describe("the stream", () => {
     expect(source.pulled()).toBe(200);
   });
 
+  test("pieces of 32 KiB, a key frame of 220 KB cut across several, pass through whole and in order", async () => {
+    const key = chunk(AVCC_TAG.key, new Uint8Array(220_000).map((_, i) => i % 251));
+    const pieces: Uint8Array[] = [];
+    for (let i = 0; i < key.byteLength; i += 32 * 1024) pieces.push(key.slice(i, i + 32 * 1024));
+    expect(pieces.length).toBeGreaterThan(5);
+    const t = make({ source: fakeStream(pieces) });
+    await t.host.open({ udid: UDID });
+    await flush();
+    const got = new Uint8Array(t.streams.written.reduce((n, w) => n + w.byteLength, 0));
+    let at = 0;
+    for (const w of t.streams.written) { got.set(w, at); at += w.byteLength; }
+    expect([...got.slice(0, 40)]).toEqual([...key.slice(0, 40)]);
+    expect(got.byteLength).toBe(key.byteLength);
+    expect(got.every((b, i) => b === key[i])).toBe(true);
+  });
+
+  test("a program that ends tells the panel, with its exit code; one whose code isn't known says so with none", async () => {
+    const t = make({ source: fakeStream([chunk(AVCC_TAG.key, bytes(1))], 3) });
+    await t.host.open({ udid: UDID });
+    await flush();
+    expect(t.sent).toEqual([{ event: ENDED_EVENT, data: { udid: UDID, code: 3 } }]);
+    const u = make({ source: fakeStream([]) });
+    await u.host.open({ udid: UDID });
+    await flush();
+    expect(u.sent).toEqual([{ event: ENDED_EVENT, data: { udid: UDID, code: null } }]);
+  });
+
   test("close stops the tool's stream and ends the panel's", async () => {
     const source = fakeStream(Array.from({ length: 50 }, () => chunk(AVCC_TAG.delta, bytes(1))));
     const t = make({ source, streams: fakeStreams({ hold: true }) });
     await t.host.open({ udid: UDID });
     await t.host.close({ udid: UDID });
     expect(source.stopped()).toBe(true);
+    // The writable ends once the write it was holding does.
+    t.streams.release();
+    await flush();
     expect(t.streams.aborted()).toBeDefined();
   });
 
@@ -174,13 +207,41 @@ describe("touch and typing", () => {
   test("a tap at a point of the picture is the device-point tap: pixels divided by three, with the device's size in points", async () => {
     const t = make();
     expect(await t.host.tap({ udid: UDID, x: 603, y: 1311, frameWidth: 1206, frameHeight: 2622 })).toEqual({ ok: true });
-    expect(t.run.calls[0]).toMatchObject({ program: BAGUETTE, args: ["tap", "--udid", UDID, "--x", "201", "--y", "437", "--width", "402", "--height", "874"] });
+    expect(t.run.calls.find((c) => c.program === BAGUETTE)).toMatchObject({ program: BAGUETTE, args: ["tap", "--udid", UDID, "--x", "201", "--y", "437", "--width", "402", "--height", "874"] });
+  });
+
+  test("a tablet's pixels are divided by two, an iPhone's by three: the scale comes from the device type's product family", async () => {
+    const t = make();
+    await t.host.tap({ udid: IPAD, x: 820, y: 1180, frameWidth: 1640, frameHeight: 2360 });
+    expect(t.run.calls.find((c) => c.program === BAGUETTE)?.args).toEqual(["tap", "--udid", IPAD, "--x", "410", "--y", "590", "--width", "820", "--height", "1180"]);
+    expect(t.run.calls.some((c) => c.args.join(" ") === "simctl list devicetypes -j")).toBe(true);
+  });
+
+  test("a device type simctl can't name is read as an iPhone, and the list says the scale was the default", async () => {
+    const t = make({ run: fakeRun((c) => (c.args[2] === "devicetypes" ? { code: 1, stderr: "no types" } : simctlAnswer(c))) });
+    const s = await t.host.status();
+    expect(s.devices.map((d) => [d.scale, d.scaleSource])).toEqual([[3, "default"], [3, "default"], [3, "default"]]);
   });
 
   test("a swipe is the device-point swipe", async () => {
     const t = make();
     await t.host.swipe({ udid: UDID, fromX: 603, fromY: 2100, toX: 603, toY: 900, frameWidth: 1206, frameHeight: 2622 });
-    expect(t.run.calls[0]).toMatchObject({ program: BAGUETTE, args: ["swipe", "--udid", UDID, "--start-x", "201", "--start-y", "700", "--end-x", "201", "--end-y", "300", "--width", "402", "--height", "874"] });
+    expect(t.run.calls.find((c) => c.program === BAGUETTE)).toMatchObject({ program: BAGUETTE, args: ["swipe", "--udid", UDID, "--start-x", "201", "--start-y", "700", "--end-x", "201", "--end-y", "300", "--width", "402", "--height", "874"] });
+  });
+
+  test("Enter, Backspace, Tab, Escape and the arrows are sent as the tool's key, by their W3C code", async () => {
+    const t = make();
+    for (const code of ["Enter", "Backspace", "Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]) expect(await t.host.key({ udid: UDID, code })).toEqual({ ok: true });
+    expect(t.run.calls.map((c) => c.args.join(" "))).toEqual(["Enter", "Backspace", "Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].map((code) => `key --udid ${UDID} --code ${code}`));
+    expect(t.run.calls.every((c) => c.program === BAGUETTE)).toBe(true);
+  });
+
+  test("a key that isn't on the list, or a bad id, is refused and runs nothing", async () => {
+    const t = make();
+    expect((await t.host.key({ udid: UDID, code: "F5" })).ok).toBe(false);
+    expect((await t.host.key({ udid: UDID, code: "--help" })).ok).toBe(false);
+    expect((await t.host.key({ udid: "x", code: "Enter" })).ok).toBe(false);
+    expect(t.run.calls).toEqual([]);
   });
 
   test("typed text arrives as baguette's type, whole", async () => {

@@ -1,20 +1,37 @@
 // WHERE THE STREAM COMES FROM: the one file that knows how a program's bytes reach the host half. Nothing else in the plugin does.
-// It will use the engine's `api.outside.spawn` (lead L8's call: `spawn(program, args?, { name?, env?, restart? })` answers
-// `{ name, stdout, stdin }`) once that is in the SDK; until then it checks the call is there and says so in plain words when it isn't.
-// Not implemented yet.
+// It uses the engine's `api.outside.spawn` (lead L8's call: `spawn(program, args?, { name?, env?, restart? })` answers
+// `{ name, stdout, stdin }`: no port, no token) and `api.outside.stop(name)`. The SDK's types don't have `spawn` yet, so the shape is
+// written here and the call is checked for: a MOSS without it says so in plain words, which the panel shows as text.
+//
+// WHEN L8's CALL LANDS: (1) add `SPAWNS_ENTRY` to `moss.json` as `host.outside.spawns` (today's schema is strict and refuses the key, so the
+// manifest doesn't carry it yet); (2) drop the local `SpawnOutside` type for the SDK's; nothing else changes.
+import { BAGUETTE } from "../shared/protocol";
+
 export interface StreamRequest { program: string; args: readonly string[] }
 export interface StreamHandle {
   stdout: ReadableStream<Uint8Array>;
   stdin: WritableStream<Uint8Array>;
   stop(): Promise<void>;
+  /** The program's exit code once its run ended (null: a signal), when the engine gives one. */
+  exited?: Promise<number | null>;
 }
 export type StartStream = (request: StreamRequest) => Promise<StreamHandle>;
+
+/** The call as L8 named it. */
+export type SpawnCall = (program: string, args?: readonly string[], opts?: { name?: string; env?: Readonly<Record<string, string>>; restart?: unknown }) => Promise<{ name: string; stdout: ReadableStream<Uint8Array>; stdin: WritableStream<Uint8Array> }>;
 export interface SpawnOutside { spawn?: unknown; stop(name: string): Promise<void> }
+
 export const CANT_STREAM_YET = "this MOSS can't run the stream yet";
+/** The name the stream runs under: the manifest's `spawns` entry names it, and `stop` ends it by it. */
 export const SPAWN_NAME = "stream";
-export const SPAWNS_ENTRY = { name: "", program: "" };
-export function makeStartStream(_outside: SpawnOutside): StartStream {
-  return async () => {
-    throw new Error("not implemented");
+/** The `host.outside.spawns` entry to add to `moss.json` when the schema takes it. */
+export const SPAWNS_ENTRY = { name: SPAWN_NAME, program: BAGUETTE } as const;
+
+export function makeStartStream(outside: SpawnOutside): StartStream {
+  return async (request) => {
+    if (typeof outside.spawn !== "function") throw new Error(CANT_STREAM_YET);
+    const spawn = outside.spawn.bind(outside) as SpawnCall;
+    const child = await spawn(request.program, request.args, { name: SPAWN_NAME });
+    return { stdout: child.stdout, stdin: child.stdin, stop: () => outside.stop(SPAWN_NAME) };
   };
 }

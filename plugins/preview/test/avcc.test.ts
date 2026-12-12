@@ -12,6 +12,17 @@ describe("the AVCC reader", () => {
     expect(got.map((c) => [c.tag, [...c.payload]])).toEqual([[1, [1, 100, 0, 30]], [2, [9, 9, 9]], [3, [7]]]);
   });
 
+  test("a key frame of 220 KB spread over 32 KiB pieces arrives whole, and the delta behind it too", () => {
+    const body = new Uint8Array(220_000).map((_, i) => i % 251);
+    const all = new Uint8Array([...chunk(AVCC_TAG.key, body), ...chunk(AVCC_TAG.delta, bytes(4, 4))]);
+    const r = new AvccReader();
+    const got = [];
+    for (let i = 0; i < all.byteLength; i += 32 * 1024) got.push(...r.push(all.slice(i, i + 32 * 1024)));
+    expect(got.map((c) => c.tag)).toEqual([AVCC_TAG.key, AVCC_TAG.delta]);
+    expect(got[0]!.payload.byteLength).toBe(220_000);
+    expect(got[0]!.payload.every((b, i) => b === body[i])).toBe(true);
+  });
+
   test("a chunk longer than a frame can be, or of no length, is a broken stream", () => {
     expect(() => new AvccReader().push(new Uint8Array([0xff, 0xff, 0xff, 0xff, 2]))).toThrow();
     expect(() => new AvccReader().push(new Uint8Array([0, 0, 0, 0, 2]))).toThrow();

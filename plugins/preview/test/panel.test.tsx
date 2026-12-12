@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PreviewPanel, screenDecoders } from "../client";
 import { AVCC_TAG } from "../shared/avcc";
-import { FRAMES_STREAM, type OpenAnswer, type StatusAnswer } from "../shared/protocol";
+import { ENDED_EVENT, FRAMES_STREAM, type OpenAnswer, type StatusAnswer } from "../shared/protocol";
 import { bytes, chunk, UDID } from "./fake-tool";
 
 const en = JSON.parse(readFileSync(join(import.meta.dir, "../locales/en.json"), "utf8")) as { strings: Record<string, string> };
@@ -16,14 +16,16 @@ const text = (key: string) => en.strings[key] ?? `MISSING ${key}`;
 afterEach(cleanup);
 const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 10))));
 
-const READY_STATUS: StatusAnswer = { tool: { kind: "ready" }, devices: [{ udid: UDID, name: "iPhone 17", state: "Booted", runtime: "iOS 26.2" }] };
+const READY_STATUS: StatusAnswer = { tool: { kind: "ready" }, devices: [{ udid: UDID, name: "iPhone 17", state: "Booted", runtime: "iOS 26.2", scale: 3, scaleSource: "productFamily" }] };
 
-interface Fakes { calls: { name: string; args: any }[]; push(bytes: Uint8Array): Promise<void>; accepted(): string[] }
+interface Fakes { calls: { name: string; args: any }[]; push(bytes: Uint8Array): Promise<void>; accepted(): string[]; reattach(): Promise<void>; emit(event: string, data: unknown): Promise<void> }
 
 function fakes(status: StatusAnswer, open: OpenAnswer): { api: any } & Fakes {
   const calls: { name: string; args: any }[] = [];
   const accepting = new Map<string, (s: ReadableStream<Uint8Array>, meta: Record<string, unknown>) => void>();
   let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const listeners = new Map<string, (d: unknown) => void>();
+  const attach = () => { const s = new ReadableStream<Uint8Array>({ start: (c) => { controller = c; } }); accepting.get(FRAMES_STREAM)?.(s, { udid: UDID }); };
   const api = {
     sessions: { get: async (id: string) => ({ id }) },
     host: {
@@ -32,18 +34,17 @@ function fakes(status: StatusAnswer, open: OpenAnswer): { api: any } & Fakes {
         if (name === "status") return status;
         if (name === "open") {
           if (open.kind === "streaming") {
-            const s = new ReadableStream<Uint8Array>({ start: (c) => { controller = c; } });
-            accepting.get(FRAMES_STREAM)?.(s, { udid: UDID });
+            attach();
           }
           return open;
         }
         return { ok: true };
       },
-      on: () => () => undefined,
+      on: (event: string, l: (d: unknown) => void) => { listeners.set(event, l); return () => void listeners.delete(event); },
     },
     streams: { accept: (name: string, cb: any) => { accepting.set(name, cb); return Object.assign(() => accepting.delete(name), { opened: Promise.resolve() }); } },
   };
-  return { api, calls, push: async (b) => { controller?.enqueue(b); await new Promise((r) => setTimeout(r, 10)); }, accepted: () => [...accepting.keys()] };
+  return { api, calls, push: async (b) => { controller?.enqueue(b); await new Promise((r) => setTimeout(r, 10)); }, accepted: () => [...accepting.keys()], reattach: () => act(async () => { attach(); await new Promise((r) => setTimeout(r, 10)); }), emit: (event, data) => act(async () => void listeners.get(event)?.(data)) };
 }
 
 /** Decoders of ours: a "decoded" picture is always 1206 x 2622; each decoded chunk and seed is recorded. */
@@ -123,7 +124,7 @@ describe("the panel's states", () => {
   });
 
   test("a device that is off has a Boot button; there is no screen to show until it is on", async () => {
-    const f = fakes({ tool: { kind: "ready" }, devices: [{ udid: UDID, name: "iPhone 17", state: "Shutdown", runtime: "iOS 26.2" }] }, STREAMING);
+    const f = fakes({ tool: { kind: "ready" }, devices: [{ udid: UDID, name: "iPhone 17", state: "Shutdown", runtime: "iOS 26.2", scale: 3, scaleSource: "productFamily" }] }, STREAMING);
     mount(f);
     await flush();
     expect(screen.queryByText(text("preview.show"))).toBeNull();
@@ -143,16 +144,56 @@ async function streaming() {
 }
 
 describe("frames", () => {
-  test("the stream's chunks are decoded as they arrive: the config, then the seed picture, then a key frame and a delta", async () => {
+  test("the stream's chunks are decoded as they arrive: the config (its codec from the avcC), a key frame, the seed picture and a delta", async () => {
     const f = await streaming();
     await act(async () => {
       await f.push(chunk(AVCC_TAG.config, bytes(1, 100, 0, 30)));
-      await f.push(chunk(AVCC_TAG.seed, bytes(0xff, 0xd8)));
       await f.push(chunk(AVCC_TAG.key, bytes(5, 5)));
+      await f.push(chunk(AVCC_TAG.seed, bytes(0xff, 0xd8)));
       await f.push(chunk(AVCC_TAG.delta, bytes(6)));
     });
-    expect(decoded.map((d) => d.kind)).toEqual(["configure avc1.640014", "seed", "key", "delta"]);
-    expect(decoded[2]!.bytes).toEqual([5, 5]);
+    expect(decoded.map((d) => d.kind)).toEqual(["configure avc1.64001e", "key", "seed", "delta"]);
+    expect(decoded[1]!.bytes).toEqual([5, 5]);
+  });
+
+  test("nothing is decoded or drawn before a key frame: deltas and seeds that come first are dropped", async () => {
+    const f = await streaming();
+    await act(async () => {
+      await f.push(chunk(AVCC_TAG.config, bytes(1, 100, 0, 30)));
+      await f.push(chunk(AVCC_TAG.delta, bytes(6)));
+      await f.push(chunk(AVCC_TAG.seed, bytes(0xff, 0xd8)));
+      await f.push(chunk(AVCC_TAG.key, bytes(5)));
+      await f.push(chunk(AVCC_TAG.delta, bytes(7)));
+    });
+    expect(decoded.map((d) => d.kind)).toEqual(["configure avc1.64001e", "key", "delta"]);
+  });
+
+  test("after a restart (a new run's stream is accepted) nothing is drawn until its key frame", async () => {
+    const f = await streaming();
+    await act(async () => {
+      await f.push(chunk(AVCC_TAG.config, bytes(1, 100, 0, 30)));
+      await f.push(chunk(AVCC_TAG.key, bytes(5)));
+    });
+    decoded.length = 0;
+    await f.reattach();
+    await act(async () => {
+      await f.push(chunk(AVCC_TAG.delta, bytes(8)));
+      await f.push(chunk(AVCC_TAG.seed, bytes(0xff)));
+    });
+    expect(decoded).toEqual([]);
+    await act(async () => {
+      await f.push(chunk(AVCC_TAG.config, bytes(1, 100, 0, 30)));
+      await f.push(chunk(AVCC_TAG.key, bytes(9)));
+      await f.push(chunk(AVCC_TAG.delta, bytes(10)));
+    });
+    expect(decoded.map((d) => d.kind)).toEqual(["configure avc1.64001e", "key", "delta"]);
+  });
+
+  test("a stream that ends shows a plain stopped state, with the exit code once the host half tells it", async () => {
+    const f = await streaming();
+    await f.emit(ENDED_EVENT, { udid: UDID, code: 3 });
+    expect(status()?.textContent).toBe(text("preview.endedCode").replace("{code}", "3"));
+    expect(document.querySelector("canvas")).toBeNull();
   });
 });
 
@@ -169,8 +210,8 @@ describe("touch and typing", () => {
   test("a press and release on the same point is a tap, sent as a point of the picture's own pixels with the picture's size", async () => {
     const f = await ready();
     const canvas = document.querySelector("canvas")!;
-    fireEvent.pointerDown(canvas, { clientX: 211, clientY: 457, pointerId: 1 });
-    fireEvent.pointerUp(canvas, { clientX: 211, clientY: 457, pointerId: 1 });
+    fireEvent.mouseDown(canvas, { clientX: 211, clientY: 457 });
+    fireEvent.mouseUp(canvas, { clientX: 211, clientY: 457 });
     await flush();
     const tap = f.calls.find((c) => c.name === "tap")!;
     // (211 - 10) / 402 of 1206 = 603; (457 - 20) / 874 of 2622 = 1311.
@@ -180,21 +221,30 @@ describe("touch and typing", () => {
   test("a drag is a swipe from where it began to where it ended", async () => {
     const f = await ready();
     const canvas = document.querySelector("canvas")!;
-    fireEvent.pointerDown(canvas, { clientX: 211, clientY: 720, pointerId: 1 });
-    fireEvent.pointerUp(canvas, { clientX: 211, clientY: 320, pointerId: 1 });
+    fireEvent.mouseDown(canvas, { clientX: 211, clientY: 720 });
+    fireEvent.mouseUp(canvas, { clientX: 211, clientY: 320 });
     await flush();
     expect(f.calls.find((c) => c.name === "swipe")!.args).toEqual({ udid: UDID, fromX: 603, fromY: 2100, toX: 603, toY: 900, frameWidth: 1206, frameHeight: 2622 });
     expect(f.calls.some((c) => c.name === "tap")).toBe(false);
   });
 
-  test("a printable key on the screen is typed; Enter is a new line; a key with Control or Command is not typed", async () => {
+  test("a printable key on the screen is typed; a key with Control or Command is not", async () => {
     const f = await ready();
     const canvas = document.querySelector("canvas")!;
     fireEvent.keyDown(canvas, { key: "h" });
-    fireEvent.keyDown(canvas, { key: "Enter" });
     fireEvent.keyDown(canvas, { key: "c", metaKey: true });
     await flush();
-    expect(f.calls.filter((c) => c.name === "type").map((c) => c.args)).toEqual([{ udid: UDID, text: "h" }, { udid: UDID, text: "\n" }]);
+    expect(f.calls.filter((c) => c.name === "type").map((c) => c.args)).toEqual([{ udid: UDID, text: "h" }]);
+  });
+
+  test("Enter, Backspace, Tab, Escape and the arrows go as keys by their code; any other special key is dropped quietly", async () => {
+    const f = await ready();
+    const canvas = document.querySelector("canvas")!;
+    for (const key of ["Enter", "Backspace", "Tab", "Escape", "ArrowUp", "ArrowLeft", "F5", "Shift", "Delete"]) fireEvent.keyDown(canvas, { key });
+    await flush();
+    expect(f.calls.filter((c) => c.name === "key").map((c) => c.args.code)).toEqual(["Enter", "Backspace", "Tab", "Escape", "ArrowUp", "ArrowLeft"]);
+    expect(f.calls.filter((c) => c.name === "type")).toEqual([]);
+    expect(status()).toBeNull();
   });
 
   test("closing the panel tells the host half to close the screen", async () => {

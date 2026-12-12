@@ -19,15 +19,31 @@ export function fakeRun(answer: (c: RunCall) => Reply = () => ({})) {
   return { run, calls };
 }
 
-/** `simctl list devices -j`'s answer for two phones, one booted. */
+export const IPAD = "7B1C2D3E-4F50-4A61-8B72-93A4B5C6D7E8";
+const TYPE = "com.apple.CoreSimulator.SimDeviceType.";
+
+/** `simctl list devices -j`'s answer for two phones (one booted) and a tablet. */
 export const SIMCTL_LIST = JSON.stringify({
   devices: {
     "com.apple.CoreSimulator.SimRuntime.iOS-26-2": [
-      { udid: UDID, name: "iPhone 17", state: "Booted", isAvailable: true },
-      { udid: "11111111-2222-3333-4444-555555555555", name: "iPhone 17 Pro", state: "Shutdown", isAvailable: true },
+      { udid: UDID, name: "iPhone 17", state: "Booted", isAvailable: true, deviceTypeIdentifier: `${TYPE}iPhone-17` },
+      { udid: "11111111-2222-3333-4444-555555555555", name: "iPhone 17 Pro", state: "Shutdown", isAvailable: true, deviceTypeIdentifier: `${TYPE}iPhone-17-Pro` },
+      { udid: IPAD, name: "iPad Pro 11-inch", state: "Booted", isAvailable: true, deviceTypeIdentifier: `${TYPE}iPad-Pro-11-inch` },
     ],
   },
 });
+
+/** `simctl list devicetypes -j`'s answer for those three. */
+export const SIMCTL_TYPES = JSON.stringify({
+  devicetypes: [
+    { identifier: `${TYPE}iPhone-17`, name: "iPhone 17", productFamily: "iPhone", bundlePath: "/Xcode/iPhone 17.simdevicetype" },
+    { identifier: `${TYPE}iPhone-17-Pro`, name: "iPhone 17 Pro", productFamily: "iPhone", bundlePath: "/Xcode/iPhone 17 Pro.simdevicetype" },
+    { identifier: `${TYPE}iPad-Pro-11-inch`, name: "iPad Pro 11-inch", productFamily: "iPad", bundlePath: "/Xcode/iPad Pro.simdevicetype" },
+  ],
+});
+
+/** What xcrun prints for the two listings, by the arguments. */
+export const simctlAnswer = (c: RunCall): Reply => (c.program === "xcrun" && c.args[1] === "list" ? { stdout: c.args[2] === "devicetypes" ? SIMCTL_TYPES : SIMCTL_LIST } : {});
 
 /** One AVCC chunk: a 4-byte big-endian length (tag and payload), the tag, the payload. */
 export function chunk(tag: number, payload: Uint8Array): Uint8Array {
@@ -41,7 +57,7 @@ export function chunk(tag: number, payload: Uint8Array): Uint8Array {
 export const bytes = (...n: number[]) => new Uint8Array(n);
 
 /** A stream of `total` chunks pulled one by one: `pulled()` is how many a reader has asked for so far. */
-export function fakeStream(chunks: readonly Uint8Array[]): { handle: StreamHandle; pulled: () => number; stopped: () => boolean; stdinWrites: () => string[] } {
+export function fakeStream(chunks: readonly Uint8Array[], exit?: number | null): { handle: StreamHandle; pulled: () => number; stopped: () => boolean; stdinWrites: () => string[] } {
   let n = 0;
   let stop = false;
   const stdin: string[] = [];
@@ -55,6 +71,7 @@ export function fakeStream(chunks: readonly Uint8Array[]): { handle: StreamHandl
     }, { highWaterMark: 0 }),
     stdin: new WritableStream<Uint8Array>({ write: (b) => { stdin.push(decoder.decode(b)); } }),
     stop: async () => { stop = true; },
+    ...(exit !== undefined ? { exited: Promise.resolve(exit) } : {}),
   };
   return { handle, pulled: () => n, stopped: () => stop, stdinWrites: () => stdin };
 }

@@ -1,1 +1,26 @@
-{"locale":1,"lang":"en","strings":{}}
+{
+  "locale": 1,
+  "lang": "en",
+  "strings": {
+    "preview.loading": "Looking for simulators\u2026",
+    "preview.needsTool": "To show a device, MOSS needs a small open-source tool, baguette ({size}). It is fetched once from github.com and checked against its fingerprint before it runs.",
+    "preview.getTool": "Get the tool",
+    "preview.fetching": "Getting the tool\u2026",
+    "preview.getFailed": "The tool could not be fetched: {error}",
+    "preview.device": "Device",
+    "preview.show": "Show the screen",
+    "preview.boot": "Start this device",
+    "preview.booting": "Starting the device\u2026",
+    "preview.noDevices": "No simulators found. Xcode and its Simulator need to be on this computer.",
+    "preview.problem": "Xcode said: {problem}",
+    "preview.cantStream": "The screen can't be shown yet: {message}",
+    "preview.ended": "The screen stopped.",
+    "preview.endedCode": "The screen stopped: the tool ended with exit {code}.",
+    "preview.noDecoder": "This window can't play the screen's video.",
+    "preview.screen": "Simulator screen",
+    "preview.hint": "Click the screen to touch it; drag to swipe; click it, then type to send text.",
+    "preview.failed": "{message}",
+    "preview.retry": "Try again",
+    "preview.refresh": "Refresh"
+  }
+}
