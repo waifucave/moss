@@ -84,8 +84,9 @@ staged yt-dlp as `staged:bin/yt-dlp/...`). WebFetch reaches it only through this
 2. Only the refused site's cookies come back. This side writes them to `<temp>/signin-<random>/cookies.txt` (0700 folder,
    0600 file) for the one retry and removes the folder when the run ends, whatever way it ends; a host half that stopped
    mid-run leaves nothing past its next start. The jar is never logged and never handed to the model.
-3. Windows app-bound encryption is said plainly. Still refused with the cookies: the child opens the site's sign-in page
-   in the person's default browser, and WebFetch answers "sign in there, then call WebFetch again".
+3. Windows app-bound encryption is said plainly. A browser MOSS reads with no sign-in for the site, or a site still
+   refusing with the cookies: the child opens the site's sign-in page in that browser (the person's default when it is
+   the default), and WebFetch answers "sign in there, then call WebFetch again".
 4. WeChat Channels' session stays "not available yet": the core's public fetch drops a request's Cookie header.
 
 ## Not supported yet
