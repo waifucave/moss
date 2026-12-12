@@ -368,10 +368,22 @@ async function closePanel(ctx: ExampleCtx, p: PanelSel, o: { dirty?: boolean } =
   if (asked !== undefined && o.dirty !== true) fail(`closing the ${p.title} panel asked to confirm unsaved changes, though its document was saved or replaced (${asked})`);
 }
 
+/** A panel's state once its download status has answered: a new panel says `download-checking` until then (it draws the same
+ *  "Starting…" line as a start, never the button), so a read in that moment is "not yet known", not "absent". Bounded. */
+async function settledState(ctx: ExampleCtx, p: PanelSel, first: string): Promise<string> {
+  if (first !== "download-checking") return first;
+  return until(`the ${p.title} panel's download check`, 30_000, async () => {
+    const s = (await stateOf(ctx, p))?.value;
+    return s !== undefined && s !== "download-checking" ? s : undefined;
+  });
+}
+
 /** The editor of a panel fetched (on "Get the editor", if it isn't there) and started. */
 async function editorUp(ctx: ExampleCtx, p: PanelSel): Promise<number> {
-  const first = await openPanel(ctx, p);
-  out(`${p.key} panel_state_at_open=${first}`);
+  const opened = await openPanel(ctx, p);
+  out(`${p.key} panel_state_at_open=${opened}`);
+  const first = await settledState(ctx, p, opened);
+  if (first !== opened) out(`${p.key} panel_state_after_check=${first}`);
   out(`${p.key} graphics=${await graphicsFacts(ctx, p)}`);
   if (first === "download-absent" || first === "download-failed") {
     await pressInLayer(ctx, "Get the editor", `${p.root} button.office__primary`);

@@ -145,6 +145,22 @@ describe("the download card", () => {
     c.dispose();
   });
 
+  test("while the download's status is unanswered the panel says Starting, with no button; once it answers absent the button appears", async () => {
+    const w = world();
+    let answer!: (s: DownloadStatus) => void;
+    (w.api.downloads as { status: unknown }).status = () => new Promise<DownloadStatus>((r) => (answer = r));
+    const editor = new FakeEditor(sheets);
+    const runtime = runtimeWith({ api: () => w.api });
+    const { container } = render(<TestLayer runtime={runtime} pluginId="office"><OfficePanel app={sheets} editor={editor} /></TestLayer>);
+    await act(() => settle());
+    expect(screen.queryByRole("button", { name: "Get the editor" })).toBeNull();
+    expect(screen.getByText(`Starting ${sheets.title}…`)).toBeTruthy();
+    expect(container.querySelector("[data-office-state]")?.getAttribute("data-office-state")).toBe("download-checking");
+    await act(async () => { answer({ state: "absent", size: sheets.size }); await settle(); });
+    expect(screen.getByRole("button", { name: "Get the editor" })).toBeTruthy();
+    expect(container.querySelector("[data-office-state]")?.getAttribute("data-office-state")).toBe("download-absent");
+  });
+
   test("a failed download says why, and its retry fetches again", async () => {
     let n = 0;
     const w = world({ fetch: async () => { if (++n === 1) throw new Error("the archive's SHA-256 isn't the pinned one"); return { base: "/_x/office/gridcraft/" }; } });

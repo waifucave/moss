@@ -12,7 +12,8 @@ import { glueLoaderOf, type EditorLike, type HeldFile } from "./editor";
 import { DIFFERENT_DOCUMENT } from "./identity";
 
 export interface PanelView {
-  fetched: PanelState["fetched"];
+  /** "checking": the download's status has not answered yet (what the panel shows is the same as for a start, never the button). */
+  fetched: PanelState["fetched"] | "checking";
   got?: number;
   size: number;
   fetchError?: string;
@@ -99,7 +100,7 @@ export class PanelController {
     this.#o = o;
     this.#session = o.session;
     this.#activeAt = (o.now ?? Date.now)();
-    this.view = { fetched: "absent", size: o.app.size, editor: o.editor.status, dirty: o.editor.dirty };
+    this.view = { fetched: "checking", size: o.app.size, editor: o.editor.status, dirty: o.editor.dirty };
     this.#undo.push(o.editor.onChange(() => this.#fromEditor()));
     this.#undo.push(o.editor.onHeld((f) => this.#update({ held: f, note: { text: `${o.app.title} made ${f.name}: use Save as… to keep it.` } })));
     const doc = o.doc ?? (typeof document === "undefined" ? undefined : document);
@@ -146,7 +147,7 @@ export class PanelController {
     const hidden = (this.#o.doc ?? (typeof document === "undefined" ? undefined : document))?.hidden ?? false;
     return {
       app: this.#o.app.id, ...(this.#session !== undefined ? { session: this.#session } : {}),
-      fetched: v.fetched, ready: v.editor === "ready", hidden, dirty: v.dirty,
+      fetched: v.fetched === "checking" ? "absent" : v.fetched, ready: v.editor === "ready", hidden, dirty: v.dirty,
       ...(v.name !== undefined ? { name: v.name } : {}),
       ...(v.target !== undefined ? { target: v.target.kind === "path" ? v.target.path : `${v.target.name} (picked${v.target.writable ? "" : ", read-only"})` } : {}),
       ...(v.held !== undefined ? { held: v.held.name } : {}),
