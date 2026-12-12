@@ -276,7 +276,7 @@ export class PanelController {
   /** A bot's call to the editor. An inspect of the project also says which media were loaded from beside it and which weren't. */
   async #call(method: Extract<ToPanel, { op: "call" }>["method"], args: unknown[]): Promise<unknown> {
     const answer = await this.#o.editor.call(method === "request" ? "execute" : method, args);
-    if (method === "inspect" && (args[0] === undefined || args[0] === "project") && answer !== null && typeof answer === "object") {
+    if (method === "inspect" && (args[0] === undefined || args[0] === "project" || args[0] === "media") && answer !== null && typeof answer === "object") {
       return { ...answer, beside: { loaded: this.#loaded.map((m) => ({ file: m.tree, editorPath: m.virtual })), missing: this.view.missing } };
     }
     return answer;

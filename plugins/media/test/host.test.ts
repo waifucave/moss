@@ -66,7 +66,7 @@ describe("the media tools", () => {
     const s = JSON.parse(textOf(await runTool(deps(frames), "MediaStatus", {})));
     expect(s.video.downloaded).toBe("ready");
     expect(s.video.panels).toEqual([{ session: "s1", editor: "ready", showing: true, file: "A.fcproj", savesTo: "home/S/A.fcproj", unsaved: true, mediaLoaded: ["home/S/clip.mov"] }]);
-    expect(s.exports.offered.map((e: { format: string }) => e.format)).toEqual(["gif"]);
+    expect(s.exports.offered.map((e: { format: string }) => e.format)).toEqual(["gif", "edl", "otio", "fcp7xml", "aaf"]);
     expect(s.exports.note).toContain("H.264");
   });
 
@@ -128,6 +128,18 @@ describe("the media tools", () => {
     await panel(frames, { session: "s1", state: { activeAt: 1 } });
     await panel(frames, { session: "s2", state: { activeAt: 5 } });
     expect((await frames.choose("filmcraft"))?.session).toBe("s2");
+  });
+});
+
+describe("a long answer", () => {
+  test("a JSON answer over the limit is a JSON note, never JSON cut in the middle", async () => {
+    const { text, ANSWER_MAX } = await import("../host/tools");
+    const long = JSON.stringify({ rows: "x".repeat(ANSWER_MAX + 10) });
+    const r = JSON.parse((text(long).content[0] as { text: string }).text);
+    expect(r).toMatchObject({ tooLong: true, characters: long.length });
+    expect(r.start.length).toBe(4000);
+    const plain = (text("y".repeat(ANSWER_MAX + 5)).content[0] as { text: string }).text;
+    expect(plain).toContain("cut at");
   });
 });
 

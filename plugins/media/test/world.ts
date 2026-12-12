@@ -96,6 +96,11 @@ export class FakeFilm {
           this.files.set(String(params.path), enc.encode("GIF89a-fake"));
           return { job: 1, path: params.path };
         }
+        case "export.formats":
+          return [];
+        case "file.exportEdl":
+          this.files.set(String(params.path), enc.encode("TITLE: fake"));
+          return { bytes: 11, path: params.path, report: [] };
         case "jobs.list":
           return [{ id: 1, finished: true, status: "Done" }];
         default:

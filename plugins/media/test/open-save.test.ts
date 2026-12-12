@@ -64,6 +64,20 @@ describe("a project with its clip beside it", () => {
   });
 });
 
+describe("the short inspect modes", () => {
+  test("clips: how many items each track holds; media: the project line and the media; exports: the editor's own list, short", async () => {
+    const w = await world({ "home/S/work/Edit.fcproj": projectFile([{ name: "clip.png", path: "clip.png" }], 3), "home/S/work/clip.png": png(1) });
+    await w.tool("MediaOpen", { path: "home/S/work/Edit.fcproj" });
+    const clips = JSON.parse((await w.tool("MediaInspect", { what: "clips" })).text);
+    expect(clips.videoItems).toBe(3);
+    const media = JSON.parse((await w.tool("MediaInspect", { what: "media" })).text);
+    expect(media.media[0]).toMatchObject({ name: "clip.png", status: "online" });
+    expect(media.beside.loaded).toHaveLength(1);
+    expect(media.project.path).toBe("/projects/Edit.fcproj");
+    expect(JSON.parse((await w.tool("MediaInspect", { what: "exports" })).text)).toEqual([]);
+  });
+});
+
 describe("the fence", () => {
   test("the inside clip loads; a .. path and an absolute path stay missing with the Import… choice; only the inside file is read", async () => {
     const proj = projectFile([{ name: "in.png", path: "in.png" }, { name: "up.png", path: "../up.png" }, { name: "abs.png", path: "/Users/x/abs.png" }]);
@@ -106,6 +120,8 @@ describe("exports and saved copies", () => {
     const w = await world({ "home/S/work/clip.png": png(1) });
     await w.tool("MediaOpen", { path: "home/S/work/clip.png" });
     const g = await w.tool("MediaExport", { format: "gif", path: "home/S/work/cut.gif" });
+    const edl = await w.tool("MediaExport", { format: "edl", path: "home/S/work/cut.edl" });
+    expect(edl.text).toContain("Exported EDL to home/S/work/cut.edl");
     expect(g.text).toContain("Exported GIF to home/S/work/cut.gif");
     expect(dec(w.fs.store.get("home/S/work/cut.gif"))).toBe("GIF89a-fake");
     expect((await w.tool("MediaExport", { format: "h264", path: "home/S/work/cut.mp4" })).text).toContain("H.264 export isn't available");

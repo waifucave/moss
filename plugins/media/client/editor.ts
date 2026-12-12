@@ -331,6 +331,22 @@ export class FilmEditor implements EditorLike {
         if (what === "ui") answer = await this.#ask((a) => a.uiInspect(), CALL_MS, "ui.inspect");
         else if (what === "files") answer = await this.#ask((a) => a.files(), CALL_MS, "files");
         else if (what === "sequence") answer = await this.execute("sequence.inspect", {});
+        else if (what === "clips") {
+          // The active sequence's tracks with how many items each holds: short, where the sequence's own dump is long.
+          const seq = (await this.execute("sequence.inspect", {})) as { id?: unknown; name?: unknown; video?: unknown; audio?: unknown } | null;
+          const tracks = (v: unknown) => (Array.isArray(v) ? v.map((t) => ({ name: (t as { name?: unknown } | null)?.name, items: Array.isArray((t as { items?: unknown } | null)?.items) ? ((t as { items: unknown[] }).items.length) : 0 })) : []);
+          const video = tracks(seq?.video);
+          answer = { sequence: seq?.id, name: seq?.name, video, audio: tracks(seq?.audio), videoItems: video.reduce((n, t) => n + t.items, 0) };
+        } else if (what === "exports") {
+          // What the editor lists (its own word: it lists H.264 as available and then can't encode it), short.
+          const list = (await this.execute("export.formats", {})) as unknown;
+          const rows = Array.isArray(list) ? list : [];
+          answer = rows.map((r) => { const o = (r ?? {}) as Record<string, unknown>; return { id: o.id, extension: o.extension, available: o.available, imageSequence: o.imageSequence }; });
+        } else if (what === "media") {
+          // Short: each media file's own line, none of the editor's identity and proxy fields.
+          const rows = await this.mediaRows();
+          answer = { project: await this.#project(), media: rows };
+        }
         else answer = { project: await this.execute("project.inspect", {}), media: await this.execute("media.status", {}) };
         break;
       }

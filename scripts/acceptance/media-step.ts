@@ -87,6 +87,20 @@ export function smallPng(rgb: [number, number, number], w = 64, h = 48): Uint8Ar
   return out;
 }
 
+/** What a file's own beginning says it is, for the formats Video offers: "ok" when it is, else what was found. */
+export function sniff(format: string, b: Uint8Array): string {
+  const head = new TextDecoder().decode(b.subarray(0, 200));
+  const found = `found ${JSON.stringify(head.slice(0, 24))} / ${[...b.subarray(0, 8)].map((x) => x.toString(16).padStart(2, "0")).join(" ")}`;
+  switch (format) {
+    case "gif": return head.startsWith("GIF8") ? "ok" : found;
+    case "edl": return head.startsWith("TITLE:") ? "ok" : found;
+    case "otio": try { return JSON.stringify(JSON.parse(new TextDecoder().decode(b))).includes("OTIO_SCHEMA") ? "ok" : "JSON with no OTIO_SCHEMA"; } catch { return found; }
+    case "fcp7xml": return new TextDecoder().decode(b.subarray(0, 4000)).includes("<xmeml") ? "ok" : found;
+    case "aaf": return [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1].every((x, i) => b[i] === x) ? "ok" : found;
+    default: return `no sniff for ${format}`;
+  }
+}
+
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex").slice(0, 16);
 const bytesOf = (file: string): Uint8Array => new Uint8Array(readFileSync(file));
 const same = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && sha(a) === sha(b);
@@ -297,7 +311,7 @@ interface Inspected {
 }
 
 async function inspectProject(ctx: ExampleCtx): Promise<Inspected> {
-  const r = await tool(ctx, "MediaInspect", {});
+  const r = await tool(ctx, "MediaInspect", { what: "media" });
   try {
     return JSON.parse(r.text) as Inspected;
   } catch {
@@ -307,10 +321,9 @@ async function inspectProject(ctx: ExampleCtx): Promise<Inspected> {
 
 /** The video clips on the active sequence's tracks, as the editor lists them. */
 async function clipCount(ctx: ExampleCtx): Promise<number> {
-  const r = await tool(ctx, "MediaInspect", { what: "sequence" });
+  const r = await tool(ctx, "MediaInspect", { what: "clips" });
   try {
-    const j = JSON.parse(r.text) as { video?: { items?: unknown[] }[] };
-    return (j.video ?? []).reduce((n, t) => n + (t.items?.length ?? 0), 0);
+    return (JSON.parse(r.text) as { videoItems: number }).videoItems;
   } catch {
     return fail(`MediaInspect (sequence) answered no JSON: ${r.text.slice(0, 200)}`);
   }
@@ -509,9 +522,11 @@ export async function mediaExportStep(ctx: ExampleCtx): Promise<string> {
       const r = await tool(ctx, "MediaExport", { format: o.format, path }, true);
       const file = join(folder, `Export-${o.format}.${o.extension}`);
       const bytes = existsSync(file) ? bytesOf(file).length : 0;
-      out(`export format=${o.format} bytes=${bytes} text=${r.text.slice(0, 120)}`);
+      const seen = existsSync(file) ? sniff(o.format, bytesOf(file)) : "no file";
+      out(`export format=${o.format} bytes=${bytes} sniff=${seen} text=${r.text.slice(0, 120)}`);
       if (r.isError || bytes === 0) fail(`MediaExport ${o.format}: ${r.isError ? r.text.slice(0, 200) : "no file"}`);
-      lines.push(`${o.format}=${bytes}`);
+      if (seen !== "ok") fail(`the ${o.format} export isn't a ${o.format} file (${seen})`);
+      lines.push(`${o.format}=${bytes} sniff=ok`);
     }
     const h264 = await tool(ctx, "MediaExport", { format: "h264", path: await treePath(ctx, "Export-h264.mp4") }, true);
     if (!h264.isError || !h264.text.includes("H.264 export isn't available")) fail(`MediaExport h264 wasn't refused with the reason (${h264.text.slice(0, 200)})`);
@@ -525,11 +540,10 @@ export async function mediaExportStep(ctx: ExampleCtx): Promise<string> {
 /** Every format the editor lists, and each interchange export, tried through the editor's own commands (nothing is written to disk): the
  *  byte count of the file the editor made, or its refusal. Printed only: what the offered list holds is decided from these lines. */
 async function tryEveryFormat(ctx: ExampleCtx): Promise<void> {
-  const listed = await tool(ctx, "MediaExecute", { command: "export.formats", params: {} }, true);
+  const listed = await tool(ctx, "MediaInspect", { what: "exports" }, true);
   let formats: { id: string; extension: string; available?: boolean; imageSequence?: boolean }[] = [];
   try {
-    const j = JSON.parse(listed.text) as unknown;
-    formats = (Array.isArray(j) ? j : (j as { formats?: unknown }).formats ?? []) as typeof formats;
+    formats = JSON.parse(listed.text) as typeof formats;
   } catch {
     out(`export_formats_unreadable=${listed.text.slice(0, 200)}`);
   }

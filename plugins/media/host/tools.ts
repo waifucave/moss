@@ -41,7 +41,7 @@ export const TOOLS: readonly ToolDef[] = [
   { name: "MediaStatus", description: "Which Media editors (Video) are downloaded, which panels are open and showing, each one's open project and unsaved state, the exports offered, and which media files the last project open read or refused.", inputSchema: obj({}), annotations: { readOnlyHint: true } },
   { name: "MediaOpen", description: "Opens a .fcproj project in Video: the media it records are loaded only from files in the project's own folder or below it, by the names it records; any other stays missing. Or imports a video, audio or still file into the open project (the file is only read). If the panel isn't open, the file waits there and the answer says to ask the person to open it.", inputSchema: obj({ path: { type: "string", description: "The file's path." }, app: APP_PARAM, discard: { type: "boolean", description: "Replace a project with unsaved changes (they are lost)." } }, ["path"]) },
   { name: "MediaCommands", description: "The editor's commands (ids, titles and parameters), optionally only those matching `search`. Use them with MediaExecute.", inputSchema: obj({ app: APP_PARAM, search: { type: "string" } }), annotations: { readOnlyHint: true } },
-  { name: "MediaInspect", description: "The open project: `what: \"project\"` (the default: its name, path, unsaved state and tree) with its media's status (online or missing) and why each missing one is missing; `\"sequence\"` the active sequence; `\"ui\"` the editor's interface state; `\"files\"` the files the editor holds (paths and sizes: what it was handed and what it exported). As JSON.", inputSchema: obj({ app: APP_PARAM, what: { type: "string", enum: ["project", "sequence", "ui", "files"] } }), annotations: { readOnlyHint: true } },
+  { name: "MediaInspect", description: "The open project: `what: \"project\"` (the default: its name, path, unsaved state and tree) with its media's status (online or missing) and why each missing one is missing; `\"media\"` just the project's name, path and unsaved state with its media status; `\"sequence\"` the active sequence; `\"clips\"` how many items each track holds; `\"exports\"` the formats the editor lists (it lists more than this panel offers); `\"ui\"` the editor's interface state; `\"files\"` the files the editor holds (paths and sizes: what it was handed and what it exported). As JSON.", inputSchema: obj({ app: APP_PARAM, what: { type: "string", enum: ["project", "media", "sequence", "clips", "exports", "ui", "files"] } }), annotations: { readOnlyHint: true } },
   { name: "MediaExecute", description: "Runs one of the editor's commands (from MediaCommands) on the open project, with its parameters.", inputSchema: obj({ app: APP_PARAM, command: { type: "string" }, params: { type: "object" } }, ["command"]) },
   { name: "MediaSave", description: "Saves the open project. With no path: to its own .fcproj. With a path ending .fcproj: a copy there (the open project keeps its own file). A media file is never written.", inputSchema: obj({ app: APP_PARAM, path: { type: "string" } }) },
   { name: "MediaScreenshot", description: "A picture of the editor as it is drawn now.", inputSchema: obj({ app: APP_PARAM }), annotations: { readOnlyHint: true } },
@@ -50,7 +50,17 @@ export const TOOLS: readonly ToolDef[] = [
 
 export const READ_ONLY_TOOLS = TOOLS.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name);
 
-const text = (t: string, isError = false): ToolResult => ({ content: [{ type: "text", text: t.length > ANSWER_MAX ? `${t.slice(0, ANSWER_MAX)}\n… (cut at ${ANSWER_MAX} characters)` : t }], ...(isError ? { isError: true } : {}) });
+/** A tool's answer. One longer than ANSWER_MAX is never cut in the middle of its JSON: a JSON answer becomes a JSON note that says how long
+ *  it was and what to ask for instead, with its start as a string; any other text is cut with a plain note. */
+export const text = (t: string, isError = false): ToolResult => {
+  let out = t;
+  if (t.length > ANSWER_MAX) {
+    out = /^\s*[\[{]/.test(t)
+      ? JSON.stringify({ tooLong: true, characters: t.length, note: "this answer is too long to hand over whole: ask for a smaller part (MediaInspect what: clips, media, exports or sequence)", start: t.slice(0, 4000) })
+      : `${t.slice(0, ANSWER_MAX)}\n… (cut at ${ANSWER_MAX} characters)`;
+  }
+  return { content: [{ type: "text", text: out }], ...(isError ? { isError: true } : {}) };
+};
 const json = (v: unknown): string => {
   try {
     return JSON.stringify(v ?? null, null, 1);
@@ -119,7 +129,7 @@ export async function runTool(d: ToolDeps, name: string, raw: unknown): Promise<
       }
       case "MediaInspect": {
         const app = appOf(args);
-        const what = args.what === "ui" || args.what === "sequence" || args.what === "files" ? args.what : "project";
+        const what = args.what === "ui" || args.what === "sequence" || args.what === "files" || args.what === "clips" || args.what === "exports" || args.what === "media" ? args.what : "project";
         return text(json(result(await relay(d, await readyFrame(d, app), { op: "call", method: "inspect", args: [what] }))));
       }
       case "MediaExecute": {

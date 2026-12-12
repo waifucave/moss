@@ -21,6 +21,11 @@ export interface ExportKind {
 /** Offered: proven to produce bytes. */
 export const EXPORTS: readonly ExportKind[] = [
   { id: "gif", label: "GIF", ext: "gif", via: "media", proven: true, sequence: false },
+  // Interchange files, each made by the editor's own export command on CI (run 49013033562: edl 172, otio 8829, fcp7xml 4636, aaf 32768 bytes).
+  { id: "edl", label: "EDL", ext: "edl", via: "command", command: "file.exportEdl", proven: true, sequence: false },
+  { id: "otio", label: "OpenTimelineIO", ext: "otio", via: "command", command: "file.exportOtio", proven: true, sequence: false },
+  { id: "fcp7xml", label: "Final Cut Pro 7 XML", ext: "xml", via: "command", command: "file.exportFcp7Xml", proven: true, sequence: false },
+  { id: "aaf", label: "AAF", ext: "aaf", via: "command", command: "file.exportAaf", proven: true, sequence: false },
 ];
 
 /** Tried on CI and not offered (yet): H.264 fails in this build, the rest are printed by the unit until they are proven. */
@@ -31,10 +36,6 @@ export const TRIED: readonly Omit<ExportKind, "proven">[] = [
   { id: "apv", label: "APV", ext: "mov", via: "media", sequence: false },
   { id: "mjpeg", label: "QuickTime (Motion JPEG)", ext: "mov", via: "media", sequence: false },
   { id: "png", label: "PNG", ext: "png", via: "media", sequence: false },
-  { id: "edl", label: "EDL", ext: "edl", via: "command", command: "file.exportEdl", sequence: false },
-  { id: "otio", label: "OpenTimelineIO", ext: "otio", via: "command", command: "file.exportOtio", sequence: false },
-  { id: "fcp7xml", label: "Final Cut Pro 7 XML", ext: "xml", via: "command", command: "file.exportFcp7Xml", sequence: false },
-  { id: "aaf", label: "AAF", ext: "aaf", via: "command", command: "file.exportAaf", sequence: false },
 ];
 
 export const exportNames = (): string[] => EXPORTS.map((e) => e.id);

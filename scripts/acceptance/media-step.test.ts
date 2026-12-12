@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MEDIA_STEPS, recordedPaths, smallPng } from "./media-step";
+import { MEDIA_STEPS, recordedPaths, smallPng, sniff } from "./media-step";
 
 describe("the media unit's helpers", () => {
   test("four rows, each named for the plugin", () => {
@@ -19,5 +19,17 @@ describe("the media unit's helpers", () => {
     const t = '{"project":{"items":{"1":{"path":"clip.png"},"2":{"path":"../up.png"}},"saved_media_paths":{"1":"/files/clip.png"}}}';
     expect(recordedPaths(t).sort()).toEqual(["../up.png", "/files/clip.png", "clip.png"]);
     expect(recordedPaths("nope")).toEqual([]);
+  });
+
+  test("a file's beginning says whether it is what the export says it is", () => {
+    const enc = (t: string) => new TextEncoder().encode(t);
+    expect(sniff("gif", enc("GIF89a..."))).toBe("ok");
+    expect(sniff("edl", enc("TITLE: x\n"))).toBe("ok");
+    expect(sniff("otio", enc('{"OTIO_SCHEMA":"Timeline.1"}'))).toBe("ok");
+    expect(sniff("otio", enc("{}"))).toBe("JSON with no OTIO_SCHEMA");
+    expect(sniff("fcp7xml", enc('<?xml version="1.0"?><xmeml version="4">'))).toBe("ok");
+    expect(sniff("aaf", new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0]))).toBe("ok");
+    expect(sniff("aaf", enc("nope"))).toContain("found");
+    expect(sniff("gif", enc("<html"))).toContain("found");
   });
 });
