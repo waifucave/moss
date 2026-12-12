@@ -42,6 +42,7 @@ import { Doc, type SetupUnitCtx } from "./setup-step";
 import { notOnLinux, onLinux, onUnfencedOs } from "./not-on-linux";
 import { readPng } from "./ui-steps";
 import type { Status } from "./steps";
+import { SCENE_PANEL_STEP, sceneRow } from "./scene-step";
 
 export const CANVAS_START_STEP = "the start page: on a fresh home it is the bundled canvas plugin's (the shell's own new-session page, the fallback when no plugin fills `start`, shows nowhere), its + panel drawing each agent's mark (MOSS's own agent the Shards mark, the nine agent plugins theirs, a one-colour glyph drawn in its agent's colour); with the canvas switched off and no plugin filling `start`, the shell's own new-session page, a mark on each agent row, starts a session and the sidebar's New session leads back to it; with the canvas switched off and a plugin's `main` entry keyed `start` installed, that entry is the start page, drawing the same marks and, for an agent with none, the first letter on a colour";
 export const CANVAS_START_SESSION_STEP = "a start through the app's door from the start page's button: a model, an effort, a recent folder (a token, never a path) and a first message; the window opens the new session's tab, the engine says it runs on that model and effort, the first message is the user's own, and agent.recent then offers that agent, model, effort and folder";
@@ -52,7 +53,8 @@ export const CANVAS_BACK_STEP = "a session tab's corner control (the canvas's) r
 export const CANVAS_LINE_STEP = "a message between two code sessions shows on the line joining their blocks: the message's light on that line and both blocks' rings reacting, drawn when its session_link is heard; the line is still there after the canvas is closed and opened again (from the engine's session.links)";
 export const CANVAS_BLOCK_STEP = "after a real drag of one block, one press on another opens it, and Enter on a focused block opens it; a block's composer sends as the user (a user_message in that session), and a bot's block opens \"Open in MOSS\" (MOSS shows that bot's conversation)";
 export const CANVAS_GLASS_STEP = "the window's glass: a block panned half under the top bar passes beneath it, frosted, and a vivid colour under the window's documents (where the window's material is) shows through the sidebar in light and dark, enough to read as glass, and never through the main column";
-export const CANVAS_APP_STEPS: readonly string[] = [CANVAS_START_STEP, CANVAS_START_SESSION_STEP, CANVAS_CORNER_STEP, CANVAS_OPEN_IN_STEP, CANVAS_PLUS_STEP, CANVAS_BACK_STEP, CANVAS_LINE_STEP, CANVAS_BLOCK_STEP, CANVAS_GLASS_STEP];
+// The 3D panel drawn in the real app (scene-step.ts), last: it opens row 5's session's tab and the bundled 3D plugin's panel in it.
+export const CANVAS_APP_STEPS: readonly string[] = [CANVAS_START_STEP, CANVAS_START_SESSION_STEP, CANVAS_CORNER_STEP, CANVAS_OPEN_IN_STEP, CANVAS_PLUS_STEP, CANVAS_BACK_STEP, CANVAS_LINE_STEP, CANVAS_BLOCK_STEP, CANVAS_GLASS_STEP, SCENE_PANEL_STEP];
 
 export interface CanvasAppUnitCtx extends Pick<SetupUnitCtx, "root" | "logs" | "userHome" | "driver" | "startCodeApp" | "startMossApp" | "freePort" | "endChild" | "alive" | "readLog" | "until" | "fail" | "record" | "statusOf" | "why"> {
   /** The folder the run's engine leaves its `open-moss` marker in (MOSS_ACCEPTANCE_LAUNCH_DIR). */
@@ -116,6 +118,12 @@ export async function canvasAppUnit(x: CanvasAppUnitCtx): Promise<void> {
     await row(CANVAS_LINE_STEP, () => lineRow(s, cp));
     await row(CANVAS_BLOCK_STEP, () => blockRow(s, cp));
     await row(CANVAS_GLASS_STEP, () => glassRow(s, cp));
+    await row(SCENE_PANEL_STEP, () => sceneRow({
+      c, cdp, until: x.until, fail: x.fail,
+      openSessionTab: () => openTab(s, cp),
+      picture: (name) => picture(s, rootDoc(s), name, name),
+      keep: (name, png) => { writeFileSync(join(x.logs, name), png); return `logs/${name}`; },
+    }));
   } catch (err) {
     const why = `the canvas unit's app couldn't be started and driven: ${x.why(err)}`;
     for (const name of CANVAS_APP_STEPS) if (!done.has(name)) x.record(name, x.statusOf(err), why);
@@ -513,6 +521,17 @@ export const GLASS_ALPHA_MAX = 150;
 
 /** The magenta in one pixel: the mean of R−G and B−G. */
 export const magentaOf = (p: readonly number[]): number => ((p[0]! - p[1]!) + (p[2]! - p[1]!)) / 2;
+
+/** Row 10's way into row 5's session: its block on the canvas, then the block's Open tab. */
+async function openTab(s: Ctx, cp: CpState): Promise<void> {
+  if (cp.made === undefined) s.x.fail("row 5 made no session to open");
+  if (await anyDoc(s, ".cl-agent-tab") !== undefined && await anyDoc(s, "section.cv") === undefined) return;
+  const canvas = await canvasDoc(s);
+  await bringIntoView(s, canvas, cp.made!);
+  await canvas.click(`[data-block="${cp.made}"] .cv-head`);
+  await canvas.click(`[data-block="${cp.made}"] .cv-button`, "Open tab");
+  await waitDoc(s, "the session's tab", ".cl-agent-tab", 60_000);
+}
 
 /** Row 9: a block half under the bar passes beneath it, frosted; what is behind the window shows through the sidebar, never the main column. */
 async function glassRow(s: Ctx, cp: CpState): Promise<string> {
