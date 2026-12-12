@@ -80,13 +80,23 @@ no_value_anywhere && row ok "fresh: no secret value in the journal, the log or t
 echo "[hk] fresh: the engine's status: $("$core" autostart status 2>&1 | head -2 | tr '\n' ' ')"
 
 # ---- desktop: the keyring unlocked from the start
-reset; keyring_unlocked; keyring_setup_row desktop; start
-t="$(wait_answer 20)" && row ok "desktop: the engine answers in $t s" || row FAIL "desktop: no answer" "$(journalctl --user -u "$unit" -n 6 --no-pager 2>&1 | tail -6)"
-secret_set two >/dev/null
-[ "$(header_byte)" = 2 ] && row ok "desktop: still the keyring (header 2: secret-service), no key file" || row FAIL "desktop: header byte '$(header_byte)'" "expected 2"
-[ ! -e "$home_dir/secrets.key" ] && row ok "desktop: no key file made" || row FAIL "desktop: a key file was made" ""
+# Its rows, and the existing scenario's (which needs the file this one seals under an open keyring), run only once the harness's
+# keyring is open: a keyring that did not come up is the setup row's, never the engine's.
+reset; keyring_unlocked; keyring_setup_row desktop
+desktop_open=no
+if keyring_open; then
+  desktop_open=yes; start
+  t="$(wait_answer 20)" && row ok "desktop: the engine answers in $t s" || row FAIL "desktop: no answer" "$(journalctl --user -u "$unit" -n 6 --no-pager 2>&1 | tail -6)"
+  secret_set two >/dev/null
+  [ "$(header_byte)" = 2 ] && row ok "desktop: still the keyring (header 2: secret-service), no key file" || row FAIL "desktop: header byte '$(header_byte)'" "expected 2"
+  [ ! -e "$home_dir/secrets.key" ] && row ok "desktop: no key file made" || row FAIL "desktop: a key file was made" ""
+else
+  echo "[hk] desktop and existing: their rows are not run (the harness's keyring is not open)"
+fi
 
 # ---- existing: the file above is sealed under the keyring's key; the keyring is now locked again (a new login-less session)
+# (the whole scenario, to its header row, runs only when the desktop scenario's keyring was open)
+if [ "$desktop_open" = yes ]; then
 systemctl --user stop "$unit"; sleep 1
 before="$(sha256sum "$secrets" | cut -d' ' -f1)"
 keyring_start_locked    # a keyring running, its login keyring locked (it needs the password)
@@ -121,6 +131,7 @@ else
   echo "[hk] existing: the rows after the unlock are not run (the harness's keyring is not open)"
 fi
 [ "$(header_byte)" = 2 ] && row ok "existing: the file is still sealed under the keyring (header 2)" || row FAIL "existing: header byte '$(header_byte)'" ""
+fi   # the existing scenario
 
 # ---- no-service: nothing provides org.freedesktop.secrets on the bus (the activation files moved away, restored after)
 reset
