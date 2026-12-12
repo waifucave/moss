@@ -86,6 +86,7 @@ import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
 import { NOT_AVAILABLE_YET } from "../../packages/protocol/src/plugins";
 import { PRESENCE_REFRESH_MS } from "../../packages/protocol/src/surfaces";
 import { diagnoseNoAnswer } from "./rpc-timeout-diagnosis";
+import { runInspection } from "./paint-retry";
 import { MossClient, RpcError, hello, watchSlowRequests } from "./client";
 import { engineLogTailsIn } from "./log-tail";
 import { coreEndpoint, killTree } from "./win";
@@ -1550,7 +1551,8 @@ async function turn(c: MossClient, session: string, text: string, timeoutMs = 12
         known.add(card.id);
         if (card.change !== undefined) changes.push(card.change);
         try {
-          if (o.inspect !== undefined) await o.inspect(card);
+          // A check that fails in the inspection ends the step now, with its message (it is no card the run couldn't answer).
+          if (o.inspect !== undefined) await runInspection(o.inspect, card, (e) => e instanceof StepBlocked || e instanceof StepFail, (m) => new StepFail(m));
           // A turn that presses (step 7's write) presses its cards in the window, the real way; the rest are answered
           // over RPC.
           if (o.press !== undefined && o.press !== false) {
