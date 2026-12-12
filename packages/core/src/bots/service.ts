@@ -443,6 +443,11 @@ export class BotService {
     return { id, mainSession: mainSessionIdFor(id) };
   }
 
+  /** Whether `session` is the conversation of a record bot listed here from its record alone, its copy not here yet. */
+  awaitingConversation(session: string): boolean {
+    return [...this.#awaitingCopy].some((id) => mainSessionIdFor(id) === session && !this.#bots.has(id) && this.#records?.has(id) === true);
+  }
+
   /**
    * The person's message to a record bot whose conversation waits for the runner's copy here (`#add`): waits for it, up to
    * `ms`, so the message then goes as any other; resolves at once for any other session. Still not here by then: the
@@ -838,12 +843,14 @@ export class BotService {
         back = { ...(r.aside === undefined ? {} : { aside: r.aside }), tell: r.tell };
         this.#o.host.rescan();
       }
+      const aside = back?.aside === undefined ? {} : { aside: back.aside, tell: back.tell };
       if (!store.has(id)) {
+        // New here, or its folder was in the way of the restore (then kept as it is, the archive's copy aside).
         store.adopt(id, value);
-        return {};
+        return aside;
       }
       const { replaced } = store.takeSynced(id, value);
-      return { ...(replaced === undefined ? {} : { replaced }), ...(back?.aside === undefined ? {} : { aside: back.aside, tell: back.tell }) };
+      return { ...(replaced === undefined ? {} : { replaced }), ...aside };
     });
   }
 

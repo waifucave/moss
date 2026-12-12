@@ -248,6 +248,13 @@ describe("a record bot's definition on the person's two computers", () => {
     expect(listed(w.laptop, made.id)).toBe(true);
     const listedThrough = (await w.laptop.side.methods({ localDevice: w.laptop.dev.id })["bot.list"]!({}, { caller: theApp } as never)) as { bots: { id: string }[] };
     expect(listedThrough.bots.map((b) => b.id)).toContain(made.id);
+    // Opened in the app: nothing to show yet, and followed from the copy's first record once it is here.
+    const page = (await w.laptop.methods[SESSIONS_METHODS.sessionHistory.name]!({ id: made.mainSession, limit: 50 }, { caller: theApp })) as { events: unknown[] };
+    expect(page.events).toEqual([]);
+    const seen: { type: string }[] = [];
+    const follows = new Map<string, () => void>();
+    const attached = (await w.laptop.methods[SESSIONS_METHODS.sessionAttach.name]!({ id: made.mainSession }, { caller: theApp, stream: { send: (e: { type: string }) => seen.push(e), follows } } as never)) as { lastSeq: number };
+    expect(attached.lastSeq).toBe(0);
     // Its conversation isn't here yet: the message waits for it.
     const sending = sendFrom(w.laptop, made.mainSession, "sent before the link", "m-apart-1");
     await Bun.sleep(200);
@@ -256,6 +263,8 @@ describe("a record bot's definition on the person's two computers", () => {
     expect(typeof r.seq).toBe("number");
     await until("the turn on Studio", async () => { await flush(); return spoken(w.studio, made.mainSession).includes("sent before the link"); });
     expect(spoken(w.laptop, made.mainSession)).toEqual([]);
+    await until("the followed conversation's events", () => seen.length > 0);
+    follows.get(made.mainSession)?.();
     expect(w.laptop.host.history(made.mainSession).every((x) => (x as { copiedFrom?: string }).copiedFrom === w.studio.dev.id)).toBe(true);
   });
 
@@ -290,6 +299,26 @@ describe("a record bot's definition on the person's two computers", () => {
     expect(w.laptop.notices).toEqual([]);
   });
 
+  test("a bot brought back on one computer where something other than synced memory was made again in its folder on the other: both are kept, the archive's copy aside, and the person told once", async () => {
+    const w = await computers();
+    const made = (await w.studio.call("bot.create", { name: "Nova", instructions: "Kept across." })).bot as { id: string };
+    await until("Nova on Laptop", () => w.laptop.bots.records!.has(made.id));
+    w.tick();
+    await w.studio.call("bot.remove", { id: made.id });
+    await until("archived on Laptop", () => w.laptop.bots.records!.archived().some((a) => a.id === made.id));
+    mkdirSync(join(w.laptop.home, "bots", made.id), { recursive: true });
+    writeFileSync(join(w.laptop.home, "bots", made.id, "notes.md"), "made here meanwhile");
+    w.tick();
+    await w.studio.call("bot.restore", { id: made.id });
+    await until("back on Laptop", () => w.laptop.bots.records!.has(made.id));
+    expect(instructionsOn(w.laptop, made.id)).toBe("Kept across.");
+    expect(readFileSync(join(w.laptop.home, "bots", made.id, "notes.md"), "utf8")).toBe("made here meanwhile");
+    const aside = readdirSync(join(w.laptop.home, "archive", "bots-aside"));
+    expect(aside).toHaveLength(1);
+    expect(readFileSync(join(w.laptop.home, "archive", "bots-aside", aside[0]!, "bot", "instructions", "instructions.md"), "utf8")).toBe("Kept across.");
+    expect(w.laptop.notices.map((n) => n.kind)).toEqual(["bot-restored-aside"]);
+  });
+
   test("the default bot as the build made her never offers a version: one archived on a computer stays archived when a fresh computer pairs, and the fresh computer's archives too", async () => {
     const w = await computers({ linked: false, defaultBot: true });
     for (const c of [w.studio, w.laptop]) {
@@ -314,6 +343,15 @@ describe("a record bot's definition on the person's two computers", () => {
     w.tick();
     await w.studio.call("bot.restore", { id: "alpha" });
     await until("alpha back on Laptop", () => w.laptop.bots.records!.has("alpha"));
+  });
+
+  test("an untouched default bot the person archives while the computers are linked is archived on the other at once", async () => {
+    const w = await computers({ defaultBot: true });
+    for (const c of [w.studio, w.laptop]) await until(`${c.name}'s default bot`, () => c.bots.records!.has("alpha"));
+    w.tick();
+    await w.studio.call("bot.remove", { id: "alpha" });
+    await until("Laptop archives her", () => w.laptop.bots.records!.archived().some((a) => a.id === "alpha"));
+    expect(w.laptop.notices).toEqual([]);
   });
 
   test("two untouched default bots meet and neither changes the other; once the person edits one, the other takes it, with no copy kept", async () => {

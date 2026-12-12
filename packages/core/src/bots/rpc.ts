@@ -265,6 +265,8 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     }),
 
     [M.sessionHistory.name]: handler(M.sessionHistory, async ({ id, before, limit }, ctx) => {
+      // A bot listed from its record while its conversation's copy is on the way: nothing to show yet.
+      if (bots.awaitingConversation(id) && host.get(id) === undefined) return { events: [], hasMore: false };
       const v = view(id);
       const opts = { kind: v.kind, sealed: sealed(ctx) };
       const eventsIn = (start: number, end: number) => projectRecords(host.history(id, { afterSeq: start - 1, limit: end - start }), opts);
@@ -294,28 +296,48 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     // With `since`, the events after it are replayed a page of records at a time; without it, the stream starts now and
     // the backlog is `session.history`'s, so a bot's lifelong conversation is never read whole.
     [M.sessionAttach.name]: handler(M.sessionAttach, async ({ id, since }, ctx) => {
-      const v = view(id);
       const stream = ctx.stream;
+      const follow = (v: SessionView, from: number | undefined): Unsubscribe => {
+        const opts = { kind: v.kind, sealed: sealed(ctx) };
+        if (from !== undefined) {
+          for (let after = from; after < host.length(id) - 1; after += REPLAY_PAGE) {
+            for (const event of projectRecords(host.history(id, { afterSeq: after, limit: REPLAY_PAGE }), opts)) stream!.send(event);
+          }
+        }
+        const offRecords = host.subscribe(id, (record) => {
+          const event = projectRecord(record, opts);
+          if (event) stream!.send(event);
+        });
+        const offTransient = host.onTransient(id, (event) => {
+          if (!transientFor(ctx.caller, event.type)) return;
+          stream!.send({ ...event, seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() });
+        });
+        return () => {
+          offRecords();
+          offTransient();
+        };
+      };
+      // A bot listed from its record while its conversation's copy is on the way: followed from the copy's first record
+      // once it is here.
+      if (bots.awaitingConversation(id) && host.get(id) === undefined) {
+        if (!stream) throw new MethodError(ERR.INVALID_REQUEST, "session.attach needs a connection that takes events");
+        stream.follows.get(id)?.();
+        let off: Unsubscribe | undefined;
+        const offWatch = host.watch((sv) => {
+          if (sv.id !== id || off !== undefined) return;
+          offWatch();
+          off = follow(sv, -1);
+        });
+        stream.follows.set(id, () => {
+          offWatch();
+          off?.();
+        });
+        return { lastSeq: 0 };
+      }
+      const v = view(id);
       if (!stream) throw new MethodError(ERR.INVALID_REQUEST, "session.attach needs a connection that takes events");
       stream.follows.get(id)?.();
-      const opts = { kind: v.kind, sealed: sealed(ctx) };
-      if (since !== undefined) {
-        for (let after = since; after < host.length(id) - 1; after += REPLAY_PAGE) {
-          for (const event of projectRecords(host.history(id, { afterSeq: after, limit: REPLAY_PAGE }), opts)) stream.send(event);
-        }
-      }
-      const offRecords = host.subscribe(id, (record) => {
-        const event = projectRecord(record, opts);
-        if (event) stream.send(event);
-      });
-      const offTransient = host.onTransient(id, (event) => {
-        if (!transientFor(ctx.caller, event.type)) return;
-        stream.send({ ...event, seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() });
-      });
-      stream.follows.set(id, () => {
-        offRecords();
-        offTransient();
-      });
+      stream.follows.set(id, follow(v, since));
       return { lastSeq: Math.max(0, host.length(id) - 1) };
     }),
 
@@ -328,11 +350,11 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     [M.sessionSend.name]: handler(M.sessionSend, async ({ id, message }, ctx) => {
       const caller = requireUser(ctx, "send a message as the user");
       refuseWhileUpdating(deps.updateGate);
+      if (message.text.trim() === "") throw new ContractError("invalid", "a message needs text");
+      if (message.clientMessageId.startsWith(ANSWER_MESSAGE_ID_PREFIX)) throw new ContractError("invalid", reservedMessageIdWords);
       // A record bot made or come here while another computer runs the bots: its conversation comes from there, waited for.
       await bots.awaitConversation(id);
       reachable(id);
-      if (message.text.trim() === "") throw new ContractError("invalid", "a message needs text");
-      if (message.clientMessageId.startsWith(ANSWER_MESSAGE_ID_PREFIX)) throw new ContractError("invalid", reservedMessageIdWords);
       const images = checkedImages(caller, id, message.text, message.images);
       const attached = checkedFiles(caller, id, message.text, message.clientMessageId, message.files);
       const v = view(id);
