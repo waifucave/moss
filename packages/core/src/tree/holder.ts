@@ -216,6 +216,13 @@ class Laps {
   since(name: string, from: number): void {
     this.phases.push([name, performance.now() - from]);
   }
+  /** A part of a phase (`oOpen` in `open`, `fSet` in `fence`…), timed from `from`; returns now, the next part's start.
+   *  The phase itself is still lapped whole: a part's time is inside its phase's, not beside it. */
+  part(name: string, from: number): number {
+    const t = performance.now();
+    this.phases.push([name, t - from]);
+    return t;
+  }
   done(op: HolderPhases["op"], bytes: number): HolderPhases {
     return { op, bytes, totalMs: performance.now() - this.#t0, phases: this.phases, beside: this.beside };
   }
@@ -471,12 +478,12 @@ export class LocalHolder implements Holder {
     } else {
       const r = await this.#resolve(path, call, { follow: true });
       laps?.lap("resolve");
-      this.#fenced({ op: "read", path: r.real }, call);
+      this.#fenced({ op: "read", path: r.real }, call, laps);
       laps?.lap("fence");
       await this.#sessionRead(call, [r.real]);
       laps?.lap("session");
       if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
-      fh = await this.#openChecked(r, FS.O_RDONLY, call, "read", path);
+      fh = await this.#openChecked(r, FS.O_RDONLY, call, "read", path, laps);
       laps?.lap("open");
     }
     let got = 0;
@@ -568,7 +575,7 @@ export class LocalHolder implements Holder {
     if (!Number.isSafeInteger(offset) || offset < 0) throw new ContractError("invalid", `${path}: not an offset`);
     const r = await this.#resolve(path, call, { follow: true });
     laps?.lap("resolve");
-    this.#fenced({ op: "write", path: r.real }, call);
+    this.#fenced({ op: "write", path: r.real }, call, laps);
     laps?.lap("fence");
     await this.#sessionChange(call, "write", [r.real]);
     laps?.lap("session");
@@ -576,7 +583,7 @@ export class LocalHolder implements Holder {
     laps?.lap("judge");
     if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
     if (r.st?.isDirectory()) throw new ContractError("invalid", `${path} is a folder`, { errno: "EISDIR" });
-    const fh = await this.#openChecked(r, FS.O_WRONLY, call, "write", path);
+    const fh = await this.#openChecked(r, FS.O_WRONLY, call, "write", path, laps);
     laps?.lap("open");
     // Measured, the file's stat (below) still runs beside the close as it always does: each is timed from its own start.
     let stated: Promise<boolean> | undefined;
@@ -1305,25 +1312,31 @@ export class LocalHolder implements Holder {
     }
   }
 
-  async #openChecked(r: Resolved, flags: number, call: HolderCall, op: "read" | "write", path: string): Promise<fsp.FileHandle> {
+  async #openChecked(r: Resolved, flags: number, call: HolderCall, op: "read" | "write", path: string, laps?: Laps): Promise<fsp.FileHandle> {
     const nofollow = this.os === "windows" ? 0 : FS.O_NOFOLLOW ?? 0;
     let fh: fsp.FileHandle;
+    let t = laps === undefined ? 0 : performance.now();
     try {
       fh = await fsp.open(r.real, flags | nofollow, 0o644);
     } catch (e) {
       throw diskError(e, path);
     }
+    if (laps !== undefined) t = laps.part("oOpen", t);
     try {
       const opened = await fh.stat({ bigint: true });
+      if (laps !== undefined) t = laps.part("oFstat", t);
       // A file with another name (a hard link) may be a fenced item under that name, and no path tells which: anyone
       // the fence judges is refused it (review S4).
       if (opened.isFile() && opened.nlink > 1n && call.as.kind !== "user" && call.as.kind !== "core") {
         throw new ContractError("refused", `${path} has other names (hard links); open it by its own name outside the tree`);
       }
       const real = await fsp.realpath(r.real);
+      if (laps !== undefined) t = laps.part("oRealpath", t);
       this.#landsInside(real, r.root, path);
       this.#fenced({ op, path: real }, call);
+      if (laps !== undefined) t = laps.part("oFence", t);
       const now = await fsp.stat(real, { bigint: true });
+      if (laps !== undefined) laps.part("oStat", t);
       if (now.dev !== opened.dev || now.ino !== opened.ino) throw new ContractError("refused", `${path} changed while it was being opened`);
       return fh;
     } catch (e) {
@@ -1471,8 +1484,8 @@ export class LocalHolder implements Holder {
   }
 
   /** Every caller but the user on this computer and the core meets the fence; a peer always (review N2). */
-  #fenced(op: FenceOp, call: HolderCall): void {
-    this.#oneSet(() => this.#fencedNow(op, call));
+  #fenced(op: FenceOp, call: HolderCall, laps?: Laps): void {
+    this.#oneSet(() => this.#fencedNow(op, call, laps));
   }
 
   /** `fn`, synchronous, with the fence's set worked out at most once however often it is asked for (`Fence.oneFencedSet`),
@@ -1503,8 +1516,16 @@ export class LocalHolder implements Holder {
     };
   }
 
-  #fencedNow(op: FenceOp, call: HolderCall): void {
+  #fencedNow(op: FenceOp, call: HolderCall, laps?: Laps): void {
     const as = call.as;
+    // Measured only: the fenced set worked out first, in this same one-set scope, so its build is timed as its own part
+    // (whichever check asks first would build it otherwise); every check below gets the same set it would have built.
+    let t = 0;
+    if (laps !== undefined) {
+      t = performance.now();
+      this.#o.fence?.fencedSet();
+      t = laps.part("fSet", t);
+    }
     if (as.kind === "user" || as.kind === "core") {
       // The read-denied items (the run folder, the secrets file, key files…) are no one's through the tree, the user's
       // surfaces included: a paired phone or the web companion never reads them; the core reads them directly.
@@ -1520,15 +1541,18 @@ export class LocalHolder implements Holder {
         throw new ContractError("fenced", "a bot's memory is the bots' alone", { computer: this.#o.name(), reason: "bot-memory" });
       }
     }
+    if (laps !== undefined) t = laps.part("fMemory", t);
     if (op.op === "write" || op.op === "delete" || op.op === "move") {
       for (const p of op.op === "move" ? [op.path, op.to] : [op.path]) this.#asciiUnderMossHome(p);
     }
+    if (laps !== undefined) t = laps.part("fAscii", t);
     // The person's read rules, for whoever asks (a local bot, another computer's bot): a read of a ruled-out place says so in words.
     // A move or rename is judged on its SOURCE as a read: it would otherwise carry a ruled-out file to a name no rule names.
     if (op.op === "read" || op.op === "move") {
       const why = this.#personRefusal(op.path, op.op === "move", call);
       if (why !== undefined) throw new ContractError("fenced", why, { computer: this.#o.name(), reason: "person-read-rule" });
     }
+    if (laps !== undefined) t = laps.part("fPerson", t);
     if (as.kind === "peer") {
       const floor = { userHome: this.#o.home, mossHome: this.#o.mossHome ?? join(this.#o.home, MOSS_HOME_NAME), os: this.os };
       const writes = op.op === "write" || op.op === "delete" || op.op === "move";
@@ -1537,7 +1561,9 @@ export class LocalHolder implements Holder {
         if (why !== undefined) throw new ContractError("fenced", `${why}: ${p}`, { computer: this.#o.name(), reason: "peer-floor" });
       }
     }
-    const verdict = this.#check(op, as, call);
+    if (laps !== undefined) t = laps.part("fFloor", t);
+    const verdict = this.#check(op, as, call, laps);
+    if (laps !== undefined) laps.part("fCheck", t);
     if (!verdict.allowed) {
       throw new ContractError("fenced", fencedOutText(as, verdict.path), { computer: this.#o.name(), reason: verdict.reason });
     }
@@ -1643,11 +1669,13 @@ export class LocalHolder implements Holder {
   }
 
   /** The fence's verdict, as is and folded (review B1): refused when either refuses. */
-  #check(op: FenceOp, as: Caller, call?: HolderCall): FenceVerdict | PersonRuleVerdict {
-    return this.#oneSet(() => this.#checkNow(op, as, call));
+  #check(op: FenceOp, as: Caller, call?: HolderCall, laps?: Laps): FenceVerdict | PersonRuleVerdict {
+    return this.#oneSet(() => this.#checkNow(op, as, call, laps));
   }
 
-  #checkNow(op: FenceOp, as: Caller, call?: HolderCall): FenceVerdict | PersonRuleVerdict {
+  /** `laps` (measured only): the check's own parts, inside the fence phase's `fCheck`. */
+  #checkNow(op: FenceOp, as: Caller, call?: HolderCall, laps?: Laps): FenceVerdict | PersonRuleVerdict {
+    let t = laps === undefined ? 0 : performance.now();
     // Another computer's call: never more than a bot here (fence/peer-floor.ts, the same rule its Bash is held to): no
     // write, removal or move onto a place that runs later, and none of the user's secret places, read or written.
     if (as.kind === "peer") {
@@ -1659,8 +1687,10 @@ export class LocalHolder implements Holder {
         if (why !== undefined) return { allowed: false, path: p, reason: "login-start" };
       }
     }
+    if (laps !== undefined) t = laps.part("cFloor", t);
     // The person's read rules for every caller but the user and the core (`#fenced` says the real reason in words).
     if ((op.op === "read" || op.op === "move") && as.kind !== "user" && as.kind !== "core" && this.#personRefusal(op.path, op.op === "move", call) !== undefined) return { allowed: false, path: op.path, reason: "person-read-rule" };
+    if (laps !== undefined) t = laps.part("cPerson", t);
     const fence = this.#o.fence;
     if (!fence) return { allowed: true };
     // The caller's reach for the pattern items (`bot-memory`, `sessions-runtime`), as `Fence.forCaller` binds it, and
@@ -1670,13 +1700,17 @@ export class LocalHolder implements Holder {
     // that one folder only: the rest of the fence (the fenced kinds, the patterns, the aliases, the real-path forms) still judges.
     const own = as.kind === "peer" ? this.#peerOwnRead(op, as.device) : undefined;
     if (own !== undefined) ctx = { ...ctx, peerFiles: own };
+    if (laps !== undefined) t = laps.part("cCtx", t);
     const plain = fence.check(op, ctx);
+    if (laps !== undefined) t = laps.part("cFence", t);
     if (!plain.allowed) return plain;
     const fold = (p: string) => foldPath(p, this.os);
     const set = fence.fencedSet().map((item) => ({ ...item, path: fold(item.path) }));
+    if (laps !== undefined) t = laps.part("cFoldSet", t);
     // The caller here too, for the workshop alone: without the MOSS home the pattern items and the home's own allows
     // aren't judged in this pass (the plain one above did).
     const folded = fenceJudge(set, op.op === "move" ? { ...op, path: fold(op.path), to: fold(op.to) } : { ...op, path: fold(op.path) }, { os: this.os, caller: ctx });
+    if (laps !== undefined) laps.part("cFolded", t);
     if (folded.allowed) return folded;
     // Name the item as the fence does, not folded.
     const item = fence.fencedSet().find((i) => fold(i.path) === folded.path);
