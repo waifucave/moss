@@ -94,7 +94,7 @@ jobs:
       - name: The deb, as apt installs it (the restriction stays on)
         run: |
           set -o pipefail
-          sudo apt-get update -qq
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq
           deb="$(ls "$RUNNER_TEMP"/deb/moss-code_*_amd64.deb)"
           sudo env CI=true GITHUB_ACTIONS=true bash native/mount/ci/deb-install-check.sh "$deb" "${{ matrix.runner }}" "$(ls "$RUNNER_TEMP"/deb/moss_*_amd64.deb)" | tee "$RUNNER_TEMP/deb.txt"
           grep -q 'result=ok$' "$RUNNER_TEMP/deb.txt"

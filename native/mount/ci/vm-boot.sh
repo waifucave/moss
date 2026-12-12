@@ -9,7 +9,7 @@ T="${RUNNER_TEMP:?}"
 img="$(basename "$URL")"
 echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules > /dev/null
 sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils cloud-image-utils > /dev/null
+bash "$(dirname "$0")/../../../scripts/ci/apt-retry.sh" update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils cloud-image-utils > /dev/null
 curl -fsSL --retry 3 "$URL" -o "$T/$img"
 curl -fsSL --retry 3 "$SUMS" -o "$T/SUMS"
 want="$(grep -F "$img" "$T/SUMS" | head -1 | awk '{print $1}')"
