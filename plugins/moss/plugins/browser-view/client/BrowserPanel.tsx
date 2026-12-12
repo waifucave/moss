@@ -29,6 +29,7 @@ import { BrowserTabs } from "./BrowserTabs";
 import { deviceViewport, FIT, type DeviceChoice, type DeviceKind } from "./device";
 import { readSteps, type Steps } from "./history";
 import { useLiveView } from "./live-view";
+import { usePresenting } from "./presenting";
 import { S } from "./strings";
 import type { BrowserApi, BrowserEntryProps, BrowserTab, TabOwner, TabView, Viewport } from "./types";
 import { normalizeAddress, tabName } from "./url";
@@ -81,7 +82,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   // The device area (a phone or a tablet draws its bezel in it), and what the panel measured: the frame in Fit, the
   // area in a device.
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
-  const [measured, setMeasured] = useState<Viewport | null>(null);
+  const [measured, setMeasured] = useState<{ el: Element; size: Viewport } | null>(null);
   // Each tab's device, kept while the panel lives: switching back to a tab brings its device back. Fit is the default.
   const [devices, setDevices] = useState<Record<string, DeviceChoice>>({});
   // The tab this panel last had in the view, and its last picture once another panel took the view (R8).
@@ -156,7 +157,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
     const measure = (width: number, height: number) => {
       const w = Math.min(Math.floor(width), MAX_SIDE);
       const h = Math.min(Math.floor(height), MAX_SIDE);
-      setMeasured((cur) => (w > 0 && h > 0 ? (cur && cur.width === w && cur.height === h ? cur : { width: w, height: h }) : null));
+      setMeasured((cur) => (w > 0 && h > 0 ? (cur && cur.el === measuring && cur.size.width === w && cur.size.height === h ? cur : { el: measuring, size: { width: w, height: h } }) : null));
     };
     const observer = new ResizeObserver((entries) => {
       const last = entries[entries.length - 1];
@@ -165,7 +166,10 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
     observer.observe(measuring);
     return () => observer.disconnect();
   }, [measuring]);
-  const size = useMemo(() => (shaped ? deviceViewport(choice, measured) : measured), [shaped, choice, measured]);
+  // What was measured counts only for the element that is measured now: when the device changes, the old element's size
+  // is not this one's, and the page waits for the new one (so nothing is sent to a tab that is about to move).
+  const measuredSize = measured !== null && measured.el === measuring ? measured.size : null;
+  const size = useMemo(() => (shaped ? deviceViewport(choice, measuredSize) : measuredSize), [shaped, choice, measuredSize]);
 
   const fail = useCallback(
     (lead: string, e: unknown) => {
@@ -188,6 +192,10 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   // Paused: this panel had the tab in the view, and it has left (another panel took the live view, R8).
   const paused = active !== undefined && size !== null && liveHere === active.id && active.place !== "shown";
   const pausedId = paused ? active.id : undefined;
+
+  // The page acts like the device chosen, on the tab shown here and no other, while the view is at the size it wants
+  // (a tab on its way to another size or out of the view gets nothing).
+  usePresenting(api, active !== undefined && size !== null && liveHere === active.id && active.place === "shown" ? active.id : null, choice.kind, (e) => fail(S.failed.device, e));
 
   // R8: becoming the panel the person used last takes the live view back, if another panel has it.
   const wasUsedLast = useRef(usedLast);

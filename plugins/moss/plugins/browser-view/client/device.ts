@@ -43,3 +43,15 @@ export function deviceViewport(choice: DeviceChoice, stage: Viewport | null): Vi
   const height = Math.min(preset.height, Math.floor(stage.height) - 2 * BEZEL);
   return width > 0 && height > 0 ? { width, height } : null;
 }
+
+/** The Chrome major version the panel runs on (its own user agent), for the page's reduced user agent. */
+const FALLBACK_MAJOR = "140";
+export function chromeMajor(userAgent: string): string {
+  return /Chrome\/(\d+)/.exec(userAgent)?.[1] ?? FALLBACK_MAJOR;
+}
+
+/** The user agent a device presents, in Chrome's reduced form: the phone carries the "Mobile" token and the tablet
+ *  does not, as Android tablets do. */
+export function deviceUserAgent(kind: Exclude<DeviceKind, "fit">, userAgent: string): string {
+  return `Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeMajor(userAgent)}.0.0.0 ${kind === "phone" ? "Mobile " : ""}Safari/537.36`;
+}
