@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { END_LABEL, endOfFailure, endOfSession } from "../src/session-words";
+import { END_LABEL, endOfFailure, endOfSession, failureEndWhenIdle, turnRunning } from "../src/session-words";
 import type { SessionView } from "../src/views";
 
 const STATUSES: SessionView["status"][] = ["starting", "ready", "prompting", "cancelling", "idle", "stopped", "failed"];
@@ -21,13 +21,29 @@ describe("the words for how a session ended", () => {
   });
 
   test("a failure comes first, whatever the status", () => {
-    for (const status of STATUSES) {
+    for (const status of STATUSES.filter((x) => !turnRunning(x))) {
       expect(endOfSession({ status, failure: "crashed" })).toBe("crashed");
       expect(endOfSession({ status, failure: "sign-in" })).toBe("sign-in");
       expect(endOfSession({ status, failure: "stalled" })).toBe("stalled");
     }
     expect(endOfSession({ status: "idle", failure: "error" })).toBe("failed");
-    expect(endOfSession({ status: "prompting", failure: "error" })).toBe("failed");
+    expect(endOfSession({ status: "prompting", failure: "error" })).toBeUndefined();
+  });
+
+  test("a turn runs while the session is starting, prompting or cancelling", () => {
+    expect(Object.fromEntries(STATUSES.map((status) => [status, turnRunning(status)]))).toEqual({ starting: true, ready: false, prompting: true, cancelling: true, idle: false, stopped: false, failed: false });
+  });
+
+  test("a failure is named only when no turn runs; the kept failure of an old turn does not name a new one", () => {
+    expect(failureEndWhenIdle({ status: "prompting", failure: "crashed" })).toBeUndefined();
+    expect(failureEndWhenIdle({ status: "starting", failure: "sign-in" })).toBeUndefined();
+    expect(failureEndWhenIdle({ status: "cancelling", failure: "error" })).toBeUndefined();
+    expect(failureEndWhenIdle({ status: "ready", failure: "sign-in" })).toBe("sign-in");
+    expect(failureEndWhenIdle({ status: "idle", failure: "crashed" })).toBe("crashed");
+    expect(failureEndWhenIdle({ status: "idle", failure: "error" })).toBe("failed");
+    expect(failureEndWhenIdle({ status: "idle" })).toBeUndefined();
+    expect(endOfSession({ status: "prompting", failure: "crashed" })).toBeUndefined();
+    expect(endOfSession({ status: "ready", failure: "sign-in" })).toBe("sign-in");
   });
 
   test("the words", () => {

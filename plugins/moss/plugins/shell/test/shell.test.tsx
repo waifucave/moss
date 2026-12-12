@@ -139,6 +139,9 @@ describe("an agent's live tab, its state", () => {
     expect(state({ failure: "sign-in" })).toBe("Needs sign-in");
     expect(state({ failure: "error" })).toBe("Failed");
     expect(state({})).toBe("Waiting for you");
+    // The failure stays on the session while its next turn runs: that reads as the live word; `ready` is no turn.
+    expect(state({ status: "prompting", failure: "crashed" })).toBe("Working");
+    expect(state({ status: "ready", failure: "sign-in" })).toBe("Needs sign-in");
     expect(state({ status: "prompting" })).toBe("Working");
   });
 });

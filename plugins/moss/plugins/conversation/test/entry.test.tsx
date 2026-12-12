@@ -208,6 +208,8 @@ describe("the conversation entry", () => {
     expect(state()).toBe("Crashed");
     await say({ failure: "sign-in" });
     expect(state()).toBe("Needs sign-in");
+    await say({ status: "prompting", failure: "crashed" });
+    expect(state()).toBe("Working");
     await say({});
     expect(state()).toBe("Finished");
   });

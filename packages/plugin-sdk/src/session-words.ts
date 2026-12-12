@@ -40,15 +40,27 @@ export function endOfFailure(failure: SessionView["failure"]): AgentEnd | undefi
   }
 }
 
-/** The end a session's state reads as, or undefined while it still runs: a failure first, then the status; an idle
- *  session with a failure reads failed, one without reads finished. */
+/** A turn runs while the session is starting, prompting or cancelling; `ready` and `idle` run none. */
+export function turnRunning(status: string): boolean {
+  return status === "starting" || status === "prompting" || status === "cancelling";
+}
+
+/** The end a failure names when no turn runs. The engine keeps a session's `failure` while its next turn runs (it clears
+ *  only when a turn ends well), so a failure names nothing while a turn runs. */
+export function failureEndWhenIdle(s: { status: string; failure?: SessionView["failure"] | undefined }): AgentEnd | undefined {
+  return turnRunning(s.status) ? undefined : endOfFailure(s.failure);
+}
+
+/** The end a session's state reads as, or undefined while a turn runs (or it is `ready`): a failure first, then the
+ *  status; an idle session without a failure reads finished. */
 export function endOfSession(s: Pick<SessionView, "status" | "failure">): AgentEnd | undefined {
+  if (turnRunning(s.status)) return undefined;
   const named = endOfFailure(s.failure);
   if (named !== undefined) return named;
   switch (s.status) {
     case "failed": return "failed";
     case "stopped": return "stopped";
-    case "idle": return s.failure !== undefined ? "failed" : "finished";
+    case "idle": return "finished";
     default: return undefined;
   }
 }

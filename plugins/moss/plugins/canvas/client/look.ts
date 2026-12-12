@@ -2,7 +2,7 @@
 // carries no protocol code; test/look.test.ts holds the two equal for every status), its agent's colour, a model's label
 // and the one status line. Pure.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { END_LABEL } from "@waifucave/moss-plugin-sdk/session-words";
+import { END_LABEL, turnRunning } from "@waifucave/moss-plugin-sdk/session-words";
 import { S } from "./strings";
 
 /** How a block moves (spec §9.5: running wins over waiting). */
@@ -101,8 +101,9 @@ function endLabel(view: Pick<SessionView, "status" | "failure">): string {
 export function statusLine(view: Pick<SessionView, "status" | "waiting" | "needsYou" | "failure" | "subagents">): string {
   if (view.needsYou !== undefined && view.needsYou.cards + view.needsYou.questions > 0) return S.needsYou;
   // The engine keeps a coding or agent session `idle` after a failed turn, the cause in `failure`: the sidebar names it
-  // before anything else (`agentStatus`), so the canvas does too.
-  if (view.failure === "sign-in" || view.failure === "crashed" || view.failure === "stalled") return END_WORDS[view.failure];
+  // before anything else (`agentStatus`), so the canvas does too, unless a turn runs (the engine keeps the failure until one
+  // ends well, so it is no news while the next turn runs).
+  if (!turnRunning(view.status) && (view.failure === "sign-in" || view.failure === "crashed" || view.failure === "stalled")) return END_WORDS[view.failure];
   const motion = motionOf(view);
   if (motion === "ended") return endLabel(view);
   if (motion === "running") {

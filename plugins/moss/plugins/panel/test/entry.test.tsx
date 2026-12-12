@@ -44,11 +44,12 @@ describe("the session column", () => {
       kid("signin-one", { failure: "sign-in" }),
       kid("error-one", { failure: "error" }),
       kid("plain-one", {}),
+      kid("again-one", { status: "prompting", failure: "crashed" }),
       kid("waiting-one", { failure: "crashed", needsYou: { cards: 1, questions: 0 } }),
     ]);
     await act(() => settle());
     const word = (id: string) => screen.getByRole("button", { name: new RegExp(id) }).querySelector(".cl-session__meta")!.textContent;
-    expect(["crashed-one", "signin-one", "error-one", "plain-one", "waiting-one"].map(word)).toEqual(["Crashed", "Needs sign-in", "Failed", "Finished", "Needs you"]);
+    expect(["crashed-one", "signin-one", "error-one", "plain-one", "again-one", "waiting-one"].map(word)).toEqual(["Crashed", "Needs sign-in", "Failed", "Finished", "Running", "Needs you"]);
   });
 
   test("a coding session's: its agents, where it runs, context, connectors, outputs and changes", async () => {

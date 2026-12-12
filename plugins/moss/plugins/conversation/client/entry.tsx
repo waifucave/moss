@@ -19,7 +19,7 @@
 // next page comes as the reader nears the end (the view's `onLoadLater`), until the whole session is shown.
 import { plain } from "./local";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { endOfFailure } from "@waifucave/moss-plugin-sdk/session-words";
+import { failureEndWhenIdle } from "@waifucave/moss-plugin-sdk/session-words";
 import { Spot, SpotHints, useApprovals, useBackendNames, useCore, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import type { AgentStatus } from "./agents";
@@ -236,7 +236,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     return core.on("session_changed", (e) => {
       const s = (e as { session?: { id?: string; kind?: string; parent?: string; status?: string; failure?: SessionView["failure"]; backend?: string; definition?: string } }).session;
       if (!s || s.kind !== "agent" || s.parent !== props.session || typeof s.id !== "string") return;
-      const next: AgentStatus = { status: endOfFailure(s.failure) ?? String(s.status ?? "working"), ...(s.backend ? { backend: s.backend } : {}), ...(s.definition ? { definition: s.definition } : {}) };
+      const next: AgentStatus = { status: failureEndWhenIdle({ status: String(s.status ?? "working"), failure: s.failure }) ?? String(s.status ?? "working"), ...(s.backend ? { backend: s.backend } : {}), ...(s.definition ? { definition: s.definition } : {}) };
       setAgentStatus((m) => ({ ...m, [s.id as string]: next }));
     });
   }, [core, archived, props.session]);
