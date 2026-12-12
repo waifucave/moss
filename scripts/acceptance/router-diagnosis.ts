@@ -51,10 +51,11 @@ export interface StripReadInput {
  *  (the core's own card page, `…/own?token=`), each drawn with a token of its own, so the strip is told by the token step 1 saw.
  *    up         the strip's page is still listed, or silent (not known to be gone), or a page there cannot be told apart from it
  *    gone       no page of the card's own is up
- *    net        the strip is gone and the safety net's card is up (another token) while the island's last report for the card said its
- *               button was not visible, or the island reported none: the net did what it is for, and the person can still answer
- *    two-cards  the strip is gone and another own page is up while the island's last report said its button was visible: two live
- *               cards for one question */
+ *    net        the strip is gone and the safety net's card is up (another token) while each of the card's buttons last reported not
+ *               visible on the island, or the island reported none (a note of its own): the net did what it is for, and the person can
+ *               still answer
+ *    two-cards  the strip is gone and another own page is up while one of the card's buttons last reported visible on the island: two
+ *               live cards for one question */
 export function stripRead(i: StripReadInput): { state: "up" | "gone" | "net" | "two-cards"; note: string } {
   const own = `moss-sealed://card/${encodeURIComponent(i.cardId)}/own`;
   const tokenOf = (u: string) => /[?&]token=([^&#]+)/.exec(u)?.[1];
@@ -63,14 +64,22 @@ export function stripRead(i: StripReadInput): { state: "up" | "gone" | "net" | "
   if (owns.some((u) => strip === undefined || tokenOf(u) === undefined || tokenOf(u) === strip)) return { state: "up", note: "the window's strip (the page step 1 saw drawn) is still up" };
   if (owns.length === 0) return { state: "gone", note: "the window's strip let go" };
   const lines = i.appLog.split("\n").filter((l) => l.includes(i.cardId));
-  const island = new RegExp(`sealed: ${i.cardId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} button:\\S+ (visible|not visible) in moss/island#island`);
-  const reports = lines.map((l) => island.exec(l)?.[1]).filter((v): v is string => v !== undefined);
-  const lastReport = reports.at(-1);
-  if (lastReport === "visible") return { state: "two-cards", note: "two live cards for one question: the strip let go, and another page of the app's own card is up while the island's last report for the card says its button is visible" };
+  const island = new RegExp(`sealed: ${i.cardId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} (button:\\S+) (visible|not visible) in moss/island#island`);
+  // Each button's own last report (the buttons report in no fixed order): one still visible is a live card on the island.
+  const last = new Map<string, string>();
+  let notShown = 0;
+  for (const l of lines) {
+    const m = island.exec(l);
+    if (m === null) continue;
+    last.set(m[1]!, m[2]!);
+    if (m[2] === "not visible") notShown++;
+  }
+  if ([...last.values()].includes("visible")) return { state: "two-cards", note: "two live cards for one question: the strip let go, and another page of the app's own card is up while the island's last report for one of the card's buttons says it is visible" };
+  // The island never reported the card's buttons: a note of its own, counted apart (a count that grows is about the island, not the runner).
+  if (last.size === 0) return { state: "net", note: "the safety net's card came up: the island never reported this card's buttons" };
   const hidden = lines.filter((l) => /in moss\/island#island said nothing visible .*hidden and shown/.test(l)).length;
-  const notShown = reports.filter((r) => r === "not visible").length;
   return {
     state: "net",
-    note: `the safety net's card came up after the island's buttons stopped showing${lastReport === undefined ? " (the island reported none of the card's buttons)" : ""}: the island's frame hidden and shown again ${hidden} time(s) for this card, its buttons reported not visible ${notShown} time(s)`,
+    note: `the safety net's card came up after the island's buttons stopped showing: the island's frame hidden and shown again ${hidden} time(s) for this card, its buttons reported not visible ${notShown} time(s)`,
   };
 }

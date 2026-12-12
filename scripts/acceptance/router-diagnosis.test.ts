@@ -56,7 +56,7 @@ test("the app's card lines for the card are named (the last 4), another card's a
 });
 
 const own = (token: string) => `moss-sealed://card/${ID}/own?token=${token}`;
-const island = (what: "visible" | "not visible") => `[moss-app] sealed: ${ID} button:approve ${what} in moss/island#island`;
+const island = (what: "visible" | "not visible", button = "approve") => `[moss-app] sealed: ${ID} button:${button} ${what} in moss/island#island`;
 const HIDDEN = `[moss-app] sealed: ${ID} button:deny in moss/island#island said nothing visible 700 ms after it loaded: its frame was hidden and shown again`;
 
 test("the strip is told by the token step 1 saw: still up when listed or silent, gone when no own page is up", () => {
@@ -74,11 +74,14 @@ test("another own page with the island's last report not visible (or none) is th
   expect(net.state).toBe("net");
   expect(net.note).toBe("the safety net's card came up after the island's buttons stopped showing: the island's frame hidden and shown again 1 time(s) for this card, its buttons reported not visible 2 time(s)");
   const none = stripRead({ appLog: "", cardId: ID, stripUrl: own("se_strip"), documents: [], silent: [{ url: own("se_net") }] });
-  expect(none.state).toBe("net");
-  expect(none.note).toContain("(the island reported none of the card's buttons)");
+  expect(none).toEqual({ state: "net", note: "the safety net's card came up: the island never reported this card's buttons" });
   const two = stripRead({ appLog: [island("not visible"), island("visible")].join("\n"), cardId: ID, stripUrl: own("se_strip"), documents: [{ url: own("se_net") }], silent: [] });
   expect(two.state).toBe("two-cards");
   expect(two.note).toContain("two live cards for one question");
+  // Each button's own last report counts, in whatever order the buttons wrote them.
+  const deny = (what: "visible" | "not visible") => island(what, "deny");
+  expect(stripRead({ appLog: [deny("visible"), island("not visible")].join("\n"), cardId: ID, stripUrl: own("se_strip"), documents: [{ url: own("se_net") }], silent: [] }).state).toBe("two-cards");
+  expect(stripRead({ appLog: [island("visible"), deny("visible"), island("not visible"), deny("not visible")].join("\n"), cardId: ID, stripUrl: own("se_strip"), documents: [{ url: own("se_net") }], silent: [] }).state).toBe("net");
   const other = stripRead({ appLog: `[moss-app] sealed: card-other button:approve visible in moss/island#island`, cardId: ID, stripUrl: own("se_strip"), documents: [{ url: own("se_net") }], silent: [] });
   expect(other.state).toBe("net");
 });
