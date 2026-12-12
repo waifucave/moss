@@ -103,7 +103,7 @@ describe("the sessions area's methods", () => {
     desk.host.open({ id: "c_desk1", kind: "coding", computer: "Desk", title: "Desk project" }, new FakeSessionDriver());
     b.host.ingest(desk.host.get("c_desk1")!, desk.host.history("c_desk1"), { from: "devdesk0000000000000", late: false });
     const err = await fails(M.sessionSend, { id: "c_desk1", message: { text: "hello", clientMessageId: "c-copy" } }, thePhone);
-    expect(err.message).toBe("Not delivered: c_desk1 runs on Desk, and this computer has no way to send it there");
+    expect(err.message).toBe("Not delivered: Desk project runs on Desk, and this computer has no way to send it there");
     expect(b.host.history("c_desk1").filter((x) => x.type === "input")).toEqual([]);
     // A bot's own conversation is sent as before.
     await call(M.sessionSend, { id: "b_alpha", message: { text: "hi alpha", clientMessageId: "c-main" } }, thePhone);

@@ -16,7 +16,7 @@ import { AGENT_MESSAGE_LABEL, AGENT_REPORT_LABEL, OUTBOUND_DELIVERY_EVENT, outbo
 import { linkBotRelay, linkDeliverySender, mountSessionDelivery, mountSessionDoors, outboxRelay, sessionDeliveryCheck } from "../bot-relay";
 import { LinkOutbox } from "../outbox";
 import { mountUserMessageRelay, relayUserMessage } from "../relay";
-import { PEER_SESSION_DELIVER, peerSessionMethods, sessionsMethods } from "../../bots/rpc";
+import { peerSessionMethods, sessionsMethods } from "../../bots/rpc";
 import { allowedMethods, SESSIONS_METHODS, type Caller } from "@waifucave/moss-protocol";
 import { readdirSync } from "node:fs";
 import { projectRecords } from "../../sessions/wire";
@@ -462,11 +462,22 @@ describe("the person's own message, relayed to the computer that runs the sessio
     const params = { id: "c_project1", message: { text: "let me in", clientMessageId: "m-rogue" }, device: w.laptop.dev.id, sentAt: wall.now() };
     // It has no link to Studio at all.
     const err = await relayUserMessage(w.at("Rogue").dev.transport, w.studio.dev.id, params).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toContain("isn't a paired device");
     // And what the door itself is handed from a device its registry doesn't hold is refused too.
     const direct = await w.studio.peer["peer.session.send"]!(params, { caller: { kind: "peer", device: w.at("Rogue").dev.id } }).catch((e: unknown) => e);
     expect((direct as Error).message).toContain("comes only from a paired computer");
     await flush();
+    expect(heard(w.studio.host, "c_project1")).toEqual([]);
+    expect(w.driver.turns).toEqual([]);
+  });
+
+  test("a relayed message names a session the receiving computer holds only a copy of: refused there, nothing written anywhere", async () => {
+    const w = await computers(["Studio", "Laptop", "Desk"]);
+    const params = { id: "c_project1", message: { text: "to the copy", clientMessageId: "m-copy" }, device: w.laptop.dev.id, sentAt: wall.now() };
+    const err = await relayUserMessage(w.laptop.dev.transport, w.at("Desk").dev.id, params).catch((e: unknown) => e);
+    expect((err as Error).message).toContain("c_project1 runs on Studio, not here");
+    await flush();
+    expect(heard(w.at("Desk").host, "c_project1")).toEqual([]);
     expect(heard(w.studio.host, "c_project1")).toEqual([]);
     expect(w.driver.turns).toEqual([]);
   });
@@ -478,7 +489,7 @@ describe("the person's own message, relayed to the computer that runs the sessio
     const direct = await w.studio.peer["peer.session.send"]!(params, { caller: asRelay(w) }).catch((e: unknown) => e);
     expect((direct as Error).message).toContain("comes only from a paired computer");
     const sent = await sendFrom(w.laptop, "c_project1", "still me", "m-revoked-2").catch((e: unknown) => e);
-    expect(sent).toBeInstanceOf(Error);
+    expect((sent as Error).message).toBe("Not delivered: Studio has removed this computer from your computers");
     await flush();
     expect(heard(w.studio.host, "c_project1")).toEqual([]);
     expect(w.driver.turns).toEqual([]);
@@ -488,7 +499,7 @@ describe("the person's own message, relayed to the computer that runs the sessio
     const w = await twoComputers();
     await w.laptop.dev.registry.revoke(w.studio.dev.id);
     const err = await sendFrom(w.laptop, "c_project1", "anyone?", "m-removed").catch((e: unknown) => e);
-    expect((err as Error).message).toBe("Studio was removed from your computers");
+    expect((err as Error).message).toBe("Not delivered: Studio was removed from your computers");
     expect(heard(w.studio.host, "c_project1")).toEqual([]);
   });
 

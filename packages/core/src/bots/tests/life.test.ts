@@ -745,6 +745,12 @@ describe("the new sessions methods", () => {
       await peer(params, fromDesk);
       expect(b.host.history(id).filter((r) => r.type === "input" && r.input.from === "user" && r.input.relayed?.by === desk.id)).toHaveLength(1);
     }
+    // The phone's own signature over a session's message decides whether the turn is the person's, here as for a bot's conversation.
+    const sm = { text: "signed for the code session", clientMessageId: "m-signed", sentAt: clock.now() };
+    const sig = toBase64(await phone.sign(new TextEncoder().encode(userMessageSigningInput({ session: "s_code", clientMessageId: sm.clientMessageId, hash: sha256(userMessageHashInput(sm)), sentAt: sm.sentAt }))));
+    await peer({ id: "s_code", message: { ...sm, signature: sig }, device: phone.id, sentAt: clock.now() }, fromDesk);
+    const signedIn = b.host.history("s_code").flatMap((r) => (r.type === "input" && r.input.from === "user" && r.input.clientMessageId === "m-signed" ? [r.input.relayed] : []));
+    expect(signedIn).toEqual([{ by: desk.id, signed: true }]);
     // peer.session.deliver: another computer's session's message, never the user's, naming the computer it came from.
     // Synced routines: Alpha's r_tick runs on Laptop, r_home on Studio.
     const synced: Record<string, { bot: string; computer: string }> = { r_tick: { bot: "alpha", computer: "Laptop" }, r_home: { bot: "alpha", computer: "Studio" }, r_other: { bot: "luna", computer: "Laptop" } };
