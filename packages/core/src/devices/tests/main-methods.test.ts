@@ -189,6 +189,20 @@ describe("main.set when the lease can't move", () => {
     expect(mainCards(b)).toEqual([]);
   }, 45_000);
 
+  test("Make main pressed on Studio for Laptop, while Laptop can't reach the handshake, is refused with a sentence naming Laptop, and no card opens on either", async () => {
+    const { a, b, stop } = await heldByStudio();
+    stop();
+    // Through the real request over the link (MAIN_CHOOSE): Laptop decides, and its sentence comes back to Studio.
+    const r = await refusal(a.call("main.set", { device: b.links.key.id }, app));
+    console.log(`Studio's answer: ${JSON.stringify(r)}`);
+    const text = "refused" in r ? r.refused : "";
+    expect(text).toContain("Laptop can't become the main computer now: Laptop can't reach the handshake service");
+    expect(text).toContain("Try again once Laptop reaches the service");
+    expect(text).not.toContain("This computer");
+    expect([...mainCards(a), ...mainCards(b)]).toEqual([]);
+    expect(a.links.main!.lease.canAct()).toBe(true);
+  }, 45_000);
+
   test("when the handshake stops answering between Make main's card and the person's yes, nothing moves and a plain line says why", async () => {
     const { a, b, stop } = await heldByStudio();
     const r = (await b.call("main.set", { device: b.links.key.id }, app)) as { applied: boolean; card?: string };
