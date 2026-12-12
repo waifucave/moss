@@ -8,11 +8,14 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { cpus, loadavg } from "node:os";
 import { callTurn, sleep, toSessionTab, treeDocs, until, waitToolListed, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, toCodingSession } from "./ui-steps";
 import { F5_IDS, f5Wrong, SURF_TOOL, writeF5, type F5Seen } from "./f5-step";
 import { linesSince } from "./log-since";
 import { holdCard, type Hold } from "./hold-card";
+import { holdSplit, holdSplitNote } from "./hold-split";
+import { stallsSince } from "./stall-watch";
 import { islandCardHolds, islandDrawsOkCard, islandShooter, islandStripLine, islandStripLineShown, islandUsageText, settingsDrawnProblem, settingsUsageText, usageDrawnProblem } from "./usage-drawn";
 import { scaled } from "./time-scale";
 
@@ -354,13 +357,16 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     // a little grown, and was once read as a bigger room: the window followed, the pointer left, and the card flipped between
     // two heights, its buttons not showing at each turn), and its buttons show.
     let logBefore = "";
-    const held = await islandCardHolds(islandCdp, 5_000, () => { logBefore = ctx.appLog(); });
+    let holdAt = Date.now();
+    const held = await islandCardHolds(islandCdp, 5_000, () => { logBefore = ctx.appLog(); holdAt = Date.now(); });
     // What the log gained since the pointer came (ctx.appLog() is two files joined: a length is no mark in it, log-since.ts).
     const after = linesSince(logBefore, ctx.appLog());
     const resized = after.filter((l) => /surface: island bounds/.test(l));
     const hidden = after.filter((l) => /sealed: .* button:(approve|deny) not visible/.test(l));
     if (resized.length > 0) fail(`the island card's window was resized ${resized.length} time(s) while the pointer rested on the card (${resized.slice(0, 3).map((l) => l.replace(/^\S+\s+/, "")).join("; ")}); readings: ${held.states.map((x) => `[${x.at}ms ${x.sig}]`).join(" ")}`);
-    if (hidden.length > 0) fail(`the island card's buttons stopped showing ${hidden.length} time(s) while the pointer rested on it`);
+    // Split by what came with them (hold-split.ts): the island's frame hidden and shown again (a loaded runner), or neither (the buttons
+    // under the resting pointer), with the STALLs said in the hold and the load.
+    if (hidden.length > 0) fail(`the island card's buttons stopped showing ${hidden.length} time(s) while the pointer rested on it (${holdSplitNote(holdSplit(after), stallsSince(holdAt), `${loadavg()[0]!.toFixed(2)} on ${cpus().length} CPUs`)})`);
     if (!held.review) fail("the plugin's OK card on the island has no Review row to measure with");
     lines.push(`island plugin-ok card: its window held its size for 5 s under the pointer, its buttons kept showing, ${held.states.length} reading(s) of the card`);
     // From here the card is held as a person holds a card they read (the pointer over it), so the island does not fold it into the strip while the window's moves and the reads below go on.
