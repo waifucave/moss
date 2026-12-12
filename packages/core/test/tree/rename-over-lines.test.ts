@@ -10,7 +10,7 @@ import { LocalHolder } from "../../src/tree/holder";
 import type { FileHolder } from "../../src/tree/holders-of";
 
 const winTest = process.platform === "win32" ? test : test.skip;
-const user = { as: { kind: "user" } } as const;
+const user = { as: { kind: "user", client: "app" } } as const;
 const procs: { kill(): void }[] = [];
 const roots: string[] = [];
 afterEach(async () => {
