@@ -65,6 +65,9 @@ export interface CanvasAppUnitCtx extends Pick<SetupUnitCtx, "root" | "logs" | "
   removeFixture(c: MossClient): Promise<void>;
   /** The model a session may be started on (signed in by the run's dummy key), and the one the engine defaults to. */
   keyedModel: string;
+  /** run.ts's `pressInHerTab`: a card pressed with her tab open (her conversation's buttons, else the island's or the fallback
+   *  card's); says where. */
+  pressInHerTab(c: MossClient, cdp: Cdp, cardId: string, appLog: string): Promise<string>;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -126,6 +129,7 @@ export async function canvasAppUnit(x: CanvasAppUnitCtx): Promise<void> {
       // The session row 5 made works in canvas-work (its preselected folder): the figure goes there.
       session: cp.made ?? "", folder: join(x.userHome, "canvas-work"), treeFolder: `home/${await computerOf(c)}/canvas-work`,
       appLog: () => x.readLog(app.log),
+      pressCard: (id) => x.pressInHerTab(c, cdp, id, app.log),
     }));
   } catch (err) {
     const why = `the canvas unit's app couldn't be started and driven: ${x.why(err)}`;

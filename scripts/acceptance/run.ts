@@ -4079,6 +4079,12 @@ async function canvasRun(app: { exe: string; args: string[] }): Promise<void> {
     freePort, endChild: (p) => endChild(p), alive, readLog, until, fail,
     record: (name, status, detail) => record(stepNumber(FULL_STEPS, name), status, detail),
     statusOf, why,
+    // A tool card pressed as every row presses one with her tab open: her conversation's buttons first, else the island's or the
+    // app's fallback card button; what it says names the place that answered.
+    pressInHerTab: async (c, cdp, id, appLog) => {
+      const card = (await cards(c)).find((k) => k.id === id);
+      return card === undefined ? "the card was already answered" : pressInHerTab(cdp, card, appLog);
+    },
   });
 }
 

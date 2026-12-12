@@ -35,8 +35,11 @@ export interface SceneRowCtx {
    *  added by its tree path. */
   session: string;
   folder: string;
-  /** MOSS Code's own log so far (its `sealed:` and `card:` lines say what became of a press). */
+  /** MOSS Code's own log so far. */
   appLog?(): string;
+  /** Presses a card's Approve as every row does with her tab open (run.ts's `pressInHerTab`: her conversation's buttons, else the
+   *  island's or the app's fallback card button); says which answered. */
+  pressCard(cardId: string): Promise<string>;
   treeFolder: string;
 }
 
@@ -47,52 +50,9 @@ interface Card { id: string; kind: string; session?: string; hash?: string; opti
 type Ev = { type?: unknown; seq?: unknown; text?: unknown; output?: unknown; isError?: unknown; [k: string]: unknown };
 
 /** One tool call by the session's (fake) model, its tool cards approved over RPC as the app's sealed frame does: the result. */
-/** The plain Approve of a card's sealed buttons (run.ts's PLAIN_APPROVE: never "Always allow"). */
-const PLAIN_APPROVE = ".seal-button[data-kind=approve]:not(.quiet):not([data-remember])";
-
-/** Presses a card's plain Approve where the window draws it (her conversation shows it with her tab open), as a person does: the
- *  card's sealed button page found by its address, the pointer moved there, the page's ready-to-answer mark waited for, a trusted
- *  click. An answer sent over the run's own connection is refused for a card drawn in a window (the engine takes a press only
- *  from the connection whose window draws it: `cardPressGate`, packages/core/src/surfaces/routing.ts), so the press is the only
- *  honest way. Says where it pressed, or fails with what it found. */
-async function pressInWindow(s: SceneRowCtx, card: Card): Promise<string> {
-  const prefix = `moss-sealed://card/${encodeURIComponent(card.id)}/button:`;
-  // Only the sealed frames inside her conversation's own card (`.cl-conv-approval`), as run.ts's pressInConversation finds them: the
-  // island and the fallback card draw frames of their own, which a person in this tab doesn't see.
-  const mine = async (): Promise<Set<string>> => {
-    const srcs = new Set<string>();
-    for (const d of await s.cdp.documents()) {
-      const v = await s.cdp.evaluate(d.session, "JSON.stringify([...document.querySelectorAll('.cl-conv-approval iframe')].map((f) => f.src))").catch(() => "[]");
-      for (const u of JSON.parse(String(v)) as string[]) if (decodeURIComponent(u).startsWith(decodeURIComponent(prefix))) srcs.add(decodeURIComponent(u));
-    }
-    return srcs;
-  };
-  const page = await s.until(`the ${card.kind} card's Approve button in her conversation (a sealed frame inside the conversation's own card)`, 30_000, async () => {
-    const srcs = await mine();
-    for (const d of await s.cdp.documents()) {
-      if (!srcs.has(decodeURIComponent(d.url))) continue;
-      if ((await s.cdp.evaluate(d.session, `!!document.querySelector(${JSON.stringify(PLAIN_APPROVE)})`).catch(() => false)) === true) return d;
-    }
-    return undefined;
-  }, 300);
-  const btn = await s.until("the card's Approve button's place", 10_000, () => s.cdp.centerOf(page.session, PLAIN_APPROVE), 300);
-  await s.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: btn.x, y: btn.y, button: "none", buttons: 0 }, page.session).catch(() => undefined);
-  await s.until("the card's sealed page ready to answer", 15_000, async () => ((await s.cdp.evaluate(page.session, "document.body.dataset.ready ?? 'none'").catch(() => "gone")) === "yes" ? true : undefined), 100);
-  await sleep(300);
-  const from = s.appLog?.().length ?? 0;
-  await s.cdp.click(page.session, btn.x, btn.y);
-  try {
-    await s.until(`the ${card.kind} card answered by the press`, 10_000, async () => ((await s.c.request<{ cards: Card[] }>("card.list")).cards.some((c) => c.id === card.id) ? undefined : true), 300);
-  } catch (err) {
-    // What the app said of the press: its sealed: verdict and card lines since the click.
-    const said = (s.appLog?.() ?? "").slice(from).split("\n").filter((l) => /sealed:|card:/.test(l)).map((l) => l.trim().slice(0, 200)).slice(0, 6);
-    throw new Error(`${err instanceof Error ? err.message : String(err)}; pressed at ${Math.round(btn.x)},${Math.round(btn.y)} in ${page.url.split("?")[0]!.slice(0, 80)}; the app's lines since: ${said.length > 0 ? said.join(" | ") : s.appLog === undefined ? "(no app log here)" : "none"}`);
-  }
-  return `pressed Approve on the ${card.kind} card in the window`;
-}
-
 /** Sends `ACCEPTANCE-CALL <tool> <input>` in the row's session and waits for that turn to end; a card the turn raises in this
- *  session (a tool of a plugin that isn't contained asks first at the default level) is approved once by a press in the window.
+ *  session (a tool of a plugin that isn't contained asks first at the default level) is approved once by a press, as every row
+ *  presses one with her tab open (`pressCard`).
  *  The last tool result of the turn, and the presses made. */
 async function callTool(s: SceneRowCtx, tool: string, input: unknown, ms = 150_000): Promise<{ output: string; isError: boolean; cards: number; pressed: string[] }> {
   const text = `ACCEPTANCE-CALL ${tool} ${JSON.stringify(input)}`;
@@ -107,7 +67,7 @@ async function callTool(s: SceneRowCtx, tool: string, input: unknown, ms = 150_0
       seen.add(card.id);
       if (!card.options.some((o) => o.kind === "approve" && o.remember !== "always")) s.fail(`${tool}'s turn raised a ${card.kind} card with no plain Approve`);
       // A press that failed ends the wait with its own reason (the turn would otherwise just run out of time).
-      try { pressed.push(await pressInWindow(s, card)); } catch (err) { failed = `${tool}'s ${card.kind} card couldn't be approved by a press in the window: ${err instanceof Error ? err.message : String(err)}`; return []; }
+      try { pressed.push(await s.pressCard(card.id)); } catch (err) { failed = `${tool}'s ${card.kind} card couldn't be approved by a press: ${err instanceof Error ? err.message : String(err)}`; return []; }
     }
     const all = (await s.c.request<{ events: Ev[] }>("session.history", { id: s.session, limit: 500 })).events;
     return ownTurnEvents(all, sent.seq, text);
