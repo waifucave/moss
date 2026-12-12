@@ -538,7 +538,7 @@ async function f5Clause(ctx: ExampleCtx, session: string, fixture: BrowserFixtur
 
 
 
-export const DEVICE_STEP = "a code session's Browser panel, with Phone picked in its device menu, shows its page as a phone's (the page reads a mobile user agent with Android, touch points, client hints mobile with platform Android, and the server sees a mobile User-Agent and Sec-CH-UA-Mobile ?1), and Fit puts the desktop's values back (no Mobile, no touch points, mobile false, ?0)";
+export const DEVICE_STEP = "a code session's Browser panel, with Phone picked in its device menu, shows its page as a phone's (the page reads a mobile user agent with Android, touch points, client hints mobile with platform Android, and the server sees a mobile User-Agent, with Sec-CH-UA-Mobile ?1 where the browser sends that header at all), and Fit puts the desktop's values back (no Mobile, no touch points, mobile false, the desktop's own header)";
 
 /** The device row: the person's own presses in the window (the panel's device menu), and the page read through the session's
  *  own Browser tool, so what is read is what the page itself reports and what the server saw. Nothing here sets the preview. */
@@ -613,7 +613,11 @@ export async function browserDeviceStep(ctx: ExampleCtx, fixture: BrowserFixture
 
   const phone = await reloadUntil("the page reading as a phone", (page) => /mobile-token=true android=true touch-points=[1-9]/.test(page) && /hints-mobile=true hints-platform=Android/.test(page));
   const seenPhone = lastDevice();
-  if (seenPhone === undefined || !/Mobile/.test(seenPhone.agent) || !/Android/.test(seenPhone.agent) || seenPhone.mobile !== "?1" || !/Android/.test(seenPhone.platform ?? "")) fail(`as a phone the page reported ${phone} and the panel drew ${await panelState()}, but the server saw ${serverSaw()}, not a mobile User-Agent with Sec-CH-UA-Mobile ?1 and platform Android`);
+  // Electron sends no UA client-hint headers on a navigation (the desktop's request above carried none): where the header
+  // comes at all it must say ?1 and Android; where the desktop's came with none, the phone's may too (the page's own
+  // navigator.userAgentData, read above, is what carries the hints then).
+  const noHeaders = before!.mobile === "" && seenPhone?.mobile === "" && seenPhone?.platform === "";
+  if (seenPhone === undefined || !/Mobile/.test(seenPhone.agent) || !/Android/.test(seenPhone.agent) || (!noHeaders && (seenPhone.mobile !== "?1" || !/Android/.test(seenPhone.platform ?? "")))) fail(`as a phone the page reported ${phone} and the panel drew ${await panelState()}, but the server saw ${serverSaw()}, not a mobile User-Agent with Android (and, where the headers come, Sec-CH-UA-Mobile ?1 and platform Android)`);
   const drawnPhone = await panelState();
 
   // The person: Fit. The tab leaves the view and comes back, and the app takes the preview off.
@@ -626,5 +630,5 @@ export async function browserDeviceStep(ctx: ExampleCtx, fixture: BrowserFixture
   const fit = await reloadUntil("the page reading as a desktop again", (page) => /mobile-token=false android=false touch-points=0 hints-mobile=false/.test(page));
   const seenFit = lastDevice();
   if (seenFit === undefined || /Mobile/.test(seenFit.agent) || /Android/.test(seenFit.agent) || seenFit.mobile === "?1" || seenFit.mobile !== before!.mobile) fail(`at Fit the page reported ${fit} and the panel drew ${await panelState()}, but the server saw ${serverSaw()}, not the desktop's User-Agent with the desktop's Sec-CH-UA-Mobile (${before!.mobile || "none"})`);
-  return `Phone in the panel's device menu: the page reported ${phone}; the panel drew ${drawnPhone}; the server saw mobile ?1 and platform ${seenPhone!.platform} (…${seenPhone!.agent.slice(-40)}); Fit: the page reported ${fit}, the server saw mobile ${seenFit!.mobile} (…${seenFit!.agent.slice(-40)})`;
+  return `Phone in the panel's device menu: the page reported ${phone}; the panel drew ${drawnPhone}; the server saw mobile ${seenPhone!.mobile || "(no header)"} and platform ${seenPhone!.platform || "(no header)"} (…${seenPhone!.agent.slice(-40)}); Fit: the page reported ${fit}, the server saw mobile ${seenFit!.mobile} (…${seenFit!.agent.slice(-40)})`;
 }
