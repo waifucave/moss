@@ -1,24 +1,23 @@
 // A bot's command the person allowed (lane M16, bots/approved-run.ts), run on the real sandbox of each system: it writes
-// inside the bot's own folder and is refused outside its reach, as the bot's own Bash is. macOS (Seatbelt) and Linux
-// (bubblewrap) run where the fence exists, with the skip conditions of fenced-process.test.ts; Windows runs with
-// MOSS_WIN_FENCE_E2E=1, as the other Windows fence rows do. It writes only dummy files in folders of its own.
+// inside the bot's own folder and is refused outside its reach, as the bot's own Bash is. macOS (Seatbelt) runs on the
+// macOS job (darwinDescribe), Linux (bubblewrap) where bwrap works, as fenced-process.test.ts gates its rows; Windows runs
+// with MOSS_WIN_FENCE_E2E=1, as the other Windows fence rows do. It writes only dummy files in folders of its own.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Caller } from "@waifucave/moss-protocol";
+import type { Caller, Os } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
 import { fencedSpawner } from "../../src/fence/fenced-process";
 import { botSandboxSettings } from "../../src/fence/sandbox-settings";
 import { botSandbox } from "../../src/runtime-sdk/turn-loop/driver";
 import { approvedRunFence, approvedRunner, type ApprovedRunJob } from "../../src/bots/approved-run";
 import { botPaths } from "../../src/bots/paths";
+import { darwinDescribe } from "../helpers/darwin-only";
 
-const mac = process.platform === "darwin" && existsSync("/usr/bin/sandbox-exec");
 const linuxBwrap = process.platform === "linux" && existsSync("/usr/bin/bwrap")
   && Bun.spawnSync(["/usr/bin/bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "/bin/true"]).exitCode === 0;
 const windows = process.platform === "win32" && process.env.MOSS_WIN_FENCE_E2E === "1";
-const here = process.platform === "darwin" ? "macos" : "linux";
 /** Each run's own bound: generous, as a loaded CI runner takes seconds per command. */
 const RUN_BOUND_MS = 120_000;
 
@@ -28,7 +27,8 @@ const job = (cwd: string, command: string, tool: ApprovedRunJob["tool"] = "Bash"
   sessionId: "b_m16bot", bot: BOT, taskId: `apr_${Math.random().toString(16).slice(2, 14).padEnd(12, "0")}`, callId: "call_m16", tool, command, cwd, timeoutMs: RUN_BOUND_MS, signal: new AbortController().signal,
 });
 
-describe.skipIf(!mac && !linuxBwrap)(`${here}: a command the person allowed, on the real sandbox`, () => {
+/** The macOS and Linux row: the same run on each system's own sandbox. */
+function writesInsideRefusedOutside(here: Os): void {
   test("it writes in the bot's own folder and is refused in the home outside its reach at ask-risky", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-apr-")));
     try {
@@ -53,7 +53,11 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: a command the person allowed, on 
       rmSync(root, { recursive: true, force: true });
     }
   }, RUN_BOUND_MS * 3);
-});
+}
+
+darwinDescribe("macos: a command the person allowed, on the real sandbox", () => writesInsideRefusedOutside("macos"));
+
+describe.skipIf(!linuxBwrap)("linux: a command the person allowed, on the real sandbox", () => writesInsideRefusedOutside("linux"));
 
 describe.skipIf(!windows)("windows: a command the person allowed, on the real sandbox (the standard user's own task)", () => {
   const home = process.env.USERPROFILE ?? "C:\\Users\\nobody";
