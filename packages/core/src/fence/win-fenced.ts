@@ -88,6 +88,7 @@ import { mossHomeIn, NewFolderWatch, parseRecordedPaths, type ChildrenFs } from 
 import { mossHomeItems, mossHomesRegistryDirWin, mossHomesRegistryFile, registryStateWin, touchesRegisteredHome, type RegistryState } from "./win-home-registry";
 import { ffiLib, ffiPtr } from "../platform/ffi";
 import { findGitBash, gitBashSourcesFor, type GitBashSources } from "./git-bash";
+import { blocking } from "../loop-watch";
 /** Whether the person (this process) can change a file's permissions (WRITE_DAC): the test for a moved store's credential file a
  *  deny can be stamped on. `fs.access(W_OK)` on Windows reads only the read-only attribute, never the ACL, so the file is opened
  *  for WRITE_DAC itself; only "access denied" is a no (`canChangePermissions`: a lock is tried again, then the stamp decides and a failed
@@ -657,7 +658,7 @@ export function windowsDeps(mossHome: string, o: { ownerSid: string | null; prog
 
 /** The git config files and hook folders a command could plant something in that runs later, under its write roots. */
 function gitPlaces(roots: readonly string[]): { configs: string[]; hooks: string[] } {
-  const found = reposUnder(roots.filter((r) => { try { return statSync(r).isDirectory(); } catch { return false; } }), 2_000);
+  const found = blocking("fence: git places walk", () => reposUnder(roots.filter((r) => { try { return statSync(r).isDirectory(); } catch { return false; } }), 2_000));
   const configs = found.files;
   const hooks = [...new Set(configs.map((c) => join(c, "..", "hooks")))];
   return { configs, hooks };
@@ -2386,12 +2387,12 @@ export function winFencedSpawner(o: {
           running = { denyRead: readDenies, ...(deps.lateWalk !== undefined ? { walk: deps.lateWalk } : {}), lateStamped: new Set(), stamp: refreshStampFor(lease.principal, got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null, lease.usedGen) };
           releaseReads = holdReadsForRefresh(running);
           const personKeys = new Set(personDenies.map(fold));
-          const readWalk = existingDeniesOf(personDenies.length === 0 ? readDenies : readDenies.filter((d) => !personKeys.has(fold(d))));
+          const readWalk = blocking("fence: read-deny walk", () => existingDeniesOf(personDenies.length === 0 ? readDenies : readDenies.filter((d) => !personKeys.has(fold(d)))));
           const denyRead = await perExecReadDenies(uniq([...readWalk.paths, ...personHeld, ...stray.filter((x) => existsSync(x)), ...personStray.filter((x) => existsSync(x))]));
           // A root its caller checks by identity (`identityChecked`) is stamped with exactly what the caller recorded.
           const split = checkedRootSplit(plan.denyWrite, roots, o.identityChecked);
           const beltRoots = split.beltRoots;
-          const writeWalk = existingDeniesOf(split.walk, { skipFolders: WRITE_WALK_SKIPS });
+          const writeWalk = blocking("fence: write-deny walk", () => existingDeniesOf(split.walk, { skipFolders: WRITE_WALK_SKIPS }));
           if (writeWalk.skipped.length > 0) console.error(`[win-fence] ${lease.principal}: held names inside node_modules are left out of this command's write denies (${writeWalk.skipped.length}${writeWalk.skipped.length >= 16 ? "+" : ""} folder(s) not walked, e.g. ${writeWalk.skipped[0]})`);
           // Only a write deny at or under a write root is stamped: nothing outside the roots is writable with the
           // write-restricted token (rule 3), and each stamp on a folder is a DACL write Windows carries down its whole
@@ -2485,8 +2486,8 @@ export function winFencedSpawner(o: {
           mark("stamp");
           // Rule 7's snapshot: the git places under the roots as they are now.
           const places = gitPlaces(beltRoots);
-          const configBefore = snapshotFiles(places.configs);
-          const hooksBefore = hookFiles(places.hooks);
+          const configBefore = blocking("fence: git config snapshot", () => snapshotFiles(places.configs));
+          const hooksBefore = blocking("fence: git hooks snapshot", () => hookFiles(places.hooks));
           mark("snapshot");
           const runShell: RunShell = shell === "powershell" ? "none" : "git-bash";
           // MOSS_WIN_FENCE_TIMING=1 (the windows-fence workflow): the broker says what it stamped (no `--quiet`), and
@@ -2582,8 +2583,8 @@ export function winFencedSpawner(o: {
           const after = gitPlaces(beltRoots);
           for (const p of after.configs) if (!configBefore.has(p)) configBefore.set(p, null);
           const notes = [readNote === null ? null : `moss: ${readNote}\n`, fresh?.note == null ? null : `moss: ${fresh.note}\n`, droppedRootsNoteWin(droppedRoots, fence.home), onPathNote(callerKey(r.who.caller), onPathRoots, fence.home),
-            homeTopRefusalNote(`${ran.stderr}\n${ran.stdout}`, fence.home, roots), revertPlantedGitKeys(configBefore), quarantineHooks(hooksBefore, after.hooks, fence.mossHome), quarantineWin(missingFenced, fence.mossHome),
-            quarantinePatternMatches(plan.denyWrite, beltRoots, writeWalk.paths, fence.mossHome)].filter((n): n is string => n !== null);
+            homeTopRefusalNote(`${ran.stderr}\n${ran.stdout}`, fence.home, roots), blocking("fence: git config revert", () => revertPlantedGitKeys(configBefore)), blocking("fence: hooks quarantine", () => quarantineHooks(hooksBefore, after.hooks, fence.mossHome)), blocking("fence: planted-path quarantine", () => quarantineWin(missingFenced, fence.mossHome)),
+            blocking("fence: pattern quarantine", () => quarantinePatternMatches(plan.denyWrite, beltRoots, writeWalk.paths, fence.mossHome))].filter((n): n is string => n !== null);
           mark("belt");
           const standEntry = standingStamps.get(standKey(lease.principal));
           if (standEntry !== undefined) {

@@ -81,6 +81,7 @@ import { TreeRouter, bashFailed, elsewhereHint, treeBashFailed, type TreeRoute, 
 import type { TreeToolResult, TreeTools } from "../../tree/tools";
 import { mintHereJudge, type HereJudge, type HereJudgeOp } from "../../tree/here-judge";
 import type { ShellGrantWatch } from "../../approvals/shell-grant-watch";
+import { blocking } from "../../loop-watch";
 
 /** The runtime's built-in tools a bot's session is offered (spec §6.7). The runtime's own `SendMessage`, `ListAgents`,
  *  `TaskStop` and `Agent` are not: the core's take those names. Nor are `Skill` and `ToolSearch` (retired for
@@ -2323,7 +2324,7 @@ export class BotSessionDriver implements SessionDriver {
    *  `BOT_SANDBOX`). A host that has a sandbox and answers undefined fails closed: it throws, never "floor only". */
   #hostSandbox(): SandboxSettingsConfig | undefined {
     if (this.#d.sandbox === undefined) return undefined;
-    const settings = this.#d.sandbox(this.#ctx);
+    const settings = blocking("bot sandbox settings", () => this.#d.sandbox!(this.#ctx));
     if (settings === undefined) throw new Error("the host gave no sandbox for this session");
     // This session's own folder of copies allowed inside the whole `remote-reads/` deny (lane XC's pictures): the
     // runtime's Read of a copy, and its shell, are checked against these settings. Writes stay denied there.

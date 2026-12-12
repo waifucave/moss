@@ -384,6 +384,7 @@ import { applyLoginShellPath, describeLoginShellPath, profileDigest, profileStam
 import { zshenvZdotdir } from "./fence/run-later";
 import { describeDeadLegacyFiles, findDeadLegacyFiles } from "./migration/dead-legacy-files";
 import { installUnhandledRejectionGuard } from "./unhandled-rejections";
+import { startLoopWatch } from "./loop-watch";
 
 export { CORE_VERSION } from "./version";
 
@@ -6391,6 +6392,7 @@ export async function startDaemon(opts: Parameters<typeof startDaemonInner>[1] =
   // A test daemon (a test's own, in-process or spawned from source, by the variables it inherits): `Bun.secrets`
   // reaches only an isolated store, and throws for any other (auth/test-isolation.ts). A no-op outside a test.
   guardBunSecrets();
+  startLoopWatch();
   // C-M1 (review B1): before anything is spawned, so every child stays the daemon's: Linux's subreaper, the
   // daemon's own job on Windows.
   const claimed = claimDaemonChildren();

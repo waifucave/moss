@@ -16,6 +16,7 @@ import { existsSync, statSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { win32 } from "node:path";
 import { pathWithin } from "./fold";
+import { blocking } from "../loop-watch";
 
 /** One registry value of an environment key. */
 export interface RegValue { readonly name: string; readonly type: string; readonly data: string }
@@ -54,7 +55,7 @@ export function parseRegQuery(stdout: string): RegValue[] {
 export function readPersonEnv(systemRoot: string, o: { query?: (key: string) => string | null } = {}): PersonEnv | null {
   const query = o.query ?? ((key: string) => {
     if (process.platform !== "win32") return null;
-    const r = spawnSync(win32.join(systemRoot, "System32", "reg.exe"), ["query", key], { encoding: "utf8", windowsHide: true, timeout: 15_000 });
+    const r = blocking("reg query (child process)", () => spawnSync(win32.join(systemRoot, "System32", "reg.exe"), ["query", key], { encoding: "utf8", windowsHide: true, timeout: 15_000 }));
     return r.status === 0 ? r.stdout : null;
   });
   const m = query(MACHINE_KEY);

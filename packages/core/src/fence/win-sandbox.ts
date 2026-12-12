@@ -22,6 +22,7 @@ import type { SandboxPolicy } from "../contracts/fence";
 import type { Caller } from "@waifucave/moss-protocol";
 import { BOT_READ_DENIED, fenceContextFor } from "../contracts/fence";
 import { SRT_WIN_PINS, launcherDigest, launcherProblem, srtWinArch, srtWinPath, type SrtWinArch } from "./windows-launcher";
+import { blocking } from "../loop-watch";
 
 /** The protected copy location for elevated sandbox commands, per user SID.
  *  Uses `[Environment]::GetFolderPath("ProgramFiles")` to find Program Files.
@@ -810,12 +811,12 @@ export function readLeasesDirSecurity(leasesDir: string): LeasesDirSecurity | nu
       "@{ userSid=$user; ownerSid=$owner; allows=$allows } | ConvertTo-Json -Compress -Depth 4",
     ].join("; ");
     // The minimal environment: a PowerShell 7 parent's PSModulePath would hide Windows PowerShell's own Get-Acl.
-    const out = execFileSync("powershell", ["-NoProfile", "-NoLogo", "-NonInteractive", "-Command", script], {
+    const out = blocking("powershell Get-Acl (child process)", () => execFileSync("powershell", ["-NoProfile", "-NoLogo", "-NonInteractive", "-Command", script], {
       encoding: "utf8",
       windowsHide: true,
       timeout: 15_000,
       env: minimalChildEnv(),
-    }) as string;
+    })) as string;
     const o = JSON.parse(out) as { userSid?: unknown; ownerSid?: unknown; allows?: unknown };
     if (typeof o.userSid !== "string" || typeof o.ownerSid !== "string" || !Array.isArray(o.allows)) return null;
     const allows: { sid: string; allow: boolean }[] = [];

@@ -33,6 +33,7 @@ import { sddlOf, sidOfAccountName } from "../platform/win-acl";
 import { installMarkerPath, parseInstallMarker, poolStateDir } from "./win-sandbox";
 import { dcomStatePath } from "./win-dcom";
 import { currentUserSid } from "../platform/win-pipe";
+import { blocking } from "../loop-watch";
 
 /** `%LOCALAPPDATA%` as the shell knows it (`SHGetKnownFolderPath(FOLDERID_LocalAppData)`); null when it can't be read. */
 export function localAppDataWin(): string | null {
@@ -148,7 +149,7 @@ export interface HomeRegistryDeps {
 
 const runDisk = (argv: readonly string[], timeoutMs?: number): number => {
   try {
-    const r = spawnSync(argv[0]!, argv.slice(1), { stdio: "ignore", windowsHide: true, ...(timeoutMs !== undefined ? { timeout: timeoutMs } : {}) });
+    const r = blocking(`${win32.basename(argv[0]!)} (child process)`, () => spawnSync(argv[0]!, argv.slice(1), { stdio: "ignore", windowsHide: true, ...(timeoutMs !== undefined ? { timeout: timeoutMs } : {}) }));
     return r.error !== undefined && (r.error as NodeJS.ErrnoException).code === "ETIMEDOUT" ? -1 : r.status ?? 1;
   } catch { return 1; }
 };
@@ -562,7 +563,7 @@ export const linkAdvice = (path: string): string => `${path} is a link: MOSS can
 export function protectHomeFilesWin(home: string): void {
   if (process.platform !== "win32") return;
   try {
-    const r = protectHomeItemsWin(home, { userSid: currentUserSid() }, { filesOnly: true });
+    const r = blocking("home files protect", () => protectHomeItemsWin(home, { userSid: currentUserSid() }, { filesOnly: true }));
     if (r.failed.length > 0) console.error(`[runtime] ${r.failed.join(", ")}: couldn't be given an access list of their own (the person alone)`);
   } catch { /* best effort: the next start does it again */ }
 }

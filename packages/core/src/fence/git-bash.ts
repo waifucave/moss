@@ -10,6 +10,7 @@
 // Only Windows reads any of this; elsewhere nothing here is called.
 import { existsSync, statSync } from "node:fs";
 import { join, win32 } from "node:path";
+import { blocking } from "../loop-watch";
 
 /** What the lookup reads besides the environment: tests give their own. */
 export interface GitBashSources {
@@ -65,7 +66,7 @@ function liveRegistry(): string[] {
   const reg = win32.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "reg.exe");
   for (const [key, view] of REGISTRY_KEYS) {
     try {
-      const r = Bun.spawnSync([reg, "query", key, "/v", "InstallPath", ...(view === undefined ? [] : [`/reg:${view}`])], { stdin: "ignore", stdout: "pipe", stderr: "ignore", windowsHide: true, timeout: 5_000 });
+      const r = blocking("reg query (child process)", () => Bun.spawnSync([reg, "query", key, "/v", "InstallPath", ...(view === undefined ? [] : [`/reg:${view}`])], { stdin: "ignore", stdout: "pipe", stderr: "ignore", windowsHide: true, timeout: 5_000 }));
       if (r.exitCode !== 0) continue;
       const p = installPathOf(new TextDecoder().decode(r.stdout));
       if (p !== undefined && !paths.includes(p)) paths.push(p);
