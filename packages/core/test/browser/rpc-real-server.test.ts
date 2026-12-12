@@ -118,9 +118,13 @@ describe.skipIf(!onDarwin)("the MOSS Browser panel's calls over the real socket"
     const shown = await panel.request("browser.show", { id: botTab.id, view: "browser", viewport: { width: 800, height: 600 } });
     expect(shown.result.tab).toMatchObject({ place: "shown", view: "browser" });
     expect((await panel.request("browser.hide", { id: botTab.id })).result.tab).toMatchObject({ place: "headless" });
-    // DevTools from the panel passes only the Browser's nine methods.
+    // DevTools from the panel passes only the Browser's nine methods and the device preview's three.
     const cdp = await panel.request("browser.cdp", { id: botTab.id, method: "Network.getAllCookies" });
     expect(cdp.error?.data).toMatchObject({ code: "method_refused" });
+    expect((await panel.request("browser.cdp", { id: botTab.id, method: "Emulation.setTouchEmulationEnabled", params: { enabled: true, maxTouchPoints: 5 } })).error).toBeUndefined();
+    for (const method of ["Emulation.setDeviceMetricsOverride", "Emulation.setGeolocationOverride"]) {
+      expect((await panel.request("browser.cdp", { id: botTab.id, method, params: {} })).error?.data).toMatchObject({ code: "method_refused" });
+    }
     expect((await b.appClient.request("browser.tabs", {})).result.tabs.length).toBe(1);
     panel.close();
   });
