@@ -136,6 +136,17 @@ describe("moss device main (lane XC 5c: the person's way back after a main compu
     expect(silent.calls.map((c) => c.method)).not.toContain("main.set");
   });
 
+  test("main set prints the engine's sentence when the main computer can't move there, and says nothing changed", async () => {
+    const sentence = "This computer can't become the main computer now: it can't reach the handshake service, which the main computer's lease moves through. Try again once this computer reaches the service.";
+    const d = fakeDaemon();
+    const conn: DeviceConn = { ...d.conn, request: async <T>(method: string, params?: unknown): Promise<T> => {
+      if (method === "main.set") throw Object.assign(new Error(sentence), { code: -32600 });
+      return d.conn.request<T>(method, params);
+    } };
+    const run = await runDevice(["main", "set", "Server"], conn, io(["y"]));
+    expect(run).toEqual({ code: 1, output: sentence });
+  });
+
   test("main set refuses a device that doesn't run the engine, an unknown name, two of one name, and a bad form", async () => {
     const phone = fakeDaemon();
     const list = phone.conn.request.bind(phone.conn);
