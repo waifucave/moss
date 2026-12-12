@@ -8,3 +8,9 @@ export function devicePoint(x: number, y: number, frameWidth: number, frameHeigh
   const clamp = (v: number, max: number) => Math.max(0, Math.min(max - 1, Math.round(v / pixelsPerPoint)));
   return { x: clamp(x, width), y: clamp(y, height), width, height };
 }
+
+/** A point of the picture as a point of a screen of a known size in points: `point = pixel x pointWidth / frameWidth`, whatever the picture's scale. */
+export function framePoint(x: number, y: number, frameWidth: number, frameHeight: number, pointWidth: number, pointHeight: number): DevicePoint {
+  const clamp = (v: number, max: number) => Math.max(0, Math.min(max - 1, Math.round(v)));
+  return { x: clamp((x * pointWidth) / frameWidth, pointWidth), y: clamp((y * pointHeight) / frameHeight, pointHeight), width: pointWidth, height: pointHeight };
+}

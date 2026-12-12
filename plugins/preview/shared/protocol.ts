@@ -18,9 +18,11 @@ export const KEY_CODES = ["Enter", "Backspace", "Tab", "Escape", "ArrowUp", "Arr
 export const TYPE_MAX = 1024;
 
 /** A simulator as `simctl` lists it. */
-/** `scale`: pixels to a point. `scaleSource` says where it came from: the device type's own `mainScreenScale` (`profile`, read with plutil from its
+/** `points`: the screen's size in points, from the profile's `mainScreenWidth` and `mainScreenHeight` over its scale (only when the profile was read).
+ *  A touch is converted by the picture's ACTUAL size against it, so it doesn't depend on how the stream is scaled.
+ *  `scale`: pixels to a point. `scaleSource` says where it came from: the device type's own `mainScreenScale` (`profile`, read with plutil from its
  *  profile.plist), else its product family's usual (`productFamily`), else the default for a type simctl couldn't name. */
-export interface Device { udid: string; name: string; state: string; runtime: string; scale: number; scaleSource: "profile" | "productFamily" | "default" }
+export interface Device { udid: string; name: string; state: string; runtime: string; scale: number; scaleSource: "profile" | "productFamily" | "default"; points?: { width: number; height: number } }
 
 export type ToolState =
   | { kind: "ready" }
@@ -45,4 +47,5 @@ export interface PictureSwipe { udid: string; fromX: number; fromY: number; toX:
 
 /** The host half tells the panel the tool's run ended (its exit code, when the engine gave one). */
 export const ENDED_EVENT = "preview.ended";
-export interface EndedEvent { udid: string; code: number | null }
+/** How a run ended: its exit code, or (code null) the signal that ended it; both null when the engine didn't say. */
+export interface EndedEvent { udid: string; code: number | null; signal: string | null }

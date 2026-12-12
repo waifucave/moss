@@ -5,7 +5,7 @@
 //
 // Exports (the plugin SDK's host module): start(api) / stop(), and `ui`, what the panel calls: status, fetchTool, boot, install, launch, open,
 // close, tap, swipe, key, type.
-import { devicePoint } from "../shared/geometry";
+import { devicePoint, framePoint, type DevicePoint } from "../shared/geometry";
 import { BAGUETTE, DEFAULT_PIXELS_PER_POINT, DOWNLOAD, ENDED_EVENT, FRAMES_STREAM, KEY_CODES, PIXELS_PER_POINT_BY_FAMILY, PLUTIL, TYPE_MAX, XCRUN, type Device, type Done, type OpenAnswer, type PicturePoint, type PictureSwipe, type StatusAnswer, type ToolState } from "../shared/protocol";
 import { makeStartStream, type StartStream, type StreamHandle } from "./stream-source";
 
@@ -49,11 +49,14 @@ export class PreviewHost {
   readonly #api: PreviewHostApi;
   readonly #startStream: StartStream;
   #session: Session | undefined;
+  /** One command at a time per device, in the order they came: each is its own process, so nothing else would keep them in order. */
+  readonly #queues = new Map<string, Promise<unknown>>();
   /** The simulators as last listed, for the scale of a device a touch is sent to. */
   #known: Device[] = [];
-  /** `mainScreenScale` by device type bundle, as read (undefined: it couldn't be). */
-  readonly #profiles = new Map<string, number | undefined>();
-  /** How long the exit code is waited for once the output has ended. */
+  /** The screen profile by device type bundle, as read (undefined: it couldn't be). */
+  readonly #profiles = new Map<string, { scale: number; width: number; height: number } | undefined>();
+  /** How long the exit status is waited for once the output has ended. Far above anything the pipe does (a 225 KB key frame crosses it in 44-64 ms,
+   *  a steady frame gains about 3 ms at the 95th percentile, 17 ms at worst), so it only ever waits for a program that really is slow to end. */
   static readonly EXIT_WAIT_MS = 2000;
 
   constructor(api: PreviewHostApi, deps: { startStream?: StartStream } = {}) {
@@ -83,10 +86,10 @@ export class PreviewHost {
         for (const d of list) {
           if (typeof d.udid !== "string" || !UDID_RE.test(d.udid) || typeof d.name !== "string") continue;
           const type = typeof d.deviceTypeIdentifier === "string" ? types.get(d.deviceTypeIdentifier) : undefined;
-          const read = type === undefined ? undefined : await this.#profileScale(type.bundlePath);
+          const read = type === undefined ? undefined : await this.#profile(type.bundlePath);
           const byFamily = type?.family === undefined ? undefined : PIXELS_PER_POINT_BY_FAMILY[type.family];
-          const scale = read ?? byFamily ?? DEFAULT_PIXELS_PER_POINT;
-          out.push({ udid: d.udid, name: d.name, state: typeof d.state === "string" ? d.state : "", runtime: runtimeName(runtime), scale, scaleSource: read !== undefined ? "profile" : byFamily !== undefined ? "productFamily" : "default" });
+          const scale = read?.scale ?? byFamily ?? DEFAULT_PIXELS_PER_POINT;
+          out.push({ udid: d.udid, name: d.name, state: typeof d.state === "string" ? d.state : "", runtime: runtimeName(runtime), scale, scaleSource: read !== undefined ? "profile" : byFamily !== undefined ? "productFamily" : "default", ...(read !== undefined ? { points: { width: Math.round(read.width / read.scale), height: Math.round(read.height / read.scale) } } : {}) });
         }
       }
       this.#known = out;
@@ -113,28 +116,43 @@ export class PreviewHost {
     return out;
   }
 
-  /** The device type's own `mainScreenScale`, read from its profile.plist by plutil; none when it can't be read. Kept per type. */
-  async #profileScale(bundlePath: string | undefined): Promise<number | undefined> {
+  /** The device type's own screen, read from its profile.plist by plutil: `mainScreenScale`, and `mainScreenWidth` and `mainScreenHeight` (pixels).
+   *  None when it can't be read. Kept per type. */
+  async #profile(bundlePath: string | undefined): Promise<{ scale: number; width: number; height: number } | undefined> {
     if (bundlePath === undefined) return undefined;
     if (this.#profiles.has(bundlePath)) return this.#profiles.get(bundlePath);
-    let scale: number | undefined;
+    let out: { scale: number; width: number; height: number } | undefined;
     try {
-      const r = await this.#api.outside.run(PLUTIL, ["-extract", "mainScreenScale", "raw", "-o", "-", `${bundlePath}/Contents/Resources/profile.plist`], { timeoutMs: SHORT_MS });
-      const n = r.code === 0 ? Number(r.stdout.trim()) : Number.NaN;
-      if (Number.isFinite(n) && n >= 1 && n <= 4) scale = n;
+      const read = async (key: string): Promise<number> => {
+        const r = await this.#api.outside.run(PLUTIL, ["-extract", key, "raw", "-o", "-", `${bundlePath}/Contents/Resources/profile.plist`], { timeoutMs: SHORT_MS });
+        return r.code === 0 ? Number(r.stdout.trim()) : Number.NaN;
+      };
+      const scale = await read("mainScreenScale");
+      if (Number.isFinite(scale) && scale >= 1 && scale <= 4) {
+        const width = await read("mainScreenWidth");
+        const height = await read("mainScreenHeight");
+        if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) out = { scale, width, height };
+      }
     } catch { /* the product family's scale stands */ }
-    this.#profiles.set(bundlePath, scale);
-    return scale;
+    this.#profiles.set(bundlePath, out);
+    return out;
   }
 
-  /** Pixels to a point for a device: from the last listing, listing again when the device isn't in it. */
-  async #scaleOf(udid: string): Promise<number> {
+  /** A device as last listed, listing again when it isn't in the list. */
+  async #deviceOf(udid: string): Promise<Device | undefined> {
     let d = this.#known.find((x) => x.udid === udid);
     if (d === undefined) {
       await this.#devices();
       d = this.#known.find((x) => x.udid === udid);
     }
-    return d?.scale ?? DEFAULT_PIXELS_PER_POINT;
+    return d;
+  }
+
+  /** The device's point for a point of the picture: by the screen's size in points when the profile gave it (independent of how the stream is
+   *  scaled), else by the product family's pixels to a point (which takes the picture to be at the screen's native size). */
+  async #toPoint(udid: string, x: number, y: number, fw: number, fh: number): Promise<DevicePoint> {
+    const d = await this.#deviceOf(udid);
+    return d?.points !== undefined ? framePoint(x, y, fw, fh, d.points.width, d.points.height) : devicePoint(x, y, fw, fh, d?.scale ?? DEFAULT_PIXELS_PER_POINT);
   }
 
   async status(): Promise<StatusAnswer> {
@@ -233,13 +251,13 @@ export class PreviewHost {
     }
   }
 
-  /** The run ended by itself: the panel is told, with the exit code when the engine has it. */
+  /** The run ended by itself: the panel is told, with the exit code (or the signal that ended it) when the engine has it. */
   async #ended(s: Session): Promise<void> {
-    let code: number | null = null;
+    let end: { code: number | null; signal: string | null } = { code: null, signal: null };
     if (s.handle.exited !== undefined) {
-      code = await Promise.race([s.handle.exited, new Promise<null>((r) => setTimeout(() => r(null), PreviewHost.EXIT_WAIT_MS))]).catch(() => null);
+      end = await Promise.race([s.handle.exited, new Promise<typeof end>((r) => setTimeout(() => r({ code: null, signal: null }), PreviewHost.EXIT_WAIT_MS))]).catch(() => end);
     }
-    try { this.#api.ui?.send(ENDED_EVENT, { udid: s.udid, code }); } catch { /* the panel is gone */ }
+    try { this.#api.ui?.send(ENDED_EVENT, { udid: s.udid, code: end.code, signal: end.signal }); } catch { /* the panel is gone */ }
   }
 
   async close(_a?: unknown): Promise<void> {
@@ -253,14 +271,21 @@ export class PreviewHost {
   }
 
   /** Runs one of the tool's own commands; refused in words until the tool is there. `args` is built once the tool is known to be there. */
-  async #tooled(args: () => readonly string[] | Promise<readonly string[]>): Promise<Done> {
-    if ((await this.#tool()).kind !== "ready") return refuse(NEEDS_TOOL);
-    try {
-      const r = await this.#api.outside.run(BAGUETTE, await args(), { timeoutMs: SHORT_MS });
-      return r.code === 0 ? ok : refuse(why(r));
-    } catch (err) {
-      return refuse(err instanceof Error ? err.message : String(err));
-    }
+  async #tooled(udid: string, args: () => readonly string[] | Promise<readonly string[]>): Promise<Done> {
+    const before = this.#queues.get(udid) ?? Promise.resolve();
+    const run = before.then(async (): Promise<Done> => {
+      if ((await this.#tool()).kind !== "ready") return refuse(NEEDS_TOOL);
+      try {
+        const r = await this.#api.outside.run(BAGUETTE, await args(), { timeoutMs: SHORT_MS });
+        return r.code === 0 ? ok : refuse(why(r));
+      } catch (err) {
+        return refuse(err instanceof Error ? err.message : String(err));
+      }
+    });
+    const tail = run.catch(() => undefined);
+    this.#queues.set(udid, tail);
+    void tail.then(() => { if (this.#queues.get(udid) === tail) this.#queues.delete(udid); });
+    return run;
   }
 
   async tap(a: unknown): Promise<Done> {
@@ -268,8 +293,8 @@ export class PreviewHost {
     const frame = this.#frame(p.udid, p.frameWidth, p.frameHeight);
     const x = num(p.x), y = num(p.y);
     if (typeof frame === "string" || x === undefined || y === undefined) return refuse(typeof frame === "string" ? frame : "a tap needs a point");
-    return this.#tooled(async () => {
-      const pt = devicePoint(x, y, frame.w, frame.h, await this.#scaleOf(frame.udid));
+    return this.#tooled(frame.udid, async () => {
+      const pt = await this.#toPoint(frame.udid, x, y, frame.w, frame.h);
       return ["tap", "--udid", frame.udid, "--x", String(pt.x), "--y", String(pt.y), "--width", String(pt.width), "--height", String(pt.height)];
     });
   }
@@ -279,10 +304,9 @@ export class PreviewHost {
     const frame = this.#frame(p.udid, p.frameWidth, p.frameHeight);
     const [fx, fy, tx, ty] = [num(p.fromX), num(p.fromY), num(p.toX), num(p.toY)];
     if (typeof frame === "string" || fx === undefined || fy === undefined || tx === undefined || ty === undefined) return refuse(typeof frame === "string" ? frame : "a swipe needs two points");
-    return this.#tooled(async () => {
-      const scale = await this.#scaleOf(frame.udid);
-      const from = devicePoint(fx, fy, frame.w, frame.h, scale);
-      const to = devicePoint(tx, ty, frame.w, frame.h, scale);
+    return this.#tooled(frame.udid, async () => {
+      const from = await this.#toPoint(frame.udid, fx, fy, frame.w, frame.h);
+      const to = await this.#toPoint(frame.udid, tx, ty, frame.w, frame.h);
       return ["swipe", "--udid", frame.udid, "--start-x", String(from.x), "--start-y", String(from.y), "--end-x", String(to.x), "--end-y", String(to.y), "--width", String(from.width), "--height", String(from.height)];
     });
   }
@@ -293,7 +317,7 @@ export class PreviewHost {
     if (udid === undefined) return refuse("that isn't a simulator's id");
     const code = isObject(a) && typeof a.code === "string" && (KEY_CODES as readonly string[]).includes(a.code) ? a.code : undefined;
     if (code === undefined) return refuse("that key isn't sent");
-    return this.#tooled(() => ["key", "--udid", udid, "--code", code]);
+    return this.#tooled(udid, () => ["key", "--udid", udid, "--code", code]);
   }
 
   async type(a: unknown): Promise<Done> {
@@ -304,7 +328,7 @@ export class PreviewHost {
     if (text.length > TYPE_MAX) return refuse(`the tool types at most ${TYPE_MAX} characters at a time`);
     // US-ASCII only: tab, new line and the printable characters.
     if (!/^[\t\n\x20-\x7e]+$/.test(text)) return refuse("the tool types plain US-ASCII text only");
-    return this.#tooled(() => ["type", "--udid", udid, `--text=${text}`]);
+    return this.#tooled(udid, () => ["type", "--udid", udid, `--text=${text}`]);
   }
 
   #frame(udid: unknown, w: unknown, h: unknown): { udid: string; w: number; h: number } | string {

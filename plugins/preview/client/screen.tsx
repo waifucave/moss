@@ -56,8 +56,9 @@ export function Screen({ stream, udid, label, call, onEnded, onProblem }: Screen
           if (done || !live) break;
           for (const c of avcc.push(value)) decoder.push(c);
         }
-      } catch {
-        /* the stream broke: it is shown as ended */
+      } catch (err) {
+        // The bytes weren't baguette's AVCC (or the stream broke): say so, instead of a screen that silently stops.
+        if (live) { problem.current("garbled"); return; }
       }
       if (live) ended.current();
     })();
@@ -93,17 +94,35 @@ export function Screen({ stream, udid, label, call, onEnded, onProblem }: Screen
     if (start !== undefined) void call("swipe", { udid, fromX: start.x, fromY: start.y, toX: to.x, toY: to.y, ...frame });
   };
 
+  // Typing: each key is its own command to the device, so printable keys that come while one is on its way are joined into the next, in order.
+  const pending = useRef("");
+  const inflight = useRef(false);
+  const flush = () => {
+    if (inflight.current || pending.current === "") return;
+    const text = pending.current;
+    pending.current = "";
+    inflight.current = true;
+    void Promise.resolve(call("type", { udid, text })).finally(() => {
+      inflight.current = false;
+      flush();
+    });
+  };
+
   const onKeyDown = (e: KeyboardEvent<HTMLCanvasElement>) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    // The keys a field needs besides text go as keys; any other special key is dropped quietly.
+    // The keys a field needs besides text go as keys, after the text typed before them; any other special key is dropped quietly.
     if ((KEY_CODES as readonly string[]).includes(e.key)) {
       e.preventDefault();
+      const text = pending.current;
+      pending.current = "";
+      if (text !== "") void call("type", { udid, text });
       void call("key", { udid, code: e.key });
       return;
     }
     if (e.key.length !== 1) return;
     e.preventDefault();
-    void call("type", { udid, text: e.key });
+    pending.current += e.key;
+    flush();
   };
 
   return <canvas ref={canvas} className="pv__screen" data-preview="screen" role="img" aria-label={label} tabIndex={0} width={402} height={874} onMouseDown={onMouseDown} onMouseUp={onMouseUp} onKeyDown={onKeyDown} />;

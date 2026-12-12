@@ -21,6 +21,8 @@
     "preview.hint": "Click the screen to touch it; drag to swipe; click it, then type to send text.",
     "preview.failed": "{message}",
     "preview.retry": "Try again",
-    "preview.refresh": "Refresh"
+    "preview.refresh": "Refresh",
+    "preview.garbled": "The screen's video stream was garbled, so it stopped.",
+    "preview.endedSignal": "The screen stopped: the tool was ended by the signal {signal}."
   }
 }

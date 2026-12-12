@@ -22,6 +22,8 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
   const [udid, setUdid] = useState("");
   const [stream, setStream] = useState<{ gen: number; body: ReadableStream<Uint8Array> } | null>(null);
   const [note, setNote] = useState<Note | null>(null);
+  /** A command the tool refused (text it can't type, a touch it rejected): said beside the live screen, which stays. */
+  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const gen = useRef(0);
   const shownUdid = useRef("");
@@ -47,7 +49,7 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
     const heard = api.host.on(ENDED_EVENT, (data) => {
       const e = data as Partial<EndedEvent>;
       setStream(null);
-      setNote({ text: typeof e.code === "number" ? t("preview.endedCode", { code: e.code }) : t("preview.ended") });
+      setNote({ text: typeof e.code === "number" ? t("preview.endedCode", { code: e.code }) : typeof e.signal === "string" ? t("preview.endedSignal", { signal: e.signal }) : t("preview.ended") });
     });
     return () => {
       accepted();
@@ -58,7 +60,8 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
 
   const call = useCallback(async (name: string, args: unknown) => {
     const r = (await api.host.call(name, args).catch((e) => ({ ok: false, message: e instanceof Error ? e.message : String(e) }))) as { ok?: boolean; message?: string };
-    if (r?.ok === false && r.message) setNote({ text: t("preview.failed", { message: r.message }), problem: true });
+    if (r?.ok === false && r.message) setNotice(t("preview.failed", { message: r.message }));
+    else if (r?.ok === true) setNotice(null);
     return r;
   }, [api, t]);
 
@@ -116,7 +119,7 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
     <div className="pv">
       <div className="pv__bar">
         <label className="pv__label" htmlFor="pv-device">{t("preview.device")}</label>
-        <select id="pv-device" className="pv__select" value={udid} onChange={(e) => { setUdid(e.target.value); setStream(null); setNote(null); }}>
+        <select id="pv-device" className="pv__select" value={udid} onChange={(e) => { setUdid(e.target.value); setStream(null); setNote(null); setNotice(null); void api.host.call("close", { udid: shownUdid.current }).catch(() => undefined); }}>
           {status.devices.map((d) => <option key={d.udid} value={d.udid}>{`${d.name} (${d.runtime})`}</option>)}
         </select>
         {on && <button type="button" className="pv__button" disabled={busy} onClick={() => void show()}>{t("preview.show")}</button>}
@@ -127,9 +130,10 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
         <>
           <div className="pv__stage">
             <div className="pv__bezel" data-preview="bezel" data-device="phone">
-              <Screen key={stream.gen} stream={stream.body} udid={shownUdid.current} label={t("preview.screen")} call={call} onEnded={() => { setStream(null); setNote((n) => n ?? { text: t("preview.ended") }); }} onProblem={(m) => setNote({ text: m === "no decoder" ? t("preview.noDecoder") : t("preview.failed", { message: m }), problem: true })} />
+              <Screen key={stream.gen} stream={stream.body} udid={shownUdid.current} label={t("preview.screen")} call={call} onEnded={() => { setStream(null); setNote((n) => n ?? { text: t("preview.ended") }); }} onProblem={(m) => setNote({ text: m === "no decoder" ? t("preview.noDecoder") : m === "garbled" ? t("preview.garbled") : t("preview.failed", { message: m }), problem: true })} />
             </div>
           </div>
+          {notice !== null && <div className="pv__notice" data-preview="notice" role="alert">{notice}</div>}
           <div className="pv__hint">{t("preview.hint")}</div>
         </>
       ) : (

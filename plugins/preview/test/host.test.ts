@@ -69,10 +69,10 @@ describe("the simulators", () => {
     const s = await t.host.status();
     expect(t.run.calls[0]).toMatchObject({ program: XCRUN, args: ["simctl", "list", "devices", "available", "-j"] });
     expect(s.devices).toEqual([
-      { udid: UDID, name: "iPhone 17", state: "Booted", runtime: "iOS 26.2", scale: 3, scaleSource: "profile" },
-      { udid: "11111111-2222-3333-4444-555555555555", name: "iPhone 17 Pro", state: "Shutdown", runtime: "iOS 26.2", scale: 3, scaleSource: "profile" },
-      { udid: IPAD, name: "iPad Pro 11-inch", state: "Booted", runtime: "iOS 26.2", scale: 2, scaleSource: "profile" },
-      { udid: SE, name: "iPhone SE (3rd generation)", state: "Shutdown", runtime: "iOS 26.2", scale: 2, scaleSource: "profile" },
+      { udid: UDID, name: "iPhone 17", state: "Booted", runtime: "iOS 26.2", scale: 3, scaleSource: "profile", points: { width: 402, height: 874 } },
+      { udid: "11111111-2222-3333-4444-555555555555", name: "iPhone 17 Pro", state: "Shutdown", runtime: "iOS 26.2", scale: 3, scaleSource: "profile", points: { width: 402, height: 874 } },
+      { udid: IPAD, name: "iPad Pro 11-inch", state: "Booted", runtime: "iOS 26.2", scale: 2, scaleSource: "profile", points: { width: 834, height: 1194 } },
+      { udid: SE, name: "iPhone SE (3rd generation)", state: "Shutdown", runtime: "iOS 26.2", scale: 2, scaleSource: "profile", points: { width: 375, height: 667 } },
     ]);
   });
 
@@ -148,15 +148,19 @@ describe("the stream", () => {
     expect(got.every((b, i) => b === key[i])).toBe(true);
   });
 
-  test("a program that ends tells the panel, with its exit code; one whose code isn't known says so with none", async () => {
-    const t = make({ source: fakeStream([chunk(AVCC_TAG.key, bytes(1))], 3) });
+  test("a program that ends tells the panel how: its exit code, or the signal that ended it; one that says nothing gives neither", async () => {
+    const t = make({ source: fakeStream([chunk(AVCC_TAG.key, bytes(1))], { code: 3, signal: null }) });
     await t.host.open({ udid: UDID });
     await flush();
-    expect(t.sent).toEqual([{ event: ENDED_EVENT, data: { udid: UDID, code: 3 } }]);
+    expect(t.sent).toEqual([{ event: ENDED_EVENT, data: { udid: UDID, code: 3, signal: null } }]);
+    const k = make({ source: fakeStream([], { code: null, signal: "SIGKILL" }) });
+    await k.host.open({ udid: UDID });
+    await flush();
+    expect(k.sent).toEqual([{ event: ENDED_EVENT, data: { udid: UDID, code: null, signal: "SIGKILL" } }]);
     const u = make({ source: fakeStream([]) });
     await u.host.open({ udid: UDID });
     await flush();
-    expect(u.sent).toEqual([{ event: ENDED_EVENT, data: { udid: UDID, code: null } }]);
+    expect(u.sent).toEqual([{ event: ENDED_EVENT, data: { udid: UDID, code: null, signal: null } }]);
   });
 
   test("close stops the tool's stream and ends the panel's", async () => {
@@ -188,13 +192,15 @@ describe("the stream", () => {
     const out = new ReadableStream<Uint8Array>();
     const inn = new WritableStream<Uint8Array>();
     const start = makeStartStream({
-      spawn: async (program: string, args: readonly string[], opts: { name?: string }) => { spawned.push([program, args, opts.name]); return { name: opts.name ?? "", stdout: out, stdin: inn }; },
+      spawn: async (program: string, args: readonly string[], opts: { name?: string; restart?: boolean }) => { spawned.push([program, args, opts.name, opts.restart]); return { name: opts.name ?? "", stdout: out, stdin: inn, exited: Promise.resolve({ code: 0, signal: null }) }; },
       stop: async (n: string) => { stopped.push(n); },
     });
     const h = await start({ program: BAGUETTE, args: ["stream", "--udid", UDID] });
-    expect(spawned).toEqual([[BAGUETTE, ["stream", "--udid", UDID], SPAWN_NAME]]);
+    // A fresh run each time: a re-attach to a live one loses the avcC config and the key frame, and the panel would wait for ever.
+    expect(spawned).toEqual([[BAGUETTE, ["stream", "--udid", UDID], SPAWN_NAME, true]]);
     expect(h.stdout).toBe(out);
     expect(h.stdin).toBe(inn);
+    expect(await h.exited).toEqual({ code: 0, signal: null });
     await h.stop();
     expect(stopped).toEqual([SPAWN_NAME]);
   });
@@ -216,7 +222,7 @@ describe("touch and typing", () => {
     await t.host.tap({ udid: SE, x: 374, y: 666, frameWidth: 750, frameHeight: 1334 });
     expect(t.run.calls.find((c) => c.program === BAGUETTE)?.args).toEqual(["tap", "--udid", SE, "--x", "187", "--y", "333", "--width", "375", "--height", "667"]);
     const plists = t.run.calls.filter((c) => c.program === PLUTIL).map((c) => c.args.join(" "));
-    expect(plists).toContain("-extract mainScreenScale raw -o - /Xcode/iPhone SE 3.simdevicetype/Contents/Resources/profile.plist");
+    for (const key of ["mainScreenScale", "mainScreenWidth", "mainScreenHeight"]) expect(plists).toContain(`-extract ${key} raw -o - /Xcode/iPhone SE 3.simdevicetype/Contents/Resources/profile.plist`);
     // Each type's profile is read once.
     expect(new Set(plists).size).toBe(plists.length);
   });
@@ -237,14 +243,57 @@ describe("touch and typing", () => {
   test("a tablet's pixels are divided by two, an iPhone's by three: the scale comes from the device type's product family", async () => {
     const t = make();
     await t.host.tap({ udid: IPAD, x: 820, y: 1180, frameWidth: 1640, frameHeight: 2360 });
-    expect(t.run.calls.find((c) => c.program === BAGUETTE)?.args).toEqual(["tap", "--udid", IPAD, "--x", "410", "--y", "590", "--width", "820", "--height", "1180"]);
+    expect(t.run.calls.find((c) => c.program === BAGUETTE)?.args).toEqual(["tap", "--udid", IPAD, "--x", "417", "--y", "597", "--width", "834", "--height", "1194"]);
     expect(t.run.calls.some((c) => c.args.join(" ") === "simctl list devicetypes -j")).toBe(true);
+  });
+
+  test("without the profile the product family's scale is the fallback: a tablet's pixels over two, on the picture taken as native size", async () => {
+    const t = make({ run: fakeRun((c) => (c.program === PLUTIL ? { code: 1 } : simctlAnswer(c))) });
+    await t.host.tap({ udid: IPAD, x: 820, y: 1180, frameWidth: 1640, frameHeight: 2360 });
+    expect(t.run.calls.find((c) => c.program === BAGUETTE)?.args).toEqual(["tap", "--udid", IPAD, "--x", "410", "--y", "590", "--width", "820", "--height", "1180"]);
+  });
+
+  test("a touch doesn't depend on how the stream is scaled: a half-size picture lands on the same points as the full-size one", async () => {
+    const t = make();
+    await t.host.tap({ udid: UDID, x: 603, y: 1311, frameWidth: 1206, frameHeight: 2622 });
+    await t.host.tap({ udid: UDID, x: 302, y: 656, frameWidth: 604, frameHeight: 1312 });
+    const taps = t.run.calls.filter((c) => c.program === BAGUETTE).map((c) => c.args.join(" "));
+    expect(taps[0]).toBe(`tap --udid ${UDID} --x 201 --y 437 --width 402 --height 874`);
+    expect(taps[1]).toBe(taps[0]!);
+    await t.host.swipe({ udid: UDID, fromX: 302, fromY: 1050, toX: 302, toY: 450, frameWidth: 604, frameHeight: 1312 });
+    expect(t.run.calls.filter((c) => c.program === BAGUETTE)[2]?.args.join(" ")).toBe(`swipe --udid ${UDID} --start-x 201 --start-y 700 --end-x 201 --end-y 300 --width 402 --height 874`);
   });
 
   test("a device type simctl can't name is read as an iPhone, and the list says the scale was the default", async () => {
     const t = make({ run: fakeRun((c) => (c.args[2] === "devicetypes" ? { code: 1, stderr: "no types" } : simctlAnswer(c))) });
     const s = await t.host.status();
     expect(s.devices.map((d) => [d.scale, d.scaleSource])).toEqual([[3, "default"], [3, "default"], [3, "default"], [3, "default"]]);
+  });
+
+  test("commands for one device run one at a time, in the order they came, however fast they arrive", async () => {
+    let live = 0, most = 0;
+    const order: string[] = [];
+    const run = fakeRun(simctlAnswer);
+    const slow = async (program: string, args: readonly string[] = []) => {
+      if (program !== BAGUETTE) return run.run(program, args);
+      live++; most = Math.max(most, live);
+      order.push(args.join(" "));
+      await new Promise((r) => setTimeout(r, 5));
+      live--;
+      return { code: 0, stdout: "", stderr: "" };
+    };
+    const t = make({ run: { run: slow, calls: run.calls } as never });
+    await Promise.all(["h", "e", "l", "l", "o"].map((c) => t.host.type({ udid: UDID, text: c })).concat(t.host.key({ udid: UDID, code: "Enter" }), t.host.tap({ udid: UDID, x: 10, y: 10, frameWidth: 1206, frameHeight: 2622 })));
+    expect(most).toBe(1);
+    expect(order.map((o) => o.split(" ").slice(0, 1).concat(o.split(" ").slice(-1)).join(" "))).toEqual(["type --text=h", "type --text=e", "type --text=l", "type --text=l", "type --text=o", "key Enter", "tap 874"]);
+  });
+
+  test("a command that fails doesn't hold up the ones behind it", async () => {
+    let n = 0;
+    const t = make({ run: fakeRun((c) => (c.program === BAGUETTE && ++n === 1 ? { code: 1, stderr: "rejected" } : simctlAnswer(c))) });
+    const [a, b] = await Promise.all([t.host.key({ udid: UDID, code: "Enter" }), t.host.key({ udid: UDID, code: "Tab" })]);
+    expect(a).toEqual({ ok: false, message: "rejected" });
+    expect(b).toEqual({ ok: true });
   });
 
   test("a swipe is the device-point swipe", async () => {

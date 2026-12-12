@@ -45,15 +45,20 @@ export const SIMCTL_TYPES = JSON.stringify({
   ],
 });
 
-/** `mainScreenScale` as plutil prints it, by device type bundle (a real number prints with decimals). */
-const PROFILE_SCALE: Record<string, string> = { "/Xcode/iPhone 17.simdevicetype": "3.000000", "/Xcode/iPhone 17 Pro.simdevicetype": "3.000000", "/Xcode/iPhone SE 3.simdevicetype": "2.000000", "/Xcode/iPad Pro.simdevicetype": "2.000000" };
+/** A device type's profile as plutil reads it: `mainScreenScale`, and `mainScreenWidth` and `mainScreenHeight` in pixels (a real number prints with decimals). */
+const PROFILES: Record<string, Record<string, string>> = {
+  "/Xcode/iPhone 17.simdevicetype": { mainScreenScale: "3.000000", mainScreenWidth: "1206", mainScreenHeight: "2622" },
+  "/Xcode/iPhone 17 Pro.simdevicetype": { mainScreenScale: "3.000000", mainScreenWidth: "1206", mainScreenHeight: "2622" },
+  "/Xcode/iPhone SE 3.simdevicetype": { mainScreenScale: "2.000000", mainScreenWidth: "750", mainScreenHeight: "1334" },
+  "/Xcode/iPad Pro.simdevicetype": { mainScreenScale: "2.000000", mainScreenWidth: "1668", mainScreenHeight: "2388" },
+};
 
 /** What xcrun prints for the two listings, and plutil for a device type's profile, by the arguments. */
 export const simctlAnswer = (c: RunCall): Reply => {
   if (c.program === "xcrun" && c.args[1] === "list") return { stdout: c.args[2] === "devicetypes" ? SIMCTL_TYPES : SIMCTL_LIST };
   if (c.program === "plutil") {
     const bundle = String(c.args[c.args.length - 1]).replace("/Contents/Resources/profile.plist", "");
-    const v = PROFILE_SCALE[bundle];
+    const v = PROFILES[bundle]?.[String(c.args[1])];
     return v === undefined ? { code: 1, stderr: "no such file" } : { stdout: `${v}\n` };
   }
   return {};
@@ -71,7 +76,7 @@ export function chunk(tag: number, payload: Uint8Array): Uint8Array {
 export const bytes = (...n: number[]) => new Uint8Array(n);
 
 /** A stream of `total` chunks pulled one by one: `pulled()` is how many a reader has asked for so far. */
-export function fakeStream(chunks: readonly Uint8Array[], exit?: number | null): { handle: StreamHandle; pulled: () => number; stopped: () => boolean; stdinWrites: () => string[] } {
+export function fakeStream(chunks: readonly Uint8Array[], exit?: { code: number | null; signal: string | null }): { handle: StreamHandle; pulled: () => number; stopped: () => boolean; stdinWrites: () => string[] } {
   let n = 0;
   let stop = false;
   const stdin: string[] = [];

@@ -8,21 +8,23 @@
 import { BAGUETTE } from "../shared/protocol";
 
 export interface StreamRequest { program: string; args: readonly string[] }
+export interface ExitStatus { code: number | null; signal: string | null }
 export interface StreamHandle {
   stdout: ReadableStream<Uint8Array>;
   stdin: WritableStream<Uint8Array>;
   stop(): Promise<void>;
-  /** The program's exit code once its run ended (null: a signal), when the engine gives one. */
-  exited?: Promise<number | null>;
+  /** How the run ended, as L8's `outside.spawn` gives it: `{ code, signal }` (the code is null when a signal ended it). Optional until the call is in the SDK. */
+  exited?: Promise<ExitStatus>;
 }
 export type StartStream = (request: StreamRequest) => Promise<StreamHandle>;
 
 /** The call as L8 named it. */
-export type SpawnCall = (program: string, args?: readonly string[], opts?: { name?: string; env?: Readonly<Record<string, string>>; restart?: unknown }) => Promise<{ name: string; stdout: ReadableStream<Uint8Array>; stdin: WritableStream<Uint8Array> }>;
+export type SpawnCall = (program: string, args?: readonly string[], opts?: { name?: string; env?: Readonly<Record<string, string>>; restart?: unknown }) => Promise<{ name: string; stdout: ReadableStream<Uint8Array>; stdin: WritableStream<Uint8Array>; exited?: Promise<ExitStatus> }>;
 export interface SpawnOutside { spawn?: unknown; stop(name: string): Promise<void> }
 
 export const CANT_STREAM_YET = "this MOSS can't run the stream yet";
-/** The name the stream runs under: the manifest's `spawns` entry names it, and `stop` ends it by it. */
+/** A re-attach to a live run loses the avcC config and the key frame, so every `open` asks for a fresh run (`restart: true`).
+ *  The name the stream runs under: the manifest's `spawns` entry names it, and `stop` ends it by it. */
 export const SPAWN_NAME = "stream";
 /** The `host.outside.spawns` entry to add to `moss.json` when the schema takes it. */
 export const SPAWNS_ENTRY = { name: SPAWN_NAME, program: BAGUETTE } as const;
@@ -31,7 +33,7 @@ export function makeStartStream(outside: SpawnOutside): StartStream {
   return async (request) => {
     if (typeof outside.spawn !== "function") throw new Error(CANT_STREAM_YET);
     const spawn = outside.spawn.bind(outside) as SpawnCall;
-    const child = await spawn(request.program, request.args, { name: SPAWN_NAME });
-    return { stdout: child.stdout, stdin: child.stdin, stop: () => outside.stop(SPAWN_NAME) };
+    const child = await spawn(request.program, request.args, { name: SPAWN_NAME, restart: true });
+    return { stdout: child.stdout, stdin: child.stdin, stop: () => outside.stop(SPAWN_NAME), ...(child.exited !== undefined ? { exited: child.exited } : {}) };
   };
 }

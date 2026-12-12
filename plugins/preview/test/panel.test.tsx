@@ -18,10 +18,13 @@ const flush = () => act(async () => void (await new Promise((r) => setTimeout(r,
 
 const READY_STATUS: StatusAnswer = { tool: { kind: "ready" }, devices: [{ udid: UDID, name: "iPhone 17", state: "Booted", runtime: "iOS 26.2", scale: 3, scaleSource: "profile" }] };
 
-interface Fakes { calls: { name: string; args: any }[]; push(bytes: Uint8Array): Promise<void>; accepted(): string[]; reattach(): Promise<void>; emit(event: string, data: unknown): Promise<void> }
+interface Fakes { replies: Record<string, unknown>; hold(name: string): void; release(): void; calls: { name: string; args: any }[]; push(bytes: Uint8Array): Promise<void>; accepted(): string[]; reattach(): Promise<void>; emit(event: string, data: unknown): Promise<void> }
 
 function fakes(status: StatusAnswer, open: OpenAnswer): { api: any } & Fakes {
   const calls: { name: string; args: any }[] = [];
+  const replies: Record<string, unknown> = {};
+  const held = new Set<string>();
+  let gates: (() => void)[] = [];
   const accepting = new Map<string, (s: ReadableStream<Uint8Array>, meta: Record<string, unknown>) => void>();
   let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
   const listeners = new Map<string, (d: unknown) => void>();
@@ -38,13 +41,14 @@ function fakes(status: StatusAnswer, open: OpenAnswer): { api: any } & Fakes {
           }
           return open;
         }
-        return { ok: true };
+        if (held.has(name)) return new Promise((resolve) => { gates.push(() => resolve({ ok: true })); });
+        return replies[name] ?? { ok: true };
       },
       on: (event: string, l: (d: unknown) => void) => { listeners.set(event, l); return () => void listeners.delete(event); },
     },
     streams: { accept: (name: string, cb: any) => { accepting.set(name, cb); return Object.assign(() => accepting.delete(name), { opened: Promise.resolve() }); } },
   };
-  return { api, calls, push: async (b) => { controller?.enqueue(b); await new Promise((r) => setTimeout(r, 10)); }, accepted: () => [...accepting.keys()], reattach: () => act(async () => { attach(); await new Promise((r) => setTimeout(r, 10)); }), emit: (event, data) => act(async () => void listeners.get(event)?.(data)) };
+  return { api, calls, replies, hold: (n: string) => void held.add(n), release: () => { const g = gates; gates = []; for (const r of g) r(); }, push: async (b) => { controller?.enqueue(b); await new Promise((r) => setTimeout(r, 10)); }, accepted: () => [...accepting.keys()], reattach: () => act(async () => { attach(); await new Promise((r) => setTimeout(r, 10)); }), emit: (event, data) => act(async () => void listeners.get(event)?.(data)) };
 }
 
 /** Decoders of ours: a "decoded" picture is always 1206 x 2622; each decoded chunk and seed is recorded. */
@@ -191,9 +195,19 @@ describe("frames", () => {
 
   test("a stream that ends shows a plain stopped state, with the exit code once the host half tells it", async () => {
     const f = await streaming();
-    await f.emit(ENDED_EVENT, { udid: UDID, code: 3 });
+    await f.emit(ENDED_EVENT, { udid: UDID, code: 3, signal: null });
     expect(status()?.textContent).toBe(text("preview.endedCode").replace("{code}", "3"));
     expect(document.querySelector("canvas")).toBeNull();
+  });
+
+  test("a run ended by a signal says which; one that gives neither says only that it stopped", async () => {
+    const f = await streaming();
+    await f.emit(ENDED_EVENT, { udid: UDID, code: null, signal: "SIGKILL" });
+    expect(status()?.textContent).toBe(text("preview.endedSignal").replace("{signal}", "SIGKILL"));
+    cleanup();
+    const g = await streaming();
+    await g.emit(ENDED_EVENT, { udid: UDID, code: null, signal: null });
+    expect(status()?.textContent).toBe(text("preview.ended"));
   });
 });
 
@@ -245,6 +259,71 @@ describe("touch and typing", () => {
     expect(f.calls.filter((c) => c.name === "key").map((c) => c.args.code)).toEqual(["Enter", "Backspace", "Tab", "Escape", "ArrowUp", "ArrowLeft"]);
     expect(f.calls.filter((c) => c.name === "type")).toEqual([]);
     expect(status()).toBeNull();
+  });
+
+  test("typing fast: keys that come while one is on its way are joined into the next, in order, and the keys after text come after it", async () => {
+    const f = await ready();
+    f.hold("type");
+    const canvas = document.querySelector("canvas")!;
+    for (const key of ["h", "e", "l", "l", "o"]) fireEvent.keyDown(canvas, { key });
+    expect(f.calls.filter((c) => c.name === "type").map((c) => c.args.text)).toEqual(["h"]);
+    await act(async () => f.release());
+    await flush();
+    expect(f.calls.filter((c) => c.name === "type").map((c) => c.args.text)).toEqual(["h", "ello"]);
+    fireEvent.keyDown(canvas, { key: "x" });
+    fireEvent.keyDown(canvas, { key: "Enter" });
+    await flush();
+    const order = f.calls.filter((c) => c.name === "type" || c.name === "key").map((c) => `${c.name}:${c.args.text ?? c.args.code}`);
+    expect(order.slice(-2)).toEqual(["type:x", "key:Enter"]);
+  });
+
+  test("a command the tool refuses (text it can't type) is said beside the live screen: the screen stays", async () => {
+    const f = await ready();
+    f.replies.type = { ok: false, message: "the tool types plain US-ASCII text only" };
+    fireEvent.keyDown(document.querySelector("canvas")!, { key: "\u00e9" });
+    await flush();
+    expect(document.querySelector('[data-preview="notice"]')?.textContent).toBe("the tool types plain US-ASCII text only");
+    expect(document.querySelector("canvas")).not.toBeNull();
+    expect(status()).toBeNull();
+    // The next command that works takes the line away.
+    f.replies.type = { ok: true };
+    fireEvent.keyDown(document.querySelector("canvas")!, { key: "a" });
+    await flush();
+    expect(document.querySelector('[data-preview="notice"]')).toBeNull();
+  });
+
+  test("a refused tap is said the same way, and the screen stays", async () => {
+    const f = await ready();
+    f.replies.tap = { ok: false, message: "the picture has no size" };
+    const canvas = document.querySelector("canvas")!;
+    fireEvent.mouseDown(canvas, { clientX: 211, clientY: 457 });
+    fireEvent.mouseUp(canvas, { clientX: 211, clientY: 457 });
+    await flush();
+    expect(document.querySelector('[data-preview="notice"]')?.textContent).toBe("the picture has no size");
+    expect(document.querySelector("canvas")).not.toBeNull();
+  });
+
+  test("a garbled stream stops the screen and says why", async () => {
+    const f = await ready();
+    await act(async () => { await f.push(new Uint8Array([0, 0, 0, 0, 9])); });
+    expect(status()?.textContent).toBe(text("preview.garbled"));
+    expect(document.querySelector("canvas")).toBeNull();
+  });
+
+  test("changing the device closes the old screen on the host half", async () => {
+    const f = fakes({ tool: { kind: "ready" }, devices: [
+      { udid: UDID, name: "iPhone 17", state: "Booted", runtime: "iOS 26.2", scale: 3, scaleSource: "profile" },
+      { udid: "11111111-2222-3333-4444-555555555555", name: "iPhone 17 Pro", state: "Booted", runtime: "iOS 26.2", scale: 3, scaleSource: "profile" },
+    ] }, STREAMING);
+    mount(f);
+    await flush();
+    fireEvent.click(screen.getByText(text("preview.show")));
+    await flush();
+    const before = f.calls.filter((c) => c.name === "close").length;
+    fireEvent.change(document.querySelector("select")!, { target: { value: "11111111-2222-3333-4444-555555555555" } });
+    await flush();
+    expect(f.calls.filter((c) => c.name === "close").length).toBe(before + 1);
+    expect(document.querySelector("canvas")).toBeNull();
   });
 
   test("closing the panel tells the host half to close the screen", async () => {
