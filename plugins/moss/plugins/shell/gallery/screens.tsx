@@ -7,6 +7,7 @@
 // A code session has every panel: its column, the terminal, the changes, the files (its folder) and the browser (lane
 // L's, so the host's placeholder for now). A bot's tab has its slim column and the browser; one of its coding agents
 // opens in the panel as a live tab of its own (the owner's item 90).
+import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { Spot } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryComponent } from "../client/local";
 import { useEffect, useRef, useState } from "react";
@@ -15,7 +16,7 @@ import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, at, bot, openuiBlock, tool, us
 import type { ShellStart } from "../client/Shell";
 import type { Story } from "./story";
 import { TestLayer, computerView } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { waitingCard, world, type WorldOptions } from "./world";
+import { NOW, waitingCard, world, type WorldOptions } from "./world";
 
 /** A coding session: the user's ask, one run of work folded into a line, and the answer. */
 const CODE_ITEMS: ConversationItem[] = [
@@ -175,6 +176,27 @@ const SIZES = [
 /** The M1 screens, now through the runtime. */
 const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
   { id: "code", title: "The code side, a run folded into one line", notes: "A coding session with the session column open: where it runs (the computer and its level), context, connectors, outputs, changes.", config: code(["session"]) },
+  {
+    id: "agent-ends",
+    title: "The session column's agents, each way an agent can end",
+    notes: "The coding session with its column open: the Agents list holds eight child agents, in order Running, Needs you, Finished, Stopped, Stalled, Failed, Crashed, Needs sign-in, each in the words every other part uses (session-words).",
+    config: {
+      start: { route: CODE_TAB, panels: ["session"] },
+      world: {
+        transcripts: { "session-panels": { items: CODE_ITEMS } },
+        extraSessions: ([
+          { status: "prompting" }, // Running
+          { status: "prompting", needsYou: { cards: 1, questions: 0 } }, // Needs you
+          { status: "idle" }, // Finished
+          { status: "stopped" }, // Stopped
+          { status: "idle", failure: "stalled" }, // Stalled
+          { status: "failed" }, // Failed
+          { status: "idle", failure: "crashed" }, // Crashed
+          { status: "idle", failure: "sign-in" }, // Needs sign-in
+        ] as Partial<SessionView>[]).map((extra, i) => ({ id: `end-${i}`, kind: "agent" as const, parent: "session-panels", computer: "Studio", backend: "Codex", title: `Agent ${i + 1}`, startedAt: NOW - 3_600_000, updatedAt: NOW - 600_000, status: "idle" as const, ...extra })),
+      },
+    },
+  },
   { id: "terminal", title: "The terminal panel open", notes: "panel-terminal fills the panel spot keyed terminal; its tabs sit in the panel's header.", config: code(["terminal"]) },
   { id: "diff", title: "The changes panel open", notes: "panel-diff: main → working tree, the first file open, unified.", config: code(["diff"]) },
   { id: "browser", title: "The browser panel, with no browser plugin yet", notes: "The browser panel is another plugin's. While nothing fills its key there is no Browser toggle, and a panel left open for it closes.", config: code(["browser"]) },

@@ -17,6 +17,7 @@
     "./screen-viewer": "./src/screen-viewer/index.ts",
     "./usage-source": "./src/usage-source/index.ts",
     "./plain": "./src/plain-text.ts",
+    "./session-words": "./src/session-words.ts",
     "./qr": "./src/qr.ts",
     "./templates": "./src/templates/index.ts",
     "./schemas/*": "./generated/*"

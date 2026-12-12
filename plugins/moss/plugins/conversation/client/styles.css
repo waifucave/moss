@@ -1806,6 +1806,12 @@ span.cl-conv-user__open {
   color: var(--moss-color-text-muted);
 }
 
+.cl-conv-result--agent[data-state="failed"] .cl-conv-result__state,
+.cl-conv-result--agent[data-state="crashed"] .cl-conv-result__state,
+.cl-conv-result--agent[data-state="sign-in"] .cl-conv-result__state {
+  color: var(--moss-color-danger);
+}
+
 .cl-conv-result__status[data-state="failed"] {
   color: var(--moss-color-danger);
 }

@@ -129,6 +129,8 @@ button.cl-session__row[aria-current="true"] {
 }
 
 .cl-session__meta[data-status="stalled"],
+.cl-session__meta[data-status="crashed"],
+.cl-session__meta[data-status="sign-in"],
 .cl-session__meta[data-status="failed"] {
   color: var(--moss-color-danger);
 }

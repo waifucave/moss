@@ -193,6 +193,27 @@ describe("the conversation entry", () => {
     return { core, push: (e: CoreEvent) => listener?.(e) };
   }
 
+  test("a live agent that crashed or needs to sign in reads its end word, not Done; an idle one without a failure reads Finished", async () => {
+    const history = [ev("user_message", { text: "go" }), ev("turn_started"), ev("tool_call", { callId: "a1", name: "Agent", argsJson: JSON.stringify({ description: "lint" }) })];
+    const { core } = mount({ liveHistory: async () => ({ events: history, hasMore: false }) });
+    await act(() => settle());
+    const state = () => document.querySelector('[data-result="agent"] .cl-conv-result__state')?.textContent;
+    const say = async (extra: Record<string, unknown>) => {
+      await act(async () => core.emit("session_changed", { session: { id: "ag1", kind: "agent", parent: "s_alpha", status: "idle", definition: "p:lint", ...extra } }));
+      await act(() => settle());
+    };
+    await say({ failure: "crashed" });
+    // The call is folded into one line while the agent runs; open it.
+    await act(async () => void fireEvent.click(document.querySelector(".cl-conv-tools__summary")!));
+    expect(state()).toBe("Crashed");
+    await say({ failure: "sign-in" });
+    expect(state()).toBe("Needs sign-in");
+    await say({ status: "prompting", failure: "crashed" });
+    expect(state()).toBe("Working");
+    await say({});
+    expect(state()).toBe("Finished");
+  });
+
   test("message actions: the spot's data entries, drawn without a frame; a press names the entry, the session and the seq on the app's door", async () => {
     const reply = HISTORY[1]!.seq as number;
     const entries = [{ pluginId: "alpha", id: "pin", spot: "conversation.message.action", fields: { title: "Pin to her stage", icon: "assets/pin.png", call: "pinReply" }, source: "installed" as const, enabledAt: 1 }];

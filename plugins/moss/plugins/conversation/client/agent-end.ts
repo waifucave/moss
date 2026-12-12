@@ -1,9 +1,11 @@
 // How a background agent's end is told: the protocol's `agent_finished.stopReason` (end_turn, refusal, cancelled,
 // stopped, stalled, sign-in, crashed, error), kept apart so each reads as what happened. A value this build does not
 // know reads "Ended", never "Finished". Pure.
+import { type AgentEnd, END_LABEL, END_PHRASE } from "@waifucave/moss-plugin-sdk/session-words";
 import type { TaskNotificationItem } from "./types";
 
-export type AgentEnd = "finished" | "stopped" | "declined" | "stalled" | "sign-in" | "crashed" | "failed" | "ended";
+// The kinds and words are the SDK's (`session-words`), written once; what imports them from here still can.
+export { type AgentEnd, END_LABEL, END_PHRASE };
 
 /** The end a stop reason names. */
 export function endOfReason(reason: string | undefined): AgentEnd {
@@ -32,30 +34,6 @@ export function coarseStatus(end: AgentEnd): TaskNotificationItem["status"] {
     default: return "failed";
   }
 }
-
-/** One word or phrase per end: the agent list, the sidebar and the canvas say the same. */
-export const END_LABEL: Record<AgentEnd, string> = {
-  finished: "Finished",
-  stopped: "Stopped",
-  declined: "Declined (the model refused)",
-  stalled: "Stalled",
-  "sign-in": "Needs sign-in",
-  crashed: "Crashed",
-  failed: "Failed",
-  ended: "Ended",
-};
-
-/** The report's title after the agent's name: `Codex finished`, `Codex needs sign-in`. */
-export const END_PHRASE: Record<AgentEnd, string> = {
-  finished: "finished",
-  stopped: "was stopped",
-  declined: "declined (the model refused)",
-  stalled: "stopped making progress",
-  "sign-in": "needs sign-in",
-  crashed: "crashed",
-  failed: "failed",
-  ended: "ended",
-};
 
 /** A task notification that carries its precise end beside the coarse status. */
 export type EndedItem = TaskNotificationItem & { end?: AgentEnd };
