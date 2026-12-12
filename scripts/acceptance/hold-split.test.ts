@@ -32,3 +32,20 @@ test("the note says both counts, the STALLs and the load", () => {
   expect(holdSplitNote({ withFrame: 3, withNeither: 1, recoveries: 2, hides: 1 }, 2, "66.87 on 3 CPUs")).toBe(
     "3 with the island's frame hidden and shown again (2 recovery line(s), 1 hide(s) of the island), 1 with neither; 2 STALL(s) in the hold; load 66.87 on 3 CPUs");
 });
+
+test("the app's output and the home's app.log are read apart: a stretch at the end of one does not take the other's frame lines", () => {
+  // A test build writes each raw line to its output (marked) and to the file (with the time): the step's log is the two joined.
+  const out = (l: string) => `[moss-app] ${l.slice(T.length + 1)}`;
+  const lines = [
+    // The output: a recovered stretch, then one button gone with nothing around it and no visible report after it.
+    out(nv("approve")), out(recovery("approve")), out(v("approve")), out(nv("deny")),
+    // The file, the same lines with their time: its recovery must not reach back into the output's last stretch.
+    nv("approve"), recovery("approve"), v("approve"), nv("deny"),
+  ];
+  expect(holdSplit(lines)).toEqual({ withFrame: 2, withNeither: 2, recoveries: 2, hides: 0 });
+});
+
+test("off a CI runner the note says the STALLs were not watched", () => {
+  expect(holdSplitNote({ withFrame: 0, withNeither: 1, recoveries: 0, hides: 0 }, undefined, "1.20 on 8 CPUs")).toBe(
+    "0 with the island's frame hidden and shown again (0 recovery line(s), 0 hide(s) of the island), 1 with neither; STALLs not watched (not a CI runner); load 1.20 on 8 CPUs");
+});

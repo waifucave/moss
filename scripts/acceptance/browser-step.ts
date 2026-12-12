@@ -15,7 +15,7 @@ import { F5_IDS, f5Wrong, SURF_TOOL, writeF5, type F5Seen } from "./f5-step";
 import { linesSince } from "./log-since";
 import { holdCard, type Hold } from "./hold-card";
 import { holdSplit, holdSplitNote } from "./hold-split";
-import { stallsSince } from "./stall-watch";
+import { diagnosing, stallsSince } from "./stall-watch";
 import { islandCardHolds, islandDrawsOkCard, islandShooter, islandStripLine, islandStripLineShown, islandUsageText, settingsDrawnProblem, settingsUsageText, usageDrawnProblem } from "./usage-drawn";
 import { scaled } from "./time-scale";
 
@@ -366,7 +366,7 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     if (resized.length > 0) fail(`the island card's window was resized ${resized.length} time(s) while the pointer rested on the card (${resized.slice(0, 3).map((l) => l.replace(/^\S+\s+/, "")).join("; ")}); readings: ${held.states.map((x) => `[${x.at}ms ${x.sig}]`).join(" ")}`);
     // Split by what came with them (hold-split.ts): the island's frame hidden and shown again (a loaded runner), or neither (the buttons
     // under the resting pointer), with the STALLs said in the hold and the load.
-    if (hidden.length > 0) fail(`the island card's buttons stopped showing ${hidden.length} time(s) while the pointer rested on it (${holdSplitNote(holdSplit(after), stallsSince(holdAt), `${loadavg()[0]!.toFixed(2)} on ${cpus().length} CPUs`)})`);
+    if (hidden.length > 0) fail(`the island card's buttons stopped showing ${hidden.length} time(s) while the pointer rested on it (${holdSplitNote(holdSplit(after), diagnosing() ? stallsSince(holdAt) : undefined, `${loadavg()[0]!.toFixed(2)} on ${cpus().length} CPUs`)})`);
     if (!held.review) fail("the plugin's OK card on the island has no Review row to measure with");
     lines.push(`island plugin-ok card: its window held its size for 5 s under the pointer, its buttons kept showing, ${held.states.length} reading(s) of the card`);
     // From here the card is held as a person holds a card they read (the pointer over it), so the island does not fold it into the strip while the window's moves and the reads below go on.
