@@ -1,0 +1,83 @@
+{
+  "manifest": 1,
+  "id": "creative",
+  "name": "Creative",
+  "description": "Vector and PDF panels beside a session: a vector drawing editor for .svg, .ai, .eps, .pdf and .vectorcraft files, and a PDF editor for .pdf files. Each editor is open source, downloaded unmodified from its GitHub release when you first ask for it. Files open from the Files panel or with Open…, and save back through MOSS; bots read and edit the open drawing or PDF with its tools.",
+  "version": "1.0.0",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun"
+  },
+  "client": {
+    "entry": "client/index.tsx",
+    "css": [
+      "client/styles.css"
+    ]
+  },
+  "capabilities": [
+    "files",
+    "shell.control"
+  ],
+  "downloads": {
+    "vectorcraft": {
+      "url": "https://github.com/storytold/vectorcraft/releases/download/v0.25.3/vectorcraft-web-0.25.3.zip",
+      "sha256": "5b51e4b63f54f1e624beba2a65ed7570eac5d14998849bddfdf9d2ca398e4e24",
+      "size": 74095340,
+      "unpack": "zip",
+      "root": "vectorcraft-web-0.25.3",
+      "title": "VectorCraft 0.25.3 (vector editor)"
+    },
+    "pdfcraft": {
+      "url": "https://github.com/storytold/pdfcraft/releases/download/v0.23.2/pdfcraft-web-0.23.2.zip",
+      "sha256": "b5e754838b000e4ad1633cfe9f73b268a3a1dc905ffcfbfdbadd530c9358dedb",
+      "size": 49477450,
+      "unpack": "zip",
+      "root": "pdfcraft-web-0.23.2",
+      "title": "PdfCraft 0.23.2 (PDF editor)"
+    }
+  },
+  "contributes": {
+    "mcpServers": {
+      "creative": {
+        "type": "host",
+        "tools": {
+          "*": "preload"
+        },
+        "instructions": "host/instructions.md",
+        "readOnly": [
+          "CreativeStatus",
+          "CreativeCommands",
+          "CreativeInspect",
+          "CreativeScreenshot"
+        ]
+      }
+    },
+    "ui": [
+      {
+        "spot": "panel",
+        "id": "vector",
+        "key": "vector",
+        "title": "Vector",
+        "icon": "assets/vector.svg",
+        "component": "VectorPanel"
+      },
+      {
+        "spot": "panel",
+        "id": "pdf",
+        "key": "pdf",
+        "title": "PDF",
+        "icon": "assets/pdf.svg",
+        "component": "PdfPanel"
+      },
+      {
+        "spot": "file.preview",
+        "id": "preview-pdf",
+        "key": "application/pdf",
+        "component": "CreativePreview"
+      }
+    ]
+  }
+}
