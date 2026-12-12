@@ -391,8 +391,9 @@ export async function mediaOpenSaveStep(ctx: ExampleCtx): Promise<string> {
     const paths = recordedPaths(made2);
     out(`edit_fcproj_now_records=${JSON.stringify(paths)}`);
     if (!paths.includes(CLIP)) fail(`the project doesn't record the clip by its name beside it (${JSON.stringify(paths)})`);
-    // The project opened from the Files panel in a fresh editor: the clip is found beside it.
-    await freshEditor(ctx);
+    // The project opened from the Files panel in a fresh editor: the clip is found beside it. (The project it was built in is a copy's
+    // source with no file of its own: it is thrown away, on the person's "Close anyway".)
+    await freshEditor(ctx, true);
     const said = await openFromFiles(ctx, EDIT);
     const opened = await inspectProject(ctx);
     const rows = opened.media ?? [];
@@ -459,7 +460,7 @@ export async function mediaFenceStep(ctx: ExampleCtx): Promise<string> {
     text = text.split(JSON.stringify(CLIP_UP)).join(JSON.stringify(outsideUp)).split(JSON.stringify(CLIP_ABS)).join(JSON.stringify(outsideAbs));
     writeFileSync(file, text);
     out(`fence_fcproj_now_records=${JSON.stringify(recordedPaths(text))} (the real files exist: ${existsSync(join(dirname(folder), UP_NAME))} and ${existsSync(outsideAbs)})`);
-    await freshEditor(ctx);
+    await freshEditor(ctx, true);
     const opened = await tool(ctx, "MediaOpen", { path: await treePath(ctx, FENCE) });
     if (!opened.text.startsWith("Opened")) fail(`MediaOpen: ${opened.text.slice(0, 200)}`);
     await named(ctx, VIDEO, FENCE);
