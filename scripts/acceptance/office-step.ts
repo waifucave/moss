@@ -23,7 +23,8 @@ export const OFFICE_DOCS_STEP = "office: the Documents panel's editor fetched an
 export const OFFICE_BIG_SAVE_STEP = "office: a document over 16 MB saves through MOSS's files: a .docx with a large picture of random noise, opened by the bot and saved by OfficeSave in pieces, is on disk over 16 MB and still a package with its main part";
 export const OFFICE_PICTURES_STEP = "office: a picture in a .docx, an .xlsx and a .pptx is kept when its editor saves the file: each is opened (the editor's own list of documents shows it), saved in place by OfficeSave, and the media part is on disk with the same bytes";
 export const OFFICE_OPEN_SAVE_STEP = "office: a second file opened over an edited one is either shown by the editor and saved as itself, or answers \"wasn't opened\" with the first still the one saved: neither file is ever written with the other's content (Documents, Sheets, Slides); and a Save while the editor shows a document Office didn't open is refused, writing nothing";
-export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_OPEN_SAVE_STEP] as const;
+export const OFFICE_REOPEN_STEP = "office: a panel that was closed opens again and its editor starts (Slides, Sheets, Documents): each panel is closed, opened again from the bar or the Other panels menu, and its frame answers ready";
+export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_OPEN_SAVE_STEP, OFFICE_REOPEN_STEP] as const;
 
 export const PLUGIN_ID = "office";
 export const SKIPPED_OFF_GITHUB = "office: runs on GitHub's runners only (the engine downloads the editor)";
@@ -270,9 +271,24 @@ async function togglePanel(ctx: ExampleCtx, p: PanelSel, ms: number): Promise<st
     await pressInTree(ctx, `the ${p.title} panel's button`, onBar, undefined, 10_000);
     return "bar";
   }
-  await pressInTree(ctx, "the Other panels menu", "[data-own-menu]", undefined, 10_000);
-  await pressInTree(ctx, `${p.title} in the Other panels menu`, `[role=menuitemcheckbox]${p.button}`, undefined, 10_000);
+  // A menu left open by an earlier press is pressed no more (that closes it, and its items go).
+  if (!(await inTreeHas(ctx, '[data-own-menu][aria-expanded="true"]'))) await pressInTree(ctx, "the Other panels menu", "[data-own-menu]", undefined, 10_000);
+  try {
+    await pressInTree(ctx, `${p.title} in the Other panels menu`, `[role=menuitemcheckbox]${p.button}`, undefined, 10_000);
+  } catch (e) {
+    throw new Error(`${(e as Error).message.slice(0, 160)} | the panel bar: ${await ownBarFacts(ctx)}`);
+  }
   return "menu";
+}
+
+/** What the panel bar holds now: how many added panels, whether the menu is open, and each one's button (bar or menu item) and
+ *  whether it is pressed: what a failed press says, so a run shows the bar it met. */
+async function ownBarFacts(ctx: ExampleCtx): Promise<string> {
+  for (const d of await treeDocs(ctx.cdp)) {
+    const v = await ctx.cdp.evaluate(d.session, `(() => { const r = document.querySelector('.cl-panel-toggles--own'); if (!r) return ''; const menu = r.querySelector('[data-own-menu]'); return JSON.stringify({ panels: r.getAttribute('data-own-panels'), menuExpanded: menu ? menu.getAttribute('aria-expanded') : 'no menu', items: [...r.querySelectorAll('[data-own-panel]')].map((b) => String(b.getAttribute('data-own-panel')).split('#').pop() + ':' + (b.getAttribute('role') ? 'menu' : 'bar') + ':' + (b.getAttribute('aria-pressed') ?? b.getAttribute('aria-checked'))) }); })()`).catch(() => "");
+    if (typeof v === "string" && v !== "") return v;
+  }
+  return "no panel bar in the tree";
 }
 
 /** An Office panel open on the coding session's tab, its frame drawn (the window may load again when the layer is first
@@ -293,7 +309,8 @@ async function openPanel(ctx: ExampleCtx, p: PanelSel): Promise<string> {
 async function closePanel(ctx: ExampleCtx, p: PanelSel): Promise<void> {
   for (let attempt = 0; attempt < 3 && (await isOpen(ctx, p)); attempt++) {
     await togglePanel(ctx, p, 10_000).catch(() => undefined);
-    await sleep(500);
+    // The view goes a moment after the press: pressed again too soon it would open the panel again.
+    for (let i = 0; i < 10 && (await isOpen(ctx, p)); i++) await sleep(400);
   }
 }
 
@@ -962,4 +979,27 @@ export async function officeOpenSaveStep(ctx: ExampleCtx): Promise<string> {
   }
   if (failures.length > 0) fail(`a file was written with another's content, or a refusal didn't hold: ${failures.join(" | ")}`);
   return `office ${osName()}: ${notes.join("; ")}; a Save while the editor showed another document (File > New, or a third file handed to the editor) was refused and wrote nothing`;
+}
+
+
+// ---- Row 9: a closed panel opens again and its editor starts ----
+
+/** Row 9: each of the three panels is up, closed, and opened again: its frame must answer ready (a person who closes Slides and
+ *  presses its button again gets an editor). Says, for each, how the button was reached (bar or menu) and how long the editor took. */
+export async function officeReopenStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (run.failed !== undefined || run.folder === undefined) fail(`needs the first row (${run.failed ?? "not run"})`);
+  const notes: string[] = [];
+  for (const p of [DECKS, SHEETS, DOCS]) {
+    await editorUp(ctx, p);
+    await closePanel(ctx, p);
+    if (await isOpen(ctx, p)) fail(`the ${p.title} panel didn't close (the panel bar: ${await ownBarFacts(ctx)})`);
+    out(`reopen ${p.key} closed; the panel bar: ${await ownBarFacts(ctx)}`);
+    const ms = await editorUp(ctx, p);
+    const state = (await stateOf(ctx, p))?.value;
+    if (state !== "ready") fail(`the ${p.title} panel opened again but says ${state ?? "nothing"}, not ready`);
+    out(`reopen ${p.key} list=${await editorList(ctx, p)}`);
+    notes.push(`${p.title} closed and opened again, ready in ${ms} ms`);
+  }
+  return `office ${osName()}: ${notes.join("; ")}`;
 }
