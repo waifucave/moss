@@ -225,7 +225,7 @@ describe("points and spots", () => {
     const names = SPOTS.map((s) => s.name);
     for (const n of ["app.root", "app.surface", "sidebar", "sidebar.app", "main", "panel", "panel.view", "settings.section",
       "conversation", "composer", "composer.action", "conversation.message", "tool.result",
-      "conversation.message.extra", "status", "file.preview", "island.tab", "pill.target"]) expect(names).toContain(n);
+      "conversation.message.extra", "status", "file.preview", "file.open", "island.tab", "pill.target"]) expect(names).toContain(n);
     // A bot's tab and its points are retired (spec revision 19, §5.5, G8): none is in the catalog.
     for (const n of ["bot.tab", "bot.header", "bot.header.action", "bot.side", "bot.controls", "bar", "sidebar.bot", "bot.editor.section", "chrome.title", "chrome.action", "chrome.actions", "chrome.sidebar", "chrome.drag", "chrome.panels"]) expect(names).not.toContain(n);
     // The session tab declares the conversation and the composer.
@@ -238,6 +238,16 @@ describe("points and spots", () => {
     expect(msg.needs).toEqual(["sessions.read"]);
     expect(new Set(names).size).toBe(names.length);
     expect(SPOTS.find((s) => s.name === "panel.view")!.doc).toBe("A spot inside each panel view, keyed by the view's id.");
+  });
+
+  test("file.open is a list spot of the file view: several plugins may open one extension, each entry names its extensions", () => {
+    const spot = SPOTS.find((s) => s.name === "file.open")!;
+    expect([spot.shape, spot.declaredBy, spot.botsOffer]).toEqual(["list", "file-view", false]);
+    expect(spot.fields.safeParse({ title: "Vectors", extensions: ["ai", "eps"] }).success).toBe(true);
+    expect(spot.fields.safeParse({ title: "Vectors", extensions: [] }).success).toBe(false);
+    expect(spot.fields.safeParse({ title: "Vectors", extensions: [".ai"] }).success).toBe(false);
+    expect(spot.fields.safeParse({ extensions: ["ai"] }).success).toBe(false);
+    expect(spot.props.safeParse({ path: "home/S/p/a.ai", extension: "ai" }).success).toBe(true);
   });
 
   test("what Bots offers a bot's plugin is a closed list: inside its tab, its top bar, the Browser and agent panels; never the sidebar, Settings or the Edit page", () => {

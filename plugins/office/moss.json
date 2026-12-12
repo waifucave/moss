@@ -135,6 +135,41 @@
         "id": "preview-ppt",
         "key": "application/vnd.ms-powerpoint",
         "component": "OfficePreview"
+      },
+      {
+        "spot": "file.open",
+        "id": "open-documents",
+        "title": "Documents",
+        "extensions": [
+          "docx",
+          "doc",
+          "odt"
+        ],
+        "component": "OfficePreview"
+      },
+      {
+        "spot": "file.open",
+        "id": "open-sheets",
+        "title": "Sheets",
+        "extensions": [
+          "xlsx",
+          "xls",
+          "ods",
+          "xlsb"
+        ],
+        "component": "OfficePreview"
+      },
+      {
+        "spot": "file.open",
+        "id": "open-slides",
+        "title": "Slides",
+        "extensions": [
+          "pptx",
+          "ppt",
+          "pot",
+          "pps"
+        ],
+        "component": "OfficePreview"
       }
     ]
   }

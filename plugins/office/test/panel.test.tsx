@@ -702,6 +702,20 @@ describe("the Files panel's preview", () => {
     expect(screen.getByRole("status").textContent).toBe("Opened in Sheets.");
   });
 
+  test("opened from file.open (the file only, no media type) it finds the editor by the file's extension", async () => {
+    const calls: unknown[] = [];
+    const opened: string[] = [];
+    const api = fakeApi({
+      pluginId: "office",
+      host: { call: (async (_name: string, args: unknown) => { calls.push(args); return { delivered: true }; }) as never, on: () => () => undefined },
+      shell: { openPanel: async (k: string) => { opened.push(k); } } as never,
+    });
+    render(<TestLayer runtime={runtimeWith({ api: () => api })} pluginId="office"><OfficePreview props={{ path: "home/S/p/Old.xlsb", extension: "xlsb" }} /></TestLayer>);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Open in Sheets" })); await settle(); });
+    expect(opened).toEqual(["sheets"]);
+    expect(calls).toEqual([{ path: "home/S/p/Old.xlsb" }]);
+  });
+
   test("a refused panel is said, never swallowed: the person opens it from the bar, and the file waits there", async () => {
     mountPreview({ openPanel: async () => { throw new Error("the window answers only while one of this plugin's bots shows its tab"); }, answers: [{ delivered: false }] });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Open in Sheets" })); await settle(); });

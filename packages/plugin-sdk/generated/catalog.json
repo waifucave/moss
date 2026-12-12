@@ -1906,6 +1906,69 @@
       }
     },
     {
+      "name": "file.open",
+      "shape": "list",
+      "declaredBy": "file-view",
+      "botsOffer": false,
+      "doc": "A way to open a file in a plugin's own panel, for the file extensions it names (`extensions`: lower case, no dot, such as `ai` or `docx`). A list, not keyed: several plugins may open one extension and the Files panel offers each of them. `title` is the title of the plugin's own panel: the Files panel draws each matching entry's component with the file's `path` and `extension`, and the component draws \"Open in <title>\", opens the panel and hands it the file (as a `file.preview` component does). A file with no preview and a binary body shows its entries where the preview would be; a plugin whose own `file.preview` already draws for the file is not offered twice.",
+      "fields": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "en": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "en"
+                ],
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "extensions": {
+            "minItems": 1,
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9+_-]{0,15}$"
+            }
+          }
+        },
+        "required": [
+          "title",
+          "extensions"
+        ]
+      },
+      "props": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "extension": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "extension"
+        ]
+      }
+    },
+    {
       "name": "island.tab",
       "shape": "list",
       "declaredBy": "island",

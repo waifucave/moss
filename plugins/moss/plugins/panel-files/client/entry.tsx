@@ -5,7 +5,7 @@
 // folder (J's `filesWatch`): a change lists the folders it touched again and reads the open file again, and a resync
 // lists every folder shown. The folder's name and its computer sit in the panel's header row.
 import type { FilesWithWatch } from "./local";
-import { usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { usePluginApi, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { previewTypeOf } from "./media";
@@ -29,6 +29,7 @@ export const inside = (root: string, path: string) => path === root || path.star
 export function FilesEntry({ props }: { props: FilesEntryProps }) {
   const api = usePluginApi();
   const files = api.files as FilesWithWatch | undefined;
+  const { entries: openers } = useSpotEntries("file.open");
   const [where, setWhere] = useState<{ root: string; computer: string } | undefined>(undefined);
   const [listing, setListing] = useState<Record<string, FileEntry[]>>({});
   const [open, setOpen] = useState<{ path: string; text: string; mediaType?: string } | undefined>(undefined);
@@ -89,6 +90,7 @@ export function FilesEntry({ props }: { props: FilesEntryProps }) {
       </Header>
       <FilesPanel
         root={where.root}
+        openers={openers}
         listing={listing}
         onList={list}
         onOpen={(path) => {

@@ -14,7 +14,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactEle
 import { visiblePaths } from "./filter";
 import { hasHidden, ShowHidden } from "./hidden";
 import { S } from "./strings";
-import type { FileEntry, FilesPanelProps, FilesTitleProps } from "./types";
+import type { FileEntry, FilesPanelProps, FilesTitleProps, OpenEntry } from "./types";
 
 // Lucide's icons (ISC, `LICENSES/lucide-react.txt`), at Lucide's 2 stroke. Decorative.
 const Icon = ({ kind, open }: { kind: "dir" | "file"; open?: boolean }) => {
@@ -54,8 +54,10 @@ interface Shown {
 }
 
 /** A file's preview: the part that fills `file.preview` for its media type draws it; with none, a note says so. */
-function Preview({ path, mediaType }: { path: string; mediaType: string }): ReactElement {
+function Preview({ path, mediaType, openers }: { path: string; mediaType: string; openers: readonly OpenEntry[] | undefined }): ReactElement {
   const { entries } = useSpotEntries("file.preview", mediaType);
+  const opening = openersFor(path, openers);
+  const previewers = new Set(entries.map((e) => e.pluginId));
   return (
     <div className="cl-files__file">
       <div className="cl-files__path">
@@ -63,12 +65,63 @@ function Preview({ path, mediaType }: { path: string; mediaType: string }): Reac
       </div>
       <div className="cl-files__preview" role="group" aria-label={S.preview(path)}>
         {entries.length > 0 ? <Spot name="file.preview" spotKey={mediaType} props={{ path, mediaType }} /> : <p className="cl-files__empty-text">{S.noPreview(mediaType)}</p>}
+        <OpenRows path={path} skip={previewers} entries={opening} />
       </div>
     </div>
   );
 }
 
-export function FilesPanel({ root, listing, onList, initialOpen, onOpen, open, onSearch, matches }: FilesPanelProps) {
+/** The lower-case extension a file's name has, without the dot; "" for none (a dot-file such as `.env` has none). */
+export function extensionOf(path: string): string {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  const dot = name.lastIndexOf(".");
+  return dot <= 0 ? "" : name.slice(dot + 1).toLowerCase();
+}
+
+/** Text that is not text: a read of a binary file (NUL, or the replacement character a failed decode leaves). */
+const looksBinary = (text: string) => text.includes("\u0000") || text.includes("\ufffd");
+
+/** The `file.open` entries that name this file's extension (each entry lists the extensions it opens). */
+function openersFor(path: string, all: readonly OpenEntry[] | undefined): readonly OpenEntry[] {
+  const ext = extensionOf(path);
+  return ext === "" || all === undefined ? [] : all.filter((e) => Array.isArray(e.fields.extensions) && e.fields.extensions.includes(ext));
+}
+
+/** The `file.open` entries for this file's extension, one row each: the entry's component draws "Open in <its panel's title>"
+ *  and opens the panel with the file. `skip` holds the plugins whose own preview of this file already carries that button. */
+function OpenRows({ path, skip, entries }: { path: string; skip?: ReadonlySet<string>; entries: readonly OpenEntry[] }): ReactElement | null {
+  const rows = entries.filter((e) => !skip?.has(e.pluginId));
+  if (rows.length === 0) return null;
+  const extension = extensionOf(path);
+  return (
+    <div className="cl-files__open" role="group" aria-label={S.openWith(path)}>
+      {rows.map((e) => (
+        <div key={e.ref} className="cl-files__open-row" data-open-with={e.ref}>
+          <Spot name="file.open" entry={e.ref} props={{ path, extension }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** A file read as text. Where a plugin offers to open its extension: a binary one shows only the way in (alone, or the list, where
+ *  a preview would be), a text one shows it above its lines. */
+function TextFile({ open, entries, children }: { open: { path: string; text: string }; entries: readonly OpenEntry[]; children: ReactElement }): ReactElement {
+  if (entries.length === 0) return children;
+  if (!looksBinary(open.text)) return <>{<OpenRows path={open.path} entries={entries} />}{children}</>;
+  return (
+    <div className="cl-files__file">
+      <div className="cl-files__path">
+        <ShowHidden text={open.path} />
+      </div>
+      <div className="cl-files__preview">
+        <OpenRows path={open.path} entries={entries} />
+      </div>
+    </div>
+  );
+}
+
+export function FilesPanel({ openers, root, listing, onList, initialOpen, onOpen, open, onSearch, matches }: FilesPanelProps) {
   // The filter and the open folders are the user's place: kept across a reload of the window's document (a plugin with its own
   // layer installed loads it again), per root. An unmount (the panel closed) drops them, as plain state would.
   const [filter, setFilter] = useKept<string>(`files.filter:${root}`, "");
@@ -201,8 +254,9 @@ export function FilesPanel({ root, listing, onList, initialOpen, onOpen, open, o
     <div className="cl-files">
       <div className="cl-files__viewer">
         {open?.mediaType !== undefined ? (
-          <Preview path={open.path} mediaType={open.mediaType} />
+          <Preview path={open.path} mediaType={open.mediaType} openers={openers} />
         ) : open ? (
+          <TextFile open={open} entries={openersFor(open.path, openers)}>
           <div className="cl-files__file">
             <div className="cl-files__path">
               <ShowHidden text={open.path} />
@@ -220,6 +274,7 @@ export function FilesPanel({ root, listing, onList, initialOpen, onOpen, open, o
               ))}
             </pre>
           </div>
+          </TextFile>
         ) : (
           <div className="cl-files__empty">
             <Folder className="cl-files-icon" size={18} strokeWidth={1.75} aria-hidden="true" focusable="false" />
