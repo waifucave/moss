@@ -77,6 +77,7 @@ export class LeaseMainComputer implements MainComputer {
   }
 
   runner(): string | undefined {
+    if (this.runsHere()) return this.self;
     const state = this.#state();
     return this.#name(state.holder) ?? this.#name(state.main);
   }
@@ -85,8 +86,11 @@ export class LeaseMainComputer implements MainComputer {
     return this.#name(this.#state().main);
   }
 
+  /** `canAct` alone: it holds only for this computer's own lease (the last record names it), and past the record's end
+   *  only while the lease's exception lets the holder act on (`mayOutlast`: a live link to every other computer, or no
+   *  other computer that could take over). The state's holder is null once the cached record has run out. */
   runsHere(): boolean {
-    return this.#state().holder === this.#o.lease.self && this.#o.lease.canAct();
+    return this.#o.lease.canAct();
   }
 
   epoch(): number | undefined {
