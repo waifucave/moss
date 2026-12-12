@@ -27,8 +27,11 @@ const built = existsSync(BIN);
 if (!built && process.env.MOSS_LINK_REQUIRE_BINARY === "1") throw new Error(`MOSS_LINK_REQUIRE_BINARY=1, but there is no moss-link at ${BIN}`);
 
 const running: RunningDaemon[] = [];
+/** Handshake stand-ins a row started: stopped after the daemons that reach them have stopped. */
+const services: FakeHandshake[] = [];
 afterEach(async () => {
   for (const d of running.splice(0)) await d.stop();
+  for (const h of services.splice(0)) h.stop();
 });
 
 /** A raw MOSS connection: requests by id, and every notification the daemon sends. */
@@ -182,6 +185,7 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
     process.env["MOSS_BOT_SOURCE"] = "plugins";
     // The handshake service's stand-in: the pair forms a group and the lease is shared, as it is in a running product.
     const hs = startFakeHandshake({ registrationsPerMinute: 100 });
+    services.push(hs);
     const driversA = new Drivers();
     const driversB = new Drivers();
     let a: Engine | undefined;
@@ -208,8 +212,8 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
         return `${one("Alpha", a!, sideA)}; ${one("Beta", b!, sideB)}${lastSend === "" ? "" : `; last send: ${lastSend}`}`;
       };
       const wait = <T>(what: string, f: () => T | undefined | Promise<T | undefined>, ms?: number) => until(what, async () => { lastSeenText = look(); return f(); }, ms);
-      // 1. Each engine holds Alpha, and the pair formed its group (the shared lease's scope) on both.
-      await wait("both engines holding the bot alpha and the group on both", () => (sideA.bots.has("alpha") && sideB.bots.has("alpha") && a!.daemon.mossParts.links()!.registry.group() !== undefined && b!.daemon.mossParts.links()!.registry.group() !== undefined ? true : undefined));
+      // 1. Each engine holds Alpha, and the pair formed its group on both with the lease on its scope (`hasScope`, what the coordinator reads), so the next wait can't pass on a local lease from before the pair.
+      await wait("both engines holding the bot alpha and the group on both", () => (sideA.bots.has("alpha") && sideB.bots.has("alpha") && [a!, b!].every((e) => e.daemon.mossParts.links()!.registry.group() !== undefined && e.daemon.mossParts.links()!.main!.lease.hasScope()) ? true : undefined));
       // 2. The group's lease is held by one of them: exactly one engine runs the bot.
       await wait("the lease held by one engine, the bot run by exactly one", () => ((sideA.bots.botsRunHere().includes("alpha") ? 1 : 0) + (sideB.bots.botsRunHere().includes("alpha") ? 1 : 0) === 1 ? true : undefined), 90_000);
       // 3. The person makes Beta the main computer (`main.set` there): Beta asks the holder to hand the bots back and takes the lease.
@@ -234,9 +238,8 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
       expect(driversA.made.flatMap((m) => m.driver.turns)).toHaveLength(0);
     } finally {
       for (const e of [a, b]) if (e !== undefined) { e.app.close(); e.terminal.close(); }
-      hs.stop();
     }
-  });
+  }, 300_000);
 
   test("a session's message to a coding session the other engine runs starts its turn there, once, and its stop stops it there (lead L10)", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-l10-link-")));
