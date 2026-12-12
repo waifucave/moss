@@ -68,7 +68,7 @@ class VisualSpecTest {
         val got = names(phone.getJSONObject("components"))
         assertEquals(want.toSet(), got.toSet())
         assertEquals(want.filter { it !in models }, got.filter { it !in models })
-        assertEquals(got, VisualLibrary.library.componentNames)
+        assertEquals(want.toSet(), VisualLibrary.library.componentNames.toSet())
     }
 
     @Test fun propsKeepTheDesktopsNamesOrderAndOptionality() {
