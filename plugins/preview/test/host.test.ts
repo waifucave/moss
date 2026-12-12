@@ -260,8 +260,8 @@ describe("touch and typing", () => {
     const taps = t.run.calls.filter((c) => c.program === BAGUETTE).map((c) => c.args.join(" "));
     expect(taps[0]).toBe(`tap --udid ${UDID} --x 201 --y 437 --width 402 --height 874`);
     expect(taps[1]).toBe(taps[0]!);
-    await t.host.swipe({ udid: UDID, fromX: 302, fromY: 1050, toX: 302, toY: 450, frameWidth: 604, frameHeight: 1312 });
-    expect(t.run.calls.filter((c) => c.program === BAGUETTE)[2]?.args.join(" ")).toBe(`swipe --udid ${UDID} --start-x 201 --start-y 700 --end-x 201 --end-y 300 --width 402 --height 874`);
+    await t.host.swipe({ udid: UDID, fromX: 302, fromY: 656, toX: 302, toY: 0, frameWidth: 604, frameHeight: 1312 });
+    expect(t.run.calls.filter((c) => c.program === BAGUETTE)[2]?.args.join(" ")).toBe(`swipe --udid ${UDID} --start-x 201 --start-y 437 --end-x 201 --end-y 0 --width 402 --height 874`);
   });
 
   test("a device type simctl can't name is read as an iPhone, and the list says the scale was the default", async () => {
