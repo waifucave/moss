@@ -119,4 +119,35 @@ describe("the person's message to a bot that runs on another computer", () => {
     const err = await t.send("b_alpha", { text: "hi", clientMessageId: "m-down" }).catch((e: unknown) => e);
     expect(isContractError(err, "bot_asleep")).toBe(true);
   });
+
+  describe("the answer comes within the limit counted from the send's start", () => {
+    const registry = { list: () => [{ id: "devstudio000000000", runsCore: true, computer: "Studio" }] } as unknown as Parameters<typeof linkBotRelay>[0]["registry"];
+    const message = { text: "hi", clientMessageId: "m-limit", sentAt: 5 };
+    function slow(o: { dialMs: number }) {
+      const asked: number[] = [];
+      const link = { request: (_m: string, _p: unknown, x?: { timeoutMs?: number }) => new Promise<never>((_r, reject) => { asked.push(x?.timeoutMs ?? -1); setTimeout(() => reject(new ContractError("timeout", "no answer")), x?.timeoutMs ?? 60_000); }) };
+      const transport = { connect: async () => { await Bun.sleep(o.dialMs); return link; } } as unknown as Parameters<typeof linkBotRelay>[0]["transport"];
+      return { asked, relay: linkBotRelay({ transport, registry, self: () => "Laptop", userAnswerMs: 500 }) };
+    }
+
+    test("a request that hangs is answered Not confirmed within the limit, never asleep", async () => {
+      const t = slow({ dialMs: 100 });
+      const at = Date.now();
+      const err = await t.relay.sendUser("Studio", "b_alpha", { message, device: "devlaptop000000000", sentAt: 5 }).catch((e: unknown) => e);
+      expect((err as Error).message).toBe("Not confirmed: Studio went off while it was sent; it may or may not have arrived");
+      expect(isContractError(err, "computer_offline")).toBe(true);
+      expect(Date.now() - at).toBeLessThan(1_200);
+      expect(t.asked).toHaveLength(1);
+      expect(t.asked[0]!).toBeLessThanOrEqual(400);
+    });
+
+    test("a dial that uses the whole limit is answered at once and nothing is sent", async () => {
+      const t = slow({ dialMs: 650 });
+      const at = Date.now();
+      const err = await t.relay.sendUser("Studio", "b_alpha", { message, device: "devlaptop000000000", sentAt: 5 }).catch((e: unknown) => e);
+      expect(isContractError(err, "bot_asleep")).toBe(true);
+      expect(Date.now() - at).toBeLessThan(1_200);
+      expect(t.asked).toEqual([]);
+    });
+  });
 });
