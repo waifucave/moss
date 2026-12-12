@@ -20,6 +20,13 @@
 //   (`bots/<seg>/kept-instructions/`, never synced, at most `KEPT_MAX` there), and the person is told once per bot, in an
 //   engine notice. Later ordinary edits, once the bot is in step, are plain last-writer-wins with no copy. A first meeting
 //   is two versions made apart (`onConflict`), or a version replacing a bot the stream here held no version of yet.
+// * **The default bot, untouched** (as the build made her, the build's own once-per-build refresh included): never offered as
+//   a version of this computer's (`offers`), only takes. So a new computer's fresh one never brings back one the person
+//   archived, and two untouched defaults never fight; once the person or a bot changes her, she syncs as any bot.
+// * **Brought back.** A bot archived on one computer before this stream existed, and live on another, comes back on the
+//   first when the second's version arrives: nothing is lost, and the person can archive it again. A synced restore keeps
+//   what the syncs made again here meanwhile (its memory, its conversation's copy), and puts the archive's copy of those
+//   aside (`BotRecordStore.restoreSynced`); the person is told when anything but memory went aside.
 //
 // `startBotSync(deps)` opens the stream, follows the records (each change is looked at in the stream's own queue, never
 // awaited), and gives `stream` and `stop()`. Its first look and each catch-up run in the background.
@@ -37,6 +44,7 @@ import { syncDir, syncFile } from "../sessions/durable-io";
 import { botSegment } from "../sessions/ids";
 import { INSTRUCTIONS_MAX_CHARS } from "../bots/plugin-bot";
 import type { BotRecordStore, SyncedBotFields } from "../bots/records";
+import { untouchedDefaultBot } from "../bots/default-bot-refresh";
 import { RecordStream, type RecordSource } from "./record-stream";
 
 /** The stream's prefix on the sync methods, and its state file's name. */
@@ -72,7 +80,7 @@ export function canonicalBot(value: unknown): string {
 
 /** What the bot service gives the sync (`BotService`'s doors for it). */
 export interface BotSyncPort {
-  applySyncedBot(id: string, value: SyncedBotFields): Promise<{ replaced?: string }>;
+  applySyncedBot(id: string, value: SyncedBotFields): Promise<{ replaced?: string; aside?: string; tell?: boolean }>;
   archiveSyncedBot(id: string): Promise<void>;
 }
 
@@ -108,7 +116,32 @@ export interface BotSync {
 const textOf = (t: Text): string => (typeof t === "string" ? t : t.en);
 
 /** The record store's bots as the stream's source. `apply` goes through the bot service, one change at a time. */
-export function botDefinitionSource(d: Pick<BotSyncDeps, "home" | "records" | "bots">, onApplied: (id: string, replaced: string | undefined, writer: string) => void): RecordSource<SyncedBotFields> {
+/** What one `apply` did, for the sync's first-meeting copy and its notices. */
+export interface BotApplied {
+  /** The instructions it replaced here, when they differed (never for an untouched default: the build's, not the person's). */
+  replaced?: string;
+  /** Who wrote the version taken. */
+  writer: string;
+  /** A restore that kept what the syncs had made again here: where the archive's copy went, and whether to tell. */
+  aside?: string;
+  tell?: boolean;
+}
+
+/** Whether the bot is a default the build made and nobody changed since (`untouchedDefaultBot`): such a bot never offers
+ *  a version of this computer's own, so a new computer's fresh default never brings back one the person archived elsewhere,
+ *  and two untouched defaults never fight; it takes what the person's other computers wrote of it. An instructions file
+ *  that can't be read counts as changed (the stream's read then leaves the bot as it is). */
+export function untouchedDefault(records: Pick<BotRecordStore, "record" | "syncedInstructions">, id: string): boolean {
+  const record = records.record(id);
+  if (record === undefined || record.madeBy.kind !== "default") return false;
+  try {
+    return untouchedDefaultBot(record, records.syncedInstructions(id));
+  } catch {
+    return false;
+  }
+}
+
+export function botDefinitionSource(d: Pick<BotSyncDeps, "home" | "records" | "bots">, onApplied: (id: string, applied: BotApplied) => void): RecordSource<SyncedBotFields> {
   return {
     list: () => d.records.list().map((v) => v.id),
     read: (id) => {
@@ -121,12 +154,17 @@ export function botDefinitionSource(d: Pick<BotSyncDeps, "home" | "records" | "b
     },
     apply: async (id, value, from) => {
       if (value === undefined) {
-        onApplied(id, undefined, from.writer);
+        onApplied(id, { writer: from.writer });
         await d.bots.archiveSyncedBot(id);
         return;
       }
-      const { replaced } = await d.bots.applySyncedBot(id, value);
-      onApplied(id, replaced, from.writer);
+      const wasDefault = untouchedDefault(d.records, id);
+      const r = await d.bots.applySyncedBot(id, value);
+      onApplied(id, {
+        writer: from.writer,
+        ...(r.replaced === undefined || wasDefault ? {} : { replaced: r.replaced }),
+        ...(r.aside === undefined ? {} : { aside: r.aside, tell: r.tell === true }),
+      });
     },
     encode: (value) => canonicalBot(value),
     decode: (text, id) => {
@@ -137,6 +175,7 @@ export function botDefinitionSource(d: Pick<BotSyncDeps, "home" | "records" | "b
       return parsed.success ? (parsed.data as SyncedBotFields) : undefined;
     },
     accepts: (id) => BotId.safeParse(id).success && !isDeletedBot(d.home, id),
+    offers: (id) => !untouchedDefault(d.records, id),
   };
 }
 
@@ -197,13 +236,21 @@ export async function startBotSync(d: BotSyncDeps): Promise<BotSync> {
       log(`bots sync: ${id}'s replaced instructions weren't kept (${e instanceof Error ? e.name : "error"})`);
     }
   };
-  const source = botDefinitionSource(d, (id, replaced, from) => {
+  const source = botDefinitionSource(d, (id, a) => {
     replacedBy.delete(id);
-    if (replaced === undefined) return;
+    if (a.aside !== undefined && a.tell === true) {
+      const name = textOf(d.records.get(id)?.name ?? id);
+      d.notices?.add({
+        kind: "bot-restored-aside",
+        text: `${name} was brought back on ${nameOf(a.writer)}, and some of its files had been made here again meanwhile. Those are kept as they are; what its archive held of them is kept in ${a.aside}.`,
+        where: { bot: id },
+      });
+    }
+    if (a.replaced === undefined) return;
     // The stream held no version of this bot yet (its first look hadn't reached it): the text it replaced was this
     // computer's own and never in step, a first meeting the stream can't tell as one. Kept now.
-    if (streamRef?.meta(id) === undefined) keep(id, replaced, nameOf(from));
-    else replacedBy.set(id, replaced);
+    if (streamRef?.meta(id) === undefined) keep(id, a.replaced, nameOf(a.writer));
+    else replacedBy.set(id, a.replaced);
   });
   const stream = await RecordStream.start<SyncedBotFields>({
     home: d.home, prefix: BOTS_PREFIX, fileName: BOTS_FILE, self: d.self, key: d.key, store: d.secrets, transport: d.transport, registry: d.devices, now: d.now,
@@ -220,8 +267,19 @@ export async function startBotSync(d: BotSyncDeps): Promise<BotSync> {
   streamRef = stream;
   // Each change of a record is looked at in the stream's queue (never awaited here: the store's listeners run inside a
   // change the stream itself may be applying).
+  // An untouched default the person archives here was never offered, so the stream holds no version of it: its removal is
+  // made all the same (`removedUnoffered`), and reaches the other computers as any archive does.
+  const untouched = new Set(d.records.list().map((v) => v.id).filter((id) => untouchedDefault(d.records, id)));
   const offRecords = d.records.watch((change) => {
-    const id = "removed" in change ? change.removed : change.bot.id;
+    if ("removed" in change) {
+      const id = change.removed;
+      if (untouched.delete(id)) void stream.removedUnoffered(id).catch(() => undefined);
+      else void stream.changed(id).catch(() => undefined);
+      return;
+    }
+    const id = change.bot.id;
+    if (untouchedDefault(d.records, id)) untouched.add(id);
+    else untouched.delete(id);
     void stream.changed(id).catch(() => undefined);
   });
   const offStore = d.secrets.watch?.((c) => {

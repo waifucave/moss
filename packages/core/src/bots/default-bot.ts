@@ -29,7 +29,7 @@ export const DEFAULT_BOT_FACE: BotFace = { shape: "tile", color: "coral", eyes: 
 /** The model her bundled plugin named, kept only for a home that already ran her (so her model doesn't change under the
  *  person at the upgrade, as the move keeps a bundled plugin's tag); a fresh home's MOSS runs on the person's own
  *  default model until they pick one (item 124: a bot's model is the person's choice). */
-const PLUGIN_ERA_MODEL = { model: "anthropic/claude-sonnet-5-5", effort: "medium" } as const;
+export const PLUGIN_ERA_MODEL = { model: "anthropic/claude-sonnet-5-5", effort: "medium" } as const;
 
 export const DEFAULT_BOT_INSTRUCTIONS = `You are MOSS, the first bot people meet in the MOSS app. You live in one continuous conversation with the person you work with, the way a friend lives in a single text thread: there is no "new chat", and what you have been through together carries forward.
 

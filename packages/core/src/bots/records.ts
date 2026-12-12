@@ -680,6 +680,66 @@ export class BotRecordStore implements BotRecords {
     return this.#emit(id);
   }
 
+  /**
+   * `restore` for a later version from another of the person's computers (sync/bots.ts). The syncs may have made some of
+   * the bot's places again while it was archived here (its memory's sync its `bots/<seg>/memory/`, the sessions' sync its
+   * conversation's copy): what is there is kept as it is, never overwritten. Each archived part goes back where nothing
+   * is. A bot folder that holds only what the memory's sync makes (`memory/`) takes the archive's record and
+   * instructions beside it; the archive's own memory is put aside. Anything else in the way keeps both: what is there
+   * stays, and the archive's part is put aside whole (`tell`: the person hears of it), as nothing of a local restore's
+   * conflict moves. Aside is `archive/bots-aside/<seg>-<time>/` (never under `archive/bots/`, so it is no archived bot).
+   * The archive mark goes either way. `view` is absent when no record came back (its folder was in the way): the caller
+   * then takes the synced value as a new bot of that id (`adopt`).
+   */
+  async restoreSynced(id: string): Promise<{ view?: BotRecordView; aside?: string; tell: boolean }> {
+    const mark = this.#archive.get(id);
+    if (!mark) throw new ContractError("not_found", `no archived bot ${id}`);
+    if (this.#records.has(id)) throw new ContractError("conflict", `a bot ${id} exists`);
+    const seg = botSegment(id);
+    const dir = archiveDir(this.#home, id);
+    writeJsonAtomic(this.#markPath(id), { ...mark, state: "restoring" } satisfies ArchiveMark);
+    let aside: string | undefined;
+    let tell = false;
+    const putAside = (from: string, name: string, notable: boolean): void => {
+      aside ??= join("archive", "bots-aside", `${seg}-${this.#o.clock.now()}`);
+      const to = join(this.#home, aside, name);
+      mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
+      renameSync(from, to);
+      if (notable) tell = true;
+    };
+    for (const { part, root } of ARCHIVED_PARTS) {
+      const kept = join(dir, part);
+      if (!existsSync(kept)) continue;
+      const to = join(root(this.#home), seg);
+      let st: ReturnType<typeof lstatSync> | undefined;
+      try { st = lstatSync(to); } catch { st = undefined; }
+      if (st === undefined) {
+        mkdirSync(dirname(to), { recursive: true });
+        renameSync(kept, to);
+        continue;
+      }
+      const onlyMemory = part === "bot" && st.isDirectory() && !st.isSymbolicLink() && readdirSync(to).every((e) => e === "memory");
+      if (!onlyMemory) {
+        putAside(kept, part, true);
+        continue;
+      }
+      for (const entry of readdirSync(kept)) {
+        if (entry === "memory" && existsSync(join(to, entry))) putAside(join(kept, entry), join(part, entry), false);
+        else renameSync(join(kept, entry), join(to, entry));
+      }
+      rmSync(kept, { recursive: true, force: true });
+      syncDir(to);
+    }
+    rmSync(dir, { recursive: true, force: true });
+    this.#archive.delete(id);
+    const back = aside === undefined ? {} : { aside };
+    if (!existsSync(recordFile(this.#home, id))) return { ...back, tell };
+    const record = readRecordFile(recordFile(this.#home, id));
+    if (record === undefined || record.id !== id) throw new ContractError("failed", `${id}'s record didn't come back readable; its folder is in bots/ as it was`);
+    this.#records.set(id, { record });
+    return { view: this.#emit(id), ...back, tell };
+  }
+
   // ── Plugins' bot-scoped settings ────────────────────────────────────────────────────────────────
 
   pluginSettings(bot: string): BotPluginSettings[] {

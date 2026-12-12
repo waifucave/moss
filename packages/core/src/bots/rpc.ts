@@ -328,6 +328,8 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     [M.sessionSend.name]: handler(M.sessionSend, async ({ id, message }, ctx) => {
       const caller = requireUser(ctx, "send a message as the user");
       refuseWhileUpdating(deps.updateGate);
+      // A record bot made or come here while another computer runs the bots: its conversation comes from there, waited for.
+      await bots.awaitConversation(id);
       reachable(id);
       if (message.text.trim() === "") throw new ContractError("invalid", "a message needs text");
       if (message.clientMessageId.startsWith(ANSWER_MESSAGE_ID_PREFIX)) throw new ContractError("invalid", reservedMessageIdWords);
