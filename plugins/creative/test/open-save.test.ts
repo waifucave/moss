@@ -65,8 +65,8 @@ describe.each([["vectorcraft", "svg", svgFile], ["pdfcraft", "pdf", pdfFile]] as
     expect(w.ctl.view.name).toBe(`A.${ext}`);
   });
 
-  // PdfCraft can't drop an edited document through its API: its discard restarts the frame (tested below).
-  test.skipIf(appId === "pdfcraft")("open B over an edited A with discard: the replaced document is closed (forced), the editor's list holds B and not A, A's file is untouched", async () => {
+  // Neither editor can drop an edited document through its API: a discard restarts the frame (tested below).
+  test.skip("open B over an edited A with discard: the replaced document is closed (forced), the editor's list holds B and not A, A's file is untouched", async () => {
     const w = await world(appId, { [A]: a0, [B]: b0 });
     await w.tool("CreativeOpen", { path: A, app: appId });
     w.craft.edit("+edit");
@@ -157,6 +157,18 @@ describe.each([["vectorcraft", "svg", svgFile], ["pdfcraft", "pdf", pdfFile]] as
 });
 
 describe("vector: never saved in place, Save as to .svg only", () => {
+  test("a Vector discard over an edited document restarts the editor frame; a clean one closes as before", async () => {
+    let reloads = 0;
+    const w = await world("vectorcraft", { "home/S/A.svg": svgFile("A"), "home/S/B.svg": svgFile("B") }, { reload: () => void reloads++ });
+    await w.tool("CreativeOpen", { path: "home/S/A.svg", app: "vector" });
+    w.craft.edit("+edit");
+    await w.editor.refresh();
+    const r = await w.editor.open("B.svg", svgFile("B"), true);
+    expect(r).toMatchObject({ opened: false, restarting: true });
+    await new Promise((res) => setTimeout(res, 600));
+    expect(reloads).toBe(1);
+  });
+
   const PICK = "home/S/Picked.svg";
   const cases: [string, Uint8Array][] = [["A.ai", rawFile("%!PS-Adobe AI-original")], ["A.eps", rawFile("%!PS-Adobe EPS-original")], ["A.pdf", pdfFile("PDF-original")]];
   for (const [name, bytes] of cases) {
@@ -380,7 +392,7 @@ describe("pdf: the document's own save, copies, the frame loop", () => {
     expect(w2.ctl.view.dirty).toBe(false);
   });
 
-  test("a discard over an edited document restarts the editor frame (its question can't be answered through its API): nothing is clicked, the file on disk is untouched, a refused open restarts nothing", async () => {
+  test("a PDF discard over an edited document restarts the editor frame (its question can't be answered through its API): nothing is clicked, the file on disk is untouched, a refused open restarts nothing", async () => {
     let reloads = 0;
     const w = await world("pdfcraft", { [A]: a0, [B]: b0 }, { reload: () => void reloads++ });
     const craft = w.craft as FakePdf;

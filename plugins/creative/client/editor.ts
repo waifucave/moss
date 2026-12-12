@@ -178,8 +178,11 @@ export abstract class BaseEditor implements EditorLike {
   protected abstract read(ms: number, full: boolean): Promise<Snapshot>;
   protected abstract sendOpen(name: string, bytes: Uint8Array): Promise<void>;
   /** Asks the editor to close the shown document (forced: unsaved work too). Says what it threw or answered. */
-  /** Starts the editor frame again (the document reloads), where the editor has no way to drop a document with unsaved work. */
-  protected restartFrame?(): void;
+  /** Starts the editor frame again (the document reloads), as the discard of unsaved work: neither editor can drop an edited document
+   *  through its API (PdfCraft asks and answers only by a click; VectorCraft answers `{ pending: "saveChanges" }` to every forced close). */
+  protected restartFrame(): void {
+    setTimeout(() => (this.o.reload ?? (() => location.reload()))(), 400);
+  }
   protected abstract closeShown(force: boolean, ms: number): Promise<{ threw?: string; answer: string }>;
   protected abstract produce(format: string, name: string, own: boolean): Promise<Uint8Array>;
   protected abstract afterSaved(): Promise<void>;
@@ -243,7 +246,7 @@ export abstract class BaseEditor implements EditorLike {
       if (replaced.dirty === true && !discard) return { opened: false, reason: unsavedReason(was), unsaved: true };
       // The person has agreed to lose the changes: an editor that cannot close a document with unsaved work (PdfCraft asks, and
       // its question cannot be answered through its API) is started again in a fresh frame, and the file opens there.
-      if (replaced.dirty === true && discard && this.restartFrame !== undefined) {
+      if (replaced.dirty === true && discard) {
         this.restartFrame();
         return { opened: false, reason: `${title} restarts to drop the changes to ${was}`, restarting: true };
       }
@@ -661,11 +664,6 @@ export class PdfEditor extends BaseEditor {
     return last;
   }
 
-  /** PdfCraft asks about unsaved work, and answers only through a click by label, which needs an accessibility tree this
-   *  frame never builds (seen on CI): the document reloads, shortly, after this open has answered. */
-  protected restartFrame(): void {
-    setTimeout(() => (this.o.reload ?? (() => location.reload()))(), 400);
-  }
 
   /** Closes the shown document the way the editor's own source does (pdfcraft v0.23.2): `file.close` is `request_close_tab`
    *  (crates/ui-egui/src/commands.rs:427): a clean document closes at once, one with unsaved work opens the unsaved-changes
