@@ -55,7 +55,7 @@ import { filePluginSettings, PluginSettings, settingsApi } from "./api/settings"
 import { fileSyncedStores, storageApi, SyncedStores } from "./api/storage";
 import { assetPath, pluginDataFolder, pluginPath } from "./paths";
 import { CorePluginHost, type HostedRecord } from "./core-host";
-import { downloadsApi, hostRunsPrograms, PluginDownloads, programDownloadFolders } from "../plugin-downloads";
+import { downloadsApi, hostProgramsPicksViaFiles, hostRunsPrograms, PluginDownloads, programDownloadFolders } from "../plugin-downloads";
 import { thisPlatform } from "../registry/core";
 import type { VerifiedFiles } from "./runtime";
 import { hostProcessLaunch, spawnHostProcess, type HostProcessLaunch } from "./launch";
@@ -445,7 +445,9 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   // per name, so a new pin of a name is in it without a restart; a change of names restarts it (`fenceKey`).
   const downloadReadsNow = (pluginId: string): string[] => programDownloadFolders(o.home, pluginId, o.registry.get(pluginId)?.manifest, thisPlatform());
   // What an own process's fence holds of programs now: undefined for none, else its picks.
-  const programsNow = (pluginId: string) => (runsPrograms(pluginId) ? o.picked?.(pluginId) ?? { read: [], write: [] } : undefined);
+  // A host that declares `programs: { picks: "files" }` has none of the person's picks in its fence (they reach it through
+  // `files.*`), so a pick never changes its fence key and never starts its process again.
+  const programsNow = (pluginId: string) => (!runsPrograms(pluginId) ? undefined : hostProgramsPicksViaFiles(o.registry.get(pluginId)?.manifest) ? { read: [], write: [] } : o.picked?.(pluginId) ?? { read: [], write: [] });
   /** P5: the folders its manifest names to read outside its sandbox, as its own process's fence takes them. */
   const outsideReadsNow = (pluginId: string): string[] => outsideReadFolders(o.registry.get(pluginId), { userHome: o.userHome ?? noUserHome(), mossHome: o.home });
   const fenceKey = (programs: { read: readonly string[]; write: readonly string[] } | undefined, pluginId?: string) =>

@@ -104,6 +104,8 @@ export interface ManifestReport {
   /** Its host half runs in a process of its own that runs programs (`host.programs`), fenced to its own folders and
    *  the files the user picks: the OK says so. */
   hostPrograms: boolean;
+  /** `host.programs: { picks: "files" }`: the person's picks stay out of that process's fence (they reach it through `files.*`). */
+  hostProgramsPicksViaFiles?: boolean;
   /** Programs of the user's its host half runs outside the sandbox, and folders of the user's it reads
    *  (`host.outside`, P5), as its manifest names them, and the servers it keeps running (`host.outside.servers`): the OK
    *  names each with a warning. */
@@ -615,12 +617,12 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
 
   // A host half that runs programs does so from a process of its own, whose fence is its alone (the coordinator's
   // ruling): a worker shares its process, and its fence, with the plugin host's other workers.
-  if (isObject(top.host) && top.host.programs === true && top.host.process !== "own") {
+  if (isObject(top.host) && hostProgramsDeclared(top.host.programs) && top.host.process !== "own") {
     f.error("plugin", "host_programs_own_process", ["host", "programs"], "a host half that runs programs runs in a process of its own: add `\"process\": \"own\"` beside it");
   }
   // The OK card that says so is the top plugin's: a child's host may not run programs, unless it is a child of MOSS's
   // own plugins (it has no card of its own, as a helper's rule: `checkHelper`). `mayRunPrograms` is set above.
-  if (!mayRunPrograms && isObject(top.host) && top.host.programs === true) {
+  if (!mayRunPrograms && isObject(top.host) && hostProgramsDeclared(top.host.programs)) {
     f.error("plugin", "host_programs_top_only", ["host", "programs"], "only a top-level plugin's host runs programs; move it to the top plugin");
   }
   // P5: programs and folders of the user's outside the sandbox, each named (the OK card lists them). A top-level
@@ -892,7 +894,8 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
 
   const ownPrograms = helperApp !== undefined
     || (isObject(contributes.mcpServers) && Object.values(contributes.mcpServers).some((s) => s.type === "stdio"));
-  const hostPrograms = mayRunPrograms && isObject(top.host) && top.host.programs === true && top.host.process === "own";
+  const hostPrograms = mayRunPrograms && isObject(top.host) && hostProgramsDeclared(top.host.programs) && top.host.process === "own";
+  const hostProgramsPicksViaFiles = hostPrograms && isObject(top.host) && hostProgramsPicksViaFilesOf(top.host.programs);
   const outside = {
     programs: [...new Set(outsideField !== undefined && Array.isArray(outsideField.programs) ? (outsideField.programs as unknown[]).filter((p): p is string => typeof p === "string") : [])],
     read: [...new Set(outsideField !== undefined && Array.isArray(outsideField.read) ? (outsideField.read as unknown[]).filter((p): p is string => typeof p === "string") : [])],
@@ -925,6 +928,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     ...(pictureServers.length > 0 ? { pictureServers: pictureServers.sort() } : {}),
     ownPrograms,
     hostPrograms,
+    ...(hostProgramsPicksViaFiles ? { hostProgramsPicksViaFiles: true } : {}),
     outside,
     addons: top.addons !== undefined,
     adult: top.adult === true,
@@ -1849,7 +1853,7 @@ export function describeOk(
   if (report.ownPrograms) lines.push("It runs its own programs, which MOSS doesn't confine.");
   // Its host code's programs (`host.programs`): held to its own folder and the user's picks where the fence holds them;
   // elsewhere the line below says they run without the sandbox.
-  if (report.hostPrograms === true) lines.push(opts.sandboxed === false ? HOST_PROGRAMS_OK_LINE_UNFENCED : HOST_PROGRAMS_OK_LINE);
+  if (report.hostPrograms === true) lines.push(opts.sandboxed === false ? HOST_PROGRAMS_OK_LINE_UNFENCED : report.hostProgramsPicksViaFiles === true ? HOST_PROGRAMS_FILES_OK_LINE : HOST_PROGRAMS_OK_LINE);
   if (opts.sandboxed === false && report.class === "code") lines.push("Its programs run without MOSS's sandbox on this computer.");
   lines.push(...outsideOkLines(report.outside ?? { programs: [], read: [] }));
   // A server run from a download meant for another platform isn't named: the download's own line isn't either.
@@ -2068,6 +2072,16 @@ export function helperUseOkLine(owner: string): string {
 
 /** The OK card's line for a host half that runs programs (`host.programs`), where the plugin fence holds them. */
 export const HOST_PROGRAMS_OK_LINE = "It runs programs on this computer, limited to its own folder and the files you pick.";
+/** The same for `host.programs: { picks: "files" }`: the files the user picks reach the plugin through MOSS's files only. */
+export const HOST_PROGRAMS_FILES_OK_LINE = "It runs programs on this computer, limited to its own folders; the files you pick reach it only through MOSS's files.";
+/** `host.programs` as declared: `true`, or `{ picks: "files" }`. */
+export function hostProgramsDeclared(v: unknown): boolean {
+  return v === true || (isObject(v) && v.picks === "files");
+}
+/** Whether a declared `host.programs` keeps the person's picks out of the process's fence (`{ picks: "files" }`). */
+export function hostProgramsPicksViaFilesOf(v: unknown): boolean {
+  return isObject(v) && v.picks === "files";
+}
 /** The same where this computer has no plugin fence (the no-sandbox line follows it). */
 export const HOST_PROGRAMS_OK_LINE_UNFENCED = "It runs programs on this computer.";
 

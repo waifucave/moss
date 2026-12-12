@@ -4,7 +4,7 @@
 // A plugin reaches only the downloads its own manifest names, read from its record as the registry validated it, never
 // from the call: the name is all the call gives.
 import { chmodSync } from "node:fs";
-import { downloadIsFor, type Download } from "@waifucave/moss-plugin-sdk";
+import { downloadIsFor, hostProgramsDeclared, hostProgramsPicksViaFilesOf, type Download } from "@waifucave/moss-plugin-sdk";
 import { thisPlatform } from "../registry/core";
 import { ContractError } from "../contracts/common";
 import { stringArg, type ApiCallContext, type ApiHandlers } from "../plugin-host/api/router";
@@ -25,7 +25,14 @@ function ownDownloadFor(ctx: ApiCallContext, args: readonly unknown[], platform:
  *  a top-level plugin or a child of MOSS's own). */
 export function hostRunsPrograms(manifest: unknown): boolean {
   const host = (manifest as { host?: { process?: unknown; programs?: unknown } } | undefined)?.host;
-  return host?.process === "own" && host.programs === true;
+  return host?.process === "own" && hostProgramsDeclared(host.programs);
+}
+
+/** Whether a programs host keeps the person's picks out of its fence (`host.programs: { picks: "files" }`): they reach it
+ *  through `files.*`, and a pick never starts its process again. */
+export function hostProgramsPicksViaFiles(manifest: unknown): boolean {
+  const host = (manifest as { host?: { process?: unknown; programs?: unknown } } | undefined)?.host;
+  return host?.process === "own" && hostProgramsPicksViaFilesOf(host.programs);
 }
 
 /** The folders a host process that runs programs reads of its own downloads (`downloads.program`): one per download
