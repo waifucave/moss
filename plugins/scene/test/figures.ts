@@ -73,7 +73,7 @@ export function humanoid60(): IkSkeleton {
 
 /** A standing mannequin in T-pose, one unrigged mesh (+Y up, facing +Z, 1.72 m), of about `tris` triangles. */
 export function mannequin(tris = 4000): Mesh {
-  const k = Math.max(1, Math.sqrt(tris / 4000));
+  const k = Math.max(1, Math.sqrt(tris / 1700));
   const seg = (n: number) => Math.max(4, Math.round(n * k));
   const parts: BufferGeometry[] = [];
   const add = (g: BufferGeometry, at: V3, rz = 0) => {

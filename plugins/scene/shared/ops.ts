@@ -4,7 +4,7 @@
 // nothing). A node is addressed by `ref`: its id, or its name when exactly one node has it.
 import { z } from "zod";
 import {
-  DocSchema, Id, MAX_NODES, MAX_PARAM, MaterialSchema, Name, SHAPE_PARAMS, validateDoc,
+  DocSchema, Id, MAX_NODES, MAX_PARAM, MaterialSchema, Name, PoseSchema, SHAPE_PARAMS, validateDoc,
   type Kind, type Material, type SceneDoc, type SceneNode, type Vec3,
 } from "./doc";
 
@@ -45,6 +45,8 @@ export const OpSchema = z.discriminatedUnion("op", [
   // model, its transform, parent, children and material stay. A model's `node` is dropped (the new file holds just the part).
   z.object({ op: z.literal("setModel"), ref: Ref, path: z.string().min(1).max(512) }).strict(),
   z.object({ op: z.literal("clear") }).strict(),
+  // A humanoid model's pose (the Pose bar, scene_pose); null puts the model back as its file has it.
+  z.object({ op: z.literal("setPose"), ref: Ref, pose: PoseSchema.nullable() }).strict(),
 ]);
 export type Op = z.infer<typeof OpSchema>;
 
@@ -265,7 +267,17 @@ export function applyOp(doc: SceneDoc, op: unknown): OpResult {
       const f = find(doc, o.ref);
       if ("error" in f) return f;
       if (f.node.kind.type === "group") return fail(`${f.node.id} is a group: only a shape or a model can show a file`);
-      return done(doc, withNode(doc, { ...f.node, kind: { type: "model", path: o.path } }), { id: f.node.id });
+      // Another file: a pose made for the old one's bones goes.
+      const { pose: _pose, ...kept } = f.node;
+      return done(doc, withNode(doc, { ...kept, kind: { type: "model", path: o.path } }), { id: f.node.id });
+    }
+
+    case "setPose": {
+      const f = find(doc, o.ref);
+      if ("error" in f) return f;
+      if (f.node.kind.type !== "model") return fail(`${f.node.id} is ${f.node.kind.type === "group" ? "a group" : "a shape"}: only a model with a humanoid skeleton can be posed`);
+      const { pose: _old, ...rest } = f.node;
+      return done(doc, withNode(doc, o.pose === null ? rest : { ...rest, pose: o.pose }), { id: f.node.id });
     }
 
     case "setMaterial": {

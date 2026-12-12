@@ -8,6 +8,7 @@ import {
 } from "three";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { Material, SceneDoc, SceneNode } from "../shared/doc";
+import { applyDocPose } from "../shared/pose-rig";
 
 const RAD = Math.PI / 180;
 export const ORIGINAL = "originalMaterial";
@@ -32,6 +33,8 @@ interface Entry {
   loading: boolean;
   /** A model node's file path. */
   path?: string;
+  /** A model node's copy of its file, once loaded (the node's own child nodes sit beside it). */
+  model?: Object3D;
 }
 
 export const signatureOf = (n: SceneNode): string => (n.kind.type === "model" ? `model:${n.kind.path}:${n.kind.node ?? ""}` : JSON.stringify(n.kind));
@@ -127,6 +130,11 @@ export class SceneGraph {
     return this.entries.get(id)?.object;
   }
 
+  /** A model node's loaded copy of its file (what is posed or rigged), or undefined while it loads or for a shape. */
+  modelOf(id: string): Object3D | undefined {
+    return this.entries.get(id)?.model;
+  }
+
   /** How many models are still loading. */
   get loading(): number {
     let n = 0;
@@ -176,6 +184,7 @@ export class SceneGraph {
       e.object.name = n.name;
       e.object.visible = n.visible;
       applyMaterial(e.object, n.material);
+      if (e.model !== undefined) applyDocPose(e.model, n.pose);
       e.applied = dragging ? "" : applied;
     }
     this.sweep();
@@ -252,10 +261,12 @@ export class SceneGraph {
       // The node keeps its own place: the copy sits at the holder's origin whatever it had inside the file.
       if (node !== undefined) copy.position.set(0, 0, 0), copy.rotation.set(0, 0, 0), copy.scale.set(1, 1, 1);
       entry.object.add(copy);
+      entry.model = copy;
       entry.loading = false;
       entry.applied = "";
       const n = this.doc?.nodes.find((x) => x.id === id);
       if (n !== undefined) applyMaterial(entry.object, n.material);
+      if (n !== undefined) applyDocPose(copy, n.pose);
       this.hooks.changed();
     } catch {
       // Reported once by `source`.
