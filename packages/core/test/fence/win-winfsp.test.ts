@@ -177,6 +177,22 @@ describe("makeWinfspCheck", () => {
       expect(r.time()).toBeGreaterThanOrEqual(60_000);
       expect(r.time()).toBeLessThan(70_000);
     });
+    test("a repair that ends while a look is reading: the check is read once more, and the command runs", async () => {
+      let t = T0;
+      let ended = false;
+      const check = makeWinfspCheck({
+        ...base, now: () => t, sleep: async (ms) => { t += ms; },
+        repair: async () => true,
+        repairStatus: () => (ended ? { outcome: "stamped", at: at(t) } : null),
+        exec: execOf(REG_HAS, () => {
+          if (ended) return { code: 0, stdout: SAFE };
+          // The look at 5 s reads the state from before the change; the repair stamps its end before that look answers.
+          if (t - T0 >= 5_000) ended = true;
+          return { code: 3, stdout: UNSAFE };
+        }),
+      });
+      expect(await check()).toBeNull();
+    });
   });
   test("present with no helper: refused (reinstall MOSS); with no sandbox group: refused, naming the group and setup", async () => {
     expect(await makeWinfspCheck({ ...base, helper: null, exec: execOf(REG_HAS, () => ({ code: 0, stdout: "" })) })()).toContain("reinstall MOSS");
