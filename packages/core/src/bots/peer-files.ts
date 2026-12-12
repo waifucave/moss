@@ -16,6 +16,7 @@
 //   device (an empty or not-yet-loaded registry removes nothing).
 import { closeSync, constants, copyFileSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, rmdirSync, unlinkSync, writeSync, type Stats } from "node:fs";
 import { join } from "node:path";
+import { checkRoomToCopy } from "../computers/copy-room";
 import { peerFilesDir, peerFilesRoot } from "./paths";
 
 export const PEER_FILES_MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;
@@ -71,6 +72,7 @@ export function writePeerFile(folder: string, name: string, file: { base64: bool
       linkSync(file.from, to);
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EXDEV") throw e;
+      checkRoomToCopy(lstatSync(file.from).size, folder);
       copyFileSync(file.from, to, constants.COPYFILE_EXCL);
     }
     unlinkSync(file.from);
