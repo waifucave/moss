@@ -68,6 +68,8 @@ export interface CanvasAppUnitCtx extends Pick<SetupUnitCtx, "root" | "logs" | "
   /** run.ts's `pressInHerTab`: a card pressed with her tab open (her conversation's buttons, else the island's or the fallback
    *  card's); says where. */
   pressInHerTab(c: MossClient, cdp: Cdp, cardId: string, appLog: string): Promise<string>;
+  /** MOSS Code's window in front or not (its test seam, MOSS_TEST_MAIN_FRONT_FILE). */
+  setCodeFront(on: boolean): void;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -130,6 +132,7 @@ export async function canvasAppUnit(x: CanvasAppUnitCtx): Promise<void> {
       session: cp.made ?? "", folder: join(x.userHome, "canvas-work"), treeFolder: `home/${await computerOf(c)}/canvas-work`,
       appLog: () => x.readLog(app.log),
       pressCard: (id) => x.pressInHerTab(c, cdp, id, app.log),
+      setMainFront: (on) => x.setCodeFront(on),
     }));
   } catch (err) {
     const why = `the canvas unit's app couldn't be started and driven: ${x.why(err)}`;

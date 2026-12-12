@@ -40,6 +40,8 @@ export interface SceneRowCtx {
   /** Presses a card's Approve as every row does with her tab open (run.ts's `pressInHerTab`: her conversation's buttons, else the
    *  island's or the app's fallback card button); says which answered. */
   pressCard(cardId: string): Promise<string>;
+  /** MOSS Code's window in front (its test seam: a headless window never is), so the engine places a card in the window. */
+  setMainFront?(on: boolean): void;
   treeFolder: string;
 }
 
@@ -321,6 +323,10 @@ async function figureHalf(s: SceneRowCtx, k: FigureCtx): Promise<string> {
   await s.until("the box gone from the panel's list", 10_000, async () => ((await inFrame("document.querySelectorAll('.moss-scene__tree [role=treeitem]').length")) === 0 ? true : undefined), 300);
   mkdirSync(s.folder, { recursive: true });
   copyFileSync(FIGURE_VRM, join(s.folder, "alpha.vrm"));
+  // The window in front, as a person working in it has it, so scene_add_model's card is placed in the window (cards-step.ts does
+  // the same; rows before this one may have left it "back").
+  s.setMainFront?.(true);
+  await sleep(500);
   const added2 = await callTool(s, "scene_add_model", { path: `${s.treeFolder}/alpha.vrm`, name: "Figure", position: [1.4, 0, 0] });
   if (added2.isError) s.fail(`scene_add_model refused the figure: ${added2.output.slice(0, 300)}`);
   await s.until("the figure in the panel's list, loaded", 90_000, async () => ((await inFrame("[...document.querySelectorAll('.moss-scene__tree [role=treeitem]')].some((e) => /Figure/.test(e.textContent || '')) && !document.querySelector('.moss-scene__overlay[role=status]')")) === true ? true : undefined), 500);
