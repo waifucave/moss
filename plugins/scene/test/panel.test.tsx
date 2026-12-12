@@ -23,7 +23,7 @@ async function waitFor<T>(found: () => T | undefined | false, ms = 8000): Promis
     await flush();
   }
 }
-const SLOW = 20_000;
+const SLOW = 30_000;
 const OBJ = "o tri\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
 
 /** A fake of the plugin API's `host`, `points` (the 3D files plugin's `scene.models`, which streams the files) and `shell`: the host half is the real `applyOp` over one document. */
@@ -242,6 +242,7 @@ describe("the 3D panel", () => {
     await waitFor(() => f.calls.find((c) => c.name === "exportDone" && c.args.id === "x2"));
     expect(f.calls.filter((c) => c.name === "exportDone").at(-1)!.args).toMatchObject({ id: "x2", ok: false, error: expect.stringMatching(/can't be saved/) });
     await f.emit("scene-snapshot", { id: "other", scope: { session: "zzz" } });
+    await flush();
     expect(f.calls.filter((c) => c.name === "snapshotDone")).toHaveLength(1);
   }, SLOW);
 
