@@ -283,13 +283,17 @@ describe("contributes", () => {
 
   test("a `file.open` entry names its panel's title and the extensions it opens, lower case without the dot", () => {
     const base = { ...min(), id: "vectors", engines: { moss: "^1.0.0" }, client: { entry: "c.tsx" } };
-    const ui = (...entries: Record<string, unknown>[]) => validateManifest({ ...base, contributes: { ui: entries } });
+    const panel = { spot: "panel", key: "vectors", component: "VectorsPanel", title: "Vectors" };
+    const ui = (...entries: Record<string, unknown>[]) => validateManifest({ ...base, contributes: { ui: [panel, ...entries] } });
     expect(ui({ spot: "file.open", component: "OpenAi", title: "Vectors", extensions: ["ai", "eps"] }).issues).toEqual([]);
     expect(has(ui({ spot: "file.open", component: "OpenAi", extensions: ["ai"] }), "schema", "entry")).toBe(true);
     expect(has(ui({ spot: "file.open", component: "OpenAi", title: "Vectors" }), "schema", "entry")).toBe(true);
     expect(has(ui({ spot: "file.open", component: "OpenAi", title: "Vectors", extensions: [] }), "schema", "entry")).toBe(true);
     expect(has(ui({ spot: "file.open", component: "OpenAi", title: "Vectors", extensions: [".ai"] }), "schema", "entry")).toBe(true);
     expect(has(ui({ spot: "file.open", component: "OpenAi", title: "Vectors", extensions: ["AI"] }), "schema", "entry")).toBe(true);
+    // The title is the plugin's own panel's title, not free text; a plugin with no panel of its own has none to name.
+    expect(has(ui({ spot: "file.open", component: "OpenAi", title: "Something else", extensions: ["ai"] }), "file_open_title")).toBe(true);
+    expect(has(validateManifest({ ...base, contributes: { ui: [{ spot: "file.open", component: "OpenAi", title: "Vectors", extensions: ["ai"] }] } }), "file_open_title")).toBe(true);
   });
 
   test("a `panel` entry whose key isn't a stock panel's adds a panel: it needs a title and a plain key; inside a bot it is the bot's tab's (§5.5)", () => {
