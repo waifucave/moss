@@ -683,6 +683,16 @@ async function onIndexAs(w: World, id: string, entries: TarEntry[], version: str
 }
 
 /** A hand-made plugin folder installed on `a` (the person's OK on `a` only when `ok`). */
+/** The plugin gains a local server with a script in its folder on `c` (it now runs code: a change that asks for the OK again), read now. */
+async function addServer(c: Computer, id: string): Promise<string> {
+  const dir = join(c.home, "plugins", id);
+  writeFileSync(join(dir, "moss.json"), MANIFEST(id, { contributes: SERVER, engines: { moss: `^${PLUGIN_API_VERSION}` } }));
+  mkdirSync(join(dir, "bin"), { recursive: true });
+  writeFileSync(join(dir, "bin", "run.sh"), "#!/bin/sh\necho hi\n", { mode: 0o755 });
+  await c.opened.folders.refresh(dir);
+  return c.opened.registry.get(id)!.treeHash!;
+}
+
 async function installHand(a: Computer, id: string, ok: boolean): Promise<string> {
   const src = join(temp("moss-src-"), id);
   mkdirSync(join(src, "skills", "tarot"), { recursive: true });
@@ -726,6 +736,24 @@ describe("the person's OK carried with the record", () => {
     expect([a.sync.stream.meta("luna")!.ts, b.sync.stream.meta("luna")!.ts]).toEqual([ta, tb]);
     expect(a.sync.list.read("luna")!.ok).toEqual({ treeHash: hash, device: a.d.id });
     expect(b.sync.list.read("luna")!.ok).toEqual({ treeHash: hash, device: a.d.id });
+    expect([...a.notices, ...b.notices].filter((n) => n.startsWith("plugin-sync-conflict"))).toEqual([]);
+  });
+
+  test("a plugin switched off on the laptop reaches the desktop off, and never runs there on the way in", async () => {
+    const w = await world(["Laptop", "Desktop"]);
+    const luna = await onIndex(w, "luna", tree("luna"));
+    w.publish(INDEX, { index: 1, name: "Index", plugins: [{ id: "luna", versions: [luna] }] });
+    const a = await w.open("Laptop");
+    const hash = await installOn(a, "luna");
+    a.opened.registry.setSwitches("luna", { enabled: false });
+    const b = await w.open("Desktop");
+    const seen: string[] = [];
+    b.opened.registry.watch((c) => { if (c.type === "plugin" && c.id === "luna") seen.push(c.state); });
+    await w.link(a, b);
+    await waitFor("B holds the OK", () => b.opened.registry.get("luna")?.okHash === hash);
+    await b.sync.list.settled();
+    console.log(`row: switched off on the laptop: desktop luna ${b.opened.registry.get("luna")!.state}, enabled ${b.opened.registry.get("luna")!.enabled}, states seen ${JSON.stringify(seen)}`);
+    expect([b.opened.registry.get("luna")!.enabled, seen.includes("running")]).toEqual([false, false]);
   });
 
   test("the hash that is compared is the one computed from the files here: a record naming a tree whose files here hash differently brings no OK", async () => {
@@ -807,6 +835,7 @@ describe("the person's OK carried with the record", () => {
     const ts = a.sync.stream.meta("luna")!.ts;
     await Bun.sleep(300);
     expect(a.sync.stream.meta("luna")!.ts).toBe(ts);
+    expect([...a.notices, ...b.notices].filter((n) => n.startsWith("plugin-sync-conflict"))).toEqual([]);
   });
 
   test("the Plugins page view says OK'd on <computer> for a carried OK, and nothing for a local OK", async () => {
@@ -831,17 +860,23 @@ describe("an update follows an OK carried for its new tree", () => {
     const { w, a, b, luna } = await twoWithLuna(tree("luna"), ["Laptop", "Desktop"]);
     const t1 = await installOn(a, "luna");
     await waitFor("B holds the OK", () => b.opened.registry.get("luna")?.okHash === t1);
-    const v2 = await onIndexAs(w, "luna", tree("luna", { version: "1.1.0" }, [{ path: "skills/more/SKILL.md", data: "---\nname: more\ndescription: More\n---\nMore.\n" }]), "1.1.0");
+    // The new version changes its name, which asks for the OK again on the laptop (an update that adds nothing runs on the old OK).
+    const v2 = await onIndexAs(w, "luna", tree("luna", { version: "1.1.0", name: "Luna two" }, [{ path: "skills/more/SKILL.md", data: "---\nname: more\ndescription: More\n---\nMore.\n" }]), "1.1.0");
     w.publish(INDEX, { index: 1, name: "Index", plugins: [{ id: "luna", versions: [luna, v2] }] });
     await a.opened.indexes!.refresh();
     await a.m["plugin.update"]!({ id: "luna" }, APP);
-    await waitFor("A holds T2 OK'd", () => a.opened.registry.get("luna")?.okHash === v2.hash);
+    await waitFor("A asks again", () => a.opened.registry.get("luna")?.treeHash === v2.hash && a.opened.registry.okCards().some((c) => c.id === "luna"));
+    expect(a.opened.registry.get("luna")!.okHash).toBe(t1);
+    await waitFor("B holds T2 back, with no OK for it yet", () => b.sync.list.problems().some((p) => p.id === "luna"));
+    expect(b.opened.registry.get("luna")!.treeHash).toBe(t1);
+    await a.opened.registry.approve("luna", v2.hash);
     await waitFor("B on T2", () => b.opened.registry.get("luna")?.treeHash === v2.hash && b.opened.registry.get("luna")?.okHash === v2.hash);
     await b.sync.list.settled();
     const onB = b.opened.registry.get("luna")!;
     console.log(`row: desktop followed the index update: tree ${onB.treeHash === v2.hash ? "T2" : "?"}, okHash ${onB.okHash === v2.hash ? "T2" : "?"}, state ${onB.state}, version ${onB.version}, index version ${onB.provenance.index?.version}, cards ${b.opened.registry.okCards().length}, problems ${b.sync.list.problems().length}`);
     expect([onB.version, onB.provenance.index?.version, onB.state === "found", b.opened.registry.okCards().length, b.sync.list.problems().length]).toEqual(["1.1.0", "1.1.0", false, 0, 0]);
     expect(b.sync.list.okFromOf("luna")).toBe("Laptop");
+    expect(b.opened.store.loadOk("luna")?.okHash).toBe(v2.hash);
   });
 
   test("an npm update made and OK'd on the laptop is installed on the desktop pinned to that tree, with no card", async () => {
@@ -880,8 +915,10 @@ describe("an update follows an OK carried for its new tree", () => {
     await w.link(a, b);
     const t1 = await installHand(a, "hand", true);
     await waitFor("B holds the OK", () => b.opened.registry.get("hand")?.okHash === t1);
-    const t2 = await editTree(a, "hand", "Shuffle twice.");
-    expect(a.opened.registry.get("hand")!.okHash).toBe(t2);
+    // A new local server (it now runs code) asks for the OK again on the laptop; the person gives it there.
+    const t2 = await addServer(a, "hand");
+    expect(a.opened.registry.get("hand")!.okHash).toBe(t1);
+    await a.opened.registry.approve("hand", t2);
     await waitFor("B on T2 OK'd", () => b.opened.registry.get("hand")?.treeHash === t2 && b.opened.registry.get("hand")?.okHash === t2);
     await b.sync.list.settled();
     const onB = b.opened.registry.get("hand")!;

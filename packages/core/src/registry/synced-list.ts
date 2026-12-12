@@ -46,7 +46,7 @@
 // returns at once: the install or removal runs after it, one at a time per plugin.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { APP_PARTS_SUFFIX, DeviceId, SemverVersion, TopPluginId, topPluginIdOf, type PluginProvenance, type Scope } from "@waifucave/moss-protocol";
+import { APP_PARTS_SUFFIX, ComputerName, DeviceId, SemverVersion, TopPluginId, topPluginIdOf, type PluginProvenance, type Scope } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import type { PluginRecord } from "../contracts/plugin-registry";
 import { parentOf } from "../contracts/plugin-registry-rules";
@@ -411,7 +411,9 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     const f = this.#file.plugins[id]?.okFrom;
     const r = this.#o.registry.get(id);
     if (f === undefined || r === undefined || !okdHere(r) || r.state === "refused" || r.okHash !== f.treeHash) return undefined;
-    return this.#o.computer?.(f.device)?.name ?? "another-computer";
+    const name = this.#o.computer?.(f.device)?.name;
+    // A line the page shows never breaks the plugin's detail: a name the protocol doesn't take is left out.
+    return name !== undefined && ComputerName.safeParse(name).success ? name : "another-computer";
   }
 
   #setOkFrom(id: string, okFrom: { treeHash: string; device: string } | undefined): void {
@@ -507,11 +509,13 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
         if (!(await this.#follow(id, r, v, from))) return;
         r = this.#o.registry.get(id);
       }
-      await this.#countOk(id, v);
       // A newer record arrived while this one was being applied: its own apply (queued behind this) settles it; this
-      // one's values are never written over it.
+      // one's values are never written over it. The record's switches go in before its OK counts, so a plugin the person
+      // switched off elsewhere never turns on here for a moment.
       if (this.#stale(id, v)) return;
       this.#applySwitches(id, v);
+      await this.#countOk(id, v);
+      if (this.#stale(id, v)) return;
       this.#problems.delete(id);
       this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: this.#keep(id, { value: v, here: true }) } });
     } finally {
@@ -674,9 +678,6 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     const reg = this.#o.registry;
     const pluginsDir = join(this.#o.home, "plugins");
     const os = this.#o.os;
-    // The OK this computer held for the old tree came from another computer: its new tree's, which the registry carries
-    // over when the update adds nothing that asks again, says the same.
-    const wasCarried = this.#file.plugins[id]?.okFrom?.treeHash === r.okHash && okdHere(r);
     const stage = newStage(installStagingDir(this.#o.home));
     try {
       const { root, prov } = await this.#fetchTree(id, v, from, stage.dir, pluginsDir);
@@ -702,7 +703,8 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     await this.#countOk(id, v);
     const now = reg.get(id);
     const carried = this.#carried(v);
-    if (wasCarried && carried !== undefined && now !== undefined && okdHere(now) && now.treeHash === want) this.#setOkFrom(id, { treeHash: want, device: carried.device });
+    // The new tree went in on a carried OK: it is OK'd here (by the registry's carry-over or by `#countOk`) because of it.
+    if (carried !== undefined && now !== undefined && okdHere(now) && now.treeHash === want) this.#setOkFrom(id, { treeHash: want, device: carried.device });
     // Not OK'd (no OK for it counts here): its own OK card, as a new install's.
     if (now?.state === "found") await reg.installed(id, "app");
   }
@@ -739,18 +741,25 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     let copied: string | undefined;
     let last: unknown;
     let offline = 0;
+    const offlinePeers: string[] = [];
     for (const peer of peers) {
       try {
         copied = await this.#o.copyFrom({ id, treeHash: want, from: peer, into: join(stageDir, peer) });
         break;
       } catch (err) {
         last = err;
-        if ((err as { code?: unknown } | null)?.code === "offline") offline += 1;
+        if ((err as { code?: unknown } | null)?.code === "offline") {
+          offline += 1;
+          offlinePeers.push(peer);
+        }
       }
     }
     if (copied === undefined) {
       const why = last instanceof Error ? last.message : "it couldn't be copied from your other computer";
       if (offline === peers.length) throw new PeerOffline(why, peers);
+      // Another computer answered (the tree isn't there, another tree): what is wrong is shown; a computer that was off is
+      // still waited for, so its return tries again.
+      if (offline > 0) this.#waiting.set(id, new Set(offlinePeers));
       throw last instanceof Error ? last : new Error(why);
     }
     return { root: copied, prov: {} };
@@ -848,6 +857,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     if (reg.get(id) === undefined) return this.#refuse(id, "it was copied in but isn't found");
     // The record's OK counts here when it names this very tree and one of the person's computers; else this computer's
     // own OK card (a record's OK on a computer that isn't one of theirs is never one here).
+    this.#applySwitches(id, v);
     await this.#countOk(id, v);
     if (reg.get(id)?.state === "found") await reg.installed(id, "app");
     return reg.get(id);
