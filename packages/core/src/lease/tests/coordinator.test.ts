@@ -550,7 +550,7 @@ describe("the user's choice that can't move the lease", () => {
     // The studio alone is cut off from the handshake; its link to the server stays up.
     w.service.cutOff(w.id("Studio"));
     const answer = await w.n("Studio").mc.coordinator.chooseSelf().then((s) => ({ resolved: s }), (e: unknown) => ({ rejected: e }));
-    expect("rejected" in answer ? { code: (answer.rejected as ContractError).code, message: (answer.rejected as Error).message } : answer).toMatchObject({ code: "offline", message: expect.stringContaining("can't be reached") });
+    expect("rejected" in answer ? { code: (answer.rejected as ContractError).code, message: (answer.rejected as Error).message } : answer).toMatchObject({ code: "offline", message: expect.stringContaining("can't reach the handshake service") });
     // Nothing moved: the server holds and acts, and the main is still the server on both.
     await Bun.sleep(1_000);
     expect(w.holder()).toBe("Server");
@@ -564,6 +564,8 @@ describe("the user's choice that can't move the lease", () => {
     await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct());
     const answer = await w.n("Laptop").mc.coordinator.chooseSelf().then((s) => ({ resolved: s }), (e: unknown) => ({ rejected: e }));
     expect("rejected" in answer ? { code: (answer.rejected as ContractError).code, message: (answer.rejected as Error).message } : answer).toMatchObject({ code: "refused", message: expect.stringContaining("no account and no group") });
+    // Both ways out are named: sign in to the same account, or make the other computer the main there.
+    expect((answer as { rejected: Error }).rejected.message).toContain("Sign this computer in to the same account as Studio, or make Studio the main computer");
     expect(w.n("Laptop").mc.lease.holds()).toBe(false);
     expect(w.n("Laptop").mc.lease.canAct()).toBe(false);
     expect(w.holder()).toBe("Studio");
