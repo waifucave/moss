@@ -96,7 +96,7 @@ async function reach(id: "claude-code" | "codex"): Promise<void> {
     put(script, standIn(record, "codex-cli 0.100.0"));
     const exe = join(pkg, "node_modules", "@openai", "codex-win32-x64", "vendor", "x86_64-pc-windows-msvc", "codex", "codex.exe");
     mkdirSync(dirname(exe), { recursive: true });
-    const built = spawnSync(process.execPath, ["build", "--compile", script, "--outfile", exe], { encoding: "utf8" });
+    const built = spawnSync(process.execPath, ["build", "--no-macros", "--compile", script, "--outfile", exe], { encoding: "utf8" });
     if (built.status !== 0 || !existsSync(exe)) throw new Error(`the stand-in codex.exe wasn't built: ${built.stderr.slice(0, 400)}`);
     put(join(bin, "codex.cmd"), npmShim("node_modules\\@openai\\codex\\bin\\codex.js"));
   }
