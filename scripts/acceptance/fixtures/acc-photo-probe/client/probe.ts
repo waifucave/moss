@@ -1021,6 +1021,12 @@ export class Probe {
     const canvas = (): HTMLCanvasElement => (document.getElementById(canvasId) as HTMLCanvasElement | null) ?? first;
     this.#startNudge(first);
     this.fact("nobridge.mode", "the editor has no JS API here: files go in through its own file picker (answered with queued files, no dialog opens) and its Ctrl+O, a drop on its canvas, and come out as its own downloads (kept, nothing written to disk)");
+    const focus = (): void => {
+      const c = canvas();
+      c.focus();
+      c.dispatchEvent(new FocusEvent("focus"));
+      c.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    };
     const key = (k: string, code: string, mods: { shift?: boolean } = {}): void => {
       const init = { key: k, code, bubbles: true, cancelable: true, ctrlKey: true, metaKey: true, shiftKey: mods.shift === true };
       canvas().dispatchEvent(new KeyboardEvent("keydown", init));
@@ -1042,7 +1048,7 @@ export class Probe {
 
     // Open: the picker first, then a drop when the picker was never asked.
     const shotBefore = await this.shot("before_open");
-    canvas().focus();
+    focus();
     const pickers0 = cap.pickers.length;
     cap.queue.push(doc(open.bytes, open.name));
     key("o", "KeyO");
@@ -1064,20 +1070,24 @@ export class Probe {
     r.openedBy = openedBy;
 
     // Save: Ctrl+S on the opened document; a dialog the editor shows is answered with Enter (a default).
-    const save = async (shift: boolean, label: string): Promise<{ name: string; type: string; bytes: Uint8Array } | undefined> => {
+    // A save is of the document that is active: the download must carry the opened file's own name (its stem), or it is of some other document and says nothing about this one.
+    const save = async (shift: boolean, label: string, stem?: string): Promise<{ name: string; type: string; bytes: Uint8Array; other?: boolean } | undefined> => {
       const n = cap.downloads.length;
-      canvas().focus();
+      focus();
       key("s", "KeyS", { shift });
       await waitFor(`${label} download`, 6_000, () => cap.downloads.length > n);
       for (let i = 0; i < 2 && cap.downloads.length === n; i++) {
         plain("Enter", "Enter");
         await waitFor(`${label} download after Enter`, 5_000, () => cap.downloads.length > n);
       }
-      return cap.downloads[n];
+      const d = cap.downloads[n];
+      if (d !== undefined && stem !== undefined && !d.name.toLowerCase().startsWith(stem.toLowerCase())) return { ...d, other: true };
+      return d;
     };
     const srcPx = await pixelsOf(open.bytes);
-    const out = await save(false, "save");
+    const out = await save(false, "save", open.name.replace(/\.[^.]*$/, ""));
     if (out === undefined) this.fact("nobridge.save.ctrl_s", `NOT MEASURED: no download after Ctrl+S (and Enter twice); pickers=[${cap.pickers.join(" | ")}] dirty=[${seen.dirty.join(",")}]`);
+    else if (out.other === true) this.fact("nobridge.save.ctrl_s", `NOT MEASURED: the download is named ${out.name}, not after ${open.name} (the save was of another document, or the editor names its saves its own way)`);
     else {
       this.fact("nobridge.save.ctrl_s", `download name=${out.name} type=${out.type} size=${out.bytes.length} magic=${JSON.stringify(ascii(out.bytes, 8))} format=${magicOf(out.bytes) || "unknown"} | pixels vs the opened ${open.name}: ${comparePx(srcPx, await pixelsOf(out.bytes))}`);
       r.saveOk = magicOf(out.bytes) !== "";
@@ -1099,24 +1109,31 @@ export class Probe {
       const blob = await new Promise<Blob | null>((res) => c.toBlob(res, type, 0.92));
       return blob === null || blob.type !== type ? undefined : new Uint8Array(await blob.arrayBuffer());
     };
-    const items: { name: string; bytes: Uint8Array }[] = [{ name: "sample.png", bytes: open.bytes }];
+    const items: { name: string; bytes: Uint8Array }[] = [];
     for (const [ext, type] of [["jpg", "image/jpeg"], ["webp", "image/webp"]] as const) {
       const b = await draw(type).catch(() => undefined);
       if (b !== undefined) items.push({ name: `sample.${ext}`, bytes: b });
       else this.fact(`inplace.sample.${ext}`, "NOT MEASURED: this window cannot encode one to open");
     }
     for (const sm of o.samples ?? []) items.push({ name: sm.name, bytes: b64ToBytes(sm.b64) });
+    // Each file its own stem (pc1-sample.bmp ...): the save's download name then says which document it is of.
+    const named = items.map((it, i) => ({ ...it, as: `pc${i + 1}-${it.name}`, stem: `pc${i + 1}-` }));
     const deadline = performance.now() + 6 * 60_000;
-    for (const it of items) {
+    for (const it of named) {
       if (performance.now() > deadline) { this.fact(`inplace.${it.name}`, "NOT MEASURED: out of time"); continue; }
       await this.guard(`inplace.${it.name}`, async () => {
         const p0 = cap.pickers.length;
-        canvas().focus();
-        cap.queue.push(doc(it.bytes, it.name));
-        key("o", "KeyO");
-        const got = await waitFor("picker", 8_000, () => cap.pickers.length > p0);
+        let got = true;
+        if (openedBy === "drop") dropOn(doc(it.bytes, it.as));
+        else {
+          focus();
+          cap.queue.push(doc(it.bytes, it.as));
+          key("o", "KeyO");
+          got = await waitFor("picker", 8_000, () => cap.pickers.length > p0);
+        }
         await sleep(3500);
-        const back = await save(false, it.name);
+        const back = await save(false, it.name, it.stem);
+        if (back?.other === true) { this.fact(`inplace.${it.name}`, `NOT MEASURED: the download is named ${back.name}, not after ${it.as} (the save was of another document, or the open of this file failed; open by ${openedBy || "picker"}, picker asked=${got})`); return; }
         const inExt = it.name.replace(/^.*\./, "").toLowerCase();
         if (back === undefined) { this.fact(`inplace.${it.name}`, `NOT SAVED: no download after Ctrl+S (picker asked=${got})`); return; }
         const outExt = back.name.replace(/^.*\./, "").toLowerCase();

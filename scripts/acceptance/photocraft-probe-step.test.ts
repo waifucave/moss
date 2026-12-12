@@ -164,6 +164,14 @@ describe("what index.html names", () => {
     expect(parseIndex('<canvas id="photocraft_canvas"></canvas><canvas data-host="page" id="b"></canvas><canvas></canvas>').canvases).toEqual(["photocraft_canvas", "b[data-host]", "(no id)"]);
   });
 
+  test("a trunk-style boot page: the boot module and its wasm are the glue and the wasm, the canvas is named", () => {
+    const html = '<!DOCTYPE html><canvas id="photocraft_canvas"></canvas><div id="photocraft_loading"></div><link rel="modulepreload" href="./photocraft-web-boot-0123456789abcdef.js"><script type="module">import init from "./photocraft-web-boot-0123456789abcdef.js"; init({ module_or_path: "./photocraft-web-boot-0123456789abcdef_bg.wasm" });</script>';
+    const n = parseIndex(html);
+    expect(n.glue).toBe("photocraft-web-boot-0123456789abcdef.js");
+    expect(n.wasm).toBe("photocraft-web-boot-0123456789abcdef_bg.wasm");
+    expect(n.canvases).toEqual(["photocraft_canvas"]);
+  });
+
   test("a page with no scripts names nothing", () => {
     expect(parseIndex("<html></html>")).toEqual({ tags: [], files: [] });
   });
@@ -202,8 +210,8 @@ describe("the verdict", () => {
 
 describe("the passes and the printed lines", () => {
   test("the page as shipped, then with the shim, then the shim with ?control when the editor started", () => {
-    expect(passesFor("photo", undefined).map((p) => `${p.label}:${p.control}:${p.shim}`)).toEqual(["p1:false:false", "p2:false:true"]);
-    expect(passesFor("photo", { ready: true }).map((p) => `${p.label}:${p.control}:${p.shim}`)).toEqual(["p1:false:false", "p2:false:true", "p3:true:true"]);
+    expect(passesFor("photo", []).map((p) => `${p.label}:${p.control}:${p.shim}`)).toEqual(["p1:false:false", "p2:false:true"]);
+    expect(passesFor("photo", [{ ready: false }, { ready: true }]).map((p) => `${p.label}:${p.control}:${p.shim}`)).toEqual(["p1:false:false", "p2:false:true", "p3:true:true"]);
   });
 
   test("a long line is cut into named pieces; a short one is not", () => {

@@ -673,11 +673,11 @@ export function shotSummary(png: Uint8Array, prev: Uint8Array | undefined): { te
 }
 
 /** The passes of one app: the asserted one first, then what the brief asks to be told besides. */
-export function passesFor(_kind: Kind, first: ProbeResult | undefined): Pass[] {
+export function passesFor(_kind: Kind, earlier: (ProbeResult | undefined)[]): Pass[] {
   // p1: the page as it is shipped (what its relative URLs do inside a plugin document: facts). p2: the same with the plugin's fetch shim (relative URLs resolve against
   // the download; a file the layer's server refuses is answered from the host half's read). p3: the shim with `?control`, only when p2 got the editor running.
   const out: Pass[] = [{ label: "p1", control: false, shim: false }, { label: "p2", control: false, shim: true }];
-  if (first?.ready === true || first?.apiPresent === true) out.push({ label: "p3", control: true, shim: true });
+  if (earlier.some((x) => x?.ready === true || x?.apiPresent === true)) out.push({ label: "p3", control: true, shim: true });
   return out;
 }
 
@@ -691,7 +691,7 @@ async function appRow(ctx: ExampleCtx, kind: Kind): Promise<string> {
     emit(kind, `coding_session=${code}`);
     const results: Record<string, ProbeResult | undefined> = {};
     const nonces = new Map<string, string>();
-    let queue = passesFor(kind, undefined);
+    let queue = passesFor(kind, []);
     for (let i = 0; i < queue.length; i++) {
       const pass = queue[i]!;
       // A module starts once per document: the next pass needs a new one, which closing and opening the panel should give.
@@ -704,7 +704,7 @@ async function appRow(ctx: ExampleCtx, kind: Kind): Promise<string> {
         if (same !== undefined) emit(kind, `${pass.label}.document=NOT MEASURED: same document as pass ${same[0]}`);
         nonces.set(pass.label, result.nonce);
       }
-      if (i === 0) queue = passesFor(kind, result);
+      if (i <= 1) queue = passesFor(kind, Object.values(results));
     }
     const best = [results.p1, results.p2, results.p3].find((x) => x?.ready === true) ?? results.p1;
     const v = judge(os, best);
