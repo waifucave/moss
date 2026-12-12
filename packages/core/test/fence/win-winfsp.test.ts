@@ -135,7 +135,7 @@ describe("makeWinfspCheck", () => {
     });
     test("still repairing for a command that comes while it runs (no second start)", async () => {
       let starts = 0;
-      const r = rig({ healAt: null, repair: async () => { starts++; return true; } });
+      const r = rig({ healAt: null, repairWaitMs: 5_000, repair: async () => { starts++; return true; } });
       await r.check();
       r.advance(3_000);
       expect(await r.check()).toBe(REPAIRING);
