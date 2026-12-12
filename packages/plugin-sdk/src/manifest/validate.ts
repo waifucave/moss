@@ -32,7 +32,7 @@ import { hookOptionEnvName, parseInterpolation, SETTING_FED_PARTS, usesHelper, u
 import { fetchesCodeAtRunTime, toolWireName } from "./names";
 import { CORE_CONTRIBUTION_KEYS, CORE_CONTRIBUTION_SCHEMAS, DOWNLOAD_MAX_BYTES, DOWNLOAD_NAME_RE, DOWNLOAD_SHA256_RE, DOWNLOAD_UNPACK, DOWNLOADS_MAX, DOWNLOADS_TOTAL_MAX, downloadIsFor, ManifestSchema, isToolKey, type CoreContributionKey } from "./schema";
 import type { Manifest, PointDecl } from "./types";
-import { DOWNLOAD_PROGRAM_PREFIX, outsideProgramLabel, outsideServerProblems, outsideServersOf, outsideServersOkLines, type OutsideServer } from "./servers";
+import { DOWNLOAD_PROGRAM_PREFIX, STAGED_PROGRAM_PREFIX, outsideProgramLabel, outsideServerProblems, outsideServersOf, outsideServersOkLines, type OutsideServer } from "./servers";
 
 /** The OK card's line for a plugin whose tools publish a live picture (spec revision 19, item 115's words). */
 export const PICTURE_OK_LINE = "It shows a live picture of what it is doing.";
@@ -637,7 +637,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
   }
   if (outsideField !== undefined) {
     (Array.isArray(outsideField.programs) ? outsideField.programs as unknown[] : []).forEach((p, i) => {
-      if (typeof p === "string" && p.startsWith(DOWNLOAD_PROGRAM_PREFIX)) return; // a download's file: outsideServerProblems below
+      if (typeof p === "string" && (p.startsWith(DOWNLOAD_PROGRAM_PREFIX) || p.startsWith(STAGED_PROGRAM_PREFIX))) return; // a download's or the build's file: outsideServerProblems below
       if (typeof p !== "string" || !outsideProgramOk(p)) f.error("plugin", "outside_program_invalid", ["host", "outside", "programs", i], `"${String(p)}" isn't a program: a name found on the PATH (letters, digits, ".", "_", "+", "-") or an absolute path, with no ".."`);
     });
     (Array.isArray(outsideField.read) ? outsideField.read as unknown[] : []).forEach((p, i) => {
@@ -645,7 +645,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     });
     // Its download programs (`download:<name>/<path>`, in `programs` and `servers`) and its servers (`servers`).
     const downloadNames = isObject(top.downloads) ? Object.keys(top.downloads) : [];
-    for (const problem of outsideServerProblems(outsideField as { programs?: unknown[]; servers?: unknown[] }, downloadNames, (p) => outsideProgramOk(p))) {
+    for (const problem of outsideServerProblems(outsideField as { programs?: unknown[]; servers?: unknown[] }, downloadNames, (p) => outsideProgramOk(p), { bundled: opts.bundled === true })) {
       f.error("plugin", problem.code, ["host", "outside", ...problem.path], problem.message);
     }
   }
