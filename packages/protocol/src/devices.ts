@@ -224,6 +224,11 @@ const Base64Key = utf16(256, 1).regex(/^[A-Za-z0-9+/]+={0,2}$/);
 /** A sending computer's id for one delivery over the link (`link.session.deliver`, `link.session.stop`). */
 export const DeliveryId = utf16(128, 8).regex(/^[A-Za-z0-9_-]+$/);
 
+/** The link hello's feature of a computer whose `link.session.deliver` takes a notice's `approval` (a bot's command that
+ *  waited for the person). A sender leaves the field out for a computer whose hello doesn't name it: an older MOSS takes
+ *  the notice without it. */
+export const LINK_FEATURE_APPROVAL_NOTE = "session-deliver.approval";
+
 export const DEVICES_METHODS = {
   deviceList: defineMethod({
     name: "device.list", owner: "H", roles: ["app", "cli", "remote", "layer"], capability: "devices.read",
