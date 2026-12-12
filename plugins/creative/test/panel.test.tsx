@@ -19,6 +19,7 @@ class StubEditor implements EditorLike {
   dirty = false;
   name?: string;
   started: string[] = [];
+  restart(): void {}
   #change = new Set<() => void>();
   constructor(readonly app: CreativeApp) {}
   tell() { for (const f of [...this.#change]) f(); }

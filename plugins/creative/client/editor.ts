@@ -27,6 +27,8 @@ export interface EditorLike {
    *  nothing about the open document changes. A dirty document is replaced only with `discard`: the replaced one is closed
    *  in the editor first (forced only then). */
   open(name: string, bytes: Uint8Array, discard?: boolean): Promise<OpenResult>;
+  /** Starts the editor frame again (see BaseEditor.restart). */
+  restart(afterMs?: number): void;
   /** Takes the document shown now as the one the panel's saves are of, going by `name` too (after a Save as…). */
   bindActive(name: string): Promise<void>;
   /** The shown document's bytes in `format`, only if the editor shows the document Creative opened. */
@@ -177,12 +179,13 @@ export abstract class BaseEditor implements EditorLike {
   /** The editor's own report of its documents. `full`: the list too (an open reads it), else the shown one. */
   protected abstract read(ms: number, full: boolean): Promise<Snapshot>;
   protected abstract sendOpen(name: string, bytes: Uint8Array): Promise<void>;
-  /** Asks the editor to close the shown document (forced: unsaved work too). Says what it threw or answered. */
-  /** Starts the editor frame again (the document reloads), as the discard of unsaved work: neither editor can drop an edited document
-   *  through its API (PdfCraft asks and answers only by a click; VectorCraft answers `{ pending: "saveChanges" }` to every forced close). */
-  protected restartFrame(): void {
-    setTimeout(() => (this.o.reload ?? (() => location.reload()))(), 1000);
+  /** Starts the editor frame again after `afterMs` (the document reloads), as the discard of unsaved work: neither editor can drop an
+   *  edited document through its API (PdfCraft asks and answers only by a click; VectorCraft answers `{ pending: "saveChanges" }` to every
+   *  forced close). An open that answers `restarting` has not started it: whoever has made sure the file will be opened afterwards does. */
+  restart(afterMs = 1000): void {
+    setTimeout(() => (this.o.reload ?? (() => location.reload()))(), afterMs);
   }
+  /** Asks the editor to close the shown document (forced: unsaved work too). Says what it threw or answered. */
   protected abstract closeShown(force: boolean, ms: number): Promise<{ threw?: string; answer: string }>;
   protected abstract produce(format: string, name: string, own: boolean): Promise<Uint8Array>;
   protected abstract afterSaved(): Promise<void>;
@@ -247,7 +250,6 @@ export abstract class BaseEditor implements EditorLike {
       // The person has agreed to lose the changes: an editor that cannot close a document with unsaved work (PdfCraft asks, and
       // its question cannot be answered through its API) is started again in a fresh frame, and the file opens there.
       if (replaced.dirty === true && discard) {
-        this.restartFrame();
         return { opened: false, reason: `${title} restarts to drop the changes to ${was}`, restarting: true };
       }
       const done = await this.closeShown(discard, CLOSE_MS).catch((e: unknown) => ({ threw: msg(e), answer: "" }));

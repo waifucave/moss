@@ -253,12 +253,19 @@ export interface World {
 }
 
 /** A panel (real controller and editor) and the host half (real frames and tools), joined by a fake channel. */
-export async function world(appId: AppId, files: Record<string, Uint8Array>, o: { needsInput?: boolean; nudgeMs?: number; reload?: () => void } = {}): Promise<World> {
+export async function world(appId: AppId, files: Record<string, Uint8Array>, o: { needsInput?: boolean; nudgeMs?: number; reload?: () => void; keepReplyMs?: number } = {}): Promise<World> {
   const app = appById(appId)!;
   const streams = fakeStreams();
   const fs = disk(files);
   const frames = new Frames();
   acceptChannels({ streams: streams.host }, "creative", (ch, meta) => {
+    if (o.keepReplyMs !== undefined) {
+      // A host that answers the panel's "keep" slowly.
+      const on = ch.on.bind(ch);
+      (ch as { on: unknown }).on = (h: (msg: unknown, bytes: Uint8Array | undefined, reply: ((m: unknown) => Promise<void>) | undefined) => void) =>
+        on((msg: unknown, bytes: Uint8Array | undefined, reply: ((m: unknown) => Promise<void>) | undefined) =>
+          h(msg, bytes, (msg as { op?: string }).op === "keep" && reply !== undefined ? async (m: unknown) => { await new Promise((r) => setTimeout(r, o.keepReplyMs)); await reply(m); } : reply));
+    }
     if (frames.add(ch, meta ?? ch.meta) !== undefined) servePanel(ch, () => fs);
   });
   const picks: World["picks"] = {};

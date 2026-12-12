@@ -53,6 +53,8 @@ export class Frames {
       } else if (m.op === "keep" && typeof (m as { name?: unknown }).name === "string" && bytes !== undefined) {
         this.#pending.set(frame.app, { name: (m as { name: string }).name, bytes, at: this.#now() });
         void reply?.({ ok: true });
+        // A frame that is ready and clean takes it at once.
+        void this.deliver(frame);
       } else if (m.op === "mine" && typeof m.nonce === "string") {
         this.#claims.get(m.nonce)?.(frame);
       }

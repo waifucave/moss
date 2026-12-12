@@ -193,6 +193,35 @@ describe.each([["vectorcraft", "svg", svgFile], ["pdfcraft", "pdf", pdfFile]] as
       globalThis.fetch = realFetch;
     }
   });
+
+  test("a host that is slow to hold the file (over a second) loses nothing: the editor restarts only after it answered, and B opens", async () => {
+    const a1 = mk("A");
+    const b1 = mk("B");
+    let w: Awaited<ReturnType<typeof world>> | undefined;
+    const restartedAt: number[] = [];
+    let answeredAt = 0;
+    w = await world(appId, { [`home/S/A.${ext}`]: a1 }, { keepReplyMs: 1300, reload: () => { restartedAt.push(Date.now()); w!.craft.docs.splice(0); void w!.editor.refresh(); } });
+    await w.tool("CreativeOpen", { path: `home/S/A.${ext}`, app: appId === "pdfcraft" ? "pdf" : "vector" });
+    w.craft.edit("+edit");
+    await w.editor.refresh();
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(b1)) as never;
+    try {
+      w.picks.open = { name: `B.${ext}`, token: "tok", size: b1.length };
+      const opening = w.ctl.open();
+      for (let i = 0; i < 200 && w.ctl.view.sheet === undefined; i++) await new Promise((r) => setTimeout(r, 5));
+      w.ctl.answerSheet(true);
+      await opening;
+      answeredAt = Date.now();
+      for (let i = 0; i < 800 && (w.craft.docs.map((d) => d.title).join() !== `B.${ext}` || w.ctl.view.name !== `B.${ext}`); i++) await new Promise((r) => setTimeout(r, 10));
+      expect(restartedAt).toHaveLength(1);
+      expect(restartedAt[0]!).toBeGreaterThanOrEqual(answeredAt - 5);
+      expect(w.craft.docs.map((d) => d.title)).toEqual([`B.${ext}`]);
+      expect(w.ctl.view.name).toBe(`B.${ext}`);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
 });
 
 describe("vector: never saved in place, Save as to .svg only", () => {
@@ -204,7 +233,11 @@ describe("vector: never saved in place, Save as to .svg only", () => {
     await w.editor.refresh();
     const r = await w.editor.open("B.svg", svgFile("B"), true);
     expect(r).toMatchObject({ opened: false, restarting: true });
+    // The open itself restarts nothing: whoever holds the file for the new frame does, after.
     await new Promise((res) => setTimeout(res, 1300));
+    expect(reloads).toBe(0);
+    w.editor.restart(10);
+    await new Promise((res) => setTimeout(res, 50));
     expect(reloads).toBe(1);
   });
 
@@ -446,6 +479,9 @@ describe("pdf: the document's own save, copies, the frame loop", () => {
     const r = await w.editor.open("B.pdf", b0, true);
     expect(r).toMatchObject({ opened: false, restarting: true });
     await tick(1300);
+    expect(reloads).toBe(0);
+    w.editor.restart(10);
+    await tick(50);
     expect(reloads).toBe(1);
     expect(craft.clicks).toEqual([]);
     expect(w.fs.store.get(A)).toEqual(a0);

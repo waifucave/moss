@@ -199,12 +199,16 @@ export class PanelController {
       case "open": {
         if (bytes === undefined) throw new Error("no file came with the open");
         const file = bytes;
-        return reply(await this.#serial(async (): Promise<OpenAnswer> => {
+        const answer = await this.#serial(async (): Promise<OpenAnswer> => {
           // Unsaved work is never replaced unasked, and a waiting open never replaces a document opened after it was asked for.
           if (this.view.dirty && m.discard !== true) return { opened: false, reason: unsavedReason(this.view.name ?? "the open document"), unsaved: true };
           if (m.at !== undefined && this.#openedAt > m.at) return { opened: false, reason: `${this.view.name ?? "another document"} was opened since` };
           return this.#openBytes(m.name, file, m.path !== undefined ? { kind: "path", path: m.path } : undefined, m.discard === true);
-        }));
+        });
+        await reply(answer);
+        // The host holds the file for the frame that comes back once it has this answer; the editor restarts only after it.
+        if (!answer.opened && answer.restarting === true) e.restart();
+        return;
       }
       case "call":
         return reply({ result: await e.call(m.method, m.args) });
@@ -279,8 +283,10 @@ export class PanelController {
             try {
               await this.#channel!.request({ op: "keep", name: g.name, at: (this.#o.now ?? Date.now)() }, bytes);
               this.#update({ note: { text: `Opening ${g.name} in a restarted editor…` } });
+              // Only now, with the host holding the file, does the editor restart.
+              this.#o.editor.restart(100);
             } catch (e) {
-              this.#update({ note: { text: `${g.name} wasn't opened: ${message(e)}`, error: true } });
+              this.#update({ note: { text: `${g.name} wasn't opened, and the unsaved changes are kept: ${message(e)}`, error: true } });
             }
           }
         } else this.#update({ note: { text: `${g.name} wasn't opened: ${r.reason}.` } });
