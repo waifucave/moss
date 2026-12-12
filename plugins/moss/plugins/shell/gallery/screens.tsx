@@ -133,15 +133,20 @@ function Screen({ config }: { config: ScreenConfig }) {
     const words = config.pressSend;
     if (words === undefined) return;
     let press: ReturnType<typeof setTimeout> | undefined;
-    const timer = setTimeout(() => {
-      const box = holder.current?.querySelector<HTMLTextAreaElement>(".cl-composer textarea");
-      if (!box) return;
-      // The same typing and the same click a person makes: React hears the input event, and Send is the composer's own button.
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(box, words);
-      box.dispatchEvent(new Event("input", { bubbles: true }));
-      press = setTimeout(() => holder.current?.querySelector<HTMLButtonElement>('.cl-composer button[aria-label="Send"]')?.click(), 50);
-    }, 800);
-    return () => { clearTimeout(timer); if (press !== undefined) clearTimeout(press); };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // The composer comes when its plugin has drawn: looked for every 200 ms (for up to 10 s), then typed into and sent once.
+    const attempt = (left: number): void => {
+      timer = setTimeout(() => {
+        const box = holder.current?.querySelector<HTMLTextAreaElement>(".cl-composer textarea");
+        if (!box) { if (left > 0) attempt(left - 1); return; }
+        // The same typing and the same click a person makes: React hears the input event, and Send is the composer's own button.
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(box, words);
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+        press = setTimeout(() => holder.current?.querySelector<HTMLButtonElement>('.cl-composer button[aria-label="Send"]')?.click(), 50);
+      }, 200);
+    };
+    attempt(50);
+    return () => { if (timer !== undefined) clearTimeout(timer); if (press !== undefined) clearTimeout(press); };
   }, [config.pressSend]);
   return (
     <div ref={holder} style={{ display: "contents" }}>

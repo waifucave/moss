@@ -31,6 +31,11 @@ describe("the engine's refusal of a send", () => {
     const err = await sendError(refusing(-32013, OFF, "computer_offline"));
     expect(err.message).toBe(`${ENGINE_SAID}${OFF}`);
   });
+  test("a session another computer runs is passed on as the engine's words (send it there)", async () => {
+    const ELSEWHERE = "Not delivered: Docs site study notes runs on Studio; send it there.";
+    const err = await sendError(refusing(-32600, ELSEWHERE, "not_main"));
+    expect(err.message).toBe(`${ENGINE_SAID}${ELSEWHERE}`);
+  });
   test("a long sentence is cut, one line, with no control characters", () => {
     const said = engineSentence(new RpcCallError(-32600, `Not\u0007 delivered:\n${"x ".repeat(400)}`, { code: "refused" }));
     expect(said).toBeDefined();

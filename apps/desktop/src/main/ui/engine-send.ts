@@ -10,9 +10,10 @@ import { RpcCallError } from "../protocol/client";
 export const ENGINE_SAID = "the engine said: ";
 
 /** The engine's error codes (a contract's `code`, carried in the answer's `data.code`) whose message is a sentence for the person:
- *  `refused` and `computer_offline` ("Not delivered: Studio is off"), `bot_asleep` (no link to the bot's computer) and `closed` (the
- *  agent's session has ended). Every other code (`invalid`, `failed`, an internal error, a timeout…) is not shown. */
-const PERSON_CODES: ReadonlySet<string> = new Set(["refused", "computer_offline", "bot_asleep", "closed"]);
+ *  `refused` and `computer_offline` ("Not delivered: Studio is off"), `bot_asleep` (no link to the bot's computer), `closed` (the
+ *  agent's session has ended) and `not_main` ("Not delivered: <session> runs on Studio; send it there."). Every other code (`invalid`,
+ *  `failed`, an internal error, a timeout…) is not shown. */
+const PERSON_CODES: ReadonlySet<string> = new Set(["refused", "computer_offline", "bot_asleep", "closed", "not_main"]);
 
 const MAX = 240;
 
