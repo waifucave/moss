@@ -209,7 +209,7 @@ export class BrowserService {
 
   /** `browser.stream`: this computer's tab as video to another device (`device`, the caller's own, from its link), or
    *  that stream stopped. Streaming only looks at the tab, so a tab the person holds streams too. */
-  async stream(caller: BrowserCaller, id: string, args: { on: boolean; maxKbps?: number; codecs?: StreamCodec[]; window?: number }, device: string): Promise<{ stream?: string; window?: number }> {
+  async stream(caller: BrowserCaller, id: string, args: { on: boolean; maxKbps?: number; codecs?: StreamCodec[]; window?: number }, device: string): Promise<{ stream?: string; window?: number; relayed?: true; mode?: "stills" }> {
     this.entry(caller, id, { lookOnly: true });
     // Another computer's session streams to its own device only: the one on the authenticated link its call came on.
     if (caller.kind === "agent" && caller.device !== undefined && caller.device !== device) {
@@ -224,8 +224,9 @@ export class BrowserService {
       return {};
     }
     const started = await this.streams.start({ tab: id, device, ...(args.maxKbps !== undefined ? { maxKbps: args.maxKbps } : {}), ...(args.codecs !== undefined ? { codecs: args.codecs } : {}), ...(args.window !== undefined ? { window: args.window } : {}) });
-    // The window is told only to a receiver that asked for one: an older one's answer is as it was.
-    return args.window === undefined ? { stream: started.stream } : started;
+    // The window is told only to a receiver that asked for one, and `relayed`/`mode` only on a relayed link: an older
+    // receiver's answer is as it was.
+    return { stream: started.stream, ...(args.window !== undefined ? { window: started.window } : {}), ...(started.mode !== undefined ? { relayed: true as const, mode: started.mode } : {}) };
   }
 
   /** A streamed tab's chunk from the app (lane E's carriage of the app's `streamData`), or from the headless shell. */

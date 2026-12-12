@@ -220,7 +220,12 @@ export const BROWSER_METHODS = {
      *  `window` asks for more frames in flight before the sender waits for an ack (default 2, at most 8: a longer
      *  round trip needs a larger one, as the frame rate is about window/RTT). A receiver that doesn't send it gets 2, as
      *  before; the answer's `window` and the link stream's `meta.window` say what the sender uses. It applies to the
-     *  stream this call starts: a stream already running for the tab and the device keeps its window. */
+     *  stream this call starts: a stream already running for the tab and the device keeps its window.
+     *  On a link that runs through a relay (the link's path is `relay`) there is no video: whatever `codecs` and
+     *  `maxKbps` say, the stream is whole JPEG pictures about once a second, scaled to at most 960 px wide, sent when the
+     *  page changed and at least every 5 s, and the answer says `relayed: true, mode: "stills"` (so does the link
+     *  stream's `meta`). A stream that starts on a direct link and then falls back to a relay becomes stills too, as a
+     *  new jpeg config on the same link stream. The viewer says "Connected through a slow relay: video is not available". */
     name: "browser.stream", owner: "L", roles: ["remote", "peer"], capability: "browser",
     params: z.object({
       id: utf16(128, 1),
@@ -229,7 +234,12 @@ export const BROWSER_METHODS = {
       codecs: z.array(z.enum(["h264", "vp8", "jpeg"])).min(1).max(3).optional(),
       window: z.number().int().min(1).max(64).optional(),
     }),
-    result: z.object({ stream: utf16(128).optional(), window: z.number().int().positive().optional() }),
+    result: z.object({
+      stream: utf16(128).optional(), window: z.number().int().positive().optional(),
+      /** The link to this device runs through a relay, so the stream is `mode: "stills"`, not video. Absent otherwise: an
+       *  older receiver ignores both. */
+      relayed: z.literal(true).optional(), mode: z.literal("stills").optional(),
+    }),
     doc: "Streams a tab to another device as video on a link stream of its own (S7 edit 3).",
   }),
   browserStreamData: defineMethod({

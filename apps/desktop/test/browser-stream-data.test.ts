@@ -4,6 +4,7 @@
 // request is a function the test answers.
 import { describe, expect, test } from "bun:test";
 import { BROWSER_METHODS } from "@waifucave/moss-protocol";
+import { streamCommandOf } from "../src/main/browser/stream-command";
 import { TabFrameSender, TabVideoSender, VIDEO_FAILS_MAX, VIDEO_FRAME_MAX_BYTES, VIDEO_IN_FLIGHT_MAX, tabStreamData, type HostStreamDataParams, type HostTabFrameParams } from "../src/main/browser/frame-sender";
 
 const config = { kind: "config" as const, codec: "h264" as const, width: 1280, height: 800, codecString: "avc1.42E028" };
@@ -103,5 +104,14 @@ describe("a tab's video to the engine", () => {
     sender.chunk("bs_1", config);
     await tick();
     expect(sent).toHaveLength(after + 1);
+  });
+});
+
+describe("the stream command's width for stills", () => {
+  const on = (extra: Record<string, unknown>) => ({ id: "t1", command: { kind: "stream", stream: "bs_1", on: true, codecs: ["jpeg"], ...extra } });
+  test("a width is taken as given and an old command is as it was; a width that is no size is no command", () => {
+    expect(streamCommandOf(on({ maxKbps: 120, maxWidth: 960 }))).toEqual({ id: "t1", command: { kind: "stream", stream: "bs_1", on: true, maxKbps: 120, codecs: ["jpeg"], maxWidth: 960 } });
+    expect(streamCommandOf(on({}))).toEqual({ id: "t1", command: { kind: "stream", stream: "bs_1", on: true, codecs: ["jpeg"] } });
+    for (const bad of [0, 10, 960.5, "960", 99_999]) expect(streamCommandOf(on({ maxWidth: bad }))).toBeUndefined();
   });
 });
