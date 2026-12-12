@@ -1266,14 +1266,38 @@ export class Probe {
     f("storage", `backend=${json(inf0?.storage?.backend, 40)} persisted=${json(inf0?.storage?.persisted, 10)} workers=${json(inf0?.workers, 200)} frameWorkers=${json(inf0?.frameWorkers, 200)} gpu=${json(inf0?.gpu, 80)} webgpu=${json(inf0?.webgpu, 10)} serviceWorker=${json(inf0?.serviceWorker, 10)}`);
     await mem("ready");
 
-    // A fresh document asked to open a project an earlier pass saved: its media are not here.
+    // A fresh document asked to open the project an earlier pass saved. With the clip added first (as in a session that has its media), or not.
     if (o.reopen !== undefined) {
       const bytes = b64ToBytes(o.reopen.b64);
       f("reopen.facts", fcprojFacts(bytes).text);
+      const flags = async (label: string): Promise<void> => {
+        const sx = await ex("project.summary");
+        const it = (sx.ok && Array.isArray(sx.res?.items) ? sx.res.items : []).filter((i: any) => /clip2?\.webm/i.test(String(i?.name)));
+        f(`reopen.flag.${label}`, it.length ? it.map((i: any) => `${i.name}#${i.id} missing=${i.missing}`).join(" ") : "no clip item in the summary");
+      };
+      const inTable = async (): Promise<string> => (await listing()).map((x) => `${x.path}:${x.size}`).join(" | ") || "empty";
+      f("reopen.table_at_start", await inTable());
+      if (o.clip !== undefined) {
+        const cb = b64ToBytes(o.clip.b64);
+        for (const nm of ["clip.webm", "clip2.webm"]) { try { f(`reopen.addFile.${nm}`, json(await within(Promise.resolve(ed.addFile(new File([cb as BlobPart], nm), nm)), 30_000, "addFile"), 100)); } catch (e) { f(`reopen.addFile.${nm}`, `ERROR ${errText(e)}`); } await sleep(1200); }
+      }
+      f("reopen.table_after_clip", await inTable());
       const t = performance.now();
       try { f("reopen.addFile", `${json(await within(Promise.resolve(ed.addFile(new File([bytes as BlobPart], o.reopen.name), o.reopen.name)), 60_000, "addFile"), 200)} after ${Math.round(performance.now() - t)} ms`); } catch (e) { f("reopen.addFile", `ERROR ${errText(e)}`); }
+      await flags("at_open");
       await sleep(4000);
-      for (const [label, x] of [["project.summary", await ex("project.summary")], ["jobs.list", await ex("jobs.list")], ["editor.state", await ex("editor.state")]] as [string, { ok: boolean; res?: any; err?: string }][]) f(`reopen.${label}`, show(x, 900));
+      await flags("after_4s");
+      f("reopen.jobs.list", show(await ex("jobs.list"), 500));
+      const ck = await ex("footage.check", { wait: true }, 60_000); f("reopen.footage_check", show(ck, 400));
+      await flags("after_check");
+      const stills: Record<string, Uint8Array | undefined> = {};
+      for (const comp of ["FlaggedClip", "OnlineClip"]) {
+        const x = await req("render.frame", { comp, time: 1, base64: true }, 60_000);
+        stills[comp] = x.ok && typeof x.res?.png === "string" ? b64ToBytes(x.res.png) : undefined;
+        f(`reopen.still.${comp}`, x.ok ? `PNG ${stills[comp]?.length ?? "none"} ${x.res?.width}x${x.res?.height}` : `ERROR ${x.err}`);
+      }
+      if (stills.FlaggedClip && stills.OnlineClip) f("reopen.same_picture", comparePx(await pixelsOf(stills.FlaggedClip), await pixelsOf(stills.OnlineClip)));
+      f("reopen.project.summary", show(await ex("project.summary"), 700));
       await info("after_reopen");
       return;
     }
@@ -1330,6 +1354,7 @@ export class Probe {
     }
     if (clip !== undefined) {
       f("clip", `${clip.name} ${clip.bytes.length} bytes made by ${clip.tool}`);
+      if (clip.bytes.length < 200_000) r.clipB64 = btoa(Array.from(clip.bytes).reduce((acc, b) => acc + String.fromCharCode(b), ""));
       const t = performance.now();
       try { f("addFile.media", `${json(await within(Promise.resolve(ed.addFile(new File([clip.bytes as BlobPart], clip.name), clip.name)), 60_000, "addFile"), 200)} after ${Math.round(performance.now() - t)} ms`); } catch (e) { f("addFile.media", `ERROR ${errText(e)}`); }
       await sleep(3000);
@@ -1372,6 +1397,65 @@ export class Probe {
       } else f("inplace.after_open_and_save", "NOT MEASURED: no bytes after the second save");
     }
 
+    // The media flag: the reopened project's clip item says missing although /clip.webm is in the table. Does a check, a render or a relink change that?
+    const clipItem = async (label: string): Promise<any> => {
+      const sx = await ex("project.summary");
+      const it = (sx.ok && Array.isArray(sx.res?.items) ? sx.res.items : []).filter((i: any) => /clip2?\.webm/i.test(String(i?.name)));
+      f(`media.flag.${label}`, it.length ? it.map((i: any) => `${i.name}#${i.id} missing=${i.missing}`).join(" ") : "no clip item in the summary");
+      return it;
+    };
+    const stillOf = async (comp: string, label: string): Promise<Uint8Array | undefined> => {
+      const x = await req("render.frame", { comp, time: 1, base64: true }, 60_000);
+      const png = x.ok && typeof x.res?.png === "string" ? b64ToBytes(x.res.png) : undefined;
+      f(`media.still.${label}`, x.ok ? `${comp}: ${png ? `PNG ${png.length} bytes ${x.res.width}x${x.res.height}` : json(x.res, 200)}` : `${comp}: ERROR ${x.err}`);
+      return png;
+    };
+    const colours = async (png: Uint8Array | undefined): Promise<string> => {
+      const px = png ? await pixelsOf(png) : undefined;
+      if (px === undefined) return "not decodable";
+      const seen2 = new Map<number, number>();
+      for (let i = 0; i < px.px.length; i += 4) { const k = (px.px[i]! >> 4) << 8 | (px.px[i + 1]! >> 4) << 4 | (px.px[i + 2]! >> 4); seen2.set(k, (seen2.get(k) ?? 0) + 1); }
+      const tot = px.w * px.h;
+      return `${[...seen2.values()].filter((n) => n > tot * 0.01).length} colours over 1% (16 levels per channel), ${px.w}x${px.h}`;
+    };
+    /** Two comps, one using each of two clip items, rendered at the same time: the same picture means the render read the clip. */
+    const mediaTest = async (tag: string, a: { item: string; comp: string }, b?: { item: string; comp: string }): Promise<void> => {
+      for (const side of [a, ...(b ? [b] : [])]) {
+        const c = await ex("comp.new", { name: side.comp, width: 320, height: 240, frameRate: 15, duration: 4 });
+        const l = await ex("layer.addItem", { item: side.item });
+        f(`media.${tag}.${side.comp}`, `comp.new -> ${show(c, 160)}; layer.addItem {item:"${side.item}"} -> ${show(l, 200)}`);
+        const used = await ex("project.usedIn", { item: side.item }); f(`media.${tag}.${side.comp}.usedIn`, show(used, 300));
+      }
+      const pa = await stillOf(a.comp, `${tag}_${a.comp}`);
+      f(`media.${tag}.${a.comp}.picture`, await colours(pa));
+      if (b) {
+        const pb = await stillOf(b.comp, `${tag}_${b.comp}`);
+        f(`media.${tag}.${b.comp}.picture`, await colours(pb));
+        if (pa && pb) f(`media.${tag}.same_picture`, `${comparePx(await pixelsOf(pa), await pixelsOf(pb))} (the same picture means a render of the flagged item read the clip; a different one means it drew the offline slate)`);
+      }
+    };
+    const mediaExperiment = async (tag: string): Promise<void> => {
+      await clipItem(`${tag}_start`);
+      const ff = await ex("file.findMissing", { what: "footage" }); f(`media.${tag}.findMissing`, show(ff, 500));
+      const ck = await ex("footage.check", { wait: true }, 60_000); f(`media.${tag}.footage_check`, show(ck, 400));
+      const jl = await ex("jobs.list"); f(`media.${tag}.jobs`, show(jl, 400));
+      await clipItem(`${tag}_after_check`);
+      // A second item of the same bytes, added now: the online reference.
+      if (clip !== undefined) {
+        try { f("media.addFile.clip2", json(await within(Promise.resolve(ed.addFile(new File([clip.bytes as BlobPart], "clip2.webm"), "clip2.webm")), 30_000, "addFile"), 100)); } catch (e) { f("media.addFile.clip2", `ERROR ${errText(e)}`); }
+        await sleep(2500);
+      }
+      await clipItem(`${tag}_with_clip2`);
+      await mediaTest(tag, { item: "clip.webm", comp: "FlaggedClip" }, { item: "clip2.webm", comp: "OnlineClip" });
+      // Reload the flagged item from the table, as Relink / Reload would.
+      const rl = ids.filter((c) => /relink|reload|replaceFootage|findMissing/i.test(c)).slice(0, 8);
+      f(`media.${tag}.relink_commands`, rl.join(" ") || "none in the list");
+      for (const c of rl.filter((x) => /reload|relink/i.test(x)).slice(0, 3)) { const x = await ex(c, {}, 30_000); f(`media.${tag}.${c}`, show(x, 300)); }
+      await clipItem(`${tag}_after_relink`);
+      // The project as it stands, saved for a fresh document.
+      try { await within(Promise.resolve(ed.saveToBrowser("/probe-final.ecproj")), 60_000, "saveToBrowser"); const fb = await fileBytes("/probe-final.ecproj"); if (fb !== undefined && fb.length < 1_500_000) { r.fcproj = btoa(Array.from(fb).reduce((acc, b) => acc + String.fromCharCode(b), "")); f(`media.${tag}.saved_final`, `${fb.length} bytes`); } } catch (e) { f(`media.${tag}.saved_final`, `ERROR ${errText(e)}`); }
+    };
+
     // Renders that work in the browser build: a still, then each output of the Render Queue (worker or page), each timed and read back from the file table or the intercepted download.
     const still = async (): Promise<void> => {
       const t = performance.now();
@@ -1381,41 +1465,46 @@ export class Probe {
       f("render.still", x.ok ? `render.frame -> ${png ? `PNG ${png.length} bytes magic=${JSON.stringify(ascii(png, 8))} ${x.res.width}x${x.res.height}` : json(x.res, 300)} in ${took} ms` : `render.frame ERROR ${x.err} after ${took} ms`);
     };
     await this.guard("eff.still", still);
+    const scalars = (o2: any): string => json(Object.fromEntries(Object.entries(o2 ?? {}).filter(([k, v]) => k !== "output" && k !== "settings" && (typeof v !== "object" || v === null || k === "last_timing"))), 900);
     const renderOne = async (label: string, params: Record<string, unknown>, ext: RegExp, maxMs: number): Promise<void> => {
       const before = new Set((await listing()).map((x) => x.path));
       const downloadsBefore = this.cap.downloads.length;
       const tAdd = performance.now();
-      const clr = await ex("renderQueue.clear"); if (clr.ok) f(`render.${label}.clear`, show(clr, 160));
       const add = await req("ui.menu.invoke", { id: "renderQueue.add", params }, 30_000);
-      f(`render.${label}.add`, `${json(params, 120)} -> ${show(add, 400)}`);
+      f(`render.${label}.add`, `${json(params, 120)} -> item ${json(add.res?.id, 10)} comp ${json(add.res?.compName, 40)} frames ${json(add.res?.frames, 10)} ${add.ok ? "" : `ERROR ${add.err}`}`);
       if (!add.ok) { f(`render.${label}`, `NOT rendered: the queue refused the item (${add.err})`); return; }
+      const itemId = add.res?.id;
       const t0r = performance.now();
       const go = await ex("renderQueue.render", { wait: false }, 30_000);
-      f(`render.${label}.start`, show(go, 400));
       if (!go.ok) { f(`render.${label}`, `NOT rendered: ${go.err}`); return; }
-      const snaps: string[] = [];
-      let last = "", done = false, fileAt: number | undefined, outPath = "";
+      // Done is the queue's own: the item carries `last_timing` (or a status that says done, failed or stopped).
+      let me: any, done = false, lastFrameAt = 0, fileAt: number | undefined, outPath = "";
+      let lastDl = this.cap.downloads.length, shown = 0;
       while (performance.now() - t0r < maxMs && !done) {
-        await sleep(250);
+        await sleep(200);
         const ql = await ex("renderQueue.list", {}, 10_000);
-        const txt = show(ql, 500);
-        if (txt !== last) { snaps.push(`${Math.round(performance.now() - t0r)}ms ${txt}`); last = txt; }
-        const l = await listing();
-        const fresh = l.find((x) => !before.has(x.path) && ext.test(x.path));
+        me = (ql.ok && Array.isArray(ql.res?.items) ? ql.res.items : []).find((i: any) => i?.id === itemId);
+        if (this.cap.downloads.length !== lastDl) { lastDl = this.cap.downloads.length; lastFrameAt = Math.round(performance.now() - t0r); }
+        const fresh = (await listing()).find((x) => !before.has(x.path) && ext.test(x.path));
         if (fresh !== undefined && fileAt === undefined) { fileAt = Math.round(performance.now() - t0r); outPath = fresh.path; }
-        const hay = ql.ok ? json(ql.res, 4000) : "";
-        done = (fileAt !== undefined || this.cap.downloads.length > downloadsBefore) && !/rendering|queued|running/i.test(hay);
-        if (/fail|error/i.test(hay) && /"status"\s*:\s*"(failed|error)/i.test(hay)) { done = true; }
+        if (me !== undefined && performance.now() - t0r > shown + 15_000) { shown += 15_000; f(`render.${label}.progress`, `${Math.round(performance.now() - t0r)}ms ${scalars(me)}`); }
+        done = me !== undefined && (me.last_timing !== undefined || /done|finish|fail|error|cancel|stopp/i.test(String(me.status ?? me.state ?? "")));
       }
-      const took = Math.round(performance.now() - t0r);
-      f(`render.${label}.queue_states`, snaps.slice(0, 6).join(" | ") || "none");
+      const tDone = Math.round(performance.now() - t0r);
+      await sleep(1500);
+      f(`render.${label}.queue_item_at_end`, `${done ? "the queue's own done state" : "NOT done"} at ${tDone} ms; ${scalars(me)}`);
+      const mine = this.cap.downloads.slice(downloadsBefore);
+      const frames = mine.filter((d) => /_\d{3,}\.[a-z]+$/i.test(d.name));
+      f(`render.${label}.downloads`, `${mine.length} downloads: ${frames.length} frame files${frames.length ? ` (first ${frames[0]!.name}, last ${frames[frames.length - 1]!.name})` : ""}, ${mine.filter((d) => /\.zip$/i.test(d.name)).length} zips; the last download arrived at ${lastFrameAt} ms; names ${[...new Set(mine.map((d) => d.name.replace(/\d+/g, "#")))].slice(0, 8).join(" ")}`);
+      const log = mine.find((d) => /RenderLog\.txt$/i.test(d.name)) ?? undefined;
+      const logText = log ? new TextDecoder().decode(log.bytes) : me?.logPath ? await fileBytes(String(me.logPath)).then((b) => (b ? new TextDecoder().decode(b) : undefined)) : undefined;
+      if (logText !== undefined) f(`render.${label}.render_log`, logText.replace(/\s+/g, " ").slice(0, 1400));
       let out = outPath ? await fileBytes(outPath) : undefined;
-      const dl = this.cap.downloads.slice(downloadsBefore).find((d) => ext.test(d.name));
+      const dl = mine.find((d) => ext.test(d.name));
       if (out === undefined && dl !== undefined) out = dl.bytes;
-      if (label === "gif" && out !== undefined) { r.exportBytes = out.length; r.exportMs = took; }
-      f(`render.${label}`, out !== undefined ? `PRODUCED ${out.length} bytes (${outPath || dl?.name}) magic=${JSON.stringify(ascii(out, 12))} format=${magicOf(out) || "unknown"}; ${took} ms from renderQueue.render to done; setup (clear + add) ${Math.round(t0r - tAdd)} ms; the file first seen at ${fileAt ?? "the download"} ms` : `NOT produced within ${took} ms${done ? " (the queue said it finished)" : " (still running: stopped)"}`);
+      if (label === "gif" && out !== undefined) { r.exportBytes = out.length; r.exportMs = Math.round((me?.last_timing?.wall_seconds ?? tDone / 1000) * 1000); }
+      f(`render.${label}`, out !== undefined ? `PRODUCED ${out.length} bytes (${outPath || dl?.name}) magic=${JSON.stringify(ascii(out, 12))}; the queue finished the item at ${tDone} ms after renderQueue.render (its own wall_seconds ${json(me?.last_timing?.wall_seconds, 12)}); setup ${Math.round(t0r - tAdd)} ms; first file seen at ${fileAt ?? "the download"} ms` : `NOT produced; the queue ${done ? "finished the item" : "did not finish it"} at ${tDone} ms`);
       if (!done) await ex("renderQueue.stop");
-      f(`render.${label}.download_events`, this.cap.downloads.slice(downloadsBefore).map((d) => `${d.name}:${d.bytes.length}`).join(" ") || "none");
     };
     await this.guard("eff.render.gif", () => renderOne("gif", { format: "gif", resolution: 0.25 }, /\.gif$/i, 120_000));
     await mem("after_gif");
@@ -1424,6 +1513,7 @@ export class Probe {
     await this.guard("eff.render.h264", () => renderOne("h264", { format: "h264", resolution: 0.25 }, /\.(mp4|mov)$/i, 60_000));
     f("export_formats", (cap.ok ? json(cap.res?.exportFormats ?? cap.res?.export_formats ?? cap.res, 600) : "app.capabilities failed"));
     await info("at_end");
+    await this.guard("eff.media", () => mediaExperiment("p1"));
     await sleep(2000);
     await mem("idle_at_end");
   }

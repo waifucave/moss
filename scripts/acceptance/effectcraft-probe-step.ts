@@ -368,6 +368,7 @@ export interface ProbeResult {
   edited?: boolean;
   inplaceDone?: boolean;
   fcproj?: string;
+  clipB64?: string;
   exportBytes?: number;
   exportMs?: number;
   framesDecoded?: number;
@@ -406,7 +407,7 @@ const b64 = (b: Uint8Array): string => Buffer.from(b).toString("base64");
 
 // ---- the run's state, kept between the two rows ----
 
-interface ProbeRun { pageRenderer?: { id: number; text: string }; clip?: { name: string; bytes: Uint8Array; tool: string }; fcproj?: string; matrixDone?: boolean; lastShot?: Buffer; session?: string; installed?: boolean; failed?: string; tree: Partial<Record<Kind, TreeFacts>>; disk: Partial<Record<Kind, ReturnType<typeof readDisk>>> }
+interface ProbeRun { clipRecorded?: string; pageRenderer?: { id: number; text: string }; clip?: { name: string; bytes: Uint8Array; tool: string }; fcproj?: string; matrixDone?: boolean; lastShot?: Buffer; session?: string; installed?: boolean; failed?: string; tree: Partial<Record<Kind, TreeFacts>>; disk: Partial<Record<Kind, ReturnType<typeof readDisk>>> }
 const run: ProbeRun = { tree: {}, disk: {} };
 
 const emit0 = (app: string) => (line: string): void => emit(app, line);
@@ -698,7 +699,7 @@ async function drive(ctx: ExampleCtx, kind: Kind, pass: Pass): Promise<ProbeResu
     read: disk.read, serve: disk.serve,
     ...(disk.names?.canvases?.[0] !== undefined ? { canvasId: disk.names.canvases[0].replace(/\[.*$/, "") } : {}),
     open: { name: "unused.png", b64: "" },
-    ...(clip !== undefined ? { clip: { name: clip.name, b64: b64(clip.bytes), tool: clip.tool } } : {}),
+    ...(clip !== undefined ? { clip: { name: clip.name, b64: b64(clip.bytes), tool: clip.tool } } : pass.reopen === true && run.clipRecorded !== undefined ? { clip: { name: "clip.webm", b64: run.clipRecorded, tool: "recorded in p1" } } : {}),
     ...(pass.reopen === true && run.fcproj !== undefined ? { reopen: { name: "probe-from-p1.ecproj", b64: run.fcproj } } : {}),
   };
   emit(kind, `${label}.pass=shim=${pass.shim} webgl=${pass.webgl === true} reopen_a_saved_project=${pass.reopen === true && run.fcproj !== undefined} clip=${clip ? `${clip.name} ${clip.bytes.length}B by ${clip.tool}` : "none (the page records one)"}`);
@@ -747,6 +748,7 @@ async function drive(ctx: ExampleCtx, kind: Kind, pass: Pass): Promise<ProbeResu
   }
   for (const l of consoleFacts(ctx, c0)) emit(kind, `${label}.${l}`);
   if (result?.fcproj !== undefined) { run.fcproj = result.fcproj; delete result.fcproj; }
+  if (result?.clipB64 !== undefined) { run.clipRecorded = result.clipB64; delete result.clipB64; }
   emit(kind, `${label}.result=${JSON.stringify(result ?? null)}`);
   return result;
 }
