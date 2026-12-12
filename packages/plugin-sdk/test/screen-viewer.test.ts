@@ -1,9 +1,9 @@
 // The shared screen viewer (`src/screen-viewer`): frames in and pictures out, acks and keyframe requests, the window, the relayed notice
 // and stills, the key table, pointer points, release on hide, and stop on close. Fakes stand for the decoders, the draw and the uplink.
 import { describe, expect, test } from "bun:test";
-import { SCREEN_RELAY_NOTICE, SCREEN_TEXT_MAX } from "@waifucave/moss-protocol";
+import { SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_RELAY_NOTICE, SCREEN_TEXT_MAX } from "@waifucave/moss-protocol";
 import {
-  displayPoint, encodeAck, encodeInput, FrameReader, macKeyCode, modifierFlags, ScreenViewer, wheelPixels,
+  displayPoint, encodeAck, encodeInput, FRAME_KIND, FrameReader, RELAY_NOTICE, TEXT_MAX, macKeyCode, modifierFlags, ScreenViewer, wheelPixels,
   type Decoders, type Picture, type ViewerOptions, type ViewerState,
 } from "../src/screen-viewer";
 
@@ -72,6 +72,10 @@ function rig(over: Partial<ViewerOptions> = {}, decodeImage?: Decoders["decodeIm
 }
 
 describe("the frame format", () => {
+  test("the constants written here are the protocol's", () => {
+    expect([FRAME_KIND.event, FRAME_KIND.input, TEXT_MAX, RELAY_NOTICE]).toEqual([SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_TEXT_MAX, SCREEN_RELAY_NOTICE]);
+  });
+
   test("a reader cuts frames from bytes that arrive in any pieces, and keeps the timestamp exact", async () => {
     const all = new Uint8Array([...config("h264"), ...key(9007199254740993n), ...ended("stopped", "bye")]);
     const reader = new FrameReader();
@@ -199,7 +203,6 @@ describe("a relayed session", () => {
   test("it says it is relayed and shows stills: every picture is drawn and acknowledged, and nothing stalls the view", async () => {
     const r = rig({ relayed: true, stills: true, window: 1 });
     expect(r.viewer.state).toMatchObject({ relayed: true, stills: true, phase: "waiting" });
-    expect(SCREEN_RELAY_NOTICE).toContain("slow relay");
     r.viewer.feed(config("jpeg", 960, 540));
     r.viewer.feed(key(10n));
     await Promise.resolve(); await Promise.resolve(); await new Promise((d) => setTimeout(d, 0));

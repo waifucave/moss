@@ -8,6 +8,7 @@ import { bridge } from "./bridge";
 import { BotList, type Page } from "./list/BotList";
 import { Conversation } from "./conversation/Conversation";
 import { Strip } from "./cards/CardFrame";
+import { RemoteScreen } from "./panel/RemoteScreen";
 import { SidePanel } from "./panel/SidePanel";
 import { PluginsPage } from "./plugins/PluginsPage";
 import { SettingsPage } from "./settings/SettingsPage";
@@ -34,6 +35,8 @@ export function App() {
   const [view, setView] = useState<MossView>(EMPTY);
   const [page, setPage] = useState<Page | undefined>(undefined);
   const [panel, setPanel] = useState(false);
+  /** Another computer whose screen the side panel shows (Settings' "Watch screen"), if any: it takes the panel's place while it is open. */
+  const [watching, setWatching] = useState<string | undefined>(undefined);
   /** The bot whose own choices Settings opens on (the side panel's settings button), if any. */
   const [settingsBot, setSettingsBot] = useState<string | undefined>(undefined);
   /** The setup guide: `auto` until the engine's setup says whether it opens by itself; `open` once shown (it stays
@@ -92,7 +95,7 @@ export function App() {
   const strip = !stripShown ? null : <Strip cards={stripCards} botName={(id) => names.get(id)} onOpen={(id) => setPage({ bot: id })} />;
   const banner = CONNECTION_WORDS[view.connection.kind];
   return (
-    <div className={`window${bot !== undefined && panel ? " has-panel" : ""}`}>
+    <div className={`window${watching !== undefined || (bot !== undefined && panel) ? " has-panel" : ""}`}>
       <BotList view={view} page={shown ?? { page: "plugins" }} onPage={(p) => { setSettingsBot(undefined); setPage(p); }} />
       <div className="middle">
         {banner !== "" ? <p className="banner" role="status">{view.connection.reason ?? banner}</p> : null}
@@ -100,7 +103,7 @@ export function App() {
         {view.setup?.signedOut !== undefined && guide !== "open" ? <div className="banner" data-signed-out-banner><SignedOutLine tag={view.setup.signedOut} notRunning={view.setup.signedOutWhy === "not-running"} onSignIn={() => { setGuideStep("providers"); setGuide("open"); }} /></div> : null}
         {view.notice !== undefined ? <p className="banner banner--notice" role="status" data-notice>{view.notice}</p> : null}
         {shown !== undefined && "page" in shown && shown.page === "plugins" ? <PluginsPage strip={strip} />
-          : shown !== undefined && "page" in shown && shown.page === "settings" ? <SettingsPage bots={view.bots} strip={strip} pairing={view.pairing} devicesRev={view.devicesRev ?? 0} onSetupGuide={() => { setGuideStep("providers"); setGuide("open"); }} {...(settingsBot !== undefined ? { bot: settingsBot } : {})} />
+          : shown !== undefined && "page" in shown && shown.page === "settings" ? <SettingsPage bots={view.bots} strip={strip} pairing={view.pairing} devicesRev={view.devicesRev ?? 0} onSetupGuide={() => { setGuideStep("providers"); setGuide("open"); }} onWatchScreen={setWatching} {...(settingsBot !== undefined ? { bot: settingsBot } : {})} />
           : bot !== undefined ? <Conversation bot={bot} cards={inConversation} strip={strip} panelOpen={panel} onPanel={() => setPanel((p) => !p)} {...(view.talk !== undefined ? { talk: view.talk } : {})} />
           : <main className="conversation conversation--empty" data-col="conversation">{strip}<p className="muted">{view.pieces.bots === "waiting" ? "Waiting for the engine's bots." : view.botsLoading === true ? "Loading your bots…" : "Make a bot with + to start."}</p></main>}
       </div>
@@ -120,7 +123,8 @@ export function App() {
         />
         </div>
       ) : null}
-      {bot !== undefined && panel ? <SidePanel bot={bot} cardsKey={view.cards.map((c) => c.id).join(",")} onClose={() => setPanel(false)} onSettings={() => { setSettingsBot(bot.id); setPage({ page: "settings" }); }} /> : null}
+      {watching !== undefined ? <RemoteScreen key={watching} computer={watching} onClose={() => setWatching(undefined)} />
+        : bot !== undefined && panel ? <SidePanel bot={bot} cardsKey={view.cards.map((c) => c.id).join(",")} onClose={() => setPanel(false)} onSettings={() => { setSettingsBot(bot.id); setPage({ page: "settings" }); }} /> : null}
     </div>
   );
 }

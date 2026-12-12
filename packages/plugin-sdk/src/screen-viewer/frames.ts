@@ -1,13 +1,19 @@
 // The screen link's frame format, as a viewer reads and writes it (protocol `screen.ts`; the browser stream's header, `packages/core/src/browser/stream.ts`):
 // a 16-byte header (version 1, kind, flags, reserved, an i64 timestamp in microseconds, a u32 payload length), then the payload.
 // Both the MOSS Code plugin and MOSS's window use this one reader and writer.
-import { SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, ScreenControlEvent, type ScreenInput } from "@waifucave/moss-protocol";
+// It imports the protocol's TYPES only: MOSS's window bundles this, and the protocol's root pulls in every schema. The few constants it needs
+// are written here, and a test holds each to the protocol's own.
+import type { ScreenControlEvent, ScreenInput } from "@waifucave/moss-protocol";
 
 export const FRAME_VERSION = 1;
 export const FRAME_HEADER_BYTES = 16;
 /** A frame's payload is at most this: a longer one is a broken stream. */
 export const FRAME_PAYLOAD_MAX = 16 * 1024 * 1024;
-export const FRAME_KIND = { config: 1, frame: 2, ended: 3, ack: 4, event: SCREEN_FRAME_EVENT, input: SCREEN_FRAME_INPUT } as const;
+export const FRAME_KIND = { config: 1, frame: 2, ended: 3, ack: 4, event: 5, input: 6 } as const;
+/** What a viewer says while the session is relayed (`SCREEN_RELAY_NOTICE`). */
+export const RELAY_NOTICE = "Connected through a slow relay: video is not available";
+/** The most text one `text` input carries, in UTF-16 code units (`SCREEN_TEXT_MAX`). */
+export const TEXT_MAX = 1024;
 /** An ack's flags bit 0: "I need a keyframe". A frame's flags bit 0: it is a keyframe. */
 export const FLAG_KEYFRAME = 1;
 
@@ -65,8 +71,24 @@ function parse(kind: number, flags: number, timestamp: bigint, payload: Uint8Arr
     return { kind: "ended", ended: typeof e?.message === "string" ? { reason, message: e.message.slice(0, 200) } : { reason } };
   }
   if (kind === FRAME_KIND.event) {
-    const parsed = ScreenControlEvent.safeParse(json(payload));
-    return parsed.success ? { kind: "event", event: parsed.data } : undefined;
+    const event = controlEvent(json(payload));
+    return event === undefined ? undefined : { kind: "event", event };
+  }
+  return undefined;
+}
+
+const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+/** A cursor event as the protocol's `ScreenControlEvent` says it, or undefined for anything else. */
+function controlEvent(v: unknown): ScreenControlEvent | undefined {
+  const e = v as Record<string, unknown> | undefined;
+  if (e === undefined || e === null || typeof e.shapeId !== "string" || e.shapeId.length > 128) return undefined;
+  if (e.ev === "cursor") return num(e.x) && num(e.y) ? { ev: "cursor", x: e.x, y: e.y, shapeId: e.shapeId } : undefined;
+  if (e.ev === "cursorShape") {
+    const h = e.hotspot as Record<string, unknown> | undefined;
+    return typeof e.png === "string" && e.png.length <= 2 * 1024 * 1024 && h !== undefined && h !== null && num(h.x) && num(h.y)
+      ? { ev: "cursorShape", shapeId: e.shapeId, png: e.png, hotspot: { x: h.x, y: h.y } }
+      : undefined;
   }
   return undefined;
 }

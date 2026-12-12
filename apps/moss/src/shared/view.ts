@@ -2,6 +2,7 @@
 // states and names, never a sealed card's text and never markup. The window draws it with React text nodes only. Types
 // alone, shared by the main process and the window (no Node, no DOM).
 import type { ActivityState, BotFace, ToolAvailability } from "@waifucave/moss-protocol";
+import type { RemoteScreenPort } from "./remote-screen";
 import type { TabTakeOver } from "./take-over";
 
 /** A face's pinned traits (§6.9, lane BT's record): shape, colour, eyes and temper, each optional, the rest from the name. */
@@ -294,7 +295,7 @@ export interface SettingsView {
   /** The keys and sign-ins of the plugins that have any (models, voices): their state, never a key. */
   signIns: { pluginId: string; name: string; index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[] | "waiting";
   /** The approval level of each computer (this one first). */
-  computers: { name: string; level: string }[] | "waiting";
+  computers: { name: string; level: string; /** This computer: its own screen is not watched from itself. */ self?: true }[] | "waiting";
   devices: { id: string; name: string; kind: string; here?: boolean; online?: boolean; lastSeen?: number }[] | "waiting";
 }
 
@@ -475,6 +476,8 @@ export interface MossBridge {
   pictureInput(kind: "pointer" | "key" | "wheel"): void;
   /** Taking a bot's browser tab over from the side panel (the owner's ruling of 2026-12-10). Absent: every picture is watch only. */
   takeOver?: TabTakeOver;
+  /** Watching and driving another of the person's computers from the side panel. Absent: the panel offers no remote screen. */
+  remoteScreen?: RemoteScreenPort;
   models(): Promise<ModelRow[] | { waiting: true }>;
   /** The setup guide: the home's setup as the engine has it now, the model providers to add, a provider's terms opened in
    *  the person's browser by main, the default model picked, and the guide skipped (the engine's, for both apps). */

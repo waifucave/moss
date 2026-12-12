@@ -5,11 +5,11 @@
 //     (the display's size changed, or a relay turned the video into stills) drops the decoder and waits for a keyframe.
 //   * Acks. Every frame is acknowledged once, in the order it arrived, when it has been decoded or dropped (the computer keeps
 //     at most `window` frames unacknowledged). A decode error or a dropped delta asks for a keyframe (flags bit 0), once.
-//   * A relayed session shows `SCREEN_RELAY_NOTICE` (`state.relayed`) and its stills; it never waits on video.
+//   * A relayed session shows the relay notice (`RELAY_NOTICE`) (`state.relayed`) and its stills; it never waits on video.
 //   * Input. Pointer points are the display's own; keys are the computer's virtual key codes; what is held (buttons, keys) is released
 //     when the view is hidden, loses the focus or closes.
-import { SCREEN_TEXT_MAX, type ScreenInput } from "@waifucave/moss-protocol";
-import { encodeAck, encodeInput, FrameReader, type Config, type Ended, type ScreenFrame } from "./frames";
+import type { ScreenInput } from "@waifucave/moss-protocol";
+import { encodeAck, encodeInput, FrameReader, TEXT_MAX, type Config, type Ended, type ScreenFrame } from "./frames";
 import { macKeyCode, modifierFlags } from "./keys";
 
 /** One picture to draw; the viewer closes it once `draw` returned. */
@@ -47,7 +47,7 @@ export type ViewerPhase = "waiting" | "live" | "ended";
 
 export interface ViewerState {
   phase: ViewerPhase;
-  /** The session runs through a relay: it carries stills, and the view says `SCREEN_RELAY_NOTICE`. */
+  /** The session runs through a relay: it carries stills, and the view says the relay notice (`RELAY_NOTICE`). */
   relayed: boolean;
   /** The pictures are stills (always when `relayed`; also when another device's relay made the shared capture stills). */
   stills: boolean;
@@ -476,7 +476,7 @@ export class ScreenViewer {
   /** Text that came without keys (an input method's commit, dictation, an emoji picker): a key press already types its own character. */
   text(text: string): void {
     for (let at = 0; at < text.length;) {
-      let end = Math.min(text.length, at + SCREEN_TEXT_MAX);
+      let end = Math.min(text.length, at + TEXT_MAX);
       // Not between the halves of a surrogate pair.
       if (end < text.length && text.charCodeAt(end - 1) >= 0xd800 && text.charCodeAt(end - 1) <= 0xdbff) end--;
       this.#input({ kind: "text", text: text.slice(at, end) });

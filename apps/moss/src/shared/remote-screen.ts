@@ -1,0 +1,29 @@
+// Watching and driving another of the person's computers from MOSS's side panel (protocol `screen.ts`, `screen.remote.*`): the port the
+// window's bridge serves for it. The window (`window/panel/RemoteScreen.tsx`, the shared viewer of `@waifucave/moss-plugin-sdk/screen-viewer`)
+// decodes, draws and maps the person's input; main (`main/remote-screen.ts`) holds the connection to the engine, starts the session
+// and carries the stream bytes through the engine's window door (`stream.open`, `stream.write`, `stream.ack`, `stream.event`).
+import type { ScreenDisplay } from "@waifucave/moss-protocol";
+
+/** One display of another computer, as `screen.remote.displays` says. */
+export type RemoteDisplay = ScreenDisplay;
+
+export type RemoteDisplays = { ok: true; displays: RemoteDisplay[]; reason?: string } | { ok: false; why: string };
+
+/** A session started: the engine's own id for it, the frames it may have unacknowledged, and whether it is relayed (stills only). */
+export type RemoteWatch = { ok: true; session: string; window: number; relayed: boolean; stills: boolean } | { ok: false; why: string };
+
+/** What MOSS's main process gives the panel for a remote screen. */
+export interface RemoteScreenPort {
+  displays(computer: string): Promise<RemoteDisplays>;
+  watch(computer: string, display: number): Promise<RemoteWatch>;
+  /** The viewer's frames (acks and inputs, the uplink's format), in order; at most 64 KiB a call. */
+  write(session: string, bytes: Uint8Array): Promise<void>;
+  /** The window consumed this many bytes of the session's downlink: the engine may send more. */
+  consumed(session: string, bytes: number): void;
+  /** Ends the session on both computers. */
+  stop(session: string): Promise<void>;
+  /** The downlink's bytes as they arrive. Returns the way to stop listening. */
+  onData(fn: (session: string, bytes: Uint8Array) => void): () => void;
+  /** The session is over without the window asking: the stream ended, the engine stopped it, or the connection to the engine was lost. */
+  onEnd(fn: (session: string, why: string) => void): () => void;
+}

@@ -24,6 +24,7 @@ import { EngineConnection, locateEngine, tokenPath, type ConnectionState } from 
 import { asksAgain, mossInstallGateDeps, releaseBanner, releaseChoice } from "./release";
 import { MossEngine, routineEditOf } from "./engine";
 import { BotTabTakeOver } from "./take-over";
+import { RemoteScreens } from "./remote-screen";
 import { startAccountSignIn } from "./account-sign-in";
 import { PickedAttachments, STORE_FILES_MAX } from "./attachments";
 import { appMenuTemplate, runAppShortcut } from "./app-menu";
@@ -145,6 +146,12 @@ const takeOver = new BotTabTakeOver({
   viewClosed: (stream) => engine.viewStream(stream, false),
 });
 engine.onTab((e) => takeOver.tabEvent(e));
+/** Another computer's screen in the side panel (remote-screen.ts): the engine's window door, bytes to and from the window. */
+const remoteScreens = new RemoteScreens({ request: (method, params, ms) => engine.request(method, params, ms) });
+engine.onStreamEvent((method, params) => remoteScreens.notification(method, params));
+engine.onConnectionLost(() => remoteScreens.connectionLost());
+remoteScreens.onData((session, bytes) => { const w = mainWindow; if (w !== undefined && !w.isDestroyed()) w.webContents.send("moss:screen-data", session, bytes); });
+remoteScreens.onEnd((session, why) => { const w = mainWindow; if (w !== undefined && !w.isDestroyed()) w.webContents.send("moss:screen-end", session, why); });
 takeOver.onHeld((tab, held) => { const w = mainWindow; if (w !== undefined && !w.isDestroyed()) w.webContents.send("moss:take-held", tab, held); });
 /** What the window shows now, as its page said (checked against the bots the engine has). */
 let showing: { bot: string } | { page: string } = { page: "none" };
@@ -512,6 +519,7 @@ async function openWindow(): Promise<BrowserWindow> {
   win.on("closed", () => {
     // The person left with a bot's tab in hand: it is given back, so the bot is told and isn't left waiting.
     void takeOver.releaseAll();
+    void remoteScreens.stopAll();
     record.forget(id);
     talk.cancel();
     if (mainWindow === win) mainWindow = undefined;
@@ -784,6 +792,18 @@ function wireBridge(): void {
     if (tab === undefined || !personPressed(w, "giving a tab back")) return false;
     return takeOver.giveBack(tab);
   });
+  // Another computer's screen (remote-screen.ts): the person's own press on "Watch" starts it, the engine's window door carries it.
+  handle("moss:screen-displays", (_w, a) => remoteScreens.displays(str(a.computer, 200) ?? ""));
+  handle("moss:screen-watch", (w, a) => {
+    const computer = str(a.computer, 200);
+    const display = typeof a.display === "number" && Number.isInteger(a.display) && a.display >= 0 ? a.display : undefined;
+    if (computer === undefined || display === undefined) return { ok: false, why: "No display." };
+    if (!personPressed(w, "watching another computer's screen")) return { ok: false, why: "Watching a screen starts only right after your own click." };
+    return remoteScreens.watch(computer, display);
+  });
+  on("moss:screen-consumed", (_w, a) => { const s = str(a.session, 128); if (s !== undefined && typeof a.bytes === "number") remoteScreens.consumed(s, a.bytes); });
+  handle("moss:screen-write", (_w, a) => { const s = str(a.session, 128); return s !== undefined && a.bytes instanceof Uint8Array ? remoteScreens.write(s, a.bytes) : undefined; });
+  handle("moss:screen-stop", (_w, a) => remoteScreens.stop(str(a.session, 128) ?? ""));
   handle("moss:card-frame", (w, a) => {
     const cardId = str(a.cardId, 64);
     if (cardId === undefined) return undefined;
