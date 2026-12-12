@@ -3,9 +3,8 @@
 # pause (a mirror that refuses a connection for a minute killed jobs with exit 100: "Failed to fetch … Connection failed"). One line says
 # when a retry happened. Usage: scripts/ci/apt-retry.sh update -qq | install -y -qq <packages…>
 #
-# An update on a hosted Ubuntu runner (not in a container) reads ONLY the Ubuntu archive sources: the image's own third-party sources (Microsoft's,
-# Docker's, …) are not ours, and one of them answering 403 failed whole jobs. The sources are not moved or deleted: apt is pointed at a temporary
-# folder that holds copies of the Ubuntu ones (scripts/ci/apt-ubuntu-sources.sh), so nothing on the runner changes and a later step sees the image as it was.
+# An update on a hosted Ubuntu runner (not in a container) first sets aside every apt source that is not the Ubuntu archive (see set_aside below; the
+# filter is scripts/ci/apt-ubuntu-sources.sh), then runs the stock apt-get, so update and install see the same sources.
 # A job that WANTS a third-party source does not use this script for its update. Off a hosted runner this script refuses (it uses sudo).
 set -u
 if [ "${GITHUB_ACTIONS:-}" != true ] || [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ]; then
@@ -16,28 +15,52 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ "$(id -u)" = 0 ]; then SUDO=(); else SUDO=(sudo); fi
 in_container() { [ -e /.dockerenv ] || [ -e /run/.containerenv ]; }
 
-# The apt options that limit an update to the Ubuntu archive; empty in a container, off Ubuntu, or when no Ubuntu source is found (then apt is left as it is).
-only=()
-if ! in_container && [ -f /etc/os-release ] && grep -qx 'ID=ubuntu' /etc/os-release; then
-  tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-  if summary="$(bash "$here/apt-ubuntu-sources.sh" /etc/apt "$tmp")" && [ "${summary#kept 0,}" = "$summary" ]; then
-    chmod -R a+rX "$tmp"
-    only=(-o "Dir::Etc::sourcelist=$tmp/sources.list" -o "Dir::Etc::sourceparts=$tmp/sources.list.d")
-    echo "apt-retry: updates read only the Ubuntu archive ($summary)"
-  else
-    echo "apt-retry: no Ubuntu archive source found in /etc/apt; apt is left as it is"
+# Sets the sources that are not the Ubuntu archive aside, once, for the rest of the job (the runner is thrown away after it, so nothing is restored): the
+# image's own third-party sources (Microsoft's, Docker's, …) are not ours, and one of them answering 403 or "no longer signed" failed whole jobs. A file with
+# no Ubuntu entry is moved to a backup folder; a file with some is rewritten with only those. Update and install then read the same, stock sources.
+# Nothing is touched in a container, off Ubuntu, or when no Ubuntu source is found.
+entries() { grep -Evc '^[[:space:]]*(#|$)' "$1" || true; }
+set_aside() {
+  in_container && return 0
+  [ -f /etc/os-release ] && grep -qx 'ID=ubuntu' /etc/os-release || return 0
+  local tmp summary f name moved=""
+  tmp="$(mktemp -d)"
+  if ! summary="$(bash "$here/apt-ubuntu-sources.sh" /etc/apt "$tmp")" || [ "${summary#kept 0,}" != "$summary" ]; then
+    echo "apt-retry: no Ubuntu archive source found in /etc/apt; apt is left as it is"; rm -rf "$tmp"; return 0
   fi
-fi
-
+  local backup=/var/tmp/apt-sources-set-aside
+  "${SUDO[@]}" mkdir -p "$backup"
+  for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+    [ -f "$f" ] || continue
+    name="${f#/etc/apt/}"; name="${name//\//_}"
+    local kept="$tmp/${f#/etc/apt/}"
+    if [ "$f" != /etc/apt/sources.list ] && [ ! -s "$kept" ]; then
+      "${SUDO[@]}" mv "$f" "$backup/$name"; moved="$moved ${f##*/}"
+    elif [ "$(entries "$f")" != "$(entries "$kept")" ]; then
+      "${SUDO[@]}" cp "$f" "$backup/$name"; "${SUDO[@]}" cp "$kept" "$f"; moved="$moved ${f##*/}(part)"
+    fi
+  done
+  rm -rf "$tmp"
+  [ -z "$moved" ] || echo "apt-retry: sources that are not the Ubuntu archive are set aside:$moved ($summary)"
+}
+# After an update on Ubuntu the Ubuntu indexes must be there; if not, say so plainly instead of an install's "no installation candidate".
+ubuntu_lists_ok() {
+  in_container && return 0
+  [ -f /etc/os-release ] && grep -qx 'ID=ubuntu' /etc/os-release || return 0
+  [ -n "$(find /var/lib/apt/lists -maxdepth 1 \( -name '*ubuntu*InRelease' -o -name '*ubuntu*_Release' \) -size +0 2>/dev/null | head -1)" ]
+}
 apt() { "${SUDO[@]}" env DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 "$@"; }
+# apt's own output is kept and its last lines printed when a try fails (the retry's quiet flag hid the cause once).
+run() { local log rc; log="$(mktemp)"; apt "$@" >"$log" 2>&1; rc=$?; cat "$log"; [ "$rc" = 0 ] || { echo "apt-retry: apt-get $verb output, last 20 lines:"; tail -20 "$log"; }; rm -f "$log"; return "$rc"; }
+[ "$verb" = update ] && set_aside
 status=0
 for try in 1 2 3; do
-  if [ "$verb" = update ]; then apt ${only[@]+"${only[@]}"} "$@"; else apt "$@"; fi && { [ "$try" -gt 1 ] && echo "apt-retry: apt-get $verb worked on try $try"; exit 0; }
+  run "$@" && { [ "$verb" = update ] && ! ubuntu_lists_ok && { echo "::error::apt-retry: apt update finished but no Ubuntu package index is in /var/lib/apt/lists"; exit 1; }; [ "$try" -gt 1 ] && echo "apt-retry: apt-get $verb worked on try $try"; exit 0; }
   status=$?
   echo "apt-retry: apt-get $verb failed (exit $status) on try $try of 3"
   [ "$try" -lt 3 ] || break
   sleep $((try * 15))
   # A failed fetch may be a stale index: look again before installing again (never fatal here).
-  [ "$verb" = install ] && apt ${only[@]+"${only[@]}"} update -qq >/dev/null 2>&1
+  if [ "$verb" = install ]; then set_aside; apt update -qq >/dev/null 2>&1; fi
 done
 exit "$status"
