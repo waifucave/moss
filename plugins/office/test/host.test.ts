@@ -332,7 +332,7 @@ describe("opening and saving", () => {
     const small = new Uint8Array(3 * 1024 * 1024).map((_, i) => (i * 7 + 1) & 0xff);
     const atCap = new Uint8Array(WRITE_ONE_MAX).fill(9);
     const over = new Uint8Array(WRITE_ONE_MAX + 1).fill(9);
-    const files = fakeFiles({ "home/S/Small.xlsx": new Uint8Array(4) });
+    const files = fakeFiles();
     const pair = await channelPair("office", { app: "gridcraft" });
     servePanel(pair.host, () => files);
     // The panel's own Save.
@@ -363,11 +363,11 @@ describe("opening and saving", () => {
   });
 
   test("a single write that fails leaves the original and says Not saved: with the reason", async () => {
-    const old = new TextEncoder().encode("OLD");
+    const old = await pkg("xlsx");
     const files = fakeFiles({ "home/S/a.xlsx": old }, { failWrite: new Error("this computer refused home/S/a.xlsx") });
     const pair = await channelPair("office", { app: "gridcraft" });
     servePanel(pair.host, () => files);
-    const err = await pair.ui.request({ op: "write", to: { kind: "path", path: "home/S/a.xlsx" } }, new Uint8Array(1000)).then(() => "", (e: Error) => e.message);
+    const err = await pair.ui.request({ op: "write", to: { kind: "path", path: "home/S/a.xlsx" } }, old).then(() => "", (e: Error) => e.message);
     expect(err).toBe("this computer refused home/S/a.xlsx");
     expect(files.store.get("home/S/a.xlsx")).toEqual(old);
   });
@@ -589,7 +589,7 @@ describe("the save guard on the host half", () => {
 
   test("a write that fails leaves the old file and the old baseline: the same save is still refused after", async () => {
     const original = await makePackage({ format: "docx", parts: [pic("image1.png", 1)] });
-    const files = fakeFiles({ [PATH]: original }, { failBegin: new Error("disk full") });
+    const files = fakeFiles({ [PATH]: original }, { failWrite: new Error("disk full") });
     const guards = new SaveGuards();
     await guards.record(PATH, original);
     const pair = await channelPair("office", { app: "wordcraft" });
