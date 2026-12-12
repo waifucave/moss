@@ -7,6 +7,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { join } from "node:path";
 import { filesApiRoutes } from "../../src/computers/api";
+import { holdersOfFile } from "../../src/tree/holders-of";
 import { PiecedWrites } from "../../src/files-pieced/pieced";
 import { Cluster } from "./cluster-support";
 
@@ -47,7 +48,7 @@ async function begin(files: Routes, bytes: Uint8Array): Promise<string> {
 const commit = (files: Routes, handle: string) => files["files.writeEnd"]!([handle, { commit: true }], who);
 
 /** A PowerShell that opens `file` for reading with sharing Read only (no delete), says READY, holds it `holdMs` (0: until killed). */
-async function holdOpen(file: string, holdMs: number): Promise<{ kill(): void }> {
+async function holdOpen(file: string, holdMs: number): Promise<{ kill(): void; pid: number }> {
   const script = `$f=[IO.File]::Open($env:HELD_FILE,'Open','Read','Read'); [Console]::Out.WriteLine('READY'); [Console]::Out.Flush(); ` +
     (holdMs > 0 ? `Start-Sleep -Milliseconds ${holdMs}; $f.Close()` : "Start-Sleep -Seconds 120");
   const proc = Bun.spawn(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script], { stdout: "pipe", stderr: "ignore", stdin: "ignore", env: { ...process.env, HELD_FILE: file } });
@@ -66,6 +67,10 @@ async function holdOpen(file: string, holdMs: number): Promise<{ kill(): void }>
 }
 
 describe("a pieced write over a file", () => {
+  test("the holder line says 'holder unknown' where Windows can't be asked", () => {
+    expect(holdersOfFile("/no/such/file", "linux")).toBe("holder unknown");
+  });
+
   test("a file read as the Files preview and an editor panel read it (stat, list, whole read in pieces, a text read) is replaced by a pieced write, and no temp is left", async () => {
     const { files, dir, file } = await setup();
     await files["files.stat"]!([PATH], who);
@@ -100,9 +105,17 @@ describe("a pieced write over a file", () => {
     const handle = await begin(files, NEW);
     const held = await holdOpen(file, 0);
     const started = Date.now();
-    const e = await rejection(commit(files, handle));
+    const lines: string[] = [];
+    const was = console.error;
+    console.error = (...a: unknown[]) => { lines.push(a.map(String).join(" ")); };
+    let e: { code?: string; message?: string } | undefined;
+    try { e = await rejection(commit(files, handle)); } finally { console.error = was; }
     const took = Date.now() - started;
     held.kill();
+    const line = lines.find((l) => l.startsWith("tree: replacing ")) ?? "(no holder line)";
+    console.log(`the engine log line: ${line}`);
+    expect(line).toMatch(/held by .*(powershell|pwsh)/i);
+    expect(line).toContain(`(pid ${held.pid})`);
     console.log(`held open elsewhere: refused after ${took} ms with ${JSON.stringify(e?.message)} (code ${e?.code})`);
     expect(e?.code).toBe("refused");
     expect(e?.message).toContain("open in another program");

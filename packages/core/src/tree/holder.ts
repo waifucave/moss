@@ -53,6 +53,7 @@ import { peerFilesDir } from "../bots/paths";
 import { splitTreePath, treeCallBinding, type TreeChange, type TreeData, type TreeReviewer } from "../contracts/tree";
 import { atOps, type AtOps } from "./at";
 import { checkSegment, foldName, foldPath, hostOs, mayBeShortName } from "./names";
+import { holdersOfFile } from "./holders-of";
 import { fdRealPath, isReparsePoint } from "./nofollow";
 import { FolderWatches, type TreeWatchEvent } from "./watch";
 import { MountGrants } from "./mount-grants";
@@ -951,6 +952,8 @@ export class LocalHolder implements Holder {
         const code = (e as NodeJS.ErrnoException).code ?? "";
         if (code !== "EPERM" && code !== "EACCES" && code !== "EBUSY") throw e;
         if (i >= waits.length) {
+          // Only a line for the engine log, for whoever reads it to see what held the file; the person's sentence is below.
+          console.error(`tree: replacing ${to} was refused (${code}) after ${waits.length} retries; held by ${holdersOfFile(to)}`);
           throw new ContractError("refused", `${shown} is open in another program on this computer, so it can't be replaced now; close it there and try again`, { errno: code });
         }
         await new Promise((r) => setTimeout(r, waits[i]));
