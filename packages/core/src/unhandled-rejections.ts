@@ -30,9 +30,9 @@ export function describeUnhandledRejection(reason: unknown): string {
     const frames = (reason.stack ?? "").split("\n").filter((l) => /^\s+at /.test(l)).slice(0, STACK_FRAMES).map((l) => sanitizeDetail(l.trim()) ?? "at (hidden)");
     return `unhandled rejection: ${name}: ${message}${frames.length > 0 ? ` | ${frames.join(" <- ")}` : ""}`;
   }
-  // Not an error: its kind, and its text only when it is a plain string.
+  // Not an error: only its kind (a string may be anything, a body or a token included, so its text is never said).
   const kind = reason === null ? "null" : typeof reason;
-  return `unhandled rejection: a value that is not an error (${kind})${typeof reason === "string" ? `: ${sanitizeDetail(reason) ?? "(hidden)"}` : ""}`;
+  return `unhandled rejection: a value that is not an error (${kind})`;
 }
 
 /** Installs the guard on this process; calling it again changes nothing. `log` is where the line goes (the engine's

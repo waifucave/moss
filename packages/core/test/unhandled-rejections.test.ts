@@ -90,6 +90,9 @@ describe("a promise rejected with nothing to handle it", () => {
     strayRejection({ authorization: "dummy-value", body: "dummy-body" });
     expect(lines).toHaveLength(2);
     expect(lines[1]).toBe("unhandled rejection: a value that is not an error (object)");
+    strayRejection("dummy-text");
+    expect(lines).toHaveLength(3);
+    expect(lines[2]).toBe("unhandled rejection: a value that is not an error (string)");
   });
 
   test("the status count goes up after one", async () => {
