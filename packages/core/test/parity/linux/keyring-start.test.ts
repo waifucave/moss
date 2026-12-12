@@ -3,8 +3,10 @@
 // prompt on. Each row says what it expects of the engine: that it starts and answers on its socket, says plainly when the saved keys are locked
 // or there is no keyring, and picks the keys up once the keyring opens, with no restart.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { readFileSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { KEYS_LOCKED } from "../../../src/secrets/keyring-ask";
 import { KEYRING_ROWS, Session, headerByte, waitUntil } from "./session";
 
 /** How long a start may take before it is red (a start from source on a runner; the hang this guards against never answers). */
@@ -111,6 +113,40 @@ describe.skipIf(!KEYRING_ROWS)("the engine and a keyring nobody can unlock · li
       await s.stopEngine(engine);
     }, 180_000);
   });
+});
+
+describe.skipIf(!KEYRING_ROWS)("a use of a keyring nobody can unlock, on a desktop session · linux", () => {
+  let display: { display: string; stop: () => void } | null = null;
+  let s: Session;
+  beforeAll(async () => {
+    display = await Session.xvfb(96);
+    s = await Session.open({ secretService: "keyring", ...(display ? { display: display.display } : {}) });
+  });
+  afterAll(async () => { await s?.dispose(); display?.stop(); });
+
+  test("the first use asks the keyring through the normal read and the time limit ends it while the engine keeps serving; the next use is told at once, and nothing is asked again", async () => {
+    const engine = s.startEngine();
+    try {
+      await s.answers(engine, ANSWER_MS);
+      const folder = mkdtempSync(join(tmpdir(), "moss-ask-home-"));
+      let done = false;
+      const child = s.run([process.execPath, join(import.meta.dir, "child-ask.ts"), "4000"], s.engineEnv({ MOSS_HOME: folder, DISPLAY: display?.display ?? ":96" }), 60_000).finally(() => { done = true; });
+      let checks = 0;
+      while (!done) { await s.answers(engine, 5_000); checks++; await Bun.sleep(500); }
+      const r = await child;
+      rmSync(folder, { recursive: true, force: true });
+      console.log(`[parity] keyring: a use on a desktop session, the engine answered ${checks} time(s) meanwhile: ${r.out.split("\n").filter((l) => /"use"|asking it to unlock|stayed locked/.test(l)).map((l) => l.replace(/^\S+\s/, "")).join(" | ")}`);
+      const uses = r.out.split("\n").filter((l) => l.startsWith("{\"use\"")).map((l) => JSON.parse(l) as { use: string; ms: number; said: string });
+      expect(r.timedOut, `the use never returned:\n${r.out}`).toBe(false);
+      expect(uses.map((u) => u.said)).toEqual([KEYS_LOCKED, KEYS_LOCKED]);
+      expect(uses[0]!.ms).toBeLessThan(30_000);
+      expect(uses[1]!.ms).toBeLessThan(2_000);
+      expect(r.out.split("\n").filter((l) => l.includes("asking it to unlock")).length).toBe(1);
+      expect(checks).toBeGreaterThan(0);
+    } finally {
+      await s.stopEngine(engine);
+    }
+  }, 150_000);
 });
 
 describe.skipIf(!KEYRING_ROWS)("the engine with no Secret Service at all · linux", () => {
