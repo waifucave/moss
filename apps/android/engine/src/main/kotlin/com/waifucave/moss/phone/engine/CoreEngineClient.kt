@@ -149,7 +149,7 @@ class CoreEngineClient(
         if (core == null && withContext(Dispatchers.IO) { store.itemCount() } == 0) return null
         val core = coreLocked()
         val mine = withContext(Dispatchers.IO) { core.pairedComputers() }.filter { it.app == coreApp }.maxByOrNull { it.pairedAt } ?: return null
-        val areas = listOf("approvals", "sessions", "bots", "devices", "computers")
+        val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen")
         val c = core.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong()))
         conn = c
         reader = scope.launch { read(c) }
@@ -584,6 +584,16 @@ class CoreEngineClient(
 
     override suspend fun watchableTabs(): List<ViewableTab> = io { c().watchable().map(TabTyped::tab) }
     override suspend fun watchTab(id: String): TabWatching = io { TabWatchImpl(c().watchTab(id, null)) }
+
+    // Watching and driving a display (`screen.displays`, `screen.watch`): the core's `ScreenWatch` is wrapped in `ScreenWatches.kt`.
+    // An engine that doesn't offer them reads as `ScreenNotOffered` (the screens say to update the computer).
+
+    override suspend fun computerDisplays(): ComputerDisplays = io {
+        try { ScreenTyped.displays(c().screenDisplays()) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) }
+    }
+    override suspend fun watchScreen(display: Long): ScreenWatching = io {
+        try { ScreenWatchImpl(c().watchScreen(display.toUInt(), null)) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) }
+    }
 
     // The link
 
