@@ -30,8 +30,8 @@
 // names none); it lives 15 minutes from its LAST use, and the write's end drops it (`tree.ungrant`). A request after it
 // is gone is refused with `reason: "grant_gone"`, so the write can ask for another (its link dropped and came back).
 //
-// A FILE GRANT'S TEMPS: each temp made under a file grant (`tree.create`) is recorded here with its identity (device and
-// inode), and cleared when it is moved over the file or removed. A file grant that ends with temps still recorded (its
+// A FILE GRANT'S TEMPS: each temp made under a file grant (`tree.create`) is recorded here with its identity (device,
+// inode, change time and size, brought up to date after each piece and cut under the grant), and cleared when it is moved over the file or removed. A file grant that ends with temps still recorded (its
 // link dropped, it expired, it was dropped) leaves them as that device's LEFTOVERS, each with the deadline the grant
 // would have had (`MOUNT_GRANT_MAX_MS` from its last use):
 //   * a new file grant from the same device for the same file takes them over (the write goes on after a drop);
@@ -77,7 +77,7 @@ export interface MountGrant {
   file?: readonly string[];
 }
 
-/** A temp made under a file grant: its real path, and `dev:ino` as made. */
+/** A temp made under a file grant: its real path, and `dev:ino:ctimeNs:size` after the writer's last change to it. */
 type Temps = Map<string, string>;
 
 /** A file grant's temps left when it ended, and what is needed to remove them. */
@@ -178,9 +178,11 @@ export class MountGrants {
     return !g.file.includes(real) && g.file.some((f) => this.#fileOrTemp(real, f)) ? real : undefined;
   }
 
-  /** A temp made under file grant `id`, with its identity. */
-  recordTemp(id: string, real: string, ident: string): void {
+  /** A temp made (`create`) or changed under file grant `id`: what it is now (device, inode, change time and size). A
+   *  change records only a temp already recorded under it. */
+  recordTemp(id: string, real: string, ident: string, create = true): void {
     if (!this.#grants.has(id)) return;
+    if (!create && this.#temps.get(id)?.has(real) !== true) return;
     const t = this.#temps.get(id) ?? new Map<string, string>();
     t.set(real, ident);
     this.#temps.set(id, t);

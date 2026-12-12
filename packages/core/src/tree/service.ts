@@ -213,6 +213,19 @@ export class TreeService {
       }));
     };
     const h = opts.holder;
+    /** What a file grant's temp is now: its device, inode, change time and size. A file remade at its path (ext4 gives a
+     *  freed inode number straight back) or changed after the writer's last write differs, and is never removed as it. */
+    const identOf = async (real: string): Promise<string | undefined> => {
+      const st = await lstat(real, { bigint: true }).catch(() => undefined);
+      return st?.isFile() ? `${st.dev}:${st.ino}:${st.ctimeNs}:${st.size}` : undefined;
+    };
+    /** After a change to a file grant's temp under it (create, a piece, a cut): what it is now, recorded. */
+    const changed = async (call: HolderCall, path: string, create: boolean) => {
+      const temp = call.grant === undefined ? undefined : h.mountGrants.tempOf(call.grant, basename(path));
+      if (temp === undefined) return;
+      const ident = await identOf(temp);
+      if (ident !== undefined) h.mountGrants.recordTemp(call.grant!, temp, ident, create);
+    };
     /** A file grant's temp moved over its file or removed: nothing of it is left to clean up. */
     const settled = (call: HolderCall, path: string) => {
       const temp = call.grant === undefined ? undefined : h.mountGrants.tempOf(call.grant, basename(path));
@@ -221,8 +234,8 @@ export class TreeService {
     // A file grant's leftover temp (its write gone with its link): removed through this holder, as that computer's change
     // under a grant for it alone, only while it is still the regular file that was made.
     h.mountGrants.useRemover(async (g, real, ident) => {
-      const st = await lstat(real, { bigint: true }).catch(() => undefined);
-      if (!st?.isFile() || `${st.dev}:${st.ino}` !== ident) return;
+      // A missed update (`changed`) only keeps the file.
+      if ((await identOf(real)) !== ident) return;
       const once = h.mountGrants.add({ device: g.device, session: g.session, real: g.real, folder: g.folder, level: g.level, ...(g.file === undefined ? {} : { file: g.file }) }, undefined, { adopt: false });
       const as: Caller = { kind: "peer", device: g.device, ...(g.session === undefined ? {} : { sessionId: g.session }) };
       try {
@@ -266,7 +279,9 @@ export class TreeService {
       if (p.data.encoding === "base64" ? p.data.data.length > WRITE_BASE64_MAX : p.data.text.length > TREE_IO_MAX) {
         throw new ContractError("invalid", `${p.path}: a write carries at most ${TREE_IO_MAX} bytes`);
       }
-      return { stat: await h.writeAt(p.path, p.offset, p.data, call) };
+      const stat = await h.writeAt(p.path, p.offset, p.data, call);
+      await changed(call, p.path, false);
+      return { stat };
     });
     serve("tree.grant", (p, call, from) => this.#grant(p, call, from));
     // The write's end: a file grant's temps still there, and those it left when its link dropped, are removed now.
@@ -278,19 +293,17 @@ export class TreeService {
     serve("tree.create", async (p, call) => {
       const stat = await h.create(p.path, { ...call, exclusive: p.exclusive, ...(p.executable === undefined ? {} : { executable: p.executable }) });
       // A pieced write's temp under its file grant: recorded with what it is, so one its write leaves is removed later.
-      const temp = call.grant === undefined ? undefined : h.mountGrants.tempOf(call.grant, basename(p.path));
-      if (temp !== undefined) {
-        const st = await lstat(temp, { bigint: true }).catch(() => undefined);
-        if (st?.isFile()) h.mountGrants.recordTemp(call.grant!, temp, `${st.dev}:${st.ino}`);
-      }
+      await changed(call, p.path, true);
       return { stat };
     });
-    serve("tree.setattr", async (p, call) => ({
-      stat: await h.setattr(p.path, {
+    serve("tree.setattr", async (p, call) => {
+      const stat = await h.setattr(p.path, {
         ...call, ...(p.size === undefined ? {} : { size: p.size }), ...(p.mtime === undefined ? {} : { mtime: p.mtime }),
         ...(p.atime === undefined ? {} : { atime: p.atime }), ...(p.executable === undefined ? {} : { executable: p.executable }),
-      }),
-    }));
+      });
+      await changed(call, p.path, false);
+      return { stat };
+    });
     serve("tree.glob", (p, call) => h.glob(p.pattern, { ...call, cwd: p.cwd, ...(p.limit === undefined ? {} : { limit: p.limit }) }));
     serve("tree.grep", (p, call) => h.grep(p.pattern, {
       ...call, cwd: p.cwd, ...(p.glob === undefined ? {} : { glob: p.glob }),

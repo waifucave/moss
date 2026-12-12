@@ -3,7 +3,7 @@
 // a tree path of this computer, another computer's over the link, and a picked save file.
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { filesApiRoutes } from "../../src/computers/api";
@@ -670,6 +670,17 @@ describe("a pieced write's temp left on another computer when the link drops", (
     console.log(`a replaced leftover: tried ${due}, still there ${existsSync(join(decks, temp))}, text ${readFileSync(join(decks, temp), "utf8")}`);
     expect(due).toBe(1);
     expect(readFileSync(join(decks, temp), "utf8")).toBe("SOMEONE ELSE'S");
+    expect(readFileSync(join(decks, "deck.pptx"), "utf8")).toBe("OLD");
+  }, 60_000);
+
+  test("a leftover changed in place after the writer's last write (the same file, another change time and size) is kept at the deadline", async () => {
+    const { grants, decks, temp } = await dropped();
+    const before = statSync(join(decks, temp)).ino;
+    appendFileSync(join(decks, temp), "CHANGED HERE");
+    const due = await grants.sweepLeftovers(Date.now() + MOUNT_GRANT_MAX_MS + 1_000);
+    console.log(`a leftover changed in place: same file ${statSync(join(decks, temp)).ino === before}, tried ${due}, still there ${existsSync(join(decks, temp))}, size ${statSync(join(decks, temp)).size} (1000 written), file ${readFileSync(join(decks, "deck.pptx"), "utf8")}`);
+    expect(due).toBe(1);
+    expect(statSync(join(decks, temp)).size).toBe(1000 + "CHANGED HERE".length);
     expect(readFileSync(join(decks, "deck.pptx"), "utf8")).toBe("OLD");
   }, 60_000);
 
