@@ -37,6 +37,9 @@ export function planSave(app: OfficeApp, doc: DocInfo): SavePlan {
   return { action: "write", target: t, format: ext };
 }
 
+/** The line a save says when the editor couldn't keep part of what the document holds (see shared/save-guard.ts). */
+export const SAVE_REFUSED_LINE = "This document has content the editor can't keep: use Save as";
+
 /** The format a Save as… writes for the name the person chose, or why that name can't be used. */
 export function saveAsFormat(app: OfficeApp, chosen: string): { format: string } | { refused: string } {
   const ext = extOf(chosen);
