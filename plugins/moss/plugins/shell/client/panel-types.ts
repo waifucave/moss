@@ -14,6 +14,9 @@ export type PanelViewId = "session" | "terminal" | "diff" | "browser" | "files" 
 export interface OwnPanel {
   id: string;
   title: string;
+  /** The plugin that adds it, and the name its bar button carries when it adds several. */
+  pluginId: string;
+  pluginName: string;
   /** The plugin's icon, when the shell can draw it; else the stock glyph. */
   icon?: string;
 }
@@ -30,6 +33,9 @@ export interface PanelTogglesProps {
   available?: readonly PanelViewId[];
   /** The panels plugins add on this tab, in order: their buttons follow the stock ones. */
   own?: readonly OwnPanel[];
+  /** The plugins whose added panels were used, most recent first (the window keeps them), and what to say when one is used. */
+  ownRecent?: readonly string[];
+  onOwnUsed?: (pluginId: string) => void;
 }
 
 /** One view the panel holds: a header (a title, or the view's own header such as a browser's tabs),

@@ -12,6 +12,7 @@ import { useState } from "react";
 import { AgentStatus, AgentTab } from "../client/Tabs";
 import { keptRouteOf, newestCoding, Shell, startRoute, type ShellStart } from "../client/Shell";
 import { agentsHere } from "../client/NewSession";
+import { setOwnRoom } from "../client/own-bar";
 
 afterEach(cleanup);
 // What a part keeps across a reload is the window's session storage: each test starts with none.
@@ -529,21 +530,112 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
   });
 
 
-  test("past three, the rest are in one menu button, never an overflowing bar", async () => {
-    const five = ["a", "b", "c", "d", "e"].map((k) => added(`p-${k}`, k, `Panel ${k.toUpperCase()}`, { order: 500 + k.charCodeAt(0) }));
-    await mount({ route: { route: "agent", params: { session: "code-1" } } }, five);
-    expect(toggles()).toEqual(["Session", "Terminal", "Panel A", "Panel B", "Panel C", "Other panels"]);
+  const five = () => ["a", "b", "c", "d", "e"].map((k) => added(`p-${k}`, k, `Panel ${k.toUpperCase()}`, { order: 500 + k.charCodeAt(0) }));
+  const bar = () => [...document.querySelectorAll(".cl-panel-toggles--own > button")].map((b) => b.getAttribute("aria-label"));
+  const menuItems = () => [...document.querySelectorAll('[role="menuitemcheckbox"]')].map((i) => i.textContent);
+  const office = () => ["docs", "sheets", "slides"].map((k) => added("office", k, k === "docs" ? "Documents" : k === "sheets" ? "Sheets" : "Slides", { pluginName: "Office" }));
+  afterEach(() => setOwnRoom(undefined));
+
+  test("a plugin with one panel has one button that toggles that panel", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [added("sheets", "sheets", "Sheets")]);
+    const button = document.querySelector<HTMLButtonElement>('.cl-panel-toggles--own > button[data-own-panel="sheets#sheets"]')!;
+    expect(button.getAttribute("aria-label")).toBe("Sheets");
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(button);
+    await act(() => settle(20));
+    expect(views()).toEqual(["sheets#sheets"]);
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(button);
+    await act(() => settle(20));
+    expect(views()).toEqual([]);
+  });
+
+  test("a plugin with several panels has ONE button, named for it, that opens a menu of its panels; an item opens that panel and the button is pressed", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, office());
+    expect(toggles()).toEqual(["Session", "Terminal", "Office"]);
+    const button = screen.getByRole("button", { name: "Office" });
+    expect(button.getAttribute("aria-haspopup")).toBe("menu");
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+    expect(button.getAttribute("data-own-plugin")).toBe("office");
+    expect(button.hasAttribute("data-own-menu")).toBe(true);
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(menuItems()).toEqual(["Documents", "Sheets", "Slides"]);
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Sheets" }));
+    await act(() => settle(20));
+    expect(views()).toEqual(["office#sheets"]);
     expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(button);
+    expect(screen.getByRole("menuitemcheckbox", { name: "Sheets" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("menuitemcheckbox", { name: "Documents" }).getAttribute("aria-checked")).toBe("false");
+  });
+
+  test("one menu is open at a time: opening another plugin's menu closes the first, and Escape closes it", async () => {
+    const creative = ["vector", "pdf"].map((k) => added("creative", k, k === "pdf" ? "PDF" : "Vector", { pluginName: "Creative" }));
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [...office(), ...creative]);
+    fireEvent.click(screen.getByRole("button", { name: "Office" }));
+    expect(menuItems()).toEqual(["Documents", "Sheets", "Slides"]);
+    fireEvent.click(screen.getByRole("button", { name: "Creative" }));
+    expect(menuItems()).toEqual(["Vector", "PDF"]);
+    expect(screen.getByRole("button", { name: "Office" }).getAttribute("aria-expanded")).toBe("false");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  test("what goes into Other panels is decided by the room measured, not by a count", async () => {
+    setOwnRoom(5 * 32);
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, five());
+    expect(bar()).toEqual(["Panel A", "Panel B", "Panel C", "Panel D", "Panel E"]);
+    expect(document.querySelector("[data-own-menu]")).toBeNull();
+    cleanup();
+    setOwnRoom(4 * 32);
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, five());
+    expect(bar()).toEqual(["Panel A", "Panel B", "Panel C", "Other panels"]);
     fireEvent.click(screen.getByRole("button", { name: "Other panels" }));
-    const items = [...document.querySelectorAll('[role="menuitemcheckbox"]')].map((i) => i.textContent);
-    expect(items).toEqual(["Panel D", "Panel E"]);
+    expect(menuItems()).toEqual(["Panel D", "Panel E"]);
+    expect(document.querySelector('[data-own-menu][data-own-plugin]')).toBeNull();
+    cleanup();
+    setOwnRoom(2 * 32);
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, five());
+    expect(bar()).toEqual(["Panel A", "Other panels"]);
+  });
+
+  test("in Other panels a several-panel plugin's panels are grouped under its name; a single-panel plugin is one item", async () => {
+    setOwnRoom(2 * 32);
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [added("p-x", "x", "Panel X"), added("p-y", "y", "Panel Y"), ...office()]);
+    expect(bar()).toEqual(["Panel X", "Other panels"]);
+    fireEvent.click(screen.getByRole("button", { name: "Other panels" }));
+    const group = document.querySelector('[role="group"][aria-label="Office"]')!;
+    expect([...group.querySelectorAll('[role="menuitemcheckbox"]')].map((i) => i.textContent)).toEqual(["Documents", "Sheets", "Slides"]);
+    expect(menuItems()).toEqual(["Panel Y", "Documents", "Sheets", "Slides"]);
+    expect(document.querySelectorAll('[role="group"]').length).toBe(1);
+  });
+
+  test("using a plugin from Other panels brings it into the bar without moving the buttons already shown", async () => {
+    setOwnRoom(4 * 32);
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, five());
+    fireEvent.click(screen.getByRole("button", { name: "Other panels" }));
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Panel E" }));
     await act(() => settle(20));
     expect(views()).toEqual(["p-e#e"]);
-    expect(document.querySelector('[role="menu"]')).toBeNull();
-    expect(screen.getByRole("button", { name: "Other panels" }).getAttribute("aria-pressed")).toBe("true");
+    // E takes the place of the least recently used button (C); A and B stay where they were.
+    expect(bar()).toEqual(["Panel A", "Panel B", "Panel E", "Other panels"]);
+    fireEvent.click(screen.getByRole("button", { name: "Other panels" }));
+    expect(menuItems()).toEqual(["Panel C", "Panel D"]);
   });
 
+  test("a plugin whose panel is open is never in the menu, even the least recently used one", async () => {
+    setOwnRoom(4 * 32);
+    await mount({ route: { route: "agent", params: { session: "code-1" }, }, panels: ["p-e#e"] }, five());
+    expect(bar()).toContain("Panel E");
+    expect(bar()).toContain("Other panels");
+    expect(bar()).toHaveLength(4);
+    fireEvent.click(screen.getByRole("button", { name: "Other panels" }));
+    expect(menuItems()).not.toContain("Panel E");
+    expect(screen.getByRole("button", { name: "Panel E" }).getAttribute("aria-pressed")).toBe("true");
+  });
 
   test("a panel whose part draws nothing shows the host's placeholder", async () => {
     await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] }, [added("sheets", "sheets", "Sheets", { component: "Missing" })]);
