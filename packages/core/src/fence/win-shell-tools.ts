@@ -233,12 +233,10 @@ export interface WindowsShellToolsOptions {
   readonly onPersonReadRules?: (notice: { kind: string; text: string }) => void;
 }
 
-/** Rule E, a command outside the sandbox on Windows: still a sandbox principal (there is no fenced way to run as the
- *  user), but its writes are the user's home and temp folder (`allowWrite` of the fence at its widest) instead of the
- *  level's, while every deny of the session's sandbox stays (the escape floor: the fenced set is never written, the
- *  MOSS home included). It runs as the escape account (`FencedRun.network`, `escapeMember`), which reaches the network
- *  but the cloud metadata address (srt-win patch 0003; the controller's ruling: as the spec and the Mac give it); no
- *  command in the sandbox ever runs as that account. */
+/** Rule E, a command outside the sandbox on Windows: it runs as the person (`FencedRun.network`, `runAsPerson` in
+ *  win-fenced.ts), with their environment and network, as on a Mac and on Linux; the sandbox settings given with it are not
+ *  read for it. This still widens the settings handed to the spawner (the home and the temp folder as written roots), which a
+ *  spawner that runs the command as the person does not use. */
 export function escapedSandbox(s: SandboxSettingsConfig, o: { userHome: string; temp: string; mossHome: string }): SandboxSettingsConfig {
   const f = s.filesystem ?? {};
   return {
@@ -304,7 +302,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       const r = await o.spawner.run({
         command: i.command, cwd, env: { TMPDIR: win32.normalize(cwd) }, timeoutMs: Math.min(asked, WIN_SHELL_MAX_TIMEOUT_MS),
         who: { caller: o.caller }, shell, sandbox, ...(o.personReadRules !== undefined ? { personReadDenies: person } : {}),
-        // Rule E: the approved escape runs as the escape account, with the network (the controller's ruling).
+        // Rule E: the approved escape runs as the person, outside the sandbox (the controller's ruling: as on the other systems).
         ...(escape ? { network: true } : {}),
         // The runtime's abort of this call (a stop, a pause): it ends the command and everything it started at once
         // (`runCommand` kills the broker, whose kill-on-close job takes the rest), never waiting for the time limit.
@@ -412,7 +410,7 @@ export function windowsShellDescription(name: "Bash" | "PowerShell", o: Pick<Win
       ? "- `run_in_background`: not available in this session; every command runs in the foreground."
       : `- \`run_in_background\`: for something long (a server, a watch, a long build): the call answers at once with a task id and a log file; read the log with Read, you are told when it ends, and TaskStop with the id stops it. At most ${WIN_SHELL_BACKGROUND_PER_SESSION} at once in a conversation, and fewer when the computer is busy.`,
     o.kind === "bot"
-      ? "- `dangerouslyDisableSandbox`: true asks the user, on a card, to run this one command outside the sandbox (it can then write the user's files and reach the network; MOSS's folder stays closed). Only for a command that truly needs it, never in the background; leave it out otherwise."
+      ? "- `dangerouslyDisableSandbox`: true asks the user, on a card, to run this one command outside the sandbox (it then runs as the user, with the network and everything the user's account can reach, as on the other systems). Only for a command that truly needs it, never in the background; leave it out otherwise."
       : "- `dangerouslyDisableSandbox`: leave it out: this session's commands never leave the sandbox, and a call with it is refused.",
     "",
     "Windows specifics:",

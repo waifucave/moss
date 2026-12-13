@@ -41,7 +41,7 @@ export interface FencedRun {
    *  runtime's own sandbox takes the rules there. */
   readonly personReadDenies?: readonly string[];
   /** Windows: a command the person approved to leave the sandbox (a bot's escape, past its card): it runs as the
-   *  escape account, which reaches the network but the cloud metadata address (`escapeMember`). macOS and Linux
+   *  person, with their environment and network, and no sandbox account (`runAsPerson`, win-fenced.ts). macOS and Linux
    *  ignore it (their escape is the runtime's own). */
   readonly network?: boolean;
   /** Each piece of the command's output as it comes, past the result's own cap too (a background command's log on
