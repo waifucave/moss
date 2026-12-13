@@ -35,6 +35,7 @@ import type { PluginHost } from "../../contracts/plugin-host";
 import type { PluginRecord, PluginRegistry } from "../../contracts/plugin-registry";
 import { describeModelAdapter, pluginHostModelAdapter } from "./host-adapter";
 import { buildModelPluginSet, readModelPlugins, type ModelPluginSet } from "./load";
+import { buildInputsOf, readKeptCatalog, setFromKept, writeKeptCatalog } from "./kept-catalog";
 import { modelPluginId } from "./bundled";
 
 /** A served code adapter: which plugin's handler it is, and who it says it is. */
@@ -79,6 +80,22 @@ export interface ModelPluginsOptions {
    *  serving is turned off: no code adapter is served, so every code provider stays on the compiled path
    *  (`mergeWithCompiled`). */
   serveCodeAdapters?: boolean;
+  /** The key the catalog build kept across starts is signed with (`kept-catalog.ts`; the registry's, from the secret
+   *  store). Absent: nothing is kept across starts, and a refresh with no change still reuses the build in memory. */
+  keptCatalogKey?: Uint8Array;
+  /** Test seams for the kept build's key: this engine's version (default `CORE_VERSION`) and the SDK catalog's identity. */
+  engineVersion?: string;
+  sdkCatalogIdentity?: string;
+}
+
+/** How each build was made, for the tests: from the memory of the last one, from the kept build, or read in full; and
+ *  the catalog files and kept builds written. */
+export interface ModelPluginsBuildStats {
+  memo: number;
+  kept: number;
+  read: number;
+  keptWrites: number;
+  catalogWrites: number;
 }
 
 type HostModelAdapterContextConnection = Parameters<HostModelAdapter["validateCredential"]>[0]["connection"];
@@ -197,6 +214,15 @@ export const REFRESH_FOLD_MS = 25;
 /** A left-out adapter is asked again after these waits (each build that still leaves one out arms the next). */
 export const DESCRIBE_RETRY_MS: readonly number[] = [15_000, 60_000, 180_000, 600_000];
 
+/** A file's size; undefined when it isn't there. */
+function sizeOf(path: string): number | undefined {
+  try {
+    return statSync(path).size;
+  } catch {
+    return undefined;
+  }
+}
+
 /** How many catalog files are kept: the current one and the two before it (a rebuild writes one at once and one when
  *  its code adapters have answered), which a session starting during a rebuild may still be reading. */
 const KEPT_CATALOG_FILES = 3;
@@ -220,12 +246,32 @@ export class ModelPlugins {
   #unanswered = new Set<string>();
   #retryTimer: TimerHandle | ReturnType<typeof setTimeout> | undefined;
   #retries = 0;
+  /** The last build and its key: a refresh whose inputs didn't move reuses it (no catalog read, no digest). */
+  #memo: { key: string; set: ModelPluginSet } | undefined;
+  /** The key the kept build on disk holds, once read or written: another key doesn't read it again. */
+  #keptOnDisk: string | undefined;
+  /** A build to keep, written after its publish (a miss's only). */
+  #keep: { key: string; set: ModelPluginSet } | undefined;
+  #keeping: Promise<void> = Promise.resolve();
+  /** The last merge and its file: a snapshot of the same set, served adapters and switches reuses them. */
+  #merged: { set: ModelPluginSet; key: string; merged: WinterCatalog; path: string; sha256: string; size: number } | undefined;
+  readonly #stats: ModelPluginsBuildStats = { memo: 0, kept: 0, read: 0, keptWrites: 0, catalogWrites: 0 };
 
   constructor(opts: ModelPluginsOptions) {
     this.#o = opts;
     let resolve!: (s: ModelPluginsSnapshot) => void;
     const promise = new Promise<ModelPluginsSnapshot>((r) => { resolve = r; });
     this.#published = { promise, resolve };
+  }
+
+  /** How the builds so far were made (tests). */
+  get buildStats(): Readonly<ModelPluginsBuildStats> {
+    return { ...this.#stats };
+  }
+
+  /** Settles when the last build to keep has been written (tests). */
+  keptWritten(): Promise<void> {
+    return this.#keeping;
   }
 
   /** The first catalog published: at the start, before any code adapter has answered (`refresh` waits for them). */
@@ -336,6 +382,7 @@ export class ModelPlugins {
       return settled;
     }
     this.#publish(interim);
+    this.#keepLater();
     void this.#answers(prepared, gen).then(
       (snap) => { if (snap !== undefined) this.#settle(gen, { snap }); },
       (err: unknown) => this.#settle(gen, { err }),
@@ -375,7 +422,7 @@ export class ModelPlugins {
    *  installed tree, or, for a plugin that can't be remembered (no tree hash, a development folder), the answer the
    *  sessions are on now. */
   #prepare(): Prepared {
-    const set = buildModelPluginSet(readModelPlugins(this.#o.registry, this.#o.readFile));
+    const set = this.#buildSet();
     const asked = [...set.adapters].filter(([, a]) => a.handler !== undefined && this.#o.serveCodeAdapters !== false)
       .map(([provider, a]) => [provider, { adapterId: a.adapterId, pluginId: a.pluginId, handler: a.handler! }] as [string, { adapterId: string; pluginId: string; handler: string }]);
     const remembered = this.#rememberedNow();
@@ -397,6 +444,75 @@ export class ModelPlugins {
       if (description !== undefined) known.set(a.adapterId, { adapterId: a.adapterId, pluginId: a.pluginId, provider, handler: a.handler, description });
     }
     return { set, asked, known };
+  }
+
+  /** The set of the enabled entries: the last build's when nothing it read moved, else the kept build's when it was made
+   *  of the same inputs, else read in full (and kept, after its publish). */
+  #buildSet(): ModelPluginSet {
+    const readFile = this.#o.readFile ?? ((p: string) => readFileSync(p, "utf8"));
+    const inputs = buildInputsOf(this.#o.registry, readFile, {
+      ...(this.#o.engineVersion !== undefined ? { engineVersion: this.#o.engineVersion } : {}),
+      ...(this.#o.sdkCatalogIdentity !== undefined ? { sdkIdentity: this.#o.sdkCatalogIdentity } : {}),
+    });
+    if (this.#memo?.key === inputs.key) {
+      this.#stats.memo++;
+      return this.#memo.set;
+    }
+    const macKey = this.#o.keptCatalogKey;
+    const dir = join(this.#o.home, "run", "models");
+    let why: string;
+    if (!inputs.keepable) why = inputs.why ?? "not keepable";
+    else if (macKey === undefined) why = "nothing is kept without the registry's key";
+    else if (this.#keptOnDisk !== undefined && this.#keptOnDisk !== inputs.key) why = "the inputs changed since the kept build";
+    else {
+      const kept = blocking("model plugins: catalog kept", () => {
+        const r = readKeptCatalog(dir, macKey, inputs.key);
+        return r.ok ? { set: setFromKept(r.body, this.#o.registry, readFile) } : r;
+      });
+      if ("set" in kept) {
+        this.#keptOnDisk = inputs.key;
+        this.#memo = { key: inputs.key, set: kept.set };
+        this.#stats.kept++;
+        this.#o.log?.(`[model-plugins] catalog from the kept build (${inputs.count} plugins, key ${inputs.key.slice(0, 12)})`);
+        return kept.set;
+      }
+      if (kept.onDisk !== undefined) this.#keptOnDisk = kept.onDisk;
+      why = kept.why;
+    }
+    // The fresh entries' files were read for the key: the build takes the same bytes.
+    const read = (path: string): string => inputs.reads.get(path) ?? readFile(path);
+    const set = blocking("model plugins: catalog read", () => buildModelPluginSet(readModelPlugins(this.#o.registry, read)));
+    this.#stats.read++;
+    this.#o.log?.(`[model-plugins] catalog read in full (${inputs.count} plugins): ${why}`);
+    this.#memo = { key: inputs.key, set };
+    if (inputs.keepable && macKey !== undefined) this.#keep = { key: inputs.key, set };
+    return set;
+  }
+
+  /** Writes the build to keep, off the start's path: after its publish, on a later turn of the loop. */
+  #keepLater(): void {
+    const keep = this.#keep;
+    const macKey = this.#o.keptCatalogKey;
+    this.#keep = undefined;
+    if (keep === undefined || macKey === undefined) return;
+    this.#keeping = new Promise<void>((resolve) => {
+      const t = setTimeout(() => {
+        // A later build that moved on since: only the latest is worth keeping.
+        if (this.#memo?.set === keep.set) {
+          blocking("model plugins: keep the catalog", () => {
+            try {
+              writeKeptCatalog(join(this.#o.home, "run", "models"), macKey, keep.key, keep.set);
+              this.#keptOnDisk = keep.key;
+              this.#stats.keptWrites++;
+            } catch (err) {
+              this.#o.log?.(`[model-plugins] the catalog build couldn't be kept (${err instanceof Error ? err.name : typeof err}); the next start reads it in full`);
+            }
+          });
+        }
+        resolve();
+      }, 0);
+      (t as { unref?: () => void }).unref?.();
+    });
   }
 
   /** Asks every code adapter who it is, and builds the snapshot of the answers. */
@@ -458,10 +574,20 @@ export class ModelPlugins {
       const r = this.#o.registry.get(modelPluginId(provider));
       return r !== undefined && r.source === "bundled" && !r.enabled;
     };
-    const merged = mergeWithCompiled(set, served, turnedOff);
+    // What the merge reads besides the set: which of its code adapters aren't served, and which bundled providers the
+    // user turned off. The same set with the same of both is the same file.
+    const off = loadCatalog().providers.filter((p) => turnedOff(p.id)).map((p) => p.id);
+    const unserved = [...set.adapters].filter(([, a]) => a.handler !== undefined && !served.has(a.adapterId)).map(([provider]) => provider);
+    const key = JSON.stringify([unserved, off]);
     // Nothing is overridden while no model plugin is on and none was turned off (a test daemon's own store).
-    const override = set.byProvider.size > 0 || loadCatalog().providers.some((p) => turnedOff(p.id));
-    const { path, sha256 } = blocking("model plugins: write the catalog", () => this.#writeCatalog(merged));
+    const override = set.byProvider.size > 0 || off.length > 0;
+    const m = this.#merged;
+    if (m !== undefined && m.set === set && m.key === key && sizeOf(m.path) === m.size) {
+      return { set: { ...set, catalog: m.merged }, catalogPath: m.path, catalogSha256: m.sha256, served, refused, override, describing };
+    }
+    const merged = mergeWithCompiled(set, served, turnedOff);
+    const { path, sha256, size } = blocking("model plugins: write the catalog", () => this.#writeCatalog(merged));
+    this.#merged = { set, key, merged, path, sha256, size };
     return { set: { ...set, catalog: merged }, catalogPath: path, catalogSha256: sha256, served, refused, override, describing };
   }
 
@@ -505,15 +631,21 @@ export class ModelPlugins {
     }
   }
 
-  #writeCatalog(catalog: WinterCatalog): { path: string; sha256: string } {
+  #writeCatalog(catalog: WinterCatalog): { path: string; sha256: string; size: number } {
     const dir = join(this.#o.home, "run", "models");
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const bytes = JSON.stringify(catalog);
     const sha256 = createHash("sha256").update(bytes).digest("hex");
+    const size = Buffer.byteLength(bytes);
     const path = join(dir, `catalog-${sha256}.json`);
-    const tmp = `${path}.${process.pid}.tmp`;
-    writeFileSync(tmp, bytes, { mode: 0o600 });
-    renameSync(tmp, path);
+    // The file is named by its content: one already there at the same size (an earlier build's, this run's or the
+    // last start's) is these bytes.
+    if (sizeOf(path) !== size) {
+      const tmp = `${path}.${process.pid}.tmp`;
+      writeFileSync(tmp, bytes, { mode: 0o600 });
+      renameSync(tmp, path);
+      this.#stats.catalogWrites++;
+    }
     // Keep the newest few: the file names carry no time, so order by when this process wrote them.
     this.#written = [path, ...this.#written.filter((p) => p !== path)];
     // Never the file the sessions are on now.
@@ -523,7 +655,7 @@ export class ModelPlugins {
       else rmSync(old, { force: true });
     }
     for (const name of readdirSync(dir)) if (name.endsWith(".tmp")) rmSync(join(dir, name), { force: true });
-    return { path, sha256 };
+    return { path, sha256, size };
   }
 
   #written: string[] = [];

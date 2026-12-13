@@ -20,6 +20,7 @@ import { installedModelPlugins, installModelPlugins, modelCatalogMaybeChanged } 
 import { keychainModelPluginCredentials } from "./keychain-tokens";
 import { modelPluginApiHandlers, secretStoreCredentials, type ModelPluginApiOptions } from "./plugin-api";
 import { ModelPlugins } from "./service";
+import { registryMacKey } from "../../registry/open";
 import type { OAuthRenewal } from "./oauth-renewal";
 
 export interface StartModelPluginsOptions {
@@ -62,6 +63,9 @@ export interface StartModelPluginsOptions {
   accountTokens?: ModelPluginApiOptions["accountTokens"];
   /** Where the account token may go, when not production's waifucave.com hosts (a development profile's emulators). */
   waifucaveTarget?: ModelPluginApiOptions["waifucaveTarget"];
+  /** The secret store that holds the registry's signing key: the catalog build kept across starts is signed with it
+   *  (`kept-catalog.ts`). Absent: nothing is kept across starts. */
+  signingSecrets?: ContractSecretStore;
 }
 
 export interface StartedModelPlugins {
@@ -108,6 +112,14 @@ export async function startModelPlugins(opts: StartModelPluginsOptions): Promise
     ...(opts.waifucaveTarget !== undefined ? { waifucaveTarget: opts.waifucaveTarget } : {}),
   }));
   const serve = removeHandlers !== undefined && opts.serveCodeAdapters !== false;
+  let keptCatalogKey: Uint8Array | undefined;
+  if (opts.signingSecrets !== undefined) {
+    try {
+      keptCatalogKey = await registryMacKey(opts.signingSecrets);
+    } catch (err) {
+      opts.log?.(`[model-plugins] the registry's key couldn't be read (${err instanceof Error ? err.name : typeof err}); the catalog build is not kept across starts`);
+    }
+  }
   if (!serve) opts.log?.(`[model-plugins] code providers stay on the compiled path (${removeHandlers === undefined ? "the plugin host takes no model plugin handlers" : "serving their plugins' adapters is off"})`);
   const plugins = new ModelPlugins({
     registry: opts.registry,
@@ -117,6 +129,7 @@ export async function startModelPlugins(opts: StartModelPluginsOptions): Promise
     // Once installed, a rebuild that moves what the sessions are given tells them (the sessions reopen on it).
     changed: () => { if (installedModelPlugins() === plugins) modelCatalogMaybeChanged(); },
     ...(serve ? {} : { serveCodeAdapters: false }),
+    ...(keptCatalogKey !== undefined ? { keptCatalogKey } : {}),
     ...(opts.log !== undefined ? { log: opts.log } : {}),
   });
   // The catalog is up as soon as it is published (`ModelPlugins.whenPublished`: before any code adapter has answered, a
