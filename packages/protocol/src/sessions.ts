@@ -805,6 +805,10 @@ export const MessageDeliveryEvent = sessionEvent("message_delivery", {
   state: z.enum(["taken", "waiting", "not_delivered"]),
   why: utf16(500).optional(),
 });
+/** The `why` of a `message_delivery` `not_delivered` on the person's own message that their Stop kept from running (lead L10,
+ *  M18): it was still waiting in line, or it started the stopped turn and the model never took it. A client may show it as
+ *  "Not run"; one that prefixes "Not delivered: " still reads plainly. */
+export const STOPPED_BEFORE_RUN_WHY = "you pressed Stop before this ran";
 /** The field `turn_started` gains (lead L10, M6): the messages the turn starts with, by the seq of the event each was first
  *  shown as: the one that started it, then the notes that waited for it. Absent on a log written before it was (the turn then
  *  started with the oldest message waiting). */
