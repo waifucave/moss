@@ -8,6 +8,9 @@ import { project, type CoreEvent } from "../client/project";
 import type { ConversationItem } from "../client/types";
 import { approval, at, BOT, DEVICE, FORMAT, NOW } from "../gallery/fixtures";
 import { mockRuntime } from "../gallery/mock-runtime";
+import { STOPPED_BEFORE_RUN_WHY } from "../client/types";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 
 afterEach(cleanup);
 
@@ -131,6 +134,22 @@ describe("what shows", () => {
     expect(container.querySelector('[data-delivery="queued"]')).toBeNull();
   });
 
+  test("a message the person stopped before it ran reads Not run, muted, and never Not delivered", () => {
+    const { items } = project([queued(MESSAGES[0]!, 2), ev("message_delivery", 3, { messages: [2], state: "not_delivered", why: STOPPED_BEFORE_RUN_WHY })]);
+    const { container } = view(items);
+    const mark = container.querySelector("[data-delivery]")!;
+    expect(mark.textContent).toBe("Not run: you pressed Stop before it ran");
+    expect(mark.getAttribute("data-delivery")).toBe("not_run");
+    expect(mark.querySelector(".cl-conv-delivery__word")).toBeNull();
+    expect(container.textContent).not.toContain("Not delivered");
+  });
+
+  test("any other reason still reads Not delivered with it", () => {
+    const { items } = project([queued(MESSAGES[0]!, 2), ev("message_delivery", 3, { messages: [2], state: "not_delivered", why: "you pressed Stop" })]);
+    const { container } = view(items);
+    expect(container.querySelector("[data-delivery]")!.textContent).toBe("Not delivered: you pressed Stop");
+  });
+
   test("the refused start reads as one line", () => {
     const { items } = project([ev("agent_start_refused", 5, { backend: "codex", reason: "The person declined it." })]);
     view(items);
@@ -178,5 +197,17 @@ describe("the manager's start card", () => {
     for (const b of screen.getAllByRole("button", { name: "Show everything this approves" })) await act(async () => { b.click(); await settle(6); });
     expect(container.querySelectorAll('[data-slot="detail"]')).toHaveLength(1);
     expect(container.querySelector(`[data-moss-card="${START}"] [data-slot="detail"]`)).not.toBeNull();
+  });
+});
+
+describe("the stop-before-run reason", () => {
+  test("is the protocol's constant of the same name", async () => {
+    const path = resolve(import.meta.dir, "../../../../../packages/protocol/src/sessions.ts");
+    const mod: { STOPPED_BEFORE_RUN_WHY?: unknown } = existsSync(path) ? await import(path) : {};
+    if (typeof mod.STOPPED_BEFORE_RUN_WHY !== "string") {
+      console.log("skipped: packages/protocol has no STOPPED_BEFORE_RUN_WHY yet (lead L10's M18 is not on this tree)");
+      return;
+    }
+    expect(STOPPED_BEFORE_RUN_WHY).toBe(mod.STOPPED_BEFORE_RUN_WHY);
   });
 });

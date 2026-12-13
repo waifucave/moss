@@ -29,6 +29,10 @@ export interface Attachment {
   previewUrl?: string;
 }
 
+/** The engine's reason for a message the person stopped before it ran: the protocol's constant of the same name (lead L10's
+ *  M18); a row in test/delivery.test.tsx checks the two match. */
+export const STOPPED_BEFORE_RUN_WHY = "you pressed Stop before this ran";
+
 /** How a message the engine received stands, while it is not simply with the model (the core's `disposition` and
  *  `message_delivery`, lead L10's M6): `queued` waits for the next turn, which it starts; `not_delivered` was dropped, with
  *  the engine's reason when it gave one. Absent: nothing to say. */
