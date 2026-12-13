@@ -264,6 +264,39 @@ async function exactlyOneThroughout(ms: number, look: () => string, sides: [BotS
   }
 }
 
+/** The two rows whose arrangement is still open: wait up to `settleMs` for exactly one engine to run the bot, then watch
+ *  `holdMs`. Returns whether both engines ran the bot at any sample (settle end included); never fails for that. It
+ *  throws only when the bot is lost: not known on both engines, or run by none when the window ends. A sample with none
+ *  running mid-window is only counted. Prints one outcome line. */
+async function observeOpenCase(tag: string, look: () => string, sides: [BotSide, BotSide], settleMs: number, holdMs: number): Promise<"occurred" | "did not occur"> {
+  const count = () => sides.filter(runsAlpha).length;
+  const settleEnd = Date.now() + settleMs;
+  while (count() !== 1 && Date.now() < settleEnd) await Bun.sleep(250);
+  let both = count() === 2;
+  let none = 0;
+  if (!both) {
+    const end = Date.now() + holdMs;
+    let printed = 0;
+    while (Date.now() < end) {
+      const n = count();
+      if (n === 2) { both = true; break; }
+      if (n === 0) none++;
+      if (Date.now() - printed > 10_000) {
+        printed = Date.now();
+        console.log(`[${tag}] observing: ${look()}`);
+      }
+      await Bun.sleep(250);
+    }
+  }
+  if (!sides.every((x) => x.bots.has("alpha"))) throw new Error(`the bot is no longer known on both engines (${look()})`);
+  if (count() === 0) throw new Error(`no engine runs the bot when the window ends (${look()})`);
+  const outcome = both ? "occurred" : "did not occur";
+  console.log(both
+    ? `[${tag}] case (c) occurred: two computers both ran the bot (${look()})`
+    : `[${tag}] case (c) did not occur this run (none-running samples: ${none}; ${look()})`);
+  return outcome;
+}
+
 /** The bot's provider card on this engine, answered yes as the person does on it (the sealed frame's click), as the add
  *  card is in `pairEngines`: the Alpha fixture's model comes from its plugin, so its first turn asks once whether the bot
  *  may use that provider (bots/provider-consent.ts), and the yes is kept for its next turns. How many it answered. */
@@ -637,7 +670,7 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
   }, 300_000);
 
   // Open: the owner decides how a computer signed in to the account and one with no account share the bots (case c)
-  test.failing("a computer signed in to the account and one with no account, paired with no restart, run the bot on exactly one of them, and it stays one", async () => {
+  test("a computer signed in to the account and one with no account, paired with no restart, keep the bot and run it (how they share it is open, the owner decides)", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-m13-mixed-")));
     const s = await accountStack();
     const homeA = join(root, "Alpha");
@@ -662,11 +695,8 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
       // 2. They pair, with no restart.
       await pairEngines(a, b);
       console.log(`[mixed] paired: ${look()}`);
-      // 3. Within a bounded wait exactly one engine runs the bot, and it stays one.
-      await wait("exactly one engine running the bot after the pairing", () => ([sideA, sideB].filter(runsAlpha).length === 1 ? true : undefined), 60_000);
-      console.log(`[mixed] one runs it: ${look()}`);
-      await exactlyOneThroughout(40_000, look, [sideA, sideB]);
-      console.log(`[mixed] after 40 s: ${look()}`);
+      // 3. The open step: observed, never failed for how they share it; losing the bot still fails.
+      await observeOpenCase("mixed", look, [sideA, sideB], 60_000, 40_000);
     } finally {
       for (const e of [a, b]) { e.app.close(); e.terminal.close(); }
     }
@@ -703,10 +733,15 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
       await s.signIn(later[signer].account);
       await wait(`${signer} on the account's lease scope`, () => (scope(signer === "Alpha" ? a : b) === "account" ? true : undefined), 60_000);
       console.log(`[sign-in ${tag}] ${signer} signed in (${running} was running the bot): ${look()}`);
-      // 3. Within a bounded wait exactly one engine runs the bot, and it stays one.
-      await wait("exactly one engine running the bot after the sign-in", () => ([sideA, sideB].filter(runsAlpha).length === 1 ? true : undefined), 60_000);
-      await exactlyOneThroughout(40_000, look, [sideA, sideB]);
-      console.log(`[sign-in ${tag}] after 40 s: ${look()}`);
+      // 3. The holder's sign-in keeps exactly one, strictly; the other's sign-in is an open step, observed and never failed
+      //    for how they share it (losing the bot still fails).
+      if (who === "other") {
+        await observeOpenCase(`sign-in ${tag}`, look, [sideA, sideB], 60_000, 40_000);
+      } else {
+        await wait("exactly one engine running the bot after the sign-in", () => ([sideA, sideB].filter(runsAlpha).length === 1 ? true : undefined), 60_000);
+        await exactlyOneThroughout(40_000, look, [sideA, sideB]);
+        console.log(`[sign-in ${tag}] after 40 s: ${look()}`);
+      }
     } finally {
       for (const e of [a, b]) { e.app.close(); e.terminal.close(); }
     }
@@ -715,5 +750,5 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
   test("two computers with no account, paired into a group, still run the bot on exactly one of them after the one running it signs in to the account", signInAfterGroup("holder", "holder"), 300_000);
 
   // Open: the owner decides how a group shares the bots when the computer not running them signs in (case c)
-  test.failing("two computers with no account, paired into a group, still run the bot on exactly one of them after the one not running it signs in to the account", signInAfterGroup("other", "other"), 420_000);
+  test("two computers with no account, paired into a group, keep the bot and run it after the one not running it signs in to the account (how they share it is open, the owner decides)", signInAfterGroup("other", "other"), 420_000);
 });
