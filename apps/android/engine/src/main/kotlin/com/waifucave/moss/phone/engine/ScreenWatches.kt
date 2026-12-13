@@ -12,10 +12,10 @@ import kotlinx.coroutines.withContext
 
 /** The core's typed displays (`screen.displays`) as the screens' own. Their text was cleaned by the core. */
 object ScreenTyped {
-    fun display(d: CDisplay): ComputerDisplay =
-        ComputerDisplay(d.id.toLong(), d.x, d.y, d.width, d.height, d.pixelWidth.toInt(), d.pixelHeight.toInt(), d.scale, d.main)
+    fun display(d: CDisplay, os: String? = null): ComputerDisplay =
+        ComputerDisplay(d.id.toLong(), d.x, d.y, d.width, d.height, d.pixelWidth.toInt(), d.pixelHeight.toInt(), d.scale, d.main, os)
 
-    fun displays(d: CDisplays): ComputerDisplays = ComputerDisplays(d.displays.map(::display), d.computersReason)
+    fun displays(d: CDisplays): ComputerDisplays = ComputerDisplays(d.displays.map { display(it, d.os) }, d.computersReason)
 
     /**
      * What an engine's refusal of a screen call means: no such door, or a door not open to a phone (an older engine) is

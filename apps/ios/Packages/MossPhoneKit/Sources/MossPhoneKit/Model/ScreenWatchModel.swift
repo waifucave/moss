@@ -194,8 +194,8 @@ public final class ScreenWatchModel {
     /// the system may handle it).
     @discardableResult
     public func hardwareKey(down: Bool, hid: Int, modifiers: UIKeyModifierFlags) -> Bool {
-        guard let code = ScreenKeys.code(hid: hid) else { return false }
-        let flags = ScreenKeys.flags(modifiers)
+        guard let code = ScreenKeys.code(hid: hid, os: display.os) else { return false }
+        let flags = ScreenKeys.flags(modifiers, os: display.os)
         if down {
             keysHeld[code] = flags
             send([.keyDown(code: code, flags: flags)])

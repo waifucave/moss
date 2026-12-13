@@ -42,10 +42,10 @@ private fun down(b: ScreenButton, x: Double, y: Double, clicks: Int = 1) = Scree
 private fun up(b: ScreenButton, x: Double, y: Double, clicks: Int = 1) = ScreenInput.Up(b, x, y, clicks)
 
 /** A fake client sharing its screen with a scripted watch, and the model over it (a picture is `TabPicture(null)`, a cursor shape is 12 by 18 points). */
-private class ScreenRig(scope: CoroutineScope, script: List<TabPiece> = stillsScript(1000, 2000), val video: ScreenStubVideo = ScreenStubVideo(), setup: FakeEngineClient.() -> Unit = {}) {
+private class ScreenRig(scope: CoroutineScope, script: List<TabPiece> = stillsScript(1000, 2000), val video: ScreenStubVideo = ScreenStubVideo(), display: ComputerDisplay = MAIN, setup: FakeEngineClient.() -> Unit = {}) {
     val client = FakeEngineClient(Scenario.screenShare).also { it.screens.script = script; it.screens.cursor = pointerEvents(); it.setup() }
     var seconds = 0.0
-    val model = ScreenWatchModel(MAIN, client, video, { TabPicture(null) }, { CursorPicture(null, 12, 18) }, scope, { seconds })
+    val model = ScreenWatchModel(display, client, video, { TabPicture(null) }, { CursorPicture(null, 12, 18) }, scope, { seconds })
     val watch: FakeScreenWatch get() = client.screens.watches.last()
 }
 
@@ -470,6 +470,29 @@ class ScreenWatchTest {
         assertEquals("caps lock is not a modifier the computer takes", emptyList<ScreenModifier>(), ScreenKeys.flags(KeyEvent.META_CAPS_LOCK_ON))
         assertEquals(emptyList<ScreenModifier>(), ScreenKeys.flags(0))
         assertEquals(listOf(53, 48, 123, 126, 125, 124), ScreenKeys.Soft.entries.map { it.code })
+    }
+
+    @Test fun modifierKeysAreNamedForTheComputerWatched() {
+        val all = listOf(ScreenModifier.shift, ScreenModifier.control, ScreenModifier.option, ScreenModifier.command)
+        assertEquals(listOf("Shift", "Ctrl", "Alt", "Win"), all.map { ScreenKeys.label(it, "windows") })
+        assertEquals(listOf("Shift", "Ctrl", "Alt", "Super"), all.map { ScreenKeys.label(it, "linux") })
+        assertEquals(listOf("⇧", "⌃", "⌥", "⌘"), all.map { ScreenKeys.label(it, "macos") })
+        assertEquals(listOf("⇧", "⌃", "⌥", "⌘"), all.map { ScreenKeys.label(it, null) })
+    }
+
+    @Test fun commandIsSentAsControlToAWindowsOrLinuxComputerAndAMacKeepsItsOwn() = runTest {
+        assertEquals(listOf(ScreenModifier.control), ScreenKeys.flags(KeyEvent.META_META_ON, "windows"))
+        assertEquals(listOf(ScreenModifier.shift, ScreenModifier.control), ScreenKeys.flags(KeyEvent.META_META_ON or KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON, "linux"))
+        assertEquals(listOf(ScreenModifier.command), ScreenKeys.flags(KeyEvent.META_META_ON, "macos"))
+        assertEquals(listOf(ScreenModifier.command), ScreenKeys.flags(KeyEvent.META_META_ON, null))
+        assertEquals(59, ScreenKeys.code(KeyEvent.KEYCODE_META_LEFT, "windows"))
+        assertEquals(62, ScreenKeys.code(KeyEvent.KEYCODE_META_RIGHT, "linux"))
+        assertEquals(55, ScreenKeys.code(KeyEvent.KEYCODE_META_LEFT, "macos"))
+        val r = ScreenRig(backgroundScope, display = MAIN.copy(os = "windows"))
+        r.model.start(); testScheduler.runCurrent()
+        assertTrue(r.model.hardwareKey(true, KeyEvent.KEYCODE_META_LEFT, KeyEvent.META_META_ON))
+        assertTrue(r.model.hardwareKey(true, KeyEvent.KEYCODE_C, KeyEvent.META_META_ON))
+        assertEquals(listOf<ScreenInput>(ScreenInput.KeyDown(59, listOf(ScreenModifier.control)), ScreenInput.KeyDown(8, listOf(ScreenModifier.control))), r.watch.inputs.takeLast(2))
     }
 
     @Test fun theSoftwareKeyboardSendsTextAndItsKeysAsKeys() = runTest {
