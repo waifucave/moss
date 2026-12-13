@@ -71,6 +71,14 @@ if [ "${BASH_SOURCE[0]}" != "$0" ]; then return 0; fi
 
 IDENTITY="${1:-}"
 [ -n "$IDENTITY" ] || { echo "usage: $0 \"<signing identity>\" [work folder]" >&2; exit 2; }
+# The work folder holds the launch agent's plist and the check's app: it is always under ~/moss-dev/ (no `..`, no relative path).
+case "$WORK" in
+  "$HOME/moss-dev/"*) ;;
+  *) echo "the work folder must be under $HOME/moss-dev/" >&2; exit 2 ;;
+esac
+case "/$WORK/" in
+  */../*) echo "the work folder must be under $HOME/moss-dev/ (no ..)" >&2; exit 2 ;;
+esac
 
 [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] || { echo "this runs on a Mac with Apple silicon" >&2; exit 2; }
 command -v bun >/dev/null || { echo "bun isn't installed here" >&2; exit 2; }

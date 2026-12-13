@@ -118,6 +118,18 @@ describe("the screen panel", () => {
     expect(acks(r.written)).toEqual([1n]);
   });
 
+  test("the computer's one plain line (control needs Accessibility there) shows over the view as a status line, beside the relay notice's place", async () => {
+    const r = rig();
+    const view = await watching(r);
+    expect(view.container.querySelector("[data-screen-notice]")).toBeNull();
+    const line = "Control needs Accessibility: allow it for MOSS Screen in MOSS's Settings. Viewing works without it.";
+    await act(async () => { r.push(new Uint8Array([...stillsConfig(), ...frame(5, 0, 0n, utf8.encode(JSON.stringify({ ev: "notice", text: line })))])); });
+    await sleep(30);
+    const note = view.container.querySelector("[data-screen-notice]");
+    expect(note?.textContent).toBe(line);
+    expect(note?.getAttribute("role")).toBe("status");
+  });
+
   test("a session the computer refuses says why, and the displays stay", async () => {
     const r = rig();
     r.core.call = async (method: string) => { if (method === "screen.remote.watch") throw new Error("Studio is offline"); return { displays: [DISPLAY] }; };

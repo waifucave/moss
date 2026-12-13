@@ -7,9 +7,9 @@ import { SessionProcesses } from "../../src/auth/moss-caller";
 import { MossTokens } from "../../src/auth/moss-tokens";
 import { createMossServer, laneMethodHandlers } from "../../src/ipc/moss";
 import { ScreenHost, ScreenError, mountScreen } from "../../src/screen";
-import type { SpawnHelper } from "../../src/screen/helper";
 import { ACCESSIBILITY_OFF, PERMISSION_STOPPED, SCREEN_RECORDING_OFF } from "../../src/screen/permissions";
-import { FakeHelper, FakeTransport, configFrame, flush, until, type Op } from "./fakes";
+import { FakeTransport, configFrame, flush, until } from "./fakes";
+import { grantingHelper } from "./permissions-fake";
 
 const A = "a".repeat(32);
 
@@ -17,32 +17,6 @@ let closers: (() => void)[] = [];
 afterEach(() => {
   for (const c of closers.splice(0).reverse()) c();
 });
-
-/** A helper that says in its `ready` whether it is its own responsible process (what a helper that answers `permissions` does), and answers
- *  `permissions` and `ask` from `state`: an `ask` gives `afterAsk` (the person said yes at macOS's prompt). */
-function grantingHelper(state: { grants: { screenRecording: boolean; accessibility: boolean }; afterAsk?: { screenRecording: boolean; accessibility: boolean }; responsible?: boolean; reportsGrants?: boolean }) {
-  const helper = new FakeHelper();
-  const asks: number[] = [];
-  const spawn: SpawnHelper = (io) => {
-    helper.silent = true;
-    const proc = helper.spawn(io);
-    queueMicrotask(() => helper.event({ ev: "ready", version: 1, pid: 4242, ...(state.reportsGrants === false ? {} : { responsible: state.responsible ?? true }) }));
-    return {
-      kill: () => proc.kill(),
-      write(bytes) {
-        proc.write(bytes);
-        const last = helper.received[helper.received.length - 1] as Op;
-        if (state.reportsGrants === false) return;
-        if (last.op === "ask") {
-          asks.push(1);
-          if (state.afterAsk !== undefined) state.grants = state.afterAsk;
-        }
-        if (last.op === "permissions" || last.op === "ask") queueMicrotask(() => helper.event({ ev: "permissions", ...state.grants }));
-      },
-    };
-  };
-  return { helper, spawn, asks };
-}
 
 function setup(state: Parameters<typeof grantingHelper>[0]) {
   const g = grantingHelper(state);
@@ -107,6 +81,59 @@ describe("Accessibility is off", () => {
   test("the line is not a cursor event, so no viewer is made to know it: the relay's parse of control events skips it", () => {
     expect(ScreenControlNotice.safeParse({ ev: "notice", text: ACCESSIBILITY_OFF }).success).toBe(true);
     expect(ScreenControlEvent.safeParse({ ev: "notice", text: ACCESSIBILITY_OFF }).success).toBe(false);
+  });
+
+  function midSession() {
+    const state = { grants: { screenRecording: true, accessibility: false } };
+    const g = grantingHelper(state);
+    const clock = { t: 1_000 };
+    const transport = new FakeTransport();
+    const host = new ScreenHost({
+      helper: { spawn: g.spawn }, transport, now: () => clock.t, tuning: { idleMs: 25 },
+      helperTimeouts: { readyMs: 200, displaysMs: 200, startMs: 200, stopMs: 200, permissionsMs: 200 }, newId: () => "sc_1",
+    });
+    closers.push(() => host.close());
+    transport.onStream("screen.control", (s, meta, from) => host.attachControl(s, meta, from));
+    return { state, g, clock, transport, host };
+  }
+
+  test("a grant turned on mid-session works: the next input re-reads before refusing, in order, and nothing is reopened", async () => {
+    const m = midSession();
+    await m.host.watch({ device: A, display: 1 });
+    const c = m.transport.openFromViewer("screen.control", { stream: "sc_1" }, A);
+    // Within 2 s of the read the watch made: refused (one line), and no new read.
+    c.send({ kind: "move", x: 5, y: 5 });
+    expect(m.g.helper.ops("permissions")).toHaveLength(1);
+    expect(c.lines().filter((l) => l.ev === "notice")).toHaveLength(1);
+    // The person turns it on in System Settings; 2 s on, the next input re-reads, and what waited for it goes, down before up.
+    m.state.grants = { screenRecording: true, accessibility: true };
+    m.clock.t += 2_000;
+    c.send({ kind: "down", button: "left", x: 6, y: 6 }, { kind: "up", button: "left", x: 6, y: 6 });
+    await until(() => m.g.helper.ops("input").length === 2);
+    expect(m.g.helper.ops("permissions")).toHaveLength(2);
+    expect(m.g.helper.ops("input").map((o) => o.kind)).toEqual(["down", "up"]);
+    // From then on input goes at once, with no read.
+    c.send({ kind: "move", x: 7, y: 7 });
+    expect(m.g.helper.ops("input")).toHaveLength(3);
+    expect(m.g.helper.ops("permissions")).toHaveLength(2);
+    expect(c.lines().filter((l) => l.ev === "notice")).toHaveLength(1);
+  });
+
+  test("with it still off, the re-read is at most once in 2 s and the line is not written again", async () => {
+    const m = midSession();
+    await m.host.watch({ device: A, display: 1 });
+    const c = m.transport.openFromViewer("screen.control", { stream: "sc_1" }, A);
+    c.send({ kind: "move", x: 1, y: 1 });
+    m.clock.t += 2_000;
+    c.send({ kind: "move", x: 2, y: 2 }, { kind: "move", x: 3, y: 3 });
+    await flush();
+    await flush();
+    expect(m.g.helper.ops("permissions")).toHaveLength(2);
+    c.send({ kind: "move", x: 4, y: 4 });
+    await flush();
+    expect(m.g.helper.ops("permissions")).toHaveLength(2);
+    expect(m.g.helper.ops("input")).toEqual([]);
+    expect(c.lines().filter((l) => l.ev === "notice")).toHaveLength(1);
   });
 
   test("with Accessibility on, input reaches the helper and no line is written", async () => {

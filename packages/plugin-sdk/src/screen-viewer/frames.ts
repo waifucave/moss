@@ -16,6 +16,8 @@ export const RELAY_NOTICE = "Connected through a slow relay: video is not availa
 export const TEXT_MAX = 1024;
 /** An ack's flags bit 0: "I need a keyframe". A frame's flags bit 0: it is a keyframe. */
 export const FLAG_KEYFRAME = 1;
+/** The most a notice line shows, in UTF-16 code units (`ScreenControlNotice`'s own limit). */
+export const NOTICE_MAX = 256;
 
 const utf8 = new TextEncoder();
 const text = new TextDecoder();
@@ -28,7 +30,9 @@ export type ScreenFrame =
   | { kind: "config"; config: Config }
   | { kind: "frame"; key: boolean; timestamp: bigint; data: Uint8Array }
   | { kind: "ended"; ended: Ended }
-  | { kind: "event"; event: ScreenControlEvent };
+  | { kind: "event"; event: ScreenControlEvent }
+  /** The computer's one plain line for the person (`ScreenControlNotice`): control needs Accessibility there. */
+  | { kind: "notice"; text: string };
 
 /** Cuts bytes that arrive in any pieces into whole frames. A broken frame throws; a frame of a kind this viewer doesn't know is skipped. */
 export class FrameReader {
@@ -71,7 +75,9 @@ function parse(kind: number, flags: number, timestamp: bigint, payload: Uint8Arr
     return { kind: "ended", ended: typeof e?.message === "string" ? { reason, message: e.message.slice(0, 200) } : { reason } };
   }
   if (kind === FRAME_KIND.event) {
-    const event = controlEvent(json(payload));
+    const body = json(payload) as Record<string, unknown> | undefined;
+    if (body !== undefined && body !== null && body.ev === "notice") return typeof body.text === "string" && body.text.length > 0 ? { kind: "notice", text: body.text.slice(0, NOTICE_MAX) } : undefined;
+    const event = controlEvent(body);
     return event === undefined ? undefined : { kind: "event", event };
   }
   return undefined;

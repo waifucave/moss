@@ -229,6 +229,9 @@ function answerOf(v: Pick<Viewer, "id" | "display" | "window" | "relayed" | "mod
 
 const utf8 = new TextEncoder();
 const MAX_SHAPES = 64;
+/** Input refused for want of Accessibility re-reads the grants at most this often, and holds at most this many inputs while it does. */
+export const GRANTS_REREAD_MS = 2000;
+const HELD_INPUT_MAX = 64;
 
 export class ScreenHost {
   private helper: HelperClient | undefined;
@@ -253,6 +256,9 @@ export class ScreenHost {
   private helperErrors = 0;
   /** The grants as the helper last said them (`undefined`: not asked yet, or a helper that doesn't report them). */
   private grants: ScreenGrants | undefined;
+  /** When the grants were last read, and (while a re-read for input is in flight) the input that waits for it, in order. */
+  private grantsReadAt = Number.NEGATIVE_INFINITY;
+  private heldInput: { v: Viewer; c: Control; input: ScreenInput }[] | undefined;
 
   constructor(private readonly opts: ScreenHostOptions) {
     this.tuning = { ...DEFAULT_SCREEN_TUNING, ...opts.tuning };
@@ -312,7 +318,10 @@ export class ScreenHost {
       const helper = await this.ensureHelper();
       if (!helper.knowsPermissions) return { available: false, reason: "this screen helper can't say what is allowed", ...off };
       const grants = await (ask ? helper.ask() : helper.permissions());
-      if (this.helper === helper) this.grants = grants;
+      if (this.helper === helper) {
+        this.grants = grants;
+        this.grantsReadAt = this.now();
+      }
       return { available: true, ...grants };
     } catch (e) {
       return { available: false, reason: e instanceof Error ? e.message : "the screen helper didn't answer", ...off };
@@ -327,7 +336,10 @@ export class ScreenHost {
     if (!helper.knowsPermissions) return undefined;
     try {
       const grants = await helper.permissions();
-      if (this.helper === helper) this.grants = grants;
+      if (this.helper === helper) {
+        this.grants = grants;
+        this.grantsReadAt = this.now();
+      }
       return grants;
     } catch {
       return undefined;
@@ -954,8 +966,28 @@ export class ScreenHost {
     const cap = this.capture;
     const helper = this.helper;
     if (cap === undefined || helper === undefined || !cap.viewers.has(v)) return;
-    // Viewing works without Accessibility, control doesn't: input is answered once with one plain line, and dropped.
+    // Viewing works without Accessibility, control doesn't. Before input is refused for it, the grants are read again (at most once in
+    // `GRANTS_REREAD_MS`): one the person turned on in System Settings since works at once, nothing reopened. The input that arrives
+    // while that read is in flight waits for it, in order (a button's down is never sent without its up). Refused input is answered once
+    // with one plain line, and dropped.
     if (this.grants?.accessibility === false) {
+      if (this.heldInput !== undefined) {
+        if (this.heldInput.length < HELD_INPUT_MAX) this.heldInput.push({ v, c, input });
+        return;
+      }
+      if (this.now() - this.grantsReadAt >= GRANTS_REREAD_MS) {
+        const held = [{ v, c, input }];
+        this.heldInput = held;
+        this.grantsReadAt = this.now();
+        void helper.permissions().then(
+          (g) => { if (this.helper === helper) this.grants = g; },
+          () => undefined,
+        ).finally(() => {
+          if (this.heldInput === held) this.heldInput = undefined;
+          for (const h of held) this.forwardInput(h.v, h.c, h.input);
+        });
+        return;
+      }
       if (!c.noticed) {
         c.noticed = true;
         this.writeLine(c, JSON.stringify({ ev: "notice", text: ACCESSIBILITY_OFF } satisfies ScreenControlNotice));
