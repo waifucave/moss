@@ -278,33 +278,32 @@ jobs:
           if [ -f Cargo.lock ]; then
             echo "[screen] $SCREEN_RUNNER lockfile_committed=true"
           else
-            echo "[screen] $SCREEN_RUNNER lockfile_committed=false (generated for this run)"
-            cargo generate-lockfile
-            echo "@@@LOCK-BEGIN"; cat Cargo.lock; echo "@@@LOCK-END"
+            echo "[screen] $SCREEN_RUNNER lockfile_committed=false"
+            exit 1
           fi
       - name: the dependency tree and its licences
         if: ${{ !cancelled() }}
         timeout-minutes: 5
         run: |
-          L=""; [ -f Cargo.lock ] && L=--locked
+          L=--locked
           cargo tree $L -e normal --prefix none --format '{p} {l}' | sort -u
       - name: tests
         if: ${{ !cancelled() }}
         timeout-minutes: 15
         run: |
-          L=""; [ -f Cargo.lock ] && L=--locked
+          L=--locked
           cargo test $L --no-fail-fast
       - name: clippy
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: |
-          L=""; [ -f Cargo.lock ] && L=--locked
+          L=--locked
           cargo clippy $L --all-targets -- -D warnings
       - name: build
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: |
-          L=""; [ -f Cargo.lock ] && L=--locked
+          L=--locked
           cargo build $L --release --bins
           ls -l target/release/moss-screen target/release/screen-harness
           echo "[screen] $SCREEN_RUNNER binary_links_x11=$(ldd target/release/moss-screen | grep -ciE 'libX11|libxcb' || true)"
@@ -313,7 +312,7 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 5
         run: |
-          L=""; [ -f Cargo.lock ] && L=--locked
+          L=--locked
           cat > "$RUNNER_TEMP/abi.c" <<'EOC'
           #include <stdio.h>
           #include <stddef.h>

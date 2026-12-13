@@ -247,7 +247,7 @@ impl Worker {
             }
             while let Some(ev) = self.conn.poll_for_event().map_err(|e| format!("the connection to the desktop was lost: {e}"))? {
                 if let XEvent::DamageNotify(_) = ev {
-                    let _ = damage::subtract(&self.conn, self.damage, 0, 0);
+                    let _ = damage::subtract(&self.conn, self.damage, 0u32, 0u32);
                     changed = true;
                 }
             }

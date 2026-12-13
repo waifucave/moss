@@ -80,6 +80,22 @@ mod tests {
         assert_eq!(pkg(""), "install your system's openh264 package for smooth video");
     }
 
+    /// Every note the helper can send in `ready` is one of a few fixed sentences from this table (never text read from the
+    /// system), and each is within the 200 characters the engine accepts.
+    #[test]
+    fn every_note_is_a_fixed_string_within_200() {
+        let systems = [
+            "", "ID=ubuntu\nVERSION_ID=\"22.04\"", "ID=ubuntu\nVERSION_ID=\"24.04\"", "ID=ubuntu\nVERSION_ID=\"25.10\"", "ID=debian\nVERSION_ID=\"11\"", "ID=debian\nVERSION_ID=\"12\"",
+            "ID=debian\nVERSION_ID=\"13\"", "ID=fedora", "ID=arch", "ID=opensuse-leap", "ID=weird\nPRETTY_NAME=\"/home/someone/secret\"\nVERSION_ID=\"/home/x\"",
+        ];
+        let allowed = ["install libopenh264-6 for smooth video", "install libopenh264-7 for smooth video", "install libopenh264-8 for smooth video", "install openh264 for smooth video", "install your system's openh264 package for smooth video"];
+        for s in systems {
+            let note = install_advice(&openh264_package(s));
+            assert!(note.chars().count() <= 200, "{note}");
+            assert!(allowed.contains(&note.as_str()), "{note}");
+        }
+    }
+
     #[test]
     fn the_stills_line_says_why_and_what_to_install() {
         let l = super::super::stills_line("ID=ubuntu\nVERSION_ID=\"24.04\"", true);
