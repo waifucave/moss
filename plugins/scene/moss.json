@@ -104,7 +104,10 @@
           "scene_clear",
           "scene_look",
           "scene_decimate",
-          "scene_paint"
+          "scene_paint",
+          "scene_rig",
+          "scene_pose",
+          "scene_pose_reset"
         ]
       }
     }

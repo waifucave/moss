@@ -66,6 +66,20 @@ export const MaterialSchema = z.object({
 }).strict();
 export type Material = z.infer<typeof MaterialSchema>;
 
+/** The most bones a pose keeps, and the longest bone name. */
+export const MAX_POSE_BONES = 128;
+export const MAX_BONE_NAME = 64;
+const quatPart = num.min(-1.001).max(1.001);
+/** A pose on a model node: the rotation of each bone it moved (by the bone's name, a quaternion x, y, z, w in the bone's parent's
+ *  space) and the hips bone's position in its parent's space. Kept small: only bones away from rest, rounded. */
+export const PoseSchema = z.object({
+  bones: z.record(z.string().min(1).max(MAX_BONE_NAME), z.tuple([quatPart, quatPart, quatPart, quatPart]))
+    .refine((b) => Object.keys(b).length <= MAX_POSE_BONES, `a pose keeps at most ${MAX_POSE_BONES} bones`)
+    .refine((b) => Object.values(b).every((q) => Math.hypot(...q) > 0.5), "a bone's rotation is a unit quaternion"),
+  hips: vec3.optional(),
+}).strict();
+export type DocPose = { bones: Record<string, [number, number, number, number]>; hips?: [number, number, number] };
+
 const PathText = z.string().min(1).max(MAX_PATH);
 
 export const KindSchema = z.discriminatedUnion("type", [
@@ -88,6 +102,8 @@ export const NodeSchema = z.object({
   scale: scale3,
   visible: z.boolean(),
   material: MaterialSchema.optional(),
+  /** A model node's pose (a humanoid's bones turned from rest); none: the model as its file has it. */
+  pose: PoseSchema.optional(),
 }).strict();
 export type SceneNode = z.infer<typeof NodeSchema>;
 

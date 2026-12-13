@@ -4146,14 +4146,20 @@ async function canvasRun(app: { exe: string; args: string[] }): Promise<void> {
   }
   const front = join(root, "canvas-moss-front");
   writeFileSync(front, "front");
+  // MOSS Code's own front seam (a headless window is never the focused one): a row that presses a card in its window says it is in
+  // front first, so the engine places the card there. Unwritten, the app's state is as without the seam.
+  const codeFront = join(root, "canvas-code-front");
   await canvasAppUnit({
     root, logs, userHome, launchDir, keyedModel: KEYED_MODEL,
     driver: async () => (await appDriver()).client,
     installFixture: (c) => installFixture(c, "acceptance-canvas"),
     removeFixture: (c) => removeFixture(c, "acceptance-canvas"),
     startCodeApp: (port, appearance) => startChild("canvas-code-app", app.exe, [...app.args, "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${port}`], {
-      ...baseEnv(), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_APPEARANCE_FILE: appearance, MOSS_DEV_DEBUG: "1",
+      ...baseEnv(), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_APPEARANCE_FILE: appearance, MOSS_DEV_DEBUG: "1", MOSS_TEST_MAIN_FRONT_FILE: codeFront,
     }),
+    // One app in front at a time, as on a person's screen: MOSS Code in front puts MOSS's window back (its seam is "front" from the
+    // unit's start), else the router moves a card placed in MOSS Code's conversation to MOSS's strip (run 49048490434).
+    setCodeFront: (on) => { writeFileSync(codeFront, on ? "front" : "back"); writeFileSync(front, on ? "back" : "front"); },
     startMossApp: (port) => {
       const built = mossApp();
       return startChild("canvas-moss-app", built.exe, [...built.args, "--mute-audio", "--moss-headless", `--remote-debugging-port=${port}`], {
@@ -4163,6 +4169,12 @@ async function canvasRun(app: { exe: string; args: string[] }): Promise<void> {
     freePort, endChild: (p) => endChild(p), alive, readLog, until, fail,
     record: (name, status, detail) => record(stepNumber(FULL_STEPS, name), status, detail),
     statusOf, why,
+    // A tool card pressed as every row presses one with her tab open: her conversation's buttons first, else the island's or the
+    // app's fallback card button; what it says names the place that answered.
+    pressInHerTab: async (c, cdp, id, appLog) => {
+      const card = (await cards(c)).find((k) => k.id === id);
+      return card === undefined ? "the card was already answered" : pressInHerTab(cdp, card, appLog);
+    },
   });
 }
 

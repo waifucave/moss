@@ -4,6 +4,7 @@
 // imported when first used.
 import { Group, Mesh, MeshStandardMaterial, type BufferGeometry, type Object3D } from "three";
 import { modelFormatOf, type ModelFormat } from "../shared/formats";
+import { vrmHumanBones } from "../shared/humanoid";
 
 /** The most a model file may be read as. */
 export const MAX_MODEL_BYTES = 256 * 1024 * 1024;
@@ -99,6 +100,8 @@ export const PARSERS: Readonly<Record<string, Parser>> = {
     const vrm = gltf.userData.vrm as Parameters<typeof VRMUtils.rotateVRM0>[0] | undefined;
     if (vrm === undefined) throw new ModelError("the file has no VRM avatar in it");
     VRMUtils.rotateVRM0(vrm);
+    // The avatar's own humanoid list (role -> node name), for posing (shared/pose-rig.ts): it names the bones whatever they are called.
+    vrm.scene.userData.mossHumanoid = vrmHumanBones(gltf.parser.json);
     return vrm.scene;
   },
   obj: async (bytes) => {
@@ -152,7 +155,10 @@ export async function parseModel(path: string, bytes: Uint8Array, ctx: ParseCont
   const parse = format === undefined ? undefined : PARSERS[format.ext];
   if (parse === undefined) throw new ModelError("it isn't a 3D model file type the panel opens");
   try {
-    return await parse(bytes, ctx);
+    const object = await parse(bytes, ctx);
+    // A rest pose kept by posing (shared/pose-rig.ts) rides into a written file as glTF extras: the file's own pose is its rest now.
+    object.traverse((o) => { delete o.userData.mossRest; });
+    return object;
   } catch (e) {
     throw e instanceof ModelError ? e : new ModelError(e instanceof Error && e.message !== "" ? e.message : "the file couldn't be read as a model");
   }

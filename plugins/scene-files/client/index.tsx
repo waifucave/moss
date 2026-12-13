@@ -59,12 +59,12 @@ export function SceneFileButtons({ props }: { props?: SceneFileButtonsProps }) {
 
   return (
     <span className="moss-scene-files" onDragOver={(e) => e.preventDefault()}>
-      <button type="button" onClick={() => void openModel()}>{S.open}</button>
-      <select aria-label={S.saveAs} value="" onChange={(e) => { const v = e.target.value; if (v !== "") void saveAs(v); }}>
+      <button type="button" className="moss-scene-files__control" onClick={() => void openModel()}>{S.open}</button>
+      <select className="moss-scene-files__control" aria-label={S.saveAs} value="" onChange={(e) => { const v = e.target.value; if (v !== "") void saveAs(v); }}>
         <option value="">{S.savePlaceholder}</option>
         {(props?.exports ?? []).map((ext) => <option key={ext} value={ext}>{ext.toUpperCase()}</option>)}
       </select>
-      {message !== null ? <span role="status">{message}</span> : null}
+      {message !== null ? <span className="moss-scene-files__note" role="status">{message}</span> : null}
     </span>
   );
 }

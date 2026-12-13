@@ -8,6 +8,7 @@ import {
 } from "three";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { Material, SceneDoc, SceneNode } from "../shared/doc";
+import { applyDocPose } from "../shared/pose-rig";
 
 const RAD = Math.PI / 180;
 export const ORIGINAL = "originalMaterial";
@@ -32,6 +33,8 @@ interface Entry {
   loading: boolean;
   /** A model node's file path. */
   path?: string;
+  /** A model node's copy of its file, once loaded (the node's own child nodes sit beside it). */
+  model?: Object3D;
 }
 
 export const signatureOf = (n: SceneNode): string => (n.kind.type === "model" ? `model:${n.kind.path}:${n.kind.node ?? ""}` : JSON.stringify(n.kind));
@@ -48,6 +51,21 @@ function geometryFor(kind: Extract<SceneNode["kind"], { type: "primitive" }>): B
     case "plane": return new PlaneGeometry(g("width", 1), g("height", 1));
     case "capsule": return new CapsuleGeometry(g("radius", 0.25), g("length", 0.5), 8, 24);
   }
+}
+
+/** A VRM's spring-bone colliders (three-vrm's `VRMSpringBoneCollider`) take their shape in the constructor, so the copy three's
+ *  `clone` makes has none, and its `updateWorldMatrix` then reads `shape.offset` of nothing: measuring the copy (the selection
+ *  outline, Fit to view) threw, and the panel stopped. The copy keeps the same hierarchy as its source, so the shapes are carried
+ *  over pairwise; a shape holds only its size and offset, so sharing it is safe. */
+export function keepColliderShapes<T extends Object3D>(source: Object3D, copy: T): T {
+  const walk = (a: Object3D, b: Object3D): void => {
+    const from = a as Object3D & { shape?: unknown };
+    const to = b as Object3D & { shape?: unknown };
+    if (from.shape !== undefined && to.shape === undefined && b.constructor === a.constructor) to.shape = from.shape;
+    for (let i = 0; i < Math.min(a.children.length, b.children.length); i++) walk(a.children[i]!, b.children[i]!);
+  };
+  walk(source, copy);
+  return copy;
 }
 
 /** The object a name path (`A/B/C`, each a child's name) leads to inside `root`, or undefined. */
@@ -127,6 +145,17 @@ export class SceneGraph {
     return this.entries.get(id)?.object;
   }
 
+  /** The model node whose pose handle is being dragged (the Pose bar): a document change doesn't put its pose back meanwhile. */
+  private heldPose: string | undefined;
+  holdPose(id: string | undefined): void {
+    this.heldPose = id;
+  }
+
+  /** A model node's loaded copy of its file (what is posed or rigged), or undefined while it loads or for a shape. */
+  modelOf(id: string): Object3D | undefined {
+    return this.entries.get(id)?.model;
+  }
+
   /** How many models are still loading. */
   get loading(): number {
     let n = 0;
@@ -176,7 +205,10 @@ export class SceneGraph {
       e.object.name = n.name;
       e.object.visible = n.visible;
       applyMaterial(e.object, n.material);
-      e.applied = dragging ? "" : applied;
+      // A figure whose pose handle is held keeps the pose being dragged; the document's comes back at the next change after release.
+      const held = this.heldPose === n.id;
+      if (e.model !== undefined && !held) applyDocPose(e.model, n.pose);
+      e.applied = dragging || held ? "" : applied;
     }
     this.sweep();
     this.hooks.changed();
@@ -248,14 +280,16 @@ export class SceneGraph {
         this.hooks.changed();
         return;
       }
-      const copy = cloneSkinned(target);
+      const copy = keepColliderShapes(target, cloneSkinned(target));
       // The node keeps its own place: the copy sits at the holder's origin whatever it had inside the file.
       if (node !== undefined) copy.position.set(0, 0, 0), copy.rotation.set(0, 0, 0), copy.scale.set(1, 1, 1);
       entry.object.add(copy);
+      entry.model = copy;
       entry.loading = false;
       entry.applied = "";
       const n = this.doc?.nodes.find((x) => x.id === id);
       if (n !== undefined) applyMaterial(entry.object, n.material);
+      if (n !== undefined) applyDocPose(copy, n.pose);
       this.hooks.changed();
     } catch {
       // Reported once by `source`.

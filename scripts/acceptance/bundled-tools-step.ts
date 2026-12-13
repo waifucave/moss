@@ -72,6 +72,9 @@ const INPUTS: Record<string, Record<string, unknown>> = {
   scene_add_model: { path: "home/acceptance/none.glb" },
   scene_decimate: { node: "acceptance-smoke", ratio: 0.5 },
   scene_paint: { node: "acceptance-smoke", color: "#808080" },
+  scene_rig: { node: "acceptance-smoke" },
+  scene_pose: { node: "acceptance-smoke", settle: true },
+  scene_pose_reset: { node: "acceptance-smoke" },
   [BROWSER_TOOL]: { verb: "tabs" },
   WebSearch: { query: "acceptance smoke" },
   WebFetch: { url: `https://${FAKE_PUBLIC_SITE}/article` },
@@ -135,6 +138,10 @@ const HONEST: Record<string, RegExp> = {
   // The mesh tools resolve the node first (the smoke sphere is gone by then) and then ask the panel.
   scene_decimate: /Open the 3D panel to let me edit a mesh|no node "acceptance-smoke"/,
   scene_paint: /Open the 3D panel to let me edit a mesh|no node "acceptance-smoke"/,
+  // The pose tools likewise (plugins/scene/host/pose-tools.ts).
+  scene_rig: /Open the 3D panel to let me rig or pose a figure|no node "acceptance-smoke"|not a figure/,
+  scene_pose: /Open the 3D panel to let me rig or pose a figure|no node "acceptance-smoke"|not a figure/,
+  scene_pose_reset: /Open the 3D panel to let me rig or pose a figure|no node "acceptance-smoke"|not a figure/,
 };
 
 /** What a bundled plugin calling into a core that doesn't serve the call looks like. */
