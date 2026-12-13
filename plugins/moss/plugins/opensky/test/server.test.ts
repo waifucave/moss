@@ -39,9 +39,10 @@ afterAll(() => {
   if (temp !== "") rmSync(temp, { recursive: true, force: true });
 });
 
-/** A helper that answers every request; `list_apps` with one app. It records the commands it was sent. */
-function fakeHelper(socket: string): Promise<string[]> {
-  const seen: string[] = [];
+/** A helper that answers every request; `list_apps` with one app, `ping` with the grants it is given. It records the
+ *  commands it was sent, and for each ping whether it asked macOS to show its prompts. */
+function fakeHelper(socket: string, grants = { accessibility: true, screenRecording: true }): Promise<string[] & { prompts: boolean[] }> {
+  const seen = Object.assign([] as string[], { prompts: [] as boolean[] });
   const server = createServer((conn) => {
     let buf = "";
     conn.setEncoding("utf8");
@@ -52,11 +53,12 @@ function fakeHelper(socket: string): Promise<string[]> {
         const line = buf.slice(0, i);
         buf = buf.slice(i + 1);
         if (line.trim() === "") continue;
-        const req = JSON.parse(line) as { id: number; cmd: string };
+        const req = JSON.parse(line) as { id: number; cmd: string; prompt?: boolean };
         seen.push(req.cmd);
+        if (req.cmd === "ping") seen.prompts.push(req.prompt === true);
         const result = req.cmd === "list_apps"
           ? { apps: [{ id: "com.apple.TextEdit", displayName: "TextEdit", path: "/System/Applications/TextEdit.app", isRunning: true, useCount: 3 }] }
-          : {};
+          : req.cmd === "ping" ? { platform: "macos", ...grants } : {};
         conn.write(`${JSON.stringify({ id: req.id, ok: true, result })}\n`);
       }
     });
@@ -131,6 +133,33 @@ describe("the OpenSky stdio server, started as the engine starts it", () => {
     expect(text).toContain("[\"TextEdit\"]");
     expect(seen).toContain("list_apps");
     console.log(`[opensky evidence] js listApps over the fake helper socket: helper saw ${JSON.stringify([...new Set(seen)])}`);
+  }, 60_000);
+
+  row("listing its tools never reaches the helper; a missing grant is answered in words at the first call, with macOS asked once and nothing else sent", async () => {
+    const socket = join(temp, "g.sock");
+    const dataDir = join(temp, "data-grants");
+    mkdirSync(dataDir, { recursive: true });
+    mkdirSync(join(temp, "tmp"), { recursive: true });
+    const seen = await fakeHelper(socket, { accessibility: true, screenRecording: false });
+    const s = startServer(socket, dataDir);
+    await s.call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "moss-test", version: "0" } });
+    await s.call("tools/list");
+    expect(seen).toEqual([]);
+    const code = "nodeRepl.write(JSON.stringify((await cua.listApps()).map((a) => a.displayName)))";
+    const words: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const js = await s.call("tools/call", { name: "js", arguments: { code } }, 30_000) as { result: { content: { type: string; text?: string }[]; isError?: boolean } };
+      words.push(js.result.content.filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n"));
+      expect(js.result.isError).toBe(true);
+    }
+    for (const w of words) {
+      expect(w).toContain("Screen Recording");
+      expect(w).toContain("System Settings > Privacy & Security");
+      expect(w).not.toContain("Accessibility");
+    }
+    // The first call looked and asked macOS once; the second only looked; no action reached the helper.
+    expect(seen.prompts).toEqual([false, true, false]);
+    expect(seen.filter((c) => c !== "ping")).toEqual([]);
   }, 60_000);
 
   row("with no src/browser in the runtime, MOSS mode starts and a js call answers", async () => {
