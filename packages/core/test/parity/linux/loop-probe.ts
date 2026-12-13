@@ -150,8 +150,16 @@ export function watchMainThread(pid: number, say: (line: string) => void): { hol
  *  JavaScript; "S" or "D" sleeps in a call: a wait). */
 export interface HelloTry { at: number; ms: number | null; answer: string; cpu: number | null; states: string[] }
 
-/** Whether a slow hello's time went to CPU work on the JS thread: the main thread ran (state R) every time it was read. */
-export const busyComputing = (t: HelloTry): boolean => t.states.length > 0 && t.states.every((st) => st === "R");
+/** What a slow hello's time went to: CPU work on the JS thread when the main thread ran (state R) every time it was read, or when its CPU
+ *  time during the hello was 20 % of the hello's or more (a computing thread measured 27 to 80 %, a held one about 1 %); else a wait. */
+export function slowHelloKind(t: HelloTry): { computing: boolean; why: string } {
+  if (t.states.length > 0 && t.states.every((st) => st === "R")) return { computing: true, why: "computing (state R at every read)" };
+  const share = t.ms !== null && t.ms > 0 && t.cpu !== null ? (t.cpu * 1000) / t.ms : 0;
+  if (share >= 0.2) return { computing: true, why: `computing (${Math.round(share * 100)} % CPU)` };
+  return { computing: false, why: "a wait" };
+}
+
+export const busyComputing = (t: HelloTry): boolean => slowHelloKind(t).computing;
 
 /** From now until `stop`, every 500 ms a NEW connection says hello to the engine and is closed once answered; a hello with no answer
  *  after 2 s has the engine's facts taken, once per stretch of late hellos. */

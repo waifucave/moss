@@ -14,7 +14,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Subprocess } from "bun";
 import { USAGE_INERT_ENV } from "../../../src/usage/wiring";
-import { appFirstConnection, busyComputing, pollHellos, watchMainThread, type Hold, type HelloTry } from "./loop-probe";
+import { appFirstConnection, busyComputing, pollHellos, slowHelloKind, watchMainThread, type Hold, type HelloTry } from "./loop-probe";
 import { KEYRING_ROWS, Session, buildBundledTemplate, sleep, waitUntil } from "./session";
 
 const FLAVOUR = process.env.MOSS_LOOP_ROWS;
@@ -75,12 +75,13 @@ async function watchedStart(s: Session, label: string, start: () => Subprocess):
 
 /** The row's checks, with one plain summary line first. A hello is late when it took over 2 s while the engine's main thread waited (it
  *  slept in a call), or over 5 s for any reason; one that took 2 to 5 s while the engine was busy computing (its JS thread ran) is printed,
- *  with the engine's loop lines, and is not late. The main thread's state says which (R: it runs; S or D: it sleeps in a call). A wait of
+ *  with the engine's loop lines, and is not late. Busy computing: the main thread read state R each time (it runs), or its CPU time was 20 %
+ *  of the hello's or more; otherwise a wait (S or D: it sleeps in a call). A wait of
  *  the main thread of 2 s or more outside the event loop's own is late, and so is a loop line of the engine's over 5 s. */
 function expectLoopFree(label: string, o: Outcome): void {
   const answered = o.tries.filter((t) => t.ms !== null);
   const slowest = Math.max(0, ...answered.map((t) => t.ms ?? 0));
-  const line = (t: HelloTry) => `sent ${new Date(t.at).toISOString()}: ${t.ms === null ? "no answer" : `answered after ${t.ms} ms`}; the main thread ${busyComputing(t) ? "busy computing" : "waiting"} (state ${t.states.join(",") || "not read"}${t.cpu === null ? "" : `, ${t.cpu.toFixed(2)} s of its CPU in it`}) (${t.answer})`;
+  const line = (t: HelloTry) => `sent ${new Date(t.at).toISOString()}: ${t.ms === null ? "no answer" : `answered after ${t.ms} ms`}; ${slowHelloKind(t).why} (state ${t.states.join(",") || "not read"}${t.cpu === null ? "" : `, ${t.cpu.toFixed(2)} s of its CPU in it`}) (${t.answer})`;
   const late = o.tries.filter((t) => t.ms === null || t.answer.startsWith("no answer") || t.ms > 5_000 || (t.ms > 2_000 && !busyComputing(t))).map(line);
   const computing = o.tries.filter((t) => t.ms !== null && t.ms > 2_000 && t.ms <= 5_000 && busyComputing(t)).map(line);
   // The engine's own loop lines: over 5 s is late whatever it was; a shorter one that was a wait shows as a main-thread wait and a late hello.
