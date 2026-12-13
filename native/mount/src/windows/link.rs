@@ -299,7 +299,9 @@ impl Link {
         let answer_by = cap(Instant::now() + d);
         match rx.recv_timeout(answer_by.saturating_duration_since(Instant::now())) {
             Ok(a) => {
-                LAST_CALL.with(|c| c.set((sent - l0, sent.elapsed())));
+                if super::iotrace::TRACE.load(Ordering::Relaxed) {
+                    LAST_CALL.with(|c| c.set((sent - l0, sent.elapsed())));
+                }
                 a
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => Err(LINK_CLOSED),

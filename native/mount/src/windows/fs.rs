@@ -1152,6 +1152,7 @@ unsafe extern "C" fn write(fs: *mut FileSystem, fc: PVOID, buf: PVOID, offset: u
         let (te, co) = (to_end != 0, constrained != 0);
         let s0 = std::time::Instant::now();
         if !inject::no_thread(&path) && std::thread::Builder::new().name("mount-write".into()).spawn(move || {
+            // Measured only under `--trace` (add_handle counts nothing otherwise).
             iotrace::add_handle(&io, "wSpawn", s0.elapsed());
             let (status, n, info) = do_write(&io, &path, &sid, bufu as *const u8, offset, len, te, co, until);
             let a0 = std::time::Instant::now();
