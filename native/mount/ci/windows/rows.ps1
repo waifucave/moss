@@ -16,7 +16,7 @@ $sectionsOf = @{
   launcher = @('install.core', 'close.tasks', 'close.setup', 'close.stampClass', 'install.developer', 'close.afterInstaller', 'R4.developer', 'close.b', 'close.d', 'close.remove', 'close.ctl.b', 'close.ctl.d')
   repair = @('install.core', 'close.tasks', 'close.setup', 'close.stampClass', 'close.repair')
   foreign = @('install.core', 'close.tasks', 'close.setup', 'close.foreign')
-  doors = @('doors.absent', 'doors.preSetup', 'close.tasks', 'doors.installAfter', 'doors.before', 'doors.setup', 'doors.loads', 'doors.remove', 'doors.foreign', 'doors.callback', 'doors.authz', 'doors.reinstall', 'doors.group')
+  doors = @('doors.absent', 'doors.preSetup', 'close.tasks', 'doors.installAfter', 'doors.before', 'doors.setup', 'doors.loads', 'doors.remove', 'doors.foreign', 'doors.callback', 'doors.authz', 'doors.reinstall', 'doors.group', 'doors.cutoff.setup', 'doors.cutoff.remove', 'doors.cutoff.before', 'doors.cutoff.repair')
   custom = @('close.tasks', 'custom')
 }
 # A row's expectation: a failed one is printed and fails the job at the end (the evidence lines are printed either way).
@@ -1978,6 +1978,123 @@ Section 'doors.group' {
   Fact 'doors.group.remove' (Doors 'remove')
   $c1 = ClassB64 'doors.group.classAfterRemove'
   Fact 'doors.group.byteForByte' @{ class = ($c1 -eq $prevB64); recordedPrevious = $prevB64; now = $c1; service = ((SdShowNow) -match '\(D;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;') -eq $false }
+}
+# A setup cut off after its record was saved (the SYSTEM task ended with no final save): the record reads `pending` and
+# the class holds what the cut-off left. Each row starts from the state such a setup leaves, made by the real setup and
+# then the record put back to `pending` (the repair task, which only a finished setup registers, taken away), and ends
+# with remove.
+function DoorRec { try { (Get-Content -Raw "$doorPool\winfsp.json").TrimStart([char]0xFEFF) | ConvertFrom-Json } catch { $null } }
+function RepairTaskName { "MOSS WinFsp Repair $($person.sid)" }
+function RepairTaskThere { -not ((schtasks /query /tn (RepairTaskName) 2>&1 | Out-String) -match 'cannot find|ERROR') }
+# The record as a cut-off setup leaves it: everything it had saved first, not finished.
+function PutPending($r) {
+  $r.outcome = 'pending'; $r.done = $false; $r.devices = @()
+  if ($r.PSObject.Properties['reason']) { $r.PSObject.Properties.Remove('reason') }
+  ($r | ConvertTo-Json -Compress -Depth 6) | Set-Content -LiteralPath "$doorPool\winfsp.json" -Encoding UTF8
+}
+function DropRepairTask {
+  schtasks /delete /f /tn (RepairTaskName) 2>&1 | Out-Null
+  Remove-Item -Force "$doorPool\winfsp-repair.ps1", "$doorPool\winfsp-repair.json" -ErrorAction SilentlyContinue
+}
+# Nothing of setup's anywhere, WinFsp's own value on the class: returns its bytes.
+function CutBase([string]$k) {
+  Fact "$k.clean" (Doors 'remove')
+  Start-ScheduledTask -TaskName 'WM Class Default'; Start-Sleep -Seconds 4
+  ClassB64 "$k.classDefault"
+}
+Section 'doors.cutoff.setup' {
+  $k = 'doors.cutoff.setup'
+  $c0 = CutBase $k
+  $sd0 = SdShowNow
+  Fact "$k.first" (Doors 'setup')
+  $first = DoorRec
+  $cStamped = ClassB64 "$k.classStamped"
+  PutPending $first
+  DropRepairTask
+  Fact "$k.pending" (Brief (Get-Content "$doorPool\winfsp.json" -Raw -ErrorAction SilentlyContinue) 1500)
+  $again = Doors 'setup'
+  Fact "$k.again" $again
+  $rec = DoorRec
+  Fact "$k.record" (Brief (Get-Content "$doorPool\winfsp.json" -Raw -ErrorAction SilentlyContinue) 1500)
+  $cNow = ClassB64 "$k.classAfter"
+  $gate = Doors 'gate' $person.cred
+  Fact "$k.gate" $gate
+  Expect 'doors.cutoff: a setup cut off after its record was saved is finished by the next setup' (("$($again.out)" -match '"ok":true') -and $rec.outcome -eq 'stamped' -and $rec.done -eq $true -and ($rec.class.previous -ceq $first.class.previous) -and ($cNow -ceq $cStamped) -and (RepairTaskThere) -and ("$($gate.out)" -match 'answer.{0,4}:null'))
+  Fact "$k.remove" (Doors 'remove')
+  $c1 = ClassB64 "$k.classBack"
+  Expect 'doors.cutoff: remove after the finished setup puts the class back byte for byte' (($c1 -ceq $c0) -and ((SdShowNow) -ceq $sd0))
+}
+Section 'doors.cutoff.remove' {
+  $k = 'doors.cutoff.remove'
+  $c0 = CutBase $k
+  $sd0 = SdShowNow
+  Fact "$k.first" (Doors 'setup')
+  $first = DoorRec
+  $cStamped = ClassB64 "$k.classStamped"
+  PutPending $first
+  DropRepairTask
+  Fact "$k.pending" (Brief (Get-Content "$doorPool\winfsp.json" -Raw -ErrorAction SilentlyContinue) 1500)
+  $rm = Doors 'remove'
+  Fact "$k.remove" $rm
+  $c1 = ClassB64 "$k.classBack"
+  Fact "$k.service" (SdShowNow)
+  Expect "doors.cutoff: sandbox remove puts WinFsp's class back from a record a cut-off setup left" (("$($rm.out)" -match '"ok":true') -and ($c1 -ceq $c0) -and ((SdShowNow) -ceq $sd0) -and (-not (Test-Path "$doorPool\winfsp.json")))
+}
+# The record was saved and the class not yet changed: the class holds WinFsp's own value, the record names the change.
+Section 'doors.cutoff.before' {
+  $k = 'doors.cutoff.before'
+  $c0 = CutBase $k
+  $sd0 = SdShowNow
+  Fact "$k.first" (Doors 'setup')
+  $saved = DoorRec
+  $cStamped = ClassB64 "$k.classStamped"
+  Fact "$k.putBack" (Doors 'remove')
+  PutPending $saved
+  Fact "$k.pending" (Brief (Get-Content "$doorPool\winfsp.json" -Raw -ErrorAction SilentlyContinue) 1500)
+  $rm = Doors 'remove'
+  Fact "$k.remove" $rm
+  $c1 = ClassB64 "$k.classAfterRemove"
+  Expect 'doors.cutoff: remove from a record whose change was never made leaves the class as it is' (("$($rm.out)" -match '"ok":true') -and ($c1 -ceq $c0) -and ((SdShowNow) -ceq $sd0) -and (-not (Test-Path "$doorPool\winfsp.json")))
+  PutPending $saved
+  $again = Doors 'setup'
+  Fact "$k.again" $again
+  $rec = DoorRec
+  $cNow = ClassB64 "$k.classAfter"
+  Expect 'doors.cutoff: a setup cut off before the class was changed is finished by the next setup' (("$($again.out)" -match '"ok":true') -and $rec.outcome -eq 'stamped' -and $rec.done -eq $true -and ($rec.class.previous -ceq $saved.class.previous) -and ($cNow -ceq $cStamped) -and (RepairTaskThere))
+  Fact "$k.removeEnd" (Doors 'remove')
+  $c2 = ClassB64 "$k.classBack"
+  Expect 'doors.cutoff: remove after that setup puts the class back byte for byte' (($c2 -ceq $c0) -and ((SdShowNow) -ceq $sd0))
+}
+# The standing repair task with a record a later, cut-off setup left (its deny is on the class): the driver service
+# that lost its deny gets it back.
+Section 'doors.cutoff.repair' {
+  $k = 'doors.cutoff.repair'
+  # The sandbox group as it is now (doors.group made it again with a new SID).
+  $Gnow = (New-Object System.Security.Principal.NTAccount('sandbox-runtime-users')).Translate([System.Security.Principal.SecurityIdentifier]).Value
+  $c0 = CutBase $k
+  $sd0 = SdShowNow
+  Fact "$k.first" (Doors 'setup')
+  $first = DoorRec
+  Expect 'doors.cutoff.repair: the repair task is there' (RepairTaskThere)
+  PutPending $first
+  # The driver service as WinFsp makes it (no deny of ours): what a reinstall leaves.
+  $svcName = SvcNow
+  $plain = (($first.services | Where-Object { $_.name -eq $svcName } | Select-Object -First 1).previous -split 'S:')[0]
+  sc.exe sdset $svcName $plain | Out-Null
+  Fact "$k.serviceLost" (SdShowNow)
+  Remove-Item -Force "$doorPool\winfsp-repair.json" -ErrorAction SilentlyContinue
+  Start-ScheduledTask -TaskName (RepairTaskName)
+  for ($i = 0; $i -lt 60 -and -not (Test-Path "$doorPool\winfsp-repair.json"); $i++) { Start-Sleep -Seconds 1 }
+  Fact "$k.status" (Brief (Get-Content "$doorPool\winfsp-repair.json" -Raw -ErrorAction SilentlyContinue) 600)
+  $svcNow = SdShowNow
+  Fact "$k.service" $svcNow
+  $rec = DoorRec
+  $gate = Doors 'gate' $person.cred
+  Fact "$k.gate" $gate
+  Expect 'doors.cutoff: the repair task finishes a record a cut-off setup left' (($svcNow -match "\(D;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;$([regex]::Escape($Gnow))\)") -and $rec.outcome -eq 'stamped' -and ("$($gate.out)" -match 'answer.{0,4}:null'))
+  Fact "$k.remove" (Doors 'remove')
+  $c1 = ClassB64 "$k.classBack"
+  Expect 'doors.cutoff.repair: remove puts everything back' (($c1 -ceq $c0) -and ((SdShowNow) -ceq $sd0))
 }
 # A WinFsp installed in a folder of its own and with no install record of its own (as a product that bundles WinFsp
 # might leave it): found by its driver service; before setup every command is refused; setup denies it; a load raced
