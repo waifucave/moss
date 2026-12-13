@@ -16,7 +16,8 @@ import { glueLoaderOf, type EditorLike, type PersonSave } from "./editor";
 import { DIFFERENT_DOCUMENT, unsavedReason } from "./identity";
 
 export interface PanelView {
-  fetched: PanelState["fetched"];
+  /** "checking": the download's status has not answered yet (what the panel shows is the same as for a start, never the button). */
+  fetched: PanelState["fetched"] | "checking";
   got?: number;
   size: number;
   fetchError?: string;
@@ -67,7 +68,7 @@ export class PanelController {
     this.#o = o;
     this.#session = o.session;
     this.#activeAt = (o.now ?? Date.now)();
-    this.view = { fetched: "absent", size: o.app.size, editor: o.editor.status, dirty: o.editor.dirty };
+    this.view = { fetched: "checking", size: o.app.size, editor: o.editor.status, dirty: o.editor.dirty };
     this.#undo.push(o.editor.onChange(() => this.#fromEditor()));
     // The person's own Save inside the editor (Ctrl/Cmd+S): the file is written through MOSS and the editor told it is stored.
     const person = o.editor.onPersonSave?.((save) => void this.#personSave(save));
@@ -112,7 +113,7 @@ export class PanelController {
     const hidden = (this.#o.doc ?? (typeof document === "undefined" ? undefined : document))?.hidden ?? false;
     return {
       app: this.#o.app.id, ...(this.#session !== undefined ? { session: this.#session } : {}),
-      fetched: v.fetched, ready: v.editor === "ready", hidden, dirty: v.dirty,
+      fetched: v.fetched === "checking" ? "absent" : v.fetched, ready: v.editor === "ready", hidden, dirty: v.dirty,
       ...(v.name !== undefined ? { name: v.name } : {}),
       ...(v.target !== undefined ? { target: v.target.kind === "path" ? v.target.path : `${v.target.name} (picked${v.target.writable ? "" : ", read-only"})` } : {}),
       activeAt: this.#activeAt,
