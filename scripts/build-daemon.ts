@@ -441,7 +441,10 @@ async function buildTargets(args: BuildDaemonArgs, root: string, cliDir: string,
         const screen = process.platform === "darwin"
           ? buildScreenApp({ root, out: appOut, version, kind: args.profile ?? "dist" })
           : { ok: false as const, reason: `${SCREEN_APP_FILE} builds on macOS only` };
-        if (screen.ok) console.log(`build:daemon: ${target}: beside it ${SCREEN_APP_FILE} (${args.profile ?? "dist"})`);
+        if (screen.ok) {
+          console.log(`build:daemon: ${target}: beside it ${SCREEN_APP_FILE} (${args.profile ?? "dist"}); its executable holds the checkout's or the account's path: ${screen.holdsBuilderPath}`);
+          if (screen.holdsBuilderPath && args.requireScreen === true) throw new Error(`${SCREEN_APP_FILE}'s executable holds a path of this machine (the release's name scan would refuse it): the build line's path-hygiene flags (scripts/bundled-binaries.ts) are not enough`);
+        }
         else if (args.requireScreen === true) throw new Error(`${SCREEN_APP_FILE} can't be built: ${screen.reason}`);
         else console.log(`build:daemon: ${target}: no ${SCREEN_APP_FILE} (${screen.reason}): screen control is unavailable in this build`);
       }

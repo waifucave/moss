@@ -220,7 +220,7 @@ describe("scripts/try", () => {
       const run = (env: Record<string, string>) => {
         const log = join(root, "log");
         writeFileSync(log, "");
-        const o = spawnSync("bash", ["-c", script], { encoding: "utf8", env: { PATH: process.env.PATH ?? "/usr/bin:/bin", RES: res, LOG: log, FLAGS: "0x10000(runtime)", ENTS: "", ...env } });
+        const o = spawnSync("bash", ["-c", script], { encoding: "utf8", env: { PATH: process.env.PATH ?? "/usr/bin:/bin", LC_ALL: "C", RES: res, LOG: log, FLAGS: "0x10000(runtime)", ENTS: "", ...env } });
         return { out: o.stdout, status: o.status, log: readFileSync(log, "utf8") };
       };
       const ok = run({});
@@ -231,8 +231,8 @@ describe("scripts/try", () => {
       expect(ok.out).toContain("set: MOSS Code's MOSS Screen.app is hardened");
       expect(ok.out).toContain("set: MOSS Code's MOSS Screen.app has no get-task-allow");
       // The folder is verified by its whole path and its own requirement, the file by its own.
-      expect(ok.log).toContain(`-R=req-screen ${join(res, "daemon", "MOSS Screen.app")}`);
-      expect(ok.log).toContain(`-R=req-link ${join(res, "daemon", "moss-link")}`);
+      expect(ok.log).toContain(`-R=req-screen ${res}/daemon/MOSS Screen.app`);
+      expect(ok.log).toContain(`-R=req-link ${res}/daemon/moss-link`);
       // Hardened and entitlement checks are the folder's only.
       expect(ok.out).not.toContain("moss-link is hardened");
       expect(run({ FLAGS: "0x0(none)" }).out).toContain("FAIL: set: MOSS Code's MOSS Screen.app is not hardened");

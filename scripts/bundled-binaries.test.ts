@@ -10,7 +10,7 @@ import { WINFSP_PIN } from "../packages/core/src/mount/winfsp-pin";
 import { RESOURCE_BINARIES } from "./release/lib";
 import {
   BUNDLED_IDENTIFIERS, buildScreenApp, bundledBinaryProblems, bundledFiles, bundledFolders, chmodStaged, CORE_IDENTIFIERS, HOLDER_FILE, holderCompileArgs, layOutScreenApp, PLUGIN_BUN, PLUGIN_BUN_ENTITLEMENTS,
-  pluginBunZip, requiredScreenProblem, screenAdhocSignArgs, screenAppNames, screenBinPathArgs, screenBuildArgs, screenDevSignArgs, screenInfoPlist, stageBuilt, unpackPluginBun, zipEntry,
+  findSwift, holdsPath, pluginBunZip, requiredScreenProblem, screenAdhocSignArgs, screenAppNames, screenBinPathArgs, screenBuildArgs, screenDevSignArgs, screenInfoPlist, stageBuilt, unpackPluginBun, zipEntry,
 } from "./bundled-binaries";
 
 const ROOT = join(import.meta.dir, "..");
@@ -246,8 +246,8 @@ describe("MOSS Screen.app", () => {
     for (const bad of ["", "1.2", "1.2.3<", "x"]) expect(() => screenInfoPlist(bad, "dist")).toThrow("not a version");
   });
 
-  test("the build line: release, arm64 only, the package's one product; the binary is found with the same flags", () => {
-    expect(screenBuildArgs()).toEqual(["swift", "build", "-c", "release", "--arch", "arm64", "--package-path", "native/screen/macos", "--product", "moss-screen"]);
+  test("the build line: release, arm64 only, the package's one product, no builder paths in it; the binary is found for the same configuration", () => {
+    expect(screenBuildArgs()).toEqual(["swift", "build", "-c", "release", "--arch", "arm64", "--package-path", "native/screen/macos", "--product", "moss-screen", "-Xswiftc", "-gnone", "-Xlinker", "-S", "-Xlinker", "-x"]);
     expect(screenBinPathArgs()).toEqual(["swift", "build", "-c", "release", "--arch", "arm64", "--package-path", "native/screen/macos", "--show-bin-path"]);
   });
 
@@ -268,6 +268,23 @@ describe("MOSS Screen.app", () => {
     expect(screenDevSignArgs("/o/MOSS Screen.app", "A".repeat(40))).toEqual(["codesign", "--force", "--sign", "A".repeat(40), "--options", "runtime", "--timestamp=none", "--identifier", "com.waifucave.moss.screen.dev", "/o/MOSS Screen.app"]);
     for (const a of [screenAdhocSignArgs("x", "dist"), screenDevSignArgs("x", "A".repeat(40))]) expect(a).not.toContain("--entitlements");
     expect(() => screenDevSignArgs("x", "Apple Development: Someone")).toThrow("SHA-1");
+  });
+
+  test("swift counts as there only when the developer tools are: the stub on the PATH is not enough", () => {
+    const tools = (status: number) => () => ({ status, stdout: "", stderr: "" });
+    expect(findSwift({ which: () => null, run: () => { throw new Error("must not run"); } })).toBeNull();
+    expect(findSwift({ which: () => "/usr/bin/swift", run: tools(2) })).toBeNull();
+    expect(findSwift({ which: () => "/usr/bin/swift", run: tools(0) })).toBe("/usr/bin/swift");
+    const asked: string[][] = [];
+    findSwift({ which: () => "/usr/bin/swift", run: (cmd) => { asked.push(cmd); return { status: 0, stdout: "", stderr: "" }; } });
+    expect(asked).toEqual([["xcode-select", "-p"]]);
+  });
+
+  test("a path of the builder's in the executable is seen (the release's name scan would refuse it)", () => {
+    const bytes = new TextEncoder().encode("\0abc\0/Users/someone/checkout/native/screen/macos/Sources/main.swift\0");
+    expect(holdsPath(bytes, "/Users/someone/checkout")).toBe(true);
+    expect(holdsPath(bytes, "/Users/other")).toBe(false);
+    expect(holdsPath(bytes, "")).toBe(false);
   });
 
   test("buildScreenApp: swift missing is said in one line and leaves no earlier app behind; a failing build is an error, never a skip", () => {
@@ -291,11 +308,15 @@ describe("MOSS Screen.app", () => {
       root: dir, out, version: "1.2.3", kind: "dev", swift: "/usr/bin/swift",
       run: (cmd, cwd) => { seen.push({ cmd, cwd }); return { ...sh(cmd, cwd), stdout: cmd.includes("--show-bin-path") ? `${bin}\n` : "" }; },
     });
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ ok: true, holdsBuilderPath: false });
     expect(seen.map((s) => s.cmd)).toEqual([screenBuildArgs(), screenBinPathArgs(), screenAdhocSignArgs(out, "dev")]);
     expect(seen.every((s) => s.cwd === dir)).toBe(true);
     expect(readFileSync(join(out, "Contents", "Info.plist"), "utf8")).toBe(screenInfoPlist("1.2.3", "dev"));
     expect([...readFileSync(join(out, "Contents", "MacOS", "moss-screen"))]).toEqual([...MACHO]);
+    // An executable that names the checkout says so.
+    writeFileSync(join(bin, "moss-screen"), Buffer.concat([Buffer.from(MACHO), Buffer.from(`${dir}/native/screen/macos/Sources/main.swift\0`)]));
+    expect(buildScreenApp({ root: dir, out, version: "1.2.3", kind: "dev", swift: "/usr/bin/swift", run: (cmd, cwd) => ({ ...sh(cmd, cwd), stdout: cmd.includes("--show-bin-path") ? `${bin}\n` : "" }) })).toEqual({ ok: true, holdsBuilderPath: true });
+    writeFileSync(join(bin, "moss-screen"), MACHO);
   });
 
   test("staging takes files and folders from the build folder; a folder's links stay links, a missing entry is skipped, the chmod pass leaves folders alone", () => {

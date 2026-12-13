@@ -113,12 +113,16 @@ export function screenInfoPlist(version: string, kind: ScreenKind): string {
 `;
 }
 
-/** The helper's build: release, Apple silicon only, the package's one product (run from the repository root). */
+/** Without these a release build of a Swift binary carries the builder's absolute source paths (the linker's debug map), which the release's
+ *  name scan rejects: no debug info from swiftc, and `-S -x` at the link (`scripts/cowork-native-lib.ts`'s `LAUNCHER_PATH_HYGIENE_FLAGS`, measured there). */
+const PATH_HYGIENE_FLAGS = ["-Xswiftc", "-gnone", "-Xlinker", "-S", "-Xlinker", "-x"] as const;
+
+/** The helper's build: release, Apple silicon only, the package's one product, no builder paths in it (run from the repository root). */
 export function screenBuildArgs(): string[] {
-  return ["swift", "build", "-c", "release", "--arch", "arm64", "--package-path", SCREEN_PACKAGE, "--product", SCREEN_EXECUTABLE];
+  return ["swift", "build", "-c", "release", "--arch", "arm64", "--package-path", SCREEN_PACKAGE, "--product", SCREEN_EXECUTABLE, ...PATH_HYGIENE_FLAGS];
 }
 
-/** Where that build put its binaries (`--arch arm64` builds under `.build/arm64-apple-macosx/`, not `.build/release`): the same flags. */
+/** Where that build put its binaries (`--arch arm64` builds under `.build/arm64-apple-macosx/`, not `.build/release`): the same configuration and architecture. */
 export function screenBinPathArgs(): string[] {
   return ["swift", "build", "-c", "release", "--arch", "arm64", "--package-path", SCREEN_PACKAGE, "--show-bin-path"];
 }
@@ -152,15 +156,29 @@ const runCommand = (cmd: string[], cwd: string): ScreenRun => {
   return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
 };
 
+/** swift, when it can build: `/usr/bin/swift` is a stub on every Mac (it is on the PATH with no developer tools installed, and running it
+ *  there asks to install them), so the answer is the stub's path only when `xcode-select -p` names an installed toolchain. */
+export function findSwift(o: { which?: (name: string) => string | null; run?: (cmd: string[], cwd: string) => ScreenRun } = {}): string | null {
+  const path = (o.which ?? ((n: string) => Bun.which(n)))("swift");
+  if (path === null) return null;
+  return (o.run ?? runCommand)(["xcode-select", "-p"], process.cwd()).status === 0 ? path : null;
+}
+
+/** Whether `bytes` hold `needle` (a path of the machine that built them, as text). */
+export function holdsPath(bytes: Uint8Array, needle: string): boolean {
+  return needle.length > 0 && Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).includes(needle);
+}
+
 /**
  * Builds the helper and wraps it into the app at `out`, signed ad hoc under the profile's identifier. Any earlier app at `out` is removed first
  * (a stale one is never staged). Swift missing is not an error here: it answers `{ ok: false, reason }` and the caller decides (a dev build goes
- * on without the app and says so; a release refuses). A build that runs and fails throws. macOS only (the caller checks).
+ * on without the app and says so; a release refuses). A build that runs and fails throws. macOS only (the caller checks). `holdsBuilderPath`
+ * says whether the built executable names the checkout or the account's home (the release's name scan would refuse it); the caller prints it.
  */
-export function buildScreenApp(o: { root: string; out: string; version: string; kind: ScreenKind; swift?: string | null; run?: (cmd: string[], cwd: string) => ScreenRun }): { ok: true } | { ok: false; reason: string } {
+export function buildScreenApp(o: { root: string; out: string; version: string; kind: ScreenKind; swift?: string | null; run?: (cmd: string[], cwd: string) => ScreenRun }): { ok: true; holdsBuilderPath: boolean } | { ok: false; reason: string } {
   const run = o.run ?? runCommand;
   rmSync(o.out, { recursive: true, force: true });
-  const swift = o.swift === undefined ? Bun.which("swift") : o.swift;
+  const swift = o.swift === undefined ? findSwift({ run }) : o.swift;
   if (swift === null) return { ok: false, reason: "swift isn't installed on this machine" };
   const built = run(screenBuildArgs(), o.root);
   if (built.status !== 0) throw new Error(`swift build failed (exit ${built.status ?? "signal"}): ${built.stderr.trim().slice(-600)}`);
@@ -172,7 +190,8 @@ export function buildScreenApp(o: { root: string; out: string; version: string; 
   layOutScreenApp(o.out, exe, o.version, o.kind);
   const signed = run(screenAdhocSignArgs(o.out, o.kind), o.root);
   if (signed.status !== 0) throw new Error(`codesign (ad hoc) of ${SCREEN_APP_FILE} failed: ${signed.stderr.trim()}`);
-  return { ok: true };
+  const bytes = new Uint8Array(readFileSync(exe));
+  return { ok: true, holdsBuilderPath: [o.root, homedir()].some((p) => holdsPath(bytes, p)) };
 }
 
 /** Copies what a build left in `built` into the stage `staged`: each file the target ships (`bundledFiles`) and each folder (`bundledFolders`, links
