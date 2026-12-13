@@ -26,7 +26,7 @@ export const S = {
   setupGuide: "Setup guide",
   setupGuideDetail: "Add a model provider and pick your default model, step by step.",
   // The screen shared with your phone and your other computers (macOS asks for two permissions, for MOSS Screen).
-  screen: "Screen viewing from your phone",
+  screen: "Screen viewing",
   screenDetail: "Lets your phone and your other computers watch and control this computer's screen. macOS asks for two permissions, both for MOSS Screen.",
   screenAllowed: "Allowed",
   screenRecordingOff: "Screen Recording is off",

@@ -40,7 +40,7 @@ It can't delete or edit a bot, pair a new device, install plugins or change MOSS
 
 ## Watching and controlling a computer
 
-A paired phone can also watch a computer's screen and drive it, with touches and the keyboard. On a Mac, the program that shares the screen is **MOSS Screen**, and you allow it two things in MOSS's Settings, where the row **Screen viewing from your phone** has an **Allow…** button: Screen Recording, to view the screen, and Accessibility, to control it. Until Screen Recording is allowed the phone says so instead of showing the screen. Without Accessibility the phone can still watch, and says that control needs it.
+A paired phone can also watch a computer's screen and drive it, with touches and the keyboard. On a Mac, the program that shares the screen is **MOSS Screen**, and you allow it two things in MOSS's Settings, where the row **Screen viewing** has an **Allow…** button: Screen Recording, to view the screen, and Accessibility, to control it. Until Screen Recording is allowed the phone says so instead of showing the screen. Without Accessibility the phone can still watch, and says that control needs it.
 
 On a Mac, macOS may ask again about once a month to keep allowing screen viewing; until someone clicks Allow at that Mac, viewing from the phone stops and says why.
 

@@ -49,7 +49,7 @@ export function ScreenCard() {
   };
   return (
     <section className="settings-section" data-settings="screen" data-screen={allowed ? "allowed" : grants.available ? "needs" : "unavailable"}>
-      <h2>Screen viewing from your phone</h2>
+      <h2>Screen viewing</h2>
       <p className="muted small ma2-note">Lets your phone and your other computers watch and control this computer's screen. macOS asks for two permissions, both for MOSS Screen.</p>
       <p data-screen-state>{screenStateLine(grants)}</p>
       {grants.available && !allowed ? <div className="ma2-pair__row"><button type="button" className="text-button" onClick={() => void press()} data-screen-button>Allow…</button></div> : null}

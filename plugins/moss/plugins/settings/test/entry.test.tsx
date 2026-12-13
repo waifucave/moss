@@ -144,7 +144,7 @@ describe("settings on the runtime", () => {
     await mount({ section: "devices" });
     await act(() => settle());
     const row = document.querySelector("[data-screen]") as HTMLElement;
-    expect(row.textContent).toContain("Screen viewing from your phone");
+    expect(row.querySelector(".cl-settings__label")?.textContent).toBe("Screen viewing");
     expect(row.querySelector("[data-screen-state]")?.textContent).toBe("Screen Recording is off");
     // Opening the page only read: nothing asked macOS.
     expect(screenCalls).toEqual(["permissions"]);
