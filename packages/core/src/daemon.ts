@@ -387,7 +387,7 @@ import { applyLoginShellPath, describeLoginShellPath, profileDigest, profileStam
 import { zshenvZdotdir } from "./fence/run-later";
 import { describeDeadLegacyFiles, findDeadLegacyFiles } from "./migration/dead-legacy-files";
 import { installUnhandledRejectionGuard } from "./unhandled-rejections";
-import { startLoopWatch } from "./loop-watch";
+import { blocking, during, startLoopWatch } from "./loop-watch";
 
 export { CORE_VERSION } from "./version";
 
@@ -4647,7 +4647,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       source = devBundledSource(mossHome);
     }
     if (source === undefined) return undefined;
-    const staged = stageBundledPlugins({ ...source, out: stagedBundledDir(mossHome), log });
+    const staged = blocking("plugins: stage the bundled trees", () => stageBundledPlugins({ ...source, out: stagedBundledDir(mossHome), log }));
     if (staged.dir === undefined) return undefined;
     log(`bundled: ${staged.staged.join(", ") || "none"}${staged.refused.length > 0 ? ` (refused ${staged.refused.length})` : ""}`);
     return { dir: staged.dir, digests: staged.digests };
@@ -4674,7 +4674,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     new PluginSecretFiles(mossHome).sweep();
     // No session runs yet: the copies a run before left of other computers' pictures and PDFs go, file by file (lane XC).
     sweepRemoteReads(mossHome, hostOs(), (line) => console.error(`[remote-reads] ${line}`));
-    const opened = await openPluginRegistry({
+    const opened = await during("registry: open", () => openPluginRegistry({
       mossHome, os: hostOs(), secrets: contractSecrets, ...(bundled !== undefined ? { bundledDirs: [bundled.dir] } : {}),
       broker: pluginsBroker,
       log: (line) => console.error(`[plugins] ${line}`),
@@ -4689,7 +4689,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           return seam === undefined ? {} : { fetch: httpsFetch(INDEX_FETCH_TIMEOUT_MS, pinnedFetch(seam)), download: httpsFetch(DOWNLOAD_LIMITS, pinnedFetch(seam)) };
         })(),
       },
-    });
+    }));
     partsRegistry = opened;
     // The plugin indexes the user added (§5.1): read from their last good copies (`indexes` above), then fetched once now;
     // a failure keeps the copies. Nothing updates on its own (the owner's ruling, 2026-11-13): the Plugins page lists
