@@ -447,6 +447,7 @@ final class ScreenWatchImpl: ScreenWatching, @unchecked Sendable {
         switch await w.nextControlEvent() {
         case .cursor(let x, let y, let shapeId): return .cursor(x: x, y: y, shapeId: shapeId)
         case .cursorShape(let shapeId, let png, let hotspotX, let hotspotY): return .shape(id: shapeId, png: png, hotspot: CGPoint(x: hotspotX, y: hotspotY))
+        case .notice(let text): return .notice(text)
         case nil: return nil
         }
     }

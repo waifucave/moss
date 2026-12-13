@@ -42,6 +42,12 @@ public struct ComputerDisplays: Hashable, Sendable {
 /// The computer's engine doesn't offer its screen to this phone (an older engine).
 public struct ScreenNotOffered: Error, Equatable, Sendable { public init() {} }
 
+/// The computer refused a screen call in its own words (no Screen Recording grant, for one). `words` may be empty.
+public struct ScreenRefused: Error, Equatable, Sendable {
+    public let words: String
+    public init(words: String) { self.words = words }
+}
+
 public enum ScreenButton: String, Sendable, Hashable, CaseIterable { case left, right, middle }
 public enum ScreenModifier: String, Sendable, Hashable, CaseIterable { case shift, control, option, command }
 
@@ -85,6 +91,8 @@ public enum ScreenCursorEvent: Sendable, Equatable {
     case cursor(x: Double, y: Double, shapeId: String)
     /// A shape's picture (PNG; its pixels are the display's points) and its hotspot, once, before the first `cursor` naming it.
     case shape(id: String, png: Data, hotspot: CGPoint)
+    /// One plain sentence from the computer (input it can't carry out, for one): shown until the next one or the end.
+    case notice(String)
 }
 
 /// A display being watched (`ScreenWatch` in the core). Every frame is acknowledged, shown or dropped, in order.
