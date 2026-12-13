@@ -32,7 +32,7 @@ import { hookOptionEnvName, parseInterpolation, SETTING_FED_PARTS, usesHelper, u
 import { fetchesCodeAtRunTime, toolWireName } from "./names";
 import { CORE_CONTRIBUTION_KEYS, CORE_CONTRIBUTION_SCHEMAS, DOWNLOAD_MAX_BYTES, DOWNLOAD_NAME_RE, DOWNLOAD_SHA256_RE, DOWNLOAD_UNPACK, DOWNLOADS_MAX, DOWNLOADS_TOTAL_MAX, downloadIsFor, ManifestSchema, isToolKey, type CoreContributionKey } from "./schema";
 import type { Manifest, PointDecl } from "./types";
-import { DOWNLOAD_PROGRAM_PREFIX, STAGED_PROGRAM_PREFIX, outsideProgramLabel, outsideServerProblems, outsideServersOf, outsideServersOkLines, outsideSpawnsOf, outsideSpawnsOkLines, type OutsideServer, type OutsideSpawn } from "./servers";
+import { DOWNLOAD_PROGRAM_PREFIX, STAGED_PROGRAM_PREFIX, outsideProgramLabel, outsideServerProblems, outsideServersOf, outsideServersOkLines, OUTSIDE_SERVERS_PANEL_LINE, parseDownloadProgram, outsideSpawnsOf, outsideSpawnsOkLines, type OutsideServer, type OutsideSpawn } from "./servers";
 
 /** The OK card's line for a plugin whose tools publish a live picture (spec revision 19, item 115's words). */
 export const PICTURE_OK_LINE = "It shows a live picture of what it is doing.";
@@ -1742,23 +1742,68 @@ export function downloadSizeWords(bytes: number): string {
 
 /** The OK card's line for each download a plugin names (`downloads`): what, how big, from which host, and that it is
  *  fetched only when the plugin first needs it, checked against its pinned hash. In the manifest's order. */
-export function downloadOkLines(manifest: Manifest | undefined, platform?: string | readonly string[]): string[] {
+export function downloadOkLines(manifest: Manifest | undefined, platform?: string | readonly string[], except?: ReadonlySet<string>): string[] {
   const lines: string[] = [];
   const targets = platform === undefined ? undefined : typeof platform === "string" ? [platform] : platform;
   for (const [name, d] of Object.entries(manifest?.downloads ?? {})) {
     // Only what the target computer would fetch: another platform's download isn't for it.
     if (targets !== undefined && !targets.some((p) => downloadIsFor(d, p))) continue;
-    const raw = d.title === undefined ? undefined : typeof d.title === "string" ? d.title : d.title.en;
-    const title = raw === undefined ? "" : plainLine(raw, FILLS_NAME_MAX);
-    let host: string;
-    try {
-      host = new URL(d.url).hostname;
-    } catch {
-      continue;
-    }
-    lines.push(`It downloads "${title === "" ? name : title}" (${downloadSizeWords(d.size)}) from ${host} when it first needs it, checked against the hash in its manifest.`);
+    // A download a program's own line already names (`mergedProgramOkLines`) isn't named twice.
+    if (except?.has(name)) continue;
+    const f = downloadFacts(name, d);
+    if (f === undefined) continue;
+    lines.push(`It downloads "${f.title}" (${f.size}) from ${f.host} when it first needs it, checked against the hash in its manifest.`);
   }
   return lines;
+}
+
+/** What a download's OK line says of it: its title (its name when it has none), its size in words and its host; undefined
+ *  when its URL has no host to name. */
+function downloadFacts(name: string, d: NonNullable<Manifest["downloads"]>[string]): { title: string; size: string; host: string } | undefined {
+  const raw = d.title === undefined ? undefined : typeof d.title === "string" ? d.title : d.title.en;
+  const title = raw === undefined ? "" : plainLine(raw, FILLS_NAME_MAX);
+  let host: string;
+  try {
+    host = new URL(d.url).hostname;
+  } catch {
+    return undefined;
+  }
+  return { title: title === "" ? name : title, size: downloadSizeWords(d.size), host };
+}
+
+/** The programs of a plugin that the card names in ONE line each instead of three: a program of a download (`download:<name>/<path>`)
+ *  that is listed in `host.outside.programs` AND is the program of a spawn or a server (or both), whose download is for this
+ *  computer. That one line says the download (what, how big, from which host, fetched when first needed, checked against its
+ *  hash), that the program runs outside the sandbox with any arguments it chooses and the person's own access, and, for each spawn
+ *  or server of it, that it is kept running and how it is talked to. The lines of what it absorbs (the program's, those spawns'
+ *  and servers', that download's) are left out by the caller via the sets returned. A program that is not both listed and run as a
+ *  spawn or a server, or whose download isn't here, keeps its own lines. */
+export function mergedProgramOkLines(
+  report: Pick<ManifestReport, "outside" | "manifest">,
+  platform?: string | readonly string[],
+): { lines: string[]; programs: Set<string>; spawns: Set<string>; servers: Set<string>; downloads: Set<string> } {
+  const out = { lines: [] as string[], programs: new Set<string>(), spawns: new Set<string>(), servers: new Set<string>(), downloads: new Set<string>() };
+  const targets = platform === undefined ? undefined : typeof platform === "string" ? [platform] : platform;
+  for (const program of report.outside?.programs ?? []) {
+    const parsed = parseDownloadProgram(program);
+    if (parsed === undefined || out.programs.has(program)) continue;
+    const spawns = (report.outside?.spawns ?? []).filter((s) => s.program === program);
+    const servers = (report.outside?.servers ?? []).filter((s) => s.program === program);
+    if (spawns.length === 0 && servers.length === 0) continue;
+    const d = report.manifest?.downloads?.[parsed.name];
+    if (d === undefined || (targets !== undefined && !targets.some((p) => downloadIsFor(d, p)))) continue;
+    const f = downloadFacts(parsed.name, d);
+    if (f === undefined) continue;
+    const parts = [`It downloads "${f.title}" (${f.size}) from ${f.host} when it first needs it, checked against the hash in its manifest, and runs ${parsed.path} from it outside MOSS's sandbox, with whatever arguments it chooses and your own access (your sign-ins, your Keychain, your files and your network).`];
+    for (const s of spawns) parts.push(`It keeps it running as its process "${s.name}" and talks to it through its input and output.`);
+    for (const s of servers) parts.push(`It keeps it running as its server "${s.name}" on this computer.`);
+    out.lines.push(parts.join(" "));
+    out.programs.add(program);
+    out.downloads.add(parsed.name);
+    for (const s of spawns) out.spawns.add(s.name);
+    for (const s of servers) out.servers.add(s.name);
+  }
+  return out;
 }
 
 /** The OK card's line for a plugin that restyles approval cards (`approvals`, or a theme setting `card.*` tokens). */
@@ -1856,18 +1901,22 @@ export function describeOk(
   // elsewhere the line below says they run without the sandbox.
   if (report.hostPrograms === true) lines.push(opts.sandboxed === false ? HOST_PROGRAMS_OK_LINE_UNFENCED : report.hostProgramsPicksViaFiles === true ? HOST_PROGRAMS_FILES_OK_LINE : HOST_PROGRAMS_OK_LINE);
   if (opts.sandboxed === false && report.class === "code") lines.push("Its programs run without MOSS's sandbox on this computer.");
-  lines.push(...outsideOkLines(report.outside ?? { programs: [], read: [] }));
+  // One program the plugin lists, runs as a spawn or server and downloads is one line, not three.
+  const merged = mergedProgramOkLines(report, opts.platform);
+  const outside = report.outside ?? { programs: [], read: [] };
+  lines.push(...outsideOkLines({ ...outside, programs: outside.programs.filter((p) => !merged.programs.has(p)) }));
+  lines.push(...merged.lines);
   // A server run from a download meant for another platform isn't named: the download's own line isn't either.
   const targets = opts.platform === undefined ? undefined : typeof opts.platform === "string" ? [opts.platform] : opts.platform;
-  lines.push(...outsideServersOkLines(report.outside?.servers ?? [], targets === undefined ? undefined : (name) => {
+  const downloadHere = targets === undefined ? undefined : (name: string): boolean => {
     const d = report.manifest?.downloads?.[name];
     return d === undefined || targets.some((p) => downloadIsFor(d, p));
-  }));
-  lines.push(...outsideSpawnsOkLines(report.outside?.spawns ?? [], targets === undefined ? undefined : (name) => {
-    const d = report.manifest?.downloads?.[name];
-    return d === undefined || targets.some((p) => downloadIsFor(d, p));
-  }));
-  lines.push(...downloadOkLines(report.manifest, opts.platform));
+  };
+  const serversLeft = (report.outside?.servers ?? []).filter((s) => !merged.servers.has(s.name));
+  const serverLines = outsideServersOkLines(serversLeft, downloadHere);
+  lines.push(...(serverLines.length === 0 && merged.servers.size > 0 ? [OUTSIDE_SERVERS_PANEL_LINE] : serverLines));
+  lines.push(...outsideSpawnsOkLines((report.outside?.spawns ?? []).filter((s) => !merged.spawns.has(s.name)), downloadHere));
+  lines.push(...downloadOkLines(report.manifest, opts.platform, merged.downloads));
   if (report.helperApp !== undefined) lines.push(...helperOkLines(report.helperApp, report.helperPermissions, report.helperClients ?? []));
   if (report.helperOf !== undefined) lines.push(helperUseOkLine(report.helperOf));
   if ((report.botCode?.length ?? 0) > 0) lines.push(`${BOT_CODE_LINE}.`);
