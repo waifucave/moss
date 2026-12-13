@@ -87,6 +87,8 @@ import { NOT_AVAILABLE_YET } from "../../packages/protocol/src/plugins";
 import { PRESENCE_REFRESH_MS } from "../../packages/protocol/src/surfaces";
 import { diagnoseNoAnswer } from "./rpc-timeout-diagnosis";
 import { runInspection } from "./paint-retry";
+import { removeRunFolder, windowsProcessesUnder } from "./run-folder";
+import { recordPluginEnds } from "./plugin-ends";
 import { MossClient, RpcError, hello, watchSlowRequests, watchTimeouts } from "./client";
 import { procState } from "./proc-state";
 import { writeOut } from "./write-out";
@@ -941,12 +943,11 @@ async function cleanup(): Promise<ReapResult | undefined> {
     while (mountedUnder().length > 0 && Date.now() - t0 < 60_000) await sleep(500);
     console.error(`acceptance: waited ${((Date.now() - t0) / 1000).toFixed(1)} s for what is mounted under the run's folder to go${mountedUnder().length > 0 ? " (still mounted)" : ""}`);
   }
-  try { rmSync(root, { recursive: true, force: true }); }
-  catch (err) {
-    // A folder still in use (something mounted under it) is the run's failure, said with what holds it; the table still prints.
-    const under = process.platform === "win32" ? [] : (spawnSync("mount", [], { encoding: "utf8" }).stdout ?? "").split("\n").filter((l) => l.includes(root));
-    rootLeft = `the run's folder ${root} couldn't be removed (${(err as { code?: string }).code ?? String(err).slice(0, 80)}); mounted under it: ${under.join(" | ") || "nothing"}`;
-  }
+  // A folder still in use (something mounted under it, or on Windows a file a process holds) is the run's failure, said with what holds it; the table still prints.
+  rootLeft = removeRunFolder({
+    root, platform: process.platform, rm: rmSync, processesUnder: windowsProcessesUnder,
+    mountedUnder: (r) => (spawnSync("mount", [], { encoding: "utf8" }).stdout ?? "").split("\n").filter((l) => l.includes(r)),
+  });
   return reaped;
 }
 /** Why the run's folder was left behind at its end, or undefined. */
@@ -1184,6 +1185,9 @@ const BUNDLED_LISTED = /\[plugins\] plugin MCP moss\/web\/web: (listed \d+ tool\
 // that runs a worker must list in time too: the web one isn't started while it isn't served, so the plugin step 4
 // installs (acceptance-echo, no network) stands for every served one on the boots after its install.
 const ECHO_LISTED = /\[plugins\] plugin MCP acceptance-echo\/echo: listed \d+ tool\(s\)/;
+/** Each plugin the run removed or switched off, with the log it was asked on and that log's length then (bundled-failed.ts). */
+const pluginEnds: { id: string; at: number; log: string }[] = [];
+recordPluginEnds(MossClient.prototype as never, () => { const b = bundledBoots[bundledBoots.length - 1]; return b === undefined ? undefined : { log: b.log, length: readLog(b.log).length }; }, pluginEnds);
 const bundledBoots: { run: number; log: string; listed?: string; ms?: number; echoMs?: number; graceMs: number; waited?: Promise<void>; t0?: number; endedForCopy?: number; requestsAtListed?: number; turnLogAt?: Map<number, number>; watchDone?: boolean }[] = [];
 /** Requests the fake had when each daemon started: the turns after it are that boot's. */
 const requestsAtBoot: number[] = [];
@@ -1500,8 +1504,9 @@ async function bundledMcpStep(n = stepNo("each boot lists the bundled web tools"
       const judgedFrom = Math.max(requestsAtBoot[b.run] ?? 0, b.requestsAtListed ?? 0);
       const firstAt = (fake?.requests ?? []).findIndex((r, i) => i >= judgedFrom && r.path.endsWith("/messages") && r.keyMatched);
       const first = firstAt < 0 ? undefined : fake!.requests[firstAt];
-      // A worker that went under a listing is forgiven only when that server listed again before the judged turn (bundled-failed.ts).
-      const failed = bundledFailure(readLog(b.log), first === undefined ? undefined : b.turnLogAt?.get(firstAt));
+      // A worker that went under a listing is forgiven when that server listed again before the judged turn, or its plugin was removed or
+      // switched off before it (bundled-failed.ts); a forgiven line falls through to the web listing and "Tools still loading" checks below.
+      const failed = bundledFailure(readLog(b.log), first === undefined ? undefined : b.turnLogAt?.get(firstAt), pluginEnds.filter((e) => e.log === b.log));
       if (failed !== undefined) fail(`daemon ${b.run}: ${failed.slice(0, 400)}`);
       // Without a turn on this boot, the listing's time stands in for the owner's first turn, at twice the wait.
       const limit = first === undefined ? BUNDLED_MCP_NO_TURN_MS : BUNDLED_MCP_CEILING_MS;

@@ -26,3 +26,34 @@ test("a server that lists again only after the judged turn still fails", () => {
   expect(bundledFailure(log, before.length)).toBe(went);
   expect(bundledFailure(log, log.length)).toBeUndefined();
 });
+
+const wentJuniper = "[plugins] plugin MCP acc-juniper/stage: its plugin's worker went during the listing; listing again";
+
+test("a worker that went for a plugin removed or switched off before the judged turn is forgiven", () => {
+  const before = `${wentJuniper}\n`;
+  const log = `${before}[plugins] plugin MCP other/x: listed 1 tool(s): A\n`;
+  expect(bundledFailure(log, log.length, [{ id: "acc-juniper", at: before.length - 5 }])).toBeUndefined();
+  expect(bundledFailure(log, log.length, [{ id: "acc-juniper", at: before.length + 3 }])).toBeUndefined();
+  expect(bundledFailure(log, undefined, [{ id: "acc-juniper", at: 0 }])).toBeUndefined();
+});
+
+test("a worker that went for a plugin ended only after the judged turn still fails", () => {
+  const log = `${wentJuniper}\n[plugins] plugin MCP other/x: listed 1 tool(s): A\n`;
+  const turnAt = wentJuniper.length + 1;
+  expect(bundledFailure(log, turnAt, [{ id: "acc-juniper", at: log.length }])).toBe(wentJuniper);
+});
+
+test("a worker that went for a plugin never removed or switched off, and never listed again, still fails", () => {
+  expect(bundledFailure(`${wentJuniper}\n`, undefined, [])).toBe(wentJuniper);
+  expect(bundledFailure(`${wentJuniper}\n`, undefined, [{ id: "acc-other", at: 0 }])).toBe(wentJuniper);
+  expect(bundledFailure(`${wentJuniper}\n`)).toBe(wentJuniper);
+});
+
+test("a plugin id that only starts like the removed one is not the removed plugin", () => {
+  expect(bundledFailure(`${wentJuniper}\n`, undefined, [{ id: "acc-jun", at: 0 }])).toBe(wentJuniper);
+});
+
+test("a listing that couldn't be made fails even for a removed plugin", () => {
+  const bad = "[plugins] plugin MCP acc-juniper/stage: its tools couldn't be listed (x)";
+  expect(bundledFailure(bad, undefined, [{ id: "acc-juniper", at: 0 }])).toBe(bad);
+});
