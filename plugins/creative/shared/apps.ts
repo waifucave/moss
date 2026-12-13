@@ -132,3 +132,18 @@ export const creditOf = (app: CreativeApp): string => `Based on ${app.editor} ${
 export const OPEN_MAX = 128 * 1024 * 1024 - 64 * 1024;
 export const PENDING_OPEN_MS = 10 * 60_000;
 export const READ_PIECE = 1024 * 1024;
+
+/** PhotoCraft's command-line program (the Photo tools, no panel): what it opens, what it saves over the picture's own file and
+ *  what a copy may be made in (`convert`, by the extension). Layered documents (.psd, .pcraft) are saved only as themselves. */
+export const PHOTO = {
+  version: "0.24.6",
+  opens: ["png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif", "psd", "pcraft"],
+  layered: ["psd", "pcraft"],
+  copies: ["png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif", "psd"],
+} as const;
+
+/** The program's downloads (the manifest's `photocraft-cli-<platform>`), by name: their archives' sizes in bytes, for the card that
+ *  asks before one is fetched. A test holds them equal to the manifest's. */
+export const PHOTO_SIZES: Record<string, number> = {
+  "photocraft-cli-darwin-arm64": 142933916, "photocraft-cli-linux-x64": 208252657, "photocraft-cli-linux-arm64": 199586125, "photocraft-cli-windows-x64": 216408913,
+};

@@ -14,3 +14,8 @@ The Vector, PDF and Design panels beside a session run real editors: Vector (.sv
 - The editors answer only while their panel shows. A call that timed out may still apply later: inspect before you repeat it.
 - Design: a .figcraft opens and saves in place (CreativeSave with no path, or with its own path). A .fig is opened as a copy and a REST .json read-only; neither is written in place: a .fig is opened as a copy; save as .figcraft, or export a .fig under another name. A .figcraft Save as makes that file the document's own. A .fig, .png, .jpg, .webp, .svg or .pdf is an export under another name, never the document's file. A Figma-written .fig may lose effects, images and prototype data. Design's file commands take no path in the browser: save with CreativeSave, not `file.save` or `file.export`.
 - `app` is `vector`, `pdf` or `design`.
+
+## Photo (no panel)
+
+- Pictures (.png, .jpg, .webp, .tif, .bmp, .gif, .psd, .pcraft) are edited by PhotoCraft's command-line program, never a window: `PhotoOpen {path}` copies the picture in, `PhotoExecute {command, params}` changes the copy (find ids with `PhotoCommands {search}`; `path` also opens the file), `PhotoInspect` reads it, and only `PhotoSave` writes: no path saves over the file in its own format (a .psd or .pcraft only as itself), a path makes a copy in the format its extension names.
+- The first PhotoOpen or PhotoExecute asks the person to download the program. If they say no, nothing is downloaded: say so, and don't ask again unless they want it. PhotoStatus, PhotoCommands and PhotoInspect never ask. The editor's MCP server is not used.

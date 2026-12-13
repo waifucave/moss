@@ -12,3 +12,7 @@ Vector, PDF and Design run VectorCraft, PdfCraft and FigCraft by the ArtCraft te
 - No OCR: PdfCraft's text-recognition models are never used.
 - Vector starts in up to about a minute (its API appearing is its start); PDF's and Design's frame loops draw only on input, so the panel sends pointer movement to its canvas while a request waits. Vector's relative `fonts/` URLs are resolved against the download in the plugin's own code.
 - Bots use the `creative` tools (`host/instructions.md`): CreativeStatus, CreativeOpen, CreativeCommands, CreativeInspect, CreativeExecute, CreativeRequest, CreativeScreenshot, CreativeSave.
+
+## Photo (no panel)
+
+The Photo tools (`PhotoOpen`, `PhotoExecute`, `PhotoSave` and the read-only `PhotoStatus`, `PhotoCommands`, `PhotoInspect`) edit pictures with PhotoCraft's command-line program by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from its GitHub release when a bot first edits one, after the person says yes on a card. It works on a copy in the plugin's own temp folder, one process per call, and never opens a window; the licences and notices are in `LICENSES/photocraft`.

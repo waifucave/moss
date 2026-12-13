@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { validateManifest } from "@waifucave/moss-plugin-sdk";
-import { APPS } from "../shared/apps";
+import { APPS, PHOTO, PHOTO_SIZES } from "../shared/apps";
 import { READ_ONLY_TOOLS, TOOLS } from "../host/tools";
 import * as client from "../client/index";
 import * as host from "../host/index";
@@ -12,7 +12,7 @@ import * as host from "../host/index";
 const ROOT = join(import.meta.dir, "..");
 const raw = readFileSync(join(ROOT, "moss.json"), "utf8");
 const m = JSON.parse(raw) as {
-  id: string; name: string; description: string; capabilities: string[];
+  id: string; name: string; description: string; capabilities: string[]; host: { entry: string; process?: string; programs?: unknown };
   downloads: Record<string, { url: string; sha256: string; size: number; unpack: string; root: string; title: string }>;
   contributes: { ui: { spot: string; id: string; key: string; title?: string; icon?: string; component: string }[]; mcpServers: Record<string, { type: string; readOnly: string[]; instructions: string }> };
 };
@@ -64,7 +64,7 @@ describe("the Creative manifest", () => {
   });
 
   test("the downloads are the three pinned releases, each unpacked from its root folder", () => {
-    expect(Object.keys(m.downloads).sort()).toEqual(APPS.map((a) => a.id).sort());
+    expect(Object.keys(m.downloads).filter((n) => !n.includes("-cli-")).sort()).toEqual(APPS.map((a) => a.id).sort());
     for (const app of APPS) {
       const d = m.downloads[app.id]!;
       expect(d.size).toBe(app.size);
@@ -79,11 +79,37 @@ describe("the Creative manifest", () => {
     expect(m.downloads.figcraft!.size).toBe(13022548);
   });
 
+  test("PhotoCraft's command-line program: one download per platform, the release's own asset pinned by size and sha256, a root folder, the platform named, under the cap; the card's sizes are the manifest's", () => {
+    const all = m.downloads as Record<string, { url: string; sha256: string; size: number; unpack: string; root: string; platform?: string }>;
+    const v = PHOTO.version;
+    const want: Record<string, [string, string, string, string]> = {
+      "darwin-arm64": ["zip", `photocraft-cli-${v}-macos-universal.zip`, `photocraft-cli-${v}-macos-universal`, "5550efeeae6c8998746de67816a5ad5d350a0ac9db20456f6da773810fbf530a"],
+      "linux-x64": ["tar.gz", `photocraft-${v}-linux-x86_64.tar.gz`, `photocraft-${v}-linux-x86_64`, "b4fe2594df1481a3c24348ecfaab2611e8594f757373b70975f5802635a27859"],
+      "linux-arm64": ["tar.gz", `photocraft-${v}-linux-aarch64.tar.gz`, `photocraft-${v}-linux-aarch64`, "329099cdee20a8bb7938d80e80cf1d19c0b70be1ba359d653aaeb598bad44e7f"],
+      "windows-x64": ["zip", `photocraft-${v}-windows-x64-portable.zip`, `photocraft-${v}-windows-x64-portable`, "1ea07afe59fc0e750f3d6bc529fce1834fe36f7985e214e160e84cbe6300b5eb"],
+    };
+    for (const [plat, [unpack, asset, root, sha]] of Object.entries(want)) {
+      const d = all[`photocraft-cli-${plat}`]!;
+      expect(d, plat).toBeDefined();
+      expect(d.url).toBe(`https://github.com/storytold/photocraft/releases/download/v${v}/${asset}`);
+      expect([d.unpack, d.root, d.platform, d.sha256]).toEqual([unpack, root, plat, sha]);
+      expect(d.size).toBeLessThanOrEqual(256 * 1024 * 1024);
+      expect(PHOTO_SIZES[`photocraft-cli-${plat}`]).toBe(d.size);
+    }
+    expect(Object.keys(all).filter((n) => n.includes("-cli-")).sort()).toEqual(Object.keys(PHOTO_SIZES).sort());
+    expect(all["photocraft-cli-windows-x64"]!.size).toBe(216408913);
+  });
+
+  test("its host runs in a process of its own that may run programs with the person's picks left to files.* (a Save as pick never replaces the process)", () => {
+    expect(m.host).toMatchObject({ process: "own", programs: { picks: "files" } });
+    expect(validateManifest(raw, { folderName: "creative" }).ok).toBe(true);
+  });
+
   test("its tools: one host server, the read-only ones as the server marks them, its instructions present and small", () => {
     const s = m.contributes.mcpServers.creative!;
     expect(s.type).toBe("host");
     expect([...s.readOnly].sort()).toEqual([...READ_ONLY_TOOLS].sort());
-    expect(TOOLS.map((t) => t.name)).toEqual(["CreativeStatus", "CreativeOpen", "CreativeCommands", "CreativeInspect", "CreativeExecute", "CreativeRequest", "CreativeScreenshot", "CreativeSave"]);
+    expect(TOOLS.map((t) => t.name)).toEqual(["CreativeStatus", "CreativeOpen", "CreativeCommands", "CreativeInspect", "CreativeExecute", "CreativeRequest", "CreativeScreenshot", "CreativeSave", "PhotoStatus", "PhotoOpen", "PhotoCommands", "PhotoInspect", "PhotoExecute", "PhotoSave"]);
     expect(readFileSync(join(ROOT, s.instructions)).length).toBeLessThanOrEqual(4096);
     expect(typeof host.mcp.creative).toBe("function");
     expect(typeof host.ui.open).toBe("function");
