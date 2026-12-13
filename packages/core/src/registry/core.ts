@@ -237,6 +237,21 @@ export class RegistryCore implements PluginRegistry {
     return "approved";
   }
 
+  /** The person's OK for `treeHash` that came with the synced plugin list from another of their computers
+   *  (`synced-list.ts`), counted here with no card: the same state `approve` writes (the OK'd tree, the catalog revision, the
+   *  OK's snapshot through `onOk`), and a card waiting for this tree is withdrawn. The caller has already checked, against
+   *  the files on this computer, that `treeHash` is the tree here. `changed`: the registry's tree isn't `treeHash`.
+   *  `refused`: the person refused this tree here, and that stands. A bundled plugin and a development folder are never
+   *  OK'd this way. */
+  async approveCarried(id: string, treeHash: string): Promise<ApproveResult | "refused" | "not-carried"> {
+    const held = this.#mustGet(id);
+    if (held.input.dev === true || held.input.source === "bundled" || parentOf(id) !== undefined) return "not-carried";
+    if (held.hash !== treeHash) return "changed";
+    if (held.refused) return "refused";
+    this.#withdrawOk(id);
+    return this.approve(id, treeHash);
+  }
+
   async refuse(id: string): Promise<void> {
     this.#mustGet(id).refused = true;
     this.#okCards.delete(id);

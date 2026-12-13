@@ -4870,6 +4870,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             if (pluginListSync === undefined) throw new ContractError("busy", "the plugin list isn't synced with your other computers yet");
             pluginListSync.list.setOptedOut(pluginId, device, out);
           },
+          // Where the OK here came from when it was carried (`plugin.get`), and the update of a local plugin held back from
+          // another computer's version (`plugin.update`).
+          okFromOf: (pluginId) => pluginListSync?.list.okFromOf(pluginId),
+          heldLocal: () => pluginListSync?.list.heldLocal() ?? [],
+          updateHeld: (pluginId) => {
+            if (pluginListSync === undefined) throw new ContractError("busy", "the plugin list isn't synced with your other computers yet");
+            return pluginListSync.list.updateHeld(pluginId);
+          },
         },
         computerNames: ownComputerNames,
         deviceOfComputer: (name) => computerDeviceOf(ownDevices?.list() ?? [], name),

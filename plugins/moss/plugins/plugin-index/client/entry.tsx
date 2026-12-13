@@ -228,6 +228,7 @@ export function toDetail(
     ...base!,
     ...(description ? { description } : {}),
     provenance: PROVENANCE[d.provenance.by] ?? "",
+    ...(d.okFrom !== undefined ? { okFrom: d.okFrom } : {}),
     oks,
     // Its own tools and its child plugins' (a child's server is a tool the bots get like any other).
     ...(more.parts !== undefined && more.parts.length > 0 ? { parts: more.parts } : {}),

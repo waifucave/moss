@@ -44,6 +44,8 @@ export const S = {
   children: (n: number) => (n === 1 ? "1 part" : `${n} parts`),
   notYet: "Not available in this build yet",
   partlyRemoved: "Partly removed: remove again to finish",
+  /** Where the OK that turned a plugin on here came from, when it was carried from another of the person's computers. */
+  okdOn: (computer: string) => `OK'd on ${computer}`,
   notYetParts: "Parts not available in this build yet",
   notYetPartsLine: (n: number) => (n === 1 ? "1 part not available in this build yet" : `${n} parts not available in this build yet`),
   dev: "In development",

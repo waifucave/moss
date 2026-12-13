@@ -258,6 +258,7 @@ export type PluginDetail = {
   computers?: {
     [key: string]: string[];
   };
+  okFrom?: string;
   pinned: boolean;
 };
 

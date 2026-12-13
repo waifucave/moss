@@ -31,6 +31,10 @@ export const SyncedPluginSchema = z.strictObject({
   scopes: bounded(Scope).optional(),
   /** The computers each local server (by its name) or `*` (the host half's `chosen` computers) runs on, by plugin id. */
   computers: bounded(bounded(z.array(ComputerName).max(MAX_COMPUTERS))).optional(),
+  /** The person's yes for this exact tree, given on one of their computers: "OK'd for `treeHash` on `device`". The only
+   *  thing about an OK that travels (never a refusal, a held card or the OK's snapshot). A computer counts it only when
+   *  the files it holds hash to `treeHash` here and `device` is a computer of the person's now (`synced-list.ts`). */
+  ok: z.strictObject({ treeHash: TreeHash, device: DeviceId }).optional(),
   /** The devices that opted this plugin out: nothing of it is installed there. */
   optedOut: z.array(DeviceId).max(MAX_COMPUTERS).optional(),
   /** Its place in the list; ties go by id. */
@@ -50,6 +54,11 @@ export const SyncedListSchema = z.object({
     /** The computer that sent the record here last: where a local plugin is copied from when this computer applies it
      *  on its own (opted back in here). */
     from: DeviceId.optional(),
+    /** The computer that wrote the record (it may differ from `from`): where a local plugin's update is copied from first. */
+    writer: DeviceId.optional(),
+    /** The OK this computer holds for `treeHash` because the record carried it (never one given here): the computer it came
+     *  from, for the Plugins page's "OK'd on <computer>". Valid while the plugin's OK here is still for that tree. */
+    okFrom: z.strictObject({ treeHash: TreeHash, device: DeviceId }).optional(),
   }))
     .refine((r) => Object.keys(r).length <= 10_000, "too many plugins"),
 });

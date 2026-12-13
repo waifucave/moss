@@ -72,7 +72,7 @@ export function summaryOf(r: PluginRecord): PluginSummary {
   return PluginSummary.parse({ ...r, ...(app ? { version: CORE_VERSION } : {}), ...(description !== undefined ? { description } : {}), ...(icon !== undefined ? { icon } : {}) });
 }
 
-function detailOf(r: PluginRecord, home: string, pinned = false, computers?: Record<string, string[]>): PluginDetail {
+function detailOf(r: PluginRecord, home: string, pinned = false, computers?: Record<string, string[]>, okFrom?: string): PluginDetail {
   const manifest = (r.manifest ?? {}) as Record<string, unknown>;
   const helper = (manifest.helper ?? {}) as { permissions?: string[] };
   return PluginDetail.parse({
@@ -85,6 +85,7 @@ function detailOf(r: PluginRecord, home: string, pinned = false, computers?: Rec
     issues: [...r.issues],
     logTail: pluginLogTail(home, r.id, 200),
     ...(computers !== undefined ? { computers } : {}),
+    ...(okFrom !== undefined ? { okFrom } : {}),
     pinned,
   });
 }
@@ -304,6 +305,11 @@ export function pluginRegistryMethods(o: {
     setComputers(pluginId: string, target: string, computers: readonly string[]): void;
     computersOf(pluginId: string): Record<string, string[]> | undefined;
     setOptedOut(id: string, device: string, out: boolean): void;
+    /** The computer the OK this computer holds for a plugin's tree came from, when it was carried (not given here). */
+    okFromOf?(id: string): string | undefined;
+    /** The local plugins held back from another computer's tree, and the update that copies it (`plugin.update`). */
+    heldLocal?(): { id: string; from: string; to: string }[];
+    updateHeld?(id: string): Promise<{ from: string; to: string }>;
   };
   /** The device id of one of the person's computers, by its name in the folder tree (`plugin.setOptedOut`). */
   deviceOfComputer?: (name: string) => string | undefined;
@@ -412,7 +418,7 @@ export function pluginRegistryMethods(o: {
     }),
     [M.pluginGet.name]: handler(M.pluginGet, ({ id }) => {
       const r = must(id);
-      const d = detailOf(r, o.home, o.indexes?.isPinned(id) ?? false, o.pluginList?.computersOf(id));
+      const d = detailOf(r, o.home, o.indexes?.isPinned(id) ?? false, o.pluginList?.computersOf(id), o.pluginList?.okFromOf?.(id));
       return { plugin: partlyRemovedIds(o.home, [r]).has(id) ? { ...d, partlyRemoved: true as const } : d };
     }),
     [M.pluginSetEnabled.name]: handler(M.pluginSetEnabled, async ({ id, enabled, bots, part }, ctx) => {
@@ -602,6 +608,16 @@ export function pluginRegistryMethods(o: {
     [M.pluginUpdate.name]: handler(M.pluginUpdate, async ({ id, list, card }, ctx) => {
       const user = requireUser(ctx, "update a plugin");
       if (o.updater === undefined || o.indexes === undefined) notServed("plugin.update", "this computer has no index client");
+      // A local plugin held back from another computer's version (no index or npm to update from): the tree is copied from
+      // the computer that changed it, hash-checked, and asked on this computer's own OK card.
+      const heldLocal = o.pluginList?.heldLocal?.() ?? [];
+      if (id !== undefined && list !== true) {
+        const h = heldLocal.find((x) => x.id === id);
+        if (h !== undefined) {
+          await o.pluginList!.updateHeld!(id);
+          return { updated: [{ id, from: h.from, to: h.to }] };
+        }
+      }
       // The indexes now, then the updates: without an id (or with `list`), what is newer, each offered with why, nothing
       // applied; with an id, the user's click on that plugin's update, which applies it.
       // One update card per plugin: while one waits, asking again raises nothing.
@@ -656,7 +672,8 @@ export function pluginRegistryMethods(o: {
       // One the user named that asks for the OK again: its sealed card now, as an install's (the previous version
       // stays beside it until this one runs, and comes back if it's refused).
       for (const u of r.updated) if (registry.get(u.id)?.state === "found") await registry.installed(u.id, user.client === "cli" ? "cli" : "app");
-      return { updated: r.updated, ...(r.offered.length > 0 ? { offered: r.offered } : {}), ...(r.failed.length > 0 ? { failed: r.failed } : {}) };
+      const offered = id === undefined || list === true ? [...r.offered, ...heldLocal.filter((h) => id === undefined || h.id === id).map((h) => ({ ...h, why: "copy it from the computer that changed it, then OK it here" }))] : r.offered;
+      return { updated: r.updated, ...(offered.length > 0 ? { offered } : {}), ...(r.failed.length > 0 ? { failed: r.failed } : {}) };
     }),
     // The Review on a waiting OK card or update card (the owner's ruling, 2026-11-13): advice for the user's side of
     // the card, from the `reviewer.model` role; it never answers, pre-selects or delays the card.

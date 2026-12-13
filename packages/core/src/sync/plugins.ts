@@ -33,7 +33,7 @@ export function computerDeviceOf(devices: readonly DeviceRecord[], name: string)
 export const PLUGIN_LIST_PREFIX = "plugins:";
 export const PLUGIN_LIST_FILE = "plugin-list";
 
-export interface PluginListSyncDeps extends Omit<SyncedPluginListOptions, "registry" | "folders" | "store" | "indexes" | "self" | "copyFrom"> {
+export interface PluginListSyncDeps extends Omit<SyncedPluginListOptions, "registry" | "folders" | "store" | "indexes" | "self" | "copyFrom" | "computer" | "pinned"> {
   opened: Pick<OpenedRegistry, "registry" | "folders" | "store" | "indexes">;
   /** This computer's device id, its link key (signs its versions) and its name in the folder tree. */
   self: string;
@@ -78,6 +78,17 @@ export async function startPluginListSync(deps: PluginListSyncDeps): Promise<Plu
     ...(opened.indexes !== undefined ? { indexes: opened.indexes } : {}),
     self: () => ({ device: self, name: name() }),
     copyFrom: linkCopier({ transport, devices }),
+    // One of the person's computers by device id, for a carried OK (`ok` in the record): none for a device this computer
+    // doesn't know; `paired` false for a revoked computer, a phone or a browser.
+    computer: (device) => {
+      const d = devices.get(device);
+      return d === undefined ? undefined : { name: d.computer ?? d.name, paired: isSyncComputer(d) };
+    },
+    ...(opened.indexes !== undefined ? { pinned: (id: string) => opened.indexes!.isPinned(id) } : {}),
+  });
+  // A computer that was off comes back: what waited for it (an update it couldn't copy) is tried again.
+  const offLinks = transport.watch((view) => {
+    if (view.up) list.peerBack(view.peer);
   });
   const offCopy = servePluginCopy({
     transport, devices, home: deps.home, registry: opened.registry, inList: (id) => list.read(id) !== undefined,
@@ -100,6 +111,7 @@ export async function startPluginListSync(deps: PluginListSyncDeps): Promise<Plu
     });
   } catch (e) {
     offCopy();
+    offLinks();
     throw e;
   }
   list.start(stream);
@@ -115,6 +127,7 @@ export async function startPluginListSync(deps: PluginListSyncDeps): Promise<Plu
       list.stop();
       stream.close();
       offCopy();
+      offLinks();
     },
   };
 }
