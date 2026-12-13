@@ -22,7 +22,7 @@ import { QuestionLog } from "./questions";
 import type { TabEvent, TabLite } from "./take-over";
 import { asName } from "../shared/view";
 import type {
-  BotEdit, BotRecordRow, BotRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
+  BotEdit, BotRecordRow, BotRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
 } from "../shared/view";
 
 export interface EngineClient {
@@ -1547,6 +1547,22 @@ export class MossEngine {
   /** The person's press on the sandbox's button: the engine asks Windows for its one permission prompt and sets it up. */
   async setUpSandbox(): Promise<SandboxRow | { waiting: true }> {
     return this.sandboxCall("sandbox.setup");
+  }
+
+  /** MOSS Screen's two macOS grants, read (the engine's `screen.permissions`: never a prompt). An engine without the call is "waiting". */
+  async screenGrants(): Promise<ScreenGrantsRow | { waiting: true }> {
+    return this.screenCall("screen.permissions");
+  }
+
+  /** The person's press on Allow…: the engine asks macOS for the two grants (`screen.ask`). */
+  async askScreenGrants(): Promise<ScreenGrantsRow | { waiting: true }> {
+    return this.screenCall("screen.ask");
+  }
+
+  private async screenCall(method: string): Promise<ScreenGrantsRow | { waiting: true }> {
+    const client = this.client;
+    if (client === undefined) return { waiting: true };
+    try { return await client.request<ScreenGrantsRow>(method, {}, 10_000); } catch { return { waiting: true }; }
   }
 
   /** One call of the sandbox's two methods: an engine without them (or none connected) is "waiting", and no piece of the window changes with it. */

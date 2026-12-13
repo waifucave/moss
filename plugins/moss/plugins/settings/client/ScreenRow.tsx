@@ -1,0 +1,67 @@
+// Where macOS's two permissions for watching and driving this computer's screen from another device stand, with one button. They belong
+// to MOSS Screen, the small program that shares the screen; the engine reads them (`screen.permissions`, which never raises a prompt)
+// and asks macOS for them only when the person presses Allow… (`screen.ask`). Nothing is asked by this row opening. The sentences are
+// this row's; an engine without the calls, or no core to ask, draws nothing.
+import { useCore } from "@waifucave/moss-plugin-sdk/ui";
+import { useEffect, useId, useState } from "react";
+import { S } from "./strings";
+
+interface ScreenGrants {
+  available: boolean;
+  reason?: string;
+  screenRecording: boolean;
+  accessibility: boolean;
+}
+
+/** How often the grants are read again after a press, while macOS's prompt may still be waiting for the person, and how many times. */
+export const SCREEN_POLL_MS = 3_000;
+export const SCREEN_POLL_MAX = 40;
+
+/** The state line for what is allowed. */
+export function screenStateLine(g: ScreenGrants): string {
+  if (!g.available) return S.screenUnavailable(g.reason);
+  if (!g.screenRecording) return S.screenRecordingOff;
+  if (!g.accessibility) return S.screenAccessibilityOff;
+  return S.screenAllowed;
+}
+
+export function ScreenRow() {
+  const core = useCore();
+  const id = useId();
+  const [grants, setGrants] = useState<ScreenGrants | undefined>(undefined);
+  const [polls, setPolls] = useState(0);
+  const [note, setNote] = useState<string | undefined>(undefined);
+  const call = (m: string): Promise<ScreenGrants> => (core!.call as (m: string, p: unknown) => Promise<ScreenGrants>)(m, {});
+  useEffect(() => {
+    if (core !== undefined) void call("screen.permissions").then(setGrants, () => undefined);
+  }, [core]);
+  // After a press the person may still be at macOS's prompt: read again for a while, then stop.
+  useEffect(() => {
+    if (polls === 0 || polls > SCREEN_POLL_MAX || core === undefined) return;
+    if (grants?.screenRecording === true && grants.accessibility) return;
+    const t = setTimeout(() => {
+      void call("screen.permissions").then(setGrants, () => undefined);
+      setPolls(polls + 1);
+    }, SCREEN_POLL_MS);
+    return () => clearTimeout(t);
+  }, [polls, grants, core]);
+  if (core === undefined || grants === undefined) return null;
+  const allowed = grants.available && grants.screenRecording && grants.accessibility;
+  const press = (): void => {
+    setNote(undefined);
+    void call("screen.ask").then((g) => { setGrants(g); setPolls(1); }, () => setNote(S.screenAskFailed));
+  };
+  return (
+    <div className="cl-settings__row" role="group" aria-labelledby={id} data-screen={allowed ? "allowed" : grants.available ? "needs" : "unavailable"}>
+      <div className="cl-settings__text">
+        <span className="cl-settings__label" id={id}>{S.screen}</span>
+        <span className="cl-settings__detail">{S.screenDetail}</span>
+        <span className="cl-settings__detail" data-screen-state>{screenStateLine(grants)}</span>
+        {note !== undefined ? <span className="cl-settings__detail" role="status">{note}</span> : null}
+      </div>
+      <div className="cl-settings__control">
+        {grants.available && !allowed ? <button type="button" className="cl-settings__button" data-screen-button onClick={press}>{S.screenAllow}</button> : null}
+      </div>
+    </div>
+  );
+}

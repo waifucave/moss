@@ -127,6 +127,8 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     skipSetup: () => ipcRenderer.invoke("moss:skip-setup"),
     sandbox: () => ipcRenderer.invoke("moss:sandbox"),
     setUpSandbox: () => ipcRenderer.invoke("moss:sandbox-setup"),
+    screenGrants: () => ipcRenderer.invoke("moss:screen-grants"),
+    askScreenGrants: () => ipcRenderer.invoke("moss:screen-ask"),
     relay: () => ipcRenderer.invoke("moss:relay"),
     setRelay: (choice) => ipcRenderer.invoke("moss:set-relay", { choice }),
     noticesSeen: (id) => ipcRenderer.invoke("moss:notices-seen", id === undefined ? {} : { id }),
