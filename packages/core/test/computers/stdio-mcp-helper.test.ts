@@ -1,7 +1,9 @@
 // A stdio server that has a helper (spec §5.2, `stdio-mcp.ts`): the engine starting and listing the server takes no
 // lease and starts no helper; the server's FIRST `tools/call` takes it and waits for the helper before the call reaches
 // the server; a plugin that is off starts nothing; the lease goes back with the server. A fake Launch Services and a
-// fake process table (nothing is launched), a small MCP server on the test's Bun, temp folders only.
+// fake process table (nothing is launched), a small MCP server on the test's Bun, temp folders only. Not on Windows: a
+// helper is a macOS app whose socket sits under /tmp, and no plugin process starts there yet (the known gap
+// `stdio-mcp.test.ts` names: `ensurePluginRunFiles` refuses the run folder).
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -141,7 +143,9 @@ const until = async (f: () => boolean, ms = 3_000) => {
   }
 };
 
-describe("a stdio server's helper starts at its first call", () => {
+const describeHere = describe.skipIf(process.platform === "win32");
+
+describeHere("a stdio server's helper starts at its first call", () => {
   test("the server starting and listing its tools takes no lease and starts no helper", async () => {
     const { helpers, mac, launcher } = rig();
     try {
@@ -230,7 +234,7 @@ describe("a stdio server's helper starts at its first call", () => {
   });
 });
 
-describe("the first call's hold ends on every path", () => {
+describeHere("the first call's hold ends on every path", () => {
   test("the server stopped while the first call waits for the helper: the lease goes back, the call is told it closed, nothing is written to it", async () => {
     const { helpers, mac, launcher } = rig({ delayMs: 400 });
     try {

@@ -6,8 +6,11 @@
 // is named here (HONEST), so no other error passes.
 //
 // The tools come from the plugins' own sources (their names) and every bundled manifest's `mcpServers` (so a server
-// added to a bundled plugin without a line here fails the step). A plugin carrying lane B's mark (`availability`
-// `not-yet`, read from its manifest) offers no server: none of its tools may reach the bot, and it isn't called. The web tools reach only the run's fake search backend
+// added to a bundled plugin without a line here fails the step). A plugin the registry doesn't run in this run offers no
+// server: none of its tools may reach the bot, and it isn't called. That is a plugin carrying lane B's mark
+// (`availability` `not-yet`), one whose `platforms` leave out this computer (`platformsOff`, as the registry reads it),
+// and one that names a helper app its folder doesn't hold (the registry's validation refuses it: this run stages the
+// source folder, which builds no helper app, so the plugin is invalid here). The web tools reach only the run's fake search backend
 // and its loopback outside world (fake-exa.ts); with no such seam they aren't called, and the step says so.
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
@@ -22,6 +25,8 @@ import { TOOLS as BUILDER_TOOLS, TOOL_NEW } from "../../plugins/moss/plugins/plu
 import { TOOLS as CREATIVE_TOOLS } from "../../plugins/creative/host/tools";
 import { TOOLS as OFFICE_TOOLS } from "../../plugins/office/host/tools";
 import { TOOLS as MEDIA_TOOLS } from "../../plugins/media/host/tools";
+import { platformsOff } from "../../packages/core/src/contracts/plugin-registry-rules";
+import { thisPlatform } from "../../packages/core/src/registry/core";
 import { callTurn, type ExampleCtx } from "./example-steps";
 import { FAKE_PUBLIC_SITE } from "./fake-exa";
 
@@ -42,6 +47,9 @@ const SERVERS: Record<string, readonly string[]> = {
   "office/office": OFFICE_TOOLS.map((t) => t.name),
   "creative/creative": CREATIVE_TOOLS.map((t) => t.name),
   "media/media": MEDIA_TOOLS.map((t) => t.name),
+  // Named so a tool of a plugin that isn't run here (see `bundledServers`) is checked never to reach the bot; it takes a
+  // harmless call in INPUTS the day this run builds its helper app and the plugin runs.
+  "moss/opensky/opensky": ["js", "js_reset"],
 };
 const WEB: ReadonlySet<string> = new Set(WEB_TOOLS.map((t) => t.name));
 /** Servers only a bot is offered: not called in a code session. */
@@ -176,19 +184,27 @@ function serverShapes(ctx: ExampleCtx): string {
   return out.slice(-6).join(" | ");
 }
 
-/** Every bundled manifest's MCP servers, as `<plugin>/<server>`, each with whether its plugin carries lane B's mark
- *  (`availability.status: "not-yet"`: listed on the Plugins page, never started, no server offered). */
-function bundledServers(): { key: string; marked: boolean }[] {
-  const out: { key: string; marked: boolean }[] = [];
-  const visit = (folder: string, id: string) => {
+/** Every bundled manifest's MCP servers, as `<plugin>/<server>`, each with why its plugin runs no server in this run, or
+ *  undefined when it does: it carries lane B's mark (`availability.status: "not-yet"`: listed on the Plugins page, never
+ *  started), its `platforms` leave out this computer (the registry's `platformsOff`, over its own manifest, else its top
+ *  plugin's), or it names a helper app its folder doesn't hold (invalid, as the registry's tree validation finds it). */
+export function bundledServers(platform: string = thisPlatform()): { key: string; notOffered?: string }[] {
+  type M = { availability?: { status?: string }; platforms?: unknown; helper?: { bin?: Record<string, unknown> }; contributes?: { mcpServers?: Record<string, unknown> } };
+  const out: { key: string; notOffered?: string }[] = [];
+  const visit = (folder: string, id: string, top: M | undefined) => {
     const file = join(folder, "moss.json");
     if (!existsSync(file)) return;
-    const m = JSON.parse(readFileSync(file, "utf8")) as { availability?: { status?: string }; contributes?: { mcpServers?: Record<string, unknown> } };
-    for (const server of Object.keys(m.contributes?.mcpServers ?? {})) out.push({ key: `${id}/${server}`, marked: m.availability?.status === "not-yet" });
+    const m = JSON.parse(readFileSync(file, "utf8")) as M;
+    const missingApp = Object.values(m.helper?.bin ?? {}).find((bin) => typeof bin === "string" && !existsSync(join(folder, bin)));
+    const why = m.availability?.status === "not-yet" ? "not available yet"
+      : missingApp !== undefined ? `its helper app ${String(missingApp)} isn't built in this run`
+      : platformsOff({ manifest: m as never }, top === undefined ? undefined : { manifest: top as never }, platform) !== undefined ? `not for this computer (${platform})`
+      : undefined;
+    for (const server of Object.keys(m.contributes?.mcpServers ?? {})) out.push({ key: `${id}/${server}`, ...(why === undefined ? {} : { notOffered: why }) });
     const children = join(folder, "plugins");
-    if (existsSync(children)) for (const d of readdirSync(children)) visit(join(children, d), `${id}/${d}`);
+    if (existsSync(children)) for (const d of readdirSync(children)) visit(join(children, d), `${id}/${d}`, top ?? m);
   };
-  for (const d of readdirSync(PLUGINS)) visit(join(PLUGINS, d), basename(d));
+  for (const d of readdirSync(PLUGINS)) visit(join(PLUGINS, d), basename(d), undefined);
   return out.sort((a, b) => (a.key < b.key ? -1 : 1));
 }
 
@@ -196,9 +212,9 @@ function bundledServers(): { key: string; marked: boolean }[] {
  *  `web` says whether the run's fake search backend is there (or why not). */
 export async function bundledToolsStep(ctx: ExampleCtx, session: string, web: true | string): Promise<string> {
   const all = bundledServers();
-  // A marked plugin offers no server: its tools must not reach the bot. Every other bundled server is called.
-  const marked = all.filter((s) => s.marked).map((s) => s.key);
-  const servers = all.filter((s) => !s.marked).map((s) => s.key);
+  // A plugin that isn't run offers no server: its tools must not reach the bot. Every other bundled server is called.
+  const marked = all.filter((s) => s.notOffered !== undefined).map((s) => s.key);
+  const servers = all.filter((s) => s.notOffered === undefined).map((s) => s.key);
   const unknown = servers.filter((s) => SERVERS[s] === undefined);
   if (unknown.length > 0) fail(`a bundled plugin's MCP server this step doesn't call: ${unknown.join(", ")} (add its tools to SERVERS and a harmless call each to INPUTS)`);
   const gone = Object.keys(SERVERS).filter((s) => !servers.includes(s) && !marked.includes(s));
@@ -235,5 +251,5 @@ export async function bundledToolsStep(ctx: ExampleCtx, session: string, web: tr
   if (leaked.length > 0) problems.push(`a plugin listed as not available offered ${leaked.join(", ")}`);
   if (problems.length > 0) problems.push(`the bridge servers in the requests this step sent: ${serverShapes(ctx)}`);
   if (problems.length > 0) fail(`${problems.join(" | ")}${lines.length > 0 ? ` (the rest: ${lines.join("; ")})` : ""}`);
-  return `${tools.length} bundled tools from ${servers.filter((x) => !BOTS_ONLY.has(x)).join(", ")}${botsOnly.length > 0 ? ` (not called here, a bot's own: ${botsOnly.join(", ")})` : ""}: ${lines.join("; ")}${marked.length > 0 ? `; not offered (listed as not available): ${marked.join(", ")}` : ""}`;
+  return `${tools.length} bundled tools from ${servers.filter((x) => !BOTS_ONLY.has(x)).join(", ")}${botsOnly.length > 0 ? ` (not called here, a bot's own: ${botsOnly.join(", ")})` : ""}: ${lines.join("; ")}${marked.length > 0 ? `; not offered (not run here): ${all.filter((x) => x.notOffered !== undefined).map((x) => `${x.key} (${x.notOffered})`).join(", ")}` : ""}`;
 }
