@@ -23,5 +23,16 @@ let package = Package(
             ],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
+        // The binding's own rows (run on a simulator by ios-engine.yml, after the core's XCFramework is built).
+        .testTarget(
+            name: "MossEngineCoreTests",
+            dependencies: [
+                "MossEngineCore",
+                .product(name: "MossEngineClient", package: "MossEngineClient"),
+                .product(name: "MossPhoneKit", package: "MossPhoneKit"),
+                .product(name: "MossPhoneCore", package: "apple"),
+            ],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
     ]
 )
