@@ -89,6 +89,9 @@ export function PoseBar({ ctx }: { ctx: PoseCtx }) {
     };
   }, [view, object, posable]);
   useEffect(() => { handles.current?.sync(pins); }, [pins]);
+  // The bar going away mid-drag (Pose mode closed, the node removed) never sends the release: the hold is let go here, or the
+  // document's pose would stop applying to that figure.
+  useEffect(() => () => live.current.holding?.(false), []);
 
   if (node === undefined) return <section className="moss-scene__edit" role="group" aria-label={P.bar}><p className="moss-scene__hint-inline">{P.pick}</p></section>;
   if (object === undefined) return <section className="moss-scene__edit" role="group" aria-label={P.bar}><p className="moss-scene__hint-inline">{node.kind.type === "model" ? P.loading : P.pick}</p></section>;

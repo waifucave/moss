@@ -53,7 +53,6 @@ function geometryFor(kind: Extract<SceneNode["kind"], { type: "primitive" }>): B
   }
 }
 
-/** The object a name path (`A/B/C`, each a child's name) leads to inside `root`, or undefined. */
 /** A VRM's spring-bone colliders (three-vrm's `VRMSpringBoneCollider`) take their shape in the constructor, so the copy three's
  *  `clone` makes has none, and its `updateWorldMatrix` then reads `shape.offset` of nothing: measuring the copy (the selection
  *  outline, Fit to view) threw, and the panel stopped. The copy keeps the same hierarchy as its source, so the shapes are carried
@@ -69,6 +68,7 @@ export function keepColliderShapes<T extends Object3D>(source: Object3D, copy: T
   return copy;
 }
 
+/** The object a name path (`A/B/C`, each a child's name) leads to inside `root`, or undefined. */
 export function findNodePath(root: Object3D, path: string): Object3D | undefined {
   let at: Object3D | undefined = root;
   for (const name of path.split("/").filter((s) => s !== "")) {

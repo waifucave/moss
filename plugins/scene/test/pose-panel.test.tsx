@@ -142,3 +142,13 @@ describe("the graph while a pose handle is held", () => {
     graph.dispose();
   });
 });
+
+describe("a held pose handle when the Pose bar goes away", () => {
+  test("the bar unmounting while a handle is held lets go of the hold, so the document's pose applies to the figure again", () => {
+    const calls: boolean[] = [];
+    const ctx: PoseCtx = { node: modelNode, object: figure(), send: async () => undefined, say: () => {}, rig: async () => {}, holding: (on) => void calls.push(on) };
+    const { unmount } = render(<PoseBar ctx={ctx} />);
+    unmount();
+    expect(calls.at(-1)).toBe(false);
+  });
+});
