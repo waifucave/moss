@@ -177,6 +177,11 @@ export function endWindowsBackgroundOn(o: {
   return () => { for (const off of offs) off(); };
 }
 
+/** How many background commands run in the whole engine now (each holds one of the sandbox's accounts). */
+export function windowsBackgroundCount(): number {
+  return background.size;
+}
+
 /** The ids of a session's running background commands. */
 export function windowsBackgroundOf(session: string): string[] {
   return [...background.values()].filter((t) => t.session === session).map((t) => t.id);

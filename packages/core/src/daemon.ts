@@ -133,7 +133,9 @@ import { defaultDeviceName, openOnBroker, startDaemonLinks, type DaemonLinks, ty
 import { testBuildLinks } from "./ipc/test-build-links";
 import { mailRelaysOf, PluginRelayMailbox } from "./sync/relay-mailbox";
 import { botApprovalCheck, botPathsJudge, botToolRequest, fileToolCheckOptions, type BundledToolKind } from "./approvals/bot-check";
-import { deferredCommands, type DeferredCommands } from "./bots/deferred-commands";
+import { deferredCommands, type ApprovedRuns, type DeferredCommands } from "./bots/deferred-commands";
+import { APPROVED_RUN_MAX_MS, approvedRunFence, approvedRunner } from "./bots/approved-run";
+import { heldChangeNotice, putAwayNotice } from "./fence/quarantine-log";
 import { builtCopy } from "./approvals/bundled-tools";
 import { sendMessageTarget } from "./bots/tools";
 import type { BotSessionContext } from "./bots/service";
@@ -201,7 +203,7 @@ import { botDriverFactory, botFileFence, botSandbox, withBotKeyReads, withSecret
 import { livePersonReads, watchPersonReads } from "./fence/person-reads-live";
 import { personReadDeniedForGrant, type PersonReadRules } from "./fence/person-reads";
 import { fencedSpawner } from "./fence/fenced-process";
-import { answerWindowsTask, endWindowsBackgroundOf, endWindowsBackgroundOn, windowsShellTools } from "./fence/win-shell-tools";
+import { WIN_SHELL_BACKGROUND_ENGINE, WIN_SHELL_BACKGROUND_PER_SESSION, answerWindowsTask, endWindowsBackgroundOf, endWindowsBackgroundOn, windowsBackgroundCount, windowsBackgroundOf, windowsShellTools } from "./fence/win-shell-tools";
 import { forgetKeptWriteGrants, onUndeniedCredential, setSharedPersonReads, windowsDeps, windowsSessionEnded } from "./fence/win-fenced";
 import { undeniedCredentialNotice } from "./fence/win-credential-notice";
 import { botCoreTools } from "./runtime-sdk/turn-loop/wiring";
@@ -5334,6 +5336,45 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             pathFolders: () => hostShellHeldFolders(hostOs(), fence.home),
           });
         };
+        // Lane M16: what runs a bot's command the person allowed on its card (bots/approved-run.ts). The fenced process, as the
+        // bot's own session, its fence held to the bot's own reach at its level now (`reachFence`: the very sandbox its own
+        // Bash is drawn with, its secret places and the MOSS home's key places read-denied) and the person's read rules; on
+        // Windows the Windows leg with the settings its own Bash and PowerShell get. Never unsandboxed.
+        const approvedReach = (job: { sessionId: string; bot: string | undefined }) => {
+          const bot = job.bot ?? "";
+          const ctx = {
+            sessionId: job.sessionId, botId: bot, kind: "bot", computer: main.self, paths: botPaths(mossHome, bot),
+            caller: { kind: "session", sessionId: job.sessionId, sessionKind: "bot", bot },
+          } as unknown as BotSessionContext;
+          const ff = winFileFence(ctx);
+          return botSandbox(withBotKeyReads(withSecretReads(sandboxOf(ctx), ff), ff), { ...(ff.userHome === undefined ? {} : { userHome: ff.userHome }), ...(ff.os === undefined ? {} : { os: ff.os }) });
+        };
+        const approvedRuns: ApprovedRuns = {
+          runner: approvedRunner({
+            mossHome, userHome: fence.home, os: hostOs(), log: (line) => console.error(line),
+            caller: (job) => ({ kind: "session", sessionId: job.sessionId, sessionKind: "bot", ...(job.bot === undefined ? {} : { bot: job.bot }) }) as BotSessionContext["caller"],
+            // Linux looks for the places its read-deny patterns name first, without blocking the engine; a stop ends that too.
+            spawner: async (job) => winSpawner ?? await approvedRunFence(fence, approvedReach(job), personReads, hostOs(), { signal: job.signal }).then(({ fence: held, note }) => ({
+              spawner: fencedSpawner({ fence: held, onPutAway: (e) => void engineNotices.add(putAwayNotice(e)), onHeldChange: (e) => void engineNotices.add(heldChangeNotice(e)) }), ...(note === undefined ? {} : { note }),
+            })),
+            ...(winSpawner === undefined ? {} : { windows: (job: { sessionId: string; bot: string | undefined }) => ({ sandbox: approvedReach(job) }) }),
+          }),
+          here: () => main.self,
+          levelOf: (computer) => node?.registry.get(computer)?.level,
+          gate: {
+            get paused() { return side()?.gate.paused ?? false; },
+            main: { runsHere: () => side()?.gate.main.runsHere() ?? false },
+            mayAct: (view) => side()?.gate.mayAct(view) ?? false,
+            watch: (fn) => side()?.gate.watch(fn) ?? (() => {}),
+          },
+          // Windows: each run holds one of the sandbox's accounts, so the background commands' caps count it with them.
+          ...(winSpawner === undefined ? {} : { cap: (sessionId: string, mine: { session: number; all: number }) =>
+            mine.all + windowsBackgroundCount() >= WIN_SHELL_BACKGROUND_ENGINE ? `${WIN_SHELL_BACKGROUND_ENGINE} background commands are running on this computer already, and no more can start`
+            : mine.session + windowsBackgroundOf(sessionId).length >= WIN_SHELL_BACKGROUND_PER_SESSION ? `${WIN_SHELL_BACKGROUND_PER_SESSION} background commands of your conversation are running already`
+            : undefined }),
+          limitMs: APPROVED_RUN_MAX_MS,
+          tasks: { started: (sessionId, id) => daemonParts?.bots?.host.taskStarted(sessionId, id), ended: (sessionId, id) => daemonParts?.bots?.host.taskEnded(sessionId, id) },
+        };
         // Each conversation's running background commands and monitors (the driver's count), for the link race's interim.
         const liveTasks = new Map<string, number>();
         // Read once now, so a settings file that can't be read is told to the person at each start, not at the first bot's turn.
@@ -5376,8 +5417,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // A refused Agent start leaves one engine record in the conversation, for the person (`agent_start_refused`).
           recordCore: (sessionId, event) => void side()?.host.recordCore(sessionId, event),
           // A bot's command that needs the person raises its card and doesn't hold the turn (bots/deferred-commands.ts).
+          // Once the person allows one on its card, it runs by itself in the background (lane M16), through `approvedRuns`.
           ...(broker === undefined ? {} : { deferred: waitingCommands ??= deferredCommands({
-            broker, clock: partsClock, warn: (line) => console.error(`[approvals] ${line}`),
+            broker, clock: partsClock, warn: (line) => console.error(`[approvals] ${line}`), runs: approvedRuns,
             // The bot side's host, read at each use (it comes up with the bots).
             host: {
               get: (id) => side()?.host.get(id),
@@ -5440,8 +5482,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const baseTools = botCoreTools({
           side: { tools: (id) => side()?.tools(id) ?? [] },
           agents: { manager: () => agents()?.manager, backends: agentBackendIds, levelOf: (ctx) => ctx.level, definition: definitionOf, modelsOf: (backend) => startOptions.options(backend) },
-          // Lane WS7: on Windows the core's background commands stop by their id through TaskStop.
-          ...(process.platform === "win32" ? { stopTask: (ctx: BotSessionContext, id: string) => answerWindowsTask(ctx.sessionId, "TaskStop", { task_id: id }) } : {}),
+          // A command the person allowed, running in the background (lane M16), stops by its task id through TaskStop; on
+          // Windows (lane WS7) the core's background commands too.
+          stopTask: async (ctx: BotSessionContext, id: string) =>
+            (await waitingCommands?.stopTask(ctx.sessionId, id)) ?? (process.platform === "win32" ? answerWindowsTask(ctx.sessionId, "TaskStop", { task_id: id }) : null),
+          stopReaches: process.platform === "win32" ? "background" : "approved",
         });
         // Whether the conversation's shell can already write `folder`: inside its drawn write roots now (at accept edits
         // the home's ordinary top-level folders), by real paths only. On any doubt, no (the card is asked).
@@ -6210,6 +6255,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     ]));
     clearTimeout(timer);
     if (!settled) console.error(`[parts] still starting after ${PARTS_STOP_WAIT_MS / 1000} s: closing what has started; the rest closes as it finishes`);
+    // A command the person allowed, still running, is cut off with the engine (told at the next start); none waiting starts.
+    const approvedStop = waitingCommands?.stopAll();
+    if (approvedStop !== undefined) {
+      let cap: ReturnType<typeof setTimeout> | undefined;
+      await tracked("the approved commands still ending", Promise.race([approvedStop.catch(() => {}), new Promise<void>((resolve) => { cap = setTimeout(resolve, 5_000); })]));
+      clearTimeout(cap);
+    }
     await closeStarted().catch((err: unknown) => { console.error(`[parts] closing failed: ${(err as Error).message}`); });
   };
   return {
