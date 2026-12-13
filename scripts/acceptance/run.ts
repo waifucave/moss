@@ -5659,7 +5659,11 @@ async function computersRun(): Promise<void> {
       await toOwnFolder();
     };
     /** What the bot got, the tail: the mount's own trace lines removed, the last 600 characters (a refusal's reason comes last). */
-    const tail = (text: string): string => text.split(/\r?\n/).filter((l) => !/^(moss-mount|mount) trace:/.test(l)).join("\n").slice(-600);
+    const tail = (text: string): string => {
+      const t = text.split(/\r?\n/).filter((l) => !/^(moss-mount|mount) trace:/.test(l)).join("\n");
+      // The tail (a refusal's reason comes last); when a result is long, its first 350 characters too (Linux's ends mid-way in a list of paths).
+      return t.length <= 900 ? t : `${t.slice(0, 350)} […] ${t.slice(-550)}`;
+    };
     const gave = (r: Seen | undefined): string => (r === undefined ? "no result" : `${r.isError ? "error" : "ok"}: ${JSON.stringify(tail(r.text))}`);
     /** One way of writing, two parts: (1) at fully automatic, no grant: the bot is told why or the write lands; (2) with the
      *  grant given (the default level, the one card naming Beta answered yes): it works. Part 2 runs whatever part 1 said. */
