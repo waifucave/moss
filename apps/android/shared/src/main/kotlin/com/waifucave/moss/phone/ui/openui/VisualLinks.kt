@@ -10,7 +10,12 @@ import java.net.IDN
  *   host (a mailto link needs none). Anything else (`javascript:`, `file:`, `ftp:`, `data:`, a relative link, `//host/x`,
  *   `https://`, `http:coast`) is refused. The link comes back as written, its scheme in lower case.
  * * [targetOf]: where a safe link goes, for the reader. A web link's host in its ASCII (punycode) form, in lower case, with
- *   its port unless that is the scheme's own (443 for https, 80 for http), an IPv6 host in brackets; a mail link's address.
+ *   its port unless that is the scheme's own (443 for https, 80 for http), an IPv6 host in brackets, an IPv4 host as four
+ *   decimal numbers (`0x7f.1` is `127.0.0.1`); a mail link's address.
+ *
+ * plugins/moss/plugins/conversation/link-cases.json is the table every surface keeps: the desktop's own outcome for each
+ * link. Where this port is stricter than the desktop (a backslash, whitespace or a control character anywhere, a web
+ * address without `//` after its scheme, an empty mail address) the row says `phonesStricter`.
  */
 object VisualLinks {
     private val SCHEME = Regex("^([A-Za-z][A-Za-z0-9+.-]*):")
@@ -48,7 +53,19 @@ object VisualLinks {
         val plain = bare(words)
         if (plain.isEmpty()) return false
         val target = targetOf(url)
-        return plain == bare(url) || (target != null && plain == target.lowercase())
+        return plain == bare(normalized(url)) || (target != null && plain == target.lowercase())
+    }
+
+    /** The link with its scheme and host as the browser's address parser writes them (lower case, punycode, an IPv4 host as four numbers, no default port). */
+    private fun normalized(url: String): String {
+        val link = safe(url) ?: return url
+        val scheme = link.substringBefore(':')
+        if (scheme == "mailto") return link
+        val afterSlashes = link.substring(scheme.length + 3)
+        val authority = afterSlashes.takeWhile { it != '/' && it != '?' && it != '#' }
+        val parts = webParts(scheme, afterSlashes) ?: return link
+        val user = if (authority.contains('@')) authority.substringBeforeLast('@') + "@" else ""
+        return scheme + "://" + user + parts.host + (parts.port?.let { ":$it" } ?: "") + afterSlashes.substring(authority.length)
     }
 
     /** The first link of `urls` that may open, in order, or `null`: a press opens at most this one. */
@@ -85,7 +102,7 @@ object VisualLinks {
         if (rawPort.any { it !in '0'..'9' }) return null
         val number = if (rawPort.isEmpty()) null else rawPort.toIntOrNull() ?: return null
         if (number != null && number > 65_535) return null
-        val host = if (rawHost.startsWith("[")) rawHost.lowercase() else asciiHost(rawHost) ?: return null
+        val host = if (rawHost.startsWith("[")) rawHost.lowercase() else ipv4(asciiHost(rawHost) ?: return null) ?: return null
         val own = if (scheme == "https") 443 else 80
         return Web(host, if (number == null || number == own) null else number.toString())
     }
@@ -96,6 +113,40 @@ object VisualLinks {
         if (decoded.isEmpty() || decoded.any { it <= ' ' || it in "#/:<>?@[\\]^|%" }) return null
         val ascii = try { IDN.toASCII(decoded) } catch (e: IllegalArgumentException) { return null }
         return if (ascii.isEmpty()) null else ascii.lowercase()
+    }
+
+    /** An IPv4 host as four decimal numbers (`0x7f.1`, `2130706433` and `0177.0.0.1` are all 127.x), the host itself when it does not end in a number, `null` when it ends in one that is not an address. */
+    private fun ipv4(host: String): String? {
+        var labels = host.split('.')
+        if (labels.size > 1 && labels.last().isEmpty()) labels = labels.dropLast(1)
+        val last = labels.last()
+        if (last.isEmpty() || !(last.all { it in '0'..'9' } || (last.length >= 2 && last.startsWith("0x") && last.drop(2).all { it in '0'..'9' || it in 'a'..'f' }) || last == "0x")) return host
+        if (labels.size > 4) return null
+        val numbers = labels.map { number(it) ?: return null }
+        for (n in numbers.dropLast(1)) if (n > 255L) return null
+        var limit = 1L
+        repeat(5 - numbers.size) { limit *= 256L }
+        if (numbers.last() >= limit) return null
+        var value = numbers.last()
+        numbers.dropLast(1).forEachIndexed { i, n -> var m = n; repeat(3 - i) { m *= 256L }; value += m }
+        return "${value shr 24 and 255}.${value shr 16 and 255}.${value shr 8 and 255}.${value and 255}"
+    }
+
+    /** One IPv4 number as the address parser reads it: `0x` hex, a leading `0` octal, else decimal; a huge one is capped, `null` when it is not one. */
+    private fun number(label: String): Long? {
+        if (label.isEmpty()) return null
+        var digits = label
+        var radix = 10
+        if (digits.length >= 2 && digits.startsWith("0x")) { digits = digits.drop(2); radix = 16 }
+        else if (digits.length >= 2 && digits.startsWith("0")) { digits = digits.drop(1); radix = 8 }
+        if (digits.isEmpty()) return 0L
+        var value = 0L
+        for (c in digits) {
+            val d = Character.digit(c, radix)
+            if (d < 0) return null
+            value = minOf(value * radix + d, 1L shl 40)
+        }
+        return value
     }
 
     /** JavaScript's `decodeURIComponent`: `%XX` escapes as UTF-8 bytes (a `+` stays a plus), `null` when one is malformed. */
