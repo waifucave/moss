@@ -393,15 +393,13 @@
   border-top: 1px solid var(--moss-color-hairline);
 }
 
-/* A link reads as a soft chip in the accent, and underlines under the pointer. */
+/* A link is text in the text colour with an underline (the owner's plain theme, no blue, no chip); the pointer thickens the line. */
 .cl-conv-md a,
 .cl-conv-md__link,
 .cl-conv-md__image-link {
-  padding: 1px 3px;
-  border-radius: var(--moss-radius-small);
-  background: var(--moss-color-accent-soft);
-  color: var(--moss-color-accent-text);
-  text-decoration: none;
+  color: var(--moss-color-text);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
 .cl-conv-md__host {
@@ -415,7 +413,7 @@
 .cl-conv-md a:hover,
 .cl-conv-md__link:hover {
   text-decoration: underline;
-  text-underline-offset: 2px;
+  text-decoration-thickness: 2px;
 }
 
 .cl-conv-md code {

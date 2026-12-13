@@ -43,6 +43,17 @@ describe("the conversation stylesheet", () => {
     expect(host.declarations.map((d) => d.property)).toEqual(expect.arrayContaining(["unicode-bidi", "direction", "color", "font-size"]));
   });
 
+  test("a link in a reply is the text colour with an underline, not a chip", () => {
+    const rule = parseCss(css).find((r) => /^\.cl-conv-md a,/.test(r.prelude.trim()))!;
+    const value = (property: string) => rule.declarations.find((d) => d.property === property)?.value;
+    expect(value("text-decoration")).toBe("underline");
+    expect(value("text-underline-offset")).toBeDefined();
+    expect(value("color")).toBe("var(--moss-color-text)");
+    expect(value("background")).toBeUndefined();
+    expect(value("padding")).toBeUndefined();
+    expect(value("border-radius")).toBeUndefined();
+  });
+
   test("holds no colour literals: every colour is a token", () => {
     const offenders = parseCss(css).flatMap((rule) =>
       rule.declarations.filter((d) => COLOR_LITERAL.test(d.value)).map((d) => `${rule.prelude} { ${d.property}: ${d.value} }`),

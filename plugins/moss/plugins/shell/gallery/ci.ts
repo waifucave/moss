@@ -37,6 +37,8 @@ const shown = [...["main-unreachable", "send-refused", "choice-refused", "agent-
 shown.push(...["settings--tools", "settings--levels"].flatMap((story) => ["light", "dark"].map((theme) => ({ name: `${theme}_${story}.png`, path: join(out, "png", theme, `${story}.png`) }))).filter((f) => existsSync(f.path)));
 // The conversation's delivery marks (a story): Queued, Not delivered, Not run.
 shown.push(...["light", "dark"].map((theme) => ({ name: `${theme}_conversation--delivery.png`, path: join(out, "png", theme, "conversation--delivery.png") })).filter((f) => existsSync(f.path)));
+// A reply with a link (a story): the text colour and an underline.
+shown.push(...["light", "dark"].map((theme) => ({ name: `${theme}_conversation--basic.png`, path: join(out, "png", theme, "conversation--basic.png") })).filter((f) => existsSync(f.path)));
 console.log(`@@MANIFEST ${label} ${shown.length}`);
 for (const f of shown) {
   const bytes = readFileSync(f.path);
