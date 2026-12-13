@@ -439,10 +439,10 @@ export class PanelController {
         const t = this.view.target;
         let to: Target | undefined;
         // The editor's save of the document's own file under its own name (a first Save of a file it was handed comes as a Save as
-        // with that same name) is that file's save. A document that has no file to write in place (a .fig, a .json, a new one) is
-        // saved where the person says: the editor names it by what the file holds, so a name of its own is never written unasked.
+        // with that same name) is that file's save. Any other name (a Save as to another name, or a document that has no file to
+        // write in place: a .fig, a .json, a new one, which the editor names by what it holds) is saved where the person says, in
+        // the picker, which asks before it replaces a file: a file is never written under a name of the editor's choosing.
         if (t !== undefined && nameKey(name) === nameKey(targetName(t)) && !(t.kind === "grant" && !t.writable) && a.inPlace.includes(extOf(name))) to = t;
-        else if (t?.kind === "path" && a.inPlace.includes(extOf(targetName(t)))) to = { kind: "path", path: `${t.path.slice(0, Math.max(t.path.lastIndexOf("/"), t.path.lastIndexOf("\\")) + 1)}${name}` };
         else {
           const files = this.#o.api.files;
           if (files?.pickSave === undefined) throw new Error("Save as… isn't available here");
@@ -459,10 +459,11 @@ export class PanelController {
         this.#stale = false;
         e.confirmSaved?.(s.id);
         if (moved) {
-          this.#update({ target: to, name: targetName(to) });
+          e.adoptName?.(targetName(to));
           await e.bindActive(targetName(to));
         }
         this.#fromEditor();
+        if (moved) this.#update({ target: to, name: targetName(to) });
         this.#update({ note: { text: `Saved to ${to.kind === "path" ? to.path : to.name}.` } });
       } catch (err) {
         this.#update({ note: { text: `Not saved: ${message(err)}`, error: true } });

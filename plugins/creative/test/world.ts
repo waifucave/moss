@@ -238,6 +238,15 @@ export class FakeFig extends FakeBase {
   markSavedWorks = true;
   /** Whether the editor opens a file sent as its host message (`figcraft:open`); off: only its own `openFile` does. */
   viaEvent = true;
+  /** The host message opens its file late: only when the editor next lists its documents (after its wait for it has run out). */
+  landOnNextList = false;
+  #held?: { name: string; bytes: Uint8Array };
+  #landHeld(): void {
+    const h = this.#held;
+    if (h === undefined) return;
+    this.#held = undefined;
+    this.add(h.name.endsWith(".figcraft") ? h.name.replace(/\.figcraft$/i, "") : this.nameless, contentOf(h.bytes));
+  }
   #land(name: string, bytes: Uint8Array): void {
     const ext = name.slice(name.lastIndexOf(".") + 1).toLowerCase();
     this.landed(ext === "figcraft" ? name.replace(/\.figcraft$/i, "") : this.nameless, bytes);
@@ -246,7 +255,8 @@ export class FakeFig extends FakeBase {
     super(app, canvas);
     canvas.addEventListener("figcraft:open", (e) => {
       const d = (e as CustomEvent).detail as { name: string; bytes: Uint8Array };
-      if (this.viaEvent) this.#land(d.name, d.bytes);
+      if (this.landOnNextList) this.#held = d;
+      else if (this.viaEvent) this.#land(d.name, d.bytes);
     });
     canvas.addEventListener("figcraft:saved", (e) => {
       const id = String(((e as CustomEvent).detail as { id?: unknown }).id);
@@ -279,6 +289,7 @@ export class FakeFig extends FakeBase {
     const execute = async (command: string, params: Record<string, unknown> = {}): Promise<unknown> => {
       this.calls.push(command);
       const d = this.shown;
+      if (command === "doc.list") this.#landHeld();
       if (command === "doc.list") return this.docs.map((x) => ({ ...(this.noId ? {} : { id: x.id }), name: x.title, dirty: x.dirty }));
       if (command === "file.close") {
         if (d === undefined) throw new Error("no document is open");
@@ -320,6 +331,7 @@ export class FakeFig extends FakeBase {
       request: async (method: string) => { throw new Error(`unknown method \`${method}\``); },
       commands: async () => ["file.new", "file.saveAs", "file.export", "shape.rectangle"],
       docInspect: async () => {
+        this.#landHeld();
         const d = this.shown;
         if (d === undefined) return { documents: 0 };
         return { ...(this.noId ? {} : { id: d.id }), name: d.title, path: null, dirty: d.dirty, pages: [], colorProfile: "srgb" };
@@ -364,7 +376,7 @@ export interface World {
 }
 
 /** A panel (real controller and editor) and the host half (real frames and tools), joined by a fake channel. */
-export async function world(appId: AppId, files: Record<string, Uint8Array>, o: { needsInput?: boolean; nudgeMs?: number; reload?: () => void; keepReplyMs?: number } = {}): Promise<World> {
+export async function world(appId: AppId, files: Record<string, Uint8Array>, o: { needsInput?: boolean; nudgeMs?: number; reload?: () => void; keepReplyMs?: number; eventMs?: number } = {}): Promise<World> {
   const app = appById(appId)!;
   const streams = fakeStreams();
   const fs = disk(files);
@@ -380,7 +392,7 @@ export async function world(appId: AppId, files: Record<string, Uint8Array>, o: 
     if (frames.add(ch, meta ?? ch.meta) !== undefined) servePanel(ch, () => fs);
   });
   const picks: World["picks"] = {};
-  const opts = { confirmMs: 700, pollMs: 5, watchMs: 0, startMs: 700, nudgeMs: o.nudgeMs ?? 10, eventMs: 150, ...(o.reload !== undefined ? { reload: o.reload } : {}) };
+  const opts = { confirmMs: 700, pollMs: 5, watchMs: 0, startMs: 700, nudgeMs: o.nudgeMs ?? 10, eventMs: o.eventMs ?? 150, ...(o.reload !== undefined ? { reload: o.reload } : {}) };
   const editor = appId === "vectorcraft" ? new VectorEditor(app, document, opts) : appId === "figcraft" ? new FigEditor(app, document, opts) : new PdfEditor(app, document, opts);
   const craft = appId === "vectorcraft" ? new FakeVector(app, editor.canvas) : appId === "figcraft" ? new FakeFig(app, editor.canvas) : new FakePdf(app, editor.canvas);
   if (craft instanceof FakePdf && o.needsInput === true) craft.needsInput = true;

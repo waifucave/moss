@@ -44,6 +44,8 @@ export interface EditorLike {
   onPersonSave?(fn: (save: PersonSave) => void): () => void;
   /** Answers a person's save the host stored (`figcraft:saved`): the editor marks the document saved. */
   confirmSaved?(id: string): void;
+  /** The document is now the file `name` (a Save as the editor confirmed itself): its name and the names a save is checked against. */
+  adoptName?(name: string): void;
 }
 
 /** A save the person made in the editor itself (Ctrl/Cmd+S), waiting for the host's word that the file is stored. */
@@ -324,6 +326,13 @@ export abstract class BaseEditor implements EditorLike {
       }
     }
     return no(`${title} didn't show ${name} as a new open document within ${Math.round(total / 1000)} s, so it wasn't opened (before: ${describeSnapshot(before)}; after: ${describeSnapshot(after)}${why !== "" ? `; ${why}` : ""})`);
+  }
+
+  /** The shown document is now the file `name`, with nothing else told to the editor (it has marked itself saved). */
+  adoptName(name: string): void {
+    this.name = name;
+    this.bound?.names.add(nameKey(name));
+    this.tell();
   }
 
   async saved(name: string): Promise<void> {
@@ -967,6 +976,9 @@ export class FigEditor extends BaseEditor {
       const now = await this.snapshot(SNAPSHOT_MS, true).catch(() => undefined);
       if (had !== undefined && now !== undefined && "confirmed" in this.judge(had, now, name)) return;
     }
+    // One more look just before the fallback: the event may have landed late, and a second open would leave two documents.
+    const last = await this.snapshot(SNAPSHOT_MS, true).catch(() => undefined);
+    if (had !== undefined && last !== undefined && "confirmed" in this.judge(had, last, name)) return;
     this.openRoute = "openFile";
     this.canvas.setAttribute("data-open-route", "openFile");
     const r = await this.#ask(() => (api as unknown as { openFile(n: string, b: Uint8Array): Promise<unknown> }).openFile(name, bytes), CALL_MS, "openFile");

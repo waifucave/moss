@@ -69,6 +69,16 @@ describe("design: a .figcraft opens and saves in place", () => {
     expect(w.ctl.view).toMatchObject({ name: "A.figcraft", target: { kind: "path", path: A } });
   });
 
+  test("a host message that lands after the editor's wait is not followed by an openFile: one document, not two", async () => {
+    const w = await world("figcraft", { [A]: a0 }, { eventMs: 0 });
+    fig(w).landOnNextList = true;
+    const o = await w.tool("CreativeOpen", { path: A, app: "design" });
+    expect(o.error).toBe(false);
+    expect(fig(w).calls.filter((c) => c.startsWith("openFile"))).toEqual([]);
+    expect(w.craft.docs.length).toBe(1);
+    expect(w.ctl.view).toMatchObject({ name: "A.figcraft", target: { kind: "path", path: A } });
+  });
+
   test("a file the editor opens from its host message is not opened twice", async () => {
     const w = await start();
     await w.tool("CreativeOpen", { path: A, app: "design" });
@@ -183,15 +193,24 @@ describe("design: the person's Save in the editor (managed)", () => {
     expect(w.ctl.state().target).toBe(A);
   });
 
-  test("a Save as the person names in the editor, for a .figcraft, is written beside the opened file and becomes its file", async () => {
+  test("a Save as the person names in the editor is never written over an existing file unasked: it goes through the picker, which asks", async () => {
     const w = await start();
     await w.tool("CreativeOpen", { path: A, app: "design" });
     await w.tool("CreativeExecute", { app: "design", command: "shape.rectangle", params: { x: 12 } });
-    const id = fig(w).pressSave({ name: "Other.figcraft", saveAs: true });
-    await until("the save confirmed", () => fig(w).confirmed.includes(id));
-    expect(textOf(w.fs.store.get("home/S/Other.figcraft"))).toContain('<rect x="12"/>');
+    // B.figcraft already exists beside A: with no pick nothing is written and nothing is confirmed.
+    const id = fig(w).pressSave({ name: "B.figcraft", saveAs: true });
+    await tick(150);
+    expect(fig(w).confirmed).not.toContain(id);
+    expect(w.fs.store.get(B)).toEqual(b0);
     expect(w.fs.store.get(A)).toEqual(a0);
-    expect(w.ctl.state().target).toBe("home/S/Other.figcraft");
+    expect(w.ctl.view.note?.text).toStartWith("Not saved:");
+    // With the person's pick it is written there, the file beside it untouched, and it becomes the document's file.
+    w.picks.save = grant("Other.figcraft") as never;
+    const id2 = fig(w).pressSave({ name: "B.figcraft", saveAs: true });
+    await until("the save confirmed", () => fig(w).confirmed.includes(id2));
+    expect(textOf(w.fs.store.get("grant:Other.figcraft"))).toContain('<rect x="12"/>');
+    expect(w.fs.store.get(B)).toEqual(b0);
+    expect(w.ctl.view.name).toBe("Other.figcraft");
   });
 
   test("a document opened from a .fig is saved where the person picks, never under the name the editor gives it", async () => {
