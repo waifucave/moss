@@ -72,7 +72,7 @@ val PICTURES = listOf(
     moss("30-question-ends", FakeLaunch.of(Screen.conversation, scenario = Scenario.questionEnds, openID = "luna", scrollTop = true)),
     moss("27-question-tall", FakeLaunch.of(Screen.conversation, scenario = Scenario.tallQuestion, openID = "luna")),
     // The tab Alpha has open: its pictures are decoded off the main thread, so the picture waits for "Live".
-    moss("32-browser", FakeLaunch.of(Screen.browser, scenario = Scenario.browserTab), waitFor = "Live"),
+    moss("37-browser", FakeLaunch.of(Screen.browser, scenario = Scenario.browserTab), waitFor = "Live"),
     moss("25-file-too-big", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(bigFile = true))),
     moss("32-visual-reply", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply)),
     moss("33-visual-reply-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply), fontScale = 2f),
