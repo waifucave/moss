@@ -531,9 +531,9 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
 
 
   const five = () => ["a", "b", "c", "d", "e"].map((k) => added(`p-${k}`, k, `Panel ${k.toUpperCase()}`, { order: 500 + k.charCodeAt(0) }));
-  const bar = () => [...document.querySelectorAll(".cl-panel-toggles--own > button")].map((b) => b.getAttribute("aria-label"));
+  const bar = () => [...document.querySelectorAll(".cl-panel-toggles--own > button, .cl-panel-toggles--own > .cl-panel-toggles__menu-wrap > button")].map((b) => b.getAttribute("aria-label"));
   const menuItems = () => [...document.querySelectorAll('[role="menuitemcheckbox"]')].map((i) => i.textContent);
-  const office = () => ["docs", "sheets", "slides"].map((k) => added("office", k, k === "docs" ? "Documents" : k === "sheets" ? "Sheets" : "Slides", { pluginName: "Office" }));
+  const office = () => ["docs", "sheets", "slides"].map((k, i) => added("office", k, k === "docs" ? "Documents" : k === "sheets" ? "Sheets" : "Slides", { pluginName: "Office", order: 600 + i }));
   afterEach(() => setOwnRoom(undefined));
 
   test("a plugin with one panel has one button that toggles that panel", async () => {
@@ -573,7 +573,7 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
   });
 
   test("one menu is open at a time: opening another plugin's menu closes the first, and Escape closes it", async () => {
-    const creative = ["vector", "pdf"].map((k) => added("creative", k, k === "pdf" ? "PDF" : "Vector", { pluginName: "Creative" }));
+    const creative = ["vector", "pdf"].map((k, i) => added("creative", k, k === "pdf" ? "PDF" : "Vector", { pluginName: "Creative", order: 700 + i }));
     await mount({ route: { route: "agent", params: { session: "code-1" } } }, [...office(), ...creative]);
     fireEvent.click(screen.getByRole("button", { name: "Office" }));
     expect(menuItems()).toEqual(["Documents", "Sheets", "Slides"]);

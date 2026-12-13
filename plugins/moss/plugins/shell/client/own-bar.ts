@@ -99,7 +99,8 @@ export function roomIn(root: HTMLElement): number | undefined {
     const gap = px(getComputedStyle(parent).columnGap);
     for (const sib of Array.from(parent.children)) {
       if (sib === node || SHRINKS.some((s) => sib.matches(s))) continue;
-      const w = sib.getBoundingClientRect().width;
+      // Layout widths (`offsetWidth`), not the drawn ones: a window shown scaled (the gallery's frames) draws narrower than it lays out.
+      const w = (sib as HTMLElement).offsetWidth;
       if (w > 0) fixed += w + gap;
     }
     node = parent;

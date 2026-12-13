@@ -1155,7 +1155,7 @@ button.cl-window__title:hover {
 .cl-panel-toggles__group-name {
   padding: 6px 8px 2px;
   color: var(--moss-color-text-secondary);
-  font-size: var(--moss-font-size-small, 12px);
+  font-size: var(--moss-font-size-label);
 }
 
 .cl-panel-toggle__image {
