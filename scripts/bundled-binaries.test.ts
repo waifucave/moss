@@ -307,6 +307,7 @@ describe("MOSS Screen.app", () => {
     expect(stageBuilt(built, staged, "darwin-arm64")).toEqual(["moss-plugin-bun", "moss-process-holder", "MOSS Screen.app"]);
     expect(readFileSync(join(staged, "moss-plugin-bun"), "utf8")).toBe("bun");
     expect([...readFileSync(join(staged, SCREEN_APP_FILE, "Contents", "MacOS", "moss-screen"))]).toEqual([...MACHO]);
+    expect(statSync(join(staged, SCREEN_APP_FILE, "Contents", "MacOS", "moss-screen")).mode & 0o777).toBe(0o755);
     expect(lstatSync(join(staged, SCREEN_APP_FILE, "Contents", "link")).isSymbolicLink()).toBe(true);
     expect(readlinkSync(join(staged, SCREEN_APP_FILE, "Contents", "link"))).toBe("Info.plist");
     chmodSync(join(staged, "moss-plugin-bun"), 0o600);
@@ -333,13 +334,13 @@ describe("MOSS Screen.app", () => {
   test("the package gate checks the app for a release: present, a Mach-O, the dist identifier in its Info.plist and in its signature", () => {
     const dir = fresh();
     for (const f of ["moss-plugin-bun", HOLDER_FILE]) writeFileSync(join(dir, f), "x");
-    const ids = (screen: string | undefined) => (p: string) => (p.endsWith(SCREEN_APP_FILE) ? screen : p.endsWith(HOLDER_FILE) ? "com.waifucave.moss.core.process-holder" : "com.waifucave.moss.core.plugin-bun");
-    const gate = (screen: string | undefined = "com.waifucave.moss.screen") => bundledBinaryProblems(dir, "darwin-arm64", { kind: "dist", identifierOf: ids(screen) });
+    const ids = (screen: string | null) => (p: string) => (p.endsWith(SCREEN_APP_FILE) ? screen ?? undefined : p.endsWith(HOLDER_FILE) ? "com.waifucave.moss.core.process-holder" : "com.waifucave.moss.core.plugin-bun");
+    const gate = (screen: string | null = "com.waifucave.moss.screen") => bundledBinaryProblems(dir, "darwin-arm64", { kind: "dist", identifierOf: ids(screen) });
     expect(gate()).toEqual([requiredScreenProblem(dir, "darwin-arm64")!]);
     const app = join(dir, SCREEN_APP_FILE);
     layOutScreenApp(app, fakeExe(dir), "1.2.3", "dist");
     expect(gate()).toEqual([]);
-    expect(gate(undefined)).toEqual([`${SCREEN_APP_FILE} is not signed`]);
+    expect(gate(null)).toEqual([`${SCREEN_APP_FILE} is not signed`]);
     expect(gate("com.waifucave.moss.core")).toEqual([`${SCREEN_APP_FILE} is signed as the core (com.waifucave.moss.core): the Keychain items would trust it`]);
     expect(gate("com.waifucave.moss.screen.dev")).toEqual([`${SCREEN_APP_FILE} is signed as com.waifucave.moss.screen.dev, not com.waifucave.moss.screen`]);
     // Its Info.plist names the dev identifier: not the release's app.
