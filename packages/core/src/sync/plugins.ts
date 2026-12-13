@@ -13,6 +13,7 @@ import type { LinkTransport } from "../contracts/link-transport";
 import type { SecretStore } from "../contracts/secret-store";
 import type { OpenedRegistry } from "../registry/open";
 import { SyncedPluginList, type SyncedPlugin, type SyncedPluginListOptions } from "../registry/synced-list";
+import { computerNameIn, ConflictNotifier } from "./conflict-notices";
 import { linkCopier, servePluginCopy } from "./plugin-copy";
 import { isSyncComputer, RecordStream } from "./record-stream";
 
@@ -52,6 +53,8 @@ export interface PluginListSyncDeps extends Omit<SyncedPluginListOptions, "regis
   /** The first full look runs without being waited for (the daemon's start path never waits on it). */
   firstScanInBackground?: boolean;
   onConflict?: (id: string, kept: string, dropped: string) => void;
+  /** How long a burst of clashes is gathered into one notice (kind `plugin-sync-conflict`, said through `notices`; default 2 s). */
+  conflictBurstMs?: number;
 }
 
 export interface PluginListSync {
@@ -64,7 +67,11 @@ export interface PluginListSync {
 
 /** Starts the synced plugin list on this computer: the stream, the copy method, and reading this computer's changes. */
 export async function startPluginListSync(deps: PluginListSyncDeps): Promise<PluginListSync> {
-  const { opened, self, key, name, secrets, transport, devices, now, scanEveryMs, firstScanInBackground, onConflict, ...rest } = deps;
+  const { opened, self, key, name, secrets, transport, devices, now, scanEveryMs, firstScanInBackground, onConflict, conflictBurstMs: _burst, ...rest } = deps;
+  const clashes = new ConflictNotifier({
+    kind: "plugin-sync-conflict", words: { one: (w) => `${w} in your plugin list`, many: (l) => `plugin list's ${l}` }, computerName: (dev) => computerNameIn(devices, dev),
+    ...(deps.notices ? { notices: deps.notices } : {}), ...(deps.conflictBurstMs !== undefined ? { debounceMs: deps.conflictBurstMs } : {}),
+  });
   const list = new SyncedPluginList({
     ...rest,
     registry: opened.registry, folders: opened.folders, store: opened.store,
@@ -84,7 +91,11 @@ export async function startPluginListSync(deps: PluginListSyncDeps): Promise<Plu
       source: list,
       ...(scanEveryMs !== undefined ? { scanEveryMs } : {}),
       ...(firstScanInBackground === true ? { firstScanInBackground: true } : {}),
-      ...(onConflict ? { onConflict } : {}),
+      onConflict: (id, kept, dropped) => {
+        const n = opened.registry.get(id)?.manifest?.name;
+        clashes.add(`${(typeof n === "string" ? n : n?.en) ?? id}`, kept, dropped);
+        onConflict?.(id, kept, dropped);
+      },
       ...(deps.log ? { log: (l: string) => deps.log!(`plugins sync: ${l}`) } : {}),
     });
   } catch (e) {
@@ -99,6 +110,7 @@ export async function startPluginListSync(deps: PluginListSyncDeps): Promise<Plu
     list, stream,
     removed: (id) => list.removed(id),
     stop: () => {
+      clashes.stop();
       offStore?.();
       list.stop();
       stream.close();

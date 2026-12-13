@@ -125,7 +125,7 @@ async function world(names: string[], others: { name: string; kind: DeviceKind }
       ...(o.background ? { firstScanInBackground: true } : {}),
       remove: (id) => removeForSync(removal, id),
       ticks: { set: (server, on) => void ticks.set(server, on) },
-      notices: { add: (n) => void notices.push(`${n.kind}: ${n.text}`) },
+      notices: { add: (n) => void notices.push(`${n.kind}: ${n.text}`) }, conflictBurstMs: 100,
     });
     const m = pluginRegistryMethods({
       opened, host: { restart: async () => {} }, home, indexes: opened.indexes!, updater: opened.updater!,
@@ -420,6 +420,47 @@ describe("a newer tree from another computer is held back, never overwritten", (
     await b2.sync.list.settled();
     console.log(`row: B updated to T2: held=${b2.sync.list.problems().length > 0}, A's record tree ${a.sync.list.read("luna")!.treeHash === t2 ? "T2" : "T1"}, B's luna enabled=${b2.opened.registry.get("luna")!.enabled}`);
     expect([a.sync.list.read("luna")!.treeHash, b2.sync.list.read("luna")!.treeHash, b2.opened.registry.get("luna")!.enabled]).toEqual([t2, t2, false]);
+  });
+});
+
+describe("a clash on the plugin list", () => {
+  const apartWithLuna = async () => {
+    const w = await world(["Alpha", "Beta"]);
+    const luna = await onIndex(w, "luna", tree("luna"));
+    w.publish(INDEX, { index: 1, name: "Index", plugins: [{ id: "luna", versions: [luna] }] });
+    const a = await w.open("Alpha");
+    const b = await w.open("Beta");
+    // Each computer installs it on its own before they meet, then switches it its own way (B's change is the later).
+    await installOn(a, "luna");
+    await installOn(b, "luna");
+    return { w, a, b };
+  };
+
+  test("a plugin's switch changed on both computers while apart tells the person, naming the kept computer", async () => {
+    const { w, a, b } = await apartWithLuna();
+    a.opened.registry.setSwitches("luna", { enabled: false });
+    await a.sync.stream.changed("luna");
+    b.opened.registry.setSwitches("luna", { appParts: false });
+    await b.sync.stream.changed("luna");
+    await w.link(a, b);
+    await waitFor("a notice", () => [...a.notices, ...b.notices].some((n) => n.startsWith("plugin-sync-conflict:")));
+    await Bun.sleep(300);
+    const winner = a.sync.stream.meta("luna")!.by;
+    const [kept, dropped] = winner === b.d.id ? [b.name, a.name] : [a.name, b.name];
+    const name = a.opened.registry.get("luna")!.manifest?.name;
+    const text = `plugin-sync-conflict: Your ${name} in your plugin list was changed on ${kept} and ${dropped} at about the same time; the one from ${kept} is kept.`;
+    console.log(`row: ${a.notices.join(" | ")}`);
+    expect(a.notices.filter((n) => n.startsWith("plugin-sync-conflict:"))).toEqual([text]);
+  });
+
+  test("a change made on one computer only tells nothing", async () => {
+    const { a, b } = await twoWithLuna();
+    await installOn(a, "luna");
+    await waitFor("luna on B", () => b.opened.registry.get("luna") !== undefined);
+    a.opened.registry.setSwitches("luna", { enabled: false });
+    await waitFor("B switched off", () => b.opened.registry.get("luna")!.enabled === false);
+    await Bun.sleep(300);
+    expect([...a.notices, ...b.notices].filter((n) => n.startsWith("plugin-sync-conflict:"))).toEqual([]);
   });
 });
 

@@ -15,6 +15,8 @@ import type { PluginRegistry } from "../contracts/plugin-registry";
 import type { PluginSettings, PluginSettingsBackend } from "../plugin-host/api/settings";
 import type { SyncedStores } from "../plugin-host/api/storage";
 import { loadSettings, saveSettings, Settings, SYNCED_SETTINGS_KEYS } from "../settings";
+import type { NoticeInput } from "../engine-notices/store";
+import { computerNameIn, ConflictNotifier } from "./conflict-notices";
 import { RecordStream, type RecordFrom, type RecordSource, type RecordStreamOptions } from "./record-stream";
 
 /** One kind of record's side of the source: ids, current value, and writing a version that won. */
@@ -378,6 +380,56 @@ export interface SettingsSyncDeps extends SettingsSourceDeps {
   /** What `RecordStream.start` needs besides the source and the prefix: home, self, key, store, transport, registry, now,
    *  and optionally entitled, scanEveryMs, onConflict. */
   stream: Omit<RecordStreamOptions<unknown>, "source" | "prefix" | "fileName" | "limits">;
+  /** Where the person hears which version was kept when a setting was changed on two computers apart (kind
+   *  `settings-sync-conflict`; a burst of clashes is one notice). */
+  notices?: { add(input: NoticeInput): unknown };
+  /** How long a burst of clashes is gathered into one notice (default 2 s). */
+  conflictBurstMs?: number;
+}
+
+/** The plain words for a synced setting's key, as the Settings screen names them. */
+const SETTING_WORDS: Readonly<Record<string, string>> = {
+  provider: "default model setting",
+  pins: "pinned models setting",
+  roleEfforts: "reasoning effort setting",
+  "titles.enabled": "automatic titles setting",
+  "titles.model": "title model setting",
+  "reviewer.enabled": "command reviewer setting",
+  "reviewer.model": "command reviewer model setting",
+  "reviewer.classes": "command reviewer classes setting",
+  "mcp.toolPermissions": "tool permissions setting",
+  "mcp.toolAvailability": "tool availability setting",
+  "mcp.toolsSeen": "tools seen setting",
+  "mcp.disabled": "disabled connectors setting",
+  toolSearch: "tool search setting",
+  "worktree.baseRef": "worktree base setting",
+  webSearch: "web search setting",
+  workflows: "workflows setting",
+  "cleaner.enabled": "session cleaner setting",
+  "setup.dismissed": "setup guide setting",
+};
+
+/** A record's id as the person knows the item. */
+export function settingRecordWords(id: string, registry: Pick<PluginRegistry, "get">): string {
+  const plugin = (pluginId: string): string => {
+    const n = registry.get(pluginId)?.manifest?.name;
+    return (typeof n === "string" ? n : n?.en) ?? pluginId;
+  };
+  switch (kindOf(id)) {
+    case "s": {
+      const key = id.slice(2);
+      return SETTING_WORDS[key] ?? `${key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[._-]+/g, " ").toLowerCase()} setting`;
+    }
+    case "p": {
+      const p = parseSettingId(id.slice(2));
+      if (p === undefined) return "plugin setting";
+      const title = registry.get(p.pluginId)?.manifest?.settings?.[p.key]?.title;
+      const words = typeof title === "string" ? title : title?.en;
+      return `${words !== undefined && words !== "" ? words : p.key} setting of ${plugin(p.pluginId)}`;
+    }
+    case "t": return `${plugin(id.slice(2))} saved data`;
+    default: return "setting";
+  }
 }
 
 export interface SettingsSync {
@@ -391,8 +443,17 @@ export async function startSettingsSync(d: SettingsSyncDeps): Promise<SettingsSy
   const settings = settingsSource(d);
   const plugin = pluginSettingsSource({ registry: d.registry, backend: d.pluginSettings, settings: () => d.pluginSettingsHost(), ...(d.pendingPath ? { pendingPath: d.pendingPath } : {}), ...(d.log ? { log: d.log } : {}) });
   const stores = pluginStoresSource({ registry: d.registry, stores: d.stores, ...(d.log ? { log: d.log } : {}) });
+  const clashes = new ConflictNotifier({
+    kind: "settings-sync-conflict", computerName: (dev) => computerNameIn(d.stream.registry, dev),
+    ...(d.notices ? { notices: d.notices } : {}), ...(d.conflictBurstMs !== undefined ? { debounceMs: d.conflictBurstMs } : {}),
+  });
   const stream = await RecordStream.start<unknown>({
-    ...d.stream, prefix: SETTINGS_STREAM_PREFIX, fileName: SETTINGS_STREAM_FILE, limits: { valueBytes: STORE_RECORD_BYTES },
+    ...d.stream,
+    onConflict: (id, kept, dropped) => {
+      clashes.add(settingRecordWords(id, d.registry), kept, dropped);
+      d.stream.onConflict?.(id, kept, dropped);
+    },
+    prefix: SETTINGS_STREAM_PREFIX, fileName: SETTINGS_STREAM_FILE, limits: { valueBytes: STORE_RECORD_BYTES },
     source: settingsRecordSource({ settings, plugin, stores }),
   });
   const offs: Unsubscribe[] = [];
@@ -415,6 +476,7 @@ export async function startSettingsSync(d: SettingsSyncDeps): Promise<SettingsSy
     stream,
     stop() {
       for (const off of offs.splice(0)) off();
+      clashes.stop();
       stream.close();
     },
   };
