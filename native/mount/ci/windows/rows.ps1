@@ -2169,16 +2169,20 @@ Section 'doors.adopt.more' {
   $sd0 = SdShowNow
   Fact "$k.first" (Doors 'setup')
   $Gnow = (New-Object System.Security.Principal.NTAccount('sandbox-runtime-users')).Translate([System.Security.Principal.SecurityIdentifier]).Value
-  Remove-Item -Force "$doorPool\winfsp.json"
-  DropRepairTask
-  ClassSet "O:SYG:SYD:P(D;;FA;;;$Gnow)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GR;;;WD)(A;;GR;;;BU)"
-  $cMore = ClassB64 "$k.classMore"
-  $sdMore = SdShowNow
-  $again = Doors 'setup'
-  Fact "$k.again" $again
-  Fact "$k.record" (Brief (Get-Content "$doorPool\winfsp.json" -Raw -ErrorAction SilentlyContinue) 600)
-  $cAfter = ClassB64 "$k.classAfter"
-  Expect 'doors.adopt: setup still refuses when the class holds more than WinFsp''s own plus MOSS''s deny, and changes nothing' (("$($again.out)" -match '"ok":false') -and ("$($again.out)" -match 'no record of what was there before') -and ((DoorRec).outcome -eq 'unrecorded') -and ($cAfter -ceq $cMore) -and ((SdShowNow) -ceq $sdMore) -and (-not (RepairTaskThere)))
+  $sdStamped = SdShowNow
+  # Two values that hold MOSS's deny with no record: another entry beside it, and a different owner and group.
+  foreach ($v in @(@('entry', "O:SYG:SYD:P(D;;FA;;;$Gnow)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GR;;;WD)(A;;GR;;;BU)"), @('owner', "O:BAG:BAD:P(D;;FA;;;$Gnow)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GR;;;WD)"))) {
+    $n = $v[0]
+    Remove-Item -Force "$doorPool\winfsp.json" -ErrorAction SilentlyContinue
+    DropRepairTask
+    ClassSet $v[1]
+    $cMore = ClassB64 "$k.$n.class"
+    $again = Doors 'setup'
+    Fact "$k.$n.again" $again
+    Fact "$k.$n.record" (Brief (Get-Content "$doorPool\winfsp.json" -Raw -ErrorAction SilentlyContinue) 600)
+    $cAfter = ClassB64 "$k.$n.classAfter"
+    Expect "doors.adopt: setup still refuses when the class holds more than WinFsp's own plus MOSS's deny ($n), and changes nothing" (("$($again.out)" -match '"ok":false') -and (@('foreign', 'unrecorded') -contains (DoorRec).outcome) -and ($cAfter -ceq $cMore) -and ((SdShowNow) -ceq $sdStamped) -and (-not (RepairTaskThere)))
+  }
   # Clean up: WinFsp's own value and the service as they were.
   Remove-Item -Force "$doorPool\winfsp.json" -ErrorAction SilentlyContinue
   Start-ScheduledTask -TaskName 'WM Class Default'; Start-Sleep -Seconds 4
@@ -2227,37 +2231,44 @@ console.log(JSON.stringify({ ...r, ms: Date.now() - t0 }));
   Expect 'doors.silence: a setup whose script fails late says why' (("$res" -match '"ok":false') -and ("$res" -match 'the setup failed: the record could not be saved \(made to fail by the row\)') -and ("$res" -notmatch 'no result in') -and $ms -lt 100000 -and $rec.outcome -eq 'failed' -and $rec.done -eq $true -and ($rec.reason -match 'made to fail by the row'))
   Fact "$k.remove" (Doors 'remove')
   $c1 = ClassB64 "$k.classBack"
+  Fact "$k.afterRemove" @{ class = ($c1 -ceq $c0); service = ((SdShowNow) -ceq $sd0); recordGone = (-not (Test-Path "$doorPool\winfsp.json")); serviceNow = (SdShowNow); serviceBefore = $sd0 }
   Expect 'doors.silence: remove after that failed setup puts everything back' (($c1 -ceq $c0) -and ((SdShowNow) -ceq $sd0) -and (-not (Test-Path "$doorPool\winfsp.json")))
   Fact "$k.again" (Doors 'setup')
   Expect 'doors.silence: setup run again after the failure finishes' ((DoorRec).outcome -eq 'stamped')
   Fact "$k.removeEnd" (Doors 'remove')
   $c2 = ClassB64 "$k.classEnd"
+  Fact "$k.afterRemoveEnd" @{ class = ($c2 -ceq $c0); service = ((SdShowNow) -ceq $sd0) }
   Expect 'doors.silence: and remove puts the class back again' (($c2 -ceq $c0) -and ((SdShowNow) -ceq $sd0))
 }
 # What `schtasks /Delete /F` does to a task instance that is still running, and what `/End` does.
 Section 'doors.silence.task' {
   $k = 'doors.silence.task'
   $tn = 'WM Running Task'
-  $mark = 'moss-running-task-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
-  function MarkedAlive { @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object { $_.CommandLine -like "*$mark*" }).Count -gt 0 }
-  $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -Command `"Start-Sleep -Seconds 120 # $mark`""
-  Register-ScheduledTask -TaskName $tn -Action $action -Principal (New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest) -Force | Out-Null
-  schtasks /Run /TN $tn | Out-Null
-  Start-Sleep -Seconds 4
-  $running = MarkedAlive
+  $tag = [guid]::NewGuid().ToString('N').Substring(0, 8)
+  function MarkedPids([string]$mark) { @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object { $_.CommandLine -like "*$mark*" } | ForEach-Object { $_.ProcessId }) }
+  function RunningTask([string]$mark) {
+    $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -Command `"Start-Sleep -Seconds 120 # $mark`""
+    Register-ScheduledTask -TaskName $tn -Action $action -Principal (New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest) -Force | Out-Null
+    schtasks /Run /TN $tn | Out-Null
+    Start-Sleep -Seconds 4
+  }
+  $m1 = "moss-delete-$tag"; $m2 = "moss-end-$tag"
+  RunningTask $m1
+  $running = @(MarkedPids $m1).Count -gt 0
   $del = (schtasks /Delete /F /TN $tn 2>&1 | Out-String)
   Start-Sleep -Seconds 3
-  $afterDelete = MarkedAlive
+  $afterDelete = @(MarkedPids $m1).Count -gt 0
   Fact "$k.delete" @{ runningBefore = $running; out = (Brief $del 200); aliveAfterDelete = $afterDelete }
-  Register-ScheduledTask -TaskName $tn -Action $action -Principal (New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest) -Force | Out-Null
-  schtasks /Run /TN $tn | Out-Null
-  Start-Sleep -Seconds 4
+  foreach ($id in @(MarkedPids $m1)) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+  RunningTask $m2
+  $running2 = @(MarkedPids $m2).Count -gt 0
   $end = (schtasks /End /TN $tn 2>&1 | Out-String)
   Start-Sleep -Seconds 3
-  $afterEnd = MarkedAlive
+  $afterEnd = @(MarkedPids $m2).Count -gt 0
   schtasks /Delete /F /TN $tn 2>&1 | Out-Null
-  Fact "$k.end" @{ out = (Brief $end 200); aliveAfterEnd = $afterEnd }
-  Expect 'doors.silence: /End stops a task instance that is still running' ($running -and -not $afterEnd)
+  foreach ($id in @(MarkedPids $m2)) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+  Fact "$k.end" @{ runningBefore = $running2; out = (Brief $end 200); aliveAfterEnd = $afterEnd }
+  Expect 'doors.silence: /End stops a task instance that is still running' ($running2 -and -not $afterEnd)
 }
 # A WinFsp installed in a folder of its own and with no install record of its own (as a product that bundles WinFsp
 # might leave it): found by its driver service; before setup every command is refused; setup denies it; a load raced
