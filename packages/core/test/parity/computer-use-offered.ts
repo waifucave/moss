@@ -31,3 +31,44 @@ export function defaultToolList(): { all: string[]; computerUse: string[] } {
   }
   return { all, computerUse: all.filter((n) => /computer/i.test(n)) };
 }
+
+/** One call to the offered `script` tool of the computer_v2 server, through the capability's own handler over the daemon's real
+ *  computer-use runtime (built as the daemon builds it for a temp home: no helper launch), with the smallest input that reaches the
+ *  helper (`await apps.list()`). Bounded at 60 s. */
+export async function callOffered(): Promise<{ answered: boolean; ms: number; text: string; isError: boolean }> {
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { ApprovalBroker } = await import("../../src/agent/approvals");
+  const { createComputerUseRuntime } = await import("../../src/computer-use/wiring");
+  const { SessionHub } = await import("../../src/sessions/hub");
+  const { SessionStore } = await import("../../src/sessions/store");
+  const { loadSettings } = await import("../../src/settings");
+  const { computerV2Capability } = await import("../../src/capabilities/computer-v2");
+  const home = mkdtempSync(join(tmpdir(), "moss-parity-cu-"));
+  const settingsPath = join(home, "settings.json");
+  writeFileSync(settingsPath, JSON.stringify({ schemaVersion: 3, provider: { model: "codex-oauth/gpt-5.6-sol" } }));
+  const live = loadSettings(settingsPath);
+  const store = new SessionStore(home);
+  const hub = new SessionHub(store);
+  const runtime = createComputerUseRuntime({ home, profile: "dev", settings: () => live, settingsPath, approvals: new ApprovalBroker(), hub, store, launchAllowed: false });
+  try {
+    const sessionId = store.createSession("parity", { cwd: home, approvalPolicy: "ask", mode: "code" });
+    const server = computerV2Capability({ ...SESSION, sessionId, cwd: home, roots: [home] }, { service: runtime.service });
+    const inst = server.instance as WinterMcpServerInstance;
+    const t0 = Date.now();
+    const out = await Promise.race([
+      inst.callTool("script", { code: "await apps.list()" }).then((r) => ({ r }), (e: unknown) => ({ r: { content: [{ type: "text", text: String(e) }], isError: true } })),
+      new Promise<{ r: undefined }>((res) => setTimeout(() => res({ r: undefined }), 60_000)),
+    ]);
+    const ms = Date.now() - t0;
+    if (out.r === undefined) return { answered: false, ms, text: "", isError: true };
+    const content = (out.r as { content?: { type: string; text?: string }[] }).content ?? [];
+    const text = content.map((c) => c.text ?? "").join("").split(home).join("<home>").replace(/\s+/g, " ").slice(0, 200);
+    return { answered: true, ms, text, isError: (out.r as { isError?: boolean }).isError === true };
+  } finally {
+    runtime.stop();
+    store.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+}
