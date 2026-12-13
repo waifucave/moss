@@ -2,6 +2,7 @@
 //! 1. VA-API H.264 (libva and its driver), when the driver offers H.264 encode;
 //! 2. the system's libopenh264;
 //! 3. stills from the core's JPEG (decided by the stream, with a plain line saying why).
+//!
 //! Every H.264 rung gives Annex B with SPS and PPS before each keyframe, a keyframe on demand, a settable bitrate and the
 //! config's codec string taken from the SPS.
 

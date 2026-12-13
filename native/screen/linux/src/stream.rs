@@ -407,13 +407,7 @@ impl Worker {
                 let mut rgba = Vec::with_capacity((w * h * 4) as usize);
                 for p in c.cursor_image.iter().take((w * h) as usize) {
                     let a = (p >> 24) & 0xff;
-                    let un = |v: u32| -> u8 {
-                        if a == 0 {
-                            0
-                        } else {
-                            ((v * 255 + a / 2) / a).min(255) as u8
-                        }
-                    };
+                    let un = |v: u32| -> u8 { ((v * 255 + a / 2).checked_div(a).unwrap_or(0)).min(255) as u8 };
                     rgba.extend_from_slice(&[un((p >> 16) & 0xff), un((p >> 8) & 0xff), un(p & 0xff), a as u8]);
                 }
                 let img = Image::tight(w, h, PixelFormat::Rgba, &rgba);

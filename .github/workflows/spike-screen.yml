@@ -346,7 +346,7 @@ jobs:
           EOC
           gcc -o "$RUNNER_TEMP/abi" "$RUNNER_TEMP/abi.c"
           "$RUNNER_TEMP/abi" | sort > "$RUNNER_TEMP/abi-c.txt"
-          cargo test $L --lib abi_report -- --nocapture | grep -o 'abi [A-Za-z_]*=[0-9]*' | sort > "$RUNNER_TEMP/abi-rust.txt"
+          cargo test $L --lib abi_report -- --nocapture | grep -o 'abi [A-Za-z0-9_]*=[0-9]*' | sort > "$RUNNER_TEMP/abi-rust.txt"
           if diff "$RUNNER_TEMP/abi-c.txt" "$RUNNER_TEMP/abi-rust.txt"; then
             echo "[screen] $SCREEN_RUNNER openh264_abi_matches_header=true"
           else
