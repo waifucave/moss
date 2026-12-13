@@ -284,7 +284,7 @@ export function systemdCredsKey(path: string, creds: SystemdCreds, secretsFile: 
       const r = await run(["systemd-creds", ...creds.args, "encrypt", name, "-", tmp], fresh);
       if (!r.ok) { rmSync(tmp, { force: true }); throw new ContractError("locked", "systemd-creds could not seal the secrets file's key"); }
       chmodSync(tmp, 0o600);
-      flushFile(tmp);
+      await flushFile(tmp);
       await renameDurably(tmp, path);
     }
     const r = await run(["systemd-creds", ...creds.args, "decrypt", name, path, "-"]);
