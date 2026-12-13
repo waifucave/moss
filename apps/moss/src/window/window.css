@@ -1,6 +1,6 @@
 /* MOSS's window (spec §6.10): a plain, neutral theme, light and dark. Neutral greys only: the bots' faces are the one
-   colour. Blue is only a link; red and amber are only a refusal and the "needs you" and "stuck"
-   dots. Every colour in this window's styles is a token in this block (pages.css uses them too). Built in; no plugin
+   colour. A link is the text colour with an underline (no blue); red and amber are only a refusal and the "needs you" and
+   "stuck" dots. Every colour in this window's styles is a token in this block (pages.css uses them too). Built in; no plugin
    styles reach it. */
 :root {
   --bg: #FFFFFF;
@@ -26,7 +26,7 @@
   --chip-on-text: #111111;
   --chip-off: rgba(0, 0, 0, 0.05);
   --notice-bg: rgba(0, 0, 0, 0.05);
-  --link: #0B63C5;
+  --link: var(--text);
   --unread: var(--text);
   --warn: #B87400;
   --danger: #C9382A;
@@ -79,7 +79,7 @@
     --chip-on-text: #F2F2F2;
     --chip-off: rgba(255, 255, 255, 0.07);
     --notice-bg: rgba(255, 255, 255, 0.07);
-    --link: #6CAEFF;
+    --link: var(--text);
     --warn: #F0A92B;
     --danger: #FF8B7D;
     --danger-bg: rgba(255, 139, 125, 0.15);
@@ -102,7 +102,7 @@ html, body, #moss { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); -webkit-font-smoothing: antialiased; overflow: hidden; }
 button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
-a { color: var(--link); }
+a { color: var(--link); text-decoration: underline; text-underline-offset: 0.2em; }
 svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
