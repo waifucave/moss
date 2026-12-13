@@ -152,6 +152,8 @@
       "routine.webhookKey",
       "sandbox.setup",
       "sandbox.state",
+      "screen.ask",
+      "screen.permissions",
       "screen.remote.displays",
       "screen.remote.stop",
       "screen.remote.watch",
