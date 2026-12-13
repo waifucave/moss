@@ -93,3 +93,53 @@ export function AcceptanceMediaMain() {
 export function AcceptanceMediaBadge() {
   return <span data-acceptance-media="badge">•</span>;
 }
+
+/** The panel beside a session: reads whether its frame is cross-origin isolated, then has a blob worker write a value into a
+ *  SharedArrayBuffer with Atomics and wake the page, which reads it back without blocking. A failure is its reason, never a pass. */
+export function AcceptanceMediaPanel() {
+  const [facts, setFacts] = useState<Facts>({});
+  const set = (k: string, v: string) => setFacts((f) => ({ ...f, [k]: v }));
+  useEffect(() => {
+    set("sab", `${typeof SharedArrayBuffer}/isolated=${String(self.crossOriginIsolated)}`);
+    if (typeof SharedArrayBuffer === "undefined") return set("atomics", "no: SharedArrayBuffer is not defined");
+    let worker: Worker | undefined;
+    let url: string | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let done = false;
+    const finish = (v: string) => {
+      if (done) return;
+      done = true;
+      set("atomics", v);
+    };
+    try {
+      const cells = new Int32Array(new SharedArrayBuffer(8));
+      url = URL.createObjectURL(new Blob(["onmessage = (e) => { const c = new Int32Array(e.data); Atomics.store(c, 1, 42); Atomics.store(c, 0, 1); Atomics.notify(c, 0); }"], { type: "text/javascript" }));
+      worker = new Worker(url);
+      worker.onerror = (e) => finish(`no: worker error ${e.message}`);
+      const waitAsync = (Atomics as unknown as { waitAsync?: (a: Int32Array, i: number, v: number, t?: number) => { async: boolean; value: unknown } }).waitAsync;
+      const read = () => finish(Atomics.load(cells, 1) === 42 ? "atomics=42" : `no: read ${Atomics.load(cells, 1)}, flag ${Atomics.load(cells, 0)}`);
+      const started = Date.now();
+      const poll = () => {
+        if (Atomics.load(cells, 0) === 1) return read();
+        if (Date.now() - started > 5000) return finish("no: the worker's write did not arrive in 5 s");
+        timer = setTimeout(poll, 25);
+      };
+      worker.postMessage(cells.buffer);
+      if (typeof waitAsync === "function") {
+        const r = waitAsync(cells, 0, 0, 5000);
+        if (r.async) void (r.value as Promise<string>).then((how) => (how === "timed-out" ? finish("no: the worker's write did not arrive in 5 s") : read()));
+        else read();
+      } else poll();
+    } catch (e) {
+      finish(`no: ${String(e)}`);
+    }
+    return () => {
+      done = true;
+      if (timer !== undefined) clearTimeout(timer);
+      worker?.terminate();
+      if (url !== undefined) URL.revokeObjectURL(url);
+    };
+  }, []);
+  const attrs = Object.fromEntries(Object.entries(facts).map(([k, v]) => [`data-${k}`, v]));
+  return <div data-acceptance-media="panel" style={{ minHeight: 40 }} {...attrs}>Acceptance media panel</div>;
+}
