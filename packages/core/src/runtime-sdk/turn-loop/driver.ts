@@ -204,14 +204,21 @@ const RUNTIME_DROPPED = /\[sandbox\] not writable this run, too large to check f
  *  there rather than retry. Undefined when the result has no such line. */
 export function droppedRootsNote(response: unknown): unknown {
   const text = typeof response === "string" ? response : response !== null && typeof response === "object" ? String((response as Record<string, unknown>).stderr ?? "") : "";
+  const note = droppedRootsLine(text);
+  if (note === undefined) return undefined;
+  if (typeof response === "string") return `${response}\n${note}`;
+  const r = response as Record<string, unknown>;
+  return { ...r, stderr: `${String(r.stderr ?? "").replace(/\n+$/, "")}\n${note}` };
+}
+
+/** The plain-words line alone (`droppedRootsNote` appends it to a result; a failed command's text is the runtime's own, so
+ *  there the line goes to the model as the call's added context). Undefined when the text has no such line. */
+export function droppedRootsLine(text: string): string | undefined {
   const m = RUNTIME_DROPPED.exec(text);
   if (m === null) return undefined;
   const roots = m[1]!.split(",").map((s) => s.trim()).filter((s) => s !== "").slice(0, 20);
   const shown = roots.map((r) => r.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?").slice(0, 200)).join(", ");
-  const note = `[MOSS] This computer's sandbox couldn't finish checking ${shown}${roots.length === 20 ? " (and more)" : ""} in time, so shell commands can't write there this time; Write and Edit still can.`;
-  if (typeof response === "string") return `${response}\n${note}`;
-  const r = response as Record<string, unknown>;
-  return { ...r, stderr: `${String(r.stderr ?? "").replace(/\n+$/, "")}\n${note}` };
+  return `[MOSS] This computer's sandbox couldn't finish checking ${shown}${roots.length === 20 ? " (and more)" : ""} in time, so shell commands can't write there this time; Write and Edit still can.`;
 }
 
 /** The write roots the runtime left out of one command's sandbox and ran the command anyway (agent runtime 0.0.106's
@@ -1473,11 +1480,13 @@ export class BotSessionDriver implements SessionDriver {
     handOff: (raw: unknown, toolUseId: string | undefined, signal: AbortSignal) => Promise<unknown>;
     canUse: (inner: CanUseTool) => CanUseTool;
     postTool: (raw: unknown, toolUseId: string | undefined, signal: AbortSignal) => Promise<Record<string, unknown>>;
+    postToolFailure: (raw: unknown, toolUseId: string | undefined, signal: AbortSignal) => Promise<Record<string, unknown>>;
   } {
     if (typeof __MOSS_TEST_BUILD__ !== "undefined" && __MOSS_TEST_BUILD__ === false) throw new Error("treeHooksForTest isn't in a release build");
     const hook = this.#treeHandOff().hooks[0]!;
     return {
       postTool: (raw, id, signal) => this.#postTool(raw, id, signal),
+      postToolFailure: (raw, id, signal) => this.#postToolFailure(raw, id, signal),
       preTool: (raw, id, signal) => this.#preTool(raw, id, signal),
       handOff: (raw, id, signal) => Promise.resolve(hook(raw as never, id, { signal } as never)),
       canUse: (inner) => this.#gatedCanUseTool(inner),
@@ -1773,14 +1782,7 @@ export class BotSessionDriver implements SessionDriver {
     // Linux (0.0.90): the roots the runtime's own walk dropped this command, said in plain words too.
     const noted = remote || name !== "Bash" ? undefined : droppedRootsNote(fenced ?? input.tool_response);
     // 0.0.106: a write root left out of the command's sandbox (the command still ran): one log line, the paths and the reasons.
-    if (!remote && name === "Bash") {
-      const leftOut = writeRootsLeftOut(input.tool_response);
-      if (leftOut.length > 0) this.#log(`bot driver ${this.#ctx.sessionId}: a command ran with write roots left out of its sandbox: ${leftOut.map((r) => `${r.path} (${r.reason})`).join(", ")}`);
-      const notReopened = writeRootsNotReopened(input.tool_response);
-      if (notReopened !== "") this.#log(`bot driver ${this.#ctx.sessionId}: a command ran with write roots not re-opened, read-only to it: ${notReopened}`);
-      const readOnly = writeRootsReadOnly(input.tool_response);
-      if (readOnly !== "") this.#log(`bot driver ${this.#ctx.sessionId}: a command ran with write roots named writable but read-only to it (a write deny covers them): ${readOnly}`);
-    }
+    if (!remote && name === "Bash") this.#logWriteRootNotes(input.tool_response);
     const result = await this.#hooks.toolAfter(this.#hookSession, { name, callId: input.tool_use_id ?? toolUseId ?? "" }, copy === undefined ? input.tool_input : { ...(input.tool_input as Record<string, unknown>), file_path: copy.original }, noted ?? fenced ?? response, signal);
     try { this.#d.observe?.toolResult?.(this.#ctx, name, response, copy === undefined ? input.tool_input : { ...(input.tool_input as Record<string, unknown>), file_path: copy.original }); } catch { /* an observer never fails the call */ }
     // A core tool asked for the turn to end here (`#continueWith`): the runtime stops after this round, and `turn`
@@ -1817,6 +1819,68 @@ export class BotSessionDriver implements SessionDriver {
     return { ...stop, hookSpecificOutput: { hookEventName: "PostToolUse", ...(name.startsWith("mcp__") ? { updatedMCPToolOutput: carried } : { updatedToolOutput: carried }), ...(onceText !== undefined && typeof result !== "string" ? { additionalContext: onceText } : {}) } };
   }
 
+  /** A command's Bash note about its write roots (left out, not re-opened, read-only to it), as log lines. */
+  #logWriteRootNotes(response: unknown): void {
+    const leftOut = writeRootsLeftOut(response);
+    if (leftOut.length > 0) this.#log(`bot driver ${this.#ctx.sessionId}: a command ran with write roots left out of its sandbox: ${leftOut.map((r) => `${r.path} (${r.reason})`).join(", ")}`);
+    const notReopened = writeRootsNotReopened(response);
+    if (notReopened !== "") this.#log(`bot driver ${this.#ctx.sessionId}: a command ran with write roots not re-opened, read-only to it: ${notReopened}`);
+    const readOnly = writeRootsReadOnly(response);
+    if (readOnly !== "") this.#log(`bot driver ${this.#ctx.sessionId}: a command ran with write roots named writable but read-only to it (a write deny covers them): ${readOnly}`);
+  }
+
+  /** A failed tool call's PostToolUseFailure, in one place (as `#postTool`): what is told the model beside the failure, and for a failed
+   *  command the plugins' `tool.after` and the observers. */
+  async #postToolFailure(raw: unknown, toolUseId: string | undefined, signal: AbortSignal): Promise<Record<string, unknown>> {
+    const input = raw as ToolUseInput;
+    this.#bashTurnDone(input.tool_use_id ?? toolUseId ?? "");
+    this.#dropsAfter(input.tool_use_id ?? toolUseId ?? "");
+    const remote = this.#remoteCalls.delete(input.tool_use_id ?? toolUseId ?? "");
+    // A failed Read of a copy: the runtime keeps its own error text, so the
+    // model is told which file the copy stood for.
+    const copy = this.#copies.get(input.tool_use_id ?? toolUseId ?? "");
+    if (copy === undefined) {
+      const said = (raw as { error?: unknown }).error;
+      // A command that exits nonzero comes back as a failure (agent runtime 0.0.115, its text still ending `[exit N]`): it
+      // gets all a command that exits 0 gets. Its text is read for the write-root notes, the model told the dropped roots in
+      // the call's added context (beside the text, which stays the runtime's), the plugins' `tool.after` hooks and the observers
+      // see it as the text the model reads. A hook's replacement of the text goes back as the failure hook's `updatedToolOutput`,
+      // as the success path returns it for PostToolUse; the runtime applies it to a failed Bash RESULT, not to a thrown error,
+      // whose text is the exception's (the hook still runs there, and its replacement is dropped). Only Bash: another tool's
+      // failure goes to none of them, as before (an observer reads a result as that tool's own).
+      let replaced: unknown;
+      const bashFailure = input.tool_name === "Bash" && typeof said === "string" ? said : undefined;
+      const droppedLine = bashFailure === undefined || remote ? undefined : droppedRootsLine(bashFailure);
+      if (bashFailure !== undefined) {
+        if (!remote) this.#logWriteRootNotes(bashFailure);
+        const call = { name: "Bash", callId: input.tool_use_id ?? toolUseId ?? "" };
+        const shown = droppedLine === undefined ? bashFailure : `${bashFailure}\n${droppedLine}`;
+        try {
+          const changed = await this.#hooks.toolAfter(this.#hookSession, call, input.tool_input, shown, signal);
+          if (changed !== shown) replaced = changed;
+        } catch { /* a hook never fails the call */ }
+        try { this.#d.observe?.toolResult?.(this.#ctx, "Bash", bashFailure, input.tool_input); } catch { /* an observer never fails the call */ }
+      }
+      // The dropped-roots line reaches the model once: in the added context, unless a plugin's replacement already holds it.
+      const lineInContext = droppedLine !== undefined && !(typeof replaced === "string" && replaced.includes(droppedLine)) ? droppedLine : undefined;
+      const lines = input.tool_name === "Bash" ? [lineInContext, this.#elsewhereHint(input.tool_input, this.#ctx.computer), typeof said === "string" ? noNetworkHint(input.tool_input, said, true, this.#ctx.kind === "bot", remote) : undefined].filter((l): l is string => l !== undefined) : [];
+      if (!remote && (input.tool_name === "Bash" || input.tool_name === "PowerShell") && this.#d.mounts !== undefined) lines.push(...this.#d.mounts.notes(this.#ctx.sessionId));
+      if (!remote && (input.tool_name === "Bash" || input.tool_name === "PowerShell") && this.#d.mountWrites !== undefined) {
+        const command = (input.tool_input as { command?: unknown } | null)?.command;
+        const refused = typeof command === "string" ? await this.#d.mountWrites.after({ session: this.#ctx.sessionId, toolUseId: input.tool_use_id ?? toolUseId ?? "", command }) : undefined;
+        if (refused !== undefined) lines.push(refused);
+      }
+      const outside = this.#outsideNote(input.tool_use_id ?? toolUseId ?? "");
+      if (outside !== undefined) lines.push(outside);
+      if (!remote && this.#homeHeldOnce(input.tool_name ?? "", input.tool_input)) lines.push(HOME_HELD_LINE);
+      const hint = lines.length > 0 ? lines.join("\n") : undefined;
+      if (hint === undefined && replaced === undefined) return {};
+      return { hookSpecificOutput: { hookEventName: "PostToolUseFailure", ...(hint === undefined ? {} : { additionalContext: hint }), ...(replaced === undefined ? {} : { updatedToolOutput: replaced }) } };
+    }
+    await this.#dropCopy(input.tool_use_id ?? toolUseId ?? "");
+    return { hookSpecificOutput: { hookEventName: "PostToolUseFailure", additionalContext: `${copy.path} was this computer's copy of ${copy.original}, made for this Read and removed now.` } };
+  }
+
   /** The tool hooks: the pause and the lease first, then the plugins' `tool.before`; `tool.after` after the call. */
   #toolHooks(life: IncarnationLife): Partial<Record<"PreToolUse" | "PostToolUse" | "PostToolUseFailure" | "UserPromptSubmit", HookCallbackMatcher[]>> {
     const pre: HookCallbackMatcher = {
@@ -1830,32 +1894,8 @@ export class BotSessionDriver implements SessionDriver {
       hooks: [(raw, toolUseId, { signal }) => this.#postTool(raw, toolUseId, signal)],
     };
     const failed: HookCallbackMatcher = {
-      hooks: [async (raw, toolUseId) => {
-        const input = raw as ToolUseInput;
-        this.#bashTurnDone(input.tool_use_id ?? toolUseId ?? "");
-        this.#dropsAfter(input.tool_use_id ?? toolUseId ?? "");
-        const remote = this.#remoteCalls.delete(input.tool_use_id ?? toolUseId ?? "");
-        // A failed Read of a copy: the runtime keeps its own error text (a failure's output can't be replaced), so the
-        // model is told which file the copy stood for.
-        const copy = this.#copies.get(input.tool_use_id ?? toolUseId ?? "");
-        if (copy === undefined) {
-          const said = (raw as { error?: unknown }).error;
-          const lines = input.tool_name === "Bash" ? [this.#elsewhereHint(input.tool_input, this.#ctx.computer), typeof said === "string" ? noNetworkHint(input.tool_input, said, true, this.#ctx.kind === "bot", remote) : undefined].filter((l): l is string => l !== undefined) : [];
-          if (!remote && (input.tool_name === "Bash" || input.tool_name === "PowerShell") && this.#d.mounts !== undefined) lines.push(...this.#d.mounts.notes(this.#ctx.sessionId));
-          if (!remote && (input.tool_name === "Bash" || input.tool_name === "PowerShell") && this.#d.mountWrites !== undefined) {
-            const command = (input.tool_input as { command?: unknown } | null)?.command;
-            const refused = typeof command === "string" ? await this.#d.mountWrites.after({ session: this.#ctx.sessionId, toolUseId: input.tool_use_id ?? toolUseId ?? "", command }) : undefined;
-            if (refused !== undefined) lines.push(refused);
-          }
-          const outside = this.#outsideNote(input.tool_use_id ?? toolUseId ?? "");
-          if (outside !== undefined) lines.push(outside);
-          if (!remote && this.#homeHeldOnce(input.tool_name ?? "", input.tool_input)) lines.push(HOME_HELD_LINE);
-          const hint = lines.length > 0 ? lines.join("\n") : undefined;
-          return hint === undefined ? {} : { hookSpecificOutput: { hookEventName: "PostToolUseFailure", additionalContext: hint } };
-        }
-        await this.#dropCopy(input.tool_use_id ?? toolUseId ?? "");
-        return { hookSpecificOutput: { hookEventName: "PostToolUseFailure", additionalContext: `${copy.path} was this computer's copy of ${copy.original}, made for this Read and removed now.` } };
-      }],
+      timeout: 600,
+      hooks: [(raw, toolUseId, { signal }) => this.#postToolFailure(raw, toolUseId, signal)],
     };
     // After a call (done or failed), the next request waits while the pause holds: the call itself is never cut off,
     // and no model request goes out until the user resumes (the owner's rule: the pause stops everything).
