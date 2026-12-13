@@ -60,6 +60,8 @@ class FakeEngineClient(
         screenShare,
         /** Paired; Alpha's conversation holds four notes about commands that waited for the person: allowed, finished (exit 0 and 2) and declined. */
         approvals,
+        /** Paired; Alpha's and the coding session c2's conversations hold a Queued message, a Not delivered one and a Not run one. */
+        delivery,
     }
 
     class Failure(message: String) : Exception(message)
@@ -126,6 +128,10 @@ class FakeEngineClient(
                 conversations["c2"] = SampleData.visualConversation(MessageRole.agent).toMutableList()
             }
             Scenario.approvals -> conversations["s_alpha"] = SampleData.approvalConversation().toMutableList()
+            Scenario.delivery -> {
+                conversations["s_alpha"] = SampleData.deliveryConversation(MessageRole.bot).toMutableList()
+                conversations["c2"] = SampleData.deliveryConversation(MessageRole.agent).toMutableList()
+            }
             Scenario.cardStates -> {
                 // The first card ran out of time; the third one is answered on another device.
                 val i = cardList.indexOfFirst { it.id == "card_0a1b2c3d" }
@@ -299,7 +305,7 @@ class FakeEngineClient(
         maybeFail()
         stopped.add(session)
         statusLines.remove(session)
-        val m = ChatMessage("stop-${stopped.size}", MessageRole.note, "Interrupted", clock())
+        val m = ChatMessage("stop-${stopped.size}", MessageRole.note, DeliveryWords.interrupted, clock())
         conversations.getOrPut(session) { mutableListOf() }.add(m)
         emit(EngineEvent.Message(session, m))
         emit(EngineEvent.StatusLine(session, null))

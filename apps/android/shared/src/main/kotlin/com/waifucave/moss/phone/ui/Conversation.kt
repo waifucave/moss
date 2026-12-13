@@ -35,6 +35,9 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -262,18 +265,40 @@ private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, onB
     }
 }
 
+/** A small muted line under the person's bubble: "Queued", or "Not delivered: <why>" with the danger tone on the first words only. */
+@Composable
+internal fun DeliveryMark(delivery: Delivery) {
+    val c = MossTheme.colors
+    val text = androidx.compose.ui.text.buildAnnotatedString {
+        val word = delivery.word
+        if (word == null) append(delivery.label)
+        else {
+            withStyle(SpanStyle(color = c.destructive)) { append(word) }
+            delivery.detail?.let { append(": "); append(it) }
+        }
+    }
+    Text(text, style = MossType.small, color = c.secondary,
+        // Read with the bubble (its row's description names it), so it adds nothing of its own.
+        modifier = Modifier.padding(top = 2.dp).clearAndSetSemantics {})
+}
+
 @Composable
 private fun MessageRow(message: ChatMessage, speaker: String, modifier: Modifier = Modifier) {
     val c = MossTheme.colors
     val shape = RoundedCornerShape(18.dp)
     when (message.role) {
         MessageRole.user -> Column(
-            modifier.fillMaxWidth().padding(start = 64.dp).semantics(mergeDescendants = true) { contentDescription = "You: ${message.text}" },
+            modifier.fillMaxWidth().padding(start = 64.dp).semantics(mergeDescendants = true) {
+                contentDescription = "You: ${message.text}" + (message.delivery?.let { ". ${it.label}" } ?: "")
+                // "Not delivered" is a status: announced when it appears.
+                if (message.delivery is Delivery.NotDelivered) liveRegion = LiveRegionMode.Polite
+            },
             horizontalAlignment = Alignment.End,
         ) {
             Text(message.text, style = MossType.body, color = c.userBubbleText,
                 modifier = Modifier.background(c.userBubble, shape).padding(horizontal = 14.dp, vertical = 9.dp))
             message.device?.let { Text("from $it", style = MossType.small, color = c.secondary, modifier = Modifier.padding(top = 2.dp)) }
+            message.delivery?.let { DeliveryMark(it) }
         }
         MessageRole.bot, MessageRole.agent -> {
             val reply = LocalReplyInterface.current

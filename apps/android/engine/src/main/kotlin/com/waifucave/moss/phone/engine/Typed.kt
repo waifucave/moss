@@ -4,6 +4,8 @@ import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phonecore.ItemKind
 import com.waifucave.moss.phonecore.QuestionEnd
 import com.waifucave.moss.phonecore.SessionItem
+import com.waifucave.moss.phonecore.DeliveryState as CDeliveryState
+import com.waifucave.moss.phonecore.Disposition as CDisposition
 import com.waifucave.moss.phonecore.AgentBackend as CBackend
 import com.waifucave.moss.phonecore.ApprovalOutcome as COutcome
 import com.waifucave.moss.phonecore.CommandApproval as CApproval
@@ -81,7 +83,9 @@ object Typed {
     fun message(i: SessionItem, bot: Boolean, deviceName: (String) -> String?): ChatMessage? {
         fun note(t: String) = t.takeIf { it.isNotBlank() }?.let { ChatMessage(i.id, MessageRole.note, it, i.at) }
         return when (val k = i.kind) {
-            is ItemKind.User -> ChatMessage(i.id, MessageRole.user, k.text, i.at, device = k.device?.let(deviceName))
+            // A message that arrived `queued` waits for the next turn; later events change that (`DeliveryTracker`).
+            is ItemKind.User -> ChatMessage(i.id, MessageRole.user, k.text, i.at, device = k.device?.let(deviceName),
+                delivery = if (k.disposition is CDisposition.Queued) Delivery.Queued else null)
             is ItemKind.Assistant -> k.text.takeIf { it.isNotEmpty() }?.let { ChatMessage(i.id, if (bot) MessageRole.bot else MessageRole.agent, it, i.at) }
             // An agent's message names the agent (its backend isn't in the event: the plain name); its end says how it ended.
             is ItemKind.Agent -> ChatMessage.agentMessage(i.id, null, k.text, i.at, k.agent)
@@ -96,7 +100,9 @@ object Typed {
                 k.approval?.let { ChatMessage(i.id, MessageRole.note, words, i.at, approval = approval(it)) } ?: note(words)
             }
             is ItemKind.TurnError -> note("Something went wrong: ${k.text}")
-            is ItemKind.TurnEnded -> if (k.reason == "aborted") note("Interrupted") else null
+            is ItemKind.TurnEnded -> if (k.reason == "aborted") note(DeliveryWords.interrupted) else null
+            // A bot's agent start the engine refused: one line, naming the backend as the phone names agents.
+            is ItemKind.AgentStartRefused -> note(DeliveryWords.agentNotStarted(com.waifucave.moss.phone.ui.AgentLook.of(k.backend).name, k.reason))
             // A question where it was asked, then how it closed (the core decided the ending once: `QuestionEnd`).
             is ItemKind.QuestionAsked -> k.question.questions.firstOrNull()?.let { q ->
                 ChatMessage(i.id, MessageRole.question, q.question, i.at,
@@ -124,6 +130,19 @@ object Typed {
         },
         exitCode = a.exitCode?.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt(), stoppedBy = a.stoppedBy, command = a.command,
     )
+    /** A user message's seq as the delivery events name it, and whether it arrived queued. `null`: not a user message. */
+    fun queuedUser(i: SessionItem): Boolean? = (i.kind as? ItemKind.User)?.let { it.disposition is CDisposition.Queued }
+
+    /** What an item says about messages already shown (`turn_started`, `message_delivery`), applied to the session's marks. */
+    fun deliveryChanges(i: SessionItem, t: DeliveryTracker, history: Boolean = false): List<MarkChange> = when (val k = i.kind) {
+        is ItemKind.TurnStarted -> t.turnStarted(k.messages.map { it.toLong() }, history)
+        is ItemKind.MessageDelivery -> t.delivery(k.messages.map { it.toLong() }, when (k.state) {
+            CDeliveryState.TAKEN -> DeliveryChange.taken
+            CDeliveryState.WAITING -> DeliveryChange.waiting
+            CDeliveryState.NOT_DELIVERED -> DeliveryChange.notDelivered
+        }, k.why, history)
+        else -> emptyList()
+    }
 
     /** How an agent ended, as the core read it; an end it didn't know reads "ended", never "finished". */
     fun agentEnd(e: CEnd): AgentEnd = when (e) {
