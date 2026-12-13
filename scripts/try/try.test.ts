@@ -123,13 +123,13 @@ describe("scripts/try", () => {
       "12:00:01 ",
       "12:00:01 Diagnostics from notarytool log: {",
       `12:00:01   "jobId": "${id}", "status": "Invalid", "statusSummary": "Archive contains critical validation errors",`,
-      '12:00:01   "issues": [{ "severity": "error", "path": "MOSS Code.zip/MOSS Code.app/Contents/Resources/daemon/moss-core", "message": "The binary is not signed." }]',
+      '12:00:01   "issues": [{ "severity": "error", "path": "MOSS Code.zip/MOSS Code.app/Contents/Resources/daemon/moss-link", "message": "The binary is not signed." }]',
       "12:00:01 }",
       "12:00:09 release/build: notary: notarize MOSS's dmg: the network dropped during the submission (Error: The network connection was lost.): nothing was published; run it again once online",
     ].join("\n");
     expect(notaryFailureFromLog(log)).toEqual([
       `notarize an app: the notary answered Invalid (submission ${id}): Archive contains critical validation errors`,
-      "  error: MOSS Code.zip/MOSS Code.app/Contents/Resources/daemon/moss-core: The binary is not signed.",
+      "  error: MOSS Code.zip/MOSS Code.app/Contents/Resources/daemon/moss-link: The binary is not signed.",
       "notarize MOSS's dmg: the network dropped during the submission (Error: The network connection was lost.): nothing was published; run it again once online",
     ]);
     // The script itself, on a file: the lines under one heading; nothing at all when the build failed for another reason.
@@ -138,7 +138,7 @@ describe("scripts/try", () => {
       writeFileSync(join(dir, "refused.log"), log);
       writeFileSync(join(dir, "other.log"), "12:00:01 release/build: the identity scan found a hit\n");
       const refused = spawnSync(process.execPath, [join(DIR, "notary-failure.ts"), join(dir, "refused.log")], { encoding: "utf8" });
-      expect([refused.status, refused.stdout.split("\n")[0], refused.stdout]).toEqual([0, "try: the notary's answer:", expect.stringContaining("  error: MOSS Code.zip/MOSS Code.app/Contents/Resources/daemon/moss-core")]);
+      expect([refused.status, refused.stdout.split("\n")[0], refused.stdout]).toEqual([0, "try: the notary's answer:", expect.stringContaining("  error: MOSS Code.zip/MOSS Code.app/Contents/Resources/daemon/moss-link")]);
       const other = spawnSync(process.execPath, [join(DIR, "notary-failure.ts"), join(dir, "other.log")], { encoding: "utf8" });
       expect([other.status, other.stdout]).toEqual([0, ""]);
     } finally {
