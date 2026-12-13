@@ -64,7 +64,7 @@ class VisualLinksTest {
     @Test fun everythingElseIsRefused() {
         val refused = listOf(
             "javascript:alert(1)", "JaVaScRiPt:alert(1)", "file:///etc/hosts", "ftp://example.com/x", "data:text/html,x", "intent://x",
-            "relative/path", "/x", "//host/x", "https://", "https:", "https:x", "http:/x", "https:///x", "http:coast", "http://", "mailto:",
+            "relative/path", "/x", "//host/x", "https://", "https:", "https:/", "https:///", "http://", "mailto:",
             "https://:80/", "https://@/x", "https://exa mple.com", "https://evil.com\\@good.com", "https://example.com:99999/", "https://example.com:80a/",
             "", "   ", "not a link",
         )

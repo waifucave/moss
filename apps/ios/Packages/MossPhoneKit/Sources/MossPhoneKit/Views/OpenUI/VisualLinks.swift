@@ -11,7 +11,7 @@ import OpenUI
 // escapes decoded, Unicode labels in punycode, an IPv4 host as four numbers, an IPv6 host in brackets), the scheme's own
 // port dropped. plugins/moss/plugins/conversation/link-cases.json is the table every surface keeps: the desktop's outcome
 // for each link. The phone is stricter in one way, a row there says `phonesStricter`: a backslash, whitespace or a control
-// character anywhere, a web address without `//` after its scheme, and an empty mail address are refused.
+// character anywhere, and an empty mail address are refused.
 enum VisualLinks {
     /// A link that may open: its address with the scheme and host as a browser writes them, and where it goes.
     struct Parsed {
@@ -20,7 +20,7 @@ enum VisualLinks {
     }
 
     /// The link's rule, or nil when it may not open: it starts with its scheme, the scheme is http, https or mailto, and
-    /// an http or https link has `//` and a host (a mailto link needs none, only something after the colon).
+    /// an http or https link has a host (a mailto link needs none, only something after the colon).
     static func parse(_ raw: String?) -> Parsed? {
         guard let text = raw?.trimmingCharacters(in: .whitespacesAndNewlines), let colon = text.firstIndex(of: ":") else { return nil }
         let name = text[..<colon]
@@ -38,8 +38,9 @@ enum VisualLinks {
             return Parsed(href: "mailto:" + rest, target: address.removingPercentEncoding)
         }
         // A backslash is read as `/` by browsers, so the host it names can't be told.
-        guard rest.hasPrefix("//"), !rest.hasPrefix("///"), rest.count >= 3, !text.contains("\\") else { return nil }
-        let afterSlashes = String(rest.dropFirst(2))
+        guard !text.contains("\\") else { return nil }
+        // After `http:` or `https:` any run of slashes, even none, leads to the host, as the desktop's address parser reads it.
+        let afterSlashes = String(rest.drop { $0 == "/" })
         let authority = String(afterSlashes.prefix { $0 != "/" && $0 != "?" && $0 != "#" })
         let tail = String(afterSlashes.dropFirst(authority.count))
         let user = authority.contains("@") ? String(authority[...authority.lastIndex(of: "@")!]) : ""

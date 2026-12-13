@@ -6,16 +6,16 @@ import java.net.IDN
  * The one rule for a link, on every surface: the desktop's `safeLink`, `targetOf` and `wordsShowTarget`
  * (plugins/moss/plugins/conversation/client/links.ts). Markdown's links and a reply's interface both go through it.
  *
- * * [safe]: the link starts with its scheme, the scheme is http, https or mailto, and an http or https link has `//` and a
- *   host (a mailto link needs none). Anything else (`javascript:`, `file:`, `ftp:`, `data:`, a relative link, `//host/x`,
- *   `https://`, `http:coast`) is refused. The link comes back as written, its scheme in lower case.
+ * * [safe]: the link starts with its scheme, the scheme is http, https or mailto, and an http or https link has a host
+ *   (a mailto link needs none). Anything else (`javascript:`, `file:`, `ftp:`, `data:`, a relative link, `//host/x`,
+ *   `https://`) is refused. A web link comes back as `scheme://` and what follows the slashes, its scheme in lower case.
  * * [targetOf]: where a safe link goes, for the reader. A web link's host in its ASCII (punycode) form, in lower case, with
  *   its port unless that is the scheme's own (443 for https, 80 for http), an IPv6 host in brackets, an IPv4 host as four
  *   decimal numbers (`0x7f.1` is `127.0.0.1`); a mail link's address.
  *
  * plugins/moss/plugins/conversation/link-cases.json is the table every surface keeps: the desktop's own outcome for each
- * link. Where this port is stricter than the desktop (a backslash, whitespace or a control character anywhere, a web
- * address without `//` after its scheme, an empty mail address) the row says `phonesStricter`.
+ * link. Where this port is stricter than the desktop (a backslash, whitespace or a control character anywhere, an empty
+ * mail address) the row says `phonesStricter`.
  */
 object VisualLinks {
     private val SCHEME = Regex("^([A-Za-z][A-Za-z0-9+.-]*):")
@@ -28,11 +28,13 @@ object VisualLinks {
         if (text.any { it.isWhitespace() || it.isISOControl() }) return null
         val rest = text.substring(scheme.length + 1)
         if (scheme == "mailto") return if (rest.isEmpty()) null else scheme + text.substring(scheme.length)
-        // A web address is `//` and a host. A backslash is read as `/` by browsers, so the host it names can't be told.
-        if (!rest.startsWith("//") || rest.length < 3 || rest[2] == '/' || text.contains('\\')) return null
-        val parts = webParts(scheme, rest.substring(2)) ?: return null
+        // After the scheme any run of slashes, even none, leads to the host (the desktop's address parser reads `https:example.com` so).
+        // A backslash is read as `/` by browsers, so the host it names can't be told.
+        if (text.contains('\\')) return null
+        val afterSlashes = rest.trimStart('/')
+        val parts = webParts(scheme, afterSlashes) ?: return null
         if (parts.host.isEmpty()) return null
-        return scheme + text.substring(scheme.length)
+        return "$scheme://$afterSlashes"
     }
 
     /** Where a safe link goes: a web link's host (with a port if it is not the scheme's own), a mail link's address. */
