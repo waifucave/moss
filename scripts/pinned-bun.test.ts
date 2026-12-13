@@ -74,7 +74,7 @@ async function runHome(args: string[], cwd: string, home: string, extra: Record<
   return { status, stdout, stderr };
 }
 
-/** The account's home from the passwd entry (the shell's `~name` goes through getpwnam). Not `os.accountHome()`:
+/** The account's home from the passwd entry (the shell's `~name` goes through getpwnam). Not `os.userInfo().homedir`:
  *  under Bun that follows $HOME, which a throwaway-HOME run sets. */
 const accountHome = (): string => {
   const r = spawnSync("sh", ["-c", 'eval "echo ~$(id -un)"'], { encoding: "utf8", env: { ...process.env, HOME: "/nonexistent" } });
@@ -82,7 +82,7 @@ const accountHome = (): string => {
 };
 
 /** Where the script keeps its cache under `home` when no variable names one. */
-const cacheUnder = (home: string): string => join(home, process.platform === "darwin" ? "Library/Caches/moss-bun" : ".cache/moss-bun");
+const cacheUnder = (home: string): string => join(home, process.platform === "linux" ? ".cache/moss-bun" : "Library/Caches/moss-bun");
 const throwawayHome = (): string => mkdtempSync(join(tmpdir(), "moss-pinned-bun-home-"));
 /** The refusal, with the account's own cache folder (the passwd entry, never $HOME) in it. */
 const refusal = (): string => `pinned-bun: HOME is a throwaway folder and MOSS_BUN_CACHE is not set: set MOSS_BUN_CACHE to your existing cache folder (${cacheUnder(accountHome())}), or MOSS_BUN_DOWNLOAD=1 to download on purpose\n`;
