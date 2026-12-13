@@ -65,6 +65,29 @@ async function run(args: string[], cwd: string, cache: string): Promise<{ status
   return { status, stdout, stderr };
 }
 
+/** Like `run`, but with the cache variables DELETED and HOME (and optionally more) set: how a throwaway HOME reaches the script. */
+async function runHome(args: string[], cwd: string, home: string, extra: Record<string, string> = {}): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  const env: Record<string, string | undefined> = { ...process.env, HOME: home, MOSS_BUN_RELEASES: `http://127.0.0.1:${server!.port}/download`, ...extra };
+  for (const k of ["MOSS_BUN_CACHE", "MOSS_BUN_DOWNLOAD", "XDG_CACHE_HOME"]) if (!(k in extra)) delete env[k];
+  const proc = Bun.spawn([PINNED_BUN, ...args], { cwd, env: env as Record<string, string>, stdout: "pipe", stderr: "pipe" });
+  const [stdout, stderr, status] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+  return { status, stdout, stderr };
+}
+
+/** The account's home from the passwd entry (the shell's `~name` goes through getpwnam). Not `os.userInfo().homedir`:
+ *  under Bun that follows $HOME, which a throwaway-HOME run sets. */
+const accountHome = (): string => {
+  const r = spawnSync("sh", ["-c", 'eval "echo ~$(id -un)"'], { encoding: "utf8", env: { ...process.env, HOME: "/nonexistent" } });
+  return r.stdout.trim();
+};
+
+/** Where the script keeps its cache under `home` when no variable names one. */
+const cacheUnder = (home: string): string => join(home, process.platform === "linux" ? ".cache/moss-bun" : "Library/Caches/moss-bun");
+const throwawayHome = (): string => mkdtempSync(join(tmpdir(), "moss-pinned-bun-home-"));
+/** The refusal, with the account's own cache folder (the passwd entry, never $HOME) in it. */
+const refusal = (): string => `pinned-bun: HOME is a throwaway folder and MOSS_BUN_CACHE is not set: set MOSS_BUN_CACHE to your existing cache folder (${cacheUnder(accountHome())}), or MOSS_BUN_DOWNLOAD=1 to download on purpose\n`;
+const zipRequests = (): number => requests.filter((p) => p.endsWith(".zip")).length;
+
 describe.if(posix)("scripts/pinned-bun", () => {
   beforeAll(() => {
     server = Bun.serve({
@@ -178,5 +201,75 @@ describe.if(posix)("scripts/pinned-bun", () => {
     const r = await run(["--dir"], checkout("latest"), cache);
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("does not hold a version");
+  });
+
+  test("a throwaway HOME with no MOSS_BUN_CACHE and the version not cached is refused with one line, before any request", async () => {
+    serve(zips(VERSION));
+    const home = throwawayHome();
+    const r = await runHome(["--dir"], checkout(), home);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toBe(refusal());
+    expect(requests).toEqual([]);
+    expect(existsSync(cacheUnder(home))).toBe(false);
+  });
+
+  test("a throwaway HOME whose own cache already holds the version runs it, with no download", async () => {
+    serve(zips(VERSION));
+    const cwd = checkout();
+    const home = throwawayHome();
+    expect((await run(["--dir"], cwd, cacheUnder(home))).status).toBe(0);
+    expect(zipRequests()).toBe(1);
+    const r = await runHome(["--dir"], cwd, home);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe(`${join(cacheUnder(home), VERSION)}\n`);
+    expect(zipRequests()).toBe(1);
+  });
+
+  test("a throwaway HOME with MOSS_BUN_CACHE set fetches as before", async () => {
+    serve(zips(VERSION));
+    const cache = mkdtempSync(join(tmpdir(), "moss-pinned-bun-cache-"));
+    const r = await runHome(["--dir"], checkout(), throwawayHome(), { MOSS_BUN_CACHE: cache });
+    expect(r.status).toBe(0);
+    expect(r.stderr).toContain(`fetching Bun ${VERSION}`);
+    expect(existsSync(join(cache, VERSION, "bun"))).toBe(true);
+    expect(zipRequests()).toBe(1);
+  });
+
+  test("a throwaway HOME with MOSS_BUN_DOWNLOAD=1 fetches into that HOME's cache", async () => {
+    serve(zips(VERSION));
+    const home = throwawayHome();
+    const r = await runHome(["--dir"], checkout(), home, { MOSS_BUN_DOWNLOAD: "1" });
+    expect(r.status).toBe(0);
+    expect(r.stderr).toContain(`fetching Bun ${VERSION}`);
+    expect(existsSync(join(cacheUnder(home), VERSION, "bun"))).toBe(true);
+    expect(zipRequests()).toBe(1);
+  });
+
+  test("a throwaway HOME whose cached binary fails the pin: it is removed and the run is refused, not fetched", async () => {
+    serve(zips(VERSION));
+    const cwd = checkout();
+    const home = throwawayHome();
+    expect((await run(["--dir"], cwd, cacheUnder(home))).status).toBe(0);
+    const bin = join(cacheUnder(home), VERSION, "bun");
+    writeFileSync(bin, `#!/bin/sh\necho ${VERSION}\n`, { mode: 0o755 });
+    const r = await runHome(["x"], cwd, home);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("not the pinned");
+    expect(r.stderr.endsWith(refusal())).toBe(true);
+    expect(existsSync(bin)).toBe(false);
+    expect(zipRequests()).toBe(1);
+  });
+
+  // Linux only: this row uses the account's real home as HOME, so the cache must land in a temp folder (XDG_CACHE_HOME,
+  // which Linux honours); on macOS the cache would be the real ~/Library/Caches/moss-bun, which no test may write.
+  // CI's `scripts · linux` runs it.
+  test.if(process.platform === "linux")("HOME is the account's own home: a missing version is fetched as before", async () => {
+    serve(zips(VERSION));
+    const xdg = mkdtempSync(join(tmpdir(), "moss-pinned-bun-xdg-"));
+    const r = await runHome(["--dir"], checkout(), accountHome(), { XDG_CACHE_HOME: xdg });
+    expect(r.status).toBe(0);
+    expect(r.stderr).toContain(`fetching Bun ${VERSION}`);
+    expect(existsSync(join(xdg, "moss-bun", VERSION, "bun"))).toBe(true);
+    expect(zipRequests()).toBe(1);
   });
 });
