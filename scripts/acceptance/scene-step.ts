@@ -334,8 +334,14 @@ async function figureHalf(s: SceneRowCtx, k: FigureCtx): Promise<string> {
   copyFileSync(FIGURE_VRM, join(s.folder, "alpha.vrm"));
   // The window in front, as a person working in it has it, so scene_add_model's card is placed in the window (cards-step.ts does
   // the same; rows before this one may have left it "back").
+  const frontFrom = s.appLog?.().length ?? 0;
   s.setMainFront?.(true);
-  await sleep(500);
+  // The app reads its seam every 100 ms and logs the change; the card must not be raised before it did (run 49044018684's card came
+  // first and was placed off the window). A seam already "front" logs nothing, so the wait is bounded.
+  if (s.appLog !== undefined) {
+    await s.until("MOSS Code saying its window is in front", 5_000, async () => (s.appLog!().slice(frontFrom).includes("the test seam says the main window is in front") ? true : undefined), 100).catch(() => undefined);
+  }
+  await sleep(1_000);
   const added2 = await callTool(s, "scene_add_model", { path: `${s.treeFolder}/alpha.vrm`, name: "Figure", position: [1.4, 0, 0] });
   if (added2.isError) s.fail(`scene_add_model refused the figure: ${added2.output.slice(0, 300)}`);
   await s.until("the figure in the panel's list, loaded", 90_000, async () => ((await inFrame("[...document.querySelectorAll('.moss-scene__tree [role=treeitem]')].some((e) => /Figure/.test(e.textContent || '')) && !document.querySelector('.moss-scene__overlay[role=status]')")) === true ? true : undefined), 500);
