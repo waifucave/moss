@@ -19,6 +19,17 @@ export function watchSlowRequests(w: { ms: number; fn: (method: string) => void 
   slowWatch = w;
 }
 
+/** Told when a request, or a connect the caller watches, got no answer in time: the run then reads what its engines were doing
+ *  (run.ts, proc-state.ts). `what` names the call and its wait. Set by the run. */
+let timeoutWatch: ((what: string) => void) | undefined;
+export function watchTimeouts(fn: ((what: string) => void) | undefined): void {
+  timeoutWatch = fn;
+}
+/** Tells the watch; a watch that throws never keeps the timeout from rejecting. */
+function tellTimeout(what: string): void {
+  try { timeoutWatch?.(what); } catch { /* the look is extra; the timeout is what counts */ }
+}
+
 export class MossClient {
   private seq = 0;
   private buf = "";
@@ -35,12 +46,17 @@ export class MossClient {
 
   // Every wait here is the run's patience (time-scale.ts): a hello that a loaded runner answers in 12 s (its load average was 86 at the
   // job's start, run 45381009835's host row) is a slow runner, not a daemon that does not answer.
-  static connect(path: string, timeoutMsAsked = 5_000): Promise<MossClient> {
+  // `watched`: a timeout here is told to the run's timeout watch (a readiness probe that tries every half second passes false).
+  static connect(path: string, timeoutMsAsked = 5_000, watched = true): Promise<MossClient> {
     const timeoutMs = scaled(timeoutMsAsked);
     // Windows: through the engine's rendezvous (a pipe of its own), as every client of the engine does.
     return engineEndpoint(path, { timeoutMs }).then((target) => new Promise<MossClient>((resolve, reject) => {
       const s = createConnection({ path: target });
-      const t = setTimeout(() => { s.destroy(); reject(new Error(`no answer on the socket within ${timeoutMs} ms`)); }, timeoutMs);
+      const t = setTimeout(() => {
+        s.destroy();
+        if (watched) tellTimeout(`a connect to the engine's socket (no answer within ${timeoutMs} ms)`);
+        reject(new Error(`no answer on the socket within ${timeoutMs} ms`));
+      }, timeoutMs);
       s.once("connect", () => { clearTimeout(t); resolve(new MossClient(s)); });
       s.once("error", (e) => { clearTimeout(t); reject(e); });
     }));
@@ -57,7 +73,12 @@ export class MossClient {
     return new Promise<T>((resolve, reject) => {
       const w = slowWatch;
       const slow = w === undefined || w.ms >= timeoutMs ? undefined : setTimeout(() => { if (this.pending.has(id)) w.fn(method); }, w.ms);
-      const timer = setTimeout(() => { this.pending.delete(id); if (slow !== undefined) clearTimeout(slow); reject(new RpcError(method, -2, `no answer within ${timeoutMs} ms`)); }, timeoutMs);
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        if (slow !== undefined) clearTimeout(slow);
+        tellTimeout(`${method} (no answer within ${timeoutMs} ms)`);
+        reject(new RpcError(method, -2, `no answer within ${timeoutMs} ms`));
+      }, timeoutMs);
       this.pending.set(id, { method, resolve: resolve as (v: unknown) => void, reject, timer, ...(slow === undefined ? {} : { slow }) });
       this.socket.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
     });
