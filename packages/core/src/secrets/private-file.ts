@@ -34,6 +34,9 @@ export interface PrivateFileDeps {
   run?: Runner;
   /** Windows: the user's SID; read with `whoami` when not given. */
   userSid?: string;
+  /** A test seam: called right before each flush (`"file"`: the file's data or, on Windows, the renamed file; `"folder"`:
+   *  a folder a rename went into or left) to make a slow disk. A throw from it is the flush's own failure. */
+  beforeFlush?: (kind: "file" | "folder", path: string) => void | Promise<void>;
 }
 
 /** Windows' own tools by full path: a bare `whoami` or `icacls` on PATH may be Git's (Git Bash's coreutils `whoami` takes no
@@ -113,10 +116,10 @@ export function flushFile(path: string): void {
 /** Flushes a folder's entries (a rename into it, a file gone from it): fsync of the folder on Linux and macOS. Windows
  *  cannot open a folder to flush it; there the renamed file is flushed instead (`renameDurably`). Only a file
  *  system that has no such flush (EINVAL, ENOTSUP) is let go; any other failure is the caller's. */
-export function flushFolder(dir: string, platform: NodeJS.Platform = process.platform): void {
+export function flushFolder(dir: string, platform: NodeJS.Platform = process.platform, beforeFlush?: PrivateFileDeps["beforeFlush"]): void {
   if (platform === "win32") return;
   const fd = openSync(dir, "r");
-  try { fsyncSync(fd); }
+  try { beforeFlush?.("folder", dir); fsyncSync(fd); }
   catch (e) { if (!["EINVAL", "ENOTSUP", "EOPNOTSUPP"].includes((e as NodeJS.ErrnoException).code ?? "")) throw e; }
   finally { closeSync(fd); }
 }
@@ -138,10 +141,10 @@ export async function renameDurably(from: string, to: string, deps: PrivateFileD
     catch (e) { const delays = renameRetryDelays(platform); if (!transient(e) || i >= delays.length) throw e; await sleep(delays[i]!); }
   }
   deps.step?.("renamed");
-  if (platform === "win32") flushFile(to);
+  if (platform === "win32") { deps.beforeFlush?.("file", to); flushFile(to); }
   else {
-    flushFolder(dirname(to), platform);
-    if (dirname(from) !== dirname(to)) flushFolder(dirname(from), platform);
+    flushFolder(dirname(to), platform, deps.beforeFlush);
+    if (dirname(from) !== dirname(to)) flushFolder(dirname(from), platform, deps.beforeFlush);
   }
   deps.step?.("rename-flushed");
 }
@@ -164,6 +167,7 @@ export async function writePrivateFile(path: string, data: Buffer | string, deps
     try {
       writeFileSync(fd, data);
       deps.step?.("written");
+      deps.beforeFlush?.("file", tmp);
       fsyncSync(fd);
     } finally { closeSync(fd); }
     deps.step?.("file-flushed");
