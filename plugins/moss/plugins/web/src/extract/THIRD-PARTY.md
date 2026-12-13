@@ -3,14 +3,14 @@
 The video tools start three programs of other projects, each as a **separate program started by command line**
 (`programs()` in `programs.ts` names where they are). None is linked into MOSS or loaded into its process, so MOSS's
 own licence is unchanged by them. Each program's licence text and a link to its source travel with it in the installer
-(staged by the general staging lane) and are listed in MOSS's credits.
+(staged by the release, `plugins/moss/moss.build.json`) and are listed in MOSS's credits.
 
 What follows was read from the projects' own files at the tags named, on 2026-12-11; nothing was downloaded.
 
 ## yt-dlp 2026.12.06 (the standalone builds)
 
 - Source: <https://github.com/yt-dlp/yt-dlp/tree/2026.12.06>. yt-dlp itself is **Unlicense** (public domain).
-- The release executables this plugin would stage (`yt-dlp_macos`, `yt-dlp_linux`, `yt-dlp_linux_aarch64`,
+- The release executables this plugin stages (`yt-dlp_macos.zip`, the onedir build kept whole in its folder, `yt-dlp_linux`, `yt-dlp_linux_aarch64`,
   `yt-dlp.exe`) are PyInstaller bundles (`bundle/pyinstaller.py`, which adds `THIRD_PARTY_LICENSES.txt` to each). The
   README's Licensing section says: "the PyInstaller-bundled executables include GPLv3+ licensed code, and as such the
   combined work is licensed under GPLv3+". So the standalone yt-dlp executable is a **GPLv3+** program, and MOSS

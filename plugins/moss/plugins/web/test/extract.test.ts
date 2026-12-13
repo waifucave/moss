@@ -68,13 +68,16 @@ const flag = (args: string[], name: string) => args[args.indexOf(name) + 1];
 const YT = "https://www.youtube.com/watch?v=abc123";
 
 describe("the helper seam", () => {
-  test("programs() answers undefined in this build (nothing is staged), and only a test seam gives it paths", () => {
-    expect(programs()).toBeUndefined();
+  test("programs() answers what is staged under the tree's top, undefined unless every helper is there, and a test seam gives it paths", () => {
+    const { files } = helperPaths("/p", "linux");
+    expect(stagedPrograms("/p", "linux", () => false)).toBeUndefined();
+    expect(stagedPrograms("/p", "linux", (f) => files.includes(f) && f !== join("/p", "bin", "ffmpeg", "ffprobe"))).toBeUndefined();
+    expect(stagedPrograms("/p", "linux", (f) => files.includes(f))).toEqual({ ytDlp: join("/p", "bin", "yt-dlp", "yt-dlp"), jsRuntime: { kind: "deno", path: join("/p", "bin", "deno", "deno") }, ffmpegDir: join("/p", "bin", "ffmpeg") });
     const p: Programs = { ytDlp: "/x/yt-dlp", jsRuntime: { kind: "deno", path: "/x/deno" }, ffmpegDir: "/x" };
     setProgramsForTest(p);
     expect(programs()).toEqual(p);
     setProgramsForTest(undefined);
-    expect(programs()).toBeUndefined();
+    expect(programs()).toEqual(stagedPrograms(resolve(import.meta.dir, "..", "..", "..")));
   });
 
   test("the staged layout, per platform: where each helper is looked for", () => {
@@ -113,8 +116,9 @@ describe("the helper seam", () => {
     expect(fake.runs()).toEqual([]);
   });
 
-  test("with no helpers WebFetch's own default (nothing handed in) is also 'not installed'", async () => {
-    const t = webTools({ fetch: async () => page("<video src='/v.mp4'></video>"), search: noSearch, tmpDir: () => tmp, freeBytes: async () => 100 * GiB });
+  test("with nothing staged under the tree's top WebFetch's own lookup is also 'not installed'", async () => {
+    // The default seam is `stagedPrograms(<the tree's top>)`; here it looks at a folder with no bin/, whatever a build staged where the tests run.
+    const t = webTools({ fetch: async () => page("<video src='/v.mp4'></video>"), search: noSearch, tmpDir: () => tmp, freeBytes: async () => 100 * GiB, video: { programs: () => stagedPrograms(join(tmp, "no-tree")), env: {} } });
     const r = await t.call("WebFetch", { url: "https://blog.example/post" }, plain);
     expect(textOf(r)).toContain("The video tools aren't installed in this build yet");
   });

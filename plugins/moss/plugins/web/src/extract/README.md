@@ -63,8 +63,11 @@ a folder of its own; the host builds the paths; there is no run-time path field;
 `bin/yt-dlp/yt-dlp_macos` on macOS (the onedir build) and `bin/yt-dlp/yt-dlp` elsewhere, deno at `bin/deno/deno`, and
 `bin/ffmpeg/` holding `ffmpeg` and `ffprobe` (moss-ffmpeg's flat archive). The sign-in child runs the same yt-dlp
 outside its sandbox (`staged:`), where the engine checks every file of its folder against the build's digests at each
-start. The installer stages them (lead L6's general staging; the build file comes in a later slice), so until a build carries them `programs()` answers `undefined`, and
-WebFetch says plainly that the video tools aren't installed in this build yet and falls back to the page path. A test
+start. The release stages them for every installer and package (`plugins/moss/moss.build.json`, read by `scripts/release/plugin-staging.ts`: each program a pinned,
+SHA-256-checked download per target, the macOS ones signed again under MOSS's identity but deno's, which keeps its publisher's signature;
+`scripts/release/helper-programs-check.ts` starts each from a built tree on CI). A source checkout has no `bin/` (it is never committed), so
+`programs()` answers `undefined` there and in any other tree that doesn't carry them, and WebFetch says plainly that the video tools aren't installed in
+this build yet and falls back to the page path. A test
 can hand it paths (`setProgramsForTest`). Each helper is a separate program started by command line; none is linked
 into MOSS. `THIRD-PARTY.md` says what each is licensed under.
 

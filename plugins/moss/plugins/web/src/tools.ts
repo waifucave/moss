@@ -87,7 +87,7 @@ export interface WebToolsOptions {
   totalMs?: number;
   /** Test seam: the search client. */
   search?: Pick<ExaSearchClient, "search" | "close">;
-  /** Test seams for the video half: the helper programs (`programs()` answers none in this build), the sign-in seam,
+  /** Test seams for the video half: the helper programs (`programs()` answers none in a tree that doesn't carry them), the sign-in seam,
    *  the environment the helpers read (their proxy). */
   video?: VideoOptions;
 }

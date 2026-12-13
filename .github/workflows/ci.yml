@@ -700,6 +700,14 @@ jobs:
           version=$(bun -e 'console.log(require("./apps/desktop/package.json").version)')
           bun scripts/release/check-plugins-tarball.ts "$(ls apps/desktop/out/dist/moss-core-"$version"-linux-*)" "$(ls apps/desktop/out/dist/moss-plugins-"$version"-linux-*.tar.gz)"
 
+      # The media helpers (yt-dlp, deno, ffmpeg, ffprobe) staged at MOSS's tree top (plugins/moss/bin/) are in the unpacked app this
+      # package holds, each starts on this architecture and answers its pinned version, and their sizes are printed.
+      - name: The media helpers in the built tree start and answer their versions
+        run: |
+          dir=apps/desktop/out/dist/linux-unpacked
+          if [ "${{ matrix.arch }}" = arm64 ]; then dir=apps/desktop/out/dist/linux-arm64-unpacked; fi
+          bun scripts/release/helper-programs-check.ts "$dir/resources/plugins"
+
       # Both debs on this runner (its architecture): the two apps are two packages with one engine and one `moss` command. Removing
       # one leaves the other working (spec §3.1), and no file is in both packages (dpkg would refuse the second install).
       - name: Install both debs, check them, and remove them one at a time
@@ -1022,6 +1030,24 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # MOSS's media helpers (plugins/moss/moss.build.json) are staged by this build. yt-dlp's macOS build is a zip (the onedir
+      # build): printed here, before the staging, is whether it holds a symlink, a .framework or an .app, which the staging refuses (a
+      # fetch brings loose files only), and its digest against the build file's. Information: the staging's own check is the verdict.
+      - name: "yt-dlp's macOS zip: its pinned digest, and any symlink, .framework or .app in it (macOS)"
+        if: matrix.os == 'mac'
+        shell: bash
+        run: |
+          read -r url sha < <(bun -e 'const d=JSON.parse(require("fs").readFileSync("plugins/moss/moss.build.json","utf8")).fetch["darwin-arm64"].find((x)=>x.url.endsWith("yt-dlp_macos.zip"));console.log(d.url,d.sha256)')
+          zip="$RUNNER_TEMP/yt-dlp_macos.zip"
+          curl -fsSL --retry 3 -o "$zip" "$url"
+          echo "$sha  $zip" | shasum -a 256 -c -
+          echo "zip: $(du -k "$zip" | cut -f1) KiB, $(unzip -Z1 "$zip" | wc -l | tr -d ' ') entries"
+          echo "top-level entries: $(unzip -Z1 "$zip" | cut -d/ -f1 | sort -u | tr '\n' ' ')"
+          echo "symlinks (zipinfo type l):"; zipinfo "$zip" | grep '^l' || echo "  none"
+          fw=$(unzip -Z1 "$zip" | grep -E '\.(framework|app)(/|$)' || true); echo ".framework or .app entries: ${fw:-none}" | sed -n 1,20p
+          echo "first 25 entries:"; unzip -Z1 "$zip" | sed -n 1,25p
+          rm -f "$zip"
+
       - name: Build the installers (unsigned) and check them
         shell: bash
         env:
@@ -1052,6 +1078,16 @@ jobs:
         run: |
           version=$(bun -e 'console.log(require("./apps/desktop/package.json").version)')
           bun scripts/release/check-plugins-tarball.ts "$(ls apps/desktop/out/dist/moss-core-"$version"-*)" "$(ls apps/desktop/out/dist/moss-plugins-"$version"-*.tar.gz)"
+
+      # The media helpers (yt-dlp, deno, ffmpeg, ffprobe) staged at MOSS's tree top (plugins/moss/bin/) are in the built app, each
+      # starts and answers its pinned version, and their sizes are printed; on macOS also deno's publisher signature and the
+      # re-signing of every other Mach-O (scripts/release/helper-programs-check.ts). The build is unsigned: the signing rows
+      # run on a copy, ad hoc.
+      - name: The media helpers in the built tree start and answer their versions (and, on macOS, their signing)
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then plugins="apps/desktop/out/dist/mac-arm64/MOSS Code.app/Contents/Resources/plugins"; else plugins=apps/desktop/out/dist/win-unpacked/resources/plugins; fi
+          bun scripts/release/helper-programs-check.ts "$plugins"
 
       # Windows: the terminal's pseudo-console helper (native/conpty) sits beside the engine in both apps, as the link sidecar does.
       - name: moss-conpty.exe is beside the engine in both apps (Windows)

@@ -1,0 +1,85 @@
+// The helper-programs check of a built tree (scripts/release/helper-programs-check.ts), on fakes: no program is started.
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { declaredFor } from "./plugin-staging";
+import { denoProblems, folderBytes, pinnedVersions, versionProblems, type Run } from "./helper-programs-check";
+import { helperPaths } from "../../plugins/moss/plugins/web/src/extract/programs";
+
+// MOSS's tree top only: the child plugins' own build files (opensky's runtime) are not the helpers'.
+const top = (t: Parameters<typeof declaredFor>[1]) => declaredFor(resolve(import.meta.dir, "..", "..", "plugins", "moss"), t).filter((u) => u.base === "");
+
+describe("the build file's pins, as the check reads them", () => {
+  test("plugins/moss/moss.build.json stages the same three helpers for every target, each in its own folder under bin/", () => {
+    const into = (t: Parameters<typeof declaredFor>[1]) => top(t).flatMap((u) => u.fetches.map((f) => `${u.base}${f.into}`));
+    for (const t of ["darwin-arm64", "linux-x64", "linux-arm64", "windows-x64"] as const) expect(into(t)).toEqual(["bin/yt-dlp", "bin/deno", "bin/ffmpeg"]);
+  });
+
+  test("the pinned yt-dlp and deno releases come from the URLs", () => {
+    const urls = top("linux-x64").flatMap((u) => u.fetches.map((f) => f.url));
+    expect(pinnedVersions(urls)).toEqual({ ytDlp: "2026.12.06", deno: "2.9.9" });
+    expect(pinnedVersions([])).toEqual({});
+  });
+});
+
+describe("the version rows", () => {
+  const p = helperPaths("/t/moss", "linux");
+  const prog = { ytDlp: p.ytDlp, jsRuntime: p.jsRuntime, ffmpegDir: p.ffmpegDir };
+  const want = { ytDlp: "2026.12.06", deno: "2.9.9" };
+  const ok = (over: Record<string, { status?: number; out: string }> = {}): Run => (cmd) => {
+    const name = cmd[0]!.split("/").pop()!;
+    const o = over[name];
+    if (o !== undefined) return { status: o.status ?? 0, out: o.out };
+    return { status: 0, out: ({ "yt-dlp": "2026.12.06\n", deno: "deno 2.9.9 (stable, release, x86_64-unknown-linux-gnu)\nv8 1\n", ffmpeg: "ffmpeg version 9.1\n", ffprobe: "ffprobe version 9.1\n" } as Record<string, string>)[name] ?? "" };
+  };
+
+  test("each helper answering its pinned version passes, and the lines are logged", () => {
+    const lines: string[] = [];
+    expect(versionProblems(prog, "linux", ok(), want, (l) => lines.push(l))).toEqual([]);
+    expect(lines.length).toBe(4);
+    expect(lines[0]).toContain("2026.12.06");
+  });
+
+  test("another yt-dlp or deno release, a helper that does not run and an odd ffmpeg are each named", () => {
+    expect(versionProblems(prog, "linux", ok({ "yt-dlp": { out: "2026.11.01\n" } }), want)).toEqual(["yt-dlp --version prints 2026.11.01, not 2026.12.06"]);
+    expect(versionProblems(prog, "linux", ok({ deno: { out: "deno 2.8.0 (x)\n" } }), want)).toEqual(["deno --version prints deno 2.8.0 (x), not deno 2.9.9"]);
+    expect(versionProblems(prog, "linux", ok({ ffprobe: { status: 126, out: "permission denied" } }), want)).toEqual(["ffprobe -version did not run"]);
+    expect(versionProblems(prog, "linux", ok({ ffmpeg: { out: "something else\n" } }), want)).toEqual(["ffmpeg -version prints something else"]);
+  });
+
+  test("on Windows the ffmpeg programs are .exe", () => {
+    const seen: string[] = [];
+    versionProblems(helperPaths("C:/t/moss", "win32"), "win32", (cmd) => { seen.push(cmd[0]!); return { status: 0, out: "x" }; }, {});
+    expect(seen.map((s) => s.split(/[\\/]/).pop())).toEqual(["yt-dlp.exe", "deno.exe", "ffmpeg.exe", "ffprobe.exe"]);
+  });
+});
+
+describe("deno as its publisher signed it", () => {
+  const shown = (team: string) => ["Identifier=deno", "CodeDirectory v=20500 size=1 flags=0x10000(runtime) hashes=1+7 location=embedded", "Authority=Developer ID Application: Example (PUBL123456)", "Timestamp=Dec 1, 2026 at 10:00:00", `TeamIdentifier=${team}`].join("\n");
+  const run = (team: string, strict = 0): Run => (cmd) => (cmd[1] === "-dvvv" ? { status: 0, out: shown(team) } : { status: strict, out: strict === 0 ? "valid on disk" : "invalid" });
+
+  test("the declared team, a Developer ID, a timestamp, the runtime and --verify --strict pass; the display is logged", () => {
+    const lines: string[] = [];
+    expect(denoProblems("/t/moss", run("PUBL123456"), "PUBL123456", (l) => lines.push(l))).toEqual([]);
+    expect(lines.join("\n")).toContain("TeamIdentifier=PUBL123456");
+  });
+
+  test("another team, a refused seal, and no declaration are each named", () => {
+    expect(denoProblems("/t/moss", run("OTHER12345"), "PUBL123456", () => {})).toEqual(["bin/deno/deno is signed by team OTHER12345, not PUBL123456"]);
+    expect(denoProblems("/t/moss", run("PUBL123456", 1), "PUBL123456", () => {}).length).toBe(1);
+    expect(denoProblems("/t/moss", run("PUBL123456"), undefined, () => {})).toEqual(["moss.build.json declares no publisher signature for bin/deno/deno"]);
+  });
+});
+
+test("a helper folder's size is its files' bytes", () => {
+  const dir = mkdtempSync(join(tmpdir(), "moss-helper-size-"));
+  try {
+    mkdirSync(join(dir, "a", "b"), { recursive: true });
+    writeFileSync(join(dir, "a", "x"), "12345");
+    writeFileSync(join(dir, "a", "b", "y"), "123");
+    expect(folderBytes(dir)).toBe(8);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
