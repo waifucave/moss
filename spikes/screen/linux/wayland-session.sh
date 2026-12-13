@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Runs inside dbus-run-session (see wayland.sh). Starts the stack, runs the portal client, stops what it started.
+set -u
+runner="${SCREEN_RUNNER:-linux}"
+row() { echo "[screen] $runner $1=$2"; }
+here="$(cd "$(dirname "$0")" && pwd)"
+base="$SCREEN_BASE"
+pids=()
+start() { # name, command...
+  local name="$1"; shift
+  "$@" >"$base/$name.log" 2>&1 &
+  pids+=($!)
+}
+cleanup() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null; done; }
+trap cleanup EXIT
+waitfor() { # path, seconds
+  for _ in $(seq 1 $(($2 * 10))); do [ -e "$1" ] && return 0; sleep 0.1; done
+  return 1
+}
+tails() { for n in pipewire wireplumber sway xdpw portal; do echo "--- $n.log (last lines)"; tail -n 8 "$base/$n.log" 2>/dev/null | cut -c1-200; done; }
+
+start pipewire pipewire
+waitfor "$XDG_RUNTIME_DIR/pipewire-0" 10 && row pipewire_up true || row pipewire_up false
+start wireplumber wireplumber
+
+export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman
+start sway sway -c "$base/config/sway/config"
+if waitfor "$XDG_RUNTIME_DIR/wayland-1" 15; then
+  export WAYLAND_DISPLAY=wayland-1
+  row sway_headless true
+else
+  row sway_headless "false (can't run: no wayland socket)"
+  tails
+  row portal_screencast "false (can't run: sway did not start)"
+  exit 0
+fi
+sock="$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock 2>/dev/null | head -1)"
+
+xdpw=/usr/libexec/xdg-desktop-portal-wlr
+[ -x "$xdpw" ] || xdpw="$(dpkg -L xdg-desktop-portal-wlr | grep -E 'xdg-desktop-portal-wlr$' | grep -v share | head -1)"
+start xdpw "$xdpw" -c "$base/xdpw.conf"
+sleep 1
+portal=/usr/libexec/xdg-desktop-portal
+[ -x "$portal" ] || portal="$(dpkg -L xdg-desktop-portal | grep -E 'bin/xdg-desktop-portal$|libexec/xdg-desktop-portal$' | head -1)"
+start portal "$portal" -r
+sleep 2
+
+# Something changing on the output, so the compositor has damage to report.
+(
+  i=0
+  while true; do
+    i=$(( (i + 37) % 256 ))
+    swaymsg -s "$sock" output HEADLESS-1 bg "$(printf '#%02x%02x%02x' $i $(( (i * 3) % 256 )) $(( 255 - i )))" solid_color >/dev/null 2>&1
+    sleep 0.05
+  done
+) &
+painter=$!
+pids+=($painter)
+
+timeout 120 python3 "$here/portal_probe.py" || row portal_screencast "false (can't run: client exited $?)"
+tails
