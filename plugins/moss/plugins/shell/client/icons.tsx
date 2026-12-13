@@ -24,5 +24,7 @@ export const IconExpand = icon(Maximize2, 16);
 export const IconPlugin = icon(Puzzle, 18);
 /** The glyph of a panel a plugin adds when it names no icon the shell can draw. */
 export const IconOwnPanel = icon(AppWindow, 18);
+/** The small mark on a bar button that opens a menu (a plugin that adds several panels). */
+export const IconMenuMark = () => <ChevronDown className="cl-panel-toggle__mark" size={8} strokeWidth={2.5} aria-hidden="true" focusable="false" />;
 export const IconSidebar = icon(PanelLeft, 18);
 export const IconEdit = icon(PencilLine, 18);

@@ -111,6 +111,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const under = keptRouteOf(keptUnder);
   const startTab = props.start?.route?.route === "settings" ? props.start.under : props.start?.route;
   const [panels, setPanels] = useKept<Record<string, string[]>>("shell.panels", () => (startTab && props.start?.panels ? { [tabKey(startTab)]: props.start.panels } : {}));
+  // The plugins whose added panels the person used, most recent first: the window's own memory of which plugins the bar keeps (it outlives
+  // a reload with the rest of where the user is, and is the window's, not a tab's).
+  const [ownRecent, setOwnRecent] = useKept<string[]>("shell.ownRecent", () => []);
+  const ownUsed = (pluginId: string) => setOwnRecent((r) => (r[0] === pluginId ? r : [pluginId, ...r.filter((id) => id !== pluginId)]));
   const [agents] = useKept<Record<string, string | undefined>>("shell.agents", () => (startTab && props.start?.agent ? { [tabKey(startTab)]: props.start.agent } : {}));
 
   // The code sessions, read once and followed through `sessions.watch` (`sessions.read`): one started outside the window
@@ -234,7 +238,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // is named `<plugin id>#<key>` in the window's state so two plugins' keys never collide.
   const ownEntries = entriesOf("panel", "*", panelProps("*"));
   const ownById = new Map<string, (typeof ownEntries)[number]>(kind ? ownEntries.flatMap((e) => (e.key !== undefined && fieldText(e.fields?.title) !== undefined ? [[`${e.pluginId}#${e.key}`, e] as const] : [])) : []);
-  const own: OwnPanel[] = [...ownById].map(([id, e]) => ({ id, title: fieldText(e.fields?.title)!, ...(typeof e.fields?.icon === "string" ? { icon: e.fields.icon } : {}) }));
+  const own: OwnPanel[] = [...ownById].map(([id, e]) => ({ id, title: fieldText(e.fields?.title)!, pluginId: e.pluginId, pluginName: e.pluginName, ...(typeof e.fields?.icon === "string" ? { icon: e.fields.icon } : {}) }));
   const filled = new Set<string>([...(filledList[0] ? ["session"] : []), ...PANEL_KEYS.filter((_, i) => filledList[i + 1]), ...ownById.keys()]);
   // Not before the tab's session is known: its kind decides which panels fit it (`when.session`), and until then it is a guess.
   const settled = (shown?.route !== "agent" || session !== undefined) && (agent === undefined || agentSession !== undefined);
@@ -286,7 +290,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const toggles = kind ? (
     <>
       {session !== undefined && <AgentStatus session={session} />}
-      <PanelToggles kind={kind} open={open} onToggle={(id) => setOpenAsking(toggleView(open, id))} available={VIEWS_BY_KIND[kind].filter((id) => filled.has(id))} own={own} />
+      <PanelToggles kind={kind} open={open} onToggle={(id) => setOpenAsking(toggleView(open, id))} available={VIEWS_BY_KIND[kind].filter((id) => filled.has(id))} own={own} ownRecent={ownRecent} onOwnUsed={ownUsed} />
     </>
   ) : undefined;
 

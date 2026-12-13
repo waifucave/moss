@@ -19,7 +19,7 @@ const POSITIONED: string[] = [
   // A bot's shape (SHELL_SHAPE): the shell's own panel lifted over the page (shell over frames, never a frame over the shell),
   // and the no-bar fallback (a place to drag, the sidebar's button), all inside the window.
   ".cl-window[data-panel-over] .cl-window__panel", ".cl-chrome-drag--fallback", ".cl-chrome-fallback",
-  // The one menu for the panels plugins add beyond the third button (`OwnPanelToggles`): it opens under its button, in the bar's own width.
+  // The menus of the panels plugins add (`OwnPanelToggles`): a plugin's own, and "Other panels" for the plugins past the bar's room; each opens under its button.
   ".cl-panel-toggles__menu",
   // A session tab's top corner (the `session.corner` spot, spec revision 20): small controls over the tab's own top right, inside the tab.
   ".cl-agent-tab__corner",

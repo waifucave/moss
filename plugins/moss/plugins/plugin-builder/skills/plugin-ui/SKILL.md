@@ -66,8 +66,10 @@ your own, with a button of its own:
 - **Where it shows.** In a plugin with no bot, and beside a bot (`"app": true`): on every tab of the kinds
   `when.session` names (`bot`, `agent`, `coding`; every tab when absent). Inside a bot's plugin (no `app`): on that
   bot's tab only, whatever `when.session` says.
-- **The button** comes after the stock ones. Past three plugin panels on a tab, the rest go into one "Other panels"
-  menu. Pressing it opens your component in the panel; two panels are open at most, so a third pushes the oldest out.
+- **The button** comes after the stock ones, one button per plugin. A plugin with one panel gets a button that toggles it; a
+  plugin with several gets one button, named for the plugin, that opens a menu of its panels. When the title bar has no
+  room for every plugin, the least recently used go into one "Other panels" menu (your panels grouped under your plugin's name);
+  a plugin with a panel open always shows. Pressing it opens your component in the panel; two panels are open at most, so a third pushes the oldest out.
 - **Space**: your frame fills the panel's column and scrolls inside itself, like a `main` page ("Fitting the space you
   get"). The column is narrower than the main area: lay it out for a narrow width first.
 - **From your own frames** you can open, close or toggle it by its bare key, with the `shell.control` capability, on
