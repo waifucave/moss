@@ -115,6 +115,7 @@ import { shellDoc, dumpFrames, failureShot, renderNewUser, treeDocs, treeText, U
 import { FIGURE_PACK_STEP, seedOldFigure } from "./figure-steps";
 import { EXAMPLE_NOTES_STEP, EXAMPLE_WEATHER_STEP, SIDEBAR_ITEMS, exampleNotesStep, exampleWeatherStep, callTurn, pluginListingLines, waitToolListed, type ExampleCtx } from "./example-steps";
 import { BUNDLED_TOOLS_STEP, bundledToolsStep } from "./bundled-tools-step";
+import { COMPUTER_USE_CALL_STEP, COMPUTER_USE_OFFERED_STEP, callWrong, computerUseTools, offeredWrong } from "./computer-use-step";
 import { TOOL_SETTING_STEP, toolSettingStep } from "./tool-setting-step";
 import { CODE_TOOLS_STEP, codeToolsStep } from "./code-tools-step";
 import { FAILED_TURN_STEP, failedTurnStep } from "./failed-turn-step";
@@ -1295,6 +1296,7 @@ async function vaultRead(c: MossClient): Promise<string> {
   }
 }
 let codeAdapterOutcome: { status: Status; detail: string } | undefined;
+let computerUseOutcome: { offered: { status: Status; detail: string }; call: { status: Status; detail: string } } | undefined;
 let thirdPartyOutcome: { status: Status; detail: string } | undefined;
 let oauthOutcome: { status: Status; detail: string } | undefined;
 let routineOutcome: { status: Status; detail: string } | undefined;
@@ -3804,6 +3806,7 @@ async function main(): Promise<void> {
   if (runs("models")) {
     if (botSession === undefined || !turnsWork) codeAdapterOutcome = { status: "BLOCKED", detail: "no bot turn reaches the fake provider (step 3)" };
     else codeAdapterOutcome = await codeAdapterTurn(c, botSession);
+    computerUseOutcome = botSession === undefined || !turnsWork ? undefined : await computerUseTurns(c, botSession);
     if (botSession === undefined || !turnsWork) thirdPartyOutcome = { status: "BLOCKED", detail: "no bot turn reaches the fake provider (step 3)" };
     else thirdPartyOutcome = await thirdPartyModelTurn(c, botSession);
     if (botSession === undefined || !turnsWork) oauthOutcome = { status: "BLOCKED", detail: "no bot turn reaches the fake provider (step 3)" };
@@ -3966,6 +3969,8 @@ async function main(): Promise<void> {
   if (STEPS.includes(SCHEDULED_ROUTINE_STEP) && runs("models")) record(STEPS.indexOf(SCHEDULED_ROUTINE_STEP) + 1, routineOutcome?.status ?? "BLOCKED", routineOutcome?.detail ?? "the scheduled routine didn't run");
   if (STEPS.includes(OAUTH_SIGN_IN_STEP) && runs("models")) record(STEPS.indexOf(OAUTH_SIGN_IN_STEP) + 1, oauthOutcome?.status ?? "BLOCKED", oauthOutcome?.detail ?? "the oauth-pkce sign-in didn't run");
   if (STEPS.includes(THIRD_PARTY_MODEL_STEP) && runs("models")) record(STEPS.indexOf(THIRD_PARTY_MODEL_STEP) + 1, thirdPartyOutcome?.status ?? "BLOCKED", thirdPartyOutcome?.detail ?? "the third-party model turn didn't run");
+  if (STEPS.includes(COMPUTER_USE_OFFERED_STEP) && runs("models")) record(STEPS.indexOf(COMPUTER_USE_OFFERED_STEP) + 1, computerUseOutcome?.offered.status ?? "BLOCKED", computerUseOutcome?.offered.detail ?? "the bot's turn that reads the tool list didn't run");
+  if (STEPS.includes(COMPUTER_USE_CALL_STEP) && runs("models")) record(STEPS.indexOf(COMPUTER_USE_CALL_STEP) + 1, computerUseOutcome?.call.status ?? "BLOCKED", computerUseOutcome?.call.detail ?? "the bot's turn that reads the tool list didn't run");
   if (STEPS.includes(CODE_ADAPTER_STEP) && runs("models")) record(STEPS.indexOf(CODE_ADAPTER_STEP) + 1, codeAdapterOutcome?.status ?? "BLOCKED", codeAdapterOutcome?.detail ?? "the code-adapter turn didn't run");
   if (STEPS.includes(SHELL_STEP) && runs(unitOf(SHELL_STEP))) record(STEPS.indexOf(SHELL_STEP) + 1, shellOutcome?.status ?? "BLOCKED", shellOutcome?.detail ?? "the shell turns didn't run");
   if (STEPS.includes(OUTSIDE_STEP) && runs(unitOf(OUTSIDE_STEP))) record(STEPS.indexOf(OUTSIDE_STEP) + 1, outsideOutcome?.status ?? "BLOCKED", outsideOutcome?.detail ?? "the outside-the-sandbox turns didn't run");
@@ -5975,6 +5980,14 @@ async function otherUnitsRun(app: { exe: string; args: string[] }, ids: readonly
       const wasAppless = appless;
       appless = true;
       try {
+      // Before the rows that move Alpha to another model: her turn on the run's own keyed model reaches the scripted model's tool list.
+      try {
+        const out = await computerUseTurns(c, bot);
+        record(stepNumber(FULL_STEPS, COMPUTER_USE_OFFERED_STEP), out.offered.status, out.offered.detail);
+        record(stepNumber(FULL_STEPS, COMPUTER_USE_CALL_STEP), out.call.status, out.call.detail);
+      } catch (err) {
+        for (const name of [COMPUTER_USE_OFFERED_STEP, COMPUTER_USE_CALL_STEP]) record(stepNumber(FULL_STEPS, name), statusOf(err), why(err));
+      }
       for (const [step, turnOf] of [[CODE_ADAPTER_STEP, codeAdapterTurn], [THIRD_PARTY_MODEL_STEP, thirdPartyModelTurn], [OAUTH_SIGN_IN_STEP, oauthSignInTurn], [SCHEDULED_ROUTINE_STEP, scheduledRoutineTurn]] as const) {
         try {
           const out = await turnOf(c, bot);
@@ -6368,6 +6381,38 @@ async function codeAdapterTurn(c: MossClient, session: string): Promise<{ status
  *  and the sign-in put back. Its provider is the run's own server on this computer (fake-models.ts), which its OK names
  *  by address and port and which answers only with the key the core placed: the reply in the conversation shows the
  *  key arrived. No test seam: it runs the same on a packaged app. */
+/** The bot's tool list as the scripted model received it (one ordinary turn), and, when a computer-use tool is in it, one call to it
+ *  with a wait: the two rows of computer-use-step.ts. Only the verdict differs by OS; the evidence lines are the same everywhere. */
+async function computerUseTurns(c: MossClient, session: string): Promise<{ offered: { status: Status; detail: string }; call: { status: Status; detail: string } }> {
+  if (fake === undefined) return { offered: { status: "BLOCKED", detail: "the run's scripted model didn't start" }, call: { status: "BLOCKED", detail: "the run's scripted model didn't start" } };
+  const seen = fake.requests.length;
+  const first = await turn(c, session, "say hello", 150_000);
+  const mine = fake.requests.slice(seen);
+  const declared = mine.flatMap((r) => ((r.body as { tools?: { name?: unknown }[] } | undefined)?.tools ?? []).map((t) => String(t.name)));
+  const all = [...new Set([...mine.flatMap((r) => r.tools), ...declared])].sort();
+  const offered = computerUseTools(all);
+  const platform = process.platform;
+  console.log(`[computer-use] ${platform}: the model's tool list (${all.length}, ${mine.length} request(s), stop ${stopOf(first.events)}): ${all.join(", ")}`);
+  console.log(`[computer-use] ${platform}: computer-use tools in it: ${offered.join(", ") || "none"}`);
+  const wrongOffered = offeredWrong({ platform, offered });
+  const offeredRow = { status: (wrongOffered === undefined ? "PASS" : "FAIL") as Status, detail: wrongOffered ?? `${platform}: the model's tool list (${all.length} tools) names ${offered.length === 0 ? "no computer-use tool" : `${offered.join(", ")} (macOS has its helper)`}` };
+  if (offered.length === 0) return { offered: offeredRow, call: { status: "PASS", detail: `${platform}: no computer-use tool was offered, so there was nothing to call` } };
+  // One call, by the name the model was given. A deferred tool is loaded first, as a model does (the scripted model's way).
+  const t0 = Date.now();
+  let call: { text: string; isError: boolean; ms: number; hung?: boolean };
+  const seenCall = fake.requests.length;
+  try {
+    await turn(c, session, `ACCEPTANCE-CALL ${offered[0]!} ${JSON.stringify({ code: "1 + 1" })}`, 90_000);
+    const r = fake.requests.slice(seenCall).map((x) => x.toolResult).filter((x): x is { text: string; isError: boolean } => x !== undefined).at(-1);
+    call = { text: r?.text ?? "", isError: r?.isError ?? false, ms: Date.now() - t0 };
+  } catch (err) {
+    call = { text: why(err), isError: true, ms: Date.now() - t0, hung: true };
+  }
+  console.log(`[computer-use] ${platform}: a call to ${offered[0]} ${call.hung === true ? "got no answer" : `answered in ${call.ms} ms, error ${call.isError}`}: ${call.text.replace(/\s+/g, " ").slice(0, 300)}`);
+  const wrongCall = callWrong({ platform, offered, call });
+  return { offered: offeredRow, call: { status: wrongCall === undefined ? "PASS" : "FAIL", detail: wrongCall ?? `${platform}: a call to ${offered[0]} answered in ${call.ms} ms (error ${call.isError}): ${call.text.replace(/\s+/g, " ").slice(0, 160)}` } };
+}
+
 async function thirdPartyModelTurn(c: MossClient, session: string): Promise<{ status: Status; detail: string }> {
   if (models === undefined) return { status: "BLOCKED", detail: "the run's model server didn't start" };
   let moved = false;
