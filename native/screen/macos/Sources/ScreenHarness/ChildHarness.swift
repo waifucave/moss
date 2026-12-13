@@ -42,9 +42,13 @@ final class Viewer: @unchecked Sendable {
     var warmup = 30
     var samples = 0
 
-    init(card: Card, helper: URL) throws {
+    /// `arguments` and `environment` are for a helper started through a launcher (the spawn trampoline on a Bun): `helper` is then
+    /// the launcher. Left out, the helper is started as it is, with this process's environment.
+    init(card: Card, helper: URL, arguments: [String] = [], environment: [String: String]? = nil) throws {
         self.card = card
         proc.executableURL = helper
+        proc.arguments = arguments
+        if let environment = environment { proc.environment = environment }
         proc.standardInput = toChild
         proc.standardOutput = fromChild
         try proc.run()
@@ -219,6 +223,11 @@ enum ChildHarness {
         do { v = try Viewer(card: card, helper: helper) } catch { row("child", "can't run: \(error)"); return }
         guard v.wait("ready") != nil else { row("child", "can't run: no ready event"); _ = v.finish(); return }
         row("child_ready", "true")
+        // The grants as the helper sees them, read only (the `permissions` op never prompts).
+        v.send(["op": "permissions"])
+        if let p = v.wait("permissions", seconds: 5) {
+            row("child_permissions", "screenRecording=\(p["screenRecording"] as? Bool ?? false) accessibility=\(p["accessibility"] as? Bool ?? false)")
+        } else { row("child_permissions", "no answer") }
 
         v.send(["op": "displays"])
         if let d = v.wait("displays"), let list = d["displays"] as? [[String: Any]] {
