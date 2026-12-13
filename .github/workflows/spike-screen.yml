@@ -154,7 +154,7 @@ jobs:
   windows:
     name: screen probe · windows-2025
     runs-on: windows-2025
-    timeout-minutes: 10
+    timeout-minutes: 40
     env:
       SCREEN_RUNNER: windows-2025
     steps:
@@ -163,11 +163,70 @@ jobs:
         timeout-minutes: 3
         shell: powershell
         run: ./spikes/screen/windows/probe.ps1
+      # The Rust probes (DXGI, Windows.Graphics.Capture, SendInput, Media Foundation). One binary per area,
+      # each built and run on its own so a failure in one leaves the other rows.
+      - name: toolchain
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          if ! command -v cargo >/dev/null 2>&1; then rustup toolchain install stable --profile minimal; fi
+          cargo --version
+      - name: build the Rust probes
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          cd spikes/screen/windows/probe-rs
+          for b in dxgi wgc wgcaccess input mf; do
+            echo "::group::cargo build $b"
+            cargo build --release --bin "$b" 2>&1 | tail -n 80
+            [ -f "target/release/$b.exe" ] || echo "[screen] $SCREEN_RUNNER build_$b=false (can't run: cargo build failed)"
+            echo "::endgroup::"
+          done
+      - name: dxgi
+        if: always()
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          cd spikes/screen/windows/probe-rs
+          [ -f target/release/dxgi.exe ] && { timeout 90 ./target/release/dxgi.exe || echo "[screen] $SCREEN_RUNNER dxgi_exit=$?"; }
+          true
+      - name: wgc
+        if: always()
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          cd spikes/screen/windows/probe-rs
+          [ -f target/release/wgc.exe ] && { timeout 90 ./target/release/wgc.exe || echo "[screen] $SCREEN_RUNNER wgc_exit=$?"; }
+          true
+      - name: wgc borderless access
+        if: always()
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          cd spikes/screen/windows/probe-rs
+          [ -f target/release/wgcaccess.exe ] && { timeout 40 ./target/release/wgcaccess.exe || echo "[screen] $SCREEN_RUNNER wgc_borderless_access=false (can't run: exit $?)"; }
+          true
+      - name: sendinput
+        if: always()
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          cd spikes/screen/windows/probe-rs
+          [ -f target/release/input.exe ] && { timeout 90 ./target/release/input.exe || echo "[screen] $SCREEN_RUNNER sendinput_exit=$?"; }
+          true
+      - name: media foundation h264
+        if: always()
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          cd spikes/screen/windows/probe-rs
+          [ -f target/release/mf.exe ] && { timeout 180 ./target/release/mf.exe || echo "[screen] $SCREEN_RUNNER mf_exit=$?"; }
+          true
 
   linux:
     name: screen probe · ubuntu-24.04
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 40
     env:
       SCREEN_RUNNER: ubuntu-24.04
     steps:
@@ -175,6 +234,18 @@ jobs:
       - name: run the probe
         timeout-minutes: 5
         run: bash spikes/screen/linux/probe.sh
+      - name: X11 (MIT-SHM, XDamage, XFixes, XTEST, XRandR)
+        if: always()
+        timeout-minutes: 10
+        run: bash spikes/screen/linux/x11.sh
+      - name: encoders (libopenh264, VA-API)
+        if: always()
+        timeout-minutes: 8
+        run: bash spikes/screen/linux/encoders.sh
+      - name: Wayland ScreenCast (headless Sway, portal-wlr with no chooser)
+        if: always()
+        timeout-minutes: 10
+        run: bash spikes/screen/linux/wayland.sh
 
   screen-core:
     # The shared Rust core of the Windows and Linux screen helpers (native/screen/core): its tests (the macOS ScreenCore's Swift
