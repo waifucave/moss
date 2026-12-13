@@ -138,6 +138,10 @@ function recordedList(home: string, real: (dir: string) => readonly string[]): (
 
 /** The policy as the runtime's sandbox settings: literal paths and the policy's globs, no allow inside any deny. */
 export function sandboxSettingsOf(policy: SandboxPolicy, home: string, o: SandboxSettingsOptions = {}): SandboxSettingsConfig {
+  return blocking("bot sandbox: MOSS home settings", () => settingsOfPolicy(policy, home, o));
+}
+
+function settingsOfPolicy(policy: SandboxPolicy, home: string, o: SandboxSettingsOptions): SandboxSettingsConfig {
   const p = o.windows ? win32 : posix;
   // Linux, once the engine has set its records (`mount/entry-records.ts`): the folders a bot can fill (`scratch/`, `scratch/_/`,
   // `bots/`) are never listed. The engine is the only maker of their entries and knows them, so what is kept, held or denied
@@ -359,7 +363,7 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
     : policy.allowWrite.filter((a) => !homeAt(a))).filter(drawable);
   const granted = (o.grantedWrite ?? []).filter(drawable);
   const allowWrite = [...levelWrite, ...granted.filter((g) => !levelWrite.some((a) => fold(a) === fold(g)))];
-  const { network: _never, ...out } = blocking("bot sandbox: MOSS home settings", () => sandboxSettingsOf({ ...policy, allowWrite }, o.mossHome, { ...(o.windows ? { windows: true } : {}), ...(o.fromRecords === undefined ? {} : { fromRecords: o.fromRecords }) }));
+  const { network: _never, ...out } = sandboxSettingsOf({ ...policy, allowWrite }, o.mossHome, { ...(o.windows ? { windows: true } : {}), ...(o.fromRecords === undefined ? {} : { fromRecords: o.fromRecords }) });
   const own = (o.ownFolders ?? []).filter(drawable);
   const roots = [...new Set([...(out.filesystem?.allowWrite ?? []), ...granted, ...own])];
   // The secret places are never changed either (a Write or an Edit there is refused the same way), nor read.

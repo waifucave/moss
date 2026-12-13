@@ -190,10 +190,9 @@ describe("the start's wiring", () => {
       mkdirSync(moss);
       mkdirSync(join(proj, "r", ".git"), { recursive: true });
       writeFileSync(join(proj, "r", ".git", "config"), "[core]\n\tbare = false\n");
-      const os = process.platform === "darwin" ? "macos" as const : "linux" as const;
-      const fence = new MossFence({ os, home, mossHome: moss, temp: join(home, "tmp") });
+      const fence = new MossFence({ os: "linux", home, mossHome: moss, temp: join(home, "tmp") });
       const policy = fence.forCaller({ kind: "session", sessionId: "s", sessionKind: "bot", bot: "b" } as never).policy();
-      botSandboxSettings(policy, { mossHome: moss, userHome: home, level: "automatic", grantedWrite: [proj], ownFolders: [], pathFolders: [] });
+      botSandboxSettings(policy, { mossHome: moss, userHome: home, os: "linux", level: "automatic", grantedWrite: [proj], ownFolders: [], pathFolders: [] });
     } finally {
       stop();
       rmSync(home, { recursive: true, force: true });
