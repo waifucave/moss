@@ -16,7 +16,7 @@ import { spawnSync } from "node:child_process";
 import { downloadNameFolder } from "../../packages/core/src/plugin-downloads/paths";
 import { thisPlatform } from "../../packages/core/src/registry/core";
 import { entryData, listEntries } from "../../packages/core/src/browser/headless/unzip";
-import { callTurn, fail, layerDocs, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { callTurn, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
 
 export const OFFICE_FETCH_STEP = "office: the Sheets panel's \"Get the editor\" pressed, the engine fetches the pinned editor from GitHub, the editor starts in the panel, and the coding session's OfficeScreenshot answers a picture of it";
@@ -306,23 +306,12 @@ const stateOf = (ctx: ExampleCtx, p: PanelSel) => inLayer<string>(ctx, `(documen
 /** Open: the panel's view is in the window (its button may be on the bar or in the "Other panels" menu). */
 const isOpen = (ctx: ExampleCtx, p: PanelSel) => inTreeHas(ctx, p.view);
 
-/** Presses a panel's toggle: its button on the bar, or, past the bar's three added panels, its item in the "Other panels"
- *  menu (opened first). Says which. */
+/** Opens or closes a panel through the shared helper: its button on the bar, or its item in Office's own menu or in "Other
+ *  panels" (opened first). Says which. */
 async function togglePanel(ctx: ExampleCtx, p: PanelSel, ms: number): Promise<string> {
-  const onBar = `.cl-panel-toggles--own > button${p.button}`;
-  const found = await until(`the ${p.title} panel's button or the Other panels menu`, ms, async () => ((await inTreeHas(ctx, onBar)) ? "bar" : (await inTreeHas(ctx, "[data-own-menu]")) ? "menu" : undefined));
-  if (found === "bar") {
-    await pressInTree(ctx, `the ${p.title} panel's button`, onBar, undefined, 10_000);
-    return "bar";
-  }
-  // A menu left open by an earlier press is pressed no more (that closes it, and its items go).
-  if (!(await inTreeHas(ctx, '[data-own-menu][aria-expanded="true"]'))) await pressInTree(ctx, "the Other panels menu", "[data-own-menu]", undefined, 10_000);
-  try {
-    await pressInTree(ctx, `${p.title} in the Other panels menu`, `[role=menuitemcheckbox]${p.button}`, undefined, 10_000);
-  } catch (e) {
-    throw new Error(`${(e as Error).message.slice(0, 160)} | the panel bar: ${await ownBarFacts(ctx)}`);
-  }
-  return "menu";
+  // One way to open or close an added panel (the bar's button, a plugin's own menu, or Other panels), by its title.
+  const press = (await isOpen(ctx, p)) ? closeOwnPanel : openOwnPanel;
+  return press(ctx.cdp, p.title, ms).catch(async (e: Error) => { throw new Error(`${e.message.slice(0, 160)} | the panel bar: ${await ownBarFacts(ctx)}`); });
 }
 
 /** What the panel bar holds now: how many added panels, whether the menu is open, and each one's button (bar or menu item) and

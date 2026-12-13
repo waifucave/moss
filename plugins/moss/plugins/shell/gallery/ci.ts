@@ -32,7 +32,7 @@ run(["node", "gallery/shoot.mjs", join(out, "site"), join(out, "png")]);
 // printed into the log, in the format of pictures-code.yml's PRINT_PICTURES: a manifest, then per picture a BEGIN line
 // (label, name, bytes, sha256), its base64 in `@@D ` lines of 3000 characters, and an END line; and DONE.
 const label = "shell-gallery";
-const shown = ["main-unreachable", "send-refused", "choice-refused", "agent-ends"].flatMap((screen) => ["light", "dark"].map((theme) => ({ name: `${theme}_screen--${screen}-1440.png`, path: join(out, "png", theme, `screen--${screen}-1440.png`) }))).filter((f) => existsSync(f.path));
+const shown = [...["main-unreachable", "send-refused", "choice-refused", "agent-ends"].map((screen) => `${screen}-1440`), "own-panels-900", "own-panels-other-900", "own-panels-1440", "own-panels-menu-1440"].flatMap((screen) => ["light", "dark"].map((theme) => ({ name: `${theme}_screen--${screen}.png`, path: join(out, "png", theme, `screen--${screen}.png`) }))).filter((f) => existsSync(f.path));
 console.log(`@@MANIFEST ${label} ${shown.length}`);
 for (const f of shown) {
   const bytes = readFileSync(f.path);
