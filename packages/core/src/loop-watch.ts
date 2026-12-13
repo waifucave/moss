@@ -20,6 +20,8 @@ export interface LoopWatchOptions {
   /** This process's CPU time (user + system) in milliseconds; a test's own. */
   cpu?(): number;
   say?(line: string): void;
+  /** Called with the name of each step as it starts; a test's recorder. */
+  started?(name: string): void;
 }
 
 export interface LoopWatch {
@@ -42,6 +44,7 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
   let lastCpu = cpu();
   return {
     blocking<T>(name: string, fn: () => T): T {
+      o.started?.(name);
       const from = now();
       try {
         return fn();
@@ -73,7 +76,14 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
   };
 }
 
-const shared = createLoopWatch();
+const listeners = new Set<(name: string) => void>();
+const shared = createLoopWatch({ started: (name) => { for (const l of listeners) l(name); } });
+
+/** Test only: calls `listener` with the name of every step the engine's own watch sees start; returns the stop. */
+export function observeNamedSteps(listener: (name: string) => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
 let timer: ReturnType<typeof setInterval> | undefined;
 
 /** The engine's own watch: a tick every 250 ms, once per process. It belongs to the call that started it: that call gets

@@ -109,7 +109,7 @@ export function readPersonEnv(systemRoot: string, o: { query?: (key: string) => 
     const exact = (o.exact ?? (() => {
       if (process.platform !== "win32") return null;
       const [exe, ...args] = regExactArgs(systemRoot);
-      const r = spawnSync(exe!, args, { encoding: "utf8", windowsHide: true, timeout: 30_000 });
+      const r = blocking("reg query, exact values (child process)", () => spawnSync(exe!, args, { encoding: "utf8", windowsHide: true, timeout: 30_000 }));
       return r.status === 0 ? parseRegExact(r.stdout) : null;
     }))();
     if (exact !== null) return { machine: byName(exact.machine), user: byName(exact.user) };

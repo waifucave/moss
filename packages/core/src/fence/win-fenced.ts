@@ -730,7 +730,7 @@ export function windowsDeps(mossHome: string, o: { ownerSid: string | null; prog
     },
     readFile: (p) => { try { return readFileSync(p, "utf8"); } catch { return null; } },
     // `r+`: the file must already be there (setup made it; the owner can't make one in that folder).
-    writeFile: (p, text) => { try { const fd = openSync(p, "r+"); try { ftruncateSync(fd, 0); writeSync(fd, text, 0); fsyncSync(fd); } finally { closeSync(fd); } return true; } catch { return false; } },
+    writeFile: (p, text) => { try { const fd = openSync(p, "r+"); try { ftruncateSync(fd, 0); writeSync(fd, text, 0); blocking("pool record flush", () => fsyncSync(fd)); } finally { closeSync(fd); } return true; } catch { return false; } },
   };
 }
 
