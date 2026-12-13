@@ -1,19 +1,55 @@
 // The helper-programs check of a built tree (scripts/release/helper-programs-check.ts), on fakes: no program is started.
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { declaredFor } from "./plugin-staging";
-import { denoProblems, folderBytes, median, pinnedVersions, startCost, startedProblems, versionProblems, type Run } from "./helper-programs-check";
+import { composeTree, denoProblems, folderBytes, median, pendingExecutables, pendingFetches, pinnedVersions, startCost, startedProblems, versionProblems, type Run } from "./helper-programs-check";
 import { helperPaths } from "../../plugins/moss/plugins/web/src/extract/programs";
 
 // MOSS's tree top only: the child plugins' own build files (opensky's runtime) are not the helpers'.
 const top = (t: Parameters<typeof declaredFor>[1]) => declaredFor(resolve(import.meta.dir, "..", "..", "plugins", "moss"), t).filter((u) => u.base === "");
 
 describe("the build file's pins, as the check reads them", () => {
-  test("plugins/moss/moss.build.json stages the same three helpers for every target, each in its own folder under bin/, and yt-dlp's licence text beside them", () => {
+  test("plugins/moss/moss.build.json stages deno and ffmpeg for every target, each in its own folder under bin/, and yt-dlp not at all", () => {
     const into = (t: Parameters<typeof declaredFor>[1]) => top(t).flatMap((u) => u.fetches.map((f) => `${u.base}${f.into}`));
-    for (const t of ["darwin-arm64", "linux-x64", "linux-arm64", "windows-x64"] as const) expect(into(t)).toEqual(["licenses/yt-dlp", "bin/yt-dlp", "bin/deno", "bin/ffmpeg"]);
+    for (const t of ["darwin-arm64", "linux-x64", "linux-arm64", "windows-x64"] as const) expect(into(t)).toEqual(["bin/deno", "bin/ffmpeg"]);
+  });
+
+  test("yt-dlp's pins wait in scripts/release/yt-dlp-pending.json: the same four targets, its licence texts for all, and the macOS entitlement", () => {
+    const root = resolve(import.meta.dir, "..", "..");
+    const names = (t: Parameters<typeof pendingFetches>[1]) => pendingFetches(root, t).map((d) => `${d.into}/${d.name}`);
+    expect(names("darwin-arm64")).toEqual(["licenses/yt-dlp/THIRD_PARTY_LICENSES.txt", "licenses/pyinstaller/COPYING.txt", "bin/yt-dlp/yt-dlp_macos"]);
+    expect(names("linux-x64")).toEqual(["licenses/yt-dlp/THIRD_PARTY_LICENSES.txt", "licenses/pyinstaller/COPYING.txt", "bin/yt-dlp/yt-dlp"]);
+    expect(names("linux-arm64").at(-1)).toBe("bin/yt-dlp/yt-dlp");
+    expect(names("windows-x64").at(-1)).toBe("bin/yt-dlp/yt-dlp.exe");
+    expect(pendingExecutables(pendingFetches(root, "darwin-arm64"))).toEqual([{ file: "moss/bin/yt-dlp/yt-dlp_macos", entitlements: ["com.apple.security.cs.disable-library-validation"] }]);
+    // Every pin is a pinned release's asset: yt-dlp's tag, the PyInstaller tag its build list names.
+    expect(pinnedVersions(pendingFetches(root, "linux-x64").map((d) => d.url)).ytDlp).toBe("2026.12.06");
+  });
+
+  test("composeTree copies the built tree's bin/ and fetches the pins into the copy as the staging does, checking each digest", async () => {
+    const built = mkdtempSync(join(tmpdir(), "moss-helper-built-"));
+    try {
+      mkdirSync(join(built, "bin", "deno"), { recursive: true });
+      writeFileSync(join(built, "bin", "deno", "deno"), "deno bytes");
+      const bytes = new TextEncoder().encode("yt-dlp bytes");
+      const sha = createHash("sha256").update(bytes).digest("hex");
+      const get = (async () => new Response(bytes)) as unknown as typeof fetch;
+      const decl = { url: "https://example.invalid/yt-dlp", sha256: sha, into: "bin/yt-dlp", format: "file" as const, name: "yt-dlp", executables: { "yt-dlp": {} } };
+      const c = await composeTree(built, [decl], get);
+      try {
+        expect(readFileSync(join(c.tree, "bin", "deno", "deno"), "utf8")).toBe("deno bytes");
+        expect(readFileSync(join(c.tree, "bin", "yt-dlp", "yt-dlp"), "utf8")).toBe("yt-dlp bytes");
+        expect(statSync(join(c.tree, "bin", "yt-dlp", "yt-dlp")).mode & 0o111).not.toBe(0);
+        // The built tree itself is left as it was.
+        expect(existsSync(join(built, "bin", "yt-dlp"))).toBe(false);
+      } finally { c.done(); }
+      await expect(composeTree(built, [{ ...decl, sha256: "0".repeat(64) }], get)).rejects.toThrow(/SHA-256/);
+    } finally {
+      rmSync(built, { recursive: true, force: true });
+    }
   });
 
   test("the deno notices workflow reads the same deno release the build file pins", () => {
@@ -24,7 +60,8 @@ describe("the build file's pins, as the check reads them", () => {
 
   test("the pinned yt-dlp and deno releases come from the URLs", () => {
     const urls = top("linux-x64").flatMap((u) => u.fetches.map((f) => f.url));
-    expect(pinnedVersions(urls)).toEqual({ ytDlp: "2026.12.06", deno: "2.9.9" });
+    expect(pinnedVersions(urls)).toEqual({ deno: "2.9.9" });
+    expect(pinnedVersions([...urls, "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp_linux"])).toEqual({ ytDlp: "2026.12.06", deno: "2.9.9" });
     expect(pinnedVersions([])).toEqual({});
   });
 });

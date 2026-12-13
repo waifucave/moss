@@ -1,5 +1,5 @@
 // The ONE seam to the helper programs the video tools run (yt-dlp, its JavaScript runtime, ffmpeg). The release stages
-// them ONCE for MOSS's whole tree, at the tree's top (`plugins/moss/bin/<helper>/`, each helper in a folder of its own),
+// them ONCE for MOSS's whole tree (yt-dlp not yet: its pins wait in scripts/release/yt-dlp-pending.json, so until it is staged no build carries all four), at the tree's top (`plugins/moss/bin/<helper>/`, each helper in a folder of its own),
 // where this plugin runs them inside its fence and MOSS's sign-in child runs yt-dlp outside its sandbox (`staged:` in
 // its manifest; the engine checks every file of the helper's folder against the staged digests at each start). The host
 // builds the paths itself, there is no run-time path field; `programs()` answers them only when every one exists,

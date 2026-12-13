@@ -700,20 +700,14 @@ jobs:
           version=$(bun -e 'console.log(require("./apps/desktop/package.json").version)')
           bun scripts/release/check-plugins-tarball.ts "$(ls apps/desktop/out/dist/moss-core-"$version"-linux-*)" "$(ls apps/desktop/out/dist/moss-plugins-"$version"-linux-*.tar.gz)"
 
-      # The media helpers (yt-dlp, deno, ffmpeg, ffprobe) staged at MOSS's tree top (plugins/moss/bin/) are in the unpacked app this
-      # package holds, each starts on this architecture and answers its pinned version, and their sizes are printed.
+      # The media helpers staged at MOSS's tree top (plugins/moss/bin/: deno, ffmpeg, ffprobe) are in the unpacked app this package
+      # holds and yt-dlp is not (its pins wait in scripts/release/yt-dlp-pending.json); with yt-dlp fetched from them into a copy,
+      # each starts on this architecture and answers its pinned version, and the sizes are printed.
       - name: The media helpers in the built tree start and answer their versions
         run: |
           dir=apps/desktop/out/dist/linux-unpacked
           if [ "${{ matrix.arch }}" = arm64 ]; then dir=apps/desktop/out/dist/linux-arm64-unpacked; fi
           bun scripts/release/helper-programs-check.ts "$dir/resources/plugins"
-
-      # The same listing of yt-dlp's Linux single file (a PyInstaller archive), for the licence review.
-      - name: "yt-dlp's Linux single file: what its PyInstaller archive bundles, beside what the licence file covers"
-        run: |
-          dir=apps/desktop/out/dist/linux-unpacked
-          if [ "${{ matrix.arch }}" = arm64 ]; then dir=apps/desktop/out/dist/linux-arm64-unpacked; fi
-          bash scripts/release/yt-dlp-contents.sh "$dir/resources/plugins/moss/bin/yt-dlp/yt-dlp" "$dir/resources/plugins/moss/licenses/yt-dlp/THIRD_PARTY_LICENSES.txt"
 
       # Both debs on this runner (its architecture): the two apps are two packages with one engine and one `moss` command. Removing
       # one leaves the other working (spec §3.1), and no file is in both packages (dpkg would refuse the second install).
@@ -1089,9 +1083,10 @@ jobs:
           version=$(bun -e 'console.log(require("./apps/desktop/package.json").version)')
           bun scripts/release/check-plugins-tarball.ts "$(ls apps/desktop/out/dist/moss-core-"$version"-*)" "$(ls apps/desktop/out/dist/moss-plugins-"$version"-*.tar.gz)"
 
-      # The media helpers (yt-dlp, deno, ffmpeg, ffprobe) staged at MOSS's tree top (plugins/moss/bin/) are in the built app, each
-      # starts and answers its pinned version, and their sizes are printed; on macOS also deno's publisher signature and the
-      # re-signing of every other Mach-O (scripts/release/helper-programs-check.ts). The build is unsigned: the signing rows
+      # The media helpers staged at MOSS's tree top (plugins/moss/bin/: deno, ffmpeg, ffprobe) are in the built app and yt-dlp is NOT
+      # (its pins wait in scripts/release/yt-dlp-pending.json until the owner rules); yt-dlp is fetched from those pins into a copy of
+      # the built tree, where every helper starts and answers its pinned version, and the sizes are printed; on macOS also deno's
+      # publisher signature and the re-signing of every other Mach-O (scripts/release/helper-programs-check.ts). The build is unsigned: the signing rows
       # run on a copy, ad hoc, with the entitlements moss.build.json declares; the copy's programs are started unfenced and
       # under the web plugin's real fence (a build of a real fence: CI only), and yt-dlp's start cost is printed.
       - name: The media helpers in the built tree start and answer their versions (and, on macOS, their signing)
@@ -1099,16 +1094,6 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = macOS ]; then plugins="apps/desktop/out/dist/mac-arm64/MOSS Code.app/Contents/Resources/plugins"; else plugins=apps/desktop/out/dist/win-unpacked/resources/plugins; fi
           bun scripts/release/helper-programs-check.ts "$plugins"
-
-      # yt-dlp's single file is a PyInstaller archive that carries its own Python runtime and libraries: what it bundles, printed from
-      # the built tree (the file's own `-v` header and PyInstaller's archive viewer) with the components the staged licence file covers,
-      # for the licence review (scripts/release/yt-dlp-contents.sh). Information.
-      - name: "yt-dlp's macOS single file: what its PyInstaller archive bundles, beside what the licence file covers (macOS)"
-        if: matrix.os == 'mac'
-        shell: bash
-        run: |
-          tree="apps/desktop/out/dist/mac-arm64/MOSS Code.app/Contents/Resources/plugins/moss"
-          bash scripts/release/yt-dlp-contents.sh "$tree/bin/yt-dlp/yt-dlp_macos" "$tree/licenses/yt-dlp/THIRD_PARTY_LICENSES.txt"
 
       # Windows: the terminal's pseudo-console helper (native/conpty) sits beside the engine in both apps, as the link sidecar does.
       - name: moss-conpty.exe is beside the engine in both apps (Windows)

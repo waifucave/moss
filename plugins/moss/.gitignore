@@ -1,6 +1,4 @@
-# The programs the release stages at MOSS's tree top (moss.build.json: yt-dlp, deno, ffmpeg and ffprobe), unpacked by the release: never committed.
+# The programs the release stages at MOSS's tree top (moss.build.json: deno, ffmpeg and ffprobe), unpacked by the release: never committed.
 /bin/
 # The fetch's work folder while it unpacks (scripts/release/plugin-staging.ts).
 /.moss-fetch-*/
-# yt-dlp's third-party licence text, fetched by the release (moss.build.json): never committed (licenses/deno-notices.txt is).
-/licenses/yt-dlp/

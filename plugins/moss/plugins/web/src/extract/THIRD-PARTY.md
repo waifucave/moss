@@ -9,14 +9,21 @@ What follows was read from the projects' own files at the tags named (text only,
 public JSON), on 2026-12-11 to 2026-12-13. The installer carries the texts themselves: `licenses/yt-dlp/THIRD_PARTY_LICENSES.txt` (yt-dlp's file, as pinned in
 `moss.build.json`), `licenses/deno-notices.txt` (made on CI from the sources, below), and each moss-ffmpeg archive's own files beside `ffmpeg`.
 
-## yt-dlp 2026.12.06 (the standalone builds)
+## yt-dlp 2026.12.06 (the standalone builds) (NOT in any installer yet)
 
-- Source: <https://github.com/yt-dlp/yt-dlp/tree/2026.12.06>. yt-dlp itself is **Unlicense** (public domain).
+No installer or package carries yt-dlp until the owner rules how its Corresponding Source is made available (the GPL asks more than a notice of a
+distributor of the executable). Its pins and its licence texts wait in `scripts/release/yt-dlp-pending.json`, which the release's staging does not
+read; CI fetches them into a copy of the built tree to prove every row. The rest of this section is what staging it would carry.
+
+- Source: <https://github.com/yt-dlp/yt-dlp/tree/2026.12.06>. yt-dlp itself is **Unlicense** (public domain). Its build list at the tag (`bundle/requirements/*.txt`, `.github/workflows/build.yml`): Python 3.14,
+  PyInstaller 6.22.3, mutagen 1.48.1, certifi 2026.11.20, requests 2.34.2, urllib3 2.8.0, websockets 17.4, curl-cffi 0.17.0 (Linux).
 - The release executables this plugin stages (`yt-dlp_macos`, `yt-dlp_linux`, `yt-dlp_linux_aarch64`, `yt-dlp.exe`: each the single-file build, as the
   release saves it) are PyInstaller bundles (`bundle/pyinstaller.py`, which adds `THIRD_PARTY_LICENSES.txt` to each). The
   README's Licensing section says: "the PyInstaller-bundled executables include GPLv3+ licensed code, and as such the
   combined work is licensed under GPLv3+". So the standalone yt-dlp executable is a **GPLv3+** program, and MOSS
   distributes it as a separate program with its licence text (`licenses/yt-dlp/THIRD_PARTY_LICENSES.txt`) and the source link above, and does not link it.
+  PyInstaller, which packs it (GPL-2.0-or-later with the bootloader exception, which lets a program it packs be licensed otherwise), is not in that file: its own
+  `COPYING.txt` at v6.22.3 travels as `licenses/pyinstaller/COPYING.txt`.
 - What the bundles contain (from `THIRD_PARTY_LICENSES.txt` at the tag; the file holds each licence's full text):
   - All builds: Python (PSF-2.0), bzip2 (bzip2-1.0.6), SQLite (public domain), liblzma (0BSD), mpdecimal (BSD-2-Clause),
     zlib, Expat (MIT), libffi (MIT), brotli (MIT), mutagen (**GPL-2.0-or-later**), PyCryptodome (public domain and
@@ -32,11 +39,11 @@ public JSON), on 2026-12-11 to 2026-12-13. The installer carries the texts thems
     (MIT), nghttp2, ngtcp2 and nghttp3 (MIT), zstd (BSD-3-Clause), curl_cffi (MIT), Tornado (Apache-2.0), httpx
     (BSD-3-Clause), cffi (MIT-0) and pycparser.
 - Where the GPL and LGPL texts in that file belong, and whether MOSS ships the component (from the file's own headers and yt-dlp's build list):
-  - **mutagen** (GPL-2.0-or-later, a Python library): in every build, so in all four we ship. It is why the executable as a whole is GPLv3+.
+  - **mutagen 1.48.1** (GPL-2.0-or-later, a Python library, https://github.com/quodlibet/mutagen): in every build, so in all four we ship. It is why the executable as a whole is GPLv3+.
   - **GNU Readline** (GPL-3.0-or-later), **libstdc++** and **libgcc** (GPL-3.0 with the GCC runtime exception): the two Linux builds only (we ship them), not macOS or Windows.
   - **libintl** (LGPL-2.1-or-later), **libidn2** and **libunistring** (LGPL-3.0-or-later): the two Linux builds only (we ship them). These are shared libraries
     inside the Linux executables; the LGPL asks the person be able to replace them, which the PyInstaller bundle's own source offer (below) covers.
-  - **certifi** (MPL-2.0, the CA list): every build.
+  - **certifi 2026.11.20** (MPL-2.0, the CA list, https://github.com/certifi/python-certifi): every build.
   - Nothing here is GPL-only code of MOSS's own, and none of it is linked into MOSS. What the GPL asks of MOSS as the distributor of the yt-dlp
     executable is more than a notice: its Corresponding Source, which is yt-dlp's source at the tag above plus each bundled component's (the file names
     each project and the maintainers' offer above).
