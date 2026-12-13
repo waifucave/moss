@@ -327,7 +327,8 @@ final class ClientTests: XCTestCase {
         conn.push(.sessionItem(session: "s1", seq: 7, item: .turnAborted(ChatMessage(id: "s1#7", role: .note, text: DeliveryWords.interrupted, at: 2))))
         var seen: [EngineEvent] = []
         var it = stream.makeAsyncIterator()
-        while !seen.contains(.statusLine(subject: "s1", line: nil)), let e = await it.next() { seen.append(e) }
+        func noted() -> Bool { seen.contains { if case .message(_, let m) = $0 { return m.id == "s1#7" }; return false } }
+        while !noted(), let e = await it.next() { seen.append(e) }
         func message(_ id: String) -> ChatMessage? { seen.compactMap { if case .message(_, let m) = $0, m.id == id { return m }; return nil }.first }
         XCTAssertEqual(message("s1#3")?.delivery, .queued, "it arrived queued")
         XCTAssertTrue(seen.contains(.delivered(subject: "s1", id: "s1#3", mark: nil)), "the turn that started with it takes the mark off")
