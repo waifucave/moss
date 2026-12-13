@@ -340,12 +340,25 @@ jobs:
       # The built daemon and app are kept only from a manual run (a push to an integration branch skips them too): nothing in a pull request, a
       # merge group or a lane's run downloads them, and the upload costs a runner about 40 s (a macOS one is the queue's bottleneck).
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        id: upload-core
+        continue-on-error: true
         if: ${{ !cancelled() && env.DAEMON == 'true' && github.event_name == 'workflow_dispatch' }}
         with:
           name: moss-core-${{ matrix.target }}
           path: dist/daemon/${{ matrix.target }}/
           retention-days: 5
           if-no-files-found: error
+
+      # The upload is not the job's verdict (2026-12-12: a unit whose rows passed went red on GitHub's "Failed to CreateArtifact ... Request
+      # timeout"): a failed upload is a warning and a line in the job's summary naming the artifact, so a missing archive is seen at once.
+      - name: Say so when the artifact was not kept
+        if: ${{ !cancelled() && steps.upload-core.outcome == 'failure' }}
+        shell: bash
+        env:
+          ARTIFACT: moss-core-${{ matrix.target }}
+        run: |
+          echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
+          { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
 
       # Chromium's sandbox on Linux needs unprivileged user namespaces, which Ubuntu 24.04's AppArmor turns off by
       # default: allowed once, for the headless browser's test and the app's tests alike.
@@ -444,12 +457,25 @@ jobs:
         run: ../../scripts/ci/weston.sh bun test test/browser-stream.test.ts
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        id: upload-app
+        continue-on-error: true
         if: ${{ !cancelled() && steps.app-build.outcome == 'success' && github.event_name == 'workflow_dispatch' }}
         with:
           name: moss-app-${{ matrix.target }}
           path: apps/desktop/out/dist/
           retention-days: 5
           if-no-files-found: error
+
+      # The upload is not the job's verdict (2026-12-12: a unit whose rows passed went red on GitHub's "Failed to CreateArtifact ... Request
+      # timeout"): a failed upload is a warning and a line in the job's summary naming the artifact, so a missing archive is seen at once.
+      - name: Say so when the artifact was not kept
+        if: ${{ !cancelled() && steps.upload-app.outcome == 'failure' }}
+        shell: bash
+        env:
+          ARTIFACT: moss-app-${{ matrix.target }}
+        run: |
+          echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
+          { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
 
   # The machine job's Windows leg: the same steps (the anchor above), kept out of `lane-gate`.
   machine-windows:
@@ -590,11 +616,24 @@ jobs:
         run: bun scripts/workspaces.ts run gallery
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        id: upload
+        continue-on-error: true
         with:
           name: gallery
           path: ${{ runner.temp }}/gallery
           retention-days: 14
           if-no-files-found: error
+
+      # The upload is not the job's verdict (2026-12-12: a unit whose rows passed went red on GitHub's "Failed to CreateArtifact ... Request
+      # timeout"): a failed upload is a warning and a line in the job's summary naming the artifact, so a missing archive is seen at once.
+      - name: Say so when the artifact was not kept
+        if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
+        shell: bash
+        env:
+          ARTIFACT: gallery
+        run: |
+          echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
+          { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
 
   # The Linux packages (plan §4 M1): the deb, the rpm and the AppImage of BOTH apps (MOSS Code and MOSS, the artifact table's
   # files, scripts/release/artifacts.ts) with the daemon inside, for x64 and arm64, each built on its own architecture's
@@ -835,6 +874,8 @@ jobs:
 
       # The two x64 debs, for `stock-ubuntu-26` (the same proof on a real 26.04 kernel, which this 24.04 runner can't give).
       - name: Keep the x64 debs for the 26.04 proof
+        id: upload
+        continue-on-error: true
         if: ${{ matrix.arch == 'x64' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -842,6 +883,17 @@ jobs:
           path: apps/desktop/out/dist/*.deb
           retention-days: 1
           if-no-files-found: error
+
+      # The upload is not the job's verdict (2026-12-12: a unit whose rows passed went red on GitHub's "Failed to CreateArtifact ... Request
+      # timeout"): a failed upload is a warning and a line in the job's summary naming the artifact, so a missing archive is seen at once.
+      - name: Say so when the artifact was not kept
+        if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
+        shell: bash
+        env:
+          ARTIFACT: stock-debs
+        run: |
+          echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
+          { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
 
       # Both rpms in a Fedora container (the runner has docker): installed, `moss` answers, removed one at a time. For the
       # mount launcher a container shows only what is on disk (owner, mode, every folder up its path, its bubblewrap
@@ -2105,12 +2157,25 @@ jobs:
           key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        id: upload
+        continue-on-error: true
         if: ${{ !cancelled() }}
         with:
           name: acceptance-${{ matrix.unit }}${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
           path: ${{ runner.temp }}/acceptance-${{ matrix.unit }}
           retention-days: 7
           if-no-files-found: warn
+
+      # The upload is not the job's verdict (2026-12-12: a unit whose rows passed went red on GitHub's "Failed to CreateArtifact ... Request
+      # timeout"): a failed upload is a warning and a line in the job's summary naming the artifact, so a missing archive is seen at once.
+      - name: Say so when the artifact was not kept
+        if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
+        shell: bash
+        env:
+          ARTIFACT: acceptance-${{ matrix.unit }}${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
+        run: |
+          echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
+          { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
 
   # The `computers` unit's packaged form on a Mac (lane MNM): a bot's whole turn through the live folder on the engine as the
   # release stages it. The test-marked moss-core (with the bundled plugins' manifest compiled in), moss-link and the mount
@@ -2187,12 +2252,25 @@ jobs:
         run: grep -rhE "\[mounts\]|moss-mount|refusing to start|\[plugins\] bundled|bundled plugins weren't staged|\[model-plugins\]|\[keychain\]|\[links\]|\[pair" "$RUNNER_TEMP/acceptance-computers-packaged" 2>/dev/null | head -200 || true
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        id: upload
+        continue-on-error: true
         if: ${{ !cancelled() }}
         with:
           name: acceptance-computers-packaged${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
           path: ${{ runner.temp }}/acceptance-computers-packaged
           retention-days: 7
           if-no-files-found: warn
+
+      # The upload is not the job's verdict (2026-12-12: a unit whose rows passed went red on GitHub's "Failed to CreateArtifact ... Request
+      # timeout"): a failed upload is a warning and a line in the job's summary naming the artifact, so a missing archive is seen at once.
+      - name: Say so when the artifact was not kept
+        if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
+        shell: bash
+        env:
+          ARTIFACT: acceptance-computers-packaged${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
+        run: |
+          echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
+          { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
 
   # The acceptance run on Linux (lane LX): the same harness and the same units as `acceptance` above, from source, on ubuntu-24.04
   # under xvfb, with the private Secret Service the Linux tests use (scripts/with-private-secret-service.sh). NOT a part of the
@@ -2288,12 +2366,25 @@ jobs:
           key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        id: upload
+        continue-on-error: true
         if: ${{ !cancelled() }}
         with:
           name: acceptance-linux-${{ matrix.unit }}${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
           path: ${{ runner.temp }}/acceptance-linux-${{ matrix.unit }}
           retention-days: 7
           if-no-files-found: warn
+
+      # The upload is not the job's verdict (2026-12-12: a unit whose rows passed went red on GitHub's "Failed to CreateArtifact ... Request
+      # timeout"): a failed upload is a warning and a line in the job's summary naming the artifact, so a missing archive is seen at once.
+      - name: Say so when the artifact was not kept
+        if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
+        shell: bash
+        env:
+          ARTIFACT: acceptance-linux-${{ matrix.unit }}${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
+        run: |
+          echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
+          { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
 
   # The `computers` unit's packaged form on Linux (lane MNL): a bot's whole turn through the live folder on the engine as MOSS Code's deb
   # lays it out. The test-marked moss-core (with the bundled plugins' manifest compiled in), moss-link and plugin Bun in
@@ -2386,12 +2477,25 @@ jobs:
         run: grep -rhE "\[mounts\]|moss-mount|refusing to start|liveFolders" "$RUNNER_TEMP/acceptance-linux-computers-packaged" 2>/dev/null | head -200 || true
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        id: upload
+        continue-on-error: true
         if: ${{ !cancelled() }}
         with:
           name: acceptance-linux-computers-packaged${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
           path: ${{ runner.temp }}/acceptance-linux-computers-packaged
           retention-days: 7
           if-no-files-found: warn
+
+      # The upload is not the job's verdict (2026-12-12: a unit whose rows passed went red on GitHub's "Failed to CreateArtifact ... Request
+      # timeout"): a failed upload is a warning and a line in the job's summary naming the artifact, so a missing archive is seen at once.
+      - name: Say so when the artifact was not kept
+        if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
+        shell: bash
+        env:
+          ARTIFACT: acceptance-linux-computers-packaged${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
+        run: |
+          echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
+          { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
 
   # The acceptance run on Windows (lane WA): the same harness and the same units as `acceptance` above, from source, on windows-latest.
   # NOT a part of the lane gate or the gate, never on a pull request, a merge group or a push: a manual run only, and the nightly
@@ -2464,12 +2568,25 @@ jobs:
 
       # What the plugin host's own tests say on this runner, beside the unit (the host exited at once in the unit's first runs).
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        id: upload
+        continue-on-error: true
         if: ${{ !cancelled() }}
         with:
           name: acceptance-windows-${{ matrix.unit }}${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
           path: ${{ runner.temp }}/acceptance-windows-${{ matrix.unit }}
           retention-days: 7
           if-no-files-found: warn
+
+      # The upload is not the job's verdict (2026-12-12: a unit whose rows passed went red on GitHub's "Failed to CreateArtifact ... Request
+      # timeout"): a failed upload is a warning and a line in the job's summary naming the artifact, so a missing archive is seen at once.
+      - name: Say so when the artifact was not kept
+        if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
+        shell: bash
+        env:
+          ARTIFACT: acceptance-windows-${{ matrix.unit }}${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
+        run: |
+          echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
+          { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
 
   # Windows as one of the two computers (lane XC, owed item 7): the `computers` unit (two engines, Alpha and Beta, each its
   # own home, paired over their link sidecars on loopback, no relay) with both engines on one windows-latest runner, the
@@ -2566,12 +2683,25 @@ jobs:
         run: grep -rhE "\[mounts\]|moss-mount|refusing to start|liveFolders" "$RUNNER_TEMP/computers-windows" 2>/dev/null | head -200 || true
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        id: upload
+        continue-on-error: true
         if: ${{ !cancelled() }}
         with:
           name: computers-windows
           path: ${{ runner.temp }}/computers-windows
           retention-days: 7
           if-no-files-found: warn
+
+      # The upload is not the job's verdict (2026-12-12: a unit whose rows passed went red on GitHub's "Failed to CreateArtifact ... Request
+      # timeout"): a failed upload is a warning and a line in the job's summary naming the artifact, so a missing archive is seen at once.
+      - name: Say so when the artifact was not kept
+        if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
+        shell: bash
+        env:
+          ARTIFACT: computers-windows
+        run: |
+          echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
+          { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
 
   # The same unit against the PACKAGED engine (the owner's definition of done, as Mac and Linux have it): the test-marked
   # core and its helpers laid out as MOSS Code's Windows installer lays them out (scripts/ci/stage-packaged-windows.ts),
@@ -2678,12 +2808,25 @@ jobs:
         run: grep -rhE "\[mounts\]|moss-mount|refusing to start|liveFolders" "$RUNNER_TEMP/computers-windows-packaged" 2>/dev/null | head -200 || true
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        id: upload
+        continue-on-error: true
         if: ${{ !cancelled() }}
         with:
           name: computers-windows-packaged
           path: ${{ runner.temp }}/computers-windows-packaged
           retention-days: 7
           if-no-files-found: warn
+
+      # The upload is not the job's verdict (2026-12-12: a unit whose rows passed went red on GitHub's "Failed to CreateArtifact ... Request
+      # timeout"): a failed upload is a warning and a line in the job's summary naming the artifact, so a missing archive is seen at once.
+      - name: Say so when the artifact was not kept
+        if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
+        shell: bash
+        env:
+          ARTIFACT: computers-windows-packaged
+        run: |
+          echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
+          { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
 
   # The Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0): the facts the design rests on (file
   # identity by bigint lstat, links read as links, what a pool account can make in its write root, the quarantine's
