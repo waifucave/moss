@@ -5,7 +5,7 @@ use moss_phone_core::engine::{self, ApprovalOutcome, CommandApproval, ItemKind};
 use serde_json::{json, Value};
 
 fn note(approval: Value) -> ItemKind {
-    let ev = json!({"type": "note", "seq": 7, "session": "s_alpha", "ts": 1781270000000i64, "from": {"kind": "core"},
+    let ev = json!({"type": "note", "seq": 7, "sessionId": "s_alpha", "ts": 1781270000000i64, "from": {"kind": "core"},
         "label": "Command approval", "text": "Approved: run it now; this approval is for exactly this command.", "approval": approval});
     engine::session_item(&ev).expect("a note decodes").kind
 }
@@ -81,7 +81,7 @@ fn bad_or_missing_input_is_no_approval() {
 
 #[test]
 fn a_note_without_approval_is_what_it_was() {
-    let ev = json!({"type": "note", "seq": 3, "session": "s_alpha", "ts": 1, "from": {"kind": "core"}, "label": "Forecast", "text": "Rain after 4 pm."});
+    let ev = json!({"type": "note", "seq": 3, "sessionId": "s_alpha", "ts": 1, "from": {"kind": "core"}, "label": "Forecast", "text": "Rain after 4 pm."});
     assert_eq!(engine::session_item(&ev).unwrap().kind, ItemKind::Note { label: Some("Forecast".into()), text: "Rain after 4 pm.".into(), approval: None });
 }
 
