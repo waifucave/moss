@@ -9,6 +9,7 @@ import { ScreenHost } from "../../src/screen";
 import { screenHelperFor, type ScreenHelperChoice } from "../../src/screen/binary";
 import { HELPER_RUNTIME_MISSING } from "../../src/screen/permissions";
 import { spawnHelperProcess, trampolineCommand } from "../../src/screen/process";
+import { darwinTest } from "../helpers/darwin-only";
 import { FakeTransport, until } from "./fakes";
 
 const made: string[] = [];
@@ -35,7 +36,8 @@ describe("the command that starts the helper", () => {
 });
 
 describe("a helper started through the trampoline's command", () => {
-  test.skipIf(process.platform === "win32")("the process runs what the command says: the trampoline's file, on the helper's path, with those two variables, in the run folder", async () => {
+  // A shell stands in for the Bun: the row needs one, so it runs on the macOS job (test/helpers/darwin-only.ts).
+  darwinTest("the process runs what the command says: the trampoline's file, on the helper's path, with those two variables, in the run folder", async () => {
     const dir = mkdtempSync(join(tmpdir(), "moss-screen-trampoline-"));
     made.push(dir);
     // A shell stands in for the Bun and a script for the trampoline: it prints what it was given.

@@ -2,7 +2,6 @@
 // to MOSS Screen, the small program that shares the screen; the engine reads them (`screen.permissions`, which never raises a prompt)
 // and asks macOS for them only when the person presses Allow… (`screen.ask`). Nothing is asked by this row opening. The sentences are
 // this row's; an engine without the calls, or no core to ask, draws nothing.
-import { useCore } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useId, useState } from "react";
 import { S } from "./strings";
 
@@ -25,27 +24,27 @@ export function screenStateLine(g: ScreenGrants): string {
   return S.screenAllowed;
 }
 
-export function ScreenRow() {
-  const core = useCore();
+/** `call` is the entry's door to the core (`screen.permissions`, `screen.ask`): the row reads nothing of its own, so it also draws in a page with no mounted entry. */
+export function ScreenRow({ call: ask }: { call: (method: string) => Promise<unknown> }) {
   const id = useId();
   const [grants, setGrants] = useState<ScreenGrants | undefined>(undefined);
   const [polls, setPolls] = useState(0);
   const [note, setNote] = useState<string | undefined>(undefined);
-  const call = (m: string): Promise<ScreenGrants> => (core!.call as (m: string, p: unknown) => Promise<ScreenGrants>)(m, {});
+  const call = (m: string): Promise<ScreenGrants> => ask(m) as Promise<ScreenGrants>;
   useEffect(() => {
-    if (core !== undefined) void call("screen.permissions").then(setGrants, () => undefined);
-  }, [core]);
+    void call("screen.permissions").then(setGrants, () => undefined);
+  }, []);
   // After a press the person may still be at macOS's prompt: read again for a while, then stop.
   useEffect(() => {
-    if (polls === 0 || polls > SCREEN_POLL_MAX || core === undefined) return;
+    if (polls === 0 || polls > SCREEN_POLL_MAX) return;
     if (grants?.screenRecording === true && grants.accessibility) return;
     const t = setTimeout(() => {
       void call("screen.permissions").then(setGrants, () => undefined);
       setPolls(polls + 1);
     }, SCREEN_POLL_MS);
     return () => clearTimeout(t);
-  }, [polls, grants, core]);
-  if (core === undefined || grants === undefined) return null;
+  }, [polls, grants]);
+  if (grants === undefined) return null;
   const allowed = grants.available && grants.screenRecording && grants.accessibility;
   const press = (): void => {
     setNote(undefined);

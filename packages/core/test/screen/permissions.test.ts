@@ -165,7 +165,7 @@ describe("Accessibility is off", () => {
 describe("macOS ends the capture because the permission was declined or is pending", () => {
   test("a stream that was running ends with words that say someone must click Allow on that Mac, and the device hears it", async () => {
     const s = setup({ grants: { screenRecording: true, accessibility: true } });
-    const events: { type: string; message?: string; reason?: string }[] = [];
+    const events: { type: string; stream?: string; display?: number; message?: string; reason?: string }[] = [];
     const host = new ScreenHost({
       helper: { spawn: s.spawn }, transport: s.transport, tuning: { idleMs: 25 }, helperTimeouts: { readyMs: 200, displaysMs: 200, startMs: 200, stopMs: 200, permissionsMs: 200 },
       emit: (_d, e) => events.push(e), newId: () => "sc_p",

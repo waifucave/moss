@@ -604,7 +604,7 @@ function Page({ props }: { props: SettingsModalProps }) {
           ))}
           {(props.onPairBegin || props.onPairJoin) && <Pairing props={props} />}
           {props.onSetRelay && <Relay props={props} />}
-          <ScreenRow />
+          {props.screenCall ? <ScreenRow call={props.screenCall} /> : null}
         </>
       );
     default:
