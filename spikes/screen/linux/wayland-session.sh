@@ -17,7 +17,7 @@ waitfor() { # path, seconds
   for _ in $(seq 1 $(($2 * 10))); do [ -e "$1" ] && return 0; sleep 0.1; done
   return 1
 }
-tails() { for n in pipewire wireplumber sway xdpw portal; do echo "--- $n.log (last lines)"; tail -n 8 "$base/$n.log" 2>/dev/null | cut -c1-200; done; }
+tails() { for n in pipewire wireplumber sway xdpw portal; do echo "--- $n.log (last lines)"; tail -n 25 "$base/$n.log" 2>/dev/null | cut -c1-200; done; }
 
 start pipewire pipewire
 waitfor "$XDG_RUNTIME_DIR/pipewire-0" 10 && row pipewire_up true || row pipewire_up false
@@ -38,11 +38,11 @@ sock="$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock 2>/dev/null | head -1)"
 
 xdpw=/usr/libexec/xdg-desktop-portal-wlr
 [ -x "$xdpw" ] || xdpw="$(dpkg -L xdg-desktop-portal-wlr | grep -E 'xdg-desktop-portal-wlr$' | grep -v share | head -1)"
-start xdpw "$xdpw" -c "$base/xdpw.conf"
+start xdpw "$xdpw" -l DEBUG -c "$base/xdpw.conf"
 sleep 1
 portal=/usr/libexec/xdg-desktop-portal
 [ -x "$portal" ] || portal="$(dpkg -L xdg-desktop-portal | grep -E 'bin/xdg-desktop-portal$|libexec/xdg-desktop-portal$' | head -1)"
-start portal "$portal" -r
+start portal "$portal" -r -v
 sleep 2
 
 # Something changing on the output, so the compositor has damage to report.

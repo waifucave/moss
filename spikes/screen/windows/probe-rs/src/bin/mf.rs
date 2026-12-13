@@ -7,6 +7,7 @@ use windows::core::{Interface, GUID, VARIANT};
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, CoCreateInstance, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
 
+const CLSID_MSH264DecoderMFT_GUID: GUID = GUID::from_u128(0x62CE7E72_4C71_4D20_B15D_452831A87D9D);
 const W: u32 = 1024;
 const H: u32 = 768;
 const FPS: u32 = 30;
@@ -334,7 +335,7 @@ unsafe fn encode() -> R<Encoded> {
 
 unsafe fn decode(enc: Encoded) {
     let r = (|| -> R<()> {
-        let dec: IMFTransform = CoCreateInstance(&CLSID_CMSH264DecoderMFT, None, CLSCTX_INPROC_SERVER)
+        let dec: IMFTransform = CoCreateInstance(&CLSID_MSH264DecoderMFT_GUID, None, CLSCTX_INPROC_SERVER)
             .map_err(|e| e2s("CoCreateInstance decoder", e))?;
         let it = video_type(MFVideoFormat_H264, None)?;
         dec.SetInputType(0, &it, 0).map_err(|e| e2s("decoder SetInputType", e))?;
