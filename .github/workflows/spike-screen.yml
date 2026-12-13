@@ -353,15 +353,6 @@ jobs:
             echo "[screen] $SCREEN_RUNNER openh264_abi_matches_header=false (see the diff above: C on the left, Rust on the right)"
             exit 1
           fi
-      - name: the third-party notices
-        if: ${{ !cancelled() }}
-        timeout-minutes: 5
-        run: |
-          if [ ! -f THIRD-PARTY-NOTICES.txt ]; then
-            echo "[screen] $SCREEN_RUNNER notices_file=false (missing; the licence data follows)"
-            ./notices-dump.sh
-          fi
-          ./check-notices.sh
       - name: the helper as the engine drives it, on Xvfb (libopenh264 present, then removed)
         if: ${{ !cancelled() }}
         timeout-minutes: 15

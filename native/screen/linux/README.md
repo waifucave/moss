@@ -21,4 +21,4 @@ cargo build --locked --release --manifest-path native/screen/linux/Cargo.toml --
 
 ## Third-party notices
 
-`THIRD-PARTY-NOTICES.txt` names every crate in the build tree with its licence and notice, and carries the Independent JPEG Group line that `jpeg-encoder` (through `moss-screen-core`) asks for. It ships beside the binary (packaging is the installer lane's). `check-notices.sh` is the CI check; `notices-dump.sh` prints the data to rewrite the file from when the tree changes.
+`THIRD-PARTY-NOTICES.txt` names every crate in the build tree with its licence and notice, and carries the Independent JPEG Group line that `jpeg-encoder` (through `moss-screen-core`) asks for. It ships beside the binary (packaging is the installer lane's). The file is generated on CI by `scripts/release/screen-notices.ts` from `Cargo.lock` and the crates' own licence files; the job "screen notices" prints the generated file in its log and fails if it differs from the committed one.
