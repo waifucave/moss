@@ -174,6 +174,8 @@ const KEPT: string[] = [
   "surface: moss/pill#main hidden while a card is pending (a plugin's on-screen part)",
   "background: moss/voice#player started (may play sound)",
   "focus: moss/pill folded while key: key back to the window it took it from",
+  "focus: moss/island shrank while key with no card: key handed back (to our window)",
+  "focus: moss/island shrank while key with no card: key handed back (to the window under it)",
   "tray: moss/pill names a command moss/pill doesn't have",
   "keys: 3 command key(s) bound",
   "press: a mouse down was recorded in window 4 at 120,33",
@@ -425,7 +427,7 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "index.ts": 185, "overlap.ts": 1, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "index.ts": 185, "island-key.ts": 2, "overlap.ts": 1, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 17, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 13, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });

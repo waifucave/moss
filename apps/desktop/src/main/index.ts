@@ -73,6 +73,7 @@ import { desktopProgram, headlessUserData, hostHello, hostIdentity, hostProfileA
 import { EngineWatch, HOST_ENGINE_GONE_MS, hostBundlePath, installHostHandlers, leaveFor, sayHostReady, stopEverything, type HostRuntimeDeps } from "./host-runtime";
 import { fallbackHere as fallbackHereOf, fallbackMayDraw, mountPlan, type MountPlan } from "./mount-plan";
 import { drawerExempt, overlayStandsDown, surfacesReport } from "./host-stacking";
+import { giveKeyBack, handBack as islandKeyHandBack, shrank as boundsShrank } from "./island-key";
 import { FocusHandBack } from "./focus-handback";
 import { RemoteViews } from "./browser/remote-view";
 import { streamCommandOf } from "./browser/stream-command";
@@ -2923,6 +2924,8 @@ function syncSurfaces(): void {
       if (mouse.type === "mouseMove" || mouse.type === "mouseEnter") s.clicks.move({ x: mouse.x, y: mouse.y });
       else if (mouse.type === "mouseLeave") s.clicks.move(undefined);
     });
+    // Only notes when a key last went to this window (island-key.ts); it never stops one.
+    win.webContents.on("before-input-event", () => { lastKeyAt.set(win.id, Date.now()); });
     surfaces.set(w.ref, s);
     const id = win.id;
     runtime.openWindow(id, { material: "none", surface: { id: w.id, ref: w.ref } });
@@ -2961,6 +2964,7 @@ function steerSurface(windowId: number, request: Record<string, unknown>): void 
   const wayland = session_ === "wayland";
   // A whole place on the screen, kept on its display (on Wayland the compositor may ignore where).
   const display = surfaceDisplay();
+  const sizeBefore = s.win.getSize();
   const bounds = request.bounds === undefined ? undefined : surfaceBounds(request.bounds, display, trusted);
   if (bounds !== undefined) {
     s.win.setBounds(bounds);
@@ -2979,6 +2983,19 @@ function steerSurface(windowId: number, request: Record<string, unknown>): void 
   if (typeof request.visible === "boolean") s.wantsVisible = request.visible;
   if (typeof request.visible === "boolean") applyVisibility(s);
   else clickThrough(s);
+  handKeyBackAfterShrink(s, sizeBefore);
+}
+
+/** Last key event per surface window (island-key.ts). */
+const lastKeyAt = new Map<number, number>();
+/** A focusable island that shrank while key with no card pending hands key back (off macOS; island-key.ts). */
+function handKeyBackAfterShrink(s: Surface, before: number[]): void {
+  if (s.win.isDestroyed()) return;
+  const [w, h] = s.win.getSize();
+  const act = islandKeyHandBack({ platform: process.platform, isIsland: s.cards, focused: s.win.isFocused(), pendingHere: islandHoldsCard() || sealed.pendingHeldIn(s.win.id).length > 0, shrank: boundsShrank({ width: before[0]!, height: before[1]! }, { width: w!, height: h! }), msSinceKey: Date.now() - (lastKeyAt.get(s.win.id) ?? Number.NEGATIVE_INFINITY) });
+  if (act === "none") return;
+  const back = focusBack.hiding(s.win.id, true);
+  giveKeyBack(s.win, back === undefined ? undefined : BrowserWindow.fromId(back), s.ref, log);
 }
 
 /** The OS-wide half of the overlap check (overlap.ts, R12): which of our programs' windows lies over the place the person
