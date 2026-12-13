@@ -371,6 +371,9 @@ describe("CI for the lanes", () => {
     let uploads = 0;
     for (const [id, job] of Object.entries(ci.jobs)) {
       const steps = ((job as Job & { steps?: Step[] }).steps ?? []);
+      // A step's id is its job's alone: a second `upload` would make the later warning read the wrong upload.
+      const ids = steps.map((x) => x.id).filter((x): x is string => x !== undefined);
+      expect(new Set(ids).size, id).toBe(ids.length);
       steps.forEach((step, i) => {
         if (!step.uses?.startsWith("actions/upload-artifact@")) return;
         uploads++;
