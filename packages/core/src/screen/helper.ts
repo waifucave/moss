@@ -90,7 +90,7 @@ export class HelperClient {
   private dead = false;
   private readonly readyWait: Promise<void>;
   private responsible: boolean | undefined;
-  private note: string | undefined;
+  private note: unknown;
 
   constructor(spawn: SpawnHelper, private readonly handlers: HelperHandlers, private readonly timeouts: HelperTimeouts = DEFAULT_HELPER_TIMEOUTS) {
     // Waiting for `ready` starts before anything can arrive.
@@ -100,7 +100,7 @@ export class HelperClient {
       // A field the engine doesn't act on (the encoder the helper offers, say) is logged, never refused.
       const video = (ev as { video?: unknown }).video;
       const note = typeof video === "object" && video !== null ? (video as { note?: unknown }).note : undefined;
-      this.note = typeof note === "string" && note !== "" ? note : undefined;
+      this.note = note === undefined || note === null ? undefined : (note as string);
       if (video !== undefined) this.handlers.log?.(`helper ready: video ${JSON.stringify(video).slice(0, 200)}`);
     });
     this.readyWait.catch(() => undefined);
@@ -122,7 +122,7 @@ export class HelperClient {
   }
 
   /** The plain line the helper's `ready` carried about its video (`video.note`: stills for want of an encoder, and what gives video), if any. */
-  get videoNote(): string | undefined {
+  get videoNote(): unknown {
     return this.note;
   }
 

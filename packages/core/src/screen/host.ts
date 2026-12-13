@@ -233,12 +233,13 @@ function answerOf(v: Pick<Viewer, "id" | "display" | "window" | "relayed" | "mod
 }
 
 const utf8 = new TextEncoder();
-/** A helper's note as a notice: plain text (no control characters) cut to the protocol's 256 UTF-16 units, never inside a surrogate pair. */
-export function noticeText(note: string): string {
+/** The most UTF-16 units a helper's note or notice may have (the helper's contract). */
+export const HELPER_NOTICE_MAX = 200;
+/** A helper's note as a notice line: plain text (control characters turned to spaces). Empty, not text, or over `HELPER_NOTICE_MAX` units is not a notice at all (`undefined`): it is dropped, never clipped. */
+export function helperNotice(note: unknown): string | undefined {
+  if (typeof note !== "string" || note.length > HELPER_NOTICE_MAX) return undefined;
   const plain = note.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
-  let end = Math.min(plain.length, 256);
-  if (end < plain.length && plain.charCodeAt(end - 1) >= 0xd800 && plain.charCodeAt(end - 1) <= 0xdbff) end--;
-  return plain.slice(0, end);
+  return plain === "" ? undefined : plain;
 }
 const MAX_SHAPES = 64;
 /** Input refused for want of Accessibility re-reads the grants at most this often, and holds at most this many inputs while it does. */
@@ -427,8 +428,12 @@ export class ScreenHost {
     const cap = this.capture;
     if (cap !== undefined && this.lastCursor !== undefined) this.sendCursor(control, cap.display, this.lastCursor);
     // The helper's own line about its video (stills for want of an encoder, and what to install), once on each control stream.
-    const note = this.helper?.videoNote;
-    if (note !== undefined) this.writeLine(control, JSON.stringify({ ev: "notice", text: noticeText(note) } satisfies ScreenControlNotice));
+    const raw = this.helper?.videoNote;
+    if (raw !== undefined) {
+      const note = helperNotice(raw);
+      if (note !== undefined) this.writeLine(control, JSON.stringify({ ev: "notice", text: note } satisfies ScreenControlNotice));
+      else this.noticeDropped();
+    }
   }
 
   sessions(): ScreenSessionInfo[] {
@@ -692,9 +697,10 @@ export class ScreenHost {
       }
       case "notice": {
         // A line the helper has for the person while the watch goes on (this computer is locked; a window that can't be controlled).
-        const text = typeof ev.text === "string" ? noticeText(ev.text) : "";
+        const text = helperNotice(ev.text);
+        if (text === undefined) { this.noticeDropped(); return; }
         const cap = this.capture;
-        if (text === "" || cap === undefined) return;
+        if (cap === undefined) return;
         for (const v of cap.viewers) if (v.control !== undefined) this.noticeTo(v.control, text);
         return;
       }
@@ -1126,6 +1132,14 @@ export class ScreenHost {
 
   private sendCursor(c: Control, d: ScreenDisplay, at: { x: number; y: number; shapeId: string }): void {
     this.writeLine(c, JSON.stringify({ ev: "cursor", x: at.x - d.x, y: at.y - d.y, shapeId: at.shapeId } satisfies ScreenControlEvent));
+  }
+
+  private noticeDroppedLogged = false;
+  /** A helper's note or notice that was empty, not text or too long is dropped; the log says so once. */
+  private noticeDropped(): void {
+    if (this.noticeDroppedLogged) return;
+    this.noticeDroppedLogged = true;
+    this.opts.log?.("helper notice dropped: too long, empty or not text");
   }
 
   /** A notice line on `c`, unless the same text went there in the last `NOTICE_REPEAT_MS` (a condition that flaps says itself once). */

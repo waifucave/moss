@@ -114,12 +114,12 @@ describe("what a directly started helper says on stderr", () => {
 });
 
 describe("the helper's note about its video", () => {
-  async function control(video: unknown) {
+  async function control(video: unknown, log?: string[]) {
     const f = new FakeHelper();
     const transport = new FakeTransport();
     const h = new ScreenHost({
       helper: { spawn: (io) => { const p = f.spawn(io); queueMicrotask(() => f.event({ ev: "ready", version: 1, pid: 1, ...(video !== undefined ? { video } : {}) })); return p; } },
-      transport, newId: () => "sc_1", helperTimeouts: { readyMs: 300, displaysMs: 300, startMs: 300, stopMs: 300 },
+      transport, newId: () => "sc_1", ...(log !== undefined ? { log: (l: string) => log.push(l) } : {}), helperTimeouts: { readyMs: 300, displaysMs: 300, startMs: 300, stopMs: 300 },
     });
     closers.push(() => h.close());
     f.silent = true;
@@ -142,12 +142,39 @@ describe("the helper's note about its video", () => {
     }
   });
 
-  test("an over-long note is cut to 256 units and carries no control characters", async () => {
-    const c = await control({ encoder: "stills", vaapiH264: false, note: `a\u0007b${"x".repeat(400)}` });
-    await until(() => c.lines().length > 0);
-    const text = (c.lines().find((l) => l.ev === "notice") as { text: string }).text;
-    expect(text.length).toBe(256);
+  test("a note over 200 units, or empty, is dropped, not clipped: no line on the stream and one log line; control characters become spaces", async () => {
+    const lines: string[] = [];
+    const c = await control({ encoder: "stills", vaapiH264: false, note: "x".repeat(201) }, lines);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(c.lines().filter((l) => l.ev === "notice")).toEqual([]);
+    expect(lines.filter((l) => l.includes("helper notice dropped"))).toHaveLength(1);
+    const ok = await control({ encoder: "stills", vaapiH264: false, note: `a\u0007b${"x".repeat(197)}` });
+    await until(() => ok.lines().length > 0);
+    const text = (ok.lines().find((l) => l.ev === "notice") as { text: string }).text;
+    expect(text.length).toBe(200);
     expect(text.startsWith("a b")).toBe(true);
+  });
+
+  test("a viewer joining the same capture later gets the line once on its own stream, and the first doesn't get it again", async () => {
+    const f = new FakeHelper();
+    const transport = new FakeTransport();
+    let n = 0;
+    const h = new ScreenHost({
+      helper: { spawn: (io) => { const p = f.spawn(io); queueMicrotask(() => f.event({ ev: "ready", version: 1, pid: 1, video: { encoder: "stills", vaapiH264: false, note: "install libopenh264-7 for smooth video" } })); return p; } },
+      transport, newId: () => `sc_${++n}`, helperTimeouts: { readyMs: 300, displaysMs: 300, startMs: 300, stopMs: 300 },
+    });
+    closers.push(() => h.close());
+    f.silent = true;
+    transport.onStream("screen.control", (s, meta, from) => h.attachControl(s, meta, from));
+    const [da, db] = ["a".repeat(32), "b".repeat(32)];
+    await h.watch({ device: da, display: 1 });
+    const ca = transport.openFromViewer("screen.control", { stream: "sc_1" }, da);
+    await until(() => ca.lines().length > 0);
+    await h.watch({ device: db, display: 1 });
+    const cb = transport.openFromViewer("screen.control", { stream: "sc_2" }, db);
+    await until(() => cb.lines().length > 0);
+    const notices = (c: typeof ca) => c.lines().filter((l) => l.ev === "notice");
+    expect([notices(ca).length, notices(cb).length]).toEqual([1, 1]);
   });
 });
 
@@ -202,6 +229,7 @@ describe("a notice the helper sends while the watch goes on", () => {
     const r = await rig(1);
     r.say("");
     r.say(7);
+    r.say("y".repeat(201));
     await new Promise((res) => setTimeout(res, 20));
     expect(r.notices()).toEqual([[]]);
   });
