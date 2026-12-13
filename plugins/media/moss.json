@@ -15,7 +15,8 @@
     "entry": "client/index.tsx",
     "css": [
       "client/styles.css"
-    ]
+    ],
+    "isolated": true
   },
   "capabilities": [
     "files",

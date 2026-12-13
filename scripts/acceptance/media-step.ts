@@ -613,6 +613,23 @@ export async function mediaExportStep(ctx: ExampleCtx): Promise<string> {
       refusals.push(f);
     }
     out(`mp4_family_refused=${refusals.join(",")} said="${want}"`);
+    // Is the panel's frame cross-origin isolated (the editor's H.264 encoder needs threads)? Seen from inside each frame of the plugin's layer.
+    for (const d of await layerDocs(ctx.cdp, PLUGIN_ID)) {
+      const info = await ctx.cdp.evaluate(d.session, "JSON.stringify({ href: location.href.slice(0, 120), crossOriginIsolated: self.crossOriginIsolated, sab: typeof SharedArrayBuffer, parentSame: window.parent === window, allowAttr: (window.frameElement && window.frameElement.getAttribute('allow')) || null, canvases: [...document.querySelectorAll('canvas')].map((c) => c.id) })").catch((e: unknown) => `error ${String(e).slice(0, 120)}`);
+      out(`frame ${String(info)}`);
+    }
+    // H.264 to .mp4 through the editor's own command: tried and printed (the offered list changes only on a proven file).
+    const mp4 = await tool(ctx, "MediaExecute", { command: "file.exportMedia", params: { format: "h264", path: "/exports/try-h264.mp4", range: "entire", wait: true } }, true);
+    let mp4Head = "";
+    if (!mp4.isError) {
+      const h = await tool(ctx, "MediaInspect", { what: "head", path: "/exports/try-h264.mp4" }, true);
+      try {
+        const j = JSON.parse(h.text) as { size: number; hex: string; text: string };
+        const bytes = new Uint8Array(j.hex.split(" ").map((x) => parseInt(x, 16)));
+        mp4Head = ` size=${j.size} sniff=${sniff("m4a", bytes)} brand=${JSON.stringify(j.text.slice(8, 12))}`;
+      } catch { mp4Head = ` head_unreadable=${h.text.slice(0, 100)}`; }
+    }
+    out(`try format=h264 ${mp4.isError ? `REFUSED ${mp4.text.slice(0, 240)}` : `EXPORTED${mp4Head}`}`);
     return `media ${osName()}: offered ${offered.map((o) => o.format).join(", ")}; each wrote a file (${lines.join(", ")}); H264, HEVC and AV1 refused: "${want}"`;
   })();
 }

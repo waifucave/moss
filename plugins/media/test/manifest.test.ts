@@ -78,6 +78,10 @@ describe("the Media manifest", () => {
     expect(typeof host.ui.open).toBe("function");
   });
 
+  test("the panel's frame is cross-origin isolated (client.isolated), which the editor's threads need", () => {
+    expect((JSON.parse(raw) as { client: { isolated?: boolean } }).client.isolated).toBe(true);
+  });
+
   test("it asks for files and the window's panels only: no network (the engine downloads)", () => {
     expect([...m.capabilities].sort()).toEqual(["files", "shell.control"]);
   });
