@@ -211,3 +211,24 @@ test("two different programs still give two lines; an unlisted spawn and its dow
   expect(naming(extra, "Models")).toHaveLength(1);
   expect(naming(extra, "Baguette")).toHaveLength(1);
 });
+
+test("one program with two spawns, or a spawn and a server, is one merged line with a sentence for each entry", async () => {
+  const prog = "download:tools/bin/baguette";
+  const count = (ok: string[]) => ok.filter((l) => l.includes("baguette") || l.includes("Baguette"));
+  const twoSpawns = await okOf({ programs: [prog], spawns: [{ name: "one", program: prog }, { name: "two", program: prog }] }, { tools: toolDl });
+  expect(count(twoSpawns)).toHaveLength(1);
+  const a = count(twoSpawns)[0]!;
+  expect(a).toStartWith('Careful: it downloads "Baguette" (about 14 MB) from github.com');
+  expect(a.match(/It keeps it running as its process/g)).toHaveLength(2);
+  expect(a).toContain('its process "one" and talks');
+  expect(a).toContain('its process "two" and talks');
+  // The download line is gone only because this line names it.
+  expect(twoSpawns.some((l) => l.startsWith("It downloads"))).toBe(false);
+  const both = await okOf({ programs: [prog], spawns: [{ name: "stream", program: prog }], servers: [{ name: "web", program: prog }] }, { tools: toolDl });
+  expect(count(both)).toHaveLength(1);
+  const b = count(both)[0]!;
+  expect(b).toContain('It keeps it running as its process "stream" and talks to it through its input and output.');
+  expect(b).toContain('It keeps it running as its server "web" on this computer.');
+  expect(both.some((l) => l.startsWith("It downloads"))).toBe(false);
+  expect(both.filter((l) => l.includes("Its panel shows"))).toHaveLength(1);
+});
