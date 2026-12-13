@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir, userInfo } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const PINNED_BUN = join(import.meta.dir, "pinned-bun");
@@ -74,11 +74,18 @@ async function runHome(args: string[], cwd: string, home: string, extra: Record<
   return { status, stdout, stderr };
 }
 
+/** The account's home from the passwd entry (the shell's `~name` goes through getpwnam). Not `os.accountHome()`:
+ *  under Bun that follows $HOME, which a throwaway-HOME run sets. */
+const accountHome = (): string => {
+  const r = spawnSync("sh", ["-c", 'eval "echo ~$(id -un)"'], { encoding: "utf8", env: { ...process.env, HOME: "/nonexistent" } });
+  return r.stdout.trim();
+};
+
 /** Where the script keeps its cache under `home` when no variable names one. */
 const cacheUnder = (home: string): string => join(home, process.platform === "darwin" ? "Library/Caches/moss-bun" : ".cache/moss-bun");
 const throwawayHome = (): string => mkdtempSync(join(tmpdir(), "moss-pinned-bun-home-"));
 /** The refusal, with the account's own cache folder (the passwd entry, never $HOME) in it. */
-const refusal = (): string => `pinned-bun: HOME is a throwaway folder and MOSS_BUN_CACHE is not set: set MOSS_BUN_CACHE to your existing cache folder (${cacheUnder(userInfo().homedir)}), or MOSS_BUN_DOWNLOAD=1 to download on purpose\n`;
+const refusal = (): string => `pinned-bun: HOME is a throwaway folder and MOSS_BUN_CACHE is not set: set MOSS_BUN_CACHE to your existing cache folder (${cacheUnder(accountHome())}), or MOSS_BUN_DOWNLOAD=1 to download on purpose\n`;
 const zipRequests = (): number => requests.filter((p) => p.endsWith(".zip")).length;
 
 describe.if(posix)("scripts/pinned-bun", () => {
@@ -259,7 +266,7 @@ describe.if(posix)("scripts/pinned-bun", () => {
   test.if(process.platform === "linux")("HOME is the account's own home: a missing version is fetched as before", async () => {
     serve(zips(VERSION));
     const xdg = mkdtempSync(join(tmpdir(), "moss-pinned-bun-xdg-"));
-    const r = await runHome(["--dir"], checkout(), userInfo().homedir, { XDG_CACHE_HOME: xdg });
+    const r = await runHome(["--dir"], checkout(), accountHome(), { XDG_CACHE_HOME: xdg });
     expect(r.status).toBe(0);
     expect(r.stderr).toContain(`fetching Bun ${VERSION}`);
     expect(existsSync(join(xdg, "moss-bun", VERSION, "bun"))).toBe(true);
