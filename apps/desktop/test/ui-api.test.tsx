@@ -137,32 +137,42 @@ const RetryPart = () => {
   return h("p", null, "retry");
 };
 /** The waits a failed first ask is asked again after (the SDK's schedule: 1, 2, 4, 8 and 16 s, then 30 s, at most 10 times). */
+/** What the core's layer link answers while a plugin's connection is not open yet (`layer-links.ts` "<id> shows no UI now"). */
+const NOT_OPEN = "ret shows no UI now";
 const SCHEDULE = [1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000, 30000, 30000];
 /** The retry timers (waits of 1 s and more) held back so a row fires them itself: no row waits a real second. */
 function heldTimers() {
   const real = globalThis.setTimeout;
+  const realClear = globalThis.clearTimeout;
   const waits: number[] = [];
-  let queue: (() => void)[] = [];
+  const queue = new Map<number, () => void>();
+  let next = 1;
   globalThis.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => {
     if (typeof ms === "number" && SCHEDULE.includes(ms)) {
       waits.push(ms);
-      queue.push(() => fn(...(rest as [])));
-      return 0 as unknown as ReturnType<typeof setTimeout>;
+      const id = next++;
+      queue.set(id, () => fn(...(rest as [])));
+      return id as unknown as ReturnType<typeof setTimeout>;
     }
     return real(fn, ms, ...rest);
   }) as unknown as typeof setTimeout;
+  // A cleared timer leaves the queue, as in a real one: a row sees that a part took its timer back.
+  globalThis.clearTimeout = ((id?: unknown) => {
+    if (typeof id === "number" && queue.has(id)) { queue.delete(id); return; }
+    realClear(id as Parameters<typeof clearTimeout>[0]);
+  }) as typeof clearTimeout;
   return {
     waits,
-    pending: () => queue.length,
+    pending: () => queue.size,
     fire: async () => {
-      const now = queue;
-      queue = [];
+      const now = [...queue.values()];
+      queue.clear();
       await act(async () => {
         for (const run of now) run();
         await new Promise((r) => real(r, 5));
       });
     },
-    restore: () => { globalThis.setTimeout = real; },
+    restore: () => { globalThis.setTimeout = real; globalThis.clearTimeout = realClear; },
   };
 }
 const retryInfo = (pluginId: string) => ({ mount: `m-${pluginId}`, pluginId, entryId: "page", component: "RetryPart", spot: "main", props: {}, tokens: {}, context: CTX, css: [] });
@@ -228,7 +238,7 @@ describe("the UI API in a layer", () => {
       hooks.claim = () => drag.claim("g1");
       return h("nav", { "data-route": props.route, "data-plugin": entry.pluginId, "data-accent": String(tokens["color.accent"]) }, h("div", { ref: viewRef, "data-live-view": "" }));
     };
-    ui.configureLayer({ bridge: fake.bridge, modules: { "moss/shell": { Window: Shell }, "moss/sidebar": { Sidebar }, vn: { VnPage }, "ret-cards": { RetryPart }, "ret-late": { RetryPart }, "ret-watch": { RetryPart }, "ret-stops": { RetryPart }, "ret-gone": { RetryPart }, "ret-open": { RetryPart }, "test/fill": { Columns, NarrowProbe } }, sleepAfterMs: 30 });
+    ui.configureLayer({ bridge: fake.bridge, modules: { "moss/shell": { Window: Shell }, "moss/sidebar": { Sidebar }, vn: { VnPage }, "ret-cards": { RetryPart }, "ret-late": { RetryPart }, "ret-watch": { RetryPart }, "ret-stops": { RetryPart }, "ret-gone": { RetryPart }, "ret-open": { RetryPart }, "ret-kinds": { RetryPart }, "ret-refused": { RetryPart }, "ret-flood": { RetryPart }, "ret-unread": { RetryPart }, "test/fill": { Columns, NarrowProbe } }, sleepAfterMs: 30 });
   });
 
   test("the document's entry renders with its props and tokens; an inline part from the same layer with its own", async () => {
@@ -614,8 +624,8 @@ describe("the UI API in a layer", () => {
     const t = heldTimers();
     let subs = 0;
     let reads = 0;
-    apiOverride["events.subscribe"] = () => { if (++subs === 1) throw new Error("the plugin's connection is not open yet"); return { ok: true }; };
-    apiOverride["card.pending"] = () => { if (++reads === 1) throw new Error("the plugin's connection is not open yet"); return { cards: [{ id: "ret-found", computers: ["Studio"] }] }; };
+    apiOverride["events.subscribe"] = () => { if (++subs === 1) throw new Error(NOT_OPEN); return { ok: true }; };
+    apiOverride["card.pending"] = () => { if (++reads === 1) throw new Error(NOT_OPEN); return { cards: [{ id: "ret-found", computers: ["Studio"] }] }; };
     try {
       const view = render(h(ui.LayerRoot, { info: retryInfo("ret-cards") }));
       await tick();
@@ -640,7 +650,7 @@ describe("the UI API in a layer", () => {
     const t = heldTimers();
     let subs = 0;
     let now: string[] = [];
-    apiOverride["events.subscribe"] = () => { if (++subs === 1) throw new Error("the plugin's connection is not open yet"); return { ok: true }; };
+    apiOverride["events.subscribe"] = () => { if (++subs === 1) throw new Error(NOT_OPEN); return { ok: true }; };
     apiOverride["card.pending"] = () => ({ cards: now.map((id) => ({ id, computers: ["Studio"] })) });
     try {
       const view = render(h(ui.LayerRoot, { info: retryInfo("ret-late") }));
@@ -662,7 +672,7 @@ describe("the UI API in a layer", () => {
   test("a component watch that can't open is opened again: it opens on the second try and its values reach the listener", async () => {
     const t = heldTimers();
     let opens = 0;
-    apiOverride["plugin.layer.watch"] = () => { if (++opens === 1) throw new Error("the plugin's connection is not open yet"); return { watch: "w-ret" }; };
+    apiOverride["plugin.layer.watch"] = () => { if (++opens === 1) throw new Error(NOT_OPEN); return { watch: "w-ret" }; };
     try {
       const view = render(h(ui.LayerRoot, { info: retryInfo("ret-watch") }));
       await tick();
@@ -690,7 +700,7 @@ describe("the UI API in a layer", () => {
     const warn = console.warn;
     console.warn = (...a: unknown[]) => { warned.push(a.join(" ")); };
     let subs = 0;
-    apiOverride["events.subscribe"] = () => { subs++; throw new Error("the plugin's connection is not open yet"); };
+    apiOverride["events.subscribe"] = () => { subs++; throw new Error(NOT_OPEN); };
     try {
       const view = render(h(ui.LayerRoot, { info: retryInfo("ret-stops") }));
       await tick();
@@ -729,9 +739,9 @@ describe("the UI API in a layer", () => {
     let subs = 0;
     let reads = 0;
     let opens = 0;
-    apiOverride["events.subscribe"] = () => { subs++; throw new Error("not open"); };
-    apiOverride["card.pending"] = () => { reads++; throw new Error("not open"); };
-    apiOverride["plugin.layer.watch"] = () => { opens++; throw new Error("not open"); };
+    apiOverride["events.subscribe"] = () => { subs++; throw new Error(NOT_OPEN); };
+    apiOverride["card.pending"] = () => { reads++; throw new Error(NOT_OPEN); };
+    apiOverride["plugin.layer.watch"] = () => { opens++; throw new Error(NOT_OPEN); };
     try {
       const view = render(h(ui.LayerRoot, { info: retryInfo("ret-gone") }));
       await tick();
@@ -748,7 +758,7 @@ describe("the UI API in a layer", () => {
       expect([subs, reads, opens]).toEqual(first);
       expect(t.pending()).toBe(0);
       // The stopped watch said so.
-      expect(await stop.ended).toBe("not open");
+      expect(await stop.ended).toBe(NOT_OPEN);
     } finally {
       t.restore();
       delete apiOverride["events.subscribe"];
@@ -760,7 +770,7 @@ describe("the UI API in a layer", () => {
   test("a watch that never opens ends after its tries: `opened` refuses and `ended` says why", async () => {
     const t = heldTimers();
     let opens = 0;
-    apiOverride["plugin.layer.watch"] = () => { opens++; throw new Error("not open"); };
+    apiOverride["plugin.layer.watch"] = () => { opens++; throw new Error(NOT_OPEN); };
     try {
       const view = render(h(ui.LayerRoot, { info: retryInfo("ret-open") }));
       await tick();
@@ -771,12 +781,112 @@ describe("the UI API in a layer", () => {
       while (t.pending() > 0) await t.fire();
       expect(opens).toBe(11);
       expect(t.waits.slice(0, 10)).toEqual(SCHEDULE);
-      expect(refused).toBe("not open");
-      expect(await stop.ended).toBe("not open");
+      expect(refused).toBe(NOT_OPEN);
+      expect(await stop.ended).toBe(NOT_OPEN);
       view.unmount();
     } finally {
       t.restore();
       delete apiOverride["plugin.layer.watch"];
+    }
+  });
+
+  test("a dropped connection, the app's 'MOSS Code isn't running' and Electron's prefixed message are retried; a refusal is not", async () => {
+    const t = heldTimers();
+    const subs: string[] = [];
+    const messages = ["the connection closed", "the connection is closed", "MOSS Code isn't running", "Error invoking remote method 'moss:api': Error: ret-prefixed shows no UI now"];
+    apiOverride["events.subscribe"] = () => { subs.push("ask"); if (subs.length <= messages.length) throw new Error(messages[subs.length - 1]!); return { ok: true }; };
+    try {
+      const view = render(h(ui.LayerRoot, { info: retryInfo("ret-kinds") }));
+      await tick();
+      // Each failure above leaves one retry waiting, so the next ask goes out when it fires.
+      for (let i = 0; i < messages.length; i++) await t.fire();
+      expect(subs.length).toBe(messages.length + 1);
+      view.unmount();
+    } finally {
+      t.restore();
+      delete apiOverride["events.subscribe"];
+    }
+  });
+
+  test("a clear refusal is not asked again: a watch refused rejects `opened` and settles `ended` at once, a subscription and a pending read are asked once", async () => {
+    const t = heldTimers();
+    let opens = 0;
+    let subs = 0;
+    let reads = 0;
+    apiOverride["plugin.layer.watch"] = () => { opens++; throw new Error("sessions.watch isn't available yet: the plugin's capability isn't granted"); };
+    apiOverride["events.subscribe"] = () => { subs++; throw new Error("the core refused: unknown method"); };
+    apiOverride["card.pending"] = () => { reads++; throw new Error("the approvals capability isn't granted"); };
+    try {
+      const view = render(h(ui.LayerRoot, { info: retryInfo("ret-refused") }));
+      await tick();
+      const stop = held.api!.sessions!.watch(() => undefined) as unknown as (() => void) & { opened: Promise<void>; ended: Promise<string> };
+      let refused = "";
+      void stop.opened.catch((e: Error) => { refused = e.message; });
+      await tick();
+      expect(refused).toContain("isn't available yet");
+      expect(await stop.ended).toContain("isn't available yet");
+      expect([opens, t.pending()]).toEqual([1, 0]);
+      // The part's own `approvals` subscription and pending read, and the `plugins` area the watch asked for: once each.
+      expect([subs, reads]).toEqual([2, 1]);
+      await t.fire();
+      expect([opens, subs, reads]).toEqual([1, 2, 1]);
+      // A later ask of the same area asks again, as before the retries existed.
+      held.api!.devices!.watch(() => undefined);
+      await tick();
+      expect(subs).toBe(3);
+      view.unmount();
+    } finally {
+      t.restore();
+      delete apiOverride["plugin.layer.watch"];
+      delete apiOverride["events.subscribe"];
+      delete apiOverride["card.pending"];
+    }
+  });
+
+  test("more than 256 events of the plugin during a retry wait don't push out the late open's own first value: it comes once, to the right listener", async () => {
+    const t = heldTimers();
+    let opens = 0;
+    apiOverride["plugin.layer.watch"] = () => {
+      if (++opens === 1) throw new Error(NOT_OPEN);
+      // The core's first value rides the open: it arrives before the answer to the call does.
+      fake.emit({ type: "api-event", pluginId: "ret-flood", method: "core.event", params: { type: "plugin_api_event", pluginId: "ret-flood", watch: "w-flood", value: { first: true } } });
+      return { watch: "w-flood" };
+    };
+    try {
+      const view = render(h(ui.LayerRoot, { info: retryInfo("ret-flood") }));
+      await tick();
+      const got: unknown[] = [];
+      held.api!.sessions!.watch((v: unknown) => got.push(v));
+      await tick();
+      expect(opens).toBe(1);
+      // The wait: other watches of the plugin say much more than a buffer holds.
+      await act(async () => {
+        for (let i = 0; i < 300; i++) fake.emit({ type: "api-event", pluginId: "ret-flood", method: "core.event", params: { type: "plugin_api_event", pluginId: "ret-flood", watch: "w-other", value: { n: i } } });
+      });
+      await t.fire();
+      await tick();
+      expect(opens).toBe(2);
+      expect(got).toEqual([{ first: true }]);
+      view.unmount();
+    } finally {
+      t.restore();
+      delete apiOverride["plugin.layer.watch"];
+    }
+  });
+
+  test("a pending read that fails is taken back when the part unmounts: no timer is left", async () => {
+    const t = heldTimers();
+    let reads = 0;
+    apiOverride["card.pending"] = () => { reads++; throw new Error(NOT_OPEN); };
+    try {
+      const view = render(h(ui.LayerRoot, { info: retryInfo("ret-unread") }));
+      await tick();
+      expect([reads, t.pending()]).toEqual([1, 1]);
+      view.unmount();
+      expect(t.pending()).toBe(0);
+    } finally {
+      t.restore();
+      delete apiOverride["card.pending"];
     }
   });
 

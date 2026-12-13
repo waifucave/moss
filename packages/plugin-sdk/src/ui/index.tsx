@@ -811,13 +811,28 @@ const resolvedCards = new Set<string>();
  *  waiting for the core knows whether anyone is left to hear its answer, and which mount to ask through. */
 const mountedParts = new Map<string, Set<string>>();
 
-/** How a call the core could not take yet (its plugin's connection not open at a part's first paint) is asked again: after
- *  1 s, 2 s, 4 s, 8 s and 16 s, then every 30 s (the cap), and at most 10 times after the first ask (about 3.5 minutes in
- *  all). It stops at an answer, when the tries run out (a console warning says so, once), or when no part of the
- *  plugin is mounted in this document any more. An area `subscribe()` asks for has one such schedule per plugin and area,
- *  however many parts ask; a later `subscribe()` of the same area, after the tries ran out, starts it again. */
+/** How a call the core could not take yet (its plugin's connection not open yet at a part's first paint, or dropped) is
+ *  asked again: after 1 s, 2 s, 4 s, 8 s and 16 s, then every 30 s (the cap), and at most 10 times after the first ask
+ *  (1+2+4+8+16 s and five waits of 30 s: 181 s, about 3 minutes in all). It stops at an answer, when the tries run out (a
+ *  console warning says so, once), or when no part of the plugin is mounted in this document any more. An area
+ *  `subscribe()` asks for has one such schedule per plugin and area, however many parts ask; a later `subscribe()` of the
+ *  same area, after the tries ran out, starts it again.
+ *
+ *  Only "not open yet" and a dropped connection are asked again (`notOpenYet`, an allowlist of the link's own words); any
+ *  other answer, a clear refusal of the core (a missing path, a refused permission, an unknown method), fails at once. */
 const RETRY_TRIES = 10;
 const retryWaitMs = (retry: number): number => (retry < 5 ? 1_000 * 2 ** retry : 30_000);
+/** The messages of a plugin's connection that is not open yet or has dropped, matched anywhere in the message (Electron's
+ *  invoke prefixes it with "Error invoking remote method ..."). Each is a string of the app's own link, at its source:  */
+const NOT_OPEN_YET: readonly RegExp[] = [
+  /\bshows no UI now\b/, // apps/desktop/src/main/layer-links.ts:125 `${pluginId} shows no UI now` (the plugin has no layer connection yet)
+  /MOSS Code isn't running/, // apps/desktop/src/main/layer-links.ts:152 and :155 (the pair's connection, or the dial, gave none)
+  /\bthe connection (?:is )?closed\b/, // apps/desktop/src/main/protocol/client.ts:87 "the connection closed" (a call waiting when the socket closed) and :152 "the connection is closed"
+];
+const notOpenYet = (err: unknown): boolean => {
+  const why = err instanceof Error ? err.message : String(err);
+  return NOT_OPEN_YET.some((re) => re.test(why));
+};
 
 interface AreaAsk { retries: number; failed: boolean; readonly waiters: Set<() => void> }
 /** The areas being asked for (not yet answered), by plugin and area. */
@@ -844,7 +859,12 @@ function subscribe(mount: string, pluginId: string, area: string, onLate?: () =>
       asking.delete(key);
       areas.add(area);
       if (ask.failed) for (const w of [...ask.waiters]) w();
-    }, () => {
+    }, (err: unknown) => {
+      if (!notOpenYet(err)) {
+        // A refusal: as before the retries, the area is not kept; a later ask asks again.
+        asking.delete(key);
+        return;
+      }
       if (ask.retries >= RETRY_TRIES) {
         asking.delete(key);
         console.warn(`${pluginId}: the core did not take its "${area}" events after ${RETRY_TRIES + 1} asks; they will not arrive until a part asks again`);
@@ -944,6 +964,7 @@ function layerWatch(mount: string, pluginId: string, path: string, args: readonl
   const ended = new Promise<string>((resolve) => { endedWith = resolve; });
   type ApiEvent = { type?: unknown; pluginId?: unknown; watch?: unknown; value?: unknown; ended?: { reason?: unknown } };
   const early: ApiEvent[] = [];
+  let opening = false;
   const deliver = (e: ApiEvent) => {
     if (e.ended !== undefined) {
       off();
@@ -956,7 +977,9 @@ function layerWatch(mount: string, pluginId: string, path: string, args: readonl
     const e = params as ApiEvent | undefined;
     if (method !== "core.event" || e?.type !== "plugin_api_event" || e.pluginId !== pluginId) return;
     if (id === undefined) {
-      if (early.length < 256) early.push(e);
+      // Kept only while the open call is in flight (the core's first values can reach this connection before its answer
+      // does); during a retry's wait they belong to no watch of this one and are dropped.
+      if (opening && early.length < 256) early.push(e);
       return;
     }
     if (e.watch === id) deliver(e);
@@ -965,11 +988,16 @@ function layerWatch(mount: string, pluginId: string, path: string, args: readonl
   // A watch refused only for the page's calls-per-second cap (many parts mounting at once) is opened again a moment
   // later, a few times, so a listener isn't lost to a busy second. Any other failure (the plugin's connection not open
   // yet at first paint) is opened again on the schedule above, until it opens, the tries run out, or the watch is stopped.
-  const open = (busy: number, retries: number): Promise<void> => (rt().bridge.api(mount, "plugin.layer.watch", { call: path, args: toLayerWire(sent) }) as Promise<{ watch: string }>).then((r) => {
+  const open = (busy: number, retries: number): Promise<void> => {
+    opening = true;
+    return (rt().bridge.api(mount, "plugin.layer.watch", { call: path, args: toLayerWire(sent) }) as Promise<{ watch: string }>).then((r) => {
+    opening = false;
     id = r.watch;
     if (stopped) return unwatch(r.watch);
     for (const e of early.splice(0)) if (e.watch === id) deliver(e);
   }, (err: unknown) => {
+    opening = false;
+    early.length = 0;
     const why = err instanceof Error ? err.message : String(err);
     if (!stopped && busy < WATCH_BUSY_TRIES && BUSY.test(why)) return new Promise<void>((resolve, reject) => setTimeout(() => open(busy + 1, retries).then(resolve, reject), WATCH_BUSY_RETRY_MS));
     const giveUp = (): never => {
@@ -978,7 +1006,7 @@ function layerWatch(mount: string, pluginId: string, path: string, args: readonl
       endedWith(why);
       throw err;
     };
-    if (stopped || retries >= RETRY_TRIES) return giveUp();
+    if (stopped || retries >= RETRY_TRIES || !notOpenYet(err)) return giveUp();
     return new Promise<void>((resolve, reject) => setTimeout(() => {
       if (stopped) {
         try { giveUp(); } catch (e) { reject(e); }
@@ -987,6 +1015,7 @@ function layerWatch(mount: string, pluginId: string, path: string, args: readonl
       open(busy, retries + 1).then(resolve, reject);
     }, retryWaitMs(retries)));
   });
+  };
   const opened = open(0, 0);
   const stop = Object.assign(() => {
     if (stopped) return;
@@ -1942,8 +1971,8 @@ export function useApprovals(): { readonly cards: readonly CardMeta[]; subscribe
         // Every part's list is the layer's now: one that mounted beside another (whose read added the cards first) heard
         // nothing of them otherwise, and drew a pending card as answered.
         setCards((old) => (old.length === rt().cards.length && old.every((c, i) => c === rt().cards[i]) ? old : [...rt().cards]));
-      }, () => {
-        if (live && retries < RETRY_TRIES) timer = setTimeout(read, retryWaitMs(retries++));
+      }, (err: unknown) => {
+        if (live && retries < RETRY_TRIES && notOpenYet(err)) timer = setTimeout(read, retryWaitMs(retries++));
       });
     };
     const leave = subscribe(mount, pluginId, "approvals", () => {

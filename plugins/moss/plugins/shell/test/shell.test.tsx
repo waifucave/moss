@@ -156,8 +156,11 @@ describe("the shell's session list when the window opens before the core answers
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const fast = async (run: () => Promise<void>) => {
     const real = LISTING.delayMs;
+    const realLate = LISTING.lateMs;
     LISTING.delayMs = () => 5;
-    try { await run(); } finally { LISTING.delayMs = real; }
+    // A watch counts as opened late after this long (a seam for the unit): the rows' late opens take longer.
+    LISTING.lateMs = 10;
+    try { await run(); } finally { LISTING.delayMs = real; LISTING.lateMs = realLate; }
   };
   test("a window whose first listing fails and whose watch opens late starts on the start page, and a session opened from the sidebar afterwards gets the coding panels and a title that arrive through the late-opened watch and the listing after it", async () => {
     await fast(async () => {
@@ -194,6 +197,16 @@ describe("the shell's session list when the window opens before the core answers
       await act(async () => deliver!({ ...code, title: "Named later" }));
       expect(title()).toBe("Named later");
     });
+  });
+
+  test("a watch that opens on its first try (a few milliseconds) leaves the listing at one call: the list is not read again", async () => {
+    let lists = 0;
+    await mount(undefined, [], SESSIONS, undefined, {}, {}, {
+      list: async () => { lists++; return SESSIONS; },
+      watch: () => Object.assign(() => undefined, { opened: wait(5), ended: new Promise<string>(() => undefined) }),
+    });
+    await act(() => wait(60));
+    expect(lists).toBe(1);
   });
 
   test("a listing that fails is asked again; the window does not go to the start page on a failure", async () => {

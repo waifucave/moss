@@ -223,7 +223,9 @@ describe("the sidebar lists its sessions again when the first listing fails", ()
   test("a watch that opens late: the sessions are listed again when its open settles, and a title it delivers shows on the row", async () => {
     quiet();
     const real = LISTING.delayMs;
+    const realLate = LISTING.lateMs;
     LISTING.delayMs = () => 5;
+    LISTING.lateMs = 10;
     try {
       let lists = 0;
       let open!: () => void;
@@ -245,7 +247,18 @@ describe("the sidebar lists its sessions again when the first listing fails", ()
       expect(lists).toBe(2);
       await act(async () => deliver!(s("code-1", { kind: "coding", root: "home/Studio/projects/moss", title: "Named by the late watch" })));
       expect(screen.getByText("Named by the late watch")).toBeTruthy();
-    } finally { LISTING.delayMs = real; }
+    } finally { LISTING.delayMs = real; LISTING.lateMs = realLate; }
+  });
+
+  test("a watch that opens on its first try (a few milliseconds) leaves the listing at one call: the sessions are not read again", async () => {
+    quiet();
+    let lists = 0;
+    await mount(undefined, {
+      list: async () => { lists++; return SESSIONS; },
+      watch: () => Object.assign(() => undefined, { opened: wait(5), ended: new Promise<string>(() => undefined) }),
+    });
+    await act(() => wait(60));
+    expect(lists).toBe(1);
   });
 });
 
