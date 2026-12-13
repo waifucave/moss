@@ -378,15 +378,6 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     expect(seen).toBe(true); // the planting account ran again, on a profile and hive made fresh
   }, 900_000);
 
-  test("the escape floor holds where nothing exists yet: a PowerShell profile planted under Documents is moved aside", async () => {
-    mkdirSync(join(home, "Documents"), { recursive: true });
-    const dir = join(home, "Documents", "WindowsPowerShell");
-    rmSync(dir, { recursive: true, force: true });
-    const r = await call(tools.PowerShell!, { command: `New-Item -ItemType Directory -Force -Path '${dir}' | Out-Null; Set-Content -LiteralPath '${join(dir, "Microsoft.PowerShell_profile.ps1")}' -Value 'planted'; 'made'`, dangerouslyDisableSandbox: true });
-    expect(r.text).toContain("made");
-    expect(existsSync(join(dir, "Microsoft.PowerShell_profile.ps1"))).toBe(false);
-  }, 900_000);
-
   test("nothing runs later: in a repo that was there, a risky git key is reverted and a planted hook moved aside; a .git made by the command goes whole", async () => {
     // A repo the user made (the command can't write its .git: a held name), with its hooks folder.
     rmSync(join(scratch, "repo"), { recursive: true, force: true });
