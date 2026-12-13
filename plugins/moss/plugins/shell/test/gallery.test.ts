@@ -165,9 +165,10 @@ describe("the gallery", () => {
       } else if (kind === "agent") {
         expect([story.id, toggles(frame)]).toEqual([story.id, ["Session", "Avatar"]]);
       } else if (story.id.startsWith("screen/own-panels-corner")) {
-        // The stacking stories: two several-panel plugins and the session's corner, one side panel open at 1024 wide.
+        // The stacking stories: the session's corner and several-panel plugins (Office's story: Office and Creative; Creative's: Creative
+        // alone, as its acceptance job installs it), one side panel open at 1024 wide.
         expect([story.id, toggles(frame).filter((t) => !["Office", "Creative"].includes(t!))]).toEqual([story.id, ["Session", "Terminal", "Changes", "Files", "Avatar"]]);
-        expect([story.id, toggles(frame).filter((t) => ["Office", "Creative"].includes(t!)).sort()]).toEqual([story.id, ["Creative", "Office"]]);
+        expect([story.id, toggles(frame).filter((t) => ["Office", "Creative"].includes(t!)).sort()]).toEqual([story.id, story.id.includes("creative") ? ["Creative"] : ["Creative", "Office"]]);
         expect([story.id, frame.querySelector(".cl-agent-tab__corner")?.textContent]).toEqual([story.id, "Show on the canvas"]);
       } else if (OWN_BAR.includes(story.id)) {
         // The plugins' panel buttons beside the stock ones and the Avatar (all fit: this test has no layout; the pictures show the narrow bar).

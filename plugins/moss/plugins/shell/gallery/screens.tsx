@@ -318,17 +318,19 @@ const PANEL_BAR: { id: string; title: string; notes: string; width: number; heig
 // column ends where the first item of a left-placed menu opens, so the corner must not paint over it. The picture-taker checks that a point at the first item's centre hits that item.
 const CornerStub: EntryComponent = () => <button type="button" style={{ padding: "4px 10px" }}>Show on the canvas</button>;
 const cornerPlugin: NonNullable<WorldOptions["extra"]>[number] = { pluginId: "canvas", components: { CornerStub }, entries: [{ id: "corner", spot: "session.corner", component: "CornerStub", order: 100 }] };
-const stackingStory = (id: string, title: string, menu: string, panels: string[], open: string): { id: string; title: string; notes: string; width: number; height: number; config: ScreenConfig } => ({
+const stackingStory = (id: string, title: string, menu: string, panels: string[], open: string, plugins: NonNullable<WorldOptions["extra"]>): { id: string; title: string; notes: string; width: number; height: number; config: ScreenConfig } => ({
   id,
   title,
   notes: `1024 wide, ${open} open as the side panel, the ${menu} menu open: its first item is pressable, and the session tab's corner doesn't paint over it.`,
   width: 1024,
   height: 720,
-  config: { start: { route: CODE_TAB, panels }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, extra: [cornerPlugin, ...OWN_PANEL_PLUGINS.slice(0, 2)] }, pressOpen: menu },
+  config: { start: { route: CODE_TAB, panels }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, extra: [cornerPlugin, ...plugins] }, pressOpen: menu },
 });
 PANEL_BAR.push(
-  stackingStory("own-panels-corner-office-1024", "Office menu over the session corner, Sheets open", "Office", ["office#sheets"], "Sheets"),
-  stackingStory("own-panels-corner-creative-1024", "Creative menu over the session corner, Files open", "Creative", ["files"], "Files"),
+  stackingStory("own-panels-corner-office-1024", "Office menu over the session corner, Sheets open", "Office", ["office#sheets"], "Sheets", OWN_PANEL_PLUGINS.slice(0, 2)),
+  // Creative alone, as the creative acceptance job installs it: with Office too and none of their panels open, the bar at 1024 with Files open
+  // holds only Other panels, so there would be no Creative button to press.
+  stackingStory("own-panels-corner-creative-1024", "Creative menu over the session corner, Files open", "Creative", ["files"], "Files", OWN_PANEL_PLUGINS.slice(1, 2)),
 );
 
 export const screenStories: Story[] = [
