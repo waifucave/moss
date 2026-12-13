@@ -5661,13 +5661,13 @@ async function computersRun(): Promise<void> {
     /** What the bot got, the tail: the mount's own trace lines removed, the last 600 characters (a refusal's reason comes last). */
     const tail = (text: string): string => {
       const t = text.split(/\r?\n/).filter((l) => !/^(moss-mount|mount) trace:/.test(l)).join("\n");
-      // The tail (a refusal's reason comes last); when a result is long, its first 350 characters too (Linux's ends mid-way in a list of paths).
-      return t.length <= 900 ? t : `${t.slice(0, 350)} […] ${t.slice(-550)}`;
+      // The head 300 and the tail 400 (a refusal's reason comes last; Linux's result is a long list of sandbox paths between them).
+      return t.length <= 700 ? t : `${t.slice(0, 300)} … ${t.slice(-400)}`;
     };
     const gave = (r: Seen | undefined): string => (r === undefined ? "no result" : `${r.isError ? "error" : "ok"}: ${JSON.stringify(tail(r.text))}`);
     /** One way of writing, two parts: (1) at fully automatic, no grant: the bot is told why or the write lands; (2) with the
      *  grant given (the default level, the one card naming Beta answered yes): it works. Part 2 runs whatever part 1 said. */
-    const writeRow = async (kind: string, file: string, bytes: string, command: (f: string) => string, done: string, later: boolean): Promise<string> => {
+    const writeRow = async (kind: string, file: string, bytes: string, command: (f: string) => string, done: string, later: boolean, side?: (f: string, first: boolean) => Promise<string>): Promise<string> => {
       await writeSetup();
       const lines: string[] = [];
       const bad: string[] = [];
@@ -5683,6 +5683,7 @@ async function computersRun(): Promise<void> {
         else if (told) lines.push(`part 1 (fully automatic): not written, the bot was told: ${gave(r)}`);
         else { bad.push(`part 1 (fully automatic): not written and no MOSS sentence: ${gave(r)}`); }
       } catch (e) { bad.push(`part 1 (fully automatic): ${why(e)}`); }
+      if (side !== undefined) { const x = await side(f1, true); if (bad.length > 0 && bad.at(-1)!.startsWith("part 1")) bad[bad.length - 1] += x; else lines[lines.length - 1] += x; }
       // Part 2.
       const f2 = `${file}-grant.txt`;
       try {
@@ -5694,6 +5695,7 @@ async function computersRun(): Promise<void> {
         if (m.cards !== 1) throw new StepFail(`${m.cards} cards naming Beta, not one (file is ${diskOf(f2) === bytes ? "on" : "not on"} Beta's disk)`);
         lines.push(`part 2 (grant given, ${m.cards} card naming Beta answered yes): works, bytes on Beta's disk (bot got ${gave(r)})`);
       } catch (e) { bad.push(`part 2 (grant given): ${why(e)}`); }
+      if (side !== undefined) { const x = await side(f2, false); if (bad.length > 0 && bad.at(-1)!.startsWith("part 2")) bad[bad.length - 1] += x; else lines[lines.length - 1] += x; }
       await bothAt("automatic");
       if (bad.length > 0) fail([...lines, ...bad].join(" || "));
       return lines.join(" || ");
@@ -5702,11 +5704,19 @@ async function computersRun(): Promise<void> {
       writeRow("a foreground command's write", "w-fg", "fg one\n", (f) => `printf 'fg one\\n' > home/Beta/project/${f} && echo done-fg`, "done-fg", false));
     // The job's output and input are closed so the command returns while it lives on; it waits 8 s, then writes.
     await mstep(MOUNT_WRITE_BG_STEP, () =>
-      writeRow("a background job's write", "w-bg", "bg one\n", (f) => `(sleep 8; printf 'bg one\\n' > home/Beta/project/${f}) >/dev/null 2>&1 </dev/null & echo started-bg`, "started-bg", true));
+      writeRow("a background job's write", "w-bg", "bg one\n", (f) => `(sleep 8; printf 'bg one\\n' > home/Beta/project/${f}) >/dev/null 2>${f.replace(/\.txt$/, ".err")} </dev/null & echo started-bg`, "started-bg", true, async (f, first) => {
+        // The job's stderr, read from Alpha's own folder (the bot's scratch, where its shell stands) whether the row passes or fails.
+        if (first) await new Promise((r) => setTimeout(r, 10_000));
+        const own = ownFolder();
+        const file = own === undefined ? undefined : join(own, f.replace(/\.txt$/, ".err"));
+        const got = file === undefined || !existsSync(file) ? "no stderr file" : readFileSync(file, "utf8").trim() === "" ? "empty" : tail(readFileSync(file, "utf8"));
+        return ` [the job's stderr: ${JSON.stringify(got)}]`;
+      }));
     await mstep(MOUNT_WRITE_PROG_STEP, () =>
       writeRow("a program's write", "w-prog", "prog one\n", (f) => {
-        const perl = `open(my $f, ">", "home/Beta/project/${f}") or die "open: $!\\n"; print $f "prog one\\n"; close($f) or die "close: $!\\n"; print "done-prog\\n";`;
-        return `/usr/bin/perl -e '${perl}'`;
+        // The path is an argument (its own word in the command, as a command names a live folder's path), and perl opens and writes it itself.
+        const perl = `open(my $f, ">", $ARGV[0]) or die "open: $!\\n"; print $f "prog one\\n"; close($f) or die "close: $!\\n"; print "done-prog\\n";`;
+        return `/usr/bin/perl -e '${perl}' home/Beta/project/${f}`;
       }, "done-prog", false));
     await mstep(MOUNT_WRITE_TOOLS_STEP, async () => {
       await writeSetup();
