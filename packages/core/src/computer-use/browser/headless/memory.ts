@@ -14,6 +14,7 @@
 // memory.
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import { spawnSync } from "node:child_process";
+import { blocking } from "../../../loop-watch";
 
 /** How one process tree is walked and weighed (the pure part; `processTreeFootprint` binds it to libproc). */
 export interface TreeReader {
@@ -105,7 +106,7 @@ export function processTreeFootprint(rootPid: number): number | undefined {
  *  the pages Chromium's processes share once per process — kept as the stand-in where libproc can't be reached, and for
  *  the live drill's comparison. */
 export function processTreeRss(rootPid: number): number | undefined {
-  const r = spawnSync("/bin/ps", ["-A", "-o", "pid=,ppid=,rss="], { encoding: "utf8", timeout: 2_000, env: { ...process.env, LC_ALL: "C" } });
+  const r = blocking("process list (child process)", () => spawnSync("/bin/ps", ["-A", "-o", "pid=,ppid=,rss="], { encoding: "utf8", timeout: 2_000, env: { ...process.env, LC_ALL: "C" } }));
   if (r.status !== 0 || typeof r.stdout !== "string") return undefined;
   const children = new Map<number, number[]>();
   const rss = new Map<number, number>();

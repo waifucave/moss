@@ -25,6 +25,7 @@ import { schtasksExe, type Runner } from "../platform/login/live";
 import type { DaemonPlatform } from "../platform/transport";
 import type { MossProfile } from "../profile";
 import type { HostWorldExtras } from "./supervisor";
+import { blocking } from "../loop-watch";
 
 /** macOS's lock-on-open flags (`<sys/fcntl.h>`): `open(2)` takes a flock-style lock atomically with the open. */
 export const DARWIN_O_SHLOCK = 0x10;
@@ -337,7 +338,7 @@ export function recordedHostPid(home: string): number | null {
 /** A process's executable path (macOS `ps -o comm=`, the exec path the kernel holds; Linux `/proc/<pid>/exe`). */
 export function processImage(pid: number): string | undefined {
   try {
-    if (process.platform === "darwin") return execFileSync("ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8", timeout: 5_000 }).trim() || undefined;
+    if (process.platform === "darwin") return blocking("process image (child process)", () => execFileSync("ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8", timeout: 5_000 })).trim() || undefined;
     if (process.platform === "linux") return readlinkSync(`/proc/${pid}/exe`);
   } catch { /* gone, or not ours to read */ }
   return undefined;
