@@ -9,8 +9,13 @@ import { realHomeAtStart, realHomeFsGuardOn, throwawayHome, throwawayHomeCovered
 
 const fold = (p: string) => (process.platform === "linux" ? p : p.toLowerCase());
 
-test("covered on macOS and Linux, not on Windows", () => {
+test("covered on macOS and Linux; on Windows the home is the one the process started with, and nothing is guarded", () => {
   expect(throwawayHomeCovered).toBe(process.platform !== "win32");
+  if (throwawayHomeCovered) return;
+  expect(throwawayHome).toBeUndefined();
+  expect(homedir()).toBe(realHomeAtStart);
+  expect(realHomeFsGuardOn).toBe(false);
+  expect(guardedHomes()).toEqual([]);
 });
 
 test.skipIf(process.platform === "win32")("os.homedir() is this process's throwaway home, in its temp root, never the home it started with", () => {
@@ -26,11 +31,4 @@ test.skipIf(process.platform === "win32")("the home the process started with is 
   if (process.env.MOSS_TEST_REAL_HOME_GUARD === "off") return;
   expect(guardedHomes()).toContain(fold(realHomeAtStart));
   expect(guardedHomes()).not.toContain(fold(throwawayHome!));
-});
-
-test.skipIf(process.platform !== "win32")("on Windows the home is the one the process started with, and nothing is guarded", () => {
-  expect(throwawayHome).toBeUndefined();
-  expect(homedir()).toBe(realHomeAtStart);
-  expect(realHomeFsGuardOn).toBe(false);
-  expect(guardedHomes()).toEqual([]);
 });
