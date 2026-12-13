@@ -38,7 +38,7 @@ jobs:
         run: |
           git status --short
           for f in bun.lock pnpm-lock.yaml; do
-            git diff --binary -- "$f" | base64 | tr -d '\n' | fold -w 3500 > "/tmp/$f.b64"
+            git diff --binary -- "$f" | gzip -9n | base64 | tr -d '\n' | fold -w 3500 > "/tmp/$f.b64"
             n=$(wc -l < "/tmp/$f.b64")
             echo "$f: $n+1 chunks"
             i=0
