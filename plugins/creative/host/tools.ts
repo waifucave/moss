@@ -3,7 +3,7 @@
 // panel not showing, the editor not downloaded or not started). A save is reported only once it was written.
 import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
 import { APPS, appForFile, appNamed, baseName, extOf, samePath, type CreativeApp } from "../shared/apps";
-import { copyFormat, looksLike, SVG_NOTE } from "../shared/save";
+import { copyFormat, inPlaceRefusal, looksLike, SVG_NOTE } from "../shared/save";
 import type { SaveAnswer, ToPanel } from "../shared/wire";
 import { readWhole, writeDocument, type FileCalls } from "./files";
 import { RELAY_TIMEOUT_MS, type Frame, type Frames } from "./frames";
@@ -33,18 +33,18 @@ export const RESTART_WAIT_MS = 60_000;
 /** How long CreativeStatus asks an editor for a document's name it hasn't been told. */
 export const STATUS_ASK_MS = 3_000;
 
-const APP_PARAM = { type: "string", description: "The editor: vector or pdf (vectorcraft, pdfcraft also work)." };
+const APP_PARAM = { type: "string", description: "The editor: vector, pdf or design (vectorcraft, pdfcraft, figcraft also work)." };
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length > 0 ? { required } : {}), additionalProperties: false });
 
 export const TOOLS: readonly ToolDef[] = [
-  { name: "CreativeStatus", description: "Which Creative editors (Vector, PDF) are downloaded, which panels are open and showing, and each one's open file and unsaved state.", inputSchema: obj({}), annotations: { readOnlyHint: true } },
-  { name: "CreativeOpen", description: "Opens a .svg, .ai, .eps, .pdf or .vectorcraft file in Vector, or a .pdf file in PDF (the default for .pdf), in its editor's panel. If the panel isn't open, the file waits there and the answer says to ask the person to open the panel.", inputSchema: obj({ path: { type: "string", description: "The file's path." }, app: APP_PARAM, discard: { type: "boolean", description: "Replace a document with unsaved changes (they are lost; the replaced one is closed in the editor)." } }, ["path"]) },
+  { name: "CreativeStatus", description: "Which Creative editors (Vector, PDF, Design) are downloaded, which panels are open and showing, and each one's open file and unsaved state.", inputSchema: obj({}), annotations: { readOnlyHint: true } },
+  { name: "CreativeOpen", description: "Opens a .svg, .ai, .eps, .pdf or .vectorcraft file in Vector, a .pdf file in PDF (the default for .pdf), or a .figcraft, .fig or .json file in Design, in its editor's panel. If the panel isn't open, the file waits there and the answer says to ask the person to open the panel.", inputSchema: obj({ path: { type: "string", description: "The file's path." }, app: APP_PARAM, discard: { type: "boolean", description: "Replace a document with unsaved changes (they are lost; the replaced one is closed in the editor)." } }, ["path"]) },
   { name: "CreativeCommands", description: "The editor's commands (ids, titles and parameters), optionally only those matching `search`. Use them with CreativeExecute.", inputSchema: obj({ app: APP_PARAM, search: { type: "string" } }, ["app"]), annotations: { readOnlyHint: true } },
   { name: "CreativeInspect", description: "The open document's structure (`what: \"document\"`, the default) or the editor's interface state (`\"ui\"`), as JSON.", inputSchema: obj({ app: APP_PARAM, what: { type: "string", enum: ["document", "ui"] }, params: { type: "object" } }, ["app"]), annotations: { readOnlyHint: true } },
   { name: "CreativeExecute", description: "Runs one of the editor's commands (from CreativeCommands) on the open document, with its parameters.", inputSchema: obj({ app: APP_PARAM, command: { type: "string" }, params: { type: "object" } }, ["app", "command"]) },
   { name: "CreativeRequest", description: "Calls any method of the editor's control channel (PDF: ui.state, ui.command, ui.commands; Vector: any control method) and answers its result.", inputSchema: obj({ app: APP_PARAM, method: { type: "string" }, params: { type: "object" } }, ["app", "method"]) },
   { name: "CreativeScreenshot", description: "A picture of the editor as it is drawn now.", inputSchema: obj({ app: APP_PARAM }, ["app"]), annotations: { readOnlyHint: true } },
-  { name: "CreativeSave", description: "Saves the open document. PDF with no path: to its own .pdf. Vector never saves in place: a path ending .svg is always needed (a Save as; an .ai, .eps, .pdf or .vectorcraft is saved as .svg only). With a path: the file there, in the format its extension names (it may be the file that was opened).", inputSchema: obj({ app: APP_PARAM, path: { type: "string" } }, ["app"]) },
+  { name: "CreativeSave", description: "Saves the open document. PDF and Design with no path: to the document's own .pdf or .figcraft. Vector never saves in place: a path ending .svg is always needed (a Save as; an .ai, .eps, .pdf or .vectorcraft is saved as .svg only). Design never writes a .fig or a .json in place: save a .figcraft, or export a .fig, .png, .jpg, .webp, .svg or .pdf under another name. With a path: the file there, in the format its extension names (it may be the file that was opened).", inputSchema: obj({ app: APP_PARAM, path: { type: "string" } }, ["app"]) },
 ];
 
 export const READ_ONLY_TOOLS = TOOLS.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name);
@@ -66,7 +66,7 @@ const refuse = (m: string): never => {
 
 function appOf(args: Record<string, unknown>): CreativeApp {
   const name = typeof args.app === "string" ? args.app : "";
-  return appNamed(name) ?? refuse(`there's no Creative editor called "${name.slice(0, 40)}": use vector or pdf`);
+  return appNamed(name) ?? refuse(`there's no Creative editor called "${name.slice(0, 40)}": use vector, pdf or design`);
 }
 
 const button = (app: CreativeApp) => `its "${app.title}" button in the session's bar`;
@@ -204,7 +204,8 @@ async function open(d: ToolDeps, args: Record<string, unknown>): Promise<string>
   const frame = await d.frames.choose(app.id);
   const r = await d.frames.open(app, { name: baseName(path), path, bytes }, frame, args.discard === true);
   // Vector never writes the file it opened in place: say what its saves are.
-  const notes = app.inPlace.includes(extOf(path)) ? "" : ` ${app.title} never saves a .${extOf(path)} in place: saving it needs CreativeSave with a path ending .${app.copies[0]}.`;
+  const says = inPlaceRefusal(app, path);
+  const notes = app.inPlace.includes(extOf(path)) ? "" : says !== undefined ? ` ${says[0]!.toUpperCase()}${says.slice(1)}.` : ` ${app.title} never saves a .${extOf(path)} in place: saving it needs CreativeSave with a path ending .${app.copies[0]}.`;
   if (r.delivered) return `Opened ${baseName(path)} in ${app.title}.${notes}`;
   if (!r.delivered && "restarting" in r && r.restarting === true) {
     // The panel starts its editor again to drop the unsaved work; the file opens in the frame that comes back.
@@ -234,6 +235,10 @@ async function save(d: ToolDeps, args: Record<string, unknown>): Promise<string>
   const target = frame.state?.target;
   // A path that is the open document's own file (canonical paths) is that document's save: gated, never an ungated copy.
   const own = path !== undefined && target !== undefined && samePath(path, target);
+  // A document opened from a file that is never written in place (a .fig, a .json) says so, word for word, whether the save
+  // names that file or none: before anything is asked of the editor.
+  const says = path === undefined ? (target !== undefined ? inPlaceRefusal(app, target) : undefined) : own ? inPlaceRefusal(app, path) : undefined;
+  if (says !== undefined) return refuse(says);
   if (path === undefined || (own && app.inPlace.includes(extOf(path)))) {
     if (app.inPlace.length === 0) return refuse(`${app.title} never saves a file in place: save with a path ending .${app.copies[0]}.`);
     const answer = (await relay(d, frame, { op: "save" }, d.saveTimeoutMs ?? SAVE_RELAY_MS)).msg as SaveAnswer;
@@ -253,7 +258,9 @@ async function save(d: ToolDeps, args: Record<string, unknown>): Promise<string>
     return refuse(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
   }
   let after = " The open document keeps its own file.";
-  if (app.inPlace.length === 0 || (target === undefined && app.inPlace.includes(f.format))) {
+  // A Save as in the document's own format becomes its file when it has none to write in place; an export never does.
+  const becomes = app.copies.includes(f.format) && (app.inPlace.length === 0 || target === undefined || !app.inPlace.includes(extOf(target)));
+  if (becomes) {
     const adopted = await relay(d, frame, { op: "adopt", path }).then(() => true, () => false);
     after = adopted ? (app.inPlace.length === 0 ? " The drawing is now that file." : " The document's Save now writes there.") : " The panel didn't take the path.";
   }

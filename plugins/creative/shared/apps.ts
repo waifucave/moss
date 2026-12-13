@@ -1,9 +1,9 @@
-// The two editors the Creative panels run, one per panel: Vector (VectorCraft) and PDF (PdfCraft), each an unmodified web
-// build from its GitHub release (the manifest's `downloads`, fetched by the engine on the person's press). The panels'
-// titles are plain words; the editors' own names appear only in the credit line.
+// The editors the Creative panels run, one per panel: Vector (VectorCraft), PDF (PdfCraft) and Design (FigCraft), each an
+// unmodified web build from its GitHub release (the manifest's `downloads`, fetched by the engine on the person's press). The
+// panels' titles are plain words; the editors' own names appear only in the credit line.
 
-export type AppId = "vectorcraft" | "pdfcraft";
-export type PanelKey = "vector" | "pdf";
+export type AppId = "vectorcraft" | "pdfcraft" | "figcraft";
+export type PanelKey = "vector" | "pdf" | "design";
 
 export interface CreativeApp {
   /** The editor's own id: its download's name, its global (`window.<id>`) and its events' prefix. */
@@ -28,8 +28,12 @@ export interface CreativeApp {
   opens: readonly string[];
   /** Formats the document's own Save may write in place (never for Vector: see save.ts). */
   inPlace: readonly string[];
-  /** Formats a Save as… or a copy is made in. */
+  /** Formats a Save as… or a copy is made in (a document format: the written file becomes the document's own). */
   copies: readonly string[];
+  /** Formats a copy may be exported in, to a name other than the document's own: never the document's file. */
+  exports: readonly string[];
+  /** Formats the editor opens that are never saved in place, by their extension: what a save of one says (word for word). */
+  refusals: Readonly<Record<string, string>>;
   /** The media types the Files panel's preview sends here. */
   mediaTypes: readonly string[];
   untitled: string;
@@ -42,20 +46,33 @@ export const MEDIA = {
   vectorcraft: "application/x-vectorcraft",
 } as const;
 
+/** What a save of a document opened from a .fig says, to the person and to the bot (word for word). */
+export const FIG_COPY = "a .fig is opened as a copy; save as .figcraft, or export a .fig under another name";
+/** What a save of a document opened from a REST .json says. */
+export const JSON_READ_ONLY = "a .json is opened read-only; save as .figcraft";
+
 export const APPS: readonly CreativeApp[] = [
   {
     id: "vectorcraft", panel: "vector", title: "Vector", editor: "VectorCraft", kind: "a vector drawing editor",
     source: "github.com/storytold/vectorcraft", version: "0.25.3", size: 74095340,
     glue: "vectorcraft-web-1d9588aa1f0d0535.js", wasm: "vectorcraft-web-1d9588aa1f0d0535_bg.wasm", canvasId: "vectorcraft_canvas",
-    opens: ["svg", "ai", "eps", "pdf", "vectorcraft"], inPlace: [], copies: ["svg"],
+    opens: ["svg", "ai", "eps", "pdf", "vectorcraft"], inPlace: [], copies: ["svg"], exports: [], refusals: {},
     mediaTypes: [], untitled: "Drawing",
   },
   {
     id: "pdfcraft", panel: "pdf", title: "PDF", editor: "PdfCraft", kind: "a PDF editor",
     source: "github.com/storytold/pdfcraft", version: "0.23.2", size: 49477450,
     glue: "pdfcraft-web-4f567adfec4b02d7.js", wasm: "pdfcraft-web-4f567adfec4b02d7_bg.wasm", canvasId: "pdfcraft",
-    opens: ["pdf"], inPlace: ["pdf"], copies: ["pdf"],
+    opens: ["pdf"], inPlace: ["pdf"], copies: ["pdf"], exports: [], refusals: {},
     mediaTypes: [MEDIA.pdf], untitled: "Document",
+  },
+  {
+    id: "figcraft", panel: "design", title: "Design", editor: "FigCraft", kind: "a design editor",
+    source: "github.com/storytold/figcraft", version: "0.20.0", size: 13022548,
+    glue: "figcraft-web-e8e5f40d18135c1b.js", wasm: "figcraft-web-e8e5f40d18135c1b_bg.wasm", canvasId: "figcraft_canvas",
+    opens: ["figcraft", "fig", "json"], inPlace: ["figcraft"], copies: ["figcraft"], exports: ["fig", "png", "jpg", "webp", "svg", "pdf"],
+    refusals: { fig: FIG_COPY, json: JSON_READ_ONLY },
+    mediaTypes: [], untitled: "Design",
   },
 ];
 

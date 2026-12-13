@@ -26,9 +26,9 @@ describe("the Creative manifest", () => {
     expect(m.id.length).toBeLessThan(24);
   });
 
-  test("two panels with plain names, each drawn by a component the client exports", () => {
+  test("three panels with plain names, each drawn by a component the client exports", () => {
     const panels = m.contributes.ui.filter((u) => u.spot === "panel");
-    expect(panels.map((p) => [p.key, p.title])).toEqual([["vector", "Vector"], ["pdf", "PDF"]]);
+    expect(panels.map((p) => [p.key, p.title])).toEqual([["vector", "Vector"], ["pdf", "PDF"], ["design", "Design"]]);
     for (const p of panels) {
       expect(typeof (client as Record<string, unknown>)[p.component]).toBe("function");
       expect(existsSync(join(ROOT, p.icon!))).toBe(true);
@@ -46,20 +46,24 @@ describe("the Creative manifest", () => {
     expect(typeof client.CreativePreview).toBe("function");
   });
 
-  test("Files offers a way in for each type: \"Open in Vector\" for .ai, .eps, .vectorcraft and .svg, \"Open in PDF\" for .pdf, each titled as its panel", () => {
+  test("Files offers a way in for each type: \"Open in Vector\" for .ai, .eps, .vectorcraft and .svg, \"Open in PDF\" for .pdf, \"Open in Design\" for .figcraft and .fig, each titled as its panel", () => {
     const opens = m.contributes.ui.filter((u) => u.spot === "file.open") as unknown as { title: string; extensions: string[]; component: string }[];
     const vector = APPS.find((a) => a.id === "vectorcraft")!;
     const pdf = APPS.find((a) => a.id === "pdfcraft")!;
     const panelTitle = (key: string) => (m.contributes.ui.find((u) => u.spot === "panel" && u.key === key) as unknown as { title: string }).title;
-    expect(opens.map((o) => [o.title, o.extensions, o.component])).toEqual([["Vector", ["ai", "eps", "vectorcraft", "svg"], "VectorOpen"], ["PDF", ["pdf"], "PdfOpen"]]);
-    expect(opens.map((o) => o.title)).toEqual([panelTitle(vector.panel), panelTitle(pdf.panel)]);
+    const design = APPS.find((a) => a.id === "figcraft")!;
+    expect(opens.map((o) => [o.title, o.extensions, o.component])).toEqual([["Vector", ["ai", "eps", "vectorcraft", "svg"], "VectorOpen"], ["PDF", ["pdf"], "PdfOpen"], ["Design", ["figcraft", "fig"], "DesignOpen"]]);
+    expect(opens.map((o) => o.title)).toEqual([panelTitle(vector.panel), panelTitle(pdf.panel), panelTitle(design.panel)]);
     for (const o of opens) expect(typeof (client as Record<string, unknown>)[o.component]).toBe("function");
     // Every extension an entry names is one its editor opens.
     for (const e of opens[0]!.extensions) expect(vector.opens).toContain(e);
     expect(pdf.opens).toContain("pdf");
+    for (const e of opens[2]!.extensions) expect(design.opens).toContain(e);
+    // A .json opens in Design too, but only by a bot or Open…: Files doesn't offer every .json to a design editor.
+    expect(opens[2]!.extensions).not.toContain("json");
   });
 
-  test("the downloads are the two pinned releases, each unpacked from its root folder", () => {
+  test("the downloads are the three pinned releases, each unpacked from its root folder", () => {
     expect(Object.keys(m.downloads).sort()).toEqual(APPS.map((a) => a.id).sort());
     for (const app of APPS) {
       const d = m.downloads[app.id]!;
@@ -71,6 +75,8 @@ describe("the Creative manifest", () => {
     }
     expect(m.downloads.vectorcraft!.sha256).toBe("5b51e4b63f54f1e624beba2a65ed7570eac5d14998849bddfdf9d2ca398e4e24");
     expect(m.downloads.pdfcraft!.sha256).toBe("b5e754838b000e4ad1633cfe9f73b268a3a1dc905ffcfbfdbadd530c9358dedb");
+    expect(m.downloads.figcraft!.sha256).toBe("cc35a8151ceaf5ebd8651069c8d02279d88e1f6d577175eddf48afd4b77577d8");
+    expect(m.downloads.figcraft!.size).toBe(13022548);
   });
 
   test("its tools: one host server, the read-only ones as the server marks them, its instructions present and small", () => {
@@ -87,10 +93,10 @@ describe("the Creative manifest", () => {
     expect([...m.capabilities].sort()).toEqual(["files", "shell.control"]);
   });
 
-  test("no ArtCraft, VectorCraft or PdfCraft name in its name, titles, icons or description; the licences and notices are kept", () => {
-    const shown = [m.name, m.description, ...m.contributes.ui.map((u) => u.title ?? ""), ...["vector", "pdf"].map((i) => readFileSync(join(ROOT, "assets", `${i}.svg`), "utf8"))].join("\n");
-    expect(shown.replace(/\.vectorcraft/g, "")).not.toMatch(/artcraft|vectorcraft|pdfcraft/i);
+  test("no ArtCraft, VectorCraft, PdfCraft or FigCraft name in its name, titles, icons or description; the licences and notices are kept", () => {
+    const shown = [m.name, m.description, ...m.contributes.ui.map((u) => u.title ?? ""), ...["vector", "pdf", "design"].map((i) => readFileSync(join(ROOT, "assets", `${i}.svg`), "utf8"))].join("\n");
+    expect(shown.replace(/\.(vectorcraft|figcraft)/g, "")).not.toMatch(/artcraft|vectorcraft|pdfcraft|figcraft/i);
     for (const app of APPS) for (const f of ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE"]) expect(readFileSync(join(ROOT, "LICENSES", app.id, f), "utf8").length).toBeGreaterThan(500);
-    expect(readFileSync(join(ROOT, "README.md"), "utf8")).toContain("Vector and PDF run VectorCraft and PdfCraft by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from their GitHub releases.");
+    expect(readFileSync(join(ROOT, "README.md"), "utf8")).toContain("Vector, PDF and Design run VectorCraft, PdfCraft and FigCraft by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from their GitHub releases.");
   });
 });
