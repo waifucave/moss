@@ -1,5 +1,6 @@
 // Where the engine finds its screen helper and how it starts it. The helper is `moss-screen`, the executable of its own app,
-// "MOSS Screen.app" ("MOSS Screen Dev.app" on the dev profile; native/screen), which alone holds the two macOS grants (Screen
+// "MOSS Screen.app" (the same folder name in both profiles, since the dev and dist homes already differ; the dev build's identifier is
+// `com.waifucave.moss.screen.dev` and its display name "MOSS Screen Dev"; native/screen), which alone holds the two macOS grants (Screen
 // Recording, Accessibility). `bundledScreenBinary` is the ONE place that says where the app sits; nothing else assumes the folder.
 // Today that is beside the engine's own executable, with the executable's links resolved first, the way `links/sidecar-binary.ts`
 // finds `moss-link`. Never from the environment or the PATH. An engine run from source (its executable is Bun) has none, and
@@ -11,7 +12,6 @@ import { existsSync, realpathSync } from "node:fs";
 import { dirname, join, posix, win32 } from "node:path";
 import { resolveMossHome } from "../moss-dir";
 import { checkRunFiles, sha256Hex } from "../plugin-host/run-file";
-import { resolveMossProfile, type MossProfile } from "../profile";
 import { SPAWN_TRAMPOLINE_FILE, SPAWN_TRAMPOLINE_SOURCE } from "../registry/plugin-fence";
 import { ensurePluginRunFiles, pluginBun } from "../registry/plugin-run";
 import type { SpawnHelper } from "./helper";
@@ -22,20 +22,18 @@ export function screenBinaryName(platform: NodeJS.Platform = process.platform): 
   return platform === "win32" ? "moss-screen.exe" : "moss-screen";
 }
 
-/** The app's folder name for a profile. */
-export function screenAppName(profile: MossProfile): string {
-  return profile === "dev" ? "MOSS Screen Dev.app" : "MOSS Screen.app";
-}
+/** The app's folder name, the same in both profiles. */
+export const SCREEN_APP_NAME = "MOSS Screen.app";
 
 /** THE lookup: the helper's executable inside its app, in the folder the engine's own executable really sits in
- *  (`<engine's real folder>/MOSS Screen[ Dev].app/Contents/MacOS/moss-screen`). */
+ *  (`<engine's real folder>/MOSS Screen.app/Contents/MacOS/moss-screen`). */
 export function bundledScreenBinary(
-  o: { execPath?: string; platform?: NodeJS.Platform; profile?: MossProfile; realpath?: (p: string) => string } = {},
+  o: { execPath?: string; platform?: NodeJS.Platform; realpath?: (p: string) => string } = {},
 ): string {
   const platform = o.platform ?? process.platform;
   const path = platform === "win32" ? win32 : posix;
   const real = (o.realpath ?? realpathSync)(o.execPath ?? process.execPath);
-  return path.join(path.dirname(real), screenAppName(o.profile ?? resolveMossProfile()), "Contents", "MacOS", screenBinaryName(platform));
+  return path.join(path.dirname(real), SCREEN_APP_NAME, "Contents", "MacOS", screenBinaryName(platform));
 }
 
 export type ScreenHelperChoice = { spawn: SpawnHelper } | { unavailable: string };
@@ -43,7 +41,6 @@ export type ScreenHelperChoice = { spawn: SpawnHelper } | { unavailable: string 
 export interface ScreenHelperOptions {
   platform?: NodeJS.Platform;
   execPath?: string;
-  profile?: MossProfile;
   exists?: (path: string) => boolean;
   realpath?: (p: string) => string;
   /** The MOSS home whose run folder holds the trampoline (the daemon's own by default). */
@@ -72,7 +69,7 @@ export function screenHelperFor(o: ScreenHelperOptions = {}): ScreenHelperChoice
   if (platform !== "darwin") return { unavailable: platform === "win32" ? "screen control isn't on Windows yet" : "screen control isn't on Linux yet" };
   let binary: string;
   try {
-    binary = bundledScreenBinary({ platform, ...(o.execPath !== undefined ? { execPath: o.execPath } : {}), ...(o.profile !== undefined ? { profile: o.profile } : {}), ...(o.realpath !== undefined ? { realpath: o.realpath } : {}) });
+    binary = bundledScreenBinary({ platform, ...(o.execPath !== undefined ? { execPath: o.execPath } : {}), ...(o.realpath !== undefined ? { realpath: o.realpath } : {}) });
   } catch {
     return { unavailable: "the screen helper isn't installed with this program" };
   }

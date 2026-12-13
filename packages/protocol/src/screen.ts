@@ -45,8 +45,8 @@
 //
 // ## The two macOS grants (`screen.permissions`, `screen.ask`)
 //
-// On macOS the helper is the program "MOSS Screen" (`MOSS Screen.app`, identifier `com.waifucave.moss.screen`; the dev profile's is
-// `MOSS Screen Dev.app`, `.dev`), and it alone holds Screen Recording (viewing) and Accessibility (control): the engine and the apps
+// On macOS the helper is the program "MOSS Screen" (`MOSS Screen.app`, identifier `com.waifucave.moss.screen`; the dev profile's is the
+// same folder with the identifier `.dev` and the display name "MOSS Screen Dev"), and it alone holds Screen Recording (viewing) and Accessibility (control): the engine and the apps
 // hold neither, and the same grant serves both apps. `screen.permissions` reads them and never raises a macOS prompt. `screen.ask`
 // asks macOS for them (its own prompts) and is the person's own press in a window (Settings, "Allow…"); nothing else asks. Both are
 // the app's own calls on its own engine (role `app`, `userOnly`) and are not on the remote list. A phone learns of a missing grant

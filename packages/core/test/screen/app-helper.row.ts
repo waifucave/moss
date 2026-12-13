@@ -2,7 +2,7 @@
 // app, through the spawn trampoline (`SPAWN_TRAMPOLINE_SOURCE`, written to a temporary `spawn.mjs`) on the Bun running this script. It prints
 // `[screen] <runner> <row>=<value>` lines and exits non-zero when a row fails. It is not a test file: the suites never run it.
 //
-//   bun packages/core/test/screen/app-helper.row.ts "<path to MOSS Screen Dev.app>/Contents/MacOS/moss-screen"
+//   bun packages/core/test/screen/app-helper.row.ts "<path to MOSS Screen.app>/Contents/MacOS/moss-screen"
 //
 // What it shows on a runner: the app's helper starts through the trampoline and says `ready`; it reports `responsible` (printed, not judged:
 // whether macOS judges a disclaimed child as the app is the Beta runner's row); `permissions` answers two booleans and never prompts (a runner

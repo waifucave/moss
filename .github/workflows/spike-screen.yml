@@ -143,13 +143,13 @@ jobs:
         run: |
           bin="$(swift build -c release --arch arm64 --package-path native/screen/macos --show-bin-path)"
           source native/screen/macos/Beta/level1.sh
-          lay_out_check_app "$RUNNER_TEMP/MOSS Screen Dev.app" "$bin/moss-screen" -
-          codesign --verify --strict "$RUNNER_TEMP/MOSS Screen Dev.app"
-          plutil -lint "$RUNNER_TEMP/MOSS Screen Dev.app/Contents/Info.plist"
-          echo "[screen] $SCREEN_RUNNER app_signature_identifier=$(codesign -dv "$RUNNER_TEMP/MOSS Screen Dev.app" 2>&1 | sed -n 's/^Identifier=//p')"
+          lay_out_check_app "$RUNNER_TEMP/MOSS Screen.app" "$bin/moss-screen" -
+          codesign --verify --strict "$RUNNER_TEMP/MOSS Screen.app"
+          plutil -lint "$RUNNER_TEMP/MOSS Screen.app/Contents/Info.plist"
+          echo "[screen] $SCREEN_RUNNER app_signature_identifier=$(codesign -dv "$RUNNER_TEMP/MOSS Screen.app" 2>&1 | sed -n 's/^Identifier=//p')"
       - name: the helper through the trampoline, and the engine's host over it
         timeout-minutes: 5
-        run: bun packages/core/test/screen/app-helper.row.ts "$RUNNER_TEMP/MOSS Screen Dev.app/Contents/MacOS/moss-screen"
+        run: bun packages/core/test/screen/app-helper.row.ts "$RUNNER_TEMP/MOSS Screen.app/Contents/MacOS/moss-screen"
 
   windows:
     name: screen probe · windows-2025

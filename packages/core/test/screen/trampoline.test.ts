@@ -57,7 +57,7 @@ describe("a helper started through the trampoline's command", () => {
 
 describe("when the plugin Bun or the trampoline is missing", () => {
   const missing = (): never => { throw new Error(HELPER_RUNTIME_MISSING); };
-  const choice = (): ScreenHelperChoice => screenHelperFor({ platform: "darwin", execPath: "/app/moss-core", profile: "dist", realpath: (p) => p, exists: () => true, launch: missing });
+  const choice = (): ScreenHelperChoice => screenHelperFor({ platform: "darwin", execPath: "/app/moss-core", realpath: (p) => p, exists: () => true, launch: missing });
 
   test("the helper is unavailable with a plain reason: the displays say it, a watch is refused with it, and nothing is started", async () => {
     const host = new ScreenHost({ helper: choice(), transport: new FakeTransport(), helperTimeouts: { readyMs: 100, displaysMs: 100, startMs: 100, stopMs: 100 } });
