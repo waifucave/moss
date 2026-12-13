@@ -38,7 +38,7 @@ export class MacSession {
     const s = new MacSession(mkdtempSync("/tmp/mlp-"));
     const made = Bun.spawnSync(["security", "create-keychain", "-p", TEST_KEYCHAIN_PASSWORD, s.keychain], { stdout: "pipe", stderr: "pipe" });
     if (made.exitCode !== 0) throw new Error(`security create-keychain failed: ${made.stderr.toString().trim().slice(0, 200)}`);
-    // No auto-lock; the file is never added to the search list.
+    // No auto-lock. `security create-keychain` adds the file to the user's keychain search list; `dispose` removes it again with `delete-keychain`.
     Bun.spawnSync(["security", "set-keychain-settings", s.keychain], { stdout: "ignore", stderr: "ignore" });
     console.log(`[parity] macos loop: a throwaway keychain file and service ${s.service} in ${s.root}`);
     return s;

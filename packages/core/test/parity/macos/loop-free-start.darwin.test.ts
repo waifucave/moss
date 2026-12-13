@@ -64,8 +64,7 @@ async function watchedStart(s: MacSession, label: string, start: () => Subproces
 
 /** The verdict (macVerdict, loop-probe-mac.ts): no answer is late; a hello over 2 s while the engine's main thread waited (S or U) is late, and over
  *  2 s while it computed (R, or 20 % CPU or more) is printed; over 5 s a waiting main thread is late, a runnable one is late when the 1-minute load
- *  was under 2 times the CPU count and printed when it was higher (starved of a CPU). A loop line of the engine's over 5 s is late only when no hello
- *  explains it as starvation: it is printed with the rest. Every run prints, per setup, the load, the main thread's CPU share during the slowest hello
+ *  was under 2 times the CPU count and printed when it was higher (starved of a CPU). The engine's own loop lines are printed with the rest and never fail a row. Every run prints, per setup, the load, the main thread's CPU share during the slowest hello
  *  and the top frame `sample` named. */
 function expectLoopFree(label: string, o: Outcome): void {
   const ncpu = macCpus();
