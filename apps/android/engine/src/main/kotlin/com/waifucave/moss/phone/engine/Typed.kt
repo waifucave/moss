@@ -134,13 +134,13 @@ object Typed {
     fun queuedUser(i: SessionItem): Boolean? = (i.kind as? ItemKind.User)?.let { it.disposition is CDisposition.Queued }
 
     /** What an item says about messages already shown (`turn_started`, `message_delivery`), applied to the session's marks. */
-    fun deliveryChanges(i: SessionItem, t: DeliveryTracker, history: Boolean = false): List<MarkChange> = when (val k = i.kind) {
-        is ItemKind.TurnStarted -> t.turnStarted(k.messages.map { it.toLong() }, history)
+    fun deliveryChanges(i: SessionItem, t: DeliveryTracker): List<MarkChange> = when (val k = i.kind) {
+        is ItemKind.TurnStarted -> t.turnStarted(k.messages.map { it.toLong() }, i.seq.toLong())
         is ItemKind.MessageDelivery -> t.delivery(k.messages.map { it.toLong() }, when (k.state) {
             CDeliveryState.TAKEN -> DeliveryChange.taken
             CDeliveryState.WAITING -> DeliveryChange.waiting
             CDeliveryState.NOT_DELIVERED -> DeliveryChange.notDelivered
-        }, k.why, history)
+        }, k.why, i.seq.toLong())
         else -> emptyList()
     }
 

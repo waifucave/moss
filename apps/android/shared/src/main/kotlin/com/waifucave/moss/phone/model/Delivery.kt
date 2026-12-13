@@ -38,6 +38,10 @@ sealed class Delivery {
             is NotDelivered -> if (why == DeliveryWords.stoppedBeforeRunWhy) DeliveryWords.stoppedBeforeRunText else why?.takeIf { it.isNotBlank() }
         }
 
+    /** Whether the words are in danger tone: a message dropped by a fault. One the person stopped ("Not run") is wholly muted. */
+    val danger: Boolean
+        get() = this is NotDelivered && why != DeliveryWords.stoppedBeforeRunWhy
+
     /** The whole line, as it is read aloud. */
     val label: String
         get() = when (this) {
@@ -53,51 +57,58 @@ enum class DeliveryChange { taken, waiting, notDelivered }
 data class MarkChange(val seq: Long, val mark: Delivery?)
 
 /**
- * The marks of one conversation's messages over the log's events, in the desktop's rules (`project.ts`): a message that
- * arrived `queued` is Queued; `taken` and a `turn_started` naming it clear a Queued mark; `waiting` makes it Queued;
- * `not_delivered` drops it with the engine's why. Messages are named by the seq of the event they were first shown as.
- * A change that names a message not shown yet is kept (bounded) and applies when it is: pages are read newest first.
+ * The marks of one conversation's messages over the log's events, in the desktop's rules (`DeliveryLog`, `apps/moss/src/main/engine.ts`):
+ * a message that arrived `queued` is Queued; `taken` and a `turn_started` naming it lift a Queued mark (a turn's start only lifts: it
+ * never puts a mark back or says a message was dropped); `waiting` makes it Queued; `not_delivered` drops it with the engine's why.
+ * Messages are named by the seq of the event they were first shown as. The latest event by its own seq wins, whichever page of the log
+ * it was read with: a later-read older event never overrides a newer one. A change naming a message not shown yet is kept (bounded)
+ * and applies when it is: pages are read newest first.
  */
 class DeliveryTracker(private val cap: Int = 2000) {
-    private val marks = LinkedHashMap<Long, Delivery?>()
-    private val early = LinkedHashMap<Long, Delivery?>()
+    private class State(val mark: Delivery?, val at: Long)
+    /** What an event said: the mark it sets, or (`lift`) only that a Queued mark goes. */
+    private class Said(val at: Long, val mark: Delivery?, val lift: Boolean)
+
+    private val marks = LinkedHashMap<Long, State>()
+    private val early = LinkedHashMap<Long, Said>()
 
     /** A message was shown: its mark now (a change read before it, else from how it arrived). */
     fun message(seq: Long, queued: Boolean): Delivery? {
-        val m = if (early.containsKey(seq)) early.remove(seq) else if (queued) Delivery.Queued else null
-        marks[seq] = m
+        marks[seq] = State(if (queued) Delivery.Queued else null, seq)
         trim(marks)
-        return m
+        early.remove(seq)?.let { apply(seq, it) }
+        return marks[seq]?.mark
     }
 
-    fun mark(seq: Long): Delivery? = marks[seq]
+    fun mark(seq: Long): Delivery? = marks[seq]?.mark
 
-    /** A turn started with these messages: no longer queued. */
-    fun turnStarted(seqs: List<Long>, history: Boolean = false): List<MarkChange> = seqs.mapNotNull { clear(it, history) }
+    /** A turn started (event [at]) with these messages: a Queued mark on each goes. */
+    fun turnStarted(seqs: List<Long>, at: Long): List<MarkChange> = seqs.mapNotNull { apply(it, Said(at, null, lift = true)) }
 
-    fun delivery(seqs: List<Long>, change: DeliveryChange, why: String?, history: Boolean = false): List<MarkChange> = seqs.mapNotNull {
-        when (change) {
-            DeliveryChange.taken -> clear(it, history)
-            DeliveryChange.waiting -> set(it, Delivery.Queued, history)
-            DeliveryChange.notDelivered -> set(it, Delivery.NotDelivered(why?.takeIf { w -> w.isNotBlank() }), history)
+    fun delivery(seqs: List<Long>, change: DeliveryChange, why: String?, at: Long): List<MarkChange> = seqs.mapNotNull {
+        apply(it, when (change) {
+            DeliveryChange.taken -> Said(at, null, lift = true)
+            DeliveryChange.waiting -> Said(at, Delivery.Queued, lift = false)
+            DeliveryChange.notDelivered -> Said(at, Delivery.NotDelivered(why?.takeIf { w -> w.isNotBlank() }), lift = false)
+        })
+    }
+
+    private fun apply(seq: Long, said: Said): MarkChange? {
+        val now = marks[seq]
+        if (now == null) {
+            // Not shown yet: keep the latest by seq.
+            val kept = early[seq]
+            if (kept == null || kept.at <= said.at) { early[seq] = said; trim(early) }
+            return null
         }
+        if (said.at < now.at) return null
+        val next = if (said.lift) (if (now.mark == Delivery.Queued) null else now.mark) else said.mark
+        if (said.lift && next == now.mark) return null
+        marks[seq] = State(next, said.at)
+        return if (next == now.mark) null else MarkChange(seq, next)
     }
 
-    private fun clear(seq: Long, history: Boolean): MarkChange? =
-        if (marks.containsKey(seq)) { if (marks[seq] == Delivery.Queued) set(seq, null, history) else null } else set(seq, null, history)
-
-    private fun set(seq: Long, mark: Delivery?, history: Boolean): MarkChange? {
-        if (marks.containsKey(seq)) {
-            if (marks[seq] == mark) return null
-            marks[seq] = mark
-            return MarkChange(seq, mark)
-        }
-        // Not shown yet: a page read newest first holds the newer change; an older page's must not override it.
-        if (!(history && early.containsKey(seq))) { early[seq] = mark; trim(early) }
-        return null
-    }
-
-    private fun trim(m: LinkedHashMap<Long, Delivery?>) {
+    private fun <V> trim(m: LinkedHashMap<Long, V>) {
         while (m.size > cap) { val k = m.keys.iterator().next(); m.remove(k) }
     }
 }

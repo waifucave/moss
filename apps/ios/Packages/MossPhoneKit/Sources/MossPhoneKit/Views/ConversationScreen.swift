@@ -403,7 +403,8 @@ struct DeliveryMarkView: View {
     let mark: Delivery
     var body: some View {
         Group {
-            if let word = mark.word {
+            // Only a fault is in danger tone; "Queued" and "Not run" (the person's own Stop) are muted throughout.
+            if mark.danger, let word = mark.word {
                 // Text concatenation keeps one line that wraps as one; the danger tone is on the words only.
                 Text(word).foregroundColor(Color(uiColor: .systemRed)) + Text(mark.detail.map { ": \($0)" } ?? "").foregroundColor(Theme.subtle)
             } else {

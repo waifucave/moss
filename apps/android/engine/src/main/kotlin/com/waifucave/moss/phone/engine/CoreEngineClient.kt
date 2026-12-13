@@ -254,7 +254,7 @@ class CoreEngineClient(
     private fun sessionItem(i: SessionItem) {
         synchronized(this) { if (i.session in followed) followed[i.session] = maxOf(followed[i.session] ?: 0, i.seq.toLong()) }
         if (i.kind is ItemKind.TurnEnded) events.tryEmit(EngineEvent.StatusLine(i.session, null))
-        val changes = observe(i, history = false)
+        val changes = observe(i)
         message(i)?.let { events.tryEmit(EngineEvent.Message(i.session, it)) }
         for (c in changes) events.tryEmit(EngineEvent.Delivered(i.session, "${i.session}#${c.seq}", c.mark))
         if (i.kind is ItemKind.QuestionAsked || i.kind is ItemKind.QuestionResolved) events.tryEmit(EngineEvent.QuestionChanged(i.session))
@@ -265,11 +265,11 @@ class CoreEngineClient(
     private fun tracker(session: String): DeliveryTracker = synchronized(this) { trackers.getOrPut(session) { DeliveryTracker() } }
 
     /** An item's part in the delivery marks: a user message is noted as it arrived; a `turn_started` or `message_delivery` changes the marks. */
-    private fun observe(i: SessionItem, history: Boolean): List<MarkChange> {
+    private fun observe(i: SessionItem): List<MarkChange> {
         val t = tracker(i.session)
         synchronized(t) {
             Typed.queuedUser(i)?.let { t.message(i.seq.toLong(), it); return emptyList() }
-            return Typed.deliveryChanges(i, t, history)
+            return Typed.deliveryChanges(i, t)
         }
     }
 
@@ -306,7 +306,7 @@ class CoreEngineClient(
 
     private suspend fun page(p: com.waifucave.moss.phonecore.MessagePage): MessagePage {
         // The whole page's delivery events first (oldest first), so each message shows its mark as of the page's end.
-        for (item in p.items) observe(item, history = true)
+        for (item in p.items) observe(item)
         val msgs = p.items.mapNotNull { message(it) }
         follow(p.session, p.items.lastOrNull()?.seq?.toLong())
         return MessagePage(p.session, msgs, p.hasMore)

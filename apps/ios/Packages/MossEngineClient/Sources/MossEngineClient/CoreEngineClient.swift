@@ -185,13 +185,13 @@ public actor CoreEngineClient: EngineClient {
             if m.role == .question { emit(.questionChanged(subject: session)) }
         case .turnStarted(let seqs):
             emit(.statusLine(subject: session, line: bot.map { "\($0.name) is thinking" } ?? "Working"))
-            emitDelivered(session) { $0.turnStarted(seqs) }
+            emitDelivered(session) { $0.turnStarted(seqs, at: seq) }
         case .turnEnded: emit(.statusLine(subject: session, line: nil))
         case .turnAborted(let note):
             emit(.statusLine(subject: session, line: nil))
             emit(.message(subject: session, note))
         case .delivery(let seqs, let change, let why):
-            emitDelivered(session) { $0.delivery(seqs, change, why: why) }
+            emitDelivered(session) { $0.delivery(seqs, change, why: why, at: seq) }
         case .questionResolved(let callId, let state):
             noteQuestion(callId, state)
             emit(.questionResolved(subject: session, callId: callId, state: state))
@@ -229,8 +229,8 @@ public actor CoreEngineClient: EngineClient {
         for i in p.items {
             switch i.item {
             case .message(let m) where m.role == .user: marks.message(seq: i.seq, queued: m.delivery != nil)
-            case .turnStarted(let seqs): _ = marks.turnStarted(seqs, history: true)
-            case .delivery(let seqs, let change, let why): _ = marks.delivery(seqs, change, why: why, history: true)
+            case .turnStarted(let seqs): _ = marks.turnStarted(seqs, at: i.seq)
+            case .delivery(let seqs, let change, let why): _ = marks.delivery(seqs, change, why: why, at: i.seq)
             default: break
             }
         }

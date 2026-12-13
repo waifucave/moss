@@ -16,7 +16,7 @@ class DeliveryTest {
     @Test fun queuedThenTakenRemovesTheMark() {
         val t = DeliveryTracker()
         assertEquals(Delivery.Queued, t.message(12, queued = true))
-        assertEquals(listOf(MarkChange(12, null)), t.delivery(listOf(12), DeliveryChange.taken, null))
+        assertEquals(listOf(MarkChange(12, null)), t.delivery(listOf(12), DeliveryChange.taken, null, at = 13))
         assertNull(t.mark(12))
     }
 
@@ -24,15 +24,15 @@ class DeliveryTest {
         val t = DeliveryTracker()
         t.message(12, queued = true)
         t.message(13, queued = false)
-        assertEquals(listOf(MarkChange(12, null)), t.turnStarted(listOf(12, 13)))
+        assertEquals(listOf(MarkChange(12, null)), t.turnStarted(listOf(12, 13), at = 14))
         assertNull(t.mark(12))
     }
 
     @Test fun waitingThenNotDeliveredSaysWhy() {
         val t = DeliveryTracker()
         t.message(12, queued = false)
-        assertEquals(listOf(MarkChange(12, Delivery.Queued)), t.delivery(listOf(12), DeliveryChange.waiting, null))
-        t.delivery(listOf(12), DeliveryChange.notDelivered, "its turn failed")
+        assertEquals(listOf(MarkChange(12, Delivery.Queued)), t.delivery(listOf(12), DeliveryChange.waiting, null, at = 13))
+        t.delivery(listOf(12), DeliveryChange.notDelivered, "its turn failed", at = 14)
         assertEquals("Not delivered: its turn failed", t.mark(12)!!.label)
         assertEquals("Not delivered", t.mark(12)!!.word)
     }
@@ -40,7 +40,7 @@ class DeliveryTest {
     @Test fun theStopWhyReadsNotRun() {
         val t = DeliveryTracker()
         t.message(12, queued = true)
-        t.delivery(listOf(12), DeliveryChange.notDelivered, DeliveryWords.stoppedBeforeRunWhy)
+        t.delivery(listOf(12), DeliveryChange.notDelivered, DeliveryWords.stoppedBeforeRunWhy, at = 13)
         assertEquals("Not run: you pressed Stop before it ran", t.mark(12)!!.label)
         assertEquals("Not run", t.mark(12)!!.word)
     }
@@ -48,27 +48,53 @@ class DeliveryTest {
     @Test fun aDroppedMessageWithNoWhyIsJustNotDelivered() {
         val t = DeliveryTracker()
         t.message(1, queued = false)
-        t.delivery(listOf(1), DeliveryChange.notDelivered, null)
+        t.delivery(listOf(1), DeliveryChange.notDelivered, null, at = 2)
         assertEquals("Not delivered", t.mark(1)!!.label)
     }
 
     @Test fun takenLeavesADroppedMarkAlone() {
         val t = DeliveryTracker()
         t.message(1, queued = false)
-        t.delivery(listOf(1), DeliveryChange.notDelivered, "x")
-        assertEquals(emptyList<MarkChange>(), t.delivery(listOf(1), DeliveryChange.taken, null))
+        t.delivery(listOf(1), DeliveryChange.notDelivered, "x", at = 2)
+        assertEquals(emptyList<MarkChange>(), t.delivery(listOf(1), DeliveryChange.taken, null, at = 3))
         assertEquals("Not delivered: x", t.mark(1)!!.label)
     }
 
     @Test fun aChangeReadBeforeItsMessageAppliesWhenTheMessageComes() {
         // Pages are read newest first: the turn start is known before the queued message.
         val t = DeliveryTracker()
-        assertEquals(emptyList<MarkChange>(), t.turnStarted(listOf(7), history = true))
+        assertEquals(emptyList<MarkChange>(), t.turnStarted(listOf(7), at = 9))
         assertNull(t.message(7, queued = true))
-        // An older page's change never overrides the newer one already kept.
-        t.delivery(listOf(8), DeliveryChange.notDelivered, "newer", history = true)
-        t.delivery(listOf(8), DeliveryChange.waiting, null, history = true)
-        assertEquals("Not delivered: newer", t.message(8, queued = true)!!.label)
+    }
+
+    @Test fun theLatestEventBySeqWinsWhicheverPageReadItLast() {
+        // Not delivered at seq 20, then a `waiting` at seq 15 read later (an older page): the mark stays "Not delivered".
+        val t = DeliveryTracker()
+        t.message(8, queued = true)
+        t.delivery(listOf(8), DeliveryChange.notDelivered, "newer", at = 20)
+        assertEquals(emptyList<MarkChange>(), t.delivery(listOf(8), DeliveryChange.waiting, null, at = 15))
+        assertEquals("Not delivered: newer", t.mark(8)!!.label)
+        // The same when the message itself is read last.
+        val u = DeliveryTracker()
+        u.delivery(listOf(8), DeliveryChange.notDelivered, "newer", at = 20)
+        u.delivery(listOf(8), DeliveryChange.waiting, null, at = 15)
+        assertEquals("Not delivered: newer", u.message(8, queued = true)!!.label)
+    }
+
+    @Test fun aTurnStartOnlyLiftsAMark() {
+        val t = DeliveryTracker()
+        t.message(5, queued = false)
+        assertEquals(emptyList<MarkChange>(), t.turnStarted(listOf(5), at = 6))
+        assertNull(t.mark(5))
+        t.delivery(listOf(5), DeliveryChange.notDelivered, "x", at = 7)
+        assertEquals(emptyList<MarkChange>(), t.turnStarted(listOf(5), at = 9))
+        assertEquals("Not delivered: x", t.mark(5)!!.label)
+    }
+
+    @Test fun onlyAFaultIsInDangerTone() {
+        assertEquals(true, Delivery.NotDelivered("its turn failed").danger)
+        assertEquals(false, Delivery.NotDelivered(DeliveryWords.stoppedBeforeRunWhy).danger)
+        assertEquals(false, Delivery.Queued.danger)
     }
 
     @Test fun theLabelsAreOnePlace() {

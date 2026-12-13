@@ -271,7 +271,8 @@ internal fun DeliveryMark(delivery: Delivery) {
     val c = MossTheme.colors
     val text = androidx.compose.ui.text.buildAnnotatedString {
         val word = delivery.word
-        if (word == null) append(delivery.label)
+        // Only a fault is in danger tone; "Queued" and "Not run" (the person's own Stop) are muted throughout.
+        if (word == null || !delivery.danger) append(delivery.label)
         else {
             withStyle(SpanStyle(color = c.destructive)) { append(word) }
             delivery.detail?.let { append(": "); append(it) }
