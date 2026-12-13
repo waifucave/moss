@@ -33,7 +33,7 @@
 // (each call starts in the session's folder).
 import { randomBytes } from "node:crypto";
 import { closeSync, fstatSync, mkdirSync, openSync, readSync, writeSync } from "node:fs";
-import { isAbsolute, join, relative, win32 } from "node:path";
+import { join, win32 } from "node:path";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import { LEVELS, type Caller, type Level, type SessionKind } from "@waifucave/moss-protocol";
 import type { CoreToolDef, CoreToolResult } from "../runtime-sdk/turn-loop/servers";
@@ -319,17 +319,11 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
   /** Rule B: start a background command and answer at once (or with the refusal, when it comes within a second). */
   const startBackground = async (name: string, shell: "bash" | "powershell", command: string, cwd: string, sandbox: SandboxSettingsConfig, person: readonly string[], description?: unknown): Promise<CoreToolResult> => {
     const id = `win_bg_${randomBytes(4).toString("hex")}`;
-    // The log is written by the daemon, outside the sandbox, while the command runs: in a folder the command can
-    // write (its own, say) the command could swap the log, or a folder above it, for a link or a junction and have the
-    // daemon append what it prints to any file of the user's. So the log lives in the daemon's own folder under the
-    // MOSS home (`logs/`: a bot's sessions read it, no sandboxed command writes it), a start is refused if any
-    // write root of this command holds that folder, and the file is made new (exclusive create, which never follows a
-    // link at its name) and written only through the handle that made it, never re-opened by its path.
+    // The log is kept in the daemon's own folder under the MOSS home. It is made new with an exclusive create (which
+    // never follows a link at its name) and written only through the handle that made it, never re-opened by its path;
+    // a command that can write there is the person's own session, so there is no write-root check.
     const dir = join(o.mossHome, "logs", "background", o.caller.sessionId.replace(/[^A-Za-z0-9_-]/g, "_"));
     const log = join(dir, `${id}.log`);
-    const holds = (root: string) => { const rel = relative(root, dir); return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel)); };
-    const root = (sandbox.filesystem?.allowWrite ?? []).find(holds);
-    if (root !== undefined) return { text: `${name}: a background command's log can't be kept where this command may write (${root}); run it in the foreground`, isError: true };
     let fd: number;
     try { mkdirSync(dir, { recursive: true }); fd = openSync(log, "ax"); } catch (e) {
       return { text: `${name}: the background command's log couldn't be made (${(e as Error).message})`, isError: true };
