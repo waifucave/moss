@@ -2734,7 +2734,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     expect(e.isError).toBe(false);
     expect(readFileSync(target, "utf8").trim()).toBe("escaped");
     // The person's own account, never a sandbox account (a pool account or the escape account of an older setup).
-    const who = Bun.spawnSync(["whoami"], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim().toLowerCase();
+    const who = Bun.spawnSync(["whoami"], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim().toLowerCase().split("\\").pop()!; // Git Bash's whoami prints the name alone
     console.log(`[e2e] escape runs as the person: ${e.text.toLowerCase().includes(who)}, as a sandbox account: ${/moss-sb-[0-9a-f]{6}/.test(e.text)}`);
     expect(e.text.toLowerCase()).toContain(who);
     expect(e.text).not.toMatch(/moss-sb-[0-9a-f]{6}/);
