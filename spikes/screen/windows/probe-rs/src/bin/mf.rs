@@ -36,6 +36,7 @@ unsafe fn video_type(sub: GUID, bitrate: Option<u32>) -> R<IMFMediaType> {
     if let Some(b) = bitrate {
         x(t.SetUINT32(&MF_MT_AVG_BITRATE, b))?;
         x(t.SetUINT32(&MF_MT_MPEG2_PROFILE, 66))?; // baseline
+        x(t.SetUINT32(&MF_MT_MAX_KEYFRAME_SPACING, 1000))?;
     }
     Ok(t)
 }
@@ -112,7 +113,8 @@ struct Out {
 }
 
 /// Pull every output the transform has ready.
-unsafe fn drain(t: &IMFTransform, decoder: bool, out: &mut Vec<Out>) -> R<()> {
+unsafe fn drain(t: &IMFTransform, decoder: bool, out: &mut Vec<Out>) -> R<usize> {
+    let start = out.len();
     loop {
         let info = t.GetOutputStreamInfo(0).map_err(|e| e2s("GetOutputStreamInfo", e))?;
         let provides = info.dwFlags & 0x300 != 0;
@@ -136,7 +138,7 @@ unsafe fn drain(t: &IMFTransform, decoder: bool, out: &mut Vec<Out>) -> R<()> {
                     out.push(Out { time, data: sample_bytes(&s)? });
                 }
             }
-            Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => return Ok(()),
+            Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => return Ok(out.len() - start),
             Err(e) if e.code() == MF_E_TRANSFORM_STREAM_CHANGE && decoder => {
                 select_nv12_output(t)?;
             }
@@ -209,6 +211,12 @@ unsafe fn encode() -> R<Encoded> {
     let enc: IMFTransform =
         CoCreateInstance(&CLSID_MSH264EncoderMFT, None, CLSCTX_INPROC_SERVER).map_err(|e| e2s("CoCreateInstance encoder", e))?;
     let bitrate = 8_000_000u32;
+    if let Ok(early) = enc.cast::<ICodecAPI>() {
+        match set_codec(&early, &CODECAPI_AVEncMPVGOPSize, VARIANT::from(1000u32)) {
+            Ok(()) => row("mf_gop_set_before_types", true),
+            Err(e) => row("mf_gop_set_before_types", format!("false {}", hex(&e))),
+        }
+    }
     enc.SetOutputType(0, &video_type(MFVideoFormat_H264, Some(bitrate))?, 0)
         .map_err(|e| e2s("SetOutputType h264", e))?;
     let api: ICodecAPI = enc.cast().map_err(|e| e2s("ICodecAPI", e))?;
@@ -230,12 +238,13 @@ unsafe fn encode() -> R<Encoded> {
     let mut ms = Vec::new();
     let mut frame = Vec::new();
     let mut rng = 0x1234_5678u32;
+    let mut per_drain: Vec<usize> = Vec::new();
     let mut keyframe_ok = true;
     let mut bitrate_ok = true;
     for i in 0..FRAMES {
         nv12(i, &mut frame, &mut rng);
         let s = make_sample(&frame, i as i64 * DUR)?;
-        if i == 60 {
+        if i == 45 {
             keyframe_ok = set_codec(&api, &CODECAPI_AVEncVideoForceKeyFrame, VARIANT::from(1u32)).is_ok();
         }
         if i == 80 {
@@ -243,7 +252,7 @@ unsafe fn encode() -> R<Encoded> {
         }
         let t0 = Instant::now();
         enc.ProcessInput(0, &s, 0).map_err(|e| e2s(&format!("ProcessInput {}", i), e))?;
-        drain(&enc, false, &mut outs)?;
+        per_drain.push(drain(&enc, false, &mut outs)?);
         ms.push(t0.elapsed().as_secs_f64() * 1000.0);
     }
     let _ = enc.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0);
@@ -275,11 +284,17 @@ unsafe fn encode() -> R<Encoded> {
         .map(|o| (o.time / DUR) as usize)
         .collect();
     row("mf_idr_frames", idr.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","));
-    if keyframe_ok && idr.contains(&60) {
+    if keyframe_ok && idr.contains(&45) {
         row("mf_forced_keyframe", true);
     } else {
-        row("mf_forced_keyframe", format!("false (accepted={} idr_at_60={})", keyframe_ok, idr.contains(&60)));
+        row("mf_forced_keyframe", format!("false (accepted={} idr_at_45={})", keyframe_ok, idr.contains(&45)));
     }
+    row(
+        "mf_outputs_per_drain",
+        format!("{},{}", per_drain.iter().min().unwrap_or(&0), per_drain.iter().max().unwrap_or(&0)),
+    );
+    let natural_gop = idr.windows(2).map(|w| w[1] - w[0]).filter(|g| *g != 15).min().unwrap_or(0);
+    row("mf_gop_effective", natural_gop);
     // Annex B with SPS and PPS before each IDR.
     let starts = outs.first().map(|o| nals(&o.data).first().map(|n| n.0 <= 4 ).unwrap_or(false)).unwrap_or(false);
     let mut all_ok = starts && !idr.is_empty();

@@ -8,7 +8,10 @@ gi.require_version('Gio', '2.0')
 from gi.repository import Gio, GLib
 
 runner = os.environ.get('SCREEN_RUNNER', 'linux')
-def row(name, value): print(f'[screen] {runner} {name}={value}', flush=True)
+def row(name, value):
+    if isinstance(value, bool):
+        value = str(value).lower()
+    print(f'[screen] {runner} {name}={value}', flush=True)
 def fail(name, why): row(name, f"false (can't run: {why})")
 
 if os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted':
@@ -124,7 +127,7 @@ try:
     if 'size' in sprops:
         row('portal_stream_size', 'x'.join(str(n) for n in sprops['size']))
     row('portal_screencast', True)
-    row('pipewire_cursor_metadata', metadata)
+    row('portal_cursor_metadata_offered', metadata)
     r, fdl = bus.call_with_unix_fd_list_sync(DEST, PATH, SC, 'OpenPipeWireRemote',
                                              GLib.Variant('(oa{sv})', (session, {})), GLib.VariantType('(h)'),
                                              Gio.DBusCallFlags.NONE, 10000, None, None)
