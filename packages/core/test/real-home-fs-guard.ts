@@ -26,6 +26,7 @@ type AnyFn = (...args: unknown[]) => unknown;
 
 /** The folder classes refused, by the first name under a guarded home. */
 const CLASSES = [".moss", ".clover", ".winter", ".claude"] as const;
+const CLASS_NAME = /\.(moss|clover|winter|claude)/i;
 
 /** What a refused call throws (never ENOENT: a caller that reads "absent" from it would change behaviour unseen). */
 export class RealHomeRefused extends Error {
@@ -62,6 +63,8 @@ export function refusedClass(p: unknown): string | undefined {
   else if (p instanceof Uint8Array) s = Buffer.from(p).toString("utf8");
   else return undefined; // a descriptor, or a BunFile made through the wrapped Bun.file
   if (s === "" || homes.length === 0) return undefined;
+  // The fast way out, for nearly every call: no class name anywhere in the path (nor, for a relative one, in the working folder).
+  if (!CLASS_NAME.test(s) && (P.isAbsolute(s) || !CLASS_NAME.test(process.cwd()))) return undefined;
   const at = fold(P.resolve(s));
   for (const h of homes) {
     const prefix = h.endsWith(P.sep) ? h : h + P.sep;
