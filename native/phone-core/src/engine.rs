@@ -450,8 +450,35 @@ fn cap_units(s: &str, max: usize) -> String {
 
 /// A note's `approval`, or None when it has none or it isn't one the protocol writes: `callId`, `tool` (Bash or
 /// PowerShell), `command` and `outcome` must all be there. An optional field of the wrong kind is left out.
-fn command_approval(_note: &Value) -> Option<CommandApproval> {
-    None
+fn command_approval(note: &Value) -> Option<CommandApproval> {
+    let a = get(note, "approval").filter(|a| a.is_object())?;
+    let call_id = call_id(a, "callId", 128)?;
+    let tool = raw_str(a, "tool").filter(|t| matches!(*t, "Bash" | "PowerShell"))?.to_string();
+    // The first line, as the desktop reads it: a control character is a space, anything else the phone can't show is sealed.
+    let first = raw_str(a, "command")?.split('\n').next().unwrap_or("");
+    let flat: String = first.chars().map(|c| if c < ' ' || c == '\u{7f}' { ' ' } else { c }).collect();
+    let command = sealed_escape(&cap_units(&flat, 200), false).trim().to_string();
+    let outcome = match raw_str(a, "outcome").filter(|o| !o.is_empty())? {
+        "allowed" => ApprovalOutcome::Allowed,
+        "declined" => ApprovalOutcome::Declined,
+        "running" => ApprovalOutcome::Running,
+        "finished" => ApprovalOutcome::Finished,
+        "stopped" => ApprovalOutcome::Stopped,
+        "timed-out" => ApprovalOutcome::TimedOut,
+        "cut-off" => ApprovalOutcome::CutOff,
+        "not-run" => ApprovalOutcome::NotRun,
+        "lapsed" => ApprovalOutcome::Lapsed,
+        x => ApprovalOutcome::Other { value: other(x) },
+    };
+    Some(CommandApproval {
+        call_id,
+        tool,
+        command,
+        outcome,
+        exit_code: int(a, "exitCode"),
+        stopped_by: raw_str(a, "stoppedBy").filter(|s| matches!(*s, "bot" | "pause")).map(str::to_string),
+        reason: text(a, "reason", 300).filter(|r| !r.trim().is_empty()),
+    })
 }
 
 /// How a question closed, decided once here so every app draws it the same: from `by`, `skipped` and `cause`.
