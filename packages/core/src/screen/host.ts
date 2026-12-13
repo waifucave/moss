@@ -18,7 +18,7 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import {
-  SCREEN_CONTROL_LINE_MAX, SCREEN_STREAM_LABEL, SCREEN_WINDOW_DEFAULT, SCREEN_WINDOW_MAX, ScreenControlEvent, ScreenInput,
+  SCREEN_CONTROL_LINE_MAX, SCREEN_STREAM_LABEL, SCREEN_WINDOW_DEFAULT, SCREEN_WINDOW_MAX, ScreenControlEvent, type ScreenControlNotice, ScreenInput,
   type ScreenDisplay, type ScreenEndReason,
 } from "@waifucave/moss-protocol";
 import type { DeviceRegistry } from "../contracts/device-registry";
@@ -958,7 +958,7 @@ export class ScreenHost {
     if (this.grants?.accessibility === false) {
       if (!c.noticed) {
         c.noticed = true;
-        this.writeLine(c, JSON.stringify({ ev: "notice", text: ACCESSIBILITY_OFF } satisfies ScreenControlEvent));
+        this.writeLine(c, JSON.stringify({ ev: "notice", text: ACCESSIBILITY_OFF } satisfies ScreenControlNotice));
       }
       return;
     }

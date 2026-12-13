@@ -158,11 +158,14 @@ export type ScreenInput = z.infer<typeof ScreenInput>;
 export const ScreenControlEvent = z.discriminatedUnion("ev", [
   z.object({ ev: z.literal("cursor"), x: z.number().finite(), y: z.number().finite(), shapeId: utf16(128) }),
   z.object({ ev: z.literal("cursorShape"), shapeId: utf16(128), /** The picture, base64 PNG. */ png: z.string().max(2 * 1024 * 1024), hotspot: z.object({ x: z.number().finite(), y: z.number().finite() }) }),
-  /** One plain line for the person at the viewer: sent once, when input arrives and the computer can't act on it (control needs
-   *  Accessibility for MOSS Screen, which that computer hasn't allowed; viewing works without it). A viewer that doesn't read it skips the line. */
-  z.object({ ev: z.literal("notice"), text: utf16(256) }),
 ]);
 export type ScreenControlEvent = z.infer<typeof ScreenControlEvent>;
+
+/** One plain line for the person at the viewer, written to the control stream once, when input arrives that the computer can't act on (control needs
+ *  Accessibility for MOSS Screen, which that computer hasn't allowed; viewing works without it). Not a `ScreenControlEvent`: no viewer is made to
+ *  know it. A viewer that doesn't read it skips the line (the phones' core and the engine's relay both skip a line they don't know). */
+export const ScreenControlNotice = z.object({ ev: z.literal("notice"), text: utf16(256) });
+export type ScreenControlNotice = z.infer<typeof ScreenControlNotice>;
 
 /** Why a session ended without its viewer asking: `failed` (the capture or the helper failed), `stopped` (the computer
  *  stopped it: the helper ended the stream, or the engine is closing). */

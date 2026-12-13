@@ -2,7 +2,7 @@
 // of it (never a prompt), what it refuses in words (Screen Recording off), the one line when control has no Accessibility, a stream
 // macOS ended for want of permission, and the two app calls (`screen.permissions`, `screen.ask`).
 import { afterEach, describe, expect, test } from "bun:test";
-import { SCREEN_PERMISSION_METHODS, allowedMethods } from "@waifucave/moss-protocol";
+import { SCREEN_PERMISSION_METHODS, ScreenControlEvent, ScreenControlNotice, allowedMethods } from "@waifucave/moss-protocol";
 import { SessionProcesses } from "../../src/auth/moss-caller";
 import { MossTokens } from "../../src/auth/moss-tokens";
 import { createMossServer, laneMethodHandlers } from "../../src/ipc/moss";
@@ -102,6 +102,11 @@ describe("Accessibility is off", () => {
     expect(ACCESSIBILITY_OFF).toContain("MOSS Screen");
     expect(s.helper.ops("input")).toEqual([]);
     expect(s.host.sessions()).toHaveLength(1);
+  });
+
+  test("the line is not a cursor event, so no viewer is made to know it: the relay's parse of control events skips it", () => {
+    expect(ScreenControlNotice.safeParse({ ev: "notice", text: ACCESSIBILITY_OFF }).success).toBe(true);
+    expect(ScreenControlEvent.safeParse({ ev: "notice", text: ACCESSIBILITY_OFF }).success).toBe(false);
   });
 
   test("with Accessibility on, input reaches the helper and no line is written", async () => {
