@@ -434,6 +434,10 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { ok: true };
       case "command.run":
         return { result: null };
+      // MOSS Screen's two macOS grants, as a Mac that hasn't allowed either answers (`screen.permissions`, and `screen.ask`, whose prompt this world never raises).
+      case "screen.permissions":
+      case "screen.ask":
+        return { available: true, screenRecording: false, accessibility: false };
       // The voice point and its plugin's held command, as MOSS Voice declares them (the talk command MOSS derives).
       case "point.active.list":
         return { points: [{ point: "moss.voice.modes", title: "Voice", declaredBy: "moss/voice", fillers: [{ pluginId: "moss/voice", entryId: "moss-voice", name: "MOSS Voice" }], active: { pluginId: "moss/voice", entryId: "moss-voice" } }] };

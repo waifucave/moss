@@ -21,6 +21,14 @@ on:
         description: "Take only the README's pictures"
         type: boolean
         default: false
+      scenes:
+        description: "Only MOSS's own scenes whose name starts with this (for example settings-screen), light and dark, usual size: the other jobs and the README's pictures are left out"
+        type: string
+        default: ""
+      galleries_only:
+        description: "Only the galleries job (use with stories)"
+        type: boolean
+        default: false
       stories:
         description: "Which gallery pictures the galleries job prints: a regex on each picture's path under the gallery folder"
         type: string
@@ -64,6 +72,7 @@ env:
 jobs:
   moss:
     name: pictures · moss
+    if: ${{ !inputs.galleries_only }}
     runs-on: macos-latest
     timeout-minutes: 40
     env:
@@ -114,10 +123,13 @@ jobs:
         if: ${{ !inputs.readme_only }}
         continue-on-error: true
         working-directory: apps/moss
+        env:
+          MOSS_RENDER_SCENES: ${{ inputs.scenes }}
         run: bun run scripts/render.ts "$RUNNER_TEMP/pictures/moss"
 
       - name: Render the README's pictures (light, 1280x820)
         id: readme
+        if: ${{ inputs.scenes == '' }}
         continue-on-error: true
         working-directory: apps/moss
         env:
@@ -125,7 +137,7 @@ jobs:
         run: bun run scripts/render.ts "$RUNNER_TEMP/pictures/readme"
 
       - name: Print the README's pictures and their words
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && inputs.scenes == '' }}
         run: |
           dir="$RUNNER_TEMP/pictures/readme"
           for f in "$dir"/readme-*.png; do [ -f "$f" ] && echo "@@SIZE $(basename "$f") $(wc -c < "$f" | tr -d ' ') bytes $(sips -g pixelWidth -g pixelHeight "$f" 2>/dev/null | awk '/pixel/ {printf "%s ", $2}')"; done
@@ -138,11 +150,11 @@ jobs:
         if: ${{ !cancelled() && !inputs.readme_only }}
         run: |
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-usual '-usual\.png$'
-          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-narrow '-narrow\.png$'
+          [ -n "${{ inputs.scenes }}" ] || bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-narrow '-narrow\.png$'
 
       # Last, so a failure still printed what was drawn: four pictures, none over 400 KB, no leak in their words, the render ok.
       - name: The README's pictures are clean
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && inputs.scenes == '' }}
         run: |
           dir="$RUNNER_TEMP/pictures/readme"
           bad=0
@@ -155,7 +167,7 @@ jobs:
 
   acceptance:
     name: pictures · ${{ matrix.unit }}
-    if: ${{ !inputs.readme_only }}
+    if: ${{ !inputs.readme_only && !inputs.galleries_only && inputs.scenes == '' }}
     runs-on: macos-latest
     timeout-minutes: 45
     strategy:
@@ -211,7 +223,7 @@ jobs:
 
   galleries:
     name: pictures · galleries (pretend world)
-    if: ${{ !inputs.readme_only }}
+    if: ${{ !inputs.readme_only && inputs.scenes == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:

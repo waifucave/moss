@@ -52,7 +52,7 @@ export function ScreenRow() {
     void call("screen.ask").then((g) => { setGrants(g); setPolls(1); }, () => setNote(S.screenAskFailed));
   };
   return (
-    <div className="cl-settings__row" role="group" aria-labelledby={id} data-screen={allowed ? "allowed" : grants.available ? "needs" : "unavailable"}>
+    <div className="cl-settings__row" role="group" aria-labelledby={id} data-item="screen" data-screen={allowed ? "allowed" : grants.available ? "needs" : "unavailable"}>
       <div className="cl-settings__text">
         <span className="cl-settings__label" id={id}>{S.screen}</span>
         <span className="cl-settings__detail">{S.screenDetail}</span>
