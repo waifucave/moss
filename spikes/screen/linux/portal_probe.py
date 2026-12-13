@@ -83,14 +83,15 @@ def request(iface, method, build, timeout=30):
     return got.get('v', (None, {}))
 
 SC = 'org.freedesktop.portal.ScreenCast'
-try:
+metadata = bool(cursor_modes & 4)
+
+def open_cast(n):
+    """One CreateSession / SelectSources / Start. Returns (node, session, sprops) or a reason string."""
     code, res = request(SC, 'CreateSession', lambda t: GLib.Variant('(a{sv})', ({
-        'handle_token': GLib.Variant('s', t), 'session_handle_token': GLib.Variant('s', 'probesession')},)))
+        'handle_token': GLib.Variant('s', t), 'session_handle_token': GLib.Variant('s', f'probesession{n}')},)))
     if code != 0:
-        fail('portal_screencast', f'CreateSession response {code}')
-        sys.exit(0)
+        return f'CreateSession response {code}'
     session = res['session_handle']
-    metadata = bool(cursor_modes & 4)
     def select(t):
         opts = {'handle_token': GLib.Variant('s', t), 'types': GLib.Variant('u', 1)}
         if metadata:
@@ -98,18 +99,27 @@ try:
         return GLib.Variant('(oa{sv})', (session, opts))
     code, res = request(SC, 'SelectSources', select)
     if code != 0:
-        fail('portal_screencast', f'SelectSources response {code}')
-        sys.exit(0)
+        return f'SelectSources response {code}'
     code, res = request(SC, 'Start', lambda t: GLib.Variant('(osa{sv})', (session, '', {'handle_token': GLib.Variant('s', t)})))
     if code != 0:
-        fail('portal_screencast', f'Start response {code} (1 = the person said no, 2 = ended)')
-        sys.exit(0)
+        return f'Start response {code} (0 ok, 1 declined, 2 ended)'
     streams = res.get('streams', [])
     if not streams:
-        fail('portal_screencast', 'Start gave no streams')
+        return 'Start gave no streams'
+    return (streams[0][0], session, streams[0][1])
+
+result = None
+try:
+    for n in range(1, 5):
+        result = open_cast(n)
+        row('portal_attempt_%d' % n, 'ok' if isinstance(result, tuple) else 'failed')
+        if isinstance(result, tuple):
+            break
+        time.sleep(2)
+    if not isinstance(result, tuple):
+        fail('portal_screencast', result)
         sys.exit(0)
-    node = streams[0][0]
-    sprops = streams[0][1]
+    node, session, sprops = result
     row('portal_node', node)
     if 'size' in sprops:
         row('portal_stream_size', 'x'.join(str(n) for n in sprops['size']))

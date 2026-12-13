@@ -25,17 +25,26 @@ int main(void) {
     printf("[screen] %s openh264_encode=false (can't run: WelsCreateSVCEncoder)\n", runner);
     return 0;
   }
-  SEncParamBase p;
-  memset(&p, 0, sizeof p);
+  SEncParamExt p;
+  (*enc)->GetDefaultParams(enc, &p);
   p.iUsageType = CAMERA_VIDEO_REAL_TIME;
   p.iPicWidth = W;
   p.iPicHeight = H;
-  p.iTargetBitrate = 2000000;
+  p.iTargetBitrate = 4000000;
+  p.iMaxBitrate = 4000000;
   p.iRCMode = RC_BITRATE_MODE;
   p.fMaxFrameRate = 30;
-  int rc = (*enc)->Initialize(enc, &p);
+  p.bEnableFrameSkip = false;
+  p.iSpatialLayerNum = 1;
+  p.iTemporalLayerNum = 1;
+  p.sSpatialLayers[0].iVideoWidth = W;
+  p.sSpatialLayers[0].iVideoHeight = H;
+  p.sSpatialLayers[0].fFrameRate = 30;
+  p.sSpatialLayers[0].iSpatialBitrate = 4000000;
+  p.sSpatialLayers[0].iMaxSpatialBitrate = 4000000;
+  int rc = (*enc)->InitializeExt(enc, &p);
   if (rc != 0) {
-    printf("[screen] %s openh264_encode=false (can't run: Initialize %d)\n", runner, rc);
+    printf("[screen] %s openh264_encode=false (can't run: InitializeExt %d)\n", runner, rc);
     return 0;
   }
   unsigned char *y = malloc(W * H * 3 / 2);

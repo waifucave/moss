@@ -36,15 +36,6 @@ else
 fi
 sock="$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock 2>/dev/null | head -1)"
 
-xdpw=/usr/libexec/xdg-desktop-portal-wlr
-[ -x "$xdpw" ] || xdpw="$(dpkg -L xdg-desktop-portal-wlr | grep -E 'xdg-desktop-portal-wlr$' | grep -v share | head -1)"
-start xdpw "$xdpw" -l DEBUG -c "$base/xdpw.conf"
-sleep 1
-portal=/usr/libexec/xdg-desktop-portal
-[ -x "$portal" ] || portal="$(dpkg -L xdg-desktop-portal | grep -E 'bin/xdg-desktop-portal$|libexec/xdg-desktop-portal$' | head -1)"
-start portal "$portal" -r -v
-sleep 2
-
 # Something changing on the output, so the compositor has damage to report.
 (
   i=0
@@ -56,6 +47,19 @@ sleep 2
 ) &
 painter=$!
 pids+=($painter)
+
+if swaymsg -s "$sock" -t get_outputs 2>/dev/null | grep -q '"name": "HEADLESS-1"'; then row sway_output_headless1 true; else row sway_output_headless1 false; fi
+swaymsg -s "$sock" output HEADLESS-1 bg '#223344' solid_color >/dev/null 2>&1 && row sway_ipc true || row sway_ipc false
+sleep 2
+
+xdpw=/usr/libexec/xdg-desktop-portal-wlr
+[ -x "$xdpw" ] || xdpw="$(dpkg -L xdg-desktop-portal-wlr | grep -E 'xdg-desktop-portal-wlr$' | grep -v share | head -1)"
+start xdpw "$xdpw" -l DEBUG -c "$base/xdpw.conf"
+sleep 1
+portal=/usr/libexec/xdg-desktop-portal
+[ -x "$portal" ] || portal="$(dpkg -L xdg-desktop-portal | grep -E 'bin/xdg-desktop-portal$|libexec/xdg-desktop-portal$' | head -1)"
+start portal "$portal" -r -v
+sleep 2
 
 timeout 120 python3 "$here/portal_probe.py" || row portal_screencast "false (can't run: client exited $?)"
 tails

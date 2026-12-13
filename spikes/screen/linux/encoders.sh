@@ -10,7 +10,7 @@ fi
 here="$(cd "$(dirname "$0")" && pwd)"
 sudo apt-get update -qq >/dev/null 2>&1
 sudo apt-get update -qq 2>&1 | tail -n 3
-for pkg in libopenh264-dev libva-utils gcc; do
+for pkg in libopenh264-dev vainfo gcc; do
   if err="$(sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$pkg" 2>&1)"; then
     row "apt_$pkg" true
   else

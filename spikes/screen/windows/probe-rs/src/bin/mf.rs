@@ -211,8 +211,6 @@ unsafe fn encode() -> R<Encoded> {
     let bitrate = 2_000_000u32;
     enc.SetOutputType(0, &video_type(MFVideoFormat_H264, Some(bitrate))?, 0)
         .map_err(|e| e2s("SetOutputType h264", e))?;
-    enc.SetInputType(0, &video_type(MFVideoFormat_NV12, None)?, 0)
-        .map_err(|e| e2s("SetInputType nv12", e))?;
     let api: ICodecAPI = enc.cast().map_err(|e| e2s("ICodecAPI", e))?;
     let rep = |name: &str, r: windows::core::Result<()>| match r {
         Ok(()) => row(name, true),
@@ -222,6 +220,8 @@ unsafe fn encode() -> R<Encoded> {
     rep("mf_cbr", set_codec(&api, &CODECAPI_AVEncCommonRateControlMode, VARIANT::from(0u32)));
     rep("mf_bitrate_set", set_codec(&api, &CODECAPI_AVEncCommonMeanBitRate, VARIANT::from(bitrate)));
     rep("mf_gop_set", set_codec(&api, &CODECAPI_AVEncMPVGOPSize, VARIANT::from(1000u32)));
+    enc.SetInputType(0, &video_type(MFVideoFormat_NV12, None)?, 0)
+        .map_err(|e| e2s("SetInputType nv12", e))?;
     enc.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0).map_err(|e| e2s("begin streaming", e))?;
     enc.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0).map_err(|e| e2s("start of stream", e))?;
 
@@ -325,7 +325,7 @@ unsafe fn encode() -> R<Encoded> {
     let (before, after) = (avg(30, 60), avg(100, 120));
     row("mf_bytes_per_frame_before", before);
     row("mf_bytes_per_frame_after", after);
-    if bitrate_ok && after > 0 && after < before {
+    if bitrate_ok && after > 0 && after * 10 < before * 8 {
         row("mf_dynamic_bitrate", true);
     } else {
         row("mf_dynamic_bitrate", format!("false (accepted={} before={} after={})", bitrate_ok, before, after));
