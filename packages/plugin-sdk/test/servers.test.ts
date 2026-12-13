@@ -178,7 +178,7 @@ test("a download program listed, spawned and downloaded is ONE line carrying eve
   expect(new Set(lines).size).toBe(1);
   const line = lines[0]!;
   expect(line).toBe(
-    'It downloads "Baguette" (about 14 MB) from github.com when it first needs it, checked against the hash in its manifest, and runs bin/baguette from it outside MOSS\'s sandbox, with whatever arguments it chooses and your own access (your sign-ins, your Keychain, your files and your network). It keeps it running as its process "stream" and talks to it through its input and output.',
+    'Careful: it downloads "Baguette" (about 14 MB) from github.com when it first needs it, checked against the hash in its manifest, and runs bin/baguette from it outside MOSS\'s sandbox, with whatever arguments it chooses and your own access (your sign-ins, your Keychain, your files and your network). It keeps it running as its process "stream" and talks to it through its input and output.',
   );
   for (const fact of ["outside MOSS's sandbox", "your sign-ins, your Keychain, your files and your network", "whatever arguments it chooses", "keeps it running", "input and output", "about 14 MB", "github.com", "checked against the hash"]) expect(line).toContain(fact);
   expect(ok.filter((l) => l.startsWith("It runs this program") || l.startsWith("Careful:") || l.startsWith("It downloads"))).toHaveLength(1);
@@ -192,6 +192,7 @@ test("a server whose program is also listed is merged the same way and keeps its
   const ok = await okOf({ programs: ["download:tools/bin/web"], servers: [{ name: "web", program: "download:tools/bin/web" }] }, { tools: toolDl });
   const lines = ok.filter((l) => l.includes("bin/web"));
   expect(lines).toHaveLength(1);
+  expect(lines[0]).toStartWith("Careful: it downloads");
   expect(lines[0]).toContain('keeps it running as its server "web" on this computer');
   expect(lines[0]).toContain("whatever arguments it chooses");
   expect(ok).toContain("Its panel shows pages its own servers serve on this computer.");

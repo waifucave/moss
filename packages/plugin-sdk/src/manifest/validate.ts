@@ -1794,7 +1794,7 @@ export function mergedProgramOkLines(
     if (d === undefined || (targets !== undefined && !targets.some((p) => downloadIsFor(d, p)))) continue;
     const f = downloadFacts(parsed.name, d);
     if (f === undefined) continue;
-    const parts = [`It downloads "${f.title}" (${f.size}) from ${f.host} when it first needs it, checked against the hash in its manifest, and runs ${parsed.path} from it outside MOSS's sandbox, with whatever arguments it chooses and your own access (your sign-ins, your Keychain, your files and your network).`];
+    const parts = [`Careful: it downloads "${f.title}" (${f.size}) from ${f.host} when it first needs it, checked against the hash in its manifest, and runs ${parsed.path} from it outside MOSS's sandbox, with whatever arguments it chooses and your own access (your sign-ins, your Keychain, your files and your network).`];
     for (const s of spawns) parts.push(`It keeps it running as its process "${s.name}" and talks to it through its input and output.`);
     for (const s of servers) parts.push(`It keeps it running as its server "${s.name}" on this computer.`);
     out.lines.push(parts.join(" "));
