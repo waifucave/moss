@@ -211,8 +211,8 @@ export function droppedRootsNote(response: unknown): unknown {
   return { ...r, stderr: `${String(r.stderr ?? "").replace(/\n+$/, "")}\n${note}` };
 }
 
-/** The plain-words line alone (`droppedRootsNote` appends it to a result; a failed command's result can't be replaced, so
- *  there it goes to the model as the call's added context). Undefined when the text has no such line. */
+/** The plain-words line alone (`droppedRootsNote` appends it to a result; a failed command's text is the runtime's own, so
+ *  there the line goes to the model as the call's added context). Undefined when the text has no such line. */
 export function droppedRootsLine(text: string): string | undefined {
   const m = RUNTIME_DROPPED.exec(text);
   if (m === null) return undefined;
@@ -1836,16 +1836,18 @@ export class BotSessionDriver implements SessionDriver {
     this.#bashTurnDone(input.tool_use_id ?? toolUseId ?? "");
     this.#dropsAfter(input.tool_use_id ?? toolUseId ?? "");
     const remote = this.#remoteCalls.delete(input.tool_use_id ?? toolUseId ?? "");
-    // A failed Read of a copy: the runtime keeps its own error text (a failure's output can't be replaced), so the
+    // A failed Read of a copy: the runtime keeps its own error text, so the
     // model is told which file the copy stood for.
     const copy = this.#copies.get(input.tool_use_id ?? toolUseId ?? "");
     if (copy === undefined) {
       const said = (raw as { error?: unknown }).error;
       // A command that exits nonzero comes back as a failure (agent runtime 0.0.115, its text still ending `[exit N]`): it
       // gets all a command that exits 0 gets. Its text is read for the write-root notes, the model told the dropped roots in
-      // the call's added context (a failure's result can't be replaced), the plugins' `tool.after` hooks and the observers
+      // the call's added context (beside the text, which stays the runtime's), the plugins' `tool.after` hooks and the observers
       // see it as the text the model reads. A hook's replacement of the text goes back as the failure hook's `updatedToolOutput`,
-      // as the success path returns it for PostToolUse. Only Bash: another tool's failure goes to none of them, as before (an observer reads a result as that tool's own).
+      // as the success path returns it for PostToolUse; the runtime applies it to a failed Bash RESULT, not to a thrown error,
+      // whose text is the exception's (the hook still runs there, and its replacement is dropped). Only Bash: another tool's
+      // failure goes to none of them, as before (an observer reads a result as that tool's own).
       let replaced: unknown;
       const bashFailure = input.tool_name === "Bash" && typeof said === "string" ? said : undefined;
       const droppedLine = bashFailure === undefined || remote ? undefined : droppedRootsLine(bashFailure);
@@ -1859,7 +1861,9 @@ export class BotSessionDriver implements SessionDriver {
         } catch { /* a hook never fails the call */ }
         try { this.#d.observe?.toolResult?.(this.#ctx, "Bash", bashFailure, input.tool_input); } catch { /* an observer never fails the call */ }
       }
-      const lines = input.tool_name === "Bash" ? [droppedLine, this.#elsewhereHint(input.tool_input, this.#ctx.computer), typeof said === "string" ? noNetworkHint(input.tool_input, said, true, this.#ctx.kind === "bot", remote) : undefined].filter((l): l is string => l !== undefined) : [];
+      // The dropped-roots line reaches the model once: in the added context, unless a plugin's replacement already holds it.
+      const lineInContext = droppedLine !== undefined && !(typeof replaced === "string" && replaced.includes(droppedLine)) ? droppedLine : undefined;
+      const lines = input.tool_name === "Bash" ? [lineInContext, this.#elsewhereHint(input.tool_input, this.#ctx.computer), typeof said === "string" ? noNetworkHint(input.tool_input, said, true, this.#ctx.kind === "bot", remote) : undefined].filter((l): l is string => l !== undefined) : [];
       if (!remote && (input.tool_name === "Bash" || input.tool_name === "PowerShell") && this.#d.mounts !== undefined) lines.push(...this.#d.mounts.notes(this.#ctx.sessionId));
       if (!remote && (input.tool_name === "Bash" || input.tool_name === "PowerShell") && this.#d.mountWrites !== undefined) {
         const command = (input.tool_input as { command?: unknown } | null)?.command;

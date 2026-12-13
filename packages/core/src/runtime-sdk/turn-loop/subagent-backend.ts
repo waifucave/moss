@@ -400,7 +400,8 @@ class InProcessSession implements AgentSession {
 
   /** A Bash command that exited nonzero (a failure to the runtime, its text ending `[exit N]`): the plugins' tool.after hooks see
    *  its text, as for a command that exits 0, and a replacement of the text goes back as the failure hook's `updatedToolOutput`
-   *  (as PostToolUse's). Another tool's failure goes to them no more than before. */
+   *  (as PostToolUse's). The runtime applies it to a failed Bash result, not to a thrown error, whose text is the exception's
+   *  (the hooks still run there; the replacement is dropped). Another tool's failure goes to them no more than before. */
   #pluginsAfterFailedBash(): HookCallbackMatcher {
     return {
       timeout: 600,

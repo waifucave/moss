@@ -295,3 +295,19 @@ test("a plugin's tool.after replacement of a failing Bash's text goes back as th
   expect(out).toEqual({ hookSpecificOutput: { hookEventName: "PostToolUseFailure", updatedToolOutput: "token=[redacted]\n[exit 2]" } });
   expect(await h.postToolFailure(failedCall("Bash", "nothing to hide\n[exit 2]"), "t2", signalOf())).toEqual({});
 });
+
+test("a plugin replacement that keeps the dropped-roots line shows it once; one that drops it still gets it in the added context", async () => {
+  const text = `boom\n${DROPPED}\n[exit 1]`;
+  const line = "couldn't finish checking /home/u/big";
+  const run = async (replace: (shown: string) => string) => {
+    const hooks: TurnHooks = { ...NO_HOOKS, toolAfter: async (_s, _t, _i, result) => replace(String(result)) };
+    const out = await driver(fakeMounts().m, undefined, { hooks }).d.treeHooksForTest().postToolFailure(failedCall("Bash", text), "t1", signalOf());
+    return (out as { hookSpecificOutput: { additionalContext?: string; updatedToolOutput?: string } }).hookSpecificOutput;
+  };
+  const keeps = await run((shown) => shown.replace("boom", "BOOM"));
+  expect(keeps.updatedToolOutput).toContain(line);
+  expect(keeps.additionalContext ?? "").not.toContain(line);
+  const drops = await run((shown) => shown.split("\n").filter((l) => !l.includes("MOSS")).join("\n").replace("boom", "BOOM"));
+  expect(drops.updatedToolOutput).not.toContain(line);
+  expect(drops.additionalContext).toContain(line);
+});
