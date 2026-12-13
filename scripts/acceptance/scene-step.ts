@@ -300,9 +300,18 @@ async function figureHalf(s: SceneRowCtx, k: FigureCtx): Promise<string> {
   const { cdp, capture, region, dpr } = k;
   const facts0 = { session: k.session };
   const inFrame = (js: string) => cdp.evaluate(facts0.session, js).catch(() => undefined);
+  // What the panel's frame reports as broken (its part boundary's console.error, an uncaught error, a rejected promise), kept in the
+  // frame so a panel that stops ("This part stopped.") says why in the row.
+  await inFrame(`(() => { if (window.__sceneErrs) return true; const errs = window.__sceneErrs = []; const keep = (s) => { if (errs.length < 8) errs.push(String(s).slice(0, 1200)); };
+    const ce = console.error.bind(console); console.error = (...a) => { keep(a.map((x) => (x && x.stack) ? x.stack : String(x)).join(' ')); ce(...a); };
+    addEventListener('error', (e) => keep((e.error && e.error.stack) || e.message)); addEventListener('unhandledrejection', (e) => keep((e.reason && e.reason.stack) || String(e.reason))); return true; })()`);
+  const errs = async (): Promise<string> => {
+    const v = await inFrame("JSON.stringify({ stopped: !!document.querySelector('[data-moss-stopped]'), errs: window.__sceneErrs || [] })");
+    return typeof v === "string" ? v : "(the frame didn't answer)";
+  };
   const press = async (what: string, selector: string, text: string) => {
     const at = await cdp.centerOf(facts0.session, selector, text).catch(() => undefined);
-    if (at === undefined) s.fail(`the panel has no ${what}`);
+    if (at === undefined) s.fail(`the panel has no ${what} (the panel's frame: ${await errs()})`);
     await cdp.click(facts0.session, at!.x, at!.y);
   };
   // Selected in the list, Pose mode on: the Pose bar's pins, as text.
@@ -337,8 +346,12 @@ async function figureHalf(s: SceneRowCtx, k: FigureCtx): Promise<string> {
     const barL = await poseBar();
     return `${k.boxed}; the box removed, the figure (the alpha VRM) added by scene_add_model${added2.pressed.length > 0 ? ` (${added2.pressed.join("; ")})` : ""} and loaded in the list, posed by scene_pose ("${posedL.output.slice(0, 160)}"), and the Pose bar shown for it (${barL})`;
   }
-  // Nothing selected, so Fit to view frames the whole scene: the figure.
-  await press("Fit to view button", ".moss-scene__bar button", "Fit to view");
+  // The figure selected in the list and framed by the panel's own Fit to view, as a person does, so the whole figure is in view.
+  const pick = await cdp.centerOf(facts0.session, ".moss-scene__tree [role=treeitem] .moss-scene__name", "Figure").catch(() => undefined);
+  if (pick === undefined) s.fail(`the figure has no row to select in the panel's list (the panel's frame: ${await errs()})`);
+  await cdp.click(facts0.session, pick!.x, pick!.y);
+  await sleep(600);
+  await press("Fit to view button after the figure was selected", ".moss-scene__bar button", "Fit to view");
   await sleep(1_500);
   const fr = (await cdp.evaluate(facts0.session, FACTS_JS)) as Facts;
   const rr = region(fr);
