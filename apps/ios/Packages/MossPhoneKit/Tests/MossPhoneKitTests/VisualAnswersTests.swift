@@ -133,7 +133,7 @@ final class VisualAnswersTests: XCTestCase {
         let gate = VisualPressGate()
         var opened: [String] = []
         gate.open = { opened.append($0.absoluteString) }
-        gate.press("Go") { gate.handle(.open(URL(string: "http:coast")!)) }
+        gate.press("Go") { gate.handle(.open(URL(string: "ftp://example.com/x")!)) }
         XCTAssertEqual(opened, [])
         gate.press("Mail") { gate.handle(.open(URL(string: "mailto:ann@example.com")!)) }
         XCTAssertEqual(opened, ["mailto:ann@example.com"], "a mail link opens")
@@ -144,7 +144,7 @@ final class VisualAnswersTests: XCTestCase {
         XCTAssertTrue(Markdown.isOpenable(URL(string: "mailto:ann@example.com")!))
         XCTAssertTrue(Markdown.isOpenable(URL(string: "https://example.com/x")!))
         XCTAssertFalse(Markdown.isOpenable(URL(string: "javascript:alert(1)")!))
-        XCTAssertFalse(Markdown.isOpenable(URL(string: "http:coast")!))
+        XCTAssertFalse(Markdown.isOpenable(URL(string: "ftp://example.com/x")!))
         XCTAssertFalse(Markdown.isOpenable(URL(string: "/coast")!))
         XCTAssertEqual(Markdown.host(of: URL(string: "mailto:ann@example.com?subject=x")!), "ann@example.com")
         XCTAssertEqual(Markdown.host(of: URL(string: "https://user@Example.com:8443/x")!), "example.com:8443")
