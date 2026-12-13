@@ -19,13 +19,14 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import {
   SCREEN_CONTROL_LINE_MAX, SCREEN_STREAM_LABEL, SCREEN_WINDOW_DEFAULT, SCREEN_WINDOW_MAX, ScreenControlEvent, type ScreenControlNotice, ScreenInput,
-  type ScreenDisplay, type ScreenEndReason,
+  type ScreenDisplay, type ScreenEndReason, type ScreenOs,
 } from "@waifucave/moss-protocol";
 import type { DeviceRegistry } from "../contracts/device-registry";
 import type { Link, LinkStream, LinkTransport } from "../contracts/link-transport";
 import { decodeStreamFrame, encodeStreamFrame } from "../browser/stream";
 import { ScreenAckReader } from "./ack";
-import { DEFAULT_HELPER_TIMEOUTS, HelperClient, type HelperTimeouts, type SpawnHelper } from "./helper";
+import { DEFAULT_HELPER_TIMEOUTS, HelperClient, type HelperTimeouts, type ScreenHelperStart } from "./helper";
+import { NO_DESKTOP_SESSION } from "./desktop-session";
 import { ACCESSIBILITY_OFF, PERMISSION_STOPPED, SCREEN_RECORDING_OFF, type ScreenGrants, type ScreenPermissionsAnswer } from "./permissions";
 import { FRAME_KIND, peekFrame, type FrameHead } from "./wire";
 
@@ -108,7 +109,9 @@ export const DEFAULT_SCREEN_TUNING: ScreenTuning = {
 
 export interface ScreenHostOptions {
   /** The helper to start when first needed, or why this computer has none. */
-  helper: { spawn: SpawnHelper } | { unavailable: string };
+  helper: ScreenHelperStart | { unavailable: string };
+  /** The platform this engine runs on (what `os` on the display list is read from); the process's own by default. */
+  platform?: NodeJS.Platform;
   /** The link to each viewer's device, the links going down, and the streams viewers open to this computer. */
   transport: Pick<LinkTransport, "connect" | "watch">;
   /** Device changes: a revoked device's sessions end. */
@@ -277,6 +280,12 @@ export class ScreenHost {
     return "unavailable" in this.opts.helper ? this.opts.helper.unavailable : undefined;
   }
 
+  /** The kind of computer this is, for `os` on the display list. */
+  get os(): ScreenOs {
+    const p = this.opts.platform ?? process.platform;
+    return p === "win32" ? "windows" : p === "linux" ? "linux" : "macos";
+  }
+
   /** `screen.displays`: the displays the helper lists; an empty list with a reason where there is none. */
   async displays(): Promise<{ displays: ScreenDisplay[]; reason?: string }> {
     const none = this.unavailable;
@@ -312,6 +321,15 @@ export class ScreenHost {
     const off = { screenRecording: false, accessibility: false };
     const none = this.unavailable;
     if (none !== undefined) return { available: false, reason: none, ...off };
+    // Windows and an X11 desktop have no grants to hold: both are true at once, nothing is started and nothing is raised (`ask` included).
+    // A Wayland desktop's answer is the helper's own.
+    const choice = this.opts.helper as ScreenHelperStart;
+    if (choice.os === "windows") return { available: true, screenRecording: true, accessibility: true };
+    if (choice.os === "linux") {
+      const session = await choice.desktop?.().catch(() => undefined);
+      if (session === undefined) return { available: false, reason: NO_DESKTOP_SESSION, ...off };
+      if (session.type === "x11") return { available: true, screenRecording: true, accessibility: true };
+    }
     this.busy++;
     this.clearIdle();
     try {
@@ -578,6 +596,8 @@ export class ScreenHost {
     if ("unavailable" in choice) return Promise.reject(new ScreenError("unavailable", choice.unavailable));
     const up = (async (): Promise<HelperClient> => {
       let client: HelperClient | undefined;
+      // Linux: the helper is started in the desktop session that is there now, and none is a plain refusal.
+      if (choice.desktop !== undefined && (await choice.desktop().catch(() => undefined)) === undefined) throw new ScreenError("unavailable", NO_DESKTOP_SESSION);
       try {
         client = new HelperClient(
           choice.spawn,

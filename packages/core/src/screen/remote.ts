@@ -12,7 +12,7 @@
 // dropped until the next keyframe (B is told with an ack, bit 0, and the dropped frames are acknowledged so B's window
 // moves). When A's link to B goes down, the app's view hears a failed `ended` frame.
 import { z } from "zod";
-import { ScreenControlEvent, ScreenControlNotice, ScreenInput, ScreenDisplay, SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_REMOTE_ATTACH_MS, SCREEN_CONTROL_LABEL, SCREEN_STREAM_LABEL, SCREEN_CONTROL_LINE_MAX } from "@waifucave/moss-protocol";
+import { ScreenControlEvent, ScreenControlNotice, ScreenInput, ScreenDisplay, ScreenOs, SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_REMOTE_ATTACH_MS, SCREEN_CONTROL_LABEL, SCREEN_STREAM_LABEL, SCREEN_CONTROL_LINE_MAX } from "@waifucave/moss-protocol";
 import { randomBytes } from "node:crypto";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkStream, LinkTransport } from "../contracts/link-transport";
@@ -145,11 +145,12 @@ export class ScreenRemote {
   }
 
   /** The displays of `computer`, as it lists them. */
-  async displays(computer: string): Promise<{ displays: z.infer<typeof ScreenDisplay>[]; reason?: string }> {
+  async displays(computer: string): Promise<{ displays: z.infer<typeof ScreenDisplay>[]; reason?: string; os?: ScreenOs }> {
     const result = await this.call(computer, "screen.displays", {});
-    const parsed = z.object({ displays: z.array(ScreenDisplay).max(64), reason: z.string().max(256).optional() }).safeParse(result);
+    const parsed = z.object({ displays: z.array(ScreenDisplay).max(64), reason: z.string().max(256).optional(), os: ScreenOs.optional() }).safeParse(result);
     if (!parsed.success) throw new ScreenRemoteError("failed", `${computer} answered the displays in a form this one doesn't read`);
-    return parsed.data.reason === undefined ? { displays: parsed.data.displays } : { displays: parsed.data.displays, reason: parsed.data.reason };
+    const { displays, reason, os } = parsed.data;
+    return { displays, ...(reason !== undefined ? { reason } : {}), ...(os !== undefined ? { os } : {}) };
   }
 
   /** Starts watching `computer`'s `display`: B's answer, its stream taken, its control stream opened. The app view then `attach`es. */

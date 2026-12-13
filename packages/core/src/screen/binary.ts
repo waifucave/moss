@@ -3,20 +3,26 @@
 // `com.waifucave.moss.screen.dev` and its display name "MOSS Screen Dev"; native/screen), which alone holds the two macOS grants (Screen
 // Recording, Accessibility). `bundledScreenBinary` is the ONE place that says where the app sits; nothing else assumes the folder.
 // Today that is beside the engine's own executable, with the executable's links resolved first, the way `links/sidecar-binary.ts`
-// finds `moss-link`. Never from the environment or the PATH. An engine run from source (its executable is Bun) has none, and
-// Windows and Linux have no helper yet: each says so, and the screen calls answer with that reason.
+// finds `moss-link`. Never from the environment or the PATH. An engine run from source (its executable is Bun) has none.
+// Per OS: macOS `<engine's folder>/MOSS Screen.app/Contents/MacOS/moss-screen`; Windows `<engine's folder>\moss-screen.exe`; Linux
+// `<engine's folder>/moss-screen`. A missing file says "the screen helper isn't installed with this program".
 //
-// The start is the spawn trampoline on the plugin Bun (`process.ts`). When either is missing the helper is unavailable, with a plain
-// reason, and the program is never started any other way: a start by the engine itself would put the grants on the engine.
+// On macOS the start is the spawn trampoline on the plugin Bun (`process.ts`). When either is missing the helper is unavailable, with
+// a plain reason, and the program is never started any other way there: a start by the engine itself would put the grants on the
+// engine. Windows and Linux have no grants to put anywhere, so the engine starts the helper directly as its own child.
 import { existsSync, realpathSync } from "node:fs";
 import { dirname, join, posix, win32 } from "node:path";
 import { resolveMossHome } from "../moss-dir";
 import { checkRunFiles, sha256Hex } from "../plugin-host/run-file";
 import { SPAWN_TRAMPOLINE_FILE, SPAWN_TRAMPOLINE_SOURCE } from "../registry/plugin-fence";
 import { ensurePluginRunFiles, pluginBun } from "../registry/plugin-run";
-import type { SpawnHelper } from "./helper";
+import { NO_DESKTOP_SESSION, readDesktopSession, type DesktopSession } from "./desktop-session";
+import type { ScreenHelperStart } from "./helper";
 import { HELPER_RUNTIME_MISSING } from "./permissions";
-import { spawnHelperProcess, type HelperLaunch } from "./process";
+import { spawnHelperDirect, spawnHelperProcess, windowsHelperEnv, type HelperLaunch } from "./process";
+
+const NOT_INSTALLED = "the screen helper isn't installed with this program";
+const NO_HELPER_HERE = "screen control isn't on this kind of computer";
 
 export function screenBinaryName(platform: NodeJS.Platform = process.platform): string {
   return platform === "win32" ? "moss-screen.exe" : "moss-screen";
@@ -33,10 +39,12 @@ export function bundledScreenBinary(
   const platform = o.platform ?? process.platform;
   const path = platform === "win32" ? win32 : posix;
   const real = (o.realpath ?? realpathSync)(o.execPath ?? process.execPath);
+  // Windows and Linux: the executable itself, beside the engine's.
+  if (platform !== "darwin") return path.join(path.dirname(real), screenBinaryName(platform));
   return path.join(path.dirname(real), SCREEN_APP_NAME, "Contents", "MacOS", screenBinaryName(platform));
 }
 
-export type ScreenHelperChoice = { spawn: SpawnHelper } | { unavailable: string };
+export type ScreenHelperChoice = ScreenHelperStart | { unavailable: string };
 
 export interface ScreenHelperOptions {
   platform?: NodeJS.Platform;
@@ -47,6 +55,10 @@ export interface ScreenHelperOptions {
   mossHome?: string;
   /** What starts the helper (the plugin Bun and the trampoline), asked at each start; throws when either is missing. Tests give theirs. */
   launch?: () => HelperLaunch;
+  /** Linux: the desktop session now (the user manager's variables); tests give theirs. */
+  desktop?: () => Promise<DesktopSession | undefined>;
+  /** Windows: the engine's environment SystemRoot is taken from. */
+  env?: Readonly<Record<string, string | undefined>>;
 }
 
 /** The plugin Bun and the trampoline, as `ensurePluginRunFiles` lays them out in the run folder. Throws (with the plain reason) when either is missing. */
@@ -66,14 +78,30 @@ export function helperLaunchFor(mossHome: string = resolveMossHome()): HelperLau
 /** The helper this computer has, or why it has none. */
 export function screenHelperFor(o: ScreenHelperOptions = {}): ScreenHelperChoice {
   const platform = o.platform ?? process.platform;
-  if (platform !== "darwin") return { unavailable: platform === "win32" ? "screen control isn't on Windows yet" : "screen control isn't on Linux yet" };
+  if (platform !== "darwin" && platform !== "win32" && platform !== "linux") return { unavailable: NO_HELPER_HERE };
   let binary: string;
   try {
     binary = bundledScreenBinary({ platform, ...(o.execPath !== undefined ? { execPath: o.execPath } : {}), ...(o.realpath !== undefined ? { realpath: o.realpath } : {}) });
   } catch {
-    return { unavailable: "the screen helper isn't installed with this program" };
+    return { unavailable: NOT_INSTALLED };
   }
-  if (!(o.exists ?? existsSync)(binary)) return { unavailable: "the screen helper isn't installed with this program" };
+  if (!(o.exists ?? existsSync)(binary)) return { unavailable: NOT_INSTALLED };
+  if (platform === "win32") {
+    return { os: "windows", spawn: (io) => spawnHelperDirect(binary, io, "win32", windowsHelperEnv(o.env)) };
+  }
+  if (platform === "linux") {
+    // The session is read when the helper is about to start (`desktop`, awaited by the host), and the helper gets its seven variables.
+    let session: DesktopSession | undefined;
+    const read = o.desktop ?? (() => readDesktopSession());
+    return {
+      os: "linux",
+      desktop: async () => (session = await read()),
+      spawn: (io) => {
+        if (session === undefined) throw new Error(NO_DESKTOP_SESSION);
+        return spawnHelperDirect(binary, io, "linux", session.env);
+      },
+    };
+  }
   // The plugin runtime is looked for when the helper is first needed: a missing one makes the start throw, which is said as "unavailable".
   return { spawn: (io) => spawnHelperProcess(binary, io, (o.launch ?? (() => helperLaunchFor(o.mossHome)))()) };
 }

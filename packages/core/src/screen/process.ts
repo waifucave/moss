@@ -5,9 +5,13 @@
 // `spawn.mjs`) on the plugin Bun: the trampoline replaces itself with the helper (`posix_spawn` with `POSIX_SPAWN_SETEXEC`) with
 // the engine's responsibility disclaimed, so the helper is its own responsible process, MOSS Screen, and holds the macOS grants
 // (Screen Recording, Accessibility) itself; the engine holds neither. The pid stays the one the engine started, the wire stays on
-// stdin and stdout, and the stop and the kill below reach the helper. There is no direct start of the helper: a helper started
+// stdin and stdout, and the stop and the kill below reach the helper. On macOS there is no direct start of the helper: a helper started
 // by the engine itself would be judged as the engine.
-import { dirname } from "node:path";
+//
+// On Windows and Linux there is no such responsibility to hand over (nothing there is granted to a program by who started it), so
+// the engine starts the helper directly as its own child (`spawnHelperDirect`): the wire on its three descriptors, no shell, no
+// window. The child ends with the engine: on Windows it stays inside the engine's job object, on Linux inside its unit's group.
+import { dirname, posix, win32 } from "node:path";
 import type { HelperExit, HelperIo, HelperProcess } from "./helper";
 
 /** What starts the helper through the trampoline: the plugin Bun and the trampoline's run file. */
@@ -29,6 +33,32 @@ export function trampolineCommand(binary: string, launch: HelperLaunch): { argv:
   };
 }
 
+/** What the helper started directly gets as its environment, and where it starts. */
+export interface DirectStart {
+  env: Record<string, string>;
+  cwd: string;
+  /** No console window on Windows. */
+  windowsHide: boolean;
+}
+
+/** The variables a helper started on Windows gets: SystemRoot and nothing else. Media Foundation and DXGI load their parts from
+ *  the system folder through it; no row has shown a need for another variable, and one is added here only when a row does. */
+export function windowsHelperEnv(env: Readonly<Record<string, string | undefined>> = process.env): Record<string, string> {
+  return { SystemRoot: env.SystemRoot ?? env.SYSTEMROOT ?? env.windir ?? "C:\\Windows" };
+}
+
+/** The command that starts the helper at `binary` directly: its own file is the whole argv, `env` is its whole environment, and its
+ *  folder is the one it sits in. A pure function: it starts nothing. */
+export function directCommand(binary: string, platform: "win32" | "linux", env: Record<string, string>): { argv: string[] } & DirectStart {
+  return { argv: [binary], env, cwd: platform === "win32" ? win32.dirname(binary) : posix.dirname(binary), windowsHide: platform === "win32" };
+}
+
+/** Starts the helper at `binary` as the engine's own child (Windows and Linux only; never on macOS). Throws when it can't start. */
+export function spawnHelperDirect(binary: string, io: HelperIo, platform: "win32" | "linux", env: Record<string, string>): HelperProcess {
+  const c = directCommand(binary, platform, env);
+  return spawnProcess(c.argv, io, HELPER_KILL_AFTER_MS, { env: c.env, cwd: c.cwd, windowsHide: c.windowsHide });
+}
+
 /** How long a helper told to stop (SIGTERM) has to exit before it is killed (SIGKILL): it may be letting go of what a viewer held
  *  down, but a helper stuck with its capture running must never stay up. */
 export const HELPER_KILL_AFTER_MS = 2000;
@@ -41,8 +71,8 @@ export function spawnHelperProcess(binary: string, io: HelperIo, launch: HelperL
 
 /** The process behind `spawnHelperProcess`, by its command line (tests start a stand-in): `kill()` sends SIGTERM and, if the
  *  process hasn't exited `killAfterMs` later, SIGKILL. `start` is the process's environment (empty by default) and folder. */
-export function spawnProcess(argv: string[], io: HelperIo, killAfterMs: number = HELPER_KILL_AFTER_MS, start: { env?: Record<string, string>; cwd?: string } = {}): HelperProcess {
-  const proc = Bun.spawn(argv, { stdin: "pipe", stdout: "pipe", stderr: "ignore", env: start.env ?? {}, ...(start.cwd !== undefined ? { cwd: start.cwd } : {}) });
+export function spawnProcess(argv: string[], io: HelperIo, killAfterMs: number = HELPER_KILL_AFTER_MS, start: { env?: Record<string, string>; cwd?: string; windowsHide?: boolean } = {}): HelperProcess {
+  const proc = Bun.spawn(argv, { stdin: "pipe", stdout: "pipe", stderr: "ignore", env: start.env ?? {}, ...(start.cwd !== undefined ? { cwd: start.cwd } : {}), ...(start.windowsHide === true ? { windowsHide: true } : {}) });
   let ended = false;
   const finish = (exit: HelperExit): void => {
     if (ended) return;

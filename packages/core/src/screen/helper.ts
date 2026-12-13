@@ -2,7 +2,8 @@
 // `ready`, sends control messages, hands its video frames and events to the host, and says when the helper is gone.
 // It knows nothing of viewers or links.
 import { z } from "zod";
-import { ScreenDisplay } from "@waifucave/moss-protocol";
+import { ScreenDisplay, type ScreenOs } from "@waifucave/moss-protocol";
+import type { DesktopSession } from "./desktop-session";
 import { PERMISSION_STOPPED, type ScreenGrants } from "./permissions";
 import { encodeControl, WIRE_CONTROL, WIRE_VIDEO, WireBroken, WireReader } from "./wire";
 
@@ -24,6 +25,16 @@ export interface HelperProcess {
 
 /** Starts a helper process (the real one is `spawnHelperProcess`; a test starts an in-memory one). */
 export type SpawnHelper = (io: HelperIo) => HelperProcess;
+
+/** What the engine knows of the helper it can start: how to start it, which kind of computer it is on, and (Linux) the desktop session it
+ *  is started in. */
+export interface ScreenHelperStart {
+  spawn: SpawnHelper;
+  /** The kind of computer; a choice without one is a Mac's. */
+  os?: ScreenOs;
+  /** Linux: reads the desktop session now (the helper is started in it); `undefined` when no one is signed in to a desktop. */
+  desktop?: () => Promise<DesktopSession | undefined>;
+}
 
 export interface HelperHandlers {
   /** One video message: exactly one stream frame, as the helper wrote it. */

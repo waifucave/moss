@@ -137,6 +137,10 @@ export const ScreenDisplay = z.object({
 });
 export type ScreenDisplay = z.infer<typeof ScreenDisplay>;
 
+/** Which kind of computer a screen belongs to: its viewers name the modifier keys by it (Ctrl, Alt, Win or Super on Windows and Linux; ⌃ ⌥ ⌘ on a Mac). */
+export const ScreenOs = z.enum(["macos", "windows", "linux"]);
+export type ScreenOs = z.infer<typeof ScreenOs>;
+
 const Point = z.number().finite().min(-1_000_000).max(1_000_000);
 const Button = z.enum(["left", "right", "middle"]);
 const Modifier = z.enum(["shift", "control", "option", "command"]);
@@ -176,7 +180,7 @@ export const SCREEN_LINK_METHODS = {
   screenDisplays: defineMethod({
     name: "screen.displays", owner: "L", roles: ["remote", "peer"], noSessions: true,
     params: z.object({}),
-    result: z.object({ displays: z.array(ScreenDisplay).max(64), /** Why the list is empty, when it is empty for a reason. */ reason: utf16(256).optional() }),
+    result: z.object({ displays: z.array(ScreenDisplay).max(64), /** Why the list is empty, when it is empty for a reason. */ reason: utf16(256).optional(), /** The computer's own kind, from the engine's platform; a computer that doesn't say is read as a Mac. */ os: ScreenOs.optional() }),
     doc: "This computer's displays another of the person's devices may watch.",
   }),
   screenWatch: defineMethod({
@@ -236,7 +240,7 @@ export const SCREEN_REMOTE_METHODS = {
   screenRemoteDisplays: defineMethod({
     name: "screen.remote.displays", owner: "L", roles: ["app"], userOnly: true,
     params: z.object({ computer: RemoteComputer }),
-    result: z.object({ displays: z.array(ScreenDisplay).max(64), reason: utf16(256).optional() }),
+    result: z.object({ displays: z.array(ScreenDisplay).max(64), reason: utf16(256).optional(), os: ScreenOs.optional() }),
     doc: "The displays of another of the person's computers, asked through this one (the app's own engine).",
   }),
   screenRemoteWatch: defineMethod({
