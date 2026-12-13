@@ -47,6 +47,8 @@ public actor FakeEngineClient: EngineClient {
         /// Paired; Alpha's conversation (and MOSS Code's session c2) holds replies with interface: the desktop
         /// gallery's table and chart, form, calculator and a block that can't be drawn, and last a choice to press.
         case visualReply
+        /// Paired; Alpha's conversation holds four notes about commands that waited for the person: allowed, finished (exit 0 and 2) and declined.
+        case approvals
         /// Paired; the computer shares its two displays (Settings, Screen): still pictures, the pointer and its shape.
         case screenShare
     }
@@ -142,6 +144,10 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             conversations["s_alpha"] = SampleData.visualConversation(role: .bot)
             conversations["c2"] = SampleData.visualConversation(role: .agent)
+        case .approvals:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = SampleData.approvalConversation()
         case .screenShare:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []

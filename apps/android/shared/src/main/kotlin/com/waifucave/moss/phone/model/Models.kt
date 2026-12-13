@@ -93,6 +93,8 @@ data class ChatMessage(
     /** An agent's report: the agent's session id, and its backend when the event or another one of the same agent says it. */
     val agent: String? = null,
     val backend: String? = null,
+    /** A note about a command that waited for the person (`role == note`): how it stands, drawn as the person's own sentence and the command below it; `text` stays the note's label and words, for a phone that can't read it. */
+    val approval: CommandApproval? = null,
 ) {
     companion object {
         /** "Codex finished", "Codex needs sign-in"; with no end (an agent's message while it works), the name alone. */

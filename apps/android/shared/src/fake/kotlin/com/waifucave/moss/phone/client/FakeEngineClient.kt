@@ -58,6 +58,8 @@ class FakeEngineClient(
         browserTab,
         /** Paired; the computer shares its two displays (Settings, Screen): still pictures, the pointer and its shape. */
         screenShare,
+        /** Paired; Alpha's conversation holds four notes about commands that waited for the person: allowed, finished (exit 0 and 2) and declined. */
+        approvals,
     }
 
     class Failure(message: String) : Exception(message)
@@ -123,6 +125,7 @@ class FakeEngineClient(
                 conversations["s_alpha"] = SampleData.visualConversation(MessageRole.bot).toMutableList()
                 conversations["c2"] = SampleData.visualConversation(MessageRole.agent).toMutableList()
             }
+            Scenario.approvals -> conversations["s_alpha"] = SampleData.approvalConversation().toMutableList()
             Scenario.cardStates -> {
                 // The first card ran out of time; the third one is answered on another device.
                 val i = cardList.indexOfFirst { it.id == "card_0a1b2c3d" }

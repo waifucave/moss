@@ -131,10 +131,15 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// An agent's report: the agent's session id, and its backend when the event or another one of the same agent says it.
     public var agent: String?
     public var backend: String?
+    /// A note about a command that waited for the person (`role == .note`): how it stands, drawn as the person's own
+    /// sentence and the command below it; `text` stays the note's label and words, for a phone that can't read it.
+    public var approval: CommandApproval?
     public init(id: String, role: MessageRole, text: String, at: Int64, device: String? = nil, file: ChatFile? = nil,
-                question: AskedQuestion? = nil, answersQuestion: String? = nil, title: String? = nil, agent: String? = nil, backend: String? = nil) {
+                question: AskedQuestion? = nil, answersQuestion: String? = nil, title: String? = nil, agent: String? = nil, backend: String? = nil,
+                approval: CommandApproval? = nil) {
         self.id = id; self.role = role; self.text = text; self.at = at; self.device = device; self.file = file
         self.question = question; self.answersQuestion = answersQuestion; self.title = title; self.agent = agent; self.backend = backend
+        self.approval = approval
     }
 }
 

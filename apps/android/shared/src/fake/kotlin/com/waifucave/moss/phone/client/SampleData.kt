@@ -118,6 +118,27 @@ object SampleData {
     private fun fenced(program: String) = "```openui-lang\n$program\n```"
 
     /** A conversation whose replies draw interface; `role` is the replies' (a bot's or a coding agent's). */
+    /**
+     * Four "Command approval" notes as the engine's log has them (the structured `approval`; the label and words are the ones
+     * written for the bot, which the phone doesn't show): allowed, finished with exit 0, finished with exit 2, declined.
+     */
+    fun approvalConversation(): List<ChatMessage> {
+        fun note(id: String, at: Long, approval: CommandApproval) =
+            ChatMessage(id, MessageRole.note, "Command approval: Approved: run it now; this approval is for exactly this command.", at, approval = approval)
+        return listOf(
+            ChatMessage("a1", MessageRole.user, "Install ffmpeg, then build the site and push it.", ago(900)),
+            ChatMessage("a2", MessageRole.bot, "I need your OK to install ffmpeg first.", ago(890)),
+            note("a3", ago(850), CommandApproval(CommandApproval.Outcome.Allowed, command = "brew install ffmpeg")),
+            note("a4", ago(700), CommandApproval(CommandApproval.Outcome.Finished, exitCode = 0, command = "brew install ffmpeg")),
+            ChatMessage("a5", MessageRole.bot, "ffmpeg is in. Building the site now.", ago(690)),
+            note("a6", ago(500), CommandApproval(CommandApproval.Outcome.Finished, exitCode = 2,
+                command = "npm run build -- --config ./site/config.production.json --out ./dist --clean --minify --sourcemap --report ./reports/build-report.html")),
+            ChatMessage("a7", MessageRole.bot, "The build failed. I would like to push what is there anyway.", ago(480)),
+            note("a8", ago(300), CommandApproval(CommandApproval.Outcome.Declined, command = "git push --force origin main")),
+            ChatMessage("a9", MessageRole.bot, "Understood, I will leave it unpushed.", ago(290)),
+        )
+    }
+
     fun visualConversation(role: MessageRole): List<ChatMessage> = listOf(
         ChatMessage("v1", MessageRole.user, "Which weekend in May is best for the coast? Then help me book it.", ago(900)),
         ChatMessage("v2", role, "Here are the three May weekends side by side:\n\n${fenced(visualTrip)}\n\nMay 17 has the most sun and the least rain. When you've picked, fill this in:\n\n${fenced(visualForm)}", ago(880)),
