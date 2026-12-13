@@ -328,9 +328,9 @@ const stackingStory = (id: string, title: string, menu: string, panels: string[]
 });
 PANEL_BAR.push(
   stackingStory("own-panels-corner-office-1024", "Office menu over the session corner, Sheets open", "Office", ["office#sheets"], "Sheets", OWN_PANEL_PLUGINS.slice(0, 2)),
-  // Creative alone, as the creative acceptance job installs it: with Office too and none of their panels open, the bar at 1024 with Files open
-  // holds only Other panels, so there would be no Creative button to press.
-  stackingStory("own-panels-corner-creative-1024", "Creative menu over the session corner, Files open", "Creative", ["files"], "Files", OWN_PANEL_PLUGINS.slice(1, 2)),
+  // Creative's panels at 1024 with only Files open (the creative acceptance's Design row closes its other panels first): no panel of
+  // Creative's is open, so the bar has room for no plugin button and Creative's panels are in Other panels, whose menu opens over the corner.
+  stackingStory("own-panels-corner-creative-1024", "Other panels menu (Creative's panels) over the session corner, Files open", "Other panels", ["files"], "Files", OWN_PANEL_PLUGINS.slice(1, 2)),
 );
 
 export const screenStories: Story[] = [
