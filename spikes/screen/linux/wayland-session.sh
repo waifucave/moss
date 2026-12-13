@@ -42,7 +42,7 @@ sock="$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock 2>/dev/null | head -1)"
   while true; do
     i=$(( (i + 37) % 256 ))
     swaymsg -s "$sock" output HEADLESS-1 bg "$(printf '#%02x%02x%02x' $i $(( (i * 3) % 256 )) $(( 255 - i )))" solid_color >/dev/null 2>&1
-    sleep 0.05
+    sleep 0.5
   done
 ) &
 painter=$!
@@ -50,7 +50,8 @@ pids+=($painter)
 
 if swaymsg -s "$sock" -t get_outputs 2>/dev/null | grep -q '"name": "HEADLESS-1"'; then row sway_output_headless1 true; else row sway_output_headless1 false; fi
 swaymsg -s "$sock" output HEADLESS-1 bg '#223344' solid_color >/dev/null 2>&1 && row sway_ipc true || row sway_ipc false
-sleep 2
+swaymsg -s "$sock" output HEADLESS-1 enable >/dev/null 2>&1; swaymsg -s "$sock" output HEADLESS-1 dpms on >/dev/null 2>&1
+sleep 3
 
 xdpw=/usr/libexec/xdg-desktop-portal-wlr
 [ -x "$xdpw" ] || xdpw="$(dpkg -L xdg-desktop-portal-wlr | grep -E 'xdg-desktop-portal-wlr$' | grep -v share | head -1)"
@@ -59,7 +60,8 @@ sleep 1
 portal=/usr/libexec/xdg-desktop-portal
 [ -x "$portal" ] || portal="$(dpkg -L xdg-desktop-portal | grep -E 'bin/xdg-desktop-portal$|libexec/xdg-desktop-portal$' | head -1)"
 start portal "$portal" -r -v
-sleep 2
+swaymsg -s "$sock" output HEADLESS-1 enable >/dev/null 2>&1; swaymsg -s "$sock" output HEADLESS-1 dpms on >/dev/null 2>&1
+sleep 3
 
 timeout 120 python3 "$here/portal_probe.py" || row portal_screencast "false (can't run: client exited $?)"
 tails
