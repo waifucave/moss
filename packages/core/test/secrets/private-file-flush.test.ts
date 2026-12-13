@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { setWindowsAclForTests, writePrivateFile, type PrivateFileDeps } from "../../src/secrets/private-file";
+import { drainPrivateWrites, privateWritesInFlight, setWindowsAclForTests, withSecretsLock, writePrivateFile, type PrivateFileDeps } from "../../src/secrets/private-file";
 
 // The flushes of a secret's write do not hold the engine's event loop: a slow disk (an fsync that waits on the
 // journal for seconds) leaves timers, sockets and hellos running while the write waits. What a unit row can show:
@@ -125,5 +125,48 @@ describe("the secrets module's flushes", () => {
     const calls = store.split("\n").filter((l) => l.includes("flushFile(") && !l.includes("import"));
     expect(calls.length).toBeGreaterThan(0);
     for (const l of calls) expect(l).toContain("await flushFile(");
+  });
+});
+
+describe("a stop waits for the writes under way", () => {
+  test("with nothing under way the drain answers at once, with no wait", () => {
+    expect(privateWritesInFlight()).toBe(0);
+    expect(drainPrivateWrites(1000)).toBeUndefined();
+  });
+
+  test("a write under way when the drain starts is on disk when the drain answers true", async () => {
+    const h = home();
+    const target = join(h, "x.bin");
+    const writing = writePrivateFile(target, "dummy-value", { beforeFlush: () => nap(150) });
+    expect(privateWritesInFlight()).toBeGreaterThan(0);
+    expect(await drainPrivateWrites(5000)).toBe(true);
+    expect(readFileSync(target, "utf8")).toBe("dummy-value");
+    expect(privateWritesInFlight()).toBe(0);
+    await writing;
+  });
+
+  test("the drain waits for a write the held lock starts after the first one ends (an index, then its copy)", async () => {
+    const h = home();
+    const held = withSecretsLock(join(h, "run", "x.lock"), async () => {
+      await writePrivateFile(join(h, "a.bin"), "one", { beforeFlush: () => nap(80) });
+      await writePrivateFile(join(h, "b.bin"), "two", { beforeFlush: () => nap(80) });
+    });
+    await nap(10);
+    expect(await drainPrivateWrites(5000)).toBe(true);
+    expect(readFileSync(join(h, "a.bin"), "utf8")).toBe("one");
+    expect(readFileSync(join(h, "b.bin"), "utf8")).toBe("two");
+    await held;
+  });
+
+  test("past its bound the drain answers false, and the write still finishes after", async () => {
+    const h = home();
+    const target = join(h, "x.bin");
+    const writing = writePrivateFile(target, "dummy-value", { beforeFlush: () => nap(400) });
+    const started = Date.now();
+    expect(await drainPrivateWrites(50)).toBe(false);
+    expect(Date.now() - started).toBeLessThan(350);
+    await writing;
+    expect(readFileSync(target, "utf8")).toBe("dummy-value");
+    expect(privateWritesInFlight()).toBe(0);
   });
 });

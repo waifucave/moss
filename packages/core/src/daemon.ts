@@ -129,6 +129,7 @@ import { bunRunner } from "./platform/login/live";
 declare const __MOSS_TEST_BUILD__: string | false | undefined;
 import { claimDaemonChildren } from "./platform/daemon-children";
 import { MossSecretStore, KeychainValues, memoryVault, openMossSecretStore, secretStoreWarning } from "./secrets/moss-secret-store";
+import { drainPrivateWrites, privateWritesInFlight } from "./secrets/private-file";
 import { defaultDeviceName, openOnBroker, startDaemonLinks, type DaemonLinks, type DaemonLinksInput } from "./ipc/device-links";
 import { testBuildLinks } from "./ipc/test-build-links";
 import { mailRelaysOf, PluginRelayMailbox } from "./sync/relay-mailbox";
@@ -409,6 +410,8 @@ export function sessionPermissionDirs(home: string, primary: string, trust: Pick
 
 /** How long the stop waits for the links, node and bot side to finish starting before it closes what has started. */
 const PARTS_STOP_WAIT_MS = 5_000;
+/** How long the stop waits for the secret store's writes under way before it closes the stores (inside `STOP_BUDGET_MS`). */
+const STORE_WRITES_STOP_WAIT_MS = 3_000;
 
 /** The whole stop's bound when the process then ends (a quit, a signal): its drains (the runtime's sessions, the
  *  embedded host, the bot side and the links) are each bounded, and this bounds them together, so a daemon that is
@@ -6461,7 +6464,17 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         : tracked("the bots' socket disks", socketDisks.shutdown())
           .catch((err: unknown) => { console.error(`[socket-disk] detaching at stop failed: ${(err as Error)?.name ?? "unknown"}`); })
           .then(() => console.error(`[stop] the bots' socket disks detached (${since()})`));
+      // The secret store's writes still under way (their flushes wait on the disk off the JS thread) end before the stores
+      // close and the lock goes, so a secret written just before the stop is on disk after it; bounded, and said when cut off.
+      // Nothing under way: no wait, and the stop stays synchronous.
       const closeRest = (): void | Promise<void> => {
+        const writes = drainPrivateWrites(STORE_WRITES_STOP_WAIT_MS);
+        if (writes === undefined) return closeStores();
+        return tracked("the secret store's writes in flight", writes).then((done) => {
+          if (!done) console.error(`[stop] the secret store still had ${privateWritesInFlight()} write(s) under way after ${STORE_WRITES_STOP_WAIT_MS} ms: the stop goes on without them (each file keeps its previous whole copy)`);
+        }).then(closeStores);
+      };
+      const closeStores = (): void | Promise<void> => {
         console.error(`[stop] closing the stores (${since()})`);
         dispatchChildren?.stop();
         usage?.close();

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isContractError } from "../../contracts/common";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
+import type { Secret, SecretMeta, SecretRef } from "../../contracts/secret-store";
 import { FileDeviceRegistry } from "../../devices/registry";
 import { fromBase64Url, toBase64Url } from "../../identity/bytes";
 import { decode, encode } from "../codec";
@@ -29,8 +30,17 @@ afterEach(async () => {
   cleanup = [];
 });
 
-async function device(net: MemoryNetwork, name: string, opts: { hs?: FakeHandshake; rendezvous?: MemoryRendezvous; account?: string; kind?: "phone"; os?: "ios" | "android"; app?: "moss" | "code"; rewriteHello?: (device: Record<string, unknown>) => void; clockOffsetMs?: number } = {}) {
-  const store = new MemorySecretStore();
+/** A store whose writes of some items wait until `slowSet` lets them go (a disk slow to flush): the write lands after. */
+class SlowSecretStore extends MemorySecretStore {
+  constructor(private readonly slowSet: (ref: SecretRef) => Promise<void> | undefined) { super(); }
+  override async set(ref: SecretRef, value: string | Secret, opts: { synced?: boolean } = {}): Promise<SecretMeta> {
+    await this.slowSet(ref);
+    return super.set(ref, value, opts);
+  }
+}
+
+async function device(net: MemoryNetwork, name: string, opts: { hs?: FakeHandshake; rendezvous?: MemoryRendezvous; account?: string; kind?: "phone"; os?: "ios" | "android"; app?: "moss" | "code"; rewriteHello?: (device: Record<string, unknown>) => void; clockOffsetMs?: number; slowSet?: (ref: SecretRef) => Promise<void> | undefined } = {}) {
+  const store = opts.slowSet ? new SlowSecretStore(opts.slowSet) : new MemorySecretStore();
   const key = await DeviceKey.loadOrCreate(store);
   const registry = await FileDeviceRegistry.open({ home: mkdtempSync(join(tmpdir(), "moss-h-pair-")), key, clock, self: { name, os: opts.os ?? "macos", ...(opts.kind ? { kind: opts.kind } : {}), ...(opts.app ? { app: opts.app } : {}) } });
   const wire = opts.rewriteHello ? rewritingHello(net.endpoint(key.publicKey), opts.rewriteHello) : net.endpoint(key.publicKey);
@@ -128,6 +138,49 @@ async function waitFor(cond: () => boolean, ms = 3000): Promise<void> {
 }
 
 describe("pairing", () => {
+  // The store's writes wait on the disk while the engine serves requests, and the device is in the lists from the add on:
+  // the person can remove it while its pair's items are still being written. Both ways the finish runs: from the confirm
+  // (the other side confirmed first) and from the reader of the other side's confirm (this side confirmed first).
+  for (const order of ["the confirm", "the other side's confirm"] as const) {
+    test(`a device removed while its pairing is being written down (finished by ${order}): the pairing ends refused, no pair is recorded, the items it wrote are gone, nothing is left unhandled`, async () => {
+      const unhandled: unknown[] = [];
+      const onUnhandled = (e: unknown) => { unhandled.push(e); };
+      process.on("unhandledRejection", onUnhandled);
+      cleanup.push(() => { process.off("unhandledRejection", onUnhandled); });
+      const net = new MemoryNetwork();
+      const a = await device(net, "Studio");
+      let reached!: () => void, release!: () => void;
+      const writing = new Promise<void>((r) => { reached = r; });
+      const gate = new Promise<void>((r) => { release = r; });
+      const b = await device(net, "Laptop", { slowSet: (ref) => (ref.name.startsWith("pair:") ? (reached(), gate) : undefined) });
+      const w = await toWords(a, b);
+      let bConfirm: Promise<unknown>;
+      if (order === "the confirm") {
+        // A confirms first (its confirm returns once sent: it has not heard B's yet), and its confirm reaches B before B's own.
+        await a.pairing.confirm(w.id, w.hostWords, { terminal: true });
+        await Bun.sleep(30);
+        bConfirm = b.pairing.confirm(w.id, w.joinerWords, { terminal: true }).then(() => "finished", (e: unknown) => e);
+      } else {
+        bConfirm = b.pairing.confirm(w.id, w.joinerWords, { terminal: true }).then(() => "finished", (e: unknown) => e);
+        expect(await bConfirm).toBe("finished"); // sent; B finishes when A's confirm arrives
+        void a.pairing.confirm(w.id, w.hostWords, { terminal: true }).catch(() => undefined);
+      }
+      await writing;
+      // B lists A already (the add came first); the person removes it while the pair's items are being written.
+      expect(b.registry.get(a.key.id)?.revokedAt).toBeUndefined();
+      await b.registry.revoke(a.key.id);
+      release();
+      await waitFor(() => b.pairing.get(w.id)?.status === "failed");
+      const outcome = await bConfirm;
+      if (order === "the confirm") expect(isContractError(outcome) && outcome.code === "refused").toBe(true);
+      expect(b.pairing.get(w.id)?.error).toBe("the device was removed while its pairing was being written down");
+      expect(b.registry.pairs()).toEqual([]);
+      expect((await b.store.list({ kind: "device" })).map((m) => m.ref.name).filter((n) => n.startsWith("pair:"))).toEqual([]);
+      await Bun.sleep(20);
+      expect(unhandled).toEqual([]);
+    });
+  }
+
   test("by QR: the same four words, both confirm, each adds the other; the pair's credential is saved and registered", async () => {
     const hs = startFakeHandshake();
     cleanup.push(() => hs.stop());

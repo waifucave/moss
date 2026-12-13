@@ -329,6 +329,8 @@ export interface MossSecretStoreOptions {
   askKeyring?: () => Promise<KeyringAsk | "not-needed">;
   /** Says when the index was read from its second copy (the daemon's log by default). */
   log?: (line: string) => void;
+  /** A test seam: called before each flush of the index's files (`PrivateFileDeps.beforeFlush`), to make a slow disk. */
+  beforeFlush?: PrivateFileDeps["beforeFlush"];
 }
 
 interface Index { version: 1; items: Record<string, SecretMeta> }
@@ -386,7 +388,7 @@ export class MossSecretStore implements SecretStore {
     this.#copyPath = join(o.home, ...SECRETS_INDEX_COPY_SEGMENTS);
     this.#madePath = join(o.home, ...SECRETS_INDEX_MADE_SEGMENTS);
     this.#lockPath = join(o.home, ...SECRETS_INDEX_LOCK_SEGMENTS);
-    this.#disk = { tmpDir: join(o.home, ...SECRETS_TMP_DIR_SEGMENTS) };
+    this.#disk = { tmpDir: join(o.home, ...SECRETS_TMP_DIR_SEGMENTS), ...(o.beforeFlush ? { beforeFlush: o.beforeFlush } : {}) };
     this.#unlockedStatus = { ...o.status };
     this.#status = o.locked === undefined ? { ...o.status } : { ...o.status, state: "locked", reason: o.locked };
   }
@@ -451,7 +453,10 @@ export class MossSecretStore implements SecretStore {
     if (this.#notedMade) return;
     this.#notedMade = true;
     try { if (present(this.#madePath)) return; } catch { return; }
-    void writePrivateFile(this.#madePath, "an index of saved items was made here\n", this.#disk).catch(() => { this.#notedMade = false; });
+    // In the store's own order (after the write that read the index, if one did), never beside another write of it; not
+    // waited for. A stop waits for it like any other write (`drainPrivateWrites`).
+    void this.#serial(async () => { if (!present(this.#madePath)) await writePrivateFile(this.#madePath, "an index of saved items was made here\n", this.#disk); })
+      .catch(() => { this.#notedMade = false; });
   }
 
   /** Writes the index, then its second copy, then (once) the note that one was made: each whole and durable. */

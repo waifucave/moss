@@ -108,12 +108,48 @@ export { renameRetryDelays };
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const transient = isTransientRenameError;
 
+/** The writes under way in this process: each `withSecretsLock` hold (a read-change-write of a store), each
+ *  `writePrivateFile`, `renameDurably` and `flushFile`. Their flushes wait on the disk off the JS thread, so a stop can
+ *  come while one runs: it waits for them (`drainPrivateWrites`) before the engine closes. */
+const inFlight = new Set<Promise<unknown>>();
+function trackWrite<T>(p: Promise<T>): Promise<T> {
+  inFlight.add(p);
+  const done = () => { inFlight.delete(p); };
+  p.then(done, done);
+  return p;
+}
+
+/** How many writes are under way in this process now. */
+export function privateWritesInFlight(): number { return inFlight.size; }
+
+/** Waits for every write under way, and for any one they start (a store writes its index, then its copy), at most `ms`:
+ *  true when none is left, false when the bound ran out first. Undefined at once, with no timer, when none is under way. */
+export function drainPrivateWrites(ms: number): Promise<boolean> | undefined {
+  if (inFlight.size === 0) return undefined;
+  return (async () => {
+    const deadline = Date.now() + ms;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      while (inFlight.size > 0) {
+        const left = deadline - Date.now();
+        if (left <= 0) return false;
+        const late = new Promise<"late">((r) => { timer = setTimeout(() => r("late"), left); });
+        if ((await Promise.race([Promise.allSettled([...inFlight]).then(() => "done" as const), late])) === "late") return false;
+        clearTimeout(timer);
+      }
+      return true;
+    } finally { clearTimeout(timer); }
+  })();
+}
+
 /** Flushes one file's data and its length to the disk (fsync; on Windows `FlushFileBuffers`). The flush waits on the
  *  disk off the JS thread (`FileHandle.sync` runs on the runtime's file-system thread pool): a journal commit that holds
  *  an fsync for seconds leaves timers, sockets and requests running. */
-export async function flushFile(path: string, beforeFlush?: PrivateFileDeps["beforeFlush"]): Promise<void> {
-  const h = await openHandle(path, "r+");
-  try { await beforeFlush?.("file", path); await h.sync(); } finally { await h.close(); }
+export function flushFile(path: string, beforeFlush?: PrivateFileDeps["beforeFlush"]): Promise<void> {
+  return trackWrite((async () => {
+    const h = await openHandle(path, "r+");
+    try { await beforeFlush?.("file", path); await h.sync(); } finally { await h.close(); }
+  })());
 }
 
 /** Flushes a folder's entries (a rename into it, a file gone from it): fsync of the folder on Linux and macOS, from a
@@ -138,7 +174,11 @@ export async function flushFolder(dir: string, platform: NodeJS.Platform = proce
  *     metadata, its directory entry included, through its log when the file is flushed. The file's DATA was flushed before
  *     the rename either way, so a power cut leaves the old whole file or the new whole file, never a short one.
  *  Retried over the sharing errors Windows gives while another process holds either file. */
-export async function renameDurably(from: string, to: string, deps: PrivateFileDeps = {}): Promise<void> {
+export function renameDurably(from: string, to: string, deps: PrivateFileDeps = {}): Promise<void> {
+  return trackWrite(renameDurablyUntracked(from, to, deps));
+}
+
+async function renameDurablyUntracked(from: string, to: string, deps: PrivateFileDeps): Promise<void> {
   const platform = deps.platform ?? process.platform;
   for (let i = 0; ; i++) {
     try { assertLocksHeld(); renameSync(from, to); break; }
@@ -157,7 +197,11 @@ export async function renameDurably(from: string, to: string, deps: PrivateFileD
  *  and the rename itself made durable (`renameDurably`). It returns only when a power cut can no longer take the new
  *  file back or leave a short one: the name holds the old whole file or the new whole file. (Windows: see `renameDurably`
  *  for what is and is not promised of the rename itself.) */
-export async function writePrivateFile(path: string, data: Buffer | string, deps: PrivateFileDeps = {}): Promise<void> {
+export function writePrivateFile(path: string, data: Buffer | string, deps: PrivateFileDeps = {}): Promise<void> {
+  return trackWrite(writePrivateFileUntracked(path, data, deps));
+}
+
+async function writePrivateFileUntracked(path: string, data: Buffer | string, deps: PrivateFileDeps): Promise<void> {
   const tmpDir = deps.tmpDir ?? dirname(path);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
@@ -322,6 +366,7 @@ export async function withSecretsLock<T>(lockPath: string, fn: () => Promise<T>,
     try { return await heldLocks.run([...(heldLocks.getStore() ?? []), lease], fn); }
     finally { lease.released = true; await lock.release(); }
   });
+  trackWrite(run);
   const tail = run.catch(() => undefined);
   inProcess.set(lockPath, tail);
   void tail.then(() => { if (inProcess.get(lockPath) === tail) inProcess.delete(lockPath); });

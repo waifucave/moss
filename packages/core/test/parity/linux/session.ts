@@ -2,7 +2,7 @@
 // on it, a dummy gnome-keyring in it (never anyone's real one), and the engine started from source on a throwaway HOME and MOSS_HOME with an
 // environment built here from nothing (no test marker, so the engine takes the very path a login's engine does). Everything lives in one folder
 // this module made, and the processes it started are ended by pid. The rows run only on a GitHub-hosted Linux runner.
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Subprocess } from "bun";
@@ -198,7 +198,8 @@ export class Session {
   /** The engine from source, `daemon run`, on this session. Its output goes to a file in the folder. */
   startEngine(extraEnv: Record<string, string> = {}): Subprocess {
     const out = join(this.root, `engine-${this.#procs.length}.out`);
-    const p = Bun.spawn([process.execPath, CLI_MAIN, "daemon", "run"], { env: this.engineEnv(extraEnv), cwd: join(CORE, "..", "cli"), stdin: "ignore", stdout: Bun.file(out), stderr: Bun.file(out) });
+    const p = Bun.spawn([process.execPath, CLI_MAIN, "daemon", "run"], { env: this.engineEnv(extraEnv), cwd: join(CORE, "..", "cli"), stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    copyOutput(p, out);
     this.#procs.push(p);
     this.outFile = out;
     return p;
@@ -227,7 +228,8 @@ export class Session {
       ...(bus !== undefined ? { MOSS_PRIVATE_SECRET_SERVICE: bus } : {}),
       ...extraEnv,
     });
-    const p = Bun.spawn([process.execPath, join(REPO, "scripts", "acceptance", "daemon.ts")], { env, cwd: REPO, stdin: "ignore", stdout: Bun.file(out), stderr: Bun.file(out) });
+    const p = Bun.spawn([process.execPath, join(REPO, "scripts", "acceptance", "daemon.ts")], { env, cwd: REPO, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    copyOutput(p, out);
     this.#procs.push(p);
     this.outFile = out;
     return p;
@@ -275,6 +277,19 @@ export class Session {
     Bun.spawnSync(["chmod", "-R", "u+w", this.root]);
     rmSync(this.root, { recursive: true, force: true });
   }
+}
+
+/** The engine's stdout and stderr reach this process through pipes, and this process copies them to `out`. The engine
+ *  writes to a pipe as it does under a service manager (systemd's journal), never to a file on the disk its secret store
+ *  flushes to: on ext4 a write(2) to such a file waits on the journal commit an fsync started, so the row would time the
+ *  harness's capture, not the engine. Only this process's own copy waits on the disk. */
+function copyOutput(p: Subprocess<"ignore", "pipe", "pipe">, out: string): void {
+  writeFileSync(out, "");
+  const copy = async (stream: ReadableStream<Uint8Array>): Promise<void> => {
+    try { for await (const chunk of stream) appendFileSync(out, chunk); } catch { /* the engine went: its output ends here */ }
+  };
+  void copy(p.stdout);
+  void copy(p.stderr);
 }
 
 /** The byte the secrets file's header records its key's source by (2 the keyring, 4 the key file, 6 a key file chosen over a locked keyring), or null. */

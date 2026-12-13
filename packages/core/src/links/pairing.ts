@@ -36,7 +36,7 @@ import type { Clock, TimerHandle } from "../contracts/clock";
 import { ContractError, isContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import { nameProblem } from "../devices/names";
 import { deviceIdFor, type DeviceRecord, type PairingProof } from "../contracts/device-registry";
-import type { SecretStore } from "../contracts/secret-store";
+import type { SecretRef, SecretStore } from "../contracts/secret-store";
 import { type Bytes, constantTimeEqual, fromBase64, fromBase64Url, own, randomBytes, toBase64, toBase64Url, utf8 } from "../identity/bytes";
 import type { DeviceKey } from "../identity/device-key";
 import { isStrictEd25519Point } from "../identity/ed25519-strict";
@@ -582,7 +582,9 @@ export class PairingService {
         }
       }
       p.peerConfirm = { pairSig: own(c.pairSig), ...(c.admit instanceof Uint8Array ? { admit: own(c.admit) } : {}) };
-      if (p.ownConfirm) await this.#finish(p);
+      // This loop runs on its own (nobody awaits it): a pairing that could not be written down ends failed here, never as an
+      // unhandled rejection. The confirm that awaits the same `p.done` is told why.
+      if (p.ownConfirm) await this.#finish(p).catch(() => this.#fail(p, p.error ?? "the pairing could not be written down"));
       return;
     }
   }
@@ -597,8 +599,12 @@ export class PairingService {
       await this.#o.registry.add(peer.record, p.proof!);
       if (this.#needsPair(p)) {
         const keys = this.#pairKeys(p);
-        await this.#o.store.set(pairKeyRef(keys.pairId), p.pairKey.seed(), { synced: false });
-        await this.#o.store.set(pairSecretRef(keys.pairId), toBase64(keys.secret), { synced: false });
+        const written = [pairKeyRef(keys.pairId), pairSecretRef(keys.pairId)] as const;
+        await this.#o.store.set(written[0], p.pairKey.seed(), { synced: false });
+        await this.#o.store.set(written[1], toBase64(keys.secret), { synced: false });
+        // The device is in the lists from `add` on, and the store's writes wait on the disk while requests are served: a
+        // removal may have landed meanwhile. The pair is recorded only for a device still paired, in the same step as this check.
+        await this.#endIfRevoked(p, written);
         const sigs: [string, string] = p.role === "host"
           ? [toBase64Url(p.ownConfirm!.pairSig), toBase64Url(p.peerConfirm!.pairSig)]
           : [toBase64Url(p.peerConfirm!.pairSig), toBase64Url(p.ownConfirm!.pairSig)];
@@ -623,6 +629,8 @@ export class PairingService {
           // host's admit is the host group's quorum (a one-voter group's); a vote never carries across groups.
           const old = this.#o.registry.group();
           await this.#o.store.set(groupKeyRef(p.group!), p.groupKey.seed(), { synced: false });
+          // The group's key this device already held (the same group) is never taken away; only one written for this join.
+          await this.#endIfRevoked(p, old?.id === p.group ? [] : [groupKeyRef(p.group!)]);
           const mine = toBase64Url(p.groupKey.publicKey);
           const join = {
             key: mine, t: p.t!, sig: toBase64Url(p.groupKey.sign(joinStatement(p.group!, mine, p.t!, old?.id))), by: peerGroupKey, bysig: toBase64Url(p.peerConfirm!.admit!),
@@ -668,6 +676,17 @@ export class PairingService {
       setTimeout(() => this.#remove(p), 1000);
     })();
     return p.done;
+  }
+
+  /** A device removed while its pairing was being written down ends that pairing as revoked: the items written for it here
+   *  go, nothing more is recorded for it, and the caller is refused. Returns at once (no wait) for a device still paired. */
+  async #endIfRevoked(p: Pending, written: readonly SecretRef[]): Promise<void> {
+    const d = this.#o.registry.get(p.peer!.record.id);
+    if (d !== undefined && d.revokedAt === undefined) return;
+    for (const ref of written) await this.#o.store.delete(ref).catch(() => false);
+    this.#fail(p, "the device was removed while its pairing was being written down");
+    p.conn?.close(CLOSE_NORMAL, "revoked");
+    throw new ContractError("refused", p.error!);
   }
 
   /** The founder creates a new group at the service before it admits the other device. */
