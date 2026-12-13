@@ -158,6 +158,15 @@ describe("a stop waits for the writes under way", () => {
     await held;
   });
 
+  test("a drain for one folder does not wait for a write in another (another engine's home in the same process)", async () => {
+    const mine = home(), other = home();
+    const writing = writePrivateFile(join(other, "x.bin"), "dummy-value", { beforeFlush: () => nap(300) });
+    expect(privateWritesInFlight(other)).toBeGreaterThan(0);
+    expect(privateWritesInFlight(mine)).toBe(0);
+    expect(drainPrivateWrites(1000, mine)).toBeUndefined();
+    await writing;
+  });
+
   test("past its bound the drain answers false, and the write still finishes after", async () => {
     const h = home();
     const target = join(h, "x.bin");

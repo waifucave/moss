@@ -6464,14 +6464,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         : tracked("the bots' socket disks", socketDisks.shutdown())
           .catch((err: unknown) => { console.error(`[socket-disk] detaching at stop failed: ${(err as Error)?.name ?? "unknown"}`); })
           .then(() => console.error(`[stop] the bots' socket disks detached (${since()})`));
-      // The secret store's writes still under way (their flushes wait on the disk off the JS thread) end before the stores
-      // close and the lock goes, so a secret written just before the stop is on disk after it; bounded, and said when cut off.
-      // Nothing under way: no wait, and the stop stays synchronous.
+      // The secret store's writes still under way in this home (their flushes wait on the disk off the JS thread) end before
+      // the stores close and the lock goes, so a secret written just before the stop is on disk after it; bounded, and said
+      // when cut off. Nothing under way here: no wait, and the stop stays synchronous. Another engine's writes in this
+      // process (tests run several) are not waited for.
       const closeRest = (): void | Promise<void> => {
-        const writes = drainPrivateWrites(STORE_WRITES_STOP_WAIT_MS);
+        const writes = drainPrivateWrites(STORE_WRITES_STOP_WAIT_MS, dirs.home);
         if (writes === undefined) return closeStores();
         return tracked("the secret store's writes in flight", writes).then((done) => {
-          if (!done) console.error(`[stop] the secret store still had ${privateWritesInFlight()} write(s) under way after ${STORE_WRITES_STOP_WAIT_MS} ms: the stop goes on without them (each file keeps its previous whole copy)`);
+          if (!done) console.error(`[stop] the secret store still had ${privateWritesInFlight(dirs.home)} write(s) under way after ${STORE_WRITES_STOP_WAIT_MS} ms: the stop goes on without them (each file keeps its previous whole copy)`);
         }).then(closeStores);
       };
       const closeStores = (): void | Promise<void> => {

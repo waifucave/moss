@@ -2,7 +2,8 @@
 // on it, a dummy gnome-keyring in it (never anyone's real one), and the engine started from source on a throwaway HOME and MOSS_HOME with an
 // environment built here from nothing (no test marker, so the engine takes the very path a login's engine does). Everything lives in one folder
 // this module made, and the processes it started are ended by pid. The rows run only on a GitHub-hosted Linux runner.
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Subprocess } from "bun";
@@ -199,12 +200,15 @@ export class Session {
   startEngine(extraEnv: Record<string, string> = {}): Subprocess {
     const out = join(this.root, `engine-${this.#procs.length}.out`);
     const p = Bun.spawn([process.execPath, CLI_MAIN, "daemon", "run"], { env: this.engineEnv(extraEnv), cwd: join(CORE, "..", "cli"), stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-    copyOutput(p, out);
+    this.#copies.set(p, copyOutput(p, out));
     this.#procs.push(p);
     this.outFile = out;
     return p;
   }
   outFile = "";
+  /** Each engine's output copy (`copyOutput`), awaited when it stops so its last lines are in its file. */
+  readonly #copies = new Map<Subprocess, Promise<void>>();
+  async #copied(p: Subprocess): Promise<void> { await Promise.race([this.#copies.get(p) ?? Promise.resolve(), sleep(5_000)]); }
 
   /** The engine from source as the acceptance run starts it (scripts/acceptance/daemon.ts: `startDaemon` with the run's `app` caller seam,
    *  links on an in-memory wire, no network), with the run's markers: a throwaway test keychain service and file, the dev profile, and,
@@ -229,7 +233,7 @@ export class Session {
       ...extraEnv,
     });
     const p = Bun.spawn([process.execPath, join(REPO, "scripts", "acceptance", "daemon.ts")], { env, cwd: REPO, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-    copyOutput(p, out);
+    this.#copies.set(p, copyOutput(p, out));
     this.#procs.push(p);
     this.outFile = out;
     return p;
@@ -260,9 +264,11 @@ export class Session {
 
   async stopEngine(engine: Subprocess): Promise<void> {
     try { engine.kill("SIGTERM"); } catch { /* gone */ }
-    if (await Promise.race([engine.exited.then(() => true), sleep(15_000).then(() => false)])) return;
-    try { engine.kill("SIGKILL"); } catch { /* gone */ }
-    await Promise.race([engine.exited, sleep(5_000)]);
+    if (!(await Promise.race([engine.exited.then(() => true), sleep(15_000).then(() => false)]))) {
+      try { engine.kill("SIGKILL"); } catch { /* gone */ }
+      await Promise.race([engine.exited, sleep(5_000)]);
+    }
+    await this.#copied(engine);
   }
 
   /** Ends everything this session started, by pid, and removes its folder. */
@@ -272,6 +278,7 @@ export class Session {
     }
     await Promise.race([Promise.all(this.#procs.map((p) => p.exited)), sleep(8_000)]);
     for (const p of this.#procs) { try { p.kill("SIGKILL"); } catch { /* gone */ } }
+    await Promise.all(this.#procs.map((p) => this.#copied(p)));
     this.#procs = [];
     // The folder this module made, by its full path (a keyring's files are read-only until made writable).
     Bun.spawnSync(["chmod", "-R", "u+w", this.root]);
@@ -282,14 +289,19 @@ export class Session {
 /** The engine's stdout and stderr reach this process through pipes, and this process copies them to `out`. The engine
  *  writes to a pipe as it does under a service manager (systemd's journal), never to a file on the disk its secret store
  *  flushes to: on ext4 a write(2) to such a file waits on the journal commit an fsync started, so the row would time the
- *  harness's capture, not the engine. Only this process's own copy waits on the disk. */
-function copyOutput(p: Subprocess<"ignore", "pipe", "pipe">, out: string): void {
+ *  harness's capture, not the engine. The copy's writes run off this process's JS thread too (the hellos are timed here),
+ *  and the pipes are read as fast as they fill, so the engine never waits on a full pipe. Resolves once both pipes ended
+ *  and every chunk is in the file. */
+function copyOutput(p: Subprocess<"ignore", "pipe", "pipe">, out: string): Promise<void> {
   writeFileSync(out, "");
-  const copy = async (stream: ReadableStream<Uint8Array>): Promise<void> => {
-    try { for await (const chunk of stream) appendFileSync(out, chunk); } catch { /* the engine went: its output ends here */ }
-  };
-  void copy(p.stdout);
-  void copy(p.stderr);
+  return (async () => {
+    const h = await open(out, "a");
+    let written: Promise<unknown> = Promise.resolve();
+    const copy = async (stream: ReadableStream<Uint8Array>): Promise<void> => {
+      try { for await (const chunk of stream) written = written.then(() => h.write(chunk)).catch(() => undefined); } catch { /* the engine went: its output ends here */ }
+    };
+    try { await Promise.all([copy(p.stdout), copy(p.stderr)]); await written; } finally { await h.close().catch(() => undefined); }
+  })();
 }
 
 /** The byte the secrets file's header records its key's source by (2 the keyring, 4 the key file, 6 a key file chosen over a locked keyring), or null. */

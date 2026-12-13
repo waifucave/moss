@@ -20,17 +20,18 @@ test("a secret written just before the engine stops is on disk after it stops", 
     const vault = memoryVault();
     const contractSecrets = new MossSecretStore({
       home, values: new KeychainValues(vault), status: { backend: "memory", plaintext: false, state: "unlocked" },
-      beforeFlush: async () => { if (!slow) return; flushing(); await Bun.sleep(300); },
+      // One slow flush, the first after the engine is up (the item's index file): the stop comes while it waits.
+      beforeFlush: async () => { if (!slow) return; slow = false; flushing(); await Bun.sleep(400); },
     });
     const daemon = await startDaemon({ home, secrets: new FileSecretStore(join(home, "test-secrets")), contractSecrets, agentProvider: null, links: false });
     const ref = { owner: { kind: "device" as const }, name: "probe:stop-drain" };
     slow = true;
     const written = contractSecrets.set(ref, "dummy123", { synced: false });
     await flushStarted;
-    expect(privateWritesInFlight()).toBeGreaterThan(0);
+    expect(privateWritesInFlight(home)).toBeGreaterThan(0);
     await daemon.stop();
     // Nothing is under way any more, and the store's index on disk holds the item (its value is in the memory vault).
-    expect(privateWritesInFlight()).toBe(0);
+    expect(privateWritesInFlight(home)).toBe(0);
     const index = JSON.parse(readFileSync(join(home, ...SECRETS_INDEX_SEGMENTS), "utf8")) as { items: Record<string, { ref: { name: string }; generation: number }> };
     expect(Object.values(index.items).filter((m) => m.ref.name === ref.name).map((m) => m.generation)).toEqual([1]);
     await written;

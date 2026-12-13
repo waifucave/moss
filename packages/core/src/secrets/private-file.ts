@@ -13,7 +13,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 import { chmodSync, closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { open as openHandle } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import { ContractError } from "../contracts/common";
 import { ffiLib, ffiPtr } from "../platform/ffi";
 import { ownerOnlyProblem } from "../platform/win-acl";
@@ -108,33 +108,41 @@ export { renameRetryDelays };
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const transient = isTransientRenameError;
 
-/** The writes under way in this process: each `withSecretsLock` hold (a read-change-write of a store), each
- *  `writePrivateFile`, `renameDurably` and `flushFile`. Their flushes wait on the disk off the JS thread, so a stop can
- *  come while one runs: it waits for them (`drainPrivateWrites`) before the engine closes. */
-const inFlight = new Set<Promise<unknown>>();
-function trackWrite<T>(p: Promise<T>): Promise<T> {
-  inFlight.add(p);
+/** The writes under way in this process, each with the path it writes (or the lock it holds): each `withSecretsLock` hold
+ *  (a read-change-write of a store), each `writePrivateFile`, `renameDurably` and `flushFile`. Their flushes wait on the
+ *  disk off the JS thread, so a stop can come while one runs: it waits for the ones in its own home (`drainPrivateWrites`)
+ *  before the engine closes. */
+const inFlight = new Map<Promise<unknown>, string>();
+function trackWrite<T>(path: string, p: Promise<T>): Promise<T> {
+  inFlight.set(p, path);
   const done = () => { inFlight.delete(p); };
   p.then(done, done);
   return p;
 }
 
-/** How many writes are under way in this process now. */
-export function privateWritesInFlight(): number { return inFlight.size; }
+/** The writes under way, all of them or only those under the folder `under`. */
+function underWay(under?: string): Promise<unknown>[] {
+  const prefix = under === undefined ? undefined : under.endsWith(sep) ? under : `${under}${sep}`;
+  return [...inFlight].filter(([, path]) => prefix === undefined || path.startsWith(prefix)).map(([p]) => p);
+}
 
-/** Waits for every write under way, and for any one they start (a store writes its index, then its copy), at most `ms`:
- *  true when none is left, false when the bound ran out first. Undefined at once, with no timer, when none is under way. */
-export function drainPrivateWrites(ms: number): Promise<boolean> | undefined {
-  if (inFlight.size === 0) return undefined;
+/** How many writes are under way in this process now (under the folder `under`, when given). */
+export function privateWritesInFlight(under?: string): number { return underWay(under).length; }
+
+/** Waits for the writes under way under the folder `under` (every one when not given), and for any one they start there (a
+ *  store writes its index, then its copy), at most `ms`: true when none is left, false when the bound ran out first.
+ *  Undefined at once, with no timer, when none is under way: another engine's writes in this process are not waited for. */
+export function drainPrivateWrites(ms: number, under?: string): Promise<boolean> | undefined {
+  if (underWay(under).length === 0) return undefined;
   return (async () => {
     const deadline = Date.now() + ms;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      while (inFlight.size > 0) {
-        const left = deadline - Date.now();
-        if (left <= 0) return false;
-        const late = new Promise<"late">((r) => { timer = setTimeout(() => r("late"), left); });
-        if ((await Promise.race([Promise.allSettled([...inFlight]).then(() => "done" as const), late])) === "late") return false;
+      for (let left = underWay(under); left.length > 0; left = underWay(under)) {
+        const wait = deadline - Date.now();
+        if (wait <= 0) return false;
+        const late = new Promise<"late">((r) => { timer = setTimeout(() => r("late"), wait); });
+        if ((await Promise.race([Promise.allSettled(left).then(() => "done" as const), late])) === "late") return false;
         clearTimeout(timer);
       }
       return true;
@@ -146,7 +154,7 @@ export function drainPrivateWrites(ms: number): Promise<boolean> | undefined {
  *  disk off the JS thread (`FileHandle.sync` runs on the runtime's file-system thread pool): a journal commit that holds
  *  an fsync for seconds leaves timers, sockets and requests running. */
 export function flushFile(path: string, beforeFlush?: PrivateFileDeps["beforeFlush"]): Promise<void> {
-  return trackWrite((async () => {
+  return trackWrite(path, (async () => {
     const h = await openHandle(path, "r+");
     try { await beforeFlush?.("file", path); await h.sync(); } finally { await h.close(); }
   })());
@@ -175,7 +183,7 @@ export async function flushFolder(dir: string, platform: NodeJS.Platform = proce
  *     the rename either way, so a power cut leaves the old whole file or the new whole file, never a short one.
  *  Retried over the sharing errors Windows gives while another process holds either file. */
 export function renameDurably(from: string, to: string, deps: PrivateFileDeps = {}): Promise<void> {
-  return trackWrite(renameDurablyUntracked(from, to, deps));
+  return trackWrite(to, renameDurablyUntracked(from, to, deps));
 }
 
 async function renameDurablyUntracked(from: string, to: string, deps: PrivateFileDeps): Promise<void> {
@@ -198,7 +206,7 @@ async function renameDurablyUntracked(from: string, to: string, deps: PrivateFil
  *  file back or leave a short one: the name holds the old whole file or the new whole file. (Windows: see `renameDurably`
  *  for what is and is not promised of the rename itself.) */
 export function writePrivateFile(path: string, data: Buffer | string, deps: PrivateFileDeps = {}): Promise<void> {
-  return trackWrite(writePrivateFileUntracked(path, data, deps));
+  return trackWrite(path, writePrivateFileUntracked(path, data, deps));
 }
 
 async function writePrivateFileUntracked(path: string, data: Buffer | string, deps: PrivateFileDeps): Promise<void> {
@@ -366,7 +374,7 @@ export async function withSecretsLock<T>(lockPath: string, fn: () => Promise<T>,
     try { return await heldLocks.run([...(heldLocks.getStore() ?? []), lease], fn); }
     finally { lease.released = true; await lock.release(); }
   });
-  trackWrite(run);
+  trackWrite(lockPath, run);
   const tail = run.catch(() => undefined);
   inProcess.set(lockPath, tail);
   void tail.then(() => { if (inProcess.get(lockPath) === tail) inProcess.delete(lockPath); });
