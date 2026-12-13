@@ -20,3 +20,19 @@ describe("the Screen card's scene", () => {
     expect(sceneFile("settings-screen", "dark", "usual")).toBe("moss-settings-screen-dark-usual.png");
   });
 });
+
+describe("the Relay card's scene", () => {
+  test("the settings-relay prefix draws exactly it, on the Settings page, and the README's world leaves it out", () => {
+    const scenes = scenesFor("settings-relay");
+    expect(scenes.map((s) => s.name)).toEqual(["settings-relay"]);
+    expect(scenes[0]!.go).toMatchObject({ page: "settings" });
+    expect(scenes[0]!.run).toContain("[data-settings=relay]");
+    expect(scenesFor("readme-").some((s) => s.name === "settings-relay")).toBe(false);
+    expect(SCENES.filter((s) => s.name === "settings-relay")).toHaveLength(1);
+  });
+
+  test("its pictures are named for it, one per theme and size", () => {
+    expect(sceneFile("settings-relay", "light", "usual")).toBe("moss-settings-relay-light-usual.png");
+    expect(sceneFile("settings-relay", "dark", "usual")).toBe("moss-settings-relay-dark-usual.png");
+  });
+});
