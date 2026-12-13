@@ -593,13 +593,22 @@ function alive(proc: ChildProcess): boolean {
   return proc.exitCode === null && proc.signalCode === null;
 }
 
+/** One process of the system's table; `started` (ms since the epoch) on Windows only. */
+interface TableProcess { pid: number; ppid: number; name: string; started?: number }
+
 /** The processes of this machine as (pid, parent pid, name), read from the system's own process table (no name or pattern
- *  is matched here: the callers walk it from a pid this run started). */
-function processTable(): { pid: number; ppid: number; name: string }[] {
-  const out: { pid: number; ppid: number; name: string }[] = [];
+ *  is matched here: the callers walk it from a pid this run started). On Windows each comes with its start: the parent pid
+ *  Windows records is never updated when that parent ends, and pids are given out again, so a process older than the one
+ *  its parent pid names now isn't that one's child. */
+function processTable(): TableProcess[] {
+  const out: TableProcess[] = [];
   if (process.platform === "win32") {
-    const r = spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $($_.Name)\" }"], { encoding: "utf8", timeout: 60_000, windowsHide: true });
-    for (const l of (r.stdout ?? "").split(/\r?\n/)) { const m = /^(\d+) (\d+) (.+)$/.exec(l.trim()); if (m) out.push({ pid: Number(m[1]), ppid: Number(m[2]), name: m[3]! }); }
+    const ps = "Get-CimInstance Win32_Process | ForEach-Object { $t = 0; if ($_.CreationDate) { $t = ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() }; \"$($_.ProcessId) $($_.ParentProcessId) $t $($_.Name)\" }";
+    const r = spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", ps], { encoding: "utf8", timeout: 60_000, windowsHide: true });
+    for (const l of (r.stdout ?? "").split(/\r?\n/)) {
+      const m = /^(\d+) (\d+) (\d+) (.+)$/.exec(l.trim());
+      if (m) out.push({ pid: Number(m[1]), ppid: Number(m[2]), name: m[4]!, ...(Number(m[3]) > 0 ? { started: Number(m[3]) } : {}) });
+    }
     return out;
   }
   const r = spawnSync("ps", ["-A", "-o", "pid=,ppid=,comm="], { encoding: "utf8", timeout: 30_000 });
@@ -607,16 +616,35 @@ function processTable(): { pid: number; ppid: number; name: string }[] {
   return out;
 }
 
-/** The pids of the link sidecar (`binary`'s file name) among the descendants of `root`, an engine this run started. */
-function linkSidecarsUnder(root: number, binary: string): number[] {
+/** The pids of the link sidecar (`binary`'s file name) among the descendants of `root`, an engine this run started, and an
+ *  account of every such process on the machine (each one's start and its parent's) for a row that finds other than one.
+ *  A process that started before the one its recorded parent pid names now is not walked through (that pid was given out
+ *  again after its own parent ended); such a link process is printed, not counted. */
+function linkSidecarsUnder(root: number, binary: string): { pids: number[]; account: string } {
   const table = processTable();
+  const byPid = new Map(table.map((p) => [p.pid, p]));
+  const childOf = (p: TableProcess): boolean => {
+    const parent = byPid.get(p.ppid);
+    return parent?.started === undefined || p.started === undefined || parent.started <= p.started;
+  };
   const below = new Set<number>([root]);
   for (let grew = true; grew;) {
     grew = false;
-    for (const p of table) if (!below.has(p.pid) && below.has(p.ppid)) { below.add(p.pid); grew = true; }
+    for (const p of table) if (!below.has(p.pid) && below.has(p.ppid) && childOf(p)) { below.add(p.pid); grew = true; }
   }
   const want = basename(binary).toLowerCase();
-  return table.filter((p) => p.pid !== root && below.has(p.pid) && p.name.toLowerCase() === want).map((p) => p.pid);
+  const links = table.filter((p) => p.pid !== root && p.name.toLowerCase() === want);
+  const at = (t: number | undefined) => (t === undefined ? "start unknown" : `started ${new Date(t).toISOString()}`);
+  const one = (p: TableProcess): string => {
+    const parent = byPid.get(p.ppid);
+    const whose = parent === undefined ? "gone" : childOf(p) ? `${parent.name}, ${at(parent.started)}` : `now ${parent.name}, ${at(parent.started)}: given out again after this one's parent ended`;
+    return `pid ${p.pid} (${at(p.started)}; parent pid ${p.ppid}: ${whose}${below.has(p.pid) ? "; under the engine" : ""})`;
+  };
+  const engine = byPid.get(root);
+  const stale = links.filter((p) => !below.has(p.pid) && below.has(p.ppid));
+  if (stale.length > 0) console.error(`acceptance: ${basename(binary)} not counted under the engine pid ${root} (its recorded parent started after it): ${stale.map(one).join(", ")}`);
+  const account = `the engine pid ${root}: ${engine === undefined ? "not in the table" : at(engine.started)}; every ${basename(binary)} on this machine: ${links.map(one).join(", ") || "none"}`;
+  return { pids: links.filter((p) => below.has(p.pid)).map((p) => p.pid), account };
 }
 
 /** Ends a child: SIGTERM, then SIGKILL after `graceMs`. True when it exited by itself before the kill. */
@@ -5602,8 +5630,9 @@ async function computersRun(): Promise<void> {
       const ended = () => /mount: ended Beta at /.test(readLog(alpha.log).slice(from));
       const sidecar = (who: string, root: number | undefined): number => {
         if (bin === undefined || bin === "") fail("the link process's binary isn't named (no MOSS_ACCEPTANCE_LINK_BIN, no packaged moss-link): its process can't be found");
-        const found = root === undefined ? [] : linkSidecarsUnder(root, bin!);
-        if (found.length !== 1) fail(`${who}'s engine (pid ${root}) has ${found.length} link process(es) under it, not one`);
+        const seen = root === undefined ? { pids: [], account: "no engine pid" } : linkSidecarsUnder(root, bin!);
+        const found = seen.pids;
+        if (found.length !== 1) fail(`${who}'s engine (pid ${root}) has ${found.length} link process(es) under it, not one (${seen.account})`);
         return found[0]!;
       };
       // Beta's link process first; when Alpha's own engine never sees the link end (it takes the new connection of the same peer
