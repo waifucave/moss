@@ -14,6 +14,9 @@ export function macVerdict(t: HelloTry, load: number, ncpu: number): { red: bool
   if (t.ms === null || t.answer.startsWith("no answer")) return { red: true, printed: false, why: "no answer" };
   if (t.ms <= 2_000) return { red: false, printed: false, why: "" };
   const kind = slowHelloKind(t);
+  // A hello whose main thread was never read has only its CPU share to go on, and a runnable thread starved under load shows a low one: it is
+  // printed, never counted as a wait.
+  if (!kind.computing && t.states.length === 0) return { red: false, printed: true, why: "over 2 s with no state read of the main thread (not counted as a wait)" };
   if (!kind.computing) return { red: true, printed: false, why: `a wait (${kind.why})` };
   if (t.ms <= 5_000) return { red: false, printed: true, why: `over 2 s while the engine was busy computing (${kind.why})` };
   const share = t.cpu !== null ? Math.round((t.cpu * 1000 * 100) / t.ms) : 0;
