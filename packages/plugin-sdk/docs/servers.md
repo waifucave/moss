@@ -89,3 +89,49 @@ panel can say "restarted".
 It runs the same on macOS, Linux and Windows: no fence is involved, the program runs as the person. The plugin fence,
 and with it the network proxy's floor (`network:public`), exists only on macOS; on Linux and Windows a plugin's own
 processes already run unfenced, as the person.
+
+## Programs you talk to
+
+A plugin that needs a program's standard input and output rather than a page (a helper that streams frames, a command
+line tool in a long conversation) declares it in `host.outside.spawns` and starts it with `api.outside.spawn`. No port, no
+token and no network grant are involved: the engine carries the bytes.
+
+```jsonc
+"outside": { "spawns": [{ "name": "frames", "program": "download:tools/bin/framer" }] }
+```
+
+`name` is named as a server's and is unique across `servers` and `spawns` (one `outside.stop(name)` covers both); `program`
+is named exactly as a server's is. At most four spawns. The OK card says the plugin runs a program as you, outside MOSS's
+sandbox, keeps it running and talks to it through its input and output; a change to the list asks again.
+
+```ts
+const p = await api.outside.spawn("download:tools/bin/framer", ["--fps", "18", "--out", "${downloadDir}/x"], { name: "frames" });
+const out = p.stdout.getReader();          // the program's output, in order, in pieces of at most 32 KiB
+const input = p.stdin.getWriter();         // each write goes to its input, in order
+await input.write(new TextEncoder().encode("start\n"));
+const { done, value } = await out.read();  // `done` after the last byte it wrote
+const { code, signal, why } = await p.exited; // how it ended; null and null, with `why`, when the attachment was aborted
+```
+
+- It resolves once the process exists: there is no ready wait. A program that cannot be started (not found, not executable) is
+  refused with why. `args` go to it as given (no shell); `env` goes on top of the person's own; `${downloadDir}` is filled for
+  a program in a download, and there is no `${port}`, `${host}` or `${tokenFile}`. It runs in the person's home.
+- **Output** is read only while it is attached and only as fast as the stream is read: a slow reader pauses the program's own
+  writes once the operating system's pipe fills, and nothing is dropped inside a run. When the run ends, `stdout` ends after
+  its last byte and `exited` resolves with the exit code (null when a signal ended it) and the signal's name.
+- **Input**: a program that does not read slows the writer. `close()` ends its input; an exit after that counts as asked: no
+  restart, and the next `spawn` starts it again.
+- **Standard error** is never handed out. The engine keeps its last 40 lines for the log, and writes them only when the
+  program ends without being asked.
+- **One attachment** per running program. `spawn` of a running name attaches anew and aborts the earlier attachment's streams
+  with why (bytes it had not read are lost); `restart: true` stops the program first and starts it afresh, for a program whose
+  framing needs a clean start. `spawn` of a name that is restarting waits for that start.
+- **Lifetime** is a server's: an exit nobody asked for ends `stdout`, makes `stdin` refuse with why, and starts the program again
+  after a delay that grows (the engine gives up after too many in a minute; the next `spawn` starts it again); the host half
+  attaches again by calling `spawn(name)`. A host half that reloads or restarts leaves the program running and its streams
+  end; the new host half's `spawn(name)` attaches to it. `outside.stop(name)`, the plugin stopping, being turned off or
+  removed, its folder changing and MOSS stopping stop it, with its streams aborted.
+- The streams are the engine's own (`streams.fromEngine` and `streams.intoEngine` on an offer only the host half that made the
+  spawn may open), with the hub's limits: pieces of 32 KiB, 256 KiB buffered, a 192 KiB window, and two of the plugin's 24 open
+  streams for each running attachment.
+

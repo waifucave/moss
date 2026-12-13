@@ -3,7 +3,7 @@
 // says in plain words what runs as the person and what its panel shows.
 // The validator applies the rules and the OK card carries the lines, for a plugin that declares only servers too.
 import { expect, test } from "bun:test";
-import { API_CALLS, ManifestSchema, OUTSIDE_SERVERS_MAX, describeOk, outsideProgramOk, outsideServerProblems, outsideServersOf, outsideServersOkLines, parseDownloadProgram, validateTree, type PluginFolderReader } from "../src/index";
+import { API_CALLS, ManifestSchema, OUTSIDE_SERVERS_MAX, describeOk, outsideProgramOk, outsideServerProblems, outsideServersOf, outsideServersOkLines, outsideSpawnsOf, outsideSpawnsOkLines, OUTSIDE_SPAWNS_MAX, parseDownloadProgram, validateTree, type PluginFolderReader } from "../src/index";
 
 const top = (outside: Record<string, unknown>) => ({ manifest: 1, id: "editor", name: "Editor", engines: { moss: "^1.0.0" }, host: { entry: "host/index.ts", process: "own", outside } });
 
@@ -79,7 +79,7 @@ const errorCodes = (r: Awaited<ReturnType<typeof validateTree>>) => [...r.top.is
 test("a plugin that declares only servers: the validator reports them and its OK card says what runs as you and what its panel shows", async () => {
   const r = await validateTree(only(editor({ servers: [{ name: "web", program: "download:server/bin/code-server" }] }, { server })), { folderName: "editor" });
   expect(errorCodes(r)).toEqual([]);
-  expect(r.top.outside).toEqual({ programs: [], read: [], servers: [{ name: "web", program: "download:server/bin/code-server" }] });
+  expect(r.top.outside).toEqual({ programs: [], read: [], servers: [{ name: "web", program: "download:server/bin/code-server" }], spawns: [] });
   const ok = describeOk(r.top);
   expect(ok).toContain("Careful: it runs a program as you, outside MOSS's sandbox, and keeps it running as a server on this computer: bin/code-server from its download server (its server \"web\"). It has your own access: your files, your network and your sign-ins.");
   expect(ok).toContain("Its panel shows pages its own servers serve on this computer.");
@@ -103,4 +103,60 @@ test("a plugin with no servers gets no server lines on its OK card", async () =>
   expect(r.top.outside.servers).toEqual([]);
   const ok = describeOk(r.top);
   expect(ok.some((l) => l.includes("as a server") || l.includes("its own servers serve"))).toBe(false);
+});
+
+test("the schema takes spawns by name and program, at most a few, with the servers' names", () => {
+  expect(ManifestSchema.safeParse(top({ spawns: [{ name: "baguette", program: "download:tools/bin/baguette" }] })).success).toBe(true);
+  expect(ManifestSchema.safeParse(top({ spawns: [{ name: "Cat", program: "cat" }] })).success).toBe(false);
+  expect(ManifestSchema.safeParse(top({ spawns: [{ name: "cat" }] })).success).toBe(false);
+  expect(ManifestSchema.safeParse(top({ spawns: [{ name: "cat", program: "cat", port: 1 }] })).success).toBe(false);
+  const many = Array.from({ length: OUTSIDE_SPAWNS_MAX + 1 }, (_, i) => ({ name: `s${i}`, program: "x" }));
+  expect(ManifestSchema.safeParse(top({ spawns: many })).success).toBe(false);
+  expect(OUTSIDE_SPAWNS_MAX).toBe(4);
+});
+
+test("a spawn's name is unique across servers and spawns, and its program has the form a server's has", () => {
+  const ok = (p: string) => outsideProgramOk(p, "darwin");
+  expect(outsideServerProblems({ servers: [{ name: "web", program: "/usr/bin/true" }], spawns: [{ name: "cat", program: "cat" }, { name: "tool", program: "download:tools/bin/t" }] }, ["tools"], ok)).toEqual([]);
+  const codes = outsideServerProblems({
+    servers: [{ name: "web", program: "/usr/bin/true" }],
+    spawns: [{ name: "web", program: "cat" }, { name: "cat", program: "a b" }, { name: "cat", program: "download:nope/x" }],
+  }, ["tools"], ok).map((p) => [p.path.join("."), p.code]);
+  expect(codes).toEqual([
+    ["spawns.0.name", "spawn_name_taken"],
+    ["spawns.1.program", "spawn_program_invalid"],
+    ["spawns.2.name", "spawn_name_taken"],
+    ["spawns.2.program", "download_program_unknown"],
+  ]);
+  expect(outsideSpawnsOf({ spawns: [{ name: "cat", program: "cat" }, { name: 1 }] })).toEqual([{ name: "cat", program: "cat" }]);
+  // A file the build stages is not a program a spawn names (a server's rule).
+  expect(outsideServerProblems({ spawns: [{ name: "h", program: "staged:bin/h/h" }] }, [], ok).map((p) => p.code)).toEqual(["spawn_program_invalid"]);
+});
+
+test("the OK card names each spawn in the design's words, and not one run from a download meant for another platform", () => {
+  expect(outsideSpawnsOkLines([{ name: "baguette", program: "download:tools/bin/baguette" }])).toEqual([
+    "Careful: it runs a program as you, outside MOSS's sandbox, and keeps it running, talking to it through its input and output: bin/baguette from its download tools (its process \"baguette\"). It has your own access: your files, your network and your sign-ins.",
+  ]);
+  expect(outsideSpawnsOkLines([])).toEqual([]);
+  const spawns = [{ name: "a-linux", program: "download:linux/bin/x" }, { name: "a-mac", program: "download:mac/bin/x" }, { name: "cat", program: "cat" }];
+  const lines = outsideSpawnsOkLines(spawns, (name) => name === "linux");
+  expect(lines).toHaveLength(2);
+  expect(lines.join("\n")).not.toContain('"a-mac"');
+});
+
+test("outside.spawn is a host half's own process's call, with no capability", () => {
+  expect(API_CALLS["outside.spawn"]).toMatchObject({ where: "own" });
+  expect("capability" in API_CALLS["outside.spawn"]).toBe(false);
+});
+
+test("a plugin that declares spawns: the validator reports them, refuses a name taken by a server, and the OK card names each", async () => {
+  const r = await validateTree(only(editor({ servers: [{ name: "web", program: "download:server/bin/s" }], spawns: [{ name: "cat", program: "cat" }] }, { server })), { folderName: "editor" });
+  expect(errorCodes(r)).toEqual([]);
+  expect(r.top.outside.spawns).toEqual([{ name: "cat", program: "cat" }]);
+  expect(describeOk(r.top)).toContain("Careful: it runs a program as you, outside MOSS's sandbox, and keeps it running, talking to it through its input and output: cat (its process \"cat\"). It has your own access: your files, your network and your sign-ins.");
+  const bad = await validateTree(only(editor({ servers: [{ name: "web", program: "cat" }], spawns: [{ name: "web", program: "cat" }] })), { folderName: "editor" });
+  expect(errorCodes(bad)).toEqual([["/host/outside/spawns/0/name", "spawn_name_taken"]]);
+  const plain = await validateTree(only(editor({ programs: ["git"] })), { folderName: "editor" });
+  expect(plain.top.outside.spawns).toEqual([]);
+  expect(describeOk(plain.top).some((l) => l.includes("its process"))).toBe(false);
 });

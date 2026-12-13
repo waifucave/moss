@@ -31,32 +31,20 @@ import { ContractError } from "../../contracts/common";
 import { RUNNING_STATES, type PluginRecord, type PluginRegistry } from "../../contracts/plugin-registry";
 import type { PluginDownloads } from "../../plugin-downloads";
 import { RestartTracker, type RestartRules } from "../../registry/restarts";
-import { HELPER_CRASH_LIMIT, HELPER_CRASH_WINDOW_MS, HELPER_RESTART_DELAYS_MS } from "../../registry/plugin-helper";
 import { pluginPath } from "../paths";
 import { envValue, outsideOf, resolveOutsideProgram, userEnv } from "./outside";
-import { spawnPlan } from "../../agents/process/spawn-plan";
+import { endChild, readInto, restartRulesOf, Ring, SERVER_RING_LINES, SERVER_STOP_GRACE_MS, spawnChild, type ServerChild } from "./outside-process";
+
+// What a server and a spawn share (starting, ending, the ring, the restart rules) is `outside-process.ts`; these are what this file has always exported.
+export { SERVER_RING_LINES, SERVER_STOP_GRACE_MS };
+export type { ServerChild };
 
 /** The loopback address a server is given and must answer on. */
 export const SERVER_HOST = "127.0.0.1";
-/** How many of a server's last output lines are kept for the log, and how long each may be. */
-export const SERVER_RING_LINES = 40;
-const RING_LINE_MAX = 400;
-/** How long a stopped server has between SIGTERM and SIGKILL. */
-export const SERVER_STOP_GRACE_MS = 5_000;
 /** The longest `readyLine`. */
 const READY_LINE_MAX = 1_000;
 /** How often the port is tried while a server without a `readyLine` starts. */
 const PORT_POLL_MS = 100;
-
-/** A process the engine started for a server. */
-export interface ServerChild {
-  readonly pid: number;
-  readonly stdout: ReadableStream<Uint8Array> | null;
-  readonly stderr: ReadableStream<Uint8Array> | null;
-  /** Resolves with its exit code (null when a signal ended it). */
-  readonly exited: Promise<number | null>;
-  kill(signal: NodeJS.Signals): void;
-}
 
 /** What a server touches of the computer: starting a process, a free port, a connection, this computer's addresses.
  *  Tests give their own. */
@@ -73,25 +61,7 @@ export interface ServerWorld {
 }
 
 export const realServerWorld: ServerWorld = {
-  spawn(argv, o) {
-    // Windows: a `.cmd` or `.bat` (an npm bin's shim) runs through `cmd.exe` (`spawnPlan`); anything else as it is.
-    const plan = spawnPlan(argv[0]!, argv.slice(1));
-    const child = Bun.spawn([plan.file, ...plan.args], { cwd: o.cwd, env: o.env, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsVerbatimArguments: plan.verbatim });
-    return {
-      pid: child.pid,
-      stdout: child.stdout,
-      stderr: child.stderr,
-      exited: child.exited.then((code) => (child.signalCode !== null && child.signalCode !== undefined ? null : code)),
-      kill: (signal) => {
-        // A `.cmd` plan's process is `cmd.exe`: ending it alone leaves the program under it listening with the old token, so its whole tree
-        // is ended first (`taskkill /T /F`), then the process itself as everywhere else. Every other program is signalled as before.
-        if (plan.verbatim && child.pid > 0) {
-          try { Bun.spawnSync([join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), "/PID", String(child.pid), "/T", "/F"], { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true, timeout: 10_000 }); } catch { /* the kill below is the fallback */ }
-        }
-        child.kill(signal);
-      },
-    };
-  },
+  spawn: (argv, o) => spawnChild(argv, { ...o, stdin: "ignore" }),
   freePort: () => new Promise((resolve, reject) => {
     const srv = createServer();
     srv.unref();
@@ -180,7 +150,7 @@ interface Server {
   ready: boolean;
   restart?: ReturnType<typeof setTimeout>;
   restarts: RestartTracker;
-  ring: string[];
+  ring: Ring;
 }
 
 const keyOf = (pluginId: string, name: string) => `${pluginId}\u0000${name}`;
@@ -305,7 +275,7 @@ export class PluginServers {
       argv: [resolved.at, ...argv.map((a) => fill(a, values))],
       env: { ...userEnv(), ...Object.fromEntries(Object.entries(env).map(([k, v]) => [k, fill(v, values)])) },
       ...(typeof readyLine === "string" ? { readyLine } : {}),
-      port, token, tokenFile, wanted: true, ready: false, restarts: new RestartTracker(), ring: [],
+      port, token, tokenFile, wanted: true, ready: false, restarts: new RestartTracker(), ring: new Ring(),
     };
     this.#servers.set(key, s);
     return this.#start(s);
@@ -346,23 +316,8 @@ export class PluginServers {
     return [...this.#servers.values()].filter((s) => s.pluginId === pluginId);
   }
 
-  /** SIGTERM to the process the engine started, and SIGKILL after the grace if it hasn't ended. */
   #end(child: ServerChild): void {
-    let ended = false;
-    void child.exited.then(() => { ended = true; }, () => { ended = true; });
-    try { child.kill("SIGTERM"); } catch { /* it already ended */ }
-    const t = setTimeout(() => {
-      if (!ended) try { child.kill("SIGKILL"); } catch { /* it already ended */ }
-    }, this.#o.stopGraceMs ?? SERVER_STOP_GRACE_MS);
-    (t as { unref?: () => void }).unref?.();
-  }
-
-  #keep(s: Server, text: string): void {
-    for (const line of text.split(/\r?\n/)) {
-      if (line === "") continue;
-      s.ring.push(line.slice(0, RING_LINE_MAX));
-      if (s.ring.length > SERVER_RING_LINES) s.ring.shift();
-    }
+    endChild(child, this.#o.stopGraceMs ?? SERVER_STOP_GRACE_MS);
   }
 
   #start(s: Server): Promise<ServeAnswer> {
@@ -374,7 +329,7 @@ export class PluginServers {
   }
 
   async #launch(s: Server): Promise<ServeAnswer> {
-    s.ring = [];
+    s.ring.clear();
     let child: ServerChild;
     try {
       child = this.#world.spawn(s.argv, { cwd: this.#o.userHome, env: s.env });
@@ -386,28 +341,14 @@ export class PluginServers {
     let seen = false;
     let tail = "";
     const readyLine = s.readyLine;
-    const watch = async (stream: ReadableStream<Uint8Array> | null) => {
-      if (stream === null) return;
-      const decoder = new TextDecoder();
-      let partial = "";
-      try {
-        for await (const chunk of stream as unknown as AsyncIterable<Uint8Array>) {
-          const text = decoder.decode(chunk, { stream: true });
-          if (readyLine !== undefined && !seen) {
-            const joined = tail + text;
-            if (joined.includes(readyLine)) seen = true;
-            else tail = readyLine.length > 1 ? joined.slice(-(readyLine.length - 1)) : "";
-          }
-          const lines = (partial + text).split("\n");
-          partial = lines.pop() ?? "";
-          if (partial.length > RING_LINE_MAX) partial = partial.slice(-RING_LINE_MAX);
-          this.#keep(s, lines.join("\n"));
-        }
-      } catch { /* the stream ended with the process */ }
-      if (partial !== "") this.#keep(s, partial);
+    const onText = (text: string): void => {
+      if (readyLine === undefined || seen) return;
+      const joined = tail + text;
+      if (joined.includes(readyLine)) seen = true;
+      else tail = readyLine.length > 1 ? joined.slice(-(readyLine.length - 1)) : "";
     };
-    void watch(child.stdout);
-    void watch(child.stderr);
+    void readInto(s.ring, child.stdout, onText);
+    void readInto(s.ring, child.stderr, onText);
     let exited: number | null | undefined;
     let hasExited = false;
     // Until this start has settled, an exit is this start's to judge; after it, a crash to restart from.
@@ -475,7 +416,7 @@ export class PluginServers {
   }
 
   #logRing(s: Server, why: string): void {
-    this.#log(`[plugins] ${s.pluginId}: server ${s.name}: ${why}${s.ring.length > 0 ? `; its last lines:\n  ${s.ring.join("\n  ")}` : ""}`);
+    this.#log(`[plugins] ${s.pluginId}: server ${s.name}: ${why}${s.ring.lines.length > 0 ? `; its last lines:\n  ${s.ring.lines.join("\n  ")}` : ""}`);
   }
 
   /** It ended without being asked, after its start settled. */
@@ -491,11 +432,7 @@ export class PluginServers {
   /** Started again after a delay, or given up on. */
   #again(s: Server, why: string): void {
     if (!s.wanted || this.#closed || this.#servers.get(keyOf(s.pluginId, s.name)) !== s) return;
-    const rules: RestartRules = {
-      delaysMs: this.#o.restart?.delaysMs ?? HELPER_RESTART_DELAYS_MS,
-      crashLimit: this.#o.restart?.crashLimit ?? HELPER_CRASH_LIMIT,
-      crashWindowMs: this.#o.restart?.crashWindowMs ?? HELPER_CRASH_WINDOW_MS,
-    };
+    const rules: RestartRules = restartRulesOf(this.#o.restart);
     const next = s.restarts.ended(Date.now(), rules);
     if (next.giveUp) {
       this.#log(`[plugins] ${s.pluginId}: server ${s.name} gave up: it stopped ${next.ends} times in ${Math.round(rules.crashWindowMs / 1000)} s (last: ${why}); its plugin's next outside.serve starts it again`);

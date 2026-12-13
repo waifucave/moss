@@ -27,7 +27,9 @@
 //   with no fence, too) is refused, and nothing planted beside it runs. It is MOSS's own file, so "of yours" doesn't
 //   apply; the manifest's list and the digests are the grant.
 // * `outside.serve` / `outside.stop`: the servers its manifest lists (`host.outside.servers`), started as the person and
-//   kept running by the engine (`outside-servers.ts`).
+//   kept running by the engine (`outside-servers.ts`). `outside.spawn`: the programs it lists in `host.outside.spawns`, started
+//   the same way and talked to through their input and output as byte streams (`outside-spawns.ts`). One `outside.stop(name)`
+//   covers a server or a spawn: a name is unique across both.
 // * Everything else the plugin does stays fenced as before.
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
@@ -36,21 +38,23 @@ import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:p
 import { parseStagedProgram, STAGED_PROGRAM_PREFIX } from "@waifucave/moss-plugin-sdk";
 import { topPluginIdOf } from "@waifucave/moss-protocol";
 import { OUTSIDE_OUTPUT_MAX, OUTSIDE_TIMEOUT_MAX_MS, OUTSIDE_TIMEOUT_MS } from "@waifucave/moss-plugin-sdk/api-calls";
+import type { HostProcess } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
 import type { PluginRecord } from "../../contracts/plugin-registry";
 import { parseDownloadProgram, type PluginDownloads } from "../../plugin-downloads";
 import { spawnPlan } from "../../agents/process/spawn-plan";
 import type { PluginServers } from "./outside-servers";
+import type { PluginSpawns } from "./outside-spawns";
 import type { ApiHandlers } from "./router";
 
 /** What a manifest names outside its sandbox (`host.outside`), as its record's manifest has it. */
-export function outsideOf(record: Pick<PluginRecord, "manifest"> | undefined): { programs: string[]; read: string[]; servers: { name: string; program: string }[] } {
-  const o = (record?.manifest as { host?: { outside?: { programs?: unknown; read?: unknown; servers?: unknown } } } | undefined)?.host?.outside;
+export function outsideOf(record: Pick<PluginRecord, "manifest"> | undefined): { programs: string[]; read: string[]; servers: { name: string; program: string }[]; spawns: { name: string; program: string }[] } {
+  const o = (record?.manifest as { host?: { outside?: { programs?: unknown; read?: unknown; servers?: unknown; spawns?: unknown } } } | undefined)?.host?.outside;
   const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
-  const servers = (Array.isArray(o?.servers) ? (o.servers as unknown[]) : [])
+  const named = (v: unknown) => (Array.isArray(v) ? (v as unknown[]) : [])
     .filter((s): s is { name: string; program: string } => typeof s === "object" && s !== null && typeof (s as { name?: unknown }).name === "string" && typeof (s as { program?: unknown }).program === "string")
     .map((s) => ({ name: s.name, program: s.program }));
-  return { programs: list(o?.programs), read: list(o?.read), servers };
+  return { programs: list(o?.programs), read: list(o?.read), servers: named(o?.servers), spawns: named(o?.spawns) };
 }
 
 /** The build's verified copy, for a program the build staged for a plugin's tree (`staged:<path>`). */
@@ -355,13 +359,23 @@ export function outsideApi(o: {
 
 /** `outside.serve` and `outside.stop`, served by the engine's supervisor of plugins' servers (`outside-servers.ts`). The
  *  plugin host composes them beside `outsideApi` (`daemon-host.ts`). */
-export function outsideServersApi(servers: Pick<PluginServers, "serve" | "stop">): ApiHandlers {
+export function outsideServersApi(servers: Pick<PluginServers, "serve" | "stop">, spawns?: Pick<PluginSpawns, "stop">): ApiHandlers {
   return {
     "outside.serve": (ctx, args) => servers.serve(ctx, args[0], args[1], args[2]),
+    // A name is unique across a plugin's servers and spawns (the validator), so this stops whichever has it.
     "outside.stop": async (ctx, args) => {
       const name = args[0];
-      if (typeof name !== "string" || name === "") throw new ContractError("invalid", "outside.stop takes a server's name");
+      if (typeof name !== "string" || name === "") throw new ContractError("invalid", "outside.stop takes a server's or a spawn's name");
       servers.stop(ctx.pluginId, name, "its plugin stopped it");
+      spawns?.stop(ctx.pluginId, name, "its plugin stopped it (outside.stop)");
     },
+  };
+}
+
+/** `outside.spawn`, served by the engine's supervisor of plugins' spawned programs (`outside-spawns.ts`): the answer names the two
+ *  engine streams the host half's runtime opens (`outside/<id>/out` and `/in`); the plugin never sees the names. */
+export function outsideSpawnsApi(spawns: Pick<PluginSpawns, "spawn">): ApiHandlers {
+  return {
+    "outside.spawn": (ctx, args) => spawns.spawn({ pluginId: ctx.pluginId, process: ctx.process as HostProcess, record: ctx.record }, args[0], args[1], args[2]),
   };
 }

@@ -6,7 +6,7 @@ import { LookColor, Os, Platform, RunsOn, Scope, SemverVersion, SessionKind, Top
 import { AUTH_SCHEME_RE } from "../api/keyed-fetch";
 import { DATA_FILE_CAPS, DATA_FILE_TYPES } from "../catalogs/data-files";
 import { TURN_LOCAL_NAME } from "../catalogs/turns";
-import { OUTSIDE_SERVER_NAME_RE, OUTSIDE_SERVERS_MAX } from "./servers";
+import { OUTSIDE_SERVER_NAME_RE, OUTSIDE_SERVERS_MAX, OUTSIDE_SPAWNS_MAX } from "./servers";
 import {
   ComponentName, EntryId, HandlerName, JsonSchema, KEY_CHORD_RE, COMMAND_NAME_RE, LangTag, NAMESPACE_RE, Path, PathGlob,
   LinkUrl, PointName, Program, SecretName, SettingKey, Text, TOOL_NAME_RE, Url,
@@ -584,11 +584,18 @@ export const ManifestSchema = z.strictObject({
      *  `servers`: the long-running programs its host half starts through `api.outside.serve`, each by `name` (at most one
      *  running per name) and its `program` (named as in `programs`). The engine starts each as the person, outside the
      *  sandbox, on a loopback port it picks, and its components may frame the pages it serves on this computer
-     *  (`http://127.0.0.1:<port>/`). A server not listed here doesn't start. The OK card says so; a change asks again. */
+     *  (`http://127.0.0.1:<port>/`). A server not listed here doesn't start. The OK card says so; a change asks again.
+     *
+     *  `spawns`: the programs its host half talks to through their standard input and output with `api.outside.spawn`, each
+     *  by `name` (as a server's, and unique across `servers` and `spawns`: `outside.stop(name)` covers both) and its
+     *  `program` (named as a server's is). The engine starts each as the person, outside the sandbox, keeps it running,
+     *  and hands the host half its output and input as byte streams: no port, no token, no network grant. A spawn not
+     *  listed here doesn't start. The OK card says so; a change asks again. */
     outside: z.strictObject({
       programs: z.array(utf16(1024, 1)).max(16).optional(),
       read: z.array(utf16(1024, 1)).max(16).optional(),
       servers: z.array(z.strictObject({ name: utf16(40, 1).regex(OUTSIDE_SERVER_NAME_RE), program: utf16(1024, 1) })).max(OUTSIDE_SERVERS_MAX).optional(),
+      spawns: z.array(z.strictObject({ name: utf16(40, 1).regex(OUTSIDE_SERVER_NAME_RE), program: utf16(1024, 1) })).max(OUTSIDE_SPAWNS_MAX).optional(),
     }).optional(),
     /** Starts at once there (§5.2); otherwise only when needed. */
     start: RunsOn.optional(),
