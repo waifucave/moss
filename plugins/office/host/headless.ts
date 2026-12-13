@@ -220,6 +220,11 @@ export class Headless {
     rmSync(c.dir, { recursive: true, force: true });
   }
 
+  /** Lets go of every app's copy (the plugin's host stops): no copy folder is left on disk. */
+  forgetAll(): void {
+    for (const app of [...this.#copies.keys()]) this.forget(app);
+  }
+
   async open(app: OfficeApp, path: string, discard: boolean, ask = true): Promise<string> {
     const e = ext(path);
     if (![...app.writes, ...app.importOnly].includes(e)) refuse(`${app.title} doesn't open .${e || "(no extension)"} files`);
