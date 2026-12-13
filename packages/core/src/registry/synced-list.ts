@@ -715,6 +715,10 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
       } else {
         await this.#o.folders.refresh(join(pluginsDir, id));
       }
+      // A part this update adds that has code or asks for something new isn't OK'd by the read (it asks again): its switch goes on
+      // here, before `#countOk` grants the carried OK, so it never runs on its default. A data-only part the read OK'd with its
+      // parent may sit on its default until this line; nothing runs in it, and it ends off.
+      this.#applySwitches(id, v);
       await this.#countOk(id, v);
       const now = reg.get(id);
       const carried = this.#carried(id, v);
@@ -821,6 +825,8 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     });
     if (failed !== undefined) {
       if (failed instanceof PeerOffline) throw new ContractError("offline", `${nameOf(r)} updates when ${this.#o.computer?.(failed.devices[0]!)?.name ?? "the computer that changed it"} is back`);
+      // The new files went in before the failure: the old tree is gone from there, and the message says so.
+      if (failed instanceof TreeSwapped) throw new ContractError("failed", `the new files are already in place here, but reading them failed (${failed.message}), so ${nameOf(r)} may not run until that is fixed`);
       throw new ContractError("failed", failed instanceof Error ? failed.message : String(failed));
     }
     // The tree is here now: the record applies as it does when a held tree is updated by hand (its switches, its place).
