@@ -32,6 +32,7 @@ import type { LinkTransport } from "../contracts/link-transport";
 import type { SecretStore as NamedSecretStore } from "../auth/secret-store";
 import type { SecretStore } from "../contracts/secret-store";
 import type { NoticeInput } from "../engine-notices/store";
+import { ConflictNotifier } from "./conflict-notices";
 import type { KeyFrom, KeyItemId, KeyOrigins, KeyRenewsOn } from "./key-origin";
 import { isApiKeyMaterial, isProviderKeySlot, keyItemDisplayName, keyItemKind, keyItemOf, keyRecordId, namedKeyNames, signInRecordIdOf, type KeyItemDeps } from "./key-items";
 import { RecordStream, type RecordFrom, type RecordLimits, type RecordMeta, type RecordSource } from "./record-stream";
@@ -238,6 +239,8 @@ export interface KeySyncOptions {
   signIns?: OriginSource;
   renewsOn?: RenewsOnSource;
   scanEveryMs?: number;
+  /** How long a burst of key clashes is gathered into one notice (kind `key-sync-conflict`; default 2 s). */
+  conflictBurstMs?: number;
   /** `start` returns before its first scan is done (the daemon's: the plugins and the bot side don't wait on it). */
   firstScanInBackground?: boolean;
   limits?: Partial<RecordLimits>;
@@ -253,9 +256,14 @@ export class KeySync {
   #timer: ReturnType<typeof setInterval> | undefined;
   #revoked = false;
   #closed = false;
+  readonly #clashes: ConflictNotifier;
 
   private constructor(o: KeySyncOptions, stream: RecordStream<string>, source: KeySource) {
     this.#o = o;
+    this.#clashes = new ConflictNotifier({
+      kind: "key-sync-conflict", computerName: (dev) => this.#treeName(dev),
+      ...(o.notices ? { notices: o.notices } : {}), ...(o.conflictBurstMs !== undefined ? { debounceMs: o.conflictBurstMs } : {}),
+    });
     this.stream = stream;
     this.#source = source;
     this.origins = createKeyOrigins({
@@ -305,6 +313,7 @@ export class KeySync {
     this.#closed = true;
     if (this.#timer) clearInterval(this.#timer);
     for (const off of this.#offs.splice(0)) off();
+    this.#clashes.stop();
     this.stream.close();
   }
 
@@ -375,7 +384,8 @@ export class KeySync {
       const names = removed.map((i) => keyItemDisplayName(i, this.#o.pluginName));
       this.#o.notices?.add({
         kind: "keys-removed-revoked",
-        text: `This computer was removed from your devices on ${by}, so the keys it had from your other computers were removed here: ${names.join(", ")}.`,
+        text: `This computer was removed from your devices on another of your computers, so the keys it had from your other computers were removed here: ${names.join(", ")}.`,
+        where: { computer: by },
       });
     }
     return removed;
@@ -385,9 +395,7 @@ export class KeySync {
     const item = keyItemOf(id);
     if (!item) return;
     const name = keyItemDisplayName(item, this.#o.pluginName);
-    const a = this.#treeName(kept);
-    const b = this.#treeName(dropped);
-    this.#o.notices?.add({ kind: "key-sync-conflict", text: `Your ${name} was changed on ${a} and ${b} at about the same time; the one from ${a} is kept.` });
+    this.#clashes.add(name, kept, dropped);
   }
 
   #treeName(device: string): string {

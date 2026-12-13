@@ -79,9 +79,9 @@ async function world(names: string[], phones: string[] = [], o: { scanEveryMs?: 
     const stores = new SyncedStores(storeBackend);
     const log: string[] = [];
     const listeners = new Set<() => void>();
-    const notices: { kind: string; text: string }[] = [];
+    const notices: { kind: string; text: string; where?: { computer?: string } }[] = [];
     const sync: SettingsSync = await startSettingsSync({
-      notices: { add: (n) => void notices.push({ kind: n.kind, text: n.text }) }, conflictBurstMs: 150,
+      notices: { add: (n) => void notices.push({ kind: n.kind, text: n.text, ...(n.where ? { where: n.where } : {}) }) }, conflictBurstMs: 150,
       settingsPath: path, pendingPath: join(home, "settings", "plugin-settings-pending.json"), registry, pluginSettings: backend, pluginSettingsHost: () => host, stores, log: (m) => log.push(m),
       onSettingsChanged: (fn) => { listeners.add(fn); return () => void listeners.delete(fn); },
       stream: { home, self: d.id, key: d.key, store: new MemorySecretStore(), transport: d.transport, registry: d.registry, now: () => now, ...(o.scanEveryMs ? { scanEveryMs: o.scanEveryMs } : {}) },
@@ -211,10 +211,11 @@ describe("a setting changed on both computers while apart", () => {
     const { a, b } = await apart((s, who) => ({ ...s, titles: { enabled: who === "b" } }));
     await waitFor(() => a.notices.length > 0);
     await Bun.sleep(300);
-    const text = `Your automatic titles setting was changed on ${tree(b)} and ${tree(a)} at about the same time; the one from ${tree(b)} is kept.`;
+    const text = "Your automatic titles setting was changed on two of your computers at about the same time; the one from the computer shown is kept.";
     console.log(`row: Studio's notice: ${a.notices[0]!.text}`);
-    expect(a.notices).toEqual([{ kind: "settings-sync-conflict", text }]);
-    expect(b.notices.every((n) => n.text === text)).toBe(true);
+    expect(a.notices).toEqual([{ kind: "settings-sync-conflict", text, where: { computer: tree(b) } }]);
+    expect(a.notices[0]!.text.includes(tree(a)) || a.notices[0]!.text.includes(tree(b))).toBe(false);
+    expect(b.notices.every((n) => n.text === text && n.where?.computer === tree(b))).toBe(true);
     expect(loadSettings(a.path).titles?.enabled).toBe(true);
     expect(loadSettings(b.path).titles?.enabled).toBe(true);
   });
@@ -228,7 +229,8 @@ describe("a setting changed on both computers while apart", () => {
     console.log(`row: Studio's notice: ${a.notices.map((n) => n.text).join(" | ")}`);
     expect(a.notices).toHaveLength(1);
     expect(a.notices[0]!.kind).toBe("settings-sync-conflict");
-    expect(a.notices[0]!.text).toMatch(new RegExp(`^Your .*, .* and 1 more were changed on ${tree(b)} and ${tree(a)} at about the same time; the ones from ${tree(b)} are kept\\.$`));
+    expect(a.notices[0]!.text).toMatch(/^Your .*, .* and 1 more were changed on two of your computers at about the same time; the ones from the computer shown are kept\.$/);
+    expect(a.notices[0]!.where).toEqual({ computer: tree(b) });
   });
 
   test("two clash bursts with different computer pairs give two notices", async () => {
@@ -238,11 +240,36 @@ describe("a setting changed on both computers while apart", () => {
     clashes.add("automatic titles setting", "d1", "d2");
     clashes.add("session cleaner setting", "d1", "d3");
     clashes.flush();
-    const texts = store.list().notices.map((n) => n.text).sort();
-    expect(texts).toEqual([
-      "Your automatic titles setting was changed on Studio and Laptop at about the same time; the one from Studio is kept.",
-      "Your session cleaner setting was changed on Studio and Pad at about the same time; the one from Studio is kept.",
-    ]);
+    const list = store.list().notices;
+    // The kept computer is the same, so the two bursts fold into one notice under the same kind and where.
+    expect(list).toHaveLength(1);
+    expect(list[0]!.where).toEqual({ computer: "Studio" });
+    expect(list[0]!.text).not.toMatch(/Studio|Laptop|Pad/);
+  });
+
+  test("two clashes of different items with the same computer kept: one notice naming both, and the computer only in where", () => {
+    const store = new EngineNoticeStore({ home: tmp(), minIntervalMs: 0 });
+    const clashes = new ConflictNotifier({ kind: "key-sync-conflict", notices: store, computerName: (d) => ({ d1: "Desk", d2: "Studio" })[d]!, debounceMs: 20 });
+    clashes.add("OpenAI key", "d1", "d2");
+    clashes.add("Exa key", "d1", "d2");
+    clashes.flush();
+    const list = store.list().notices;
+    expect(list).toHaveLength(1);
+    expect(list[0]!.text).toBe("Your OpenAI key and Exa key were changed on two of your computers at about the same time; the ones from the computer shown are kept.");
+    expect(list[0]!.where).toEqual({ computer: "Desk" });
+  });
+
+  test("two clashes apart in time with the same computer kept fold into one notice that says the newest sentence", () => {
+    const store = new EngineNoticeStore({ home: tmp(), minIntervalMs: 0 });
+    const clashes = new ConflictNotifier({ kind: "key-sync-conflict", notices: store, computerName: (d) => ({ d1: "Desk", d2: "Studio" })[d]!, debounceMs: 20 });
+    clashes.add("OpenAI key", "d1", "d2");
+    clashes.flush();
+    clashes.add("Exa key", "d1", "d2");
+    clashes.flush();
+    const list = store.list().notices;
+    expect(list).toHaveLength(1);
+    expect(list[0]!.count).toBe(2);
+    expect(list[0]!.text).toBe("Your Exa key was changed on two of your computers at about the same time; the one from the computer shown is kept.");
   });
 
   test("a change made on one computer only tells nothing", async () => {

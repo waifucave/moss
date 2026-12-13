@@ -508,9 +508,10 @@ describe("ruling (a) after the first meeting, and the edges", () => {
     await until("Laptop takes the later edit", () => instructionsOn(w.laptop, made.id) === "Studio's later edit.");
     await until("Laptop is told", () => w.laptop.notices.length > 0);
     await Bun.sleep(300);
-    const text = "Your Nova was changed on Studio and Laptop at about the same time; the one from Studio is kept.";
+    const text = "Your Nova was changed on two of your computers at about the same time; the one from the computer shown is kept.";
     console.log(`[apart] Laptop's notice: ${w.laptop.notices[0]!.text}`);
-    expect(w.laptop.notices).toEqual([{ kind: "bot-sync-conflict", text, where: { bot: made.id } }]);
+    expect(w.laptop.notices).toEqual([{ kind: "bot-sync-conflict", text, where: { bot: made.id, computer: "Studio" } }]);
+    expect(text).not.toMatch(/Studio|Laptop/);
     expect(existsSync(join(w.laptop.home, "bots", made.id, KEPT_DIR))).toBe(false);
     expect(existsSync(join(w.studio.home, "bots", made.id, KEPT_DIR))).toBe(false);
   });
