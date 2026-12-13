@@ -151,6 +151,62 @@ describe("the helper's note about its video", () => {
   });
 });
 
+describe("a notice the helper sends while the watch goes on", () => {
+  async function rig(viewers: number) {
+    const f = new FakeHelper();
+    const transport = new FakeTransport();
+    let t = 1000;
+    let n = 0;
+    const h = new ScreenHost({ helper: { spawn: f.spawn }, transport, now: () => t, newId: () => `sc_${++n}`, helperTimeouts: { readyMs: 300, displaysMs: 300, startMs: 300, stopMs: 300 } });
+    closers.push(() => h.close());
+    transport.onStream("screen.control", (s, meta, from) => h.attachControl(s, meta, from));
+    const devices = ["a", "b"].map((c) => c.repeat(32)).slice(0, viewers);
+    const controls = [];
+    for (const [i, d] of devices.entries()) {
+      await h.watch({ device: d, display: 1 });
+      controls.push(transport.openFromViewer("screen.control", { stream: `sc_${i + 1}` }, d));
+    }
+    const say = (text: unknown) => f.event({ ev: "notice", text });
+    const notices = () => controls.map((c) => c.lines().filter((l) => l.ev === "notice").map((l) => l.text));
+    return { say, notices, advance: (ms: number) => { t += ms; } };
+  }
+
+  test("one notice event is one line on each viewer's control stream", async () => {
+    const r = await rig(2);
+    r.say("this computer is locked or showing a Windows security prompt; the view comes back when it closes");
+    await until(() => r.notices().every((n) => n.length === 1));
+    expect(r.notices()).toEqual([["this computer is locked or showing a Windows security prompt; the view comes back when it closes"], ["this computer is locked or showing a Windows security prompt; the view comes back when it closes"]]);
+  });
+
+  test("the same text twice within 10 s is one line; after 10 s, or a different text, a new one; control characters are stripped", async () => {
+    const r = await rig(1);
+    r.say("locked");
+    r.say("locked");
+    await until(() => r.notices()[0]!.length === 1);
+    r.say("an administrator window can't be controlled");
+    await until(() => r.notices()[0]!.length === 2);
+    r.advance(10_001);
+    r.say("locked");
+    await until(() => r.notices()[0]!.length === 3);
+    r.say("a\u0007b");
+    await until(() => r.notices()[0]!.length === 4);
+    expect(r.notices()[0]).toEqual(["locked", "an administrator window can't be controlled", "locked", "a b"]);
+  });
+
+  test("with no viewer nothing is written, and an empty or non-text notice is ignored", async () => {
+    const f = new FakeHelper();
+    const h = new ScreenHost({ helper: { spawn: f.spawn }, transport: new FakeTransport(), helperTimeouts: { readyMs: 300, displaysMs: 300, startMs: 300, stopMs: 300 } });
+    closers.push(() => h.close());
+    await h.displays();
+    f.event({ ev: "notice", text: "locked" });
+    const r = await rig(1);
+    r.say("");
+    r.say(7);
+    await new Promise((res) => setTimeout(res, 20));
+    expect(r.notices()).toEqual([[]]);
+  });
+});
+
 describe("the desktop session a Linux helper gets", () => {
   const MANAGER = [
     "DISPLAY=:1", "XAUTHORITY=/run/user/1000/gdm/Xauthority", "WAYLAND_DISPLAY=wayland-0", "XDG_RUNTIME_DIR=/run/user/1000",

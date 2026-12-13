@@ -157,6 +157,8 @@ interface Control {
   ignored: number;
   /** The one line that says control needs Accessibility has been written to this stream. */
   noticed: boolean;
+  /** The helper's own notices written to this stream, by text, and when: the same text is not written again within `NOTICE_REPEAT_MS`. */
+  said: Map<string, number>;
 }
 
 interface Viewer {
@@ -242,6 +244,8 @@ const MAX_SHAPES = 64;
 /** Input refused for want of Accessibility re-reads the grants at most this often, and holds at most this many inputs while it does. */
 export const GRANTS_REREAD_MS = 2000;
 const HELD_INPUT_MAX = 64;
+/** The same helper notice is not written again to one control stream within this long. */
+export const NOTICE_REPEAT_MS = 10_000;
 
 export class ScreenHost {
   private helper: HelperClient | undefined;
@@ -413,7 +417,7 @@ export class ScreenHost {
     }
     const control: Control = {
       stream, backlog: 0, lines: new LineReader(SCREEN_CONTROL_LINE_MAX), offData: () => {}, offEnd: () => {},
-      buttons: new Map(), keys: new Map(), ignored: 0, noticed: false,
+      buttons: new Map(), keys: new Map(), ignored: 0, noticed: false, said: new Map(),
     };
     v.control = control;
     control.offData = stream.onData((bytes) => this.onControlData(v, control, bytes));
@@ -684,6 +688,14 @@ export class ScreenHost {
       case "cursorShape": {
         const shape = ScreenControlEvent.safeParse({ ev: "cursorShape", shapeId: ev.shapeId, png: ev.png, hotspot: ev.hotspot });
         if (shape.success && shape.data.ev === "cursorShape") this.onShape(shape.data);
+        return;
+      }
+      case "notice": {
+        // A line the helper has for the person while the watch goes on (this computer is locked; a window that can't be controlled).
+        const text = typeof ev.text === "string" ? noticeText(ev.text) : "";
+        const cap = this.capture;
+        if (text === "" || cap === undefined) return;
+        for (const v of cap.viewers) if (v.control !== undefined) this.noticeTo(v.control, text);
         return;
       }
       case "error":
@@ -1114,6 +1126,16 @@ export class ScreenHost {
 
   private sendCursor(c: Control, d: ScreenDisplay, at: { x: number; y: number; shapeId: string }): void {
     this.writeLine(c, JSON.stringify({ ev: "cursor", x: at.x - d.x, y: at.y - d.y, shapeId: at.shapeId } satisfies ScreenControlEvent));
+  }
+
+  /** A notice line on `c`, unless the same text went there in the last `NOTICE_REPEAT_MS` (a condition that flaps says itself once). */
+  private noticeTo(c: Control, text: string): void {
+    const now = this.now();
+    const last = c.said.get(text);
+    if (last !== undefined && now - last < NOTICE_REPEAT_MS) return;
+    c.said.set(text, now);
+    if (c.said.size > 16) c.said.delete(c.said.keys().next().value as string);
+    this.writeLine(c, JSON.stringify({ ev: "notice", text } satisfies ScreenControlNotice));
   }
 
   private writeLine(c: Control, line: string): void {
