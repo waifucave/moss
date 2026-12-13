@@ -13,7 +13,7 @@ const TOOLS: ToolsView = {
     { pluginId: "reel", name: "Reel", server: "reel-reel", tools: [
       { name: "Export", permission: "ask", availability: "on-demand", declared: "on-demand", cardRules: [{ bot: "alpha", botName: "Alpha", computers: ["Studio"] }] },
       { name: "Trim", permission: "allow", availability: "always", declared: "on-demand", isNew: true, cardRules: [] },
-      { name: "Cut", permission: "deny", availability: "off", declared: "always", cardRules: [] },
+      { name: "Cut", permission: "deny", availability: "off", declared: "preload", cardRules: [] },
     ] },
   ],
 };
