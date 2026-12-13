@@ -64,6 +64,12 @@ public struct ScreenWatchScreen: View {
                     .accessibilityIdentifier("screen-relay-note")
             }
 
+            if let notice = model.computerNotice {
+                Text(notice).font(.footnote).foregroundStyle(Theme.subtle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("screen-computer-notice")
+            }
+
             screen
                 .frame(maxWidth: .infinity)
                 .aspectRatio(aspect, contentMode: .fit)
