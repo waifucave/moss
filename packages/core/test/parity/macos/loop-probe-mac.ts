@@ -154,7 +154,7 @@ export function macReader(root: string): EngineReader {
         }
       }
       const files = openFilesIn(pid, root);
-      out.push(`files the engine has open in the row's folder (${files.length}): ${files.length === 0 ? "none" : cut(files.slice(0, 30).join(" | "), 1800)}`);
+      out.push(`files the engine has open in the row's folder (${files.length}): ${files.length === 0 ? "none" : cut(files.slice(0, 60).join(" | "), 4000)}`);
       const kids = Bun.spawnSync(["pgrep", "-P", String(pid)], { stdout: "pipe", stderr: "ignore" }).stdout.toString().trim().split("\n").filter((x) => x !== "");
       const names = kids.length === 0 ? [] : Bun.spawnSync(["ps", "-o", "pid=,etime=,comm=", "-p", kids.join(",")], { stdout: "pipe", stderr: "ignore" }).stdout.toString().trim().split("\n").map((l) => cut(l.trim(), 160));
       out.push(`children: ${names.length === 0 ? "none" : names.join(" | ")}`);
