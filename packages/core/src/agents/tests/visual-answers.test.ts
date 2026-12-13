@@ -140,9 +140,19 @@ describe("a coding agent's visual answers on another computer", () => {
 describe("a coding agent's visual answers across a reattach", () => {
   const channel = { ...WELL_BEHAVED_QUIRKS, mcp: { ...WELL_BEHAVED_QUIRKS.mcp, systemPromptChannel: "_meta.systemPrompt" as const } };
   const appended = (w: World, n: number) => (w.report("session")[n]?.["meta"] as { systemPrompt?: { append?: string } } | null)?.systemPrompt?.append ?? "";
+  /** The instructions each start of the backend was given (a reattach's too: the fake agent does not echo them on a resume). */
+  function instructionsOf(backend: AcpAgentBackend): string[] {
+    const seen: string[] = [];
+    const start = backend.start.bind(backend);
+    backend.start = ((spec: Parameters<typeof start>[0]) => {
+      seen.push(String((spec as { instructions?: string }).instructions ?? ""));
+      return start(spec);
+    }) as typeof backend.start;
+    return seen;
+  }
 
   test("a local session keeps it across a daemon restart: its record survives and the instructions at the reattach carry the section", async () => {
-    const w = make({ quirks: channel, script: [[{ say: "one" }], [{ say: "two" }]] });
+    const w = make({ script: [[{ say: "one" }], [{ say: "two" }]] });
     const { session } = await firstPromptOf(w, { kind: "user", client: "app" });
     await waitFor(() => w.report("session").length >= 1, "the session");
     const view = w.host.get(session)!;
@@ -151,7 +161,7 @@ describe("a coding agent's visual answers across a reattach", () => {
     const tokens2 = new BridgeTokens();
     let m2!: AgentManager;
     const backend2 = new AcpAgentBackend({
-      id: "fake", pluginId: "moss/agent-fake", quirks: fakeLaunch(channel), clock: w.clock,
+      id: "fake", pluginId: "moss/agent-fake", quirks: fakeLaunch(WELL_BEHAVED_QUIRKS), clock: w.clock,
       command: { program: process.execPath, prefixArgs: [FAKE_AGENT_PATH, w.agent.config], acpArgs: ["acp"] }, wire: (id) => m2.wire(id),
       admissions: fakeAdmissions("protected"),
     });
@@ -160,6 +170,7 @@ describe("a coding agent's visual answers across a reattach", () => {
       tokens: tokens2, bridge: { ...bridgeCommand(), socketPath: w.endpoint.socketPath }, watchdog: new StallWatchdog({ clock: w.clock }), clock: w.clock,
       levelOf: () => w.level,
     });
+    const starts = instructionsOf(backend2);
     w.endpoint.close();
     const ep2 = serveMoss(w.endpoint.socketPath, bridgeMossParts(tokens2, m2.bridgeHandlers()));
     try {
@@ -167,8 +178,9 @@ describe("a coding agent's visual answers across a reattach", () => {
       expect(m2.reattach({ ...view, status: "idle" })).toBe(true);
       await host2.sendUser(session, { text: "More.", device: DEVICE, sentAt: w.clock.now(), clientMessageId: "c_re" });
       await waitFor(() => w.report("session").length >= 2, "the agent started again");
-      expect(w.report("session").map((x) => x["how"])).toEqual(["new", "load"]);
-      expect(appended(w, 1)).toContain(VISUAL_ANSWERS_TEXT);
+      expect(w.report("session").map((x) => x["how"])).toEqual(["new", "resume"]);
+      expect(starts).toHaveLength(1);
+      expect(starts[0]).toContain(VISUAL_ANSWERS_TEXT);
     } finally {
       await m2.close();
       ep2.close();
@@ -176,16 +188,18 @@ describe("a coding agent's visual answers across a reattach", () => {
   });
 
   test("a remote session the person stopped and wrote to again opens there again with the flag", async () => {
-    const p = makePair({ a: { durableHost: true }, b: { quirks: channel, script: [[{ say: "one" }], [{ say: "two" }]] } });
+    const p = makePair({ a: { durableHost: true }, b: { script: [[{ say: "one" }], [{ say: "two" }]] } });
+    const starts = instructionsOf(p.b.backend);
     const r = await startOnLaptop(p, { kind: "user", client: "app" }, true);
     await waitFor(() => p.b.report("prompt").length >= 1, "the first prompt");
-    expect(appended(p.b, 0)).toContain(VISUAL_ANSWERS_TEXT);
+    expect(starts).toHaveLength(1);
     await p.a.manager.stop(r.sessionId);
     await waitFor(() => p.b.manager.peerHosted(r.sessionId) === undefined, "the agent stopped on Laptop");
     await p.a.host.sendUser(r.sessionId, { text: "Go on.", device: "dev-app", sentAt: p.a.clock.now(), clientMessageId: "c_one" });
     await waitFor(() => p.b.report("session").length >= 2, "the agent opened again on Laptop");
     expect(p.b.report("session").map((x) => x["how"])).toEqual(["new", "resume"]);
-    expect(appended(p.b, 1)).toContain(VISUAL_ANSWERS_TEXT);
+    expect(starts).toHaveLength(2);
+    expect(starts.every((i) => i.includes(VISUAL_ANSWERS_TEXT))).toBe(true);
   });
 
   test("a session without the flag stays without it when it is written to later from the window", async () => {
