@@ -197,22 +197,12 @@ jobs:
         with:
           toolchain: 1.99.1
           components: clippy
-      - name: the lockfile, until one is committed
-        run: |
-          if [ ! -f native/screen/core/Cargo.lock ]; then
-            cargo generate-lockfile --manifest-path native/screen/core/Cargo.toml
-            if [ "$RUNNER_OS" = "Linux" ]; then
-              echo "@@LOCK BEGIN"
-              cat native/screen/core/Cargo.lock
-              echo "@@LOCK END"
-            fi
-          fi
       - name: the dependency tree and its licences
         if: ${{ !cancelled() && runner.os == 'Linux' }}
-        run: cargo tree --manifest-path native/screen/core/Cargo.toml --target all --prefix none --format '{p} {l}' | sort -u
+        run: cargo tree --locked --manifest-path native/screen/core/Cargo.toml --target all --prefix none --format '{p} {l}' | sort -u
       - name: tests
         if: ${{ !cancelled() }}
-        run: cargo test --no-fail-fast --manifest-path native/screen/core/Cargo.toml
+        run: cargo test --locked --no-fail-fast --manifest-path native/screen/core/Cargo.toml
       - name: clippy
         if: ${{ !cancelled() }}
-        run: cargo clippy --manifest-path native/screen/core/Cargo.toml --all-targets -- -D warnings
+        run: cargo clippy --locked --manifest-path native/screen/core/Cargo.toml --all-targets -- -D warnings

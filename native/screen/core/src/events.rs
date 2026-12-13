@@ -32,7 +32,7 @@ pub struct Ready {
 }
 
 impl Ready {
-    pub fn new(pid: u32) -> Event {
+    pub fn event(pid: u32) -> Event {
         Event::Ready(Ready { version: crate::PROTOCOL_VERSION, pid })
     }
 }
@@ -180,7 +180,7 @@ pub struct ErrorMessage {
 }
 
 impl ErrorMessage {
-    pub fn new(message: impl Into<String>) -> Event {
+    pub fn event(message: impl Into<String>) -> Event {
         Event::Error(ErrorMessage { message: message.into() })
     }
 }
@@ -196,7 +196,7 @@ mod tests {
 
     #[test]
     fn ready_names() {
-        assert_eq!(as_json(&Ready::new(42)), json!({"ev": "ready", "version": 1, "pid": 42}));
+        assert_eq!(as_json(&Ready::event(42)), json!({"ev": "ready", "version": 1, "pid": 42}));
     }
 
     #[test]
@@ -276,7 +276,7 @@ mod tests {
 
     #[test]
     fn error_and_the_wire_form_round_trip() {
-        let e = ErrorMessage::new("unknown op x");
+        let e = ErrorMessage::event("unknown op x");
         assert_eq!(as_json(&e), json!({"ev": "error", "message": "unknown op x"}));
         let mut r = wire::WireReader::new();
         let got = r.feed(&e.to_wire());

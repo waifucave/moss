@@ -34,10 +34,10 @@ CI runs both on ubuntu-24.04, windows-2025 and macos-15 (`screen-core` in `.gith
 
 ## Dependencies
 
-Four direct, all permissively licensed, none with a native build step or a git source (a lockfile is committed, and `cargo tree` in the CI job prints every package with its licence):
+Four direct, none with a native build step or a git source; `Cargo.lock` is committed and CI builds with `--locked`. The job prints `cargo tree` with each package's licence (Linux job). In the tree today:
 
-- `serde`, `serde_json`: MIT OR Apache-2.0.
-- `png` (with its `fdeflate`, `flate2`, `miniz_oxide`, `crc32fast`, `bitflags` and their small helpers): MIT OR Apache-2.0, `miniz_oxide` also Zlib, `adler2` also 0BSD.
-- `jpeg-encoder`: MIT OR Apache-2.0.
+- `serde`, `serde_core`, `serde_derive`, `serde_json`, `itoa`, `memchr` (Unlicense OR MIT), `zmij` (MIT), `proc-macro2`, `quote`, `syn`, `unicode-ident` (MIT OR Apache-2.0, with Unicode-3.0 for its data): MIT or Apache-2.0.
+- `png` 0.17 with `fdeflate`, `flate2`, `miniz_oxide` (MIT OR Zlib OR Apache-2.0), `crc32fast`, `adler2` (0BSD OR MIT OR Apache-2.0), `simd-adler32` (MIT), `bitflags` 1.x, `cfg-if`: MIT or Apache-2.0.
+- `jpeg-encoder` 0.7: `(MIT OR Apache-2.0) AND IJG`. The IJG licence is the Independent JPEG Group's permissive licence for the parts of its code that the crate ports; it asks that a product's documentation say it is based in part on the work of the Independent JPEG Group.
 
 No GPL or LGPL package is in the tree.
