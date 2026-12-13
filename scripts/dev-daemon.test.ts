@@ -142,6 +142,8 @@ describe("the dev daemon's plan on each OS", () => {
     expect(mac.some((l) => l.startsWith(`  sign     codesign as ${DEV_DAEMON_IDENTIFIER}`))).toBe(true);
     expect(mac).toContain("  then     the one-time dev Keychain transition, and exit");
     expect(mac.some((l) => l.startsWith("  beside   dist/dev/moss-process-holder, signed under its own .dev identifier"))).toBe(true);
+    expect(mac.some((l) => l.startsWith("  beside   dist/dev/MOSS Screen.app, built with swift under its own .dev identifier and name"))).toBe(true);
+    expect(linux.some((l) => l.includes("MOSS Screen.app"))).toBe(false);
     expect(describeDevDaemonPlan(plan(["--dry-run", "--no-build"], "win32"))).toContain("  build    none (--no-build): dist/dev/moss-core.exe as it is");
   });
 });
