@@ -29,6 +29,8 @@ public final class ScreenDisplaysModel {
             }
         } catch is ScreenNotOffered {
             state = .failed(Self.notOfferedWords)
+        } catch let e as ScreenRefused where !e.words.isEmpty {
+            state = .failed(e.words)
         } catch {
             state = .failed("Your computer can't be reached right now.")
         }
@@ -78,6 +80,8 @@ public final class ScreenWatchModel {
     public private(set) var cursorShape: CursorShape?
     /// A plain line when input can't reach the computer (shown under the picture).
     public private(set) var controlNote: String?
+    /// The computer's own sentence about the watch (input it can't carry out): the newest one, until the end or a retry.
+    public private(set) var computerNotice: String?
     /// The phone's idea of the pointer and the buttons it holds down.
     public private(set) var pointer: ScreenPointer
 
@@ -123,7 +127,7 @@ public final class ScreenWatchModel {
     /// Watches again after an end or a failure.
     public func retry() {
         stop()
-        picture = nil; showsVideo = false; framesShown = 0; controlNote = nil
+        picture = nil; showsVideo = false; framesShown = 0; controlNote = nil; computerNotice = nil
         start()
     }
 
@@ -242,6 +246,8 @@ public final class ScreenWatchModel {
                 cursorShape = shapes[shapeId]
             }
             pointer.follow(p)
+        case .notice(let text):
+            computerNotice = text.isEmpty ? nil : text
         }
     }
 
@@ -251,7 +257,7 @@ public final class ScreenWatchModel {
         let w: ScreenWatching
         do { w = try await client.watchScreen(display: display.id) } catch {
             if g == generation {
-                state = .failed(error is ScreenNotOffered ? ScreenDisplaysModel.notOfferedWords : "This screen can't be watched right now.")
+                state = .failed(Self.failureWords(error))
                 task = nil
             }
             return
@@ -294,6 +300,7 @@ public final class ScreenWatchModel {
 
     private func finish() {
         watch = nil; task = nil
+        computerNotice = nil
         cursorTask?.cancel(); cursorTask = nil
         // The computer lets go of what was held when the watch ends; the phone forgets it too.
         _ = pointer.releaseAll()
@@ -328,6 +335,13 @@ public final class ScreenWatchModel {
 
     /// Said above the picture while the link is a slow relay (`SCREEN_RELAY_NOTICE`).
     public static let relayWords = "Connected through a slow relay: video is not available"
+    public static let notWatchableWords = "This screen can't be watched right now."
+    /// Why a watch didn't start: the computer's own sentence when it gave one, else a plain one.
+    static func failureWords(_ error: Error) -> String {
+        if error is ScreenNotOffered { return ScreenDisplaysModel.notOfferedWords }
+        if let r = error as? ScreenRefused, !r.words.isEmpty { return r.words }
+        return notWatchableWords
+    }
     public static let watchOnlyWords = "You can watch this screen, but not control it from here right now."
     public static let notReachedWords = "That didn't reach your computer."
 

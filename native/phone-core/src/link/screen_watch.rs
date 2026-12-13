@@ -77,6 +77,8 @@ const SHAPES_MAX: usize = 64;
 const SHAPE_BYTES_MAX: usize = 8 * 1024 * 1024;
 /// A cursor shape's id, in UTF-16 units.
 const SHAPE_ID_MAX: usize = 128;
+/// The most a `notice` line's text may be, in UTF-16 units (`SCREEN_NOTICE_MAX`); a longer one is cut here.
+const NOTICE_UNITS: usize = 256;
 /// A point's magnitude in display points, as the protocol allows (`Point`), and a wheel step's.
 const POINT_MAX: f64 = 1_000_000.0;
 const WHEEL_MAX: f64 = 100_000.0;
@@ -94,6 +96,9 @@ pub enum ScreenControlEvent {
     /// A shape's picture (PNG, its pixels the display's points), sent once before the first `Cursor` that names it, and its
     /// hotspot in the same units.
     CursorShape { shape_id: String, png: Vec<u8>, hotspot_x: f64, hotspot_y: f64 },
+    /// One plain sentence from the computer about the watch (input it can't carry out, for one): the computer's words, cut
+    /// to `NOTICE_UNITS` UTF-16 units and cleaned. A newer notice replaces an older one.
+    Notice { text: String },
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -239,8 +244,24 @@ pub fn parse_control_line(line: &[u8]) -> Option<ScreenControlEvent> {
             let h = v.get("hotspot")?;
             Some(ScreenControlEvent::CursorShape { shape_id: shape_id(&v)?, png, hotspot_x: num(h.get("x"))?, hotspot_y: num(h.get("y"))? })
         }
+        "notice" => notice_text(v.get("text")?.as_str()?).map(|text| ScreenControlEvent::Notice { text }),
         _ => None,
     }
+}
+
+/// A notice's text: cut at `NOTICE_UNITS` UTF-16 units (never inside a character), a hidden character drawn as its escape
+/// (the computer's words, `computers_words`), None when nothing but blanks is left.
+fn notice_text(raw: &str) -> Option<String> {
+    let mut units = 0;
+    let cut: String = raw
+        .chars()
+        .take_while(|c| {
+            units += c.len_utf16();
+            units <= NOTICE_UNITS
+        })
+        .collect();
+    let text = computers_words(cut.trim(), NOTICE_UNITS);
+    (!text.trim().is_empty()).then_some(text)
 }
 
 /// Cuts the control stream's bytes into lines, however the link frames them. A line longer than `CONTROL_LINE_MAX` is
@@ -379,10 +400,13 @@ struct EventState {
     shape_bytes: usize,
     /// Only the newest position waits: an older one is never worth showing.
     cursor: Option<ScreenControlEvent>,
+    /// Only the newest notice waits too.
+    notice: Option<ScreenControlEvent>,
     closed: bool,
 }
 
-/// The computer's control events waiting for the app: every shape in the order it came, then the newest cursor.
+/// The computer's control events waiting for the app: every shape in the order it came, then the newest notice and the
+/// newest cursor.
 pub struct EventQueue {
     s: StdMutex<EventState>,
     notify: Notify,
@@ -390,7 +414,7 @@ pub struct EventQueue {
 
 impl Default for EventQueue {
     fn default() -> Self {
-        EventQueue { s: StdMutex::new(EventState { shapes: VecDeque::new(), shape_bytes: 0, cursor: None, closed: false }), notify: Notify::new() }
+        EventQueue { s: StdMutex::new(EventState { shapes: VecDeque::new(), shape_bytes: 0, cursor: None, notice: None, closed: false }), notify: Notify::new() }
     }
 }
 
@@ -406,9 +430,10 @@ impl EventQueue {
         }
         let picture = match &e {
             ScreenControlEvent::CursorShape { png, .. } => Some(png.len()),
-            ScreenControlEvent::Cursor { .. } => None,
+            ScreenControlEvent::Cursor { .. } | ScreenControlEvent::Notice { .. } => None,
         };
         match picture {
+            None if matches!(e, ScreenControlEvent::Notice { .. }) => g.notice = Some(e),
             None => g.cursor = Some(e),
             Some(n) => {
                 while !g.shapes.is_empty() && (g.shapes.len() >= SHAPES_MAX || g.shape_bytes + n > SHAPE_BYTES_MAX) {
@@ -424,7 +449,7 @@ impl EventQueue {
         self.notify.notify_one();
     }
 
-    /// Takes the next event without waiting: a shape first, then the cursor.
+    /// Takes the next event without waiting: a shape first, then the newest notice, then the cursor.
     pub fn take(&self) -> Option<ScreenControlEvent> {
         let mut g = self.state();
         if let Some(e) = g.shapes.pop_front() {
@@ -433,7 +458,7 @@ impl EventQueue {
             }
             return Some(e);
         }
-        g.cursor.take()
+        g.notice.take().or_else(|| g.cursor.take())
     }
 
     /// The next event, waiting for one; None once closed and empty.
@@ -1146,7 +1171,39 @@ mod tests {
         assert_eq!(parse_control_line(br#"{"ev":"cursor","x":1,"shapeId":"a"}"#), None);
         assert_eq!(parse_control_line("{\"ev\":\"cursor\",\"x\":1,\"y\":1,\"shapeId\":\"a\u{202e}b\"}".as_bytes()), None);
         assert_eq!(parse_control_line(br#"{"ev":"something new"}"#), None);
+        assert_eq!(parse_control_line(br#"{"ev":"cursor","x":1,"y":2,"shapeId":"arrow","extra":true}"#), Some(ScreenControlEvent::Cursor { x: 1.0, y: 2.0, shape_id: "arrow".into() }));
         assert_eq!(parse_control_line(b"not json"), None);
+    }
+
+    #[test]
+    fn a_notice_is_read_and_its_text_cut_and_cleaned() {
+        let n = |t: &str| ScreenControlEvent::Notice { text: t.into() };
+        assert_eq!(parse_control_line(br#"{"ev":"notice","text":"MOSS needs the Accessibility grant to control this screen."}"#), Some(n("MOSS needs the Accessibility grant to control this screen.")));
+        // Too long: cut at 256 UTF-16 units, not refused; a two-unit character is never split.
+        let long = format!(r#"{{"ev":"notice","text":"{}"}}"#, "x".repeat(300));
+        assert_eq!(parse_control_line(long.as_bytes()), Some(n(&"x".repeat(256))));
+        let wide = format!(r#"{{"ev":"notice","text":"{}"}}"#, "\u{1F600}".repeat(200));
+        assert_eq!(parse_control_line(wide.as_bytes()), Some(n(&"\u{1F600}".repeat(128))));
+        // A hidden character is drawn as its escape.
+        assert_eq!(parse_control_line("{\"ev\":\"notice\",\"text\":\"a\u{202e}b\"}".as_bytes()), Some(n("aU+202Eb")));
+        // No text, empty text, blanks, or a text that isn't a string: nothing to show.
+        assert_eq!(parse_control_line(br#"{"ev":"notice"}"#), None);
+        assert_eq!(parse_control_line(br#"{"ev":"notice","text":""}"#), None);
+        assert_eq!(parse_control_line(br#"{"ev":"notice","text":"   "}"#), None);
+        assert_eq!(parse_control_line(br#"{"ev":"notice","text":7}"#), None);
+    }
+
+    #[test]
+    fn only_the_newest_notice_waits_and_it_comes_before_the_cursor() {
+        let q = EventQueue::default();
+        let notice = |t: &str| ScreenControlEvent::Notice { text: t.into() };
+        let cursor = ScreenControlEvent::Cursor { x: 1.0, y: 1.0, shape_id: "arrow".into() };
+        q.push(notice("first"));
+        q.push(cursor.clone());
+        q.push(notice("second"));
+        assert_eq!(q.take(), Some(notice("second")));
+        assert_eq!(q.take(), Some(cursor));
+        assert_eq!(q.take(), None);
     }
 
     #[test]
