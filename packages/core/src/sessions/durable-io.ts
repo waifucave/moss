@@ -9,6 +9,7 @@
 //   that and doesn't need it, so there it is skipped.
 import { dlopen, FFIType } from "bun:ffi";
 import { closeSync, fsyncSync, openSync } from "node:fs";
+import { blocking } from "../loop-watch";
 
 const F_FULLFSYNC = 51;
 
@@ -31,9 +32,11 @@ function fullFsync(): Fcntl | null {
 
 /** Flushes an open file to the drive. Throws when the system reports the flush failed. */
 export function syncFile(fd: number): void {
-  const full = fullFsync();
-  if (full !== null && full(fd, F_FULLFSYNC) === 0) return;
-  fsyncSync(fd);
+  blocking("file flush to disk", () => {
+    const full = fullFsync();
+    if (full !== null && full(fd, F_FULLFSYNC) === 0) return;
+    fsyncSync(fd);
+  });
 }
 
 /** Flushes a folder's entries (a file created or renamed in it). */

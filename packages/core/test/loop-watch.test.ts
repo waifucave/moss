@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FileSecretStore } from "../src/auth/secret-store";
 import { startDaemon, type RunningDaemon } from "../src/daemon";
-import { createLoopWatch, loopWatchRunning, startLoopWatch } from "../src/loop-watch";
+import { createLoopWatch, loopWatchRunning, observeNamedSteps, startLoopWatch } from "../src/loop-watch";
+import { writeJsonFile } from "../src/devices/json-file";
+import { syncFile } from "../src/sessions/durable-io";
 
 const clock = () => {
   const c = { t: 1_000_000, cpu: 0 };
@@ -12,6 +14,23 @@ const clock = () => {
 };
 
 describe("loop watch", () => {
+  test("a wrapped sync wait is named in the [loop] line", () => {
+    const names: string[] = [];
+    const stop = observeNamedSteps((n) => names.push(n));
+    const dir = mkdtempSync(join(tmpdir(), "loop-named-"));
+    try {
+      writeJsonFile(join(dir, "a.json"), { a: 1 });
+      const fd = openSync(join(dir, "b.txt"), "w");
+      try { syncFile(fd); } finally { closeSync(fd); }
+    } finally {
+      stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+    expect(names).toContain("device file flush");
+    expect(names).toContain("file flush to disk");
+  });
+
+
   test("a gap over a second names the steps that ran in it, with the CPU used", () => {
     const k = clock();
     const said: string[] = [];
