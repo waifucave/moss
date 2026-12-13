@@ -53,6 +53,8 @@ export interface ViewerState {
   stills: boolean;
   /** Why it ended (the computer's message, or ours). */
   message?: string;
+  /** The computer's one plain line for the person, said once when input reached it and it couldn't act on it (control needs Accessibility there). */
+  notice?: string;
 }
 
 export interface ViewerOptions {
@@ -151,6 +153,7 @@ export class ScreenViewer {
       if (f.kind === "config") this.#configure(f.config);
       else if (f.kind === "frame") this.#frame(f.key, f.timestamp, f.data);
       else if (f.kind === "event") this.#event(f.event);
+      else if (f.kind === "notice") this.#set({ notice: f.text });
       else this.#end(f.ended);
     }
   }

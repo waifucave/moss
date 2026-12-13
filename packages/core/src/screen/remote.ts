@@ -12,7 +12,7 @@
 // dropped until the next keyframe (B is told with an ack, bit 0, and the dropped frames are acknowledged so B's window
 // moves). When A's link to B goes down, the app's view hears a failed `ended` frame.
 import { z } from "zod";
-import { ScreenControlEvent, ScreenInput, ScreenDisplay, SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_REMOTE_ATTACH_MS, SCREEN_CONTROL_LABEL, SCREEN_STREAM_LABEL, SCREEN_CONTROL_LINE_MAX } from "@waifucave/moss-protocol";
+import { ScreenControlEvent, ScreenControlNotice, ScreenInput, ScreenDisplay, SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_REMOTE_ATTACH_MS, SCREEN_CONTROL_LABEL, SCREEN_STREAM_LABEL, SCREEN_CONTROL_LINE_MAX } from "@waifucave/moss-protocol";
 import { randomBytes } from "node:crypto";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkStream, LinkTransport } from "../contracts/link-transport";
@@ -452,11 +452,14 @@ export class ScreenRemote {
       } catch {
         continue;
       }
+      // The cursor and its shapes, and the computer's one plain line for the person (`ScreenControlNotice`: control needs Accessibility there).
       const ev = ScreenControlEvent.safeParse(value);
-      if (!ev.success) continue;
+      const notice = ev.success ? undefined : ScreenControlNotice.safeParse(value);
+      const body = ev.success ? ev.data : notice?.success ? notice.data : undefined;
+      if (body === undefined) continue;
       // A cursor move over a backed-up downlink is not worth keeping: the next one comes.
-      if (ev.data.ev === "cursor" && s.backlog > (this.o.backlogMax ?? 4 * 1024 * 1024) / 4) continue;
-      const frame = encodeJsonFrame(SCREEN_FRAME_EVENT, ev.data);
+      if (body.ev === "cursor" && s.backlog > (this.o.backlogMax ?? 4 * 1024 * 1024) / 4) continue;
+      const frame = encodeJsonFrame(SCREEN_FRAME_EVENT, body);
       if (s.port === undefined) {
         if (s.heldBytes < 1024 * 1024) {
           s.held.push(frame);

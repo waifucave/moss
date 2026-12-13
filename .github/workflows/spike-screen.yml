@@ -7,12 +7,13 @@ name: spike-screen
 
 on:
   push:
-    branches: ['lane/l9-a0-*', 'lane/l9-a2-*']
+    branches: ['lane/l9-a0-*', 'lane/l9-a2-*', 'lane/l9-sa-*']
     paths:
       - spikes/screen/**
       - native/screen/**
       - packages/core/src/screen/**
       - packages/core/test/screen/**
+      - packages/core/src/registry/plugin-fence.ts
       - .github/workflows/spike-screen.yml
   workflow_dispatch:
 
@@ -104,6 +105,51 @@ jobs:
       - name: the engine's ScreenHost against the real helper
         timeout-minutes: 5
         run: bun packages/core/test/screen/real-helper.row.ts native/screen/macos/.build/release/moss-screen
+
+  # MOSS Screen as the engine starts it: the helper built arm64, laid out as the app (the Beta runner's own layout function, sourced, signed ad hoc: no
+  # identity, no timestamp), started through the spawn trampoline on this job's Bun. Rows: it says ready and `responsible`; `permissions` answers two
+  # booleans and never prompts; the engine's host refuses displays and a watch in words when Screen Recording is off. `ask` is never sent. Whether
+  # macOS judges the disclaimed child as the app (the grants held by it alone) is the Beta runner's row (native/screen/macos/Beta/level1.sh).
+  app:
+    name: app helper · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    env:
+      SCREEN_RUNNER: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        timeout-minutes: 6
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: build the helper (arm64) and run the Swift rows
+        timeout-minutes: 14
+        run: |
+          swift build -c release --arch arm64 --package-path native/screen/macos --product moss-screen
+          swift test --package-path native/screen/macos
+      - name: lay the app out, ad hoc signed
+        timeout-minutes: 3
+        run: |
+          bin="$(swift build -c release --arch arm64 --package-path native/screen/macos --show-bin-path)"
+          source native/screen/macos/Beta/level1.sh
+          lay_out_check_app "$RUNNER_TEMP/MOSS Screen.app" "$bin/moss-screen" -
+          codesign --verify --strict "$RUNNER_TEMP/MOSS Screen.app"
+          plutil -lint "$RUNNER_TEMP/MOSS Screen.app/Contents/Info.plist"
+          echo "[screen] $SCREEN_RUNNER app_signature_identifier=$(codesign -dv "$RUNNER_TEMP/MOSS Screen.app" 2>&1 | sed -n 's/^Identifier=//p')"
+      - name: the helper through the trampoline, and the engine's host over it
+        timeout-minutes: 5
+        run: bun packages/core/test/screen/app-helper.row.ts "$RUNNER_TEMP/MOSS Screen.app/Contents/MacOS/moss-screen"
 
   windows:
     name: screen probe · windows-2025

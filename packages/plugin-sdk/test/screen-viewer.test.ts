@@ -288,6 +288,26 @@ describe("the cursor", () => {
   });
 });
 
+describe("the computer's one plain line", () => {
+  test("a notice is said in the state, once, as it was written; an empty one or one that isn't text is left out", () => {
+    const r = rig();
+    r.viewer.feed(frame(5, 0, 0n, json({ ev: "notice", text: "Control needs Accessibility: allow it for MOSS Screen in MOSS's Settings." })));
+    expect(r.viewer.state.notice).toBe("Control needs Accessibility: allow it for MOSS Screen in MOSS's Settings.");
+    expect(r.viewer.state.phase).toBe("waiting");
+    const other = rig();
+    other.viewer.feed(new Uint8Array([...frame(5, 0, 0n, json({ ev: "notice", text: "" })), ...frame(5, 0, 0n, json({ ev: "notice", text: 7 })), ...frame(5, 0, 0n, json({ ev: "notice" }))]));
+    expect(other.viewer.state.notice).toBeUndefined();
+  });
+
+  test("a notice is cut at the protocol's 256 and is not a cursor", () => {
+    const seen: unknown[] = [];
+    const r = rig({ onCursor: (c) => seen.push(c) });
+    r.viewer.feed(frame(5, 0, 0n, json({ ev: "notice", text: "x".repeat(400) })));
+    expect(r.viewer.state.notice).toHaveLength(256);
+    expect(seen).toEqual([]);
+  });
+});
+
 describe("input, a pointer taken away", () => {
   test("releaseButtons lets go of the buttons held and leaves the keys", async () => {
     const r = rig();

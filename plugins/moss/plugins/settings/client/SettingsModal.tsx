@@ -9,6 +9,7 @@ import { IconClose, IconPlugin, IconSearch, SECTION_ICONS } from "./icons";
 import { OpenSourceRow } from "./OpenSource";
 import { qrEncode, qrPath } from "./qr";
 import { SandboxRow } from "./SandboxRow";
+import { ScreenRow } from "./ScreenRow";
 import { S } from "./strings";
 import type { OneAtATimeView, RelayChoice, SettingsDevice, SettingsModalProps, SettingsSection, ToolAvailability, ToolPermission, ToolsView } from "./types";
 
@@ -605,6 +606,7 @@ function Page({ props }: { props: SettingsModalProps }) {
           ))}
           {(props.onPairBegin || props.onPairJoin) && <Pairing props={props} />}
           {props.onSetRelay && <Relay props={props} />}
+          {props.screenCall ? <ScreenRow call={props.screenCall} /> : null}
         </>
       );
     default:

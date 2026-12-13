@@ -13,6 +13,7 @@ import { OpenSourceCard } from "./OpenSourceCard";
 import { Face } from "../faces/Face";
 import { EYES, makeBot, PALETTE, SHAPES, TEMPERS, type Eyes, type Shape, type Temper } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { SandboxPanel } from "../setup/SandboxPanel";
+import { ScreenCard } from "./ScreenCard";
 import type { BotEdit, BotFace, BotRecordRow, BotRow, BotSetting, MemoryFileRow, ModelRow, PairingRow, RelayRow, SettingsView } from "../../shared/view";
 import type { Level } from "@waifucave/moss-protocol";
 import { qrEncode, qrPath } from "@waifucave/moss-plugin-sdk/qr";
@@ -149,6 +150,7 @@ function General(props: { onSetupGuide?: () => void; onWatchScreen?: (computer: 
       <Card title="Relay" id="relay" note="When two of your devices can't connect directly (strict routers, a mobile network), a relay carries their traffic. Everything stays end-to-end encrypted: a relay sees which of your devices are online, never what they say.">
         <RelayChoice />
       </Card>
+      <ScreenCard />
       <SandboxCard />
       <OpenSourceCard />
     </>

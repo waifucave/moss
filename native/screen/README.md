@@ -1,6 +1,6 @@
 # screen
 
-The built-in remote-control host. The engine (or the app) runs one native helper per OS; this folder holds the macOS one. It captures a display, encodes it, takes the viewer's acknowledgements, injects the viewer's input, and nothing else. It makes no network connection: the engine forwards its video onto a link stream unchanged.
+The built-in remote-control host. The engine (or the app) runs one native helper per OS; this folder holds the macOS one. On macOS the helper is the executable of its own app, "MOSS Screen.app" (the same folder in both profiles; the dev build's display name is "MOSS Screen Dev"; identifiers `com.waifucave.moss.screen` and `com.waifucave.moss.screen.dev`; no Dock icon, `LSUIElement`), and holds the two macOS grants, Screen Recording and Accessibility, alone: the engine and the apps hold neither. The engine starts it through its spawn trampoline (below), so the process becomes `Contents/MacOS/moss-screen` in place and macOS judges it as MOSS Screen. It captures a display, encodes it, takes the viewer's acknowledgements, injects the viewer's input, and nothing else. It makes no network connection: the engine forwards its video onto a link stream unchanged.
 
 ## macos/
 
@@ -14,6 +14,14 @@ A Swift package (`native/screen/macos/`):
 swift build -c release --package-path native/screen/macos
 swift test --package-path native/screen/macos
 ```
+
+### The app, and how the engine starts it
+
+The helper is only ever started as the executable of the app (`Contents/MacOS/moss-screen`), through the engine's spawn trampoline (`SPAWN_TRAMPOLINE_SOURCE`, the run file `spawn.mjs`, on the plugin Bun): `posix_spawn` with `POSIX_SPAWN_SETEXEC` and the responsibility disclaimed, with an empty environment (`MOSS_SPAWN_ENV` is `{}`) and the wire's three descriptors (`MOSS_SPAWN_FDS` is `0,1,2`). The pid stays the engine's child's, so the engine's stop and kill reach it, and the video wire stays on stdin and stdout. The engine does not use Launch Services or a socket for it, and never starts the program directly: a direct start would hand the grants to the engine. Where the app sits is one lookup in the engine (`packages/core/src/screen/binary.ts`), and nothing else assumes the folder.
+
+`ready` says whether the process is its own responsible process (`responsible`). Where the system does not have the lookup it answers false.
+
+`Beta/level1.sh` is the check for a real Mac: it builds the helper, lays out its own dev copy of the app for the check (the same shape the release makes), starts it through the real trampoline in the person's logged-in session and prints the rows, never asking for a grant.
 
 ## The wire
 
@@ -39,6 +47,8 @@ A stream starts with a config, then a keyframe. Timestamps count microseconds fr
 | `ack` | `timestamp`, `needKeyframe` | the viewer decoded, or dropped, the frame with this timestamp |
 | `input` | see below | inject input |
 | `stats` | | send a `stats` event now |
+| `permissions` | | answer with a `permissions` event; reads only, never raises a macOS prompt |
+| `ask` | | ask macOS for Screen Recording and Accessibility (its prompts), then answer with a `permissions` event. The engine sends it only for a person's own press |
 | `shutdown` | | stop and exit (closing stdin does the same) |
 
 `input` kinds:
@@ -53,11 +63,12 @@ A stream starts with a config, then a keyframe. Timestamps count microseconds fr
 
 | ev | fields |
 |---|---|
-| `ready` | `version`, `pid`; the first thing sent |
+| `ready` | `version`, `pid`, `responsible` (whether the process is its own TCC-responsible process); the first thing sent |
+| `permissions` | `screenRecording`, `accessibility` (booleans) |
 | `displays` | `displays`: `id`, `x`, `y`, `width`, `height` (points), `pixelWidth`, `pixelHeight`, `scale`, `main` |
 | `encoders` | `encoders`: `id`, `name`, `codec`, `hardware`; `hardwareId` (empty when none) |
 | `started` | `display`, `width`, `height` (pixels, of the picture sent: the display's own, or less when `scale` or `maxWidth` asked), `scale` (the display's), `outputScale` (picture width over display pixel width), `fps`, `maxKbps`, `window`, `codec`, `encoder`, `hardware` |
-| `stopped` | `reason`: `requested`, `restarted`, `shutdown`, `failed` |
+| `stopped` | `reason`: `requested`, `restarted`, `shutdown`, `failed`, `permission` |
 | `cursor` | `x`, `y`, `shapeId`; only when the position or the shape changed |
 | `cursorShape` | `shapeId`, `png` (base64), `hotspot`; once per shape. The cursor is never in the video |
 | `stats` | once a second while a stream runs: `kbps`, `maxKbps`, `sent`, `bytes`, `keyframes`, `dropped`, `lowered`, `raised`, `rttMs`, `outstanding`, `busy`, `captured`, `skippedEmpty` |
@@ -74,6 +85,8 @@ The helper paces against the viewer's acks, as the browser stream's sender does.
 - **Stills, for a link too narrow for video** (a relayed one, about 92 KB/s): `start` with `codec: "jpeg"` sends no H.264. Each picture is one stream frame of the browser stream's `jpeg` codec (the config says `"codec":"jpeg"`, and every frame is a whole JPEG picture and a keyframe), encoded with ImageIO at `quality` and at the size `scale` or `maxWidth` ask for. `fps` is 0.2 to 2 pictures a second (default 1). A picture goes when the screen changed since the last one and an interval has passed, and one goes every 5 s with no change so a stale view is refreshed. Acks and the window are as above: with the window full the next picture waits (the plan stays due and asks again 100 ms later), so a slow viewer sees the newest picture, never a growing queue. A keyframe request sends the next picture at the next tick. The bitrate, its floor and its raising play no part.
 - Frames whose screen did not change are not captured (ScreenCaptureKit sends none, and frames with no dirty rectangles are skipped), so a still screen costs nothing.
 
+A `start` without Screen Recording starts nothing (ScreenCaptureKit's first call would raise macOS's prompt) and answers `stopped` with `permission`. A capture the system ends because the person's permission was declined or is still pending (ScreenCaptureKit's user-declined stream error) also stops with `permission`, not `failed`, and with no `ended` video frame after it: the `stopped` event comes first and the engine ends the viewers with its own words. macOS asks again about once a month whether to keep allowing screen viewing; until someone clicks Allow on that Mac the stream stays stopped.
+
 ## What it may touch
 
-The screen (Screen Recording), input injection (Accessibility), its stdin and stdout. It opens no socket and no file.
+The screen (Screen Recording), input injection (Accessibility), its stdin and stdout. It opens no socket and no file. It reads its two grants (`permissions`), and raises a macOS prompt only for the `ask` op, which a person's press sends: nothing prompts by itself, and a `start` made without the grant does not touch the capture.
