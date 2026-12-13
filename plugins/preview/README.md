@@ -7,9 +7,11 @@ typing on the screen is sent to the device. Boot, install and launch go through 
   MOSS fetches it the first time it is used, behind the plugin's OK card; until then the panel says it needs the tool.
 - The host half (`host/index.ts`) runs `xcrun` and baguette's `tap`, `swipe` and `type` through `outside.run`, and pumps baguette's
   `stream` (AVCC) to the panel over the `frames` stream, one chunk at a time (backpressure).
-- `host/stream-source.ts` is the one file that knows how the stream's bytes arrive: it uses the engine's `outside.spawn`; a MOSS
-  without it shows "this MOSS can't run the stream yet". When `spawn` is in the SDK, add `SPAWNS_ENTRY` to `moss.json` as
-  `host.outside.spawns`.
+- `host/stream-source.ts` is the one file that knows how the stream's bytes arrive: it calls the engine's `outside.spawn` (asking for a fresh
+  run every time, `restart: true`) and `outside.stop`, and hands the host half the program's output, its input and how it ended
+  (`exited`: its code and signal, or why the engine cut it short). The program is the manifest's `host.outside.spawns` entry, the same
+  baguette file the one-shot commands run through `outside.programs`, so the OK card names it in both places. A spawn the engine refuses
+  is shown to the person in its own words.
 - The panel decodes H.264 with WebCodecs and draws nothing until a key frame has arrived.
 - The tests use a fake tool of ours (`test/fake-tool.ts`); nothing starts a Simulator or baguette.
 
