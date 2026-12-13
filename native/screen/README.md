@@ -23,6 +23,10 @@ The helper is only ever started as the executable of the app (`Contents/MacOS/mo
 
 `Beta/level1.sh` is the check for a real Mac: it builds the helper, lays out its own dev copy of the app for the check (the same shape the release makes), starts it through the real trampoline in the person's logged-in session and prints the rows, never asking for a grant.
 
+## core/
+
+`core/`: `moss-screen-core`, a Rust crate (`native/screen/core/`) with the logic the Windows and Linux helpers share: the wire, the pacer, the stills planner, scaling, Annex B, input state, key maps and picture encoding, ported from `ScreenCore` with its tests as the oracle. See `core/README.md`.
+
 ## The wire
 
 Frames go both ways on stdin and stdout: a big-endian u32 length, then that many bytes. The first byte is the type:
