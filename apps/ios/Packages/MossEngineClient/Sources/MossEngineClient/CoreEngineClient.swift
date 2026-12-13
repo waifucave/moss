@@ -656,8 +656,9 @@ public actor CoreEngineClient: EngineClient {
     private func screenMapped<T>(_ body: () async throws -> T) async throws -> T {
         do { return try await body() }
         catch let e as LinkError where e.isNotOffered { throw ScreenNotOffered() }
-        // The computer's own sentence for a refusal (a missing grant, for one), already cleaned by the core.
-        catch LinkError.rpc(_, let words, _) { throw ScreenRefused(words: words) }
+        // The computer's own sentence for a refusal (a missing grant, for one), already cleaned by the core. An internal or
+        // parse error (-32603, -32700) is not a sentence for a person: it keeps the screens' own words.
+        catch LinkError.rpc(let code, let words, _) where code != -32603 && code != -32700 { throw ScreenRefused(words: words) }
     }
 
     public func pendingQuestion(session: String) async throws -> AskQuestion? { try await link().pendingQuestion(session: session) }

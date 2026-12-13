@@ -1182,7 +1182,7 @@ mod tests {
         // Too long: cut at 256 UTF-16 units, not refused; a two-unit character is never split.
         let long = format!(r#"{{"ev":"notice","text":"{}"}}"#, "x".repeat(300));
         assert_eq!(parse_control_line(long.as_bytes()), Some(n(&"x".repeat(256))));
-        let wide = format!(r#"{{"ev":"notice","text":"{}"}}"#, "\ud83d\ude00".repeat(200));
+        let wide = format!(r#"{{"ev":"notice","text":"{}"}}"#, "\u{1F600}".repeat(200));
         assert_eq!(parse_control_line(wide.as_bytes()), Some(n(&"\u{1F600}".repeat(128))));
         // A hidden character is drawn as its escape.
         assert_eq!(parse_control_line("{\"ev\":\"notice\",\"text\":\"a\u{202e}b\"}".as_bytes()), Some(n("aU+202Eb")));
