@@ -175,7 +175,7 @@ function heldTimers() {
     restore: () => { globalThis.setTimeout = real; globalThis.clearTimeout = realClear; },
   };
 }
-const retryInfo = (pluginId: string) => ({ mount: `m-${pluginId}`, pluginId, entryId: "page", component: "RetryPart", spot: "main", props: {}, tokens: {}, context: CTX, css: [] });
+const retryInfo = (pluginId: string, mount = `m-${pluginId}`) => ({ mount, pluginId, entryId: "page", component: "RetryPart", spot: "main", props: {}, tokens: {}, context: CTX, css: [] });
 
 /** The cards `card.pending` answers with (what was pending before a part mounted). */
 const pendingAtMount: string[] = ["card_before"];
@@ -238,7 +238,7 @@ describe("the UI API in a layer", () => {
       hooks.claim = () => drag.claim("g1");
       return h("nav", { "data-route": props.route, "data-plugin": entry.pluginId, "data-accent": String(tokens["color.accent"]) }, h("div", { ref: viewRef, "data-live-view": "" }));
     };
-    ui.configureLayer({ bridge: fake.bridge, modules: { "moss/shell": { Window: Shell }, "moss/sidebar": { Sidebar }, vn: { VnPage }, "ret-cards": { RetryPart }, "ret-late": { RetryPart }, "ret-watch": { RetryPart }, "ret-stops": { RetryPart }, "ret-gone": { RetryPart }, "ret-open": { RetryPart }, "ret-kinds": { RetryPart }, "ret-refused": { RetryPart }, "ret-flood": { RetryPart }, "ret-unread": { RetryPart }, "test/fill": { Columns, NarrowProbe } }, sleepAfterMs: 30 });
+    ui.configureLayer({ bridge: fake.bridge, modules: { "moss/shell": { Window: Shell }, "moss/sidebar": { Sidebar }, vn: { VnPage }, "ret-cards": { RetryPart }, "ret-late": { RetryPart }, "ret-watch": { RetryPart }, "ret-stops": { RetryPart }, "ret-gone": { RetryPart }, "ret-open": { RetryPart }, "ret-kinds": { RetryPart }, "ret-refused": { RetryPart }, "ret-flood": { RetryPart }, "ret-unread": { RetryPart }, "ret-slow": { RetryPart }, "ret-mounts": { RetryPart }, "test/fill": { Columns, NarrowProbe } }, sleepAfterMs: 30 });
   });
 
   test("the document's entry renders with its props and tokens; an inline part from the same layer with its own", async () => {
@@ -790,10 +790,12 @@ describe("the UI API in a layer", () => {
     }
   });
 
-  test("a dropped connection, the app's 'MOSS Code isn't running' and Electron's prefixed message are retried; a refusal is not", async () => {
+  test("each failure of a connection that is not open yet or has dropped is retried: the link's own words, the connection-opening steps' timeouts and Electron's prefixed message", async () => {
     const t = heldTimers();
     const subs: string[] = [];
-    const messages = ["the connection closed", "the connection is closed", "MOSS Code isn't running", "Error invoking remote method 'moss:api': Error: ret-prefixed shows no UI now"];
+    const messages = ["the connection closed", "the connection is closed", "MOSS Code isn't running", "Error invoking remote method 'moss:api': Error: ret-prefixed shows no UI now",
+      // layer-links.ts open(): the proof a fresh connection may give (a refusal that clears by itself) and the steps' own timeouts.
+      "the endpoint isn't this user's daemon (it gave no proof: -32010: the pid at the other end is ambiguous)", "protocol.hello took longer than 5000 ms", "layer.token took longer than 10000 ms"];
     apiOverride["events.subscribe"] = () => { subs.push("ask"); if (subs.length <= messages.length) throw new Error(messages[subs.length - 1]!); return { ok: true }; };
     try {
       const view = render(h(ui.LayerRoot, { info: retryInfo("ret-kinds") }));
@@ -802,6 +804,48 @@ describe("the UI API in a layer", () => {
       for (let i = 0; i < messages.length; i++) await t.fire();
       expect(subs.length).toBe(messages.length + 1);
       view.unmount();
+    } finally {
+      t.restore();
+      delete apiOverride["events.subscribe"];
+    }
+  });
+
+  test("an ordinary call's timeout is not a connection that is not open: it is not asked again", async () => {
+    const t = heldTimers();
+    let subs = 0;
+    apiOverride["events.subscribe"] = () => { subs++; throw new Error("plugin.layer.call took longer than 30000 ms"); };
+    try {
+      const view = render(h(ui.LayerRoot, { info: retryInfo("ret-slow") }));
+      await tick();
+      expect([subs, t.pending()]).toEqual([1, 0]);
+      view.unmount();
+    } finally {
+      t.restore();
+      delete apiOverride["events.subscribe"];
+    }
+  });
+
+  test("a retried subscription goes through the mount that asked while it is still mounted, not the first mount of the plugin", async () => {
+    const t = heldTimers();
+    const via: string[] = [];
+    let failed = false;
+    apiOverride["events.subscribe"] = (params, mount) => {
+      if ((params as { areas: string[] }).areas[0] !== "devices") return { ok: true };
+      via.push(mount);
+      if (!failed) { failed = true; throw new Error(NOT_OPEN); }
+      return { ok: true };
+    };
+    try {
+      const first = render(h(ui.LayerRoot, { info: retryInfo("ret-mounts", "m-first") }));
+      const second = render(h(ui.LayerRoot, { info: retryInfo("ret-mounts", "m-second") }));
+      await tick();
+      // The second mount asks for an area, which fails once.
+      held.api!.devices!.watch(() => undefined);
+      await tick();
+      await t.fire();
+      expect(via).toEqual(["m-second", "m-second"]);
+      first.unmount();
+      second.unmount();
     } finally {
       t.restore();
       delete apiOverride["events.subscribe"];
@@ -830,7 +874,7 @@ describe("the UI API in a layer", () => {
       expect([subs, reads]).toEqual([2, 1]);
       await t.fire();
       expect([opens, subs, reads]).toEqual([1, 2, 1]);
-      // A later ask of the same area asks again, as before the retries existed.
+      // A later ask of an area that was refused (the devices area here) asks again, as before the retries existed.
       held.api!.devices!.watch(() => undefined);
       await tick();
       expect(subs).toBe(3);

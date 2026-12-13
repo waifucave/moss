@@ -827,6 +827,8 @@ const retryWaitMs = (retry: number): number => (retry < 5 ? 1_000 * 2 ** retry :
 const NOT_OPEN_YET: readonly RegExp[] = [
   /\bshows no UI now\b/, // apps/desktop/src/main/layer-links.ts:125 `${pluginId} shows no UI now` (the plugin has no layer connection yet)
   /MOSS Code isn't running/, // apps/desktop/src/main/layer-links.ts:152 and :155 (the pair's connection, or the dial, gave none)
+  /\bit gave no proof\b/, // apps/desktop/src/main/layer-links.ts:159 "the endpoint isn't this user's daemon (${why})", why from pair/pair.ts:127 "it gave no proof: ..." (a refused prove clears on a fresh connection, pair.ts:279; a wrong proof or another process says other words and is not retried)
+  /\b(?:protocol\.hello|layer\.token) took longer than \d+ ms/, // apps/desktop/src/main/protocol/client.ts:157 `${method} took longer than ${timeoutMs} ms` for the connection-opening steps layer-links.ts:167 (hello) and :153 (layer.token); a timeout of any other call names that call and is not retried
   /\bthe connection (?:is )?closed\b/, // apps/desktop/src/main/protocol/client.ts:87 "the connection closed" (a call waiting when the socket closed) and :152 "the connection is closed"
 ];
 const notOpenYet = (err: unknown): boolean => {
@@ -834,7 +836,7 @@ const notOpenYet = (err: unknown): boolean => {
   return NOT_OPEN_YET.some((re) => re.test(why));
 };
 
-interface AreaAsk { retries: number; failed: boolean; readonly waiters: Set<() => void> }
+interface AreaAsk { retries: number; failed: boolean; readonly mount: string; readonly waiters: Set<() => void> }
 /** The areas being asked for (not yet answered), by plugin and area. */
 const asking = new Map<string, AreaAsk>();
 
@@ -852,7 +854,7 @@ function subscribe(mount: string, pluginId: string, area: string, onLate?: () =>
     joined.waiters.add(onLate);
     return () => void joined.waiters.delete(onLate);
   }
-  const ask: AreaAsk = { retries: 0, failed: false, waiters: new Set(onLate !== undefined ? [onLate] : []) };
+  const ask: AreaAsk = { retries: 0, failed: false, mount, waiters: new Set(onLate !== undefined ? [onLate] : []) };
   asking.set(key, ask);
   const send = (via: string): void => {
     void rt().bridge.api(via, "events.subscribe", { areas: [area] }).then(() => {
@@ -872,7 +874,10 @@ function subscribe(mount: string, pluginId: string, area: string, onLate?: () =>
       }
       ask.failed = true;
       setTimeout(() => {
-        const via = mountedParts.get(pluginId)?.values().next().value;
+        // Through the mount that asked while it is still there (an area may be judged per mount: `browser` is refused from a
+        // background part); another mount of the plugin only when the asker's is gone.
+        const mounts = mountedParts.get(pluginId);
+        const via = mounts?.has(ask.mount) ? ask.mount : mounts?.values().next().value;
         if (via === undefined) asking.delete(key);
         else send(via);
       }, retryWaitMs(ask.retries++));
