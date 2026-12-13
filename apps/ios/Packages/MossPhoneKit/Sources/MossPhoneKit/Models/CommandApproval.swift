@@ -39,9 +39,35 @@ public struct CommandApproval: Hashable, Sendable {
     }
 
     /// The sentence for the person; `who` is the bot's name, "the bot" when unknown. `nil` for an outcome this phone doesn't know.
-    public func sentence(who: String?) -> String? { nil }
+    public func sentence(who: String?) -> String? {
+        let name = who.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 } ?? "the bot"
+        func fill(_ t: String) -> String {
+            t.replacingOccurrences(of: "${who}", with: name)
+                .replacingOccurrences(of: "${Who}", with: String(name.prefix(1)).uppercased() + String(name.dropFirst()))
+                .replacingOccurrences(of: "${exit}", with: exitCode.map(String.init) ?? "unknown")
+        }
+        switch outcome {
+        case .running: return fill(Words.running)
+        case .allowed: return fill(Words.allowed)
+        case .declined: return fill(Words.declined)
+        case .finished: return fill(exitCode == 0 ? Words.finished : Words.finishedExit)
+        case .stopped: return fill(stoppedBy == "pause" ? Words.stoppedPaused : Words.stopped)
+        case .timedOut: return fill(Words.timedOut)
+        case .cutOff: return fill(Words.cutOff)
+        case .notRun: return fill(Words.notRun)
+        case .lapsed: return fill(Words.lapsed)
+        case .other: return nil
+        }
+    }
 
     /// The command's first line with control characters turned into spaces, trimmed, shortened to 120 characters with "…";
     /// `nil` when nothing is left.
-    public var commandLine: String? { nil }
+    public var commandLine: String? {
+        let first = command.split(separator: "\n", omittingEmptySubsequences: false).first.map(String.init) ?? ""
+        let flat = String(String.UnicodeScalarView(first.unicodeScalars.map { $0.value < 0x20 || $0.value == 0x7f ? " " : $0 }))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if flat.isEmpty { return nil }
+        let units = Array(flat.utf16)
+        return units.count > 120 ? String(decoding: units.prefix(119), as: UTF16.self) + "…" : flat
+    }
 }

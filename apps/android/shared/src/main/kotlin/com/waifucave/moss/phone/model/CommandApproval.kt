@@ -31,10 +31,31 @@ data class CommandApproval(
     private fun name(who: String?) = who?.trim()?.takeIf { it.isNotEmpty() } ?: "the bot"
 
     /** The sentence for the person; `who` is the bot's name. `null` for an outcome this phone doesn't know. */
-    fun sentence(who: String?): String? = null
+    fun sentence(who: String?): String? {
+        val n = name(who)
+        fun fill(t: String) = t.replace("\${who}", n).replace("\${Who}", n.replaceFirstChar { it.uppercase() }).replace("\${exit}", exitCode?.toString() ?: "unknown")
+        return when (outcome) {
+            Outcome.Running -> fill(Words.running)
+            Outcome.Allowed -> fill(Words.allowed)
+            Outcome.Declined -> fill(Words.declined)
+            Outcome.Finished -> fill(if (exitCode == 0) Words.finished else Words.finishedExit)
+            Outcome.Stopped -> fill(if (stoppedBy == "pause") Words.stoppedPaused else Words.stopped)
+            Outcome.TimedOut -> fill(Words.timedOut)
+            Outcome.CutOff -> fill(Words.cutOff)
+            Outcome.NotRun -> fill(Words.notRun)
+            Outcome.Lapsed -> fill(Words.lapsed)
+            is Outcome.Other -> null
+        }
+    }
 
     /** The command's first line with control characters turned into spaces, trimmed, shortened to 120 characters with "…"; `null` when nothing is left. */
-    val commandLine: String? get() = null
+    val commandLine: String?
+        get() {
+            val first = command.substringBefore('\n')
+            val flat = first.map { if (it.code < 0x20 || it.code == 0x7f) ' ' else it }.joinToString("").trim()
+            if (flat.isEmpty()) return null
+            return if (flat.length > 120) flat.take(119) + "…" else flat
+        }
 
     /** The eleven sentences. `${who}` is the bot's name (or "the bot"), `${Who}` the same capitalised, `${exit}` the exit code (or "unknown"). */
     object Words {
