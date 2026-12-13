@@ -126,7 +126,7 @@ async function world(names: string[], others: { name: string; kind: DeviceKind }
       ...(o.background ? { firstScanInBackground: true } : {}),
       remove: (id) => removeForSync(removal, id),
       ticks: { set: (server, on) => void ticks.set(server, on) },
-      notices: { add: (n) => void notices.push(`${n.kind}: ${n.text}`) }, conflictBurstMs: 100,
+      notices: { add: (n) => void notices.push(`${n.kind}: ${n.text}${n.where?.computer ? ` [${n.where.computer}]` : ""}`) }, conflictBurstMs: 100,
     });
     const m = pluginRegistryMethods({
       opened, host: { restart: async () => {} }, home, indexes: opened.indexes!, updater: opened.updater!,
@@ -448,9 +448,9 @@ describe("a clash on the plugin list", () => {
     await waitFor("a notice", () => [...a.notices, ...b.notices].some((n) => n.startsWith("plugin-sync-conflict:")));
     await Bun.sleep(300);
     const winner = a.sync.stream.meta("luna")!.by;
-    const [kept, dropped] = winner === b.d.id ? [b.name, a.name] : [a.name, b.name];
+    const kept = winner === b.d.id ? b.name : a.name;
     const name = a.opened.registry.get("luna")!.manifest?.name;
-    const text = `plugin-sync-conflict: Your ${name} in your plugin list was changed on ${kept} and ${dropped} at about the same time; the one from ${kept} is kept.`;
+    const text = `plugin-sync-conflict: Your ${name} in your plugin list was changed on two of your computers at about the same time; the one from the computer shown is kept. [${kept}]`;
     console.log(`row: ${a.notices.join(" | ")}`);
     expect(a.notices.filter((n) => n.startsWith("plugin-sync-conflict:"))).toEqual([text]);
   });

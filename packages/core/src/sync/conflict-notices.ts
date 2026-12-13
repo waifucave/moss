@@ -1,11 +1,13 @@
 // Tells the person which version was kept when the same item was changed on two of his computers while they were apart
-// (lead L12, lane KS8). The record stream calls `onConflict(id, kept, dropped)`; the keys stream words its own notice
-// (`keys.ts`), and the settings, the plugin list and the bots go through here, in the same sentence shape:
-//   "Your <what> was changed on <A> and <B> at about the same time; the one from <A> is kept."
+// (lead L12, lanes KS8 and KS12). The record stream calls `onConflict(id, kept, dropped)`; the keys, the settings, the
+// plugin list and the bots all go through here, in the same sentence shape:
+//   "Your <what> was changed on two of your computers at about the same time; the one from the computer shown is kept."
+// The kept computer's name is never in the sentence (the notice's `text` carries no name of a computer): it is
+// `where.computer`, which the apps draw after the sentence.
 //
 // A first pairing can clash many items at once, so within one stream the clashes that come in one burst with the same
-// (kept, dropped) pair become ONE notice: "Your <a>, <b> and N more were changed on <A> and <B> at about the same time;
-// the ones from <A> are kept." A burst is what arrives within `debounceMs` of the first (default 2 s); `stop()` and
+// (kept, dropped) pair become ONE notice: "Your <a>, <b> and N more were changed on two of your computers at about
+// the same time; the ones from the computer shown are kept." A burst is what arrives within `debounceMs` of the first (default 2 s); `stop()` and
 // `flush()` say what is waiting at once. Which version wins is the stream's, never this file's.
 import type { NoticeInput } from "../engine-notices/store";
 
@@ -42,10 +44,10 @@ export interface ConflictWords {
   many(list: string): string;
 }
 
-export function sayConflict(what: string[], a: string, b: string, words?: ConflictWords): string {
-  if (what.length === 1) return `Your ${words ? words.one(what[0]!) : what[0]} was changed on ${a} and ${b} at about the same time; the one from ${a} is kept.`;
+export function sayConflict(what: string[], words?: ConflictWords): string {
+  if (what.length === 1) return `Your ${words ? words.one(what[0]!) : what[0]} was changed on two of your computers at about the same time; the one from the computer shown is kept.`;
   const list = what.length === 2 ? `${what[0]} and ${what[1]}` : `${what[0]}, ${what[1]} and ${what.length - 2} more`;
-  return `Your ${words ? words.many(list) : list} were changed on ${a} and ${b} at about the same time; the ones from ${a} are kept.`;
+  return `Your ${words ? words.many(list) : list} were changed on two of your computers at about the same time; the ones from the computer shown are kept.`;
 }
 
 export class ConflictNotifier {
@@ -87,10 +89,9 @@ export class ConflictNotifier {
     clearTimeout(g.timer);
     try {
       const a = this.#o.computerName(g.kept);
-      const b = this.#o.computerName(g.dropped);
-      // The notice store keeps one notice per (kind, where): the pair of computers is in `where`, so a burst with another
-      // pair is a notice of its own and only a burst with the same pair says its own again.
-      this.#o.notices?.add({ kind: this.#o.kind, text: sayConflict(g.what, a, b, this.#o.words), where: g.where ?? { computer: `${a} and ${b}` } });
+      // The notice store keeps one notice per (kind, where): the kept computer is in `where`, so a burst with another
+      // kept computer is a notice of its own and only a burst with the same one says its own again.
+      this.#o.notices?.add({ kind: this.#o.kind, text: sayConflict(g.what, this.#o.words), where: { ...g.where, computer: a } });
     } catch {
       /* a notice that can't be posted never fails the sync */
     }

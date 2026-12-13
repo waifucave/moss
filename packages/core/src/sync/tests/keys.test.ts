@@ -75,7 +75,7 @@ interface Computer {
   logs: string[];
 }
 
-async function world(names: string[], o: { pairAll?: boolean; scanEveryMs?: number; isPluginSignIn?: (pluginId: string, name: string) => boolean } = {}) {
+async function world(names: string[], o: { pairAll?: boolean; scanEveryMs?: number; conflictBurstMs?: number; isPluginSignIn?: (pluginId: string, name: string) => boolean } = {}) {
   const c = await makeLinkCluster(names, { clock, ...(o.pairAll === false ? { pairAll: false } : {}) });
   stops.push(() => c.close());
   let now = DAY;
@@ -91,7 +91,7 @@ async function world(names: string[], o: { pairAll?: boolean; scanEveryMs?: numb
     const notices: NoticeInput[] = [];
     const logs: string[] = [];
     const sync = await startKeySync({ key: d.key, transport: d.transport, registry: d.registry, clock: { now: () => now } as never }, {
-      home, contract, named, notices: { add: (n) => notices.push(n) }, scanEveryMs: o.scanEveryMs ?? 0,
+      home, contract, named, notices: { add: (n) => notices.push(n) }, scanEveryMs: o.scanEveryMs ?? 0, ...(o.conflictBurstMs !== undefined ? { conflictBurstMs: o.conflictBurstMs } : {}),
       // In these tests `acme-mail`'s `token` is its oauth-pkce sign-in; its other secrets are keys.
       isPluginSignIn: o.isPluginSignIn ?? ((pluginId, name) => pluginId === PLUGIN && name === "token"),
       pluginName: (id) => (id === PLUGIN ? "Acme Mail" : undefined),
@@ -203,7 +203,8 @@ describe("the person's keys across his computers", () => {
     expect(laptop.inner.items.get("exa-api-key")).toBe(DUMMIES[1]!);
     expect(laptop.notices).toEqual([{
       kind: "keys-removed-revoked",
-      text: `This computer was removed from your devices on ${studio.d.registry.self().computer ?? "Studio"}, so the keys it had from your other computers were removed here: ${keyItemDisplayName(OPENAI)}.`,
+      text: `This computer was removed from your devices on another of your computers, so the keys it had from your other computers were removed here: ${keyItemDisplayName(OPENAI)}.`,
+      where: { computer: studio.d.registry.self().computer ?? "Studio" },
     }]);
     // Nothing new reaches it, and its own change isn't taken.
     w.tick();
@@ -252,10 +253,38 @@ describe("the person's keys across his computers", () => {
     // Told where the value was replaced (the Studio); the laptop, whose value stayed, is told only if it saw both.
     await waitFor(() => studio.notices.length > 0);
     const tree = (c: Computer) => c.d.registry.self().computer ?? c.d.name;
-    const text = `Your ${keyItemDisplayName(OPENAI)} was changed on ${tree(laptop)} and ${tree(studio)} at about the same time; the one from ${tree(laptop)} is kept.`;
-    expect(studio.notices).toEqual([{ kind: "key-sync-conflict", text }]);
-    expect(laptop.notices.every((n) => n.text === text)).toBe(true);
+    const text = `Your ${keyItemDisplayName(OPENAI)} was changed on two of your computers at about the same time; the one from the computer shown is kept.`;
+    expect(studio.notices).toEqual([{ kind: "key-sync-conflict", text, where: { computer: tree(laptop) } }]);
+    expect(text.includes(tree(laptop)) || text.includes(tree(studio))).toBe(false);
+    expect(laptop.notices.every((n) => n.text === text && n.where?.computer === tree(laptop))).toBe(true);
     expect(laptop.inner.items.get("openai:default")).toBe(apiKey(DUMMIES[1]!));
+  });
+
+  test("two different keys that clash in one burst with the same computer kept give one notice naming both", async () => {
+    const w = await world(["Studio", "Laptop"], { conflictBurstMs: 150 });
+    const studio = w.get("Studio");
+    const laptop = w.get("Laptop");
+    w.tick();
+    await studio.named.set("openai:default", apiKey(DUMMIES[0]!));
+    await studio.named.set("exa-api-key", DUMMIES[1]!);
+    await studio.sync.stream.changed("named:openai:default");
+    await studio.sync.stream.changed("named:exa-api-key");
+    w.tick();
+    await laptop.named.set("openai:default", apiKey(DUMMIES[2]!));
+    await laptop.named.set("exa-api-key", DUMMIES[3]!);
+    await laptop.sync.stream.changed("named:openai:default");
+    await laptop.sync.stream.changed("named:exa-api-key");
+    await w.link("Studio", "Laptop");
+    await waitFor(() => studio.notices.length > 0);
+    await Bun.sleep(400);
+    const tree = (c: Computer) => c.d.registry.self().computer ?? c.d.name;
+    expect(studio.notices).toHaveLength(1);
+    const n = studio.notices[0]!;
+    expect(n.kind).toBe("key-sync-conflict");
+    expect(n.text).toMatch(/^Your .+ and .+ were changed on two of your computers at about the same time; the ones from the computer shown are kept\.$/);
+    expect(n.text).toContain(keyItemDisplayName(OPENAI));
+    expect(n.text.includes(tree(laptop)) || n.text.includes(tree(studio))).toBe(false);
+    expect(n.where).toEqual({ computer: tree(laptop) });
   });
 
   test("a locked store refuses the key and takes it once it unlocks (by hand for the named store, on its own for the contract store)", async () => {

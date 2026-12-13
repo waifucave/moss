@@ -198,7 +198,12 @@ describe("a record bot's definition on the person's two computers", () => {
     await Bun.sleep(300); // a clash notice, if one were to come, comes within the burst window
     expect(w.studio.notices.map((n) => n.kind)).toEqual(["bot-instructions-kept"]);
     console.log(`[first meeting] one notice, not two: Studio's notice: ${w.studio.notices[0]!.text}`);
-    expect(w.studio.notices[0]!.text).toContain(`bots/${s.id}/${KEPT_DIR}/${kept}`);
+    const n0 = w.studio.notices[0]!;
+    expect(n0.text).toBe("Nova was also set up on another of your computers, and its instructions from there are used now. The instructions this computer had for Nova are kept in the file shown.");
+    expect(n0.text).not.toMatch(/Studio|Laptop|bots\//);
+    expect(n0.where).toMatchObject({ bot: s.id, computer: "Laptop" });
+    // The whole path on this computer, as the other notices' files are, so the person can find it.
+    expect(n0.where!.file).toBe(join(keptDir, kept!));
     // The one that was kept keeps nothing.
     expect(existsSync(join(w.laptop.home, "bots", s.id, KEPT_DIR))).toBe(false);
     // The computer whose version stayed copies nothing; it says only which version was kept, once.
@@ -508,9 +513,10 @@ describe("ruling (a) after the first meeting, and the edges", () => {
     await until("Laptop takes the later edit", () => instructionsOn(w.laptop, made.id) === "Studio's later edit.");
     await until("Laptop is told", () => w.laptop.notices.length > 0);
     await Bun.sleep(300);
-    const text = "Your Nova was changed on Studio and Laptop at about the same time; the one from Studio is kept.";
+    const text = "Your Nova was changed on two of your computers at about the same time; the one from the computer shown is kept.";
     console.log(`[apart] Laptop's notice: ${w.laptop.notices[0]!.text}`);
-    expect(w.laptop.notices).toEqual([{ kind: "bot-sync-conflict", text, where: { bot: made.id } }]);
+    expect(w.laptop.notices).toEqual([{ kind: "bot-sync-conflict", text, where: { bot: made.id, computer: "Studio" } }]);
+    expect(text).not.toMatch(/Studio|Laptop/);
     expect(existsSync(join(w.laptop.home, "bots", made.id, KEPT_DIR))).toBe(false);
     expect(existsSync(join(w.studio.home, "bots", made.id, KEPT_DIR))).toBe(false);
   });
