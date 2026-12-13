@@ -68,9 +68,10 @@ if (readme) {
   engine.say("kite", { type: "user_message", text: "Start a Codex agent on a new project and use terra.", clientName: "MOSS" });
   engine.say("kite", { type: "assistant_message", text: "Here is what I can do for you:\n\n- **Start a coding agent for you.** You tell me what to build and where, and I start it in the background.\n- **Look things up.** I search the web and read `notes.txt` when it helps.\n\nRun it later with:\n\n```sh\nnpm test\n```\n\nSee [the docs](https://example.com/docs) for more." });
   engine.say("kite", { type: "question_asked", callId: "call_render_1", questions: [{ question: "Which model should the Codex agent use?", header: "Model", multiSelect: false, options: [{ label: "Codex's default (Recommended)", description: "Whatever Codex picks for itself." }, { label: "Use fable", description: "A Claude model." }, { label: "Use opus", description: "A Claude model." }, { label: "Hold off", description: "Do nothing yet." }] }] });
-  // The card stays open while the conversation goes on past it: the person writes, she replies, the card is still above, open.
+  // The card stays open while the conversation goes on past it: the person writes, she replies (with a link, so a picture shows
+  // one: the text colour and an underline), the card is still above, open.
   engine.say("kite", { type: "user_message", text: "Meanwhile, can you list the folders in the project?", clientName: "MOSS" });
-  engine.say("kite", { type: "assistant_message", text: "Sure. The project has three folders: `src`, `docs` and `scripts`. I'll hold the agent until you pick a model." });
+  engine.say("kite", { type: "assistant_message", text: "Sure. The project has three folders: `src`, `docs` and `scripts`. I'll hold the agent until you pick a model; [the model guide](https://example.com/models) compares them." });
   // The question card's other states, one bot each (the question scenes; MOSS_RENDER_SCENES=question draws only them):
   // answered (Cobalt), withdrawn when the turn ended (Fern), a question of several lines (Onyx), an option with a long label (Ada).
   const ask = (bot: string, callId: string, questions: unknown[]) => engine.say(bot, { type: "question_asked", callId, questions });
