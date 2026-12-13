@@ -226,16 +226,22 @@ describe("across starts: the kept build", () => {
   }
 });
 
+/** Rewrites the kept body with `edit`, signed with the test's key as the engine signs it (its key fields kept). */
+function resign(home: string, edit: (body: Record<string, unknown>) => Record<string, unknown>): void {
+  const env = JSON.parse(readFileSync(keptPath(home), "utf8")) as { body: string };
+  const body = JSON.stringify(edit(JSON.parse(env.body) as Record<string, unknown>));
+  writeFileSync(keptPath(home), JSON.stringify({ body, gen: 1, mac: envelopeMac(KEY, KEPT_CATALOG_TAG, KEPT_CATALOG_FILE, 1, body) }));
+}
+
 describe("a kept record that fails its check is never trusted: the build runs in full, no error, one line says why", () => {
   const bad: [string, (home: string) => void][] = [
     ["its signature (another key)", () => undefined],
     ["its parse (truncated)", (home) => writeFileSync(keptPath(home), readFileSync(keptPath(home), "utf8").slice(0, 200))],
     ["its parse (garbage)", (home) => writeFileSync(keptPath(home), "\u0000garbage")],
-    ["its format number", (home) => {
-      const env = JSON.parse(readFileSync(keptPath(home), "utf8")) as { body: string };
-      const body = JSON.stringify({ ...JSON.parse(env.body), v: 2 });
-      writeFileSync(keptPath(home), JSON.stringify({ body, gen: 1, mac: envelopeMac(KEY, KEPT_CATALOG_TAG, KEPT_CATALOG_FILE, 1, body) }));
-    }],
+    ["its format number", (home) => resign(home, (b) => ({ ...b, v: 2 }))],
+    ["an adapter element malformed under a good signature and key", (home) => resign(home, (b) => ({ ...b, adapters: [...(b.adapters as unknown[]), ["only-one"]] }))],
+    ["an adapter element that isn't a pair under a good signature and key", (home) => resign(home, (b) => ({ ...b, adapters: [...(b.adapters as unknown[]), 7] }))],
+    ["an entry element malformed under a good signature and key", (home) => resign(home, (b) => ({ ...b, byProvider: [...(b.byProvider as unknown[]), "acme"] }))],
     ["its signature (the body edited)", (home) => {
       const env = JSON.parse(readFileSync(keptPath(home), "utf8")) as { body: string; gen: number; mac: string };
       writeFileSync(keptPath(home), JSON.stringify({ ...env, body: env.body.replace('"acme"', '"acmf"') }));

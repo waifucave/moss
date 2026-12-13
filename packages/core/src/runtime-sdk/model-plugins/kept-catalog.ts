@@ -157,6 +157,14 @@ export function writeKeptCatalog(dir: string, macKey: Uint8Array, key: string, s
 /** The set a kept build stands for, its entries taken from the registry now. An entry's parsed catalog (`input.catalog`)
  *  is read only when something touches it. */
 export function setFromKept(body: KeptBody, registry: PluginRegistry, readFile: (path: string) => string): ModelPluginSet {
+  // Each element as written, or the record is no record (the caller builds in full).
+  for (const a of body.adapters as unknown[]) {
+    const pair = a as [unknown, { adapterId?: unknown; pluginId?: unknown } | null];
+    if (!Array.isArray(a) || a.length !== 2 || typeof pair[0] !== "string" || pair[1] === null || typeof pair[1] !== "object" || typeof pair[1].adapterId !== "string" || typeof pair[1].pluginId !== "string") throw new TypeError("a kept adapter is malformed");
+  }
+  for (const e of body.byProvider as unknown[]) {
+    if (!Array.isArray(e) || e.length !== 3 || typeof e[0] !== "string" || typeof e[1] !== "string" || (e[2] !== null && typeof e[2] !== "string")) throw new TypeError("a kept entry is malformed");
+  }
   // In the kept order (the full build's map order), each from the registry's entry now.
   const live = new Map<string, ReturnType<PluginRegistry["entries"]>[number]>();
   for (const c of registry.entries("models")) if (c.state === "active") live.set(`${c.pluginId}\0${c.ref ?? ""}`, c);

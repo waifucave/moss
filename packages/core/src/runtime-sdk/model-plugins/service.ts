@@ -467,7 +467,12 @@ export class ModelPlugins {
     else {
       const kept = blocking("model plugins: catalog kept", () => {
         const r = readKeptCatalog(dir, macKey, inputs.key);
-        return r.ok ? { set: setFromKept(r.body, this.#o.registry, readFile) } : r;
+        if (!r.ok) return r;
+        try {
+          return { set: setFromKept(r.body, this.#o.registry, readFile) };
+        } catch {
+          return { ok: false as const, why: "the kept build failed its check" };
+        }
       });
       if ("set" in kept) {
         this.#keptOnDisk = inputs.key;
