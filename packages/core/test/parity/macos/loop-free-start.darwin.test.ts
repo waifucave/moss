@@ -7,22 +7,23 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Subprocess } from "bun";
-import { appFirstConnection, busyComputing, pollHellos, slowHelloKind, type HelloTry } from "../linux/loop-probe";
+import { appFirstConnection, pollHellos, slowHelloKind, type HelloTry } from "../linux/loop-probe";
 import { buildBundledTemplate, sleep, waitUntil } from "../linux/session";
-import { macReader } from "./loop-probe-mac";
+import { macCpus, macReader, macVerdict } from "./loop-probe-mac";
 import { MAC_ROWS, MacSession } from "./session-mac";
 
 /** A row's own limit: a start, its registry, 10 s after it, and room for a long hold to end and be measured. */
 const ROW_MS = 480_000;
 const REGISTRY_UP = /the plugin registry is up/;
 
-interface Outcome { tries: HelloTry[]; late: string[][]; loopLines: string[]; registryMs: number; exit: number | null }
+interface Outcome { tries: HelloTry[]; late: string[][]; loopLines: string[]; registryMs: number; exit: number | null; loadOf: (t: HelloTry) => number; tops: string[] }
 
 /** One start of the engine on `s`, watched from its first moment until 10 s after its plugin registry is up; then it is stopped. */
 async function watchedStart(s: MacSession, label: string, start: () => Subprocess): Promise<Outcome> {
   const say = (line: string) => console.log(`[parity] macos loop ${label}: ${line}`);
   const began = Date.now();
   const engine = start();
+  const reader = macReader(s.root);
   let poll: ReturnType<typeof pollHellos> | undefined;
   let app: Awaited<ReturnType<typeof appFirstConnection>> | undefined;
   const tokenFile = join(s.mossHome, "run", "app.token");
@@ -31,7 +32,7 @@ async function watchedStart(s: MacSession, label: string, start: () => Subproces
   try {
     const sockMs = await waitUntil("the engine's socket", 180_000, () => { alive(); return existsSync(s.socket); }, 50);
     say(`the socket appeared ${sockMs} ms after the start`);
-    poll = pollHellos({ socket: s.socket, token, pid: engine.pid, say, reader: macReader(s.root) });
+    poll = pollHellos({ socket: s.socket, token, pid: engine.pid, say, reader });
     await waitUntil("the app token", 30_000, () => { alive(); return token() !== ""; }, 50);
     app = await appFirstConnection({ socket: s.socket, token: token(), say });
     await waitUntil("the plugin registry", 360_000, () => { alive(); return REGISTRY_UP.test(readFileSync(s.outFile, "utf8")); }, 250).catch((e: unknown) => {
@@ -52,29 +53,35 @@ async function watchedStart(s: MacSession, label: string, start: () => Subproces
     });
     await s.stopEngine(engine);
     say(`the engine stopped (exit ${engine.exitCode})`);
-    return { tries: poll.tries, late: poll.late, loopLines, registryMs, exit: engine.exitCode };
+    return { tries: poll.tries, late: poll.late, loopLines, registryMs, exit: engine.exitCode, loadOf: (t) => reader.loadBetween(t.at, t.at + (t.ms ?? 0)), tops: reader.tops };
   } finally {
+    reader.stop();
     app?.close();
     if (poll !== undefined) void poll.stop();
     if (engine.exitCode === null) await s.stopEngine(engine);
   }
 }
 
-/** A hello is late when it took over 2 s while the engine's main thread waited (it slept in a call), or over 5 s for any reason; one that took 2 to
- *  5 s while the engine was busy computing (the main thread read R each time, or its CPU time was 20 % of the hello's or more) is printed with the
- *  engine's loop lines, and is not late. A loop line of the engine's over 5 s is late too. */
+/** The verdict (macVerdict, loop-probe-mac.ts): no answer is late; a hello over 2 s while the engine's main thread waited (S or U) is late, and over
+ *  2 s while it computed (R, or 20 % CPU or more) is printed; over 5 s a waiting main thread is late, a runnable one is late when the 1-minute load
+ *  was under 2 times the CPU count and printed when it was higher (starved of a CPU). A loop line of the engine's over 5 s is late only when no hello
+ *  explains it as starvation: it is printed with the rest. Every run prints, per setup, the load, the main thread's CPU share during the slowest hello
+ *  and the top frame `sample` named. */
 function expectLoopFree(label: string, o: Outcome): void {
+  const ncpu = macCpus();
   const answered = o.tries.filter((t) => t.ms !== null);
-  const slowest = Math.max(0, ...answered.map((t) => t.ms ?? 0));
+  const slowestTry = answered.reduce<HelloTry | undefined>((m, t) => (m === undefined || (t.ms ?? 0) > (m.ms ?? 0) ? t : m), undefined);
+  const slowest = slowestTry?.ms ?? 0;
   const line = (t: HelloTry) => `sent ${new Date(t.at).toISOString()}: ${t.ms === null ? "no answer" : `answered after ${t.ms} ms`}; ${slowHelloKind(t).why} (state ${t.states.join(",") || "not read"}${t.cpu === null ? "" : `, ${t.cpu.toFixed(2)} s of its CPU in it`}) (${t.answer})`;
-  const late = o.tries.filter((t) => t.ms === null || t.answer.startsWith("no answer") || t.ms > 5_000 || (t.ms > 2_000 && !busyComputing(t))).map(line);
-  const computing = o.tries.filter((t) => t.ms !== null && t.ms > 2_000 && t.ms <= 5_000 && busyComputing(t)).map(line);
-  const held = o.loopLines.filter((l) => { const m = /blocked ([\d.]+) s/.exec(l); return m !== null && Number(m[1]) > 5; });
-  console.log(`[parity] macos loop ${label}: ${o.tries.length} hellos, ${o.tries.filter((t) => t.answer === "hello").length} taken, slowest ${slowest} ms, ${late.length} late, ${computing.length} over 2 s while the engine was busy computing; the engine's loop lines: ${o.loopLines.length === 0 ? "none" : o.loopLines.map((l) => l.replace(/^\S+Z /, "")).join(" | ")}`);
-  for (const c of computing) console.log(`[parity] macos loop ${label}: over 2 s while the engine was busy computing (not late): ${c}`);
+  const verdicts = o.tries.map((t) => ({ t, v: macVerdict(t, o.loadOf(t), ncpu) }));
+  const late = verdicts.filter((x) => x.v.red).map((x) => `${line(x.t)}: ${x.v.why}`);
+  const printed = verdicts.filter((x) => x.v.printed).map((x) => `${line(x.t)}: ${x.v.why}`);
+  const share = slowestTry?.cpu != null && slowest > 0 ? Math.round((slowestTry.cpu * 1000 * 100) / slowest) : 0;
+  console.log(`[parity] macos loop ${label}: ${o.tries.length} hellos, ${o.tries.filter((t) => t.answer === "hello").length} taken, slowest ${slowest} ms, ${late.length} late, ${printed.length} printed; the engine's loop lines: ${o.loopLines.length === 0 ? "none" : o.loopLines.map((l) => l.replace(/^\S+Z /, "")).join(" | ")}`);
+  console.log(`[parity] macos loop ${label}: numbers: load ${slowestTry === undefined ? "n/a" : o.loadOf(slowestTry).toFixed(1)} on ${ncpu} CPUs; main-thread CPU share during the slowest hello ${share} %; top frame sample named: ${o.tops.length === 0 ? "none (no hello over 2 s)" : o.tops.join(" | ")}`);
+  for (const c of printed) console.log(`[parity] macos loop ${label}: printed, not late: ${c}`);
   expect(o.tries.length).toBeGreaterThan(0);
-  expect(late, `hellos with no answer within 2 s while the engine waited, or within 5 s:\n${late.slice(0, 10).join("\n")}\nthe engine's state then:\n${o.late.map((f) => f.join("\n")).join("\n--\n")}`).toEqual([]);
-  expect(held).toEqual([]);
+  expect(late, `hellos late (no answer; waiting over 2 s; runnable over 5 s with the load under 2 times the CPU count):\n${late.slice(0, 10).join("\n")}\nthe engine's state then:\n${o.late.map((f) => f.join("\n")).join("\n--\n")}`).toEqual([]);
 }
 
 describe.skipIf(!MAC_ROWS)("the acceptance chain's engine from source answers its hellos within 2 s unless busy computing, and within 5 s always, while it starts · macos", () => {

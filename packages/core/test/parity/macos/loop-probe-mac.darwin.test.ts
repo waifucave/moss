@@ -1,6 +1,7 @@
 // The macOS loop rows' readers on text as `ps -M` and `sample` print it: a main thread's state and CPU, and the heaviest main-thread stack of a call graph.
 import { describe, expect, test } from "bun:test";
-import { heaviestMainStack, parsePsThreads, psSeconds, topOfStack } from "./loop-probe-mac";
+import type { HelloTry } from "../linux/loop-probe";
+import { heaviestMainStack, macVerdict, parsePsThreads, psSeconds, topOfStack } from "./loop-probe-mac";
 
 const PS = `USER   PID   TT   %CPU STAT PRI     STIME     UTIME COMMAND
 runner 4242 s000    0.4 S    31T   0:00.31   0:01.52 bun daemon.ts
@@ -53,5 +54,27 @@ describe("the macOS readers", () => {
   });
   test("no call graph, no stack", () => {
     expect(heaviestMainStack("sample cannot examine process")).toBeUndefined();
+  });
+
+  describe("the verdict on a slow hello", () => {
+    const hello = (ms: number | null, states: string[], cpu: number): HelloTry => ({ at: 0, ms, answer: ms === null ? "no answer: closed" : "hello", cpu, states });
+    test("a hello over 5 s while the main thread waited is red", () => {
+      expect(macVerdict(hello(6_000, ["S", "S"], 0.05), 10, 3).red).toBe(true);
+      expect(macVerdict(hello(3_000, ["U"], 0.02), 0.5, 3).red).toBe(true);
+    });
+    test("a runnable main thread over 5 s at 3 times the CPU count is printed, not red", () => {
+      const v = macVerdict(hello(6_000, ["R", "R", "R"], 1.2), 9, 3);
+      expect(v.red).toBe(false);
+      expect(v.printed).toBe(true);
+      expect(v.why).toContain("load 9.0 on 3 CPUs");
+    });
+    test("a runnable main thread over 5 s at 1 times the CPU count is red", () => {
+      expect(macVerdict(hello(6_000, ["R", "R"], 1.2), 3, 3).red).toBe(true);
+    });
+    test("2 to 5 s while computing is printed; no answer is red; under 2 s is neither", () => {
+      expect(macVerdict(hello(3_000, ["R"], 0.9), 40, 3)).toMatchObject({ red: false, printed: true });
+      expect(macVerdict(hello(null, [], 0), 0, 3).red).toBe(true);
+      expect(macVerdict(hello(900, [], 0.1), 0, 3)).toMatchObject({ red: false, printed: false });
+    });
   });
 });

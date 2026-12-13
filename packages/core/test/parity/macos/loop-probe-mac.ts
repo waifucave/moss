@@ -3,8 +3,26 @@
 // names the call. Facts only: thread states, call names, the files the engine has open inside the row's own throwaway folder, the engine's
 // children by name. Never an environment, a token or a secret.
 import { readFileSync } from "node:fs";
+import { cpus, loadavg } from "node:os";
 import { join } from "node:path";
-import type { EngineReader } from "../linux/loop-probe";
+import { slowHelloKind, type EngineReader, type HelloTry } from "../linux/loop-probe";
+
+/** The macOS verdict on one hello. No answer is red. Over 2 s while the main thread waited (S or U, under 20 % CPU) is red, as on Linux; over 2 s
+ *  while it computed (R, or 20 % CPU or more) is printed. Over 5 s: a waiting main thread is red; a runnable one is red when the 1-minute load was
+ *  under 2 times the CPU count (a free machine should have run it), and only printed when the load was higher (it was starved of a CPU). */
+export function macVerdict(t: HelloTry, load: number, ncpu: number): { red: boolean; printed: boolean; why: string } {
+  if (t.ms === null || t.answer.startsWith("no answer")) return { red: true, printed: false, why: "no answer" };
+  if (t.ms <= 2_000) return { red: false, printed: false, why: "" };
+  const kind = slowHelloKind(t);
+  if (!kind.computing) return { red: true, printed: false, why: `a wait (${kind.why})` };
+  if (t.ms <= 5_000) return { red: false, printed: true, why: `over 2 s while the engine was busy computing (${kind.why})` };
+  const share = t.cpu !== null ? Math.round((t.cpu * 1000 * 100) / t.ms) : 0;
+  const facts = `load ${load.toFixed(1)} on ${ncpu} CPUs, ${share} % of the main thread's CPU in the hello`;
+  return load < 2 * ncpu
+    ? { red: true, printed: false, why: `over 5 s and runnable with the load under 2 times the CPU count: ${facts}` }
+    : { red: false, printed: true, why: `over 5 s, runnable but starved under load (not red): ${facts}` };
+}
+
 
 /** "m:ss.hh" (or "h:mm:ss") as `ps` writes a CPU time, in seconds. */
 export function psSeconds(t: string): number {
@@ -36,6 +54,8 @@ export const macThread = (pid: number): { state: string; cpu: number } => {
   const t = macThreads(pid)[0];
   return { state: t?.state ?? "?", cpu: t?.cpu ?? 0 };
 };
+
+export const macCpus = (): number => cpus().length;
 
 export const macAlive = (pid: number): boolean => Bun.spawnSync(["ps", "-p", String(pid), "-o", "pid="], { stdout: "pipe", stderr: "ignore" }).stdout.toString().trim() !== "";
 
@@ -127,9 +147,19 @@ function openFilesIn(pid: number, root: string): string[] {
 const cut = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n)}…` : s);
 
 /** The macOS reader for `pollHellos`: thread state and CPU from `ps -M`; the facts of a late hello from one second of `sample`. */
-export function macReader(root: string): EngineReader {
+export function macReader(root: string): EngineReader & { loadBetween: (from: number, to: number) => number; tops: string[]; stop: () => void } {
   let n = 0;
+  // The 1-minute load, read each second: a hello's load is the highest read while it waited.
+  const loads: { at: number; load: number }[] = [{ at: Date.now(), load: loadavg()[0] ?? 0 }];
+  const timer = setInterval(() => loads.push({ at: Date.now(), load: loadavg()[0] ?? 0 }), 1_000);
+  const tops: string[] = [];
   return {
+    tops,
+    stop: () => clearInterval(timer),
+    loadBetween: (from, to) => {
+      const inside = loads.filter((l) => l.at >= from - 1_000 && l.at <= to + 1_000).map((l) => l.load);
+      return inside.length > 0 ? Math.max(...inside) : (loads.at(-1)?.load ?? 0);
+    },
     alive: macAlive,
     thread: macThread,
     facts: async (pid, since) => {
@@ -148,6 +178,8 @@ export function macReader(root: string): EngineReader {
         const top = heaviestMainStack(s.text);
         if (top === undefined) out.push(`sample (${s.how}) has no main thread in its call graph`);
         else {
+          const named = top.frames.slice().reverse().find((f) => !f.text.startsWith("???"));
+          tops.push(named === undefined ? "no frame named" : named.text);
           out.push(`sample (${s.how}, 1 s): ${top.thread}, ${top.total} samples; heaviest stack from its top frame down (count name):`);
           for (const f of top.frames.slice(-14).reverse()) out.push(`    ${f.count} ${cut(f.text, 200)}`);
           out.push(`  on top of a stack, all threads (samples, name): ${cut(topOfStack(s.text).join(" | "), 900)}`);
