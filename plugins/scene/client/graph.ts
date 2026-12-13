@@ -54,6 +54,21 @@ function geometryFor(kind: Extract<SceneNode["kind"], { type: "primitive" }>): B
 }
 
 /** The object a name path (`A/B/C`, each a child's name) leads to inside `root`, or undefined. */
+/** A VRM's spring-bone colliders (three-vrm's `VRMSpringBoneCollider`) take their shape in the constructor, so the copy three's
+ *  `clone` makes has none, and its `updateWorldMatrix` then reads `shape.offset` of nothing: measuring the copy (the selection
+ *  outline, Fit to view) threw, and the panel stopped. The copy keeps the same hierarchy as its source, so the shapes are carried
+ *  over pairwise; a shape holds only its size and offset, so sharing it is safe. */
+export function keepColliderShapes<T extends Object3D>(source: Object3D, copy: T): T {
+  const walk = (a: Object3D, b: Object3D): void => {
+    const from = a as Object3D & { shape?: unknown };
+    const to = b as Object3D & { shape?: unknown };
+    if (from.shape !== undefined && to.shape === undefined && b.constructor === a.constructor) to.shape = from.shape;
+    for (let i = 0; i < Math.min(a.children.length, b.children.length); i++) walk(a.children[i]!, b.children[i]!);
+  };
+  walk(source, copy);
+  return copy;
+}
+
 export function findNodePath(root: Object3D, path: string): Object3D | undefined {
   let at: Object3D | undefined = root;
   for (const name of path.split("/").filter((s) => s !== "")) {
@@ -265,7 +280,7 @@ export class SceneGraph {
         this.hooks.changed();
         return;
       }
-      const copy = cloneSkinned(target);
+      const copy = keepColliderShapes(target, cloneSkinned(target));
       // The node keeps its own place: the copy sits at the holder's origin whatever it had inside the file.
       if (node !== undefined) copy.position.set(0, 0, 0), copy.rotation.set(0, 0, 0), copy.scale.set(1, 1, 1);
       entry.object.add(copy);

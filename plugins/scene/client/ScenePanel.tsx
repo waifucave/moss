@@ -311,7 +311,10 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
         </span>
         {gpu ? <button type="button" aria-pressed={editOpen} onClick={() => { setEditOpen((v) => !v); setPoseOpen(false); }}>{E.edit}</button> : null}
         {gpu ? <button type="button" title={P.poseTitle} aria-pressed={poseOpen} onClick={() => { setPoseOpen((v) => !v); setEditOpen(false); }}>{P.pose}</button> : null}
-        <button type="button" onClick={() => viewRef.current?.fit(selected === null ? undefined : graphRef.current?.objectOf(selected))}>{S.fit}</button>
+        <button type="button" onClick={() => {
+          // A click handler's throw reaches no boundary and would vanish: it is said in the console (the cause is fixed where it is made).
+          try { viewRef.current?.fit(selected === null ? undefined : graphRef.current?.objectOf(selected)); } catch (e) { console.error("the 3D panel's Fit to view failed", e); }
+        }}>{S.fit}</button>
         <Spot name={TOOLBAR_SPOT} props={{ scope, formats: MODEL_FORMATS.map((f) => f.ext), exports: EXPORT_FORMATS.map((f) => f.ext) }} />
       </div>
       {editOpen && gpu ? (

@@ -1,6 +1,7 @@
 // The panel's posing: one node at a time, its humanoid skeleton read (shared/pose-rig.ts), target handles for the hands, feet, head
 // and hips, the solver run on every move of a handle (shared/ik.ts) and the pose written to the scene only when the handle is let go.
 // Rigging an unrigged mesh (shared/rig.ts) lives here too, so the person's Rig button and the bot's scene_rig run the same steps.
+import { keepColliderShapes } from "../graph";
 import { Vector3, type Mesh, type Object3D } from "three";
 import type { DocPose } from "../../shared/doc";
 import { EFFECTORS, restPose, settle, solve, type Effector, type SolveInput, type SolveResult, type V3 } from "../../shared/ik";
@@ -74,7 +75,7 @@ export class Poser {
     // The mesh sits inside the node's object: a copy of the object with the rigged mesh in the mesh's place.
     const path: number[] = [];
     for (let o: Object3D = mesh; o !== object; o = o.parent!) path.unshift(o.parent!.children.indexOf(o));
-    const copy = object.clone();
+    const copy = keepColliderShapes(object, object.clone());
     let at: Object3D = copy;
     for (const i of path) at = at.children[i]!;
     const parent = at.parent!;
