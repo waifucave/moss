@@ -47,6 +47,8 @@ public actor FakeEngineClient: EngineClient {
         /// Paired; Alpha's conversation (and MOSS Code's session c2) holds replies with interface: the desktop
         /// gallery's table and chart, form, calculator and a block that can't be drawn, and last a choice to press.
         case visualReply
+        /// Paired; the computer shares its two displays (Settings, Screen): still pictures, the pointer and its shape.
+        case screenShare
     }
 
     public struct Failure: Error, Equatable, Sendable { public var message: String; public init(_ m: String) { message = m } }
@@ -140,6 +142,9 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             conversations["s_alpha"] = SampleData.visualConversation(role: .bot)
             conversations["c2"] = SampleData.visualConversation(role: .agent)
+        case .screenShare:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
         }
         if paired != nil, scenario != .unreachable, scenario != .empty { paired?.lastSeen = SampleData.now - 20_000 }
     }
@@ -337,6 +342,38 @@ public actor FakeEngineClient: EngineClient {
         watches.append(w)
         return w
     }
+    // MARK: Watching the computer's screen
+
+    /// What a watch of a display brings (set by a test; the default is two still pictures).
+    private var screenScript: [TabPiece]?
+    public func setScreenScript(_ pieces: [TabPiece]?) { screenScript = pieces }
+    /// The next screen watches are over a slow relay (stills only).
+    private var screenRelayed = false
+    public func setScreenRelayed(_ on: Bool) { screenRelayed = on }
+    /// The next screen watches can be watched but not controlled (no control stream).
+    private var screenControl = true
+    public func setScreenControl(_ on: Bool) { screenControl = on }
+    /// A computer whose engine doesn't offer its screen: `computerDisplays` and `watchScreen` throw `ScreenNotOffered`.
+    private var offersScreen = true
+    public func setOffersScreen(_ on: Bool) { offersScreen = on }
+    /// The screen watches started, in order: tests read what each was sent and acknowledged.
+    public private(set) var screenWatches: [FakeScreenWatch] = []
+
+    public func computerDisplays() async throws -> ComputerDisplays {
+        guard offersScreen else { throw ScreenNotOffered() }
+        try await maybeFail()
+        guard scenario == .screenShare else { return ComputerDisplays(displays: [], reason: "screen control is not on this computer yet") }
+        return ComputerDisplays(displays: FakeScreenSamples.displays)
+    }
+    public func watchScreen(display: UInt32) async throws -> ScreenWatching {
+        guard offersScreen else { throw ScreenNotOffered() }
+        try await maybeFail()
+        guard scenario == .screenShare, FakeScreenSamples.displays.contains(where: { $0.id == display }) else { throw Failure("no such display") }
+        let w = FakeScreenWatch(pieces: screenScript ?? FakeScreenSamples.pieces, cursor: FakeScreenSamples.cursorEvents, relayed: screenRelayed, canControl: screenControl)
+        screenWatches.append(w)
+        return w
+    }
+
     /// The switch scenario's second question has taken the first one's place.
     private var switched = false
     private var switchArmed = false

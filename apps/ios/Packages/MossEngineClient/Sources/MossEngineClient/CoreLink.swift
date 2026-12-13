@@ -173,10 +173,20 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func sendPhoneMessage(_ json: String) throws
     /// `browser.stream`: starts watching a tab, H.264 or pictures; the core's `TabWatch`, in the screens' terms.
     func watchTab(id: String, maxKbps: Int?) async throws -> TabWatching
+    /// `screen.displays`: the computer's displays this phone may watch and drive, and why the list is empty when it is.
+    func screenDisplays() async throws -> ComputerDisplays
+    /// `screen.watch`: starts watching a display and opens its control stream; the core's `ScreenWatch`, in the screens' terms.
+    func watchScreen(display: UInt32, maxKbps: Int?) async throws -> ScreenWatching
 
     func state() -> LinkState
     func networkChanged()
     func disconnect()
+}
+
+public extension ConnectionLink {
+    /// A link without screens reads as an engine that doesn't offer them.
+    func screenDisplays() async throws -> ComputerDisplays { throw ScreenNotOffered() }
+    func watchScreen(display: UInt32, maxKbps: Int?) async throws -> ScreenWatching { throw ScreenNotOffered() }
 }
 
 /// The phone core (`PhoneCore`), made over the host's store.

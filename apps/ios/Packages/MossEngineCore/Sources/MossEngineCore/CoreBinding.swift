@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import MossEngineClient
 import MossPhoneCore
@@ -329,6 +330,15 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func watchTab(id: String, maxKbps: Int?) async throws -> TabWatching {
         try await mapped { TabWatchImpl(try await c.watchTab(tab: id, maxKbps: maxKbps.map { UInt32(max(0, $0)) })) }
     }
+    func screenDisplays() async throws -> ComputerDisplays {
+        try await mapped {
+            let r = try await c.screenDisplays()
+            return ComputerDisplays(displays: r.displays.map(Records.display), reason: r.computersReason)
+        }
+    }
+    func watchScreen(display: UInt32, maxKbps: Int?) async throws -> ScreenWatching {
+        try await mapped { ScreenWatchImpl(try await c.watchScreen(display: display, maxKbps: maxKbps.map { UInt32(max(0, $0)) })) }
+    }
 
     func state() -> MossEngineClient.LinkState {
         switch c.state() {
@@ -364,20 +374,7 @@ final class TabWatchImpl: TabWatching, @unchecked Sendable {
     init(_ w: TabWatch) { self.w = w }
     func nextPiece() async -> TabPiece? {
         guard let f = await w.nextFrame() else { return nil }
-        switch f {
-        case .config(let codec, let width, let height, let codecString):
-            let c: TabVideoCodec
-            switch codec { case .h264: c = .h264; case .vp8: c = .vp8; case .jpeg: c = .jpeg }
-            return .config(codec: c, width: Int(width), height: Int(height), codecString: codecString)
-        case .frame(let key, let timestampUs, let data):
-            return .frame(key: key, timestamp: timestampUs, data: data)
-        case .inputFailed(let message, let code):
-            return .inputFailed(message: message, code: code)
-        case .ended(let reason, let message):
-            let r: TabEndReason
-            switch reason { case .stopped: r = .stopped; case .closed: r = .closed; case .failed: r = .failed; case .linkLost: r = .linkLost; case .broken: r = .broken }
-            return .ended(reason: r, message: message)
-        }
+        return Records.piece(f)
     }
     func ack(timestamp: Int64) { try? w.ack(timestampUs: timestamp) }
     func requestKeyframe() { w.requestKeyframe() }
@@ -401,6 +398,57 @@ final class TabWatchImpl: TabWatching, @unchecked Sendable {
             core = .ime(text: text)
         }
         do { try w.sendInput(event: core) } catch { throw linkError(error) }
+    }
+    func stop() { w.stop() }
+}
+
+// MARK: Watching a display
+
+extension Records {
+    static func display(_ d: MossPhoneCore.ScreenDisplay) -> ComputerDisplay {
+        ComputerDisplay(id: d.id, x: d.x, y: d.y, width: d.width, height: d.height, pixelWidth: Int(d.pixelWidth), pixelHeight: Int(d.pixelHeight), scale: d.scale, main: d.main)
+    }
+    /// The core's frame, in the screens' terms (a screen watch brings the same pieces a tab watch does).
+    static func piece(_ f: TabFrame) -> TabPiece {
+        switch f {
+        case .config(let codec, let width, let height, let codecString):
+            let c: TabVideoCodec
+            switch codec { case .h264: c = .h264; case .vp8: c = .vp8; case .jpeg: c = .jpeg }
+            return .config(codec: c, width: Int(width), height: Int(height), codecString: codecString)
+        case .frame(let key, let timestampUs, let data):
+            return .frame(key: key, timestamp: timestampUs, data: data)
+        case .inputFailed(let message, let code):
+            return .inputFailed(message: message, code: code)
+        case .ended(let reason, let message):
+            let r: TabEndReason
+            switch reason { case .stopped: r = .stopped; case .closed: r = .closed; case .failed: r = .failed; case .linkLost: r = .linkLost; case .broken: r = .broken }
+            return .ended(reason: r, message: message)
+        }
+    }
+}
+
+/// The core's `ScreenWatch`, in the screens' terms: its frames acknowledged one to one, the person's input as the
+/// protocol's JSON lines, the computer's pointer.
+final class ScreenWatchImpl: ScreenWatching, @unchecked Sendable {
+    let w: ScreenWatch
+    init(_ w: ScreenWatch) { self.w = w }
+    func nextPiece() async -> TabPiece? {
+        guard let f = await w.nextFrame() else { return nil }
+        return Records.piece(f)
+    }
+    var relayed: Bool { w.relayed() }
+    func ack(timestamp: Int64) { try? w.ack(timestampUs: timestamp) }
+    func requestKeyframe() { w.requestKeyframe() }
+    var canControl: Bool { w.canControl() }
+    func sendInput(_ input: ScreenInput) throws {
+        do { try w.sendInput(json: input.json) } catch { throw linkError(error) }
+    }
+    func nextCursorEvent() async -> ScreenCursorEvent? {
+        switch await w.nextControlEvent() {
+        case .cursor(let x, let y, let shapeId): return .cursor(x: x, y: y, shapeId: shapeId)
+        case .cursorShape(let shapeId, let png, let hotspotX, let hotspotY): return .shape(id: shapeId, png: png, hotspot: CGPoint(x: hotspotX, y: hotspotY))
+        case nil: return nil
+        }
     }
     func stop() { w.stop() }
 }

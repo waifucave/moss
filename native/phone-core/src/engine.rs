@@ -1114,6 +1114,64 @@ pub async fn watchable(c: &impl Caller) -> Result<Vec<WatchableTab>, CoreError> 
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Displays a phone may watch and drive (`screen.displays`)
+// ---------------------------------------------------------------------------------------------------------------
+
+/// One display of the computer (`ScreenDisplay`): points are the computer's layout units, pixels the display's own.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ScreenDisplay {
+    /// The display's id, handed back to `watch_screen` unchanged.
+    pub id: u32,
+    /// Its top-left corner in the computer's layout, in points.
+    pub x: f64,
+    pub y: f64,
+    /// Its size in points: what a viewer's input and the cursor are measured in.
+    pub width: f64,
+    pub height: f64,
+    pub pixel_width: u32,
+    pub pixel_height: u32,
+    /// Pixels per point (2 on a Retina display).
+    pub scale: f64,
+    pub main: bool,
+}
+
+/// `screen.displays`'s answer: the displays, and the computer's reason when the list is empty for one (no screen helper
+/// on that computer), cleaned: the computer's words.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ScreenDisplays {
+    pub displays: Vec<ScreenDisplay>,
+    pub computers_reason: Option<String>,
+}
+
+pub fn screen_display(v: &Value) -> Option<ScreenDisplay> {
+    let id = get(v, "id").and_then(Value::as_f64).filter(|n| n.fract() == 0.0 && (0.0..=u32::MAX as f64).contains(n))? as u32;
+    let num = |k: &str| get(v, k).and_then(Value::as_f64).filter(|n| n.is_finite());
+    let positive = |k: &str| num(k).filter(|n| *n > 0.0);
+    let pixels = |k: &str| int(v, k).filter(|n| (1..=1_000_000).contains(n)).map(|n| n as u32);
+    Some(ScreenDisplay {
+        id,
+        x: num("x")?,
+        y: num("y")?,
+        width: positive("width")?,
+        height: positive("height")?,
+        pixel_width: pixels("pixelWidth").unwrap_or(0),
+        pixel_height: pixels("pixelHeight").unwrap_or(0),
+        scale: positive("scale").unwrap_or(1.0),
+        main: boolean(v, "main").unwrap_or(false),
+    })
+}
+
+/// `screen.displays`: the computer's displays this phone may watch; one that isn't a display is dropped.
+pub async fn screen_displays(c: &impl Caller) -> Result<ScreenDisplays, CoreError> {
+    let r = c.call_json("screen.displays", json!({})).await?;
+    answer_of(&r, "screen.displays")?;
+    Ok(ScreenDisplays {
+        displays: arr(&r, "displays").iter().filter_map(screen_display).take(64).collect(),
+        computers_reason: text(&r, "reason", 256),
+    })
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Sizes, for the event queue's byte cap: every string a record holds, plus a little for the rest. Written out, so a
 // new field is counted where it is added.
 // ---------------------------------------------------------------------------------------------------------------

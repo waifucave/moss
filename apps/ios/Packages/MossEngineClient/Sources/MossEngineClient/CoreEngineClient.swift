@@ -84,7 +84,7 @@ public actor CoreEngineClient: EngineClient {
     private func connect(_ core: CoreLink, _ c: LinkComputer) async {
         guard conn == nil else { return }
         do {
-            let link = try await core.connect(computerId: c.id, clientName: clientName, areas: ["approvals", "bots", "sessions", "agents"])
+            let link = try await core.connect(computerId: c.id, clientName: clientName, areas: ["approvals", "bots", "sessions", "agents", "screen"])
             generation += 1
             conn = link
             let gen = generation
@@ -645,6 +645,16 @@ public actor CoreEngineClient: EngineClient {
     }
     public func watchTab(id: String) async throws -> TabWatching {
         try await notOfferedMapped("browser.stream") { try await link().watchTab(id: id, maxKbps: nil) }
+    }
+    public func computerDisplays() async throws -> ComputerDisplays {
+        try await screenMapped { try await link().screenDisplays() }
+    }
+    public func watchScreen(display: UInt32) async throws -> ScreenWatching {
+        try await screenMapped { try await link().watchScreen(display: display, maxKbps: nil) }
+    }
+    /// A screen call an older engine doesn't offer reads as `ScreenNotOffered` (the screens say to update the computer).
+    private func screenMapped<T>(_ body: () async throws -> T) async throws -> T {
+        do { return try await body() } catch let e as LinkError where e.isNotOffered { throw ScreenNotOffered() }
     }
 
     public func pendingQuestion(session: String) async throws -> AskQuestion? { try await link().pendingQuestion(session: session) }
