@@ -4,16 +4,16 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { declaredFor } from "./plugin-staging";
-import { denoProblems, folderBytes, pinnedVersions, versionProblems, type Run } from "./helper-programs-check";
+import { denoProblems, folderBytes, median, pinnedVersions, startCost, startedProblems, versionProblems, type Run } from "./helper-programs-check";
 import { helperPaths } from "../../plugins/moss/plugins/web/src/extract/programs";
 
 // MOSS's tree top only: the child plugins' own build files (opensky's runtime) are not the helpers'.
 const top = (t: Parameters<typeof declaredFor>[1]) => declaredFor(resolve(import.meta.dir, "..", "..", "plugins", "moss"), t).filter((u) => u.base === "");
 
 describe("the build file's pins, as the check reads them", () => {
-  test("plugins/moss/moss.build.json stages the same three helpers for every target, each in its own folder under bin/", () => {
+  test("plugins/moss/moss.build.json stages the same three helpers for every target, each in its own folder under bin/, and yt-dlp's licence text beside them", () => {
     const into = (t: Parameters<typeof declaredFor>[1]) => top(t).flatMap((u) => u.fetches.map((f) => `${u.base}${f.into}`));
-    for (const t of ["darwin-arm64", "linux-x64", "linux-arm64", "windows-x64"] as const) expect(into(t)).toEqual(["bin/yt-dlp", "bin/deno", "bin/ffmpeg"]);
+    for (const t of ["darwin-arm64", "linux-x64", "linux-arm64", "windows-x64"] as const) expect(into(t)).toEqual(["licenses/yt-dlp", "bin/yt-dlp", "bin/deno", "bin/ffmpeg"]);
   });
 
   test("the pinned yt-dlp and deno releases come from the URLs", () => {
@@ -82,4 +82,40 @@ test("a helper folder's size is its files' bytes", () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+describe("the start cost and the started rows", () => {
+  test("the median is the middle number, and the mean of the two middle ones for an even count", () => {
+    expect(median([5, 1, 3])).toBe(3);
+    expect(median([4, 1, 3, 2])).toBe(2.5);
+    expect(Number.isNaN(median([]))).toBe(true);
+  });
+
+  test("a command's start cost counts five runs after the first, and carries a failing exit", () => {
+    let t = 0;
+    const steps = [900, 1100, 1000, 1200, 1050, 980];
+    let i = 0;
+    // The clock is read before and after each run and moves by the run's length.
+    const run: Run = () => { t += steps[i++]!; return { status: 0, out: "" }; };
+    const cost = startCost(["x"], run, 5, () => t);
+    expect(cost.first).toBe(900);
+    expect(cost.runs).toEqual([1100, 1000, 1200, 1050, 980]);
+    expect(cost.median).toBe(1050);
+    expect(cost.status).toBe(0);
+    expect(startCost(["x"], () => ({ status: 3, out: "" }), 2, () => 0).status).toBe(3);
+  });
+
+  test("the copy's programs are held to their versions, unfenced and under the fence; a refusal under the fence is quoted verbatim", () => {
+    const answer = (cmd: readonly string[]) => {
+      const name = cmd.at(-2)!.split("/").pop()!;
+      return { status: 0, out: ({ yt_dlp_macos: "2026.12.06\n", deno: "deno 2.9.9 (stable, release, aarch64-apple-darwin)\n", ffmpeg: "ffmpeg version 9.1\n", ffprobe: "ffprobe version 9.1\n" } as Record<string, string>)[name.replace(/-/g, "_")] ?? "" };
+    };
+    const lines: string[] = [];
+    const ok = startedProblems("/t/moss", "darwin", (cmd) => answer(cmd), { ytDlp: "2026.12.06", deno: "2.9.9" }, (cmd) => ({ cmd: [...cmd], env: {} }), (l) => lines.push(l));
+    expect(ok).toEqual([]);
+    expect(lines.filter((l) => l.includes("under the web plugin's fence")).length).toBe(4);
+    expect(lines.some((l) => l.startsWith("start cost of yt-dlp --version, under the fence"))).toBe(true);
+    const refused = startedProblems("/t/moss", "darwin", (cmd) => (cmd[0] === "/fenced" ? { status: 1, out: "sandbox-exec: deny file-map-executable /tmp/_MEI1/libpython.dylib\n" } : answer(cmd)), {}, (cmd) => ({ cmd: ["/fenced", ...cmd], env: {} }), () => {});
+    expect(refused[0]).toBe(`yt-dlp --version under the web plugin's fence exits 1; its output, verbatim: sandbox-exec: deny file-map-executable /tmp/_MEI1/libpython.dylib`);
+  });
 });

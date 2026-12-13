@@ -60,7 +60,7 @@ when extending this code, and do not open it. Say so in your PR if you touch `re
 `programs()` answers `{ ytDlp, jsRuntime: { kind: "deno", path }, ffmpegDir }`, or `undefined` unless every helper exists
 under the `bin/` folder at the top of MOSS's tree (`plugins/moss/bin/`, staged once for the whole tree, each helper in
 a folder of its own; the host builds the paths; there is no run-time path field; `.exe` on Windows): yt-dlp at
-`bin/yt-dlp/yt-dlp_macos` on macOS (the onedir build) and `bin/yt-dlp/yt-dlp` elsewhere, deno at `bin/deno/deno`, and
+`bin/yt-dlp/yt-dlp_macos` on macOS (the single-file build; it unpacks its own Python libraries into the process's temp folder when it starts) and `bin/yt-dlp/yt-dlp` elsewhere, deno at `bin/deno/deno`, and
 `bin/ffmpeg/` holding `ffmpeg` and `ffprobe` (moss-ffmpeg's flat archive). The sign-in child runs the same yt-dlp
 outside its sandbox (`staged:`), where the engine checks every file of its folder against the build's digests at each
 start. The release stages them for every installer and package (`plugins/moss/moss.build.json`, read by `scripts/release/plugin-staging.ts`: each program a pinned,

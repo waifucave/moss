@@ -5,16 +5,18 @@ The video tools start three programs of other projects, each as a **separate pro
 own licence is unchanged by them. Each program's licence text and a link to its source travel with it in the installer
 (staged by the release, `plugins/moss/moss.build.json`) and are listed in MOSS's credits.
 
-What follows was read from the projects' own files at the tags named, on 2026-12-11; nothing was downloaded.
+What follows was read from the projects' own files at the tags named (text only, through the GitHub API; Deno's crates' licence fields from crates.io's
+public JSON), on 2026-12-11 to 2026-12-13. The installer carries the texts themselves: `licenses/yt-dlp/THIRD_PARTY_LICENSES.txt` (yt-dlp's file, as pinned in
+`moss.build.json`), `licenses/deno-notices.txt` (made on CI from the sources, below), and each moss-ffmpeg archive's own files beside `ffmpeg`.
 
 ## yt-dlp 2026.12.06 (the standalone builds)
 
 - Source: <https://github.com/yt-dlp/yt-dlp/tree/2026.12.06>. yt-dlp itself is **Unlicense** (public domain).
-- The release executables this plugin stages (`yt-dlp_macos.zip`, the onedir build kept whole in its folder, `yt-dlp_linux`, `yt-dlp_linux_aarch64`,
-  `yt-dlp.exe`) are PyInstaller bundles (`bundle/pyinstaller.py`, which adds `THIRD_PARTY_LICENSES.txt` to each). The
+- The release executables this plugin stages (`yt-dlp_macos`, `yt-dlp_linux`, `yt-dlp_linux_aarch64`, `yt-dlp.exe`: each the single-file build, as the
+  release saves it) are PyInstaller bundles (`bundle/pyinstaller.py`, which adds `THIRD_PARTY_LICENSES.txt` to each). The
   README's Licensing section says: "the PyInstaller-bundled executables include GPLv3+ licensed code, and as such the
   combined work is licensed under GPLv3+". So the standalone yt-dlp executable is a **GPLv3+** program, and MOSS
-  distributes it as a separate program with its licence text and the source link above, and does not link it.
+  distributes it as a separate program with its licence text (`licenses/yt-dlp/THIRD_PARTY_LICENSES.txt`) and the source link above, and does not link it.
 - What the bundles contain (from `THIRD_PARTY_LICENSES.txt` at the tag; the file holds each licence's full text):
   - All builds: Python (PSF-2.0), bzip2 (bzip2-1.0.6), SQLite (public domain), liblzma (0BSD), mpdecimal (BSD-2-Clause),
     zlib, Expat (MIT), libffi (MIT), brotli (MIT), mutagen (**GPL-2.0-or-later**), PyCryptodome (public domain and
@@ -29,6 +31,15 @@ What follows was read from the projects' own files at the tags named, on 2026-12
   - Every build except `yt-dlp_x86.exe`: curl-impersonate (MIT), curl (curl licence), BoringSSL (Apache-2.0), c-ares
     (MIT), nghttp2, ngtcp2 and nghttp3 (MIT), zstd (BSD-3-Clause), curl_cffi (MIT), Tornado (Apache-2.0), httpx
     (BSD-3-Clause), cffi (MIT-0) and pycparser.
+- Where the GPL and LGPL texts in that file belong, and whether MOSS ships the component (from the file's own headers and yt-dlp's build list):
+  - **mutagen** (GPL-2.0-or-later, a Python library): in every build, so in all four we ship. It is why the executable as a whole is GPLv3+.
+  - **GNU Readline** (GPL-3.0-or-later), **libstdc++** and **libgcc** (GPL-3.0 with the GCC runtime exception): the two Linux builds only (we ship them), not macOS or Windows.
+  - **libintl** (LGPL-2.1-or-later), **libidn2** and **libunistring** (LGPL-3.0-or-later): the two Linux builds only (we ship them). These are shared libraries
+    inside the Linux executables; the LGPL asks the person be able to replace them, which the PyInstaller bundle's own source offer (below) covers.
+  - **certifi** (MPL-2.0, the CA list): every build.
+  - Nothing here is GPL-only code of MOSS's own, and none of it is linked into MOSS. What the GPL asks of MOSS as the distributor of the yt-dlp
+    executable is more than a notice: its Corresponding Source, which is yt-dlp's source at the tag above plus each bundled component's (the file names
+    each project and the maintainers' offer above).
 - The file also says the maintainers will provide the source of the bundled components if it cannot be obtained
   (maintainers@yt-dlp.org).
 - yt-dlp needs a JavaScript runtime for YouTube's player code, and its `yt-dlp-ejs` component (Unlicense, bundling MIT
@@ -39,10 +50,21 @@ What follows was read from the projects' own files at the tags named, on 2026-12
 ## Deno 2.9.9 (the JavaScript runtime)
 
 - Source: <https://github.com/denoland/deno/tree/v2.9.9>. Licence: **MIT**, "Copyright 2018-2026 the Deno authors"
-  (`LICENSE.md` at the tag). One executable per platform from the release's `deno-<target>.zip` files.
-- yt-dlp is given its path with `--js-runtimes deno:<path>`. The runtime's own dependencies' licences (V8 and the Rust
-  crates it is built from) are not listed in `LICENSE.md` and were not read here; they must be read before the
-  installer ships it.
+  (`LICENSE.md` at the tag). One executable per platform from the release's `deno-<target>.zip` files, which hold the program alone: Deno publishes
+  no third-party notices file for it.
+- The program statically links its Rust crates (1128 packages in its `Cargo.lock`, 1047 of them from crates.io) and the V8 engine with the libraries V8
+  carries. The licence fields of those 1047 crates, read from crates.io: MIT and Apache-2.0 (alone or as a choice, with or without the LLVM exception),
+  BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, 0BSD, CC0-1.0, Unlicense, bzip2-1.0.6, BSL-1.0 (which asks no notice in binary form),
+  CDLA-Permissive-2.0 (webpki-roots' CA data), MIT-0, BSD-1-Clause, and **MPL-2.0** for five crates: `cooked-waker`, `cssparser`, `cssparser-macros`,
+  `dtoa-short` and `smartstring` (MPL-2.0+). `libuv-sys-lite` is marked "non-standard" there (libuv's own permissive licences). No crate is GPL or
+  LGPL-only (`r-efi` offers LGPL-2.1-or-later only as one of three choices beside MIT and Apache-2.0).
+- What the installer carries: `licenses/deno-notices.txt`, made on CI from the sources at the pinned tags by `scripts/release/deno-notices.ts`
+  (run through `.github/workflows/deno-notices.yml`, and committed): Deno's own MIT text; a paragraph naming the five MPL-2.0 crates with their
+  crates.io source (the Source Code Form the MPL-2.0 asks to be made available; the crates are linked unmodified); the licence texts of V8 and of
+  the libraries V8 links (ICU, abseil, libc++ and the others of the `v8` crate's repository), each printed once with the folders that carry it; and
+  every crate's licence text once, with the crates that carry it and their copyright lines as the crates themselves print them. It lists Cargo.lock's
+  crates for every platform, so it names a few that one platform's binary does not link.
+- yt-dlp is given the program's path with `--js-runtimes deno:<path>`; the program is started by command line, never linked into MOSS.
 
 ## moss-ffmpeg v9.1-moss.1 (ffmpeg and ffprobe)
 

@@ -1030,23 +1030,26 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # MOSS's media helpers (plugins/moss/moss.build.json) are staged by this build. yt-dlp's macOS build is a zip (the onedir
-      # build): printed here, before the staging, is whether it holds a symlink, a .framework or an .app, which the staging refuses (a
-      # fetch brings loose files only), and its digest against the build file's. Information: the staging's own check is the verdict.
-      - name: "yt-dlp's macOS zip: its pinned digest, and any symlink, .framework or .app in it (macOS)"
+      # deno's macOS program as Deno signed it, read before any installer carries it: the release keeps a publisher's signature
+      # (moss.build.json: sign publisher, with the publisher's team), which notarization accepts only with a Developer ID
+      # Application authority, a secure timestamp, the hardened runtime and that team. Fetched here on its own, checked against
+      # the build file's digest, unpacked into a throwaway folder: the codesign lines are printed, and `--verify --strict` and a
+      # start are held (a missing authority, timestamp or runtime flag is the case for signing it again under MOSS's identity).
+      - name: "deno's macOS program as Deno signed it: its codesign lines, --verify --strict and a start (macOS)"
         if: matrix.os == 'mac'
         shell: bash
         run: |
-          read -r url sha < <(bun -e 'const d=JSON.parse(require("fs").readFileSync("plugins/moss/moss.build.json","utf8")).fetch["darwin-arm64"].find((x)=>x.url.endsWith("yt-dlp_macos.zip"));console.log(d.url,d.sha256)')
-          zip="$RUNNER_TEMP/yt-dlp_macos.zip"
+          read -r url sha < <(bun -e 'const d=JSON.parse(require("fs").readFileSync("plugins/moss/moss.build.json","utf8")).fetch["darwin-arm64"].find((x)=>x.url.includes("/denoland/deno/"));console.log(d.url,d.sha256)')
+          zip="$RUNNER_TEMP/deno-mac.zip"; dir="$RUNNER_TEMP/deno-mac"
           curl -fsSL --retry 3 -o "$zip" "$url"
           echo "$sha  $zip" | shasum -a 256 -c -
-          echo "zip: $(du -k "$zip" | cut -f1) KiB, $(unzip -Z1 "$zip" | wc -l | tr -d ' ') entries"
-          echo "top-level entries: $(unzip -Z1 "$zip" | cut -d/ -f1 | sort -u | tr '\n' ' ')"
-          echo "symlinks (zipinfo type l):"; zipinfo "$zip" | grep '^l' || echo "  none"
-          fw=$(unzip -Z1 "$zip" | grep -E '\.(framework|app)(/|$)' || true); echo ".framework or .app entries: ${fw:-none}" | sed -n 1,20p
-          echo "first 25 entries:"; unzip -Z1 "$zip" | sed -n 1,25p
-          rm -f "$zip"
+          rm -rf "$dir"; mkdir "$dir"; unzip -q "$zip" -d "$dir"
+          ls -l "$dir"; file "$dir/deno"; lipo -info "$dir/deno" || true
+          echo "--- codesign -dvvv"; codesign -dvvv "$dir/deno" 2>&1 | grep -E '^(Identifier|Format|CodeDirectory|Signature|Authority|Timestamp|TeamIdentifier|Runtime|Notarization)' || true
+          echo "--- codesign -d --entitlements"; codesign -d --entitlements - --xml "$dir/deno" 2>&1 | grep -o 'com\.apple[^<]*' || echo "(none printed)"
+          echo "--- codesign --verify --strict"; codesign --verify --strict --verbose=2 "$dir/deno"
+          echo "--- start"; "$dir/deno" --version; "$dir/deno" eval "console.log(1+1)"
+          rm -rf "$zip" "$dir"
 
       - name: Build the installers (unsigned) and check them
         shell: bash
@@ -1082,7 +1085,8 @@ jobs:
       # The media helpers (yt-dlp, deno, ffmpeg, ffprobe) staged at MOSS's tree top (plugins/moss/bin/) are in the built app, each
       # starts and answers its pinned version, and their sizes are printed; on macOS also deno's publisher signature and the
       # re-signing of every other Mach-O (scripts/release/helper-programs-check.ts). The build is unsigned: the signing rows
-      # run on a copy, ad hoc.
+      # run on a copy, ad hoc, with the entitlements moss.build.json declares; the copy's programs are started unfenced and
+      # under the web plugin's real fence (a build of a real fence: CI only), and yt-dlp's start cost is printed.
       - name: The media helpers in the built tree start and answer their versions (and, on macOS, their signing)
         shell: bash
         run: |

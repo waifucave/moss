@@ -18,7 +18,7 @@ export interface Programs {
 }
 
 /** Where the staging puts each helper under the tree's top folder (`root`), each in a folder of its own, for one platform:
- *  - yt-dlp on macOS: `bin/yt-dlp/yt-dlp_macos` (the onedir build, kept whole in its folder);
+ *  - yt-dlp on macOS: `bin/yt-dlp/yt-dlp_macos` (the single-file build, as the release saves it);
  *  - yt-dlp elsewhere: `bin/yt-dlp/yt-dlp` (`.exe` on Windows), the one file each platform's release is saved as;
  *  - deno: `bin/deno/deno` (`.exe` on Windows);
  *  - ffmpeg: the folder `bin/ffmpeg`, holding `ffmpeg` and `ffprobe` (`.exe` on Windows). */

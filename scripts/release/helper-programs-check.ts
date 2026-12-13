@@ -10,23 +10,27 @@
 //   - macOS: deno keeps its publisher's signature, so its `codesign -dvvv` is printed and held to what notarization asks
 //     (a Developer ID Application authority, a timestamp, the hardened runtime, the declared team) with `codesign
 //     --verify --strict`; every other Mach-O is signed again on a COPY of the tree, ad hoc, as the release signs the
-//     tree (plugin-signing.ts's signPluginTree: the hardened runtime and each file's own identifier), and must carry the
-//     runtime flag and pass `codesign --verify --strict`; the copy's yt-dlp and ffmpeg are started once more (printed,
-//     not held: an ad hoc signature has no team, so library validation under the real identity is not shown here).
+//     tree (plugin-signing.ts's signPluginTree: the hardened runtime, each file's own identifier and the entitlements
+//     moss.build.json declares: yt-dlp's single file unpacks PyInstaller's own libraries into the temp folder at start, so
+//     it carries disable-library-validation), and must carry the runtime flag, exactly its declared entitlements and pass
+//     `codesign --verify --strict`; the copy's programs are then started (held) from the copy, and again under the fence
+//     the web plugin's host process runs in (hostProcessFence: the real fence, as the engine builds it, on a throwaway
+//     home), and yt-dlp's start cost is measured (median of five `--version` runs, with and without the fence). The fence
+//     rows build a real fence: CI only, never on a developer's Mac.
 //   The CI builds are unsigned, so this is the only place the signing of these files is exercised before a release.
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { helperPaths, type Programs } from "../../plugins/moss/plugins/web/src/extract/programs";
 import { walkTree } from "./bundled-plugins";
 import { machOFiles, nativeIdentifier } from "./build";
-import { codesignArgs, parseCodesignDisplay } from "./lib";
+import { codesignArgs, parseCodesignDisplay, parseEntitlementKeys } from "./lib";
 import { declaredFor } from "./plugin-staging";
-import { declaredExecutables, publisherDisplayProblems, publisherSigned, signPluginTree } from "./plugin-signing";
+import { declaredExecutables, executableEntitlementProblems, publisherDisplayProblems, publisherSigned, signPluginTree } from "./plugin-signing";
 import type { ShipTarget } from "../../packages/core/src/registry/ship";
 
-export type Run = (cmd: readonly string[]) => { status: number; out: string };
+export type Run = (cmd: readonly string[], env?: Record<string, string>) => { status: number; out: string };
 
 /** The releases the build file pins, read from its URLs: yt-dlp's tag and deno's version. */
 export function pinnedVersions(urls: readonly string[]): { ytDlp?: string; deno?: string } {
@@ -95,42 +99,89 @@ function adHoc(path: string, identifier: string, entitlements: string | undefine
   if (r.status !== 0) throw new Error(`${args.join(" ")}: ${r.stderr}`);
 }
 
-/** macOS: every other Mach-O under bin/, signed again on a copy as the release signs the tree, then checked. */
-export function resignedProblems(pluginsDir: string, repoRoot: string, run: Run, platform: NodeJS.Platform, log: (line: string) => void): string[] {
-  const work = mkdtempSync(join(tmpdir(), "moss-helper-check-"));
+/** The median of numbers (the middle one; the mean of the two middle ones for an even count). */
+export function median(xs: readonly number[]): number {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length === 0 ? NaN : s.length % 2 === 1 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
+}
+
+/** How long a command takes to start and finish: `n` runs after one that is not counted (the first start of a file), in ms. */
+export function startCost(cmd: readonly string[], run: Run, n = 5, now: () => number = () => performance.now()): { first: number; median: number; runs: number[]; status: number } {
+  const time = () => { const t = now(); const r = run(cmd); return { ms: now() - t, status: r.status }; };
+  const first = time();
+  const runs: number[] = [];
+  let status = first.status;
+  for (let i = 0; i < n; i++) { const t = time(); runs.push(t.ms); if (t.status !== 0) status = t.status; }
+  return { first: first.ms, median: median(runs), runs, status };
+}
+
+const oneLine = (out: string): string => out.split("\n").find((l) => l.trim() !== "")?.trim().slice(0, 200) ?? "(no output)";
+
+/** macOS: every other Mach-O under bin/, signed again on a copy as the release signs the tree, then checked and started. The
+ *  copy's `moss/` folder is returned beside the problems (removed by `done`). */
+export function resignedCopy(pluginsDir: string, repoRoot: string, run: Run, log: (line: string) => void): { problems: string[]; work: string; tree: string; done: () => void } {
+  const work = realpathSync(mkdtempSync(join(tmpdir(), "moss-helper-check-")));
   const problems: string[] = [];
-  try {
-    cpSync(join(pluginsDir, "moss", "bin"), join(work, "moss", "bin"), { recursive: true, verbatimSymlinks: true });
-    const executables = declaredExecutables(join(repoRoot, "plugins"), "darwin-arm64");
-    const all = machOFiles(work);
-    const steps = signPluginTree(work, all, executables, nativeIdentifier, (path, identifier, entitlements) => adHoc(path, identifier, entitlements));
-    log(`Mach-O files under bin/: ${all.length}; signed again on a copy: ${steps.length}; left as their publisher signed them: ${all.filter((r) => publisherSigned(r, executables)).join(", ") || "none"}`);
-    for (const step of steps) {
-      const sig = parseCodesignDisplay(display(run, join(work, step.path)));
-      if (!sig.runtime) problems.push(`${step.path} has no hardened runtime`);
-      if (sig.identifier !== step.identifier) problems.push(`${step.path}'s identifier is ${sig.identifier ?? "(none)"}, not ${step.identifier}`);
-      const strict = run(["codesign", "--verify", "--strict", join(work, step.path)]);
-      if (strict.status !== 0) problems.push(`codesign --verify --strict refuses ${step.path}: ${strict.out.trim().slice(0, 200)}`);
-    }
-    log(`hardened runtime and codesign --verify --strict checked on ${steps.length} file(s)`);
-    // Printed, not held: started once more from the signed copy.
-    const again = helperPaths(join(work, "moss"), platform);
-    for (const cmd of [[again.ytDlp, "--version"], [join(again.ffmpegDir, "ffmpeg"), "-version"], [join(again.ffmpegDir, "ffprobe"), "-version"]]) {
-      const r = run(cmd);
-      log(`(not held) the re-signed copy's ${cmd[0]!.split("/").slice(-2).join("/")} ${cmd[1]} -> exit ${r.status}: ${r.out.split("\n").find((l) => l.trim() !== "")?.trim().slice(0, 160) ?? "(no output)"}`);
-    }
-  } finally {
-    rmSync(work, { recursive: true, force: true });
+  cpSync(join(pluginsDir, "moss", "bin"), join(work, "moss", "bin"), { recursive: true, verbatimSymlinks: true });
+  const executables = declaredExecutables(join(repoRoot, "plugins"), "darwin-arm64").filter((e) => e.file.startsWith("moss/bin/"));
+  const all = machOFiles(work);
+  const steps = signPluginTree(work, all, executables, nativeIdentifier, (path, identifier, entitlements) => adHoc(path, identifier, entitlements));
+  log(`Mach-O files under bin/: ${all.length}; signed again on a copy: ${steps.length}; left as their publisher signed them: ${all.filter((r) => publisherSigned(r, executables)).join(", ") || "none"}`);
+  for (const step of steps) {
+    const sig = parseCodesignDisplay(display(run, join(work, step.path)));
+    if (!sig.runtime) problems.push(`${step.path} has no hardened runtime`);
+    if (sig.identifier !== step.identifier) problems.push(`${step.path}'s identifier is ${sig.identifier ?? "(none)"}, not ${step.identifier}`);
+    const strict = run(["codesign", "--verify", "--strict", join(work, step.path)]);
+    if (strict.status !== 0) problems.push(`codesign --verify --strict refuses ${step.path}: ${strict.out.trim().slice(0, 200)}`);
   }
+  problems.push(...executableEntitlementProblems("the re-signed copy", executables, (rel) => parseEntitlementKeys(run(["codesign", "-d", "--entitlements", "-", "--xml", join(work, rel)]).out)));
+  for (const e of executables.filter((x) => x.publisher === undefined && x.entitlements.length > 0)) log(`entitlements of ${e.file}: ${parseEntitlementKeys(run(["codesign", "-d", "--entitlements", "-", "--xml", join(work, e.file)]).out).join(", ")}`);
+  log(`hardened runtime, the declared entitlements and codesign --verify --strict checked on ${steps.length} file(s)`);
+  return { problems, work, tree: join(work, "moss"), done: () => rmSync(work, { recursive: true, force: true }) };
+}
+
+/** The copy's programs, started and held to their versions, unfenced and then under the fence of the web plugin's host process;
+ *  yt-dlp's start cost in each. `makeFence` builds the fence (the real one, on CI). */
+export function startedProblems(tree: string, platform: NodeJS.Platform, run: Run, want: { ytDlp?: string; deno?: string }, fence: ((cmd: readonly string[]) => { cmd: string[]; env: Record<string, string> }) | undefined, log: (line: string) => void): string[] {
+  const p = helperPaths(tree, platform);
+  const prog = { ytDlp: p.ytDlp, jsRuntime: p.jsRuntime, ffmpegDir: p.ffmpegDir };
+  const problems = versionProblems(prog, platform, (cmd) => run(cmd), want, (l) => log(`(re-signed copy) ${l}`));
+  const cost = startCost([p.ytDlp, "--version"], run);
+  log(`start cost of yt-dlp --version, unfenced: first ${cost.first.toFixed(0)} ms, median of ${cost.runs.length} ${cost.median.toFixed(0)} ms (${cost.runs.map((r) => r.toFixed(0)).join(", ")})`);
+  if (fence === undefined) return problems;
+  const fenced = (cmd: readonly string[]) => { const f = fence(cmd); return run([...f.cmd], f.env); };
+  const underFence: Run = (cmd) => fenced(cmd);
+  for (const [name, cmd] of [["yt-dlp", [p.ytDlp, "--version"]], ["deno", [p.jsRuntime.path, "--version"]], ["ffmpeg", [join(p.ffmpegDir, "ffmpeg"), "-version"]], ["ffprobe", [join(p.ffmpegDir, "ffprobe"), "-version"]]] as const) {
+    const r = underFence(cmd);
+    log(`(under the web plugin's fence) ${name} ${cmd[1]} -> exit ${r.status}: ${oneLine(r.out)}`);
+    if (r.status !== 0) problems.push(`${name} ${cmd[1]} under the web plugin's fence exits ${r.status}; its output, verbatim: ${r.out.trim().slice(0, 3000)}`);
+    else if (name === "yt-dlp" && want.ytDlp !== undefined && oneLine(r.out) !== want.ytDlp) problems.push(`yt-dlp --version under the fence prints ${oneLine(r.out)}, not ${want.ytDlp}`);
+  }
+  const fcost = startCost([p.ytDlp, "--version"], underFence);
+  log(`start cost of yt-dlp --version, under the fence: first ${fcost.first.toFixed(0)} ms, median of ${fcost.runs.length} ${fcost.median.toFixed(0)} ms (${fcost.runs.map((r) => r.toFixed(0)).join(", ")})`);
   return problems;
 }
 
-const run: Run = (cmd) => {
-  const r = spawnSync(cmd[0]!, cmd.slice(1), { encoding: "utf8", timeout: 120_000, maxBuffer: 16 * 1024 * 1024 });
+/** The fence the web plugin's host process runs in, as the engine builds it for a process of its own that runs programs
+ *  (daemon-host.ts's hostProcessFence), over throwaway folders; answers how to run a command under it. macOS, CI only. */
+export async function webPluginFence(tree: string): Promise<{ run: (cmd: readonly string[]) => { cmd: string[]; env: Record<string, string> }; done: () => void }> {
+  const { hostProcessFence } = await import("../../packages/core/src/plugin-host/daemon-host");
+  const { fencedCommand, toolCacheEnv } = await import("../../packages/core/src/registry/plugin-fence");
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-helper-fence-")));
+  const mossHome = join(root, "moss-home"), userHome = join(root, "user-home"), tmp = join(mossHome, "run", "plugin-tmp", "own_moss_web"), data = join(mossHome, "plugin-data", "moss");
+  for (const d of [mossHome, userHome, tmp, data]) mkdirSync(d, { recursive: true, mode: 0o700 });
+  const fence = hostProcessFence({ mossHome, userHome, tree, tmp, data, key: "own:moss/web", reads: [], outsideReads: [], helperReads: [], network: { proxyPort: 9 }, execBun: "/nonexistent/bun", programs: { read: [], write: [] }, downloadReads: [] });
+  const env = { PATH: "/usr/bin:/bin", HOME: userHome, ...toolCacheEnv(tmp), TMPDIR: tmp };
+  return { run: (cmd) => ({ cmd: fencedCommand(cmd, fence), env }), done: () => rmSync(root, { recursive: true, force: true }) };
+}
+
+const run: Run = (cmd, env) => {
+  const r = spawnSync(cmd[0]!, cmd.slice(1), { encoding: "utf8", timeout: 120_000, maxBuffer: 16 * 1024 * 1024, ...(env !== undefined ? { env } : {}) });
   return { status: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
 };
 
-function main(argv: string[]): number {
+async function main(argv: string[]): Promise<number> {
   if (argv.length !== 1) { console.error("usage: bun scripts/release/helper-programs-check.ts <the built app's plugins folder>"); return 2; }
   const repoRoot = resolve(import.meta.dir, "..", "..");
   const pluginsDir = resolve(argv[0]!);
@@ -156,11 +207,19 @@ function main(argv: string[]): number {
   if (platform === "darwin") {
     const team = declaredExecutables(join(repoRoot, "plugins"), "darwin-arm64").find((e) => e.file === "moss/bin/deno/deno")?.publisher;
     problems.push(...denoProblems(treeRoot, run, team, (l) => say(l)));
-    problems.push(...resignedProblems(pluginsDir, repoRoot, run, platform, (l) => say(l)));
+    const copy = resignedCopy(pluginsDir, repoRoot, run, (l) => say(l));
+    problems.push(...copy.problems);
+    const fence = await webPluginFence(copy.tree);
+    try {
+      problems.push(...startedProblems(copy.tree, platform, run, want, fence.run, (l) => say(l)));
+    } finally {
+      fence.done();
+      copy.done();
+    }
   }
   for (const problem of problems) console.error(`helper-check: FAIL: ${problem}`);
   say(problems.length === 0 ? "all rows passed" : `${problems.length} row(s) failed`);
   return problems.length === 0 ? 0 : 1;
 }
 
-if (import.meta.main) process.exit(main(process.argv.slice(2)));
+if (import.meta.main) process.exit(await main(process.argv.slice(2)));
