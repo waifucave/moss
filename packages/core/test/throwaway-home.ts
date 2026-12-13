@@ -11,7 +11,6 @@
 //    `.winter*`, `.claude*`): a call that still reaches one another way (`os.userInfo()` read earlier, a path written
 //    out, a variable copied before the switch) fails the test that made it, or the file for a call outside any test.
 //    `MOSS_TEST_REAL_HOME_GUARD=off` leaves the guard out (to measure what it costs); the throwaway home stays.
-//    `MOSS_TEST_THROWAWAY_HOME=off` keeps the starting HOME instead (to compare); the guard stays.
 //
 // Known limits, as ./per-process-tmp.ts states for TMPDIR: `Bun.spawn`/`Bun.spawnSync` with NO `env` option hand the
 // child the environment the process STARTED with, so such a child keeps the real HOME; and the guard is in this
@@ -33,12 +32,7 @@ export const realHomeAtStart: string = homedir();
 /** The throwaway home this process's tests see as `os.homedir()` (undefined when this process is not under a test). */
 export let throwawayHome: string | undefined;
 
-/** `MOSS_TEST_THROWAWAY_HOME=off` keeps the starting HOME (to compare a run with and without the switch); the guard stays. */
-const switchHome = process.env.MOSS_TEST_THROWAWAY_HOME !== "off";
-
-if (!switchHome) {
-  // As asked: HOME stays the starting one.
-} else if (underTest()) {
+if (underTest()) {
   const home = mkdtempSync(join(realpathSync(tmpdir()), "moss-test-home-"));
   throwawayHome = home;
   process.env.HOME = home;

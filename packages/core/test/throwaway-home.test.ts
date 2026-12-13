@@ -7,11 +7,9 @@ import { underTest } from "../src/auth/test-isolation";
 import { guardedHomes } from "./real-home-fs-guard";
 import { realHomeAtStart, throwawayHome } from "./throwaway-home";
 
-const switched = process.env.MOSS_TEST_THROWAWAY_HOME !== "off";
 const fold = (p: string) => (process.platform === "linux" ? p : p.toLowerCase());
 
 test("os.homedir() is this process's throwaway home, in its temp root, never the home it started with", () => {
-  if (!switched) return;
   expect(underTest()).toBe(true);
   expect(throwawayHome).toBeDefined();
   expect(homedir()).toBe(throwawayHome!);
@@ -23,5 +21,5 @@ test("os.homedir() is this process's throwaway home, in its temp root, never the
 test("the home the process started with is the one guarded", () => {
   if (process.env.MOSS_TEST_REAL_HOME_GUARD === "off") return;
   expect(guardedHomes()).toContain(fold(realHomeAtStart));
-  if (switched) expect(guardedHomes()).not.toContain(fold(throwawayHome!));
+  expect(guardedHomes()).not.toContain(fold(throwawayHome!));
 });
