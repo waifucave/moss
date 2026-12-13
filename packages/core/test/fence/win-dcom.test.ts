@@ -128,7 +128,7 @@ describe("the COM edit and the reap task, as the reviewers asked", () => {
       ownerSid: "S-1-5-21-1-2-3-1003", leasesDir: "C:\\pool",
       exec: async () => { runs++; for (const [k, v] of [...files]) if (k.endsWith(".reap")) files.set(k.replace(/\.reap$/, ".reaped"), v); return { code: 0 }; },
       readFile: (f: string) => files.get(f) ?? null,
-      writeFile: (f: string, t: string) => { files.set(f, t); return true; },
+      writeFile: async (f: string, t: string) => { files.set(f, t); return true; },
     };
     expect([...(await reapAllConfirmed(deps, ["moss-sb-a-1", "moss-sb-a-2"], 2_000))].sort()).toEqual(["moss-sb-a-1", "moss-sb-a-2"]);
     expect(runs).toBe(1);

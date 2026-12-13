@@ -57,7 +57,8 @@
 import { pathWithin } from "./fold";
 import { foldedSpelling, insideFolded, UNJUDGEABLE, type SpellingOptions } from "./spelling";
 import { randomBytes } from "node:crypto";
-import { closeSync, cpSync, existsSync, fsyncSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { open as openAsync } from "node:fs/promises";
 import { dirname, join, win32 } from "node:path";
 import { CWD_UNUSABLE_LINE, explainLauncherCwd, launcherNeverStarted } from "./win-launch-errors";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
@@ -651,8 +652,8 @@ export interface WinFencedDeps {
   /** How long, and how often, an account's remade generation is watched for after its reset was asked (its stamps come off when it appears). */
   resetWatchMs?: number;
   resetPollMs?: number;
-  /** Writes an existing file whole (the pool's `.used` record); false when it can't. */
-  writeFile(path: string, text: string): boolean;
+  /** Writes an existing file whole and flushes it to disk (the pool's `.used` record, the reap requests), off the event loop; false when it can't (nothing is then promised). */
+  writeFile(path: string, text: string): Promise<boolean>;
   /** How long a command waits for a free, reset principal before it is refused, and how often it looks. */
   readonly leaseTimeoutMs?: number;
   readonly leasePollMs?: number;
@@ -730,7 +731,14 @@ export function windowsDeps(mossHome: string, o: { ownerSid: string | null; prog
     },
     readFile: (p) => { try { return readFileSync(p, "utf8"); } catch { return null; } },
     // `r+`: the file must already be there (setup made it; the owner can't make one in that folder).
-    writeFile: (p, text) => { try { const fd = openSync(p, "r+"); try { ftruncateSync(fd, 0); writeSync(fd, text, 0); blocking("pool record flush", () => fsyncSync(fd)); } finally { closeSync(fd); } return true; } catch { return false; } },
+    // The write and the flush to disk (FlushFileBuffers, 0.2-1.8 s on a busy machine) run on the runtime's work pool: the event loop is never held for them.
+    writeFile: async (p, text) => {
+      let handle: Awaited<ReturnType<typeof openAsync>> | null = null;
+      let ok = false;
+      try { handle = await openAsync(p, "r+"); await handle.truncate(0); await handle.write(text, 0); await handle.sync(); ok = true; } catch { /* false below */ }
+      try { await handle?.close(); } catch { ok = false; }
+      return ok;
+    },
   };
 }
 
@@ -2234,6 +2242,7 @@ export function winFencedSpawner(o: {
       const leasedAt = Date.now();
       mark("lease");
       if (!lease.ok) return refuse(lease.reason);
+      phases.push(`flush ${lease.flushMs} ms`);
       let runHome: string | null = null;
       let flight: PlanInFlight | null = null;
       heldNow.add(lease.principal);
@@ -2922,7 +2931,7 @@ export async function healPoolAccount({ deps, fence }: { deps: WinFencedDeps; fe
  *  member not remade yet is let go and the reset task asked for; past the wait, the command is refused, never run on
  *  a profile another command wrote. The reset's own work (delete and `CreateProfile`, ~10 s a member) is off every
  *  command's path: the task is started when a command ends. */
-export async function leasePoolAccount(deps: WinFencedDeps, leases: LeaseStore, marker: InstallMarker, ownerSid: string): Promise<{ ok: true; principal: string; release: () => void; proof: LeaseProof; usedGen: string } | { ok: false; reason: string }> {
+export async function leasePoolAccount(deps: WinFencedDeps, leases: LeaseStore, marker: InstallMarker, ownerSid: string): Promise<{ ok: true; principal: string; release: () => void; proof: LeaseProof; usedGen: string; flushMs: number } | { ok: false; reason: string }> {
   // Up to two minutes: when more commands come at once than the pool has principals, the later ones wait for the
   // reset to remake one (~10–30 s each on the runner, one at a time) rather than being refused.
   const deadline = Date.now() + (deps.leaseTimeoutMs ?? 120_000);
@@ -2935,7 +2944,12 @@ export async function leasePoolAccount(deps: WinFencedDeps, leases: LeaseStore, 
       const guard = leases.tryLock(files.lock);
       if (guard === null) continue;
       const gen = deps.readFile(files.gen);
-      if (isFreshGeneration(gen, deps.readFile(files.used)) && deps.writeFile(files.used, gen!.trim())) {
+      // The record is written and flushed (off the event loop) while the member's lock is held; the lease is handed out only after the flush is done.
+      const flushAt = Date.now();
+      let marked = false;
+      if (isFreshGeneration(gen, deps.readFile(files.used))) { try { marked = await deps.writeFile(files.used, gen!.trim()); } catch { marked = false; } }
+      if (marked) {
+        const flushMs = Date.now() - flushAt;
         let released = false;
         const proof = { principal: m.principal, heldNow: () => {
           // The lease is an OS lock: a second attempt on the same file fails while this handle holds it (a standard user's `tasklist`
@@ -2947,7 +2961,7 @@ export async function leasePoolAccount(deps: WinFencedDeps, leases: LeaseStore, 
           return false;
         } } as unknown as LeaseProof;
         issuedProofs.add(proof);
-        return { ok: true, principal: m.principal, release: () => { if (!released) { released = true; issuedProofs.delete(proof); guard.release(); } }, proof, usedGen: gen!.trim() };
+        return { ok: true, principal: m.principal, release: () => { if (!released) { released = true; issuedProofs.delete(proof); guard.release(); } }, proof, usedGen: gen!.trim(), flushMs };
       }
       stale++;
       guard.release();

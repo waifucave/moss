@@ -254,7 +254,8 @@ export interface ReapDeps {
   readonly leasesDir: string;
   exec(argv: readonly string[], o?: { timeoutMs?: number }): Promise<{ code: number }>;
   readFile(path: string): string | null;
-  writeFile(path: string, text: string): boolean;
+  /** Writes the request (the cutoff), flushed or not, without holding the event loop; false when it can't. A synchronous writer is fine too. */
+  writeFile(path: string, text: string): boolean | Promise<boolean>;
 }
 
 /** The engine's start: asks the reap task once for every account in `principals` and waits (up to `timeoutMs` in all) for each word. Returns the accounts whose word came
@@ -265,7 +266,9 @@ export async function reapAllConfirmed(deps: ReapDeps, principals: readonly stri
   try {
     if (deps.ownerSid === null || principals.length === 0) return confirmed;
     const cutoff = String(Date.now());
-    const asked = principals.filter((p) => deps.writeFile(reapFile(deps.leasesDir, p), cutoff));
+    // Every account's request is written at once (each on the work pool), none holds the event loop, and the task is asked only after all are in.
+    const wrote = await Promise.all(principals.map(async (p) => { try { return await deps.writeFile(reapFile(deps.leasesDir, p), cutoff); } catch { return false; } }));
+    const asked = principals.filter((_, i) => wrote[i] === true);
     if (asked.length === 0) return confirmed;
     const started = await deps.exec(runReapTaskArgs(deps.ownerSid), { timeoutMs: 30_000 });
     if (started.code !== 0) return confirmed;
@@ -293,7 +296,7 @@ export async function reapConfirmed(deps: ReapDeps, principal: string, timeoutMs
   try {
     if (deps.ownerSid === null) return false;
     const cutoff = String(Date.now());
-    if (!deps.writeFile(reapFile(deps.leasesDir, principal), cutoff)) return false;
+    if (!(await deps.writeFile(reapFile(deps.leasesDir, principal), cutoff))) return false;
     const started = await deps.exec(runReapTaskArgs(deps.ownerSid), { timeoutMs: 30_000 });
     if (started.code !== 0) return false;
     const done = reapedFile(deps.leasesDir, principal);
