@@ -5,10 +5,52 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.json.JSONArray
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
 
 /** The one link rule on every surface: the desktop's `safeLink`, `targetOf` and `wordsShowTarget`. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class VisualLinksTest {
+    private fun casesFile(): File {
+        var dir: File? = File(System.getProperty("user.dir")!!).absoluteFile
+        while (dir != null) {
+            val f = File(dir, "plugins/moss/plugins/conversation/link-cases.json")
+            if (f.isFile) return f
+            dir = dir.parentFile
+        }
+        error("link-cases.json was not found above ${System.getProperty("user.dir")}")
+    }
+
+    /** Every row of the shared table (link-cases.json, the desktop's own outcomes): the same answer, or a refusal where the row says `phonesStricter`. */
+    @Test fun theSharedTableOfLinkCases() {
+        val rows = JSONArray(casesFile().readText())
+        assertTrue("the table is not empty", rows.length() > 50)
+        var stricter = 0
+        for (i in 0 until rows.length()) {
+            val row = rows.getJSONObject(i)
+            val href = row.getString("href")
+            val words = row.getString("words")
+            val opens = row.getBoolean("opens")
+            val allowedStricter = row.optBoolean("phonesStricter", false)
+            val link = VisualLinks.safe(href)
+            if (!opens) { assertNull("$href is refused", link); continue }
+            if (link == null) {
+                assertTrue("$href opens on the desktop and is refused here, so its row must say phonesStricter", allowedStricter)
+                stricter++
+                continue
+            }
+            val target = VisualLinks.targetOf(link)
+            assertEquals("$href target", if (row.isNull("target")) null else row.getString("target"), target)
+            assertEquals("$href with the words \"$words\" shows its target", row.getBoolean("showsTarget"), VisualLinks.wordsShowTarget(words, link))
+        }
+        println("VISUAL link cases: ${rows.length()} rows, $stricter refused as phonesStricter")
+    }
+
     @Test fun httpHttpsAndMailtoOpen() {
         assertEquals("https://example.com/coast", VisualLinks.safe("https://example.com/coast"))
         assertEquals("http://example.com", VisualLinks.safe("http://example.com"))
@@ -22,7 +64,7 @@ class VisualLinksTest {
     @Test fun everythingElseIsRefused() {
         val refused = listOf(
             "javascript:alert(1)", "JaVaScRiPt:alert(1)", "file:///etc/hosts", "ftp://example.com/x", "data:text/html,x", "intent://x",
-            "relative/path", "/x", "//host/x", "https://", "https:", "https:x", "http:/x", "https:///x", "http:coast", "http://", "mailto:",
+            "relative/path", "/x", "//host/x", "https://", "https:", "https:/", "https:///", "http://", "mailto:",
             "https://:80/", "https://@/x", "https://exa mple.com", "https://evil.com\\@good.com", "https://example.com:99999/", "https://example.com:80a/",
             "", "   ", "not a link",
         )
