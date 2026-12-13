@@ -397,7 +397,7 @@ impl Stream {
         if let Mode::Video(e) = &mut self.mode {
             let id = e.info().id.clone();
             match H264Encoder::open(want.0, want.1, self.fps, self.kbps_limit, Some(&id), true) {
-                Ok(n) => *e = Box::new(n),
+                Ok(n) => **e = n,
                 Err(_) => out.notice(RESIZE_FAILED_LINE),
             }
         }

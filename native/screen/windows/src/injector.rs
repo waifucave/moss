@@ -349,7 +349,7 @@ mod tests {
     fn absolute_positions_land_on_the_pixel() {
         // 1024 wide: pixel 202 maps to the middle of its slice of 65536.
         let n = normalize(202, 0, 1024);
-        assert_eq!(n, ((202 * 2 + 1) * 65536 / 2048) as i32);
+        assert_eq!(n, (202 * 2 + 1) * 65536 / 2048);
         // Windows maps it back to 202 by n * 1024 / 65536.
         assert_eq!(i64::from(n) * 1024 / 65536, 202);
         assert_eq!(normalize(-1, 0, 1024), 0);

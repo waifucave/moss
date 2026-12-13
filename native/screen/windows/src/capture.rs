@@ -282,6 +282,16 @@ impl Gdi {
         }
     }
 
+    /// One picture read now, into `prev`.
+    fn once(&mut self) -> bool {
+        if !self.grab() {
+            return false;
+        }
+        std::mem::swap(&mut self.cur, &mut self.prev);
+        self.have = true;
+        true
+    }
+
     fn step(&mut self, timeout_ms: u32) -> Step {
         let now = Instant::now();
         if now < self.next_at {
@@ -332,6 +342,9 @@ pub struct Capture {
     kind: Kind,
     lost: bool,
     have_picture: bool,
+    /// A screen that has not changed since the duplication started gives it no frame: one GDI read is the first picture.
+    seed: Option<Gdi>,
+    opened: Instant,
     pub captured: u64,
     pub skipped_empty: u64,
     pub method: &'static str,
@@ -348,7 +361,7 @@ impl Capture {
                 Err(_) => (Kind::Gdi(Gdi::new(monitor, fps)), "gdi"),
             }
         };
-        Capture { monitor: monitor.clone(), fps, kind, lost: false, have_picture: false, captured: 0, skipped_empty: 0, method }
+        Capture { monitor: monitor.clone(), fps, kind, lost: false, have_picture: false, seed: None, opened: Instant::now(), captured: 0, skipped_empty: 0, method }
     }
 
     pub fn monitor(&self) -> &Monitor {
@@ -371,7 +384,7 @@ impl Capture {
     /// Waits up to `timeout_ms` for the screen to change.
     pub fn step(&mut self, timeout_ms: u32) -> Step {
         let step = match &mut self.kind {
-            Kind::Dxgi(d) => d.step(timeout_ms, self.have_picture),
+            Kind::Dxgi(d) => d.step(timeout_ms, self.have_picture && d.staging.is_some()),
             Kind::Gdi(g) => g.step(timeout_ms),
             Kind::Waiting { retry_at, tries } => {
                 std::thread::sleep(Duration::from_millis(u64::from(timeout_ms.min(50))));
@@ -419,6 +432,16 @@ impl Capture {
                 }
                 Step::Changed
             }
+            Step::Idle if matches!(self.kind, Kind::Dxgi(_)) && !self.have_picture && self.opened.elapsed() >= Duration::from_millis(300) => {
+                let seed = self.seed.get_or_insert_with(|| Gdi::new(&self.monitor, self.fps));
+                if seed.once() {
+                    self.have_picture = true;
+                    self.captured += 1;
+                    Step::Changed
+                } else {
+                    Step::Idle
+                }
+            }
             Step::Idle => {
                 if self.lost && self.have_picture && matches!(self.kind, Kind::Gdi(_)) {
                     // GDI read again after a failed read.
@@ -448,6 +471,7 @@ impl Capture {
             return None;
         }
         match &self.kind {
+            Kind::Dxgi(d) if d.staging.is_none() => self.seed.as_ref().map(|g| f(Bgra { width: g.width, height: g.height, stride: g.width as usize * 4, data: &g.prev })),
             Kind::Dxgi(d) => d.with_picture(f),
             Kind::Gdi(g) => Some(f(Bgra { width: g.width, height: g.height, stride: g.width as usize * 4, data: &g.prev })),
             Kind::Waiting { .. } => None,

@@ -101,7 +101,7 @@ pub fn rgb_to_nv12(rgb: &[u8], w: usize, h: usize, out: &mut Vec<u8>) {
 
 /// BGRA to NV12 at `dw` by `dh` (even sides). `scratch` holds the RGB in between and is reused from picture to picture.
 pub fn bgra_to_nv12(src: &Bgra, dw: u32, dh: u32, scratch: &mut Vec<u8>, out: &mut Vec<u8>) -> bool {
-    if dw % 2 != 0 || dh % 2 != 0 || !scale_to_rgb(src, dw, dh, scratch) {
+    if !dw.is_multiple_of(2) || !dh.is_multiple_of(2) || !scale_to_rgb(src, dw, dh, scratch) {
         return false;
     }
     rgb_to_nv12(scratch, dw as usize, dh as usize, out);
