@@ -197,8 +197,8 @@ export function bundledServers(platform: string = thisPlatform()): { key: string
     const m = JSON.parse(readFileSync(file, "utf8")) as M;
     const missingApp = Object.values(m.helper?.bin ?? {}).find((bin) => typeof bin === "string" && !existsSync(join(folder, bin)));
     const why = m.availability?.status === "not-yet" ? "not available yet"
-      : missingApp !== undefined ? `its helper app ${String(missingApp)} isn't built in this run`
       : platformsOff({ manifest: m as never }, top === undefined ? undefined : { manifest: top as never }, platform) !== undefined ? `not for this computer (${platform})`
+      : missingApp !== undefined ? `its helper app ${String(missingApp)} isn't built in this run`
       : undefined;
     for (const server of Object.keys(m.contributes?.mcpServers ?? {})) out.push({ key: `${id}/${server}`, ...(why === undefined ? {} : { notOffered: why }) });
     const children = join(folder, "plugins");

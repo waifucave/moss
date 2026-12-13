@@ -10,8 +10,7 @@ describe("the bundled servers the step calls", () => {
       const all = bundledServers(platform);
       const sky = all.find((s) => s.key === "moss/opensky/opensky");
       expect(sky?.notOffered).toBeDefined();
-      // The missing app is found first, as the registry's validation does, before the platform is looked at.
-      expect(sky?.notOffered).toMatch(/helper app .* isn't built in this run/);
+      expect(sky?.notOffered).toMatch(platform === "darwin-arm64" ? /helper app .* isn't built in this run/ : /not for this computer/);
       const others = all.filter((s) => s.key !== "moss/opensky/opensky" && s.notOffered !== undefined).map((s) => s.key);
       expect(others.every((k) => /companion-ios|companion-web|provider-gcp|provider-hetzner|push|relay-cloudflare/.test(k))).toBe(true);
       expect(all.filter((s) => s.notOffered === undefined).length).toBeGreaterThan(5);
