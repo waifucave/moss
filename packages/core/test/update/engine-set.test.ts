@@ -6,7 +6,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { FakeClock } from "../../src/contracts/fakes/clock";
-import { engineSidecars, type SidecarSpec } from "../../src/bundled-identities";
+import { engineSidecars, SCREEN_APP_FILE, SCREEN_IDENTIFIER, type SidecarSpec } from "../../src/bundled-identities";
 import { WINFSP_PIN } from "../../src/mount/winfsp-pin";
 import { compareBuilds, engineBinaryPath, engineVersionEnv, engineSidecarPaths, installedSetProblem, isNewerCopy, isSameCopy, locateEngineIn, placeEngine, readEngineMarker, sidecarCopyRequirement, verifyBundleEngine, verifyStagedEngine, verifyStagedSidecar, type CopyPolicy } from "../../src/update/engine-copy";
 import { EngineReleaseHome } from "../../src/update/release-home";
@@ -37,10 +37,12 @@ const place = (home: string, dir: string, copy: { release: string; build?: strin
   placeEngine(home, { ...src, root: dir }, { ...copy, from: dir }, platform, verify?.engine, verify?.sidecar);
 };
 const read = (p: string): string => readFileSync(p, "utf8");
+/** The list's FILE entries (a folder entry has no content to read as one: the folder rows below read it). */
+const fileSpecs = (platform: NodeJS.Platform): SidecarSpec[] => engineSidecars(platform).filter((s) => s.folder !== true);
 /** Every file of the placed set, by name, as `[name, content]`: the engine, each sidecar and the tree's one file. */
 const setOf = (home: string, platform: NodeJS.Platform = "linux"): [string, string][] => [
   ["moss-core", read(engineBinaryPath(home, platform))],
-  ...engineSidecars(platform).map((s): [string, string] => [s.file, read(join(dirname(engineBinaryPath(home, platform)), s.file))]),
+  ...fileSpecs(platform).map((s): [string, string] => [s.file, read(join(dirname(engineBinaryPath(home, platform)), s.file))]),
   ["plugins/x/a.txt", read(join(home, "bin", "plugins", "x", "a.txt"))],
 ];
 const tagsOf = (home: string, platform: NodeJS.Platform = "linux"): string[] => setOf(home, platform).map(([, c]) => c.trim().split(/\s+/).at(-1)!);
@@ -52,9 +54,9 @@ describe("the set a copy places", () => {
     for (const platform of ["linux", "darwin", "win32"] as const) {
       const home = homeOf();
       place(home, bundle("1.0.0", "a", platform), { release: "1.0.0", build: "20261120100000" }, platform);
-      expect(engineSidecars(platform).map((s) => s.file)).toEqual(platform === "darwin" ? ["moss-plugin-bun", "moss-link", "moss-process-holder", "moss-mount"] : platform === "win32" ? ["moss-plugin-bun.exe", "moss-link.exe", "moss-conpty.exe", "srt-win.exe", "moss-mount.exe", WINFSP_PIN.file] : ["moss-plugin-bun", "moss-link"]);
-      expect(tagsOf(home, platform)).toEqual(Array(engineSidecars(platform).length + 2).fill("a"));
-      for (const p of [engineBinaryPath(home, platform), ...engineSidecarPaths(home, platform)]) expect(lstatSync(p).mode & 0o111).not.toBe(0);
+      expect(engineSidecars(platform).map((s) => s.file)).toEqual(platform === "darwin" ? ["moss-plugin-bun", "moss-link", "moss-process-holder", "moss-mount", "MOSS Screen.app"] : platform === "win32" ? ["moss-plugin-bun.exe", "moss-link.exe", "moss-conpty.exe", "srt-win.exe", "moss-mount.exe", WINFSP_PIN.file] : ["moss-plugin-bun", "moss-link"]);
+      expect(tagsOf(home, platform)).toEqual(Array(fileSpecs(platform).length + 2).fill("a"));
+      for (const p of [engineBinaryPath(home, platform), ...engineSidecarPaths(home, platform).filter((p) => !p.endsWith(".app"))]) expect(lstatSync(p).mode & 0o111).not.toBe(0);
       expect(readEngineMarker(home)).toMatchObject({ release: "1.0.0", build: "20261120100000" });
       expect(leftovers(home)).toEqual([]);
     }
@@ -97,7 +99,7 @@ describe("an optional sidecar (Windows' moss-conpty.exe)", () => {
     const home = homeOf();
     place(home, bundle("1.0.0", "old", "win32", ["moss-conpty.exe"]), { release: "1.0.0" }, "win32");
     place(home, bundle("1.1.0", "new", "win32"), { release: "1.1.0" }, "win32");
-    expect(tagsOf(home, "win32")).toEqual(Array(engineSidecars("win32").length + 2).fill("new"));
+    expect(tagsOf(home, "win32")).toEqual(Array(fileSpecs("win32").length + 2).fill("new"));
     expect(read(join(home, "bin", "daemon", "moss-conpty.exe"))).toContain(" new");
     expect(readEngineMarker(home)).toMatchObject({ release: "1.1.0" });
     expect(leftovers(home)).toEqual([]);
@@ -498,9 +500,9 @@ describe("a folder entry beside the engine", () => {
     // The policy carries the list to the staged check and to the installed-set check.
     const asked: string[] = [];
     const p = policy({ specs: specsFor("darwin", SCREEN), check: (path, req) => { asked.push(`${path.split("/").at(-1)}|${/identifier "([^"]+)"/.exec(req)![1]}`); return true; } });
-    verifyStagedSidecar("/x/MOSS Screen.app.new", SCREEN_NAME, p);
-    expect(asked).toEqual(["MOSS Screen.app.new|com.waifucave.moss.core.screen"]);
-    expect(() => verifyStagedSidecar("/x/MOSS Screen.app.new", SCREEN_NAME, policy())).toThrow("isn't one of the files");
+    verifyStagedSidecar("/x/Stand-In.app.new", SCREEN_NAME, p);
+    expect(asked).toEqual(["Stand-In.app.new|com.waifucave.moss.core.screen"]);
+    expect(() => verifyStagedSidecar("/x/Stand-In.app.new", SCREEN_NAME, policy())).toThrow("isn't one of the files");
   });
 
   test("folder entries are macOS's only: another OS's copy refuses a list that holds one, before anything is staged", () => {
@@ -524,23 +526,23 @@ describe("a folder entry beside the engine", () => {
     // A file where a folder is listed.
     const file = bundle("1.1.0", "new", "darwin");
     writeFileSync(folderOf(file), "not a folder");
-    expect(() => placeWith(home, file, { release: "1.1.0" }, specs)).toThrow("MOSS Screen.app is not a folder");
+    expect(() => placeWith(home, file, { release: "1.1.0" }, specs)).toThrow("Stand-In.app is not a folder");
     // A folder where a file is listed.
-    expect(() => placeWith(home, folderBundle("1.1.0", "new"), { release: "1.1.0" }, specsFor("darwin", { file: SCREEN_NAME, identifier: SCREEN.identifier }))).toThrow("MOSS Screen.app is not a file");
+    expect(() => placeWith(home, folderBundle("1.1.0", "new"), { release: "1.1.0" }, specsFor("darwin", { file: SCREEN_NAME, identifier: SCREEN.identifier }))).toThrow("Stand-In.app is not a file");
     // A link at the entry: to another folder of the bundle, and to one outside it.
     if (posix) {
       const inside = bundle("1.1.0", "new", "darwin");
       writeFolderEntry(dirname(locateEngineIn(inside, "darwin")!.binary), "other", "Other.app");
       symlinkSync(join(dirname(locateEngineIn(inside, "darwin")!.binary), "Other.app"), folderOf(inside));
-      expect(() => placeWith(home, inside, { release: "1.1.0" }, specs)).toThrow("MOSS Screen.app");
+      expect(() => placeWith(home, inside, { release: "1.1.0" }, specs)).toThrow("Stand-In.app");
       const outside = join(root, `outside${n++}`);
       writeFolderEntry(outside, "planted", SCREEN_NAME);
       const out = bundle("1.1.0", "new", "darwin");
       symlinkSync(join(outside, SCREEN_NAME), folderOf(out));
-      expect(() => placeWith(home, out, { release: "1.1.0" }, specs)).toThrow("MOSS Screen.app");
+      expect(() => placeWith(home, out, { release: "1.1.0" }, specs)).toThrow("Stand-In.app");
     }
     // A required one missing.
-    expect(() => placeWith(home, bundle("1.1.0", "new", "darwin"), { release: "1.1.0" }, specs)).toThrow("MOSS Screen.app is missing from the bundle");
+    expect(() => placeWith(home, bundle("1.1.0", "new", "darwin"), { release: "1.1.0" }, specs)).toThrow("Stand-In.app is missing from the bundle");
     expect(snapshot(home)).toEqual(was);
     expect(leftovers(home)).toEqual([]);
     // An optional one missing is skipped: the rest of the set is placed.
@@ -598,7 +600,7 @@ describe("a folder entry beside the engine", () => {
     expect(leftovers(home)).toEqual([]);
     // A refusal on the folder: every .new is cleared and the installed set, folder included, stays.
     const was = snapshot(home);
-    expect(() => placeWith(home, folderBundle("1.1.0", "b"), { release: "1.1.0" }, specs, "darwin", { sidecar: (_s, f) => { if (f === SCREEN_NAME) throw new Error("MOSS Screen.app's code signature isn't MOSS's"); } })).toThrow("MOSS Screen.app's code signature");
+    expect(() => placeWith(home, folderBundle("1.1.0", "b"), { release: "1.1.0" }, specs, "darwin", { sidecar: (_s, f) => { if (f === SCREEN_NAME) throw new Error("Stand-In.app's code signature isn't MOSS's"); } })).toThrow("Stand-In.app's code signature");
     expect(snapshot(home)).toEqual(was);
     expect(leftovers(home)).toEqual([]);
     expect(existsSync(`${screenIn(home)}.old`)).toBe(false);
@@ -611,15 +613,15 @@ describe("a folder entry beside the engine", () => {
     const asked: string[] = [];
     const p = policy({ specs, versionOf: () => "moss 1.1.0", check: (path, req) => { asked.push(`${path.split("/").at(-1)}|${/identifier "([^"]+)"/.exec(req)![1]}`); return true; } });
     verifyBundleEngine(home, folderBundle("1.1.0", "n"), "1.1.0", p);
-    expect(asked).toContain("MOSS Screen.app|com.waifucave.moss.core.screen");
+    expect(asked).toContain("Stand-In.app|com.waifucave.moss.core.screen");
     expect(asked).toContain("moss-core|com.waifucave.moss.core");
-    expect(() => verifyBundleEngine(home, folderBundle("1.1.0", "n"), "1.1.0", { ...p, check: (path) => !path.endsWith(SCREEN_NAME) })).toThrow("MOSS Screen.app's code signature isn't MOSS's");
-    expect(() => verifyBundleEngine(home, bundle("1.1.0", "n", "darwin"), "1.1.0", p)).toThrow("MOSS Screen.app is missing from the bundle");
+    expect(() => verifyBundleEngine(home, folderBundle("1.1.0", "n"), "1.1.0", { ...p, check: (path) => !path.endsWith(SCREEN_NAME) })).toThrow("Stand-In.app's code signature isn't MOSS's");
+    expect(() => verifyBundleEngine(home, bundle("1.1.0", "n", "darwin"), "1.1.0", p)).toThrow("Stand-In.app is missing from the bundle");
     expect(leftovers(home)).toEqual([]);
     // Through placeEngine the same policy's check is what the staged folder meets.
     const wired = policy({ specs, check: (path, req) => { asked.push(`placed:${path.split("/").at(-1)}|${/identifier "([^"]+)"/.exec(req)![1]}`); return true; } });
     placeWith(homeOf(), folderBundle("1.0.0", "a"), { release: "1.0.0" }, specs, "darwin", { sidecar: (s, f) => verifyStagedSidecar(s, f, wired) });
-    expect(asked).toContain("placed:MOSS Screen.app.new|com.waifucave.moss.core.screen");
+    expect(asked).toContain("placed:Stand-In.app.new|com.waifucave.moss.core.screen");
   });
 
   test("the folder swaps with the set and its old copy is kept as .old; a swap that fails later puts the old folder back", () => {
@@ -730,27 +732,76 @@ describe("a folder entry beside the engine", () => {
     const asked: string[] = [];
     expect(installedSetProblem(home, policy({ specs, check: (path, req) => { asked.push(`${path}|${/identifier "([^"]+)"/.exec(req)![1]}`); return true; } }))).toBeUndefined();
     expect(asked).toContain(`${screenIn(home)}|com.waifucave.moss.core.screen`);
-    expect(installedSetProblem(home, policy({ specs, check: (path) => !path.endsWith(SCREEN_NAME) }))).toBe("MOSS Screen.app's code signature isn't MOSS's");
+    expect(installedSetProblem(home, policy({ specs, check: (path) => !path.endsWith(SCREEN_NAME) }))).toBe("Stand-In.app's code signature isn't MOSS's");
     // Another OS asks no signature of it.
     expect(installedSetProblem(home, policy({ specs, platform: "linux", check: () => { throw new Error("asked"); } }))).toBeUndefined();
     // Absent: required is a problem, optional is fine.
     const moved = join(root, `moved${n++}`);
     renameSync(screenIn(home), moved);
-    expect(installedSetProblem(home, policy({ specs }))).toBe(`MOSS Screen.app is missing from ${daemonOf(home)}`);
+    expect(installedSetProblem(home, policy({ specs }))).toBe(`Stand-In.app is missing from ${daemonOf(home)}`);
     expect(installedSetProblem(home, policy({ specs: specsFor("darwin", SCREEN_OPTIONAL) }))).toBeUndefined();
     // A file there, and (optional or not) a link there, is "missing".
     writeFileSync(screenIn(home), "a file");
-    expect(installedSetProblem(home, policy({ specs }))).toContain("MOSS Screen.app is missing");
-    expect(installedSetProblem(home, policy({ specs: specsFor("darwin", SCREEN_OPTIONAL) }))).toContain("MOSS Screen.app is missing");
+    expect(installedSetProblem(home, policy({ specs }))).toContain("Stand-In.app is missing");
+    expect(installedSetProblem(home, policy({ specs: specsFor("darwin", SCREEN_OPTIONAL) }))).toContain("Stand-In.app is missing");
     rmSync(screenIn(home));
     if (posix) {
       symlinkSync(moved, screenIn(home));
-      expect(installedSetProblem(home, policy({ specs }))).toContain("MOSS Screen.app is missing");
-      expect(installedSetProblem(home, policy({ specs: specsFor("darwin", SCREEN_OPTIONAL) }))).toContain("MOSS Screen.app is missing");
+      expect(installedSetProblem(home, policy({ specs }))).toContain("Stand-In.app is missing");
+      expect(installedSetProblem(home, policy({ specs: specsFor("darwin", SCREEN_OPTIONAL) }))).toContain("Stand-In.app is missing");
       rmSync(screenIn(home));
     }
     // With no list given the folder is not part of what is asked.
     renameSync(moved, screenIn(home));
     expect(installedSetProblem(home, policy())).toBeUndefined();
+  });
+});
+
+// ---- the real folder entry: the screen helper's app, in the default list of macOS's copy ----
+
+describe("MOSS Screen.app in the engine's own list", () => {
+  const realIn = (home: string): string => join(daemonOf(home), SCREEN_APP_FILE);
+  const withApp = (release: string, tag: string): string => {
+    const dir = bundle(release, tag, "darwin");
+    writeFolderEntry(dirname(locateEngineIn(dir, "darwin")!.binary), tag, SCREEN_APP_FILE);
+    return dir;
+  };
+
+  test("it is macOS's alone: an optional folder entry with its own identifiers, whose requirement is the engine's under the screen app's identifier", () => {
+    const entry = engineSidecars("darwin").find((s) => s.file === SCREEN_APP_FILE)!;
+    expect(entry).toEqual({ file: "MOSS Screen.app", identifier: SCREEN_IDENTIFIER, optional: true, folder: true });
+    for (const platform of ["linux", "win32"] as const) expect(engineSidecars(platform).some((s) => s.file === SCREEN_APP_FILE)).toBe(false);
+    expect(sidecarCopyRequirement("dist", true, SCREEN_APP_FILE)).toContain('identifier "com.waifucave.moss.screen" and anchor apple generic');
+    expect(sidecarCopyRequirement("dist", true, SCREEN_APP_FILE)).toContain("certificate leaf[field.1.2.840.113635.100.6.1.13]");
+    expect(sidecarCopyRequirement("dev", false, SCREEN_APP_FILE)).toContain('identifier "com.waifucave.moss.screen.dev"');
+  });
+
+  test("a bundle that carries the app has it placed beside the engine as a folder; the copy's own list needs no help", () => {
+    if (!posix) return;
+    const home = homeOf();
+    const asked: string[] = [];
+    place(home, withApp("1.0.0", "a"), { release: "1.0.0" }, "darwin", { sidecar: (_staged, file) => { asked.push(file); } });
+    expect(lstatSync(realIn(home)).isDirectory()).toBe(true);
+    expect(screenTag(realIn(home))).toBe("a");
+    expect(asked).toContain(SCREEN_APP_FILE);
+    expect(leftovers(home)).toEqual([]);
+    // A newer bundle replaces it whole.
+    place(home, withApp("1.1.0", "b"), { release: "1.1.0" }, "darwin");
+    expect(screenTag(realIn(home))).toBe("b");
+    expect(leftovers(home).filter((f) => f.endsWith(".new"))).toEqual([]);
+  });
+
+  test("a bundle without it (a dev build, a quick install) is a whole engine; an app an earlier copy placed does not stay under it", () => {
+    if (!posix) return;
+    const home = homeOf();
+    place(home, withApp("1.0.0", "a"), { release: "1.0.0" }, "darwin");
+    expect(existsSync(realIn(home))).toBe(true);
+    place(home, bundle("1.1.0", "b", "darwin"), { release: "1.1.0" }, "darwin");
+    expect(existsSync(realIn(home))).toBe(false);
+    expect(tagsOf(home, "darwin")).toEqual(Array(6).fill("b"));
+    const bare = homeOf();
+    place(bare, bundle("1.0.0", "a", "darwin"), { release: "1.0.0" }, "darwin");
+    expect(existsSync(realIn(bare))).toBe(false);
+    expect(installedSetProblem(bare, policy({ platform: "darwin" }))).toBeUndefined();
   });
 });

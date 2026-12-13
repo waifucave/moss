@@ -4,7 +4,7 @@
 // rules a try runs under; the table is tested on run.ts's own output.
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { notaryFailureFromLog } from "./notary-failure";
@@ -178,6 +178,72 @@ describe("scripts/try", () => {
     expect(v).toContain("xcrun stapler validate");
     expect(v).toContain("*/out/dist");
     expect(v).toContain("hdiutil attach -nobrowse -readonly");
+  });
+
+  // The engine copy's set has a folder entry with a space in its name ("MOSS Screen.app"): the lines the check reads are `<name><TAB><requirement>`.
+  test("verify.sh: the set's lines are tab-separated, so MOSS Screen.app is one name with its own requirement", () => {
+    const v = read("verify.sh");
+    const js = /^SET_LINES=\$\(cd "\$W" && scripts\/pinned-bun -e '([^']*)'\)$/m.exec(v)?.[1];
+    expect(js).toBeDefined();
+    const r = spawnSync(process.execPath, ["-e", js!], { cwd: join(DIR, "..", ".."), encoding: "utf8", env: process.env });
+    expect([r.status, r.stderr]).toEqual([0, ""]);
+    const lines = r.stdout.trim().split("\n");
+    for (const l of lines) expect([l, l.split("\t").length]).toEqual([l, 2]);
+    const byName = new Map(lines.map((l) => l.split("\t") as [string, string]));
+    expect([...byName.keys()]).toContain("moss-core");
+    expect([...byName.keys()]).toContain("MOSS Screen.app");
+    expect(byName.get("MOSS Screen.app")).toContain('identifier "com.waifucave.moss.screen"');
+    expect(byName.get("moss-core")).toContain('identifier "com.waifucave.moss.core"');
+  });
+
+  // set_check itself, run in bash with a stand-in `codesign` (no signature is read, nothing is verified for real).
+  test("verify.sh: set_check verifies each entry by its whole name, and holds a folder entry to the hardened runtime and no get-task-allow", () => {
+    const v = read("verify.sh");
+    const fn = /^set_check\(\) \{[\s\S]*?^\}$/m.exec(v)?.[0];
+    expect(fn).toBeDefined();
+    const root = mkdtempSync(join(tmpdir(), "moss-try-set-"));
+    try {
+      const res = join(root, "Resources");
+      mkdirSync(join(res, "daemon", "MOSS Screen.app", "Contents"), { recursive: true });
+      writeFileSync(join(res, "daemon", "moss-link"), "x");
+      const script = [
+        "set -u", 'note() { echo "$1"; }', 'bad() { echo "FAIL: $1"; }',
+        "SET_LINES=$'moss-link\\treq-link\\nMOSS Screen.app\\treq-screen'",
+        'codesign() { case "$*" in',
+        '  *"--verify"*) echo "verify:$*" >> "$LOG"; [ "${VERIFY_OK:-1}" = 1 ];;',
+        '  *"-dvvv"*) echo "CodeDirectory v=20500 size=1 flags=${FLAGS} hashes=1" >&2;;',
+        '  *"--entitlements"*) printf "%s" "${ENTS}";;',
+        "esac; }",
+        fn!,
+        'set_check "MOSS Code" "$RES"',
+      ].join("\n");
+      const run = (env: Record<string, string>) => {
+        const log = join(root, "log");
+        writeFileSync(log, "");
+        const o = spawnSync("bash", ["-c", script], { encoding: "utf8", env: { PATH: process.env.PATH ?? "/usr/bin:/bin", RES: res, LOG: log, FLAGS: "0x10000(runtime)", ENTS: "", ...env } });
+        return { out: o.stdout, status: o.status, log: readFileSync(log, "utf8") };
+      };
+      const ok = run({});
+      expect(ok.status).toBe(0);
+      expect(ok.out).not.toContain("FAIL");
+      expect(ok.out).toContain("set: MOSS Code's daemon/ holds exactly the set the engine copy places (MOSS Screen.app moss-link )");
+      expect(ok.out).toContain("set: MOSS Code's MOSS Screen.app meets the copy's code requirement");
+      expect(ok.out).toContain("set: MOSS Code's MOSS Screen.app is hardened");
+      expect(ok.out).toContain("set: MOSS Code's MOSS Screen.app has no get-task-allow");
+      // The folder is verified by its whole path and its own requirement, the file by its own.
+      expect(ok.log).toContain(`-R=req-screen ${join(res, "daemon", "MOSS Screen.app")}`);
+      expect(ok.log).toContain(`-R=req-link ${join(res, "daemon", "moss-link")}`);
+      // Hardened and entitlement checks are the folder's only.
+      expect(ok.out).not.toContain("moss-link is hardened");
+      expect(run({ FLAGS: "0x0(none)" }).out).toContain("FAIL: set: MOSS Code's MOSS Screen.app is not hardened");
+      expect(run({ ENTS: "<key>com.apple.security.get-task-allow</key><true/>" }).out).toContain("FAIL: set: MOSS Code's MOSS Screen.app carries get-task-allow");
+      expect(run({ VERIFY_OK: "0" }).out).toContain("FAIL: set: MOSS Code's MOSS Screen.app fails the copy's code requirement (req-screen)");
+      // A folder missing from the app is a set that differs.
+      rmSync(join(res, "daemon", "MOSS Screen.app"), { recursive: true });
+      expect(run({}).out).toContain("FAIL: set: MOSS Code's daemon/ holds [moss-link ], the copy places [MOSS Screen.app moss-link ]");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test("the table: run.ts's seconds and shard columns are read past, the detail kept whole", () => {

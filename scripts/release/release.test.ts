@@ -1,7 +1,7 @@
 // The release (scripts/release/): the channels and feed, the update files, the signing commands and their checks,
 // the release build's and the owner's publish step's plans, and the release workflow's limits (no secrets, nothing
 // published). Nothing here signs, builds or publishes.
-import { PLUGIN_BUN } from "../bundled-binaries";
+import { PLUGIN_BUN, SCREEN_APP_FILE } from "../bundled-binaries";
 import { MOSS_TEAM_ID } from "../../packages/core/src/auth/app-token-acl";
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -9,10 +9,10 @@ import { spawnSync } from "node:child_process";
 import { darwinTest } from "../../packages/core/test/helpers/darwin-only";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { builderEnv, builderIdentity, buildOsFor, devSigningIdentity, main as buildMain, NOTARIZE_ENV, SIGN_ONLY_OUT, signOnlyOutputs, TEST_BUILD_OUT, testBuildArtifacts, isMachO, machOFiles, nativeIdentifier, packedMachO, parseReleaseBuildArgs, releaseBuilderArgs, signingInputs, MOSS_APP_REQUIREMENT, MOSS_APP_DEV_SIGNED_REQUIREMENT } from "./build";
+import { folderEntryVerifyArgs, builderEnv, builderIdentity, buildOsFor, devSigningIdentity, main as buildMain, NOTARIZE_ENV, SIGN_ONLY_OUT, signOnlyOutputs, TEST_BUILD_OUT, testBuildArtifacts, isMachO, machOFiles, nativeIdentifier, packedMachO, parseReleaseBuildArgs, releaseBuilderArgs, signingInputs, MOSS_APP_REQUIREMENT, MOSS_APP_DEV_SIGNED_REQUIREMENT } from "./build";
 import { checkoutCommit, dirtyEntries, pluginBunArtifacts, pluginsArtifacts, writePluginsAssets, tarballFilesOf,
   channelsServed, checkCoreFeed, checkUpdateInfo, codesignArgs, coreArtifacts, CORE_TARGET, expectedArtifacts, FEED, feedFile, formatUpdateInfo, identityTeam, installers,
-  notarizeArgs, notarizeStep, notaryFailureLines, notaryLogArgs, NOTARY_WAIT, readNotaryLog, readNotarySubmit, electronNotaryFailure, firstJsonObject, parseCodesignDisplay, parseUpdateInfo, refreshEntry, RESOURCE_BINARIES, sha512Base64, signatureProblems, codesignDevArgs, teamRequirement,
+  notarizeArgs, notarizeStep, notaryFailureLines, notaryLogArgs, NOTARY_WAIT, readNotaryLog, readNotarySubmit, electronNotaryFailure, firstJsonObject, parseCodesignDisplay, parseUpdateInfo, refreshEntry, RESOURCE_BINARIES, sha512Base64, signatureProblems, codesignDevArgs, teamRequirement, entitlementProblems, isFolderBinary,
   writeCoreAssets, writeServedCopies, authenticodeCommand, authenticodeProblems, buildCommitFile, parseEntitlementKeys, SIGN_ONLY_LABEL, signOnlyCommitProblem, testBuildCommitProblem, writeBuildCommit,
 } from "./lib";
 import { asarFiles, TEST_BUILD_LABEL, TEST_BUILD_SENTINEL } from "../test-build";
@@ -139,7 +139,10 @@ describe("the feed and the channels", () => {
     const ent = read("packaging/macos/entitlements.mac.plist");
     expect(ent).toContain("com.apple.security.cs.allow-jit");
     expect(ent).not.toContain("disable-library-validation");
-    expect(RESOURCE_BINARIES.map((b) => b.file)).toEqual(builder.extraResources[0].filter.filter((f: string) => !f.endsWith(".exe") && !f.endsWith(".msi")));
+    // The binaries are listed by name; the screen app is a folder, packed as `<name>/**/*` (a pattern with a dot in it is not widened to a folder's contents by itself).
+    const filter: string[] = builder.extraResources[0].filter.filter((f: string) => !f.endsWith(".exe") && !f.endsWith(".msi"));
+    expect(RESOURCE_BINARIES.filter((b) => !isFolderBinary(b.file)).map((b) => b.file)).toEqual(filter.filter((f) => !f.startsWith(SCREEN_APP_FILE)));
+    for (const f of filter.filter((f) => f.startsWith(SCREEN_APP_FILE))) expect(f).toBe(`${SCREEN_APP_FILE}/**/*`);
     // Each its own identifier; only the core's is the core's.
     expect(new Set(RESOURCE_BINARIES.map((b) => b.identifier)).size).toBe(RESOURCE_BINARIES.length);
     expect(RESOURCE_BINARIES.find((b) => b.file === "moss-plugin-bun")?.entitlements).toBe("scripts/moss-plugin-bun.entitlements");
@@ -401,6 +404,10 @@ describe("the release build (scripts/release/build.ts)", () => {
     expect(text).toContain("-c.mac.notarize=false");
     expect(text).not.toContain("notarytool");
     expect(text).not.toContain("the daemon's own update");
+    // The screen helper's app: built with the daemon (a macOS build is refused without it), signed as a bundle beside the others.
+    expect(text).toContain("scripts/build-daemon.ts --target darwin-arm64 --plugins-manifest apps/desktop/out/moss-bundled-plugins.manifest --require-screen");
+    expect(text).toContain("release/build: sign MOSS Screen.app: codesign --force --sign <MOSS_MAC_IDENTITY> --options runtime --timestamp --identifier com.waifucave.moss.screen out/daemon/MOSS Screen.app");
+    expect(testLines.join("\n")).toContain("--require-screen --test-build");
     // The app's main process: the release define for a sign-only build (every build but the test twin), never for the twin.
     expect(text).toContain("the app: (in apps/desktop) bun scripts/build.ts --release");
     expect(testLines.join("\n")).toContain("the app: (in apps/desktop) bun scripts/build.ts --test-build");
@@ -533,6 +540,39 @@ describe("the release build (scripts/release/build.ts)", () => {
     expect(signatureProblems("moss-core", dev, MOSS_TEAM_ID, "com.waifucave.moss.core")).toEqual(["moss-core has no secure timestamp"]);
     const adhoc = parseCodesignDisplay("Identifier=x\nCodeDirectory v=20400 size=1 flags=0x20002(adhoc,linker-signed) hashes=1\nSignature=adhoc\nTeamIdentifier=not set\n");
     expect(signatureProblems("x", adhoc, MOSS_TEAM_ID, undefined, { dev: true })).toEqual([`x is not signed with team ${MOSS_TEAM_ID}'s identity`, "x has no hardened runtime"]);
+  });
+
+  test("MOSS Screen.app is signed as a bundle under its own identifier: the hardened runtime, a timestamp, no entitlements (so no get-task-allow), after the files beside it", () => {
+    const app = RESOURCE_BINARIES.at(-1)!;
+    expect(app).toEqual({ file: "MOSS Screen.app", identifier: "com.waifucave.moss.screen", entitlements: undefined, restrict: false });
+    expect(RESOURCE_BINARIES.filter((b) => isFolderBinary(b.file)).map((b) => b.file)).toEqual(["MOSS Screen.app"]);
+    expect(codesignArgs("x/MOSS Screen.app", "ID", app.identifier, app.entitlements, { restrict: app.restrict })).toEqual(
+      ["codesign", "--force", "--sign", "ID", "--options", "runtime", "--timestamp", "--identifier", "com.waifucave.moss.screen", "x/MOSS Screen.app"]);
+    const dev = codesignDevArgs("x/MOSS Screen.app", HASH_B, app.identifier, MOSS_TEAM_ID, app.entitlements, undefined, { restrict: app.restrict });
+    expect(dev).toEqual(["codesign", "--force", "--sign", HASH_B, "--options", "runtime", "--timestamp=none", "--identifier", "com.waifucave.moss.screen",
+      `-r=designated => ${teamRequirement("com.waifucave.moss.screen", MOSS_TEAM_ID)}`, "x/MOSS Screen.app"]);
+    // Each identifier is its own: none is the core's.
+    expect(RESOURCE_BINARIES.filter((b) => b.identifier === "com.waifucave.moss.core").map((b) => b.file)).toEqual(["moss-core"]);
+  });
+
+  test("a signed bundle's entitlements are exactly the ones meant: none for the screen app, and get-task-allow is named when it is there", () => {
+    expect(entitlementProblems("MOSS.app's MOSS Screen.app", [], [])).toEqual([]);
+    expect(entitlementProblems("MOSS.app's MOSS Screen.app", parseEntitlementKeys('<plist><dict><key>com.apple.security.get-task-allow</key><true/></dict></plist>'), []))
+      .toEqual(["MOSS.app's MOSS Screen.app has the entitlements [com.apple.security.get-task-allow], not []"]);
+    expect(entitlementProblems("x", ["a"], ["a"])).toEqual([]);
+  });
+
+  test("the app's own code requirement is checked on the bundle, as the engine copy will: its identifier, the team, Developer ID unless dev-signed", () => {
+    const dist = folderEntryVerifyArgs("/a/MOSS Screen.app", false);
+    expect(dist.slice(0, 3)).toEqual(["codesign", "--verify", "--strict"]);
+    expect(dist.at(-1)).toBe("/a/MOSS Screen.app");
+    const req = dist.find((a) => a.startsWith("-R="))!;
+    expect(req).toContain('identifier "com.waifucave.moss.screen"');
+    expect(req).toContain("certificate leaf[field.1.2.840.113635.100.6.1.13]");
+    expect(req).toContain(`certificate leaf[subject.OU] = "${MOSS_TEAM_ID}"`);
+    const devReq = folderEntryVerifyArgs("/a/MOSS Screen.app", true).find((a) => a.startsWith("-R="))!;
+    expect(devReq).toContain('identifier "com.waifucave.moss.screen"');
+    expect(devReq).not.toContain("1.2.840.113635.100.6.1.13");
   });
 
   test("the daemon and the plugin Bun are signed with the restrict flag (their environment hidden); the others aren't asked it", () => {

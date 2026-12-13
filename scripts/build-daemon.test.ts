@@ -100,6 +100,16 @@ describe("build:daemon", () => {
     expect(() => daemonCompileCommand("bun build src/main.ts --outfile ../../dist/moss-core", "linux-x64")).toThrow("update scripts/build-daemon.ts");
   });
 
+  test("the screen app: --profile names whose identity it carries (dist by default), --require-screen refuses a build without it", () => {
+    expect(parseBuildDaemonArgs([], "darwin-arm64")).toEqual({ targets: ["darwin-arm64"], smoke: false, dryRun: false });
+    expect(parseBuildDaemonArgs(["--profile", "dev"], "darwin-arm64").profile).toBe("dev");
+    expect(parseBuildDaemonArgs(["--profile=dist"], "darwin-arm64").profile).toBe("dist");
+    expect(parseBuildDaemonArgs(["--require-screen"], "darwin-arm64").requireScreen).toBe(true);
+    expect(parseBuildDaemonArgs([], "darwin-arm64").requireScreen).toBeUndefined();
+    expect(() => parseBuildDaemonArgs(["--profile", "beta"], "darwin-arm64")).toThrow("--profile takes dist or dev");
+    expect(() => parseBuildDaemonArgs(["--profile"], "darwin-arm64")).toThrow("--profile takes dist or dev");
+  });
+
   test("arguments: the host by default, a list or --all, and --smoke only with the host's own target", () => {
     expect(parseBuildDaemonArgs([], "linux-x64")).toEqual({ targets: ["linux-x64"], smoke: false, dryRun: false });
     expect(parseBuildDaemonArgs(["--target", "linux-arm64,windows-x64", "--dry-run"], "darwin-arm64")).toEqual({ targets: ["linux-arm64", "windows-x64"], smoke: false, dryRun: true });
