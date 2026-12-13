@@ -32,10 +32,9 @@ export function defaultToolList(): { all: string[]; computerUse: string[] } {
   return { all, computerUse: all.filter((n) => /computer/i.test(n)) };
 }
 
-/** One call to the offered `script` tool of the computer_v2 server, through the capability's own handler over the daemon's real
- *  computer-use runtime (built as the daemon builds it for a temp home: no helper launch), with the smallest input that reaches the
- *  helper (`await apps.list()`). Bounded at 60 s. */
-export async function callOffered(): Promise<{ answered: boolean; ms: number; text: string; isError: boolean }> {
+/** One call (`code`, by default `await apps.list()`, a native app) to the offered `script` tool of the computer_v2 server, through the capability's own handler over the daemon's real
+ *  computer-use runtime (built as the daemon builds it for a temp home: no helper launch),. Bounded at 60 s. */
+export async function callOffered(code = "await apps.list()"): Promise<{ answered: boolean; ms: number; text: string; isError: boolean }> {
   const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
@@ -58,7 +57,7 @@ export async function callOffered(): Promise<{ answered: boolean; ms: number; te
     const inst = server.instance as WinterMcpServerInstance;
     const t0 = Date.now();
     const out = await Promise.race([
-      inst.callTool("script", { code: "await apps.list()" }).then((r) => ({ r }), (e: unknown) => ({ r: { content: [{ type: "text", text: String(e) }], isError: true } })),
+      inst.callTool("script", { code }).then((r) => ({ r }), (e: unknown) => ({ r: { content: [{ type: "text", text: String(e) }], isError: true } })),
       new Promise<{ r: undefined }>((res) => setTimeout(() => res({ r: undefined }), 60_000)),
     ]);
     const ms = Date.now() - t0;
@@ -72,3 +71,13 @@ export async function callOffered(): Promise<{ answered: boolean; ms: number; te
     rmSync(home, { recursive: true, force: true });
   }
 }
+
+/** The script each backend is reached by (computer-use/description.ts): none, MOSS's panel tabs (the default browser), the headless
+ *  browser, the person's Chrome through the extension, a native app. */
+export const BACKEND_CALLS: readonly { backend: string; code: string }[] = [
+  { backend: "no backend", code: "return 1" },
+  { backend: "panel tabs", code: "await browsers.open('about:blank')" },
+  { backend: "headless browser", code: "await browsers.open('about:blank', { browser: 'headless' })" },
+  { backend: "chrome extension", code: "await browsers.open('about:blank', { browser: 'chrome' })" },
+  { backend: "native app", code: "await apps.list()" },
+];
