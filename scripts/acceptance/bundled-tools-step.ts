@@ -103,6 +103,13 @@ const INPUTS: Record<string, Record<string, unknown>> = {
   CreativeRequest: { app: "pdf", method: "acceptance.smoke" },
   CreativeScreenshot: { app: "pdf" },
   CreativeSave: { app: "pdf" },
+  // The Photo tools (no panel): a read, or refused before the program is asked for (a .txt isn't a picture; no picture is open).
+  PhotoStatus: {},
+  PhotoOpen: { path: "acceptance-smoke.txt" },
+  PhotoCommands: {},
+  PhotoInspect: {},
+  PhotoExecute: { command: "acceptance.smoke" },
+  PhotoSave: {},
 };
 
 /** The honest refusals a harmless call may get, by tool: the avatar plugin's tools (plugins/moss/plugins/character/server)
@@ -118,6 +125,8 @@ const HONEST: Record<string, RegExp> = {
   ...Object.fromEntries(["OfficeOpen", "OfficeCommands", "OfficeInspect", "OfficeExecute", "OfficeRequest", "OfficeScreenshot", "OfficeSave"].map((t) => [t, /panel isn't open|isn't downloaded yet|still (?:downloading|starting)|open but not showing|no Office editor opens|document is open without the panel|panel showing/])),
   // The Creative tools when no Creative panel is open, or its editor isn't downloaded or started.
   ...Object.fromEntries(["CreativeOpen", "CreativeCommands", "CreativeInspect", "CreativeExecute", "CreativeRequest", "CreativeScreenshot", "CreativeSave"].map((t) => [t, /panel isn't open|isn't downloaded yet|still (?:downloading|starting)|open but not showing|no Creative editor opens/])),
+  // The Photo tools say so when the program isn't downloaded yet, no picture is open, or the file isn't one it opens.
+  ...Object.fromEntries(["PhotoOpen", "PhotoCommands", "PhotoInspect", "PhotoExecute", "PhotoSave"].map((t) => [t, /isn't downloaded yet|no picture is open|doesn't open \.txt files|doesn't exist/])),
   // The 3D tools that need the panel's view say so when no panel is open (plugins/scene/host/tools.ts).
   scene_look: /Open the 3D panel to let me look/,
   scene_export: /Open the 3D panel to let me export/,

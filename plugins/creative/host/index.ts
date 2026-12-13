@@ -9,10 +9,13 @@
 //   mcp.creative            the bot's tools (tools.ts); their instructions are the manifest's (instructions.md)
 import { acceptChannels, type Channel, type ChannelAcceptHandle, type HostPluginApi } from "@waifucave/moss-plugin-sdk";
 import type { McpServerTransport } from "@waifucave/moss-plugin-sdk";
-import { appById, appForFile, appForMediaType, baseName, extOf } from "../shared/apps";
+import { APPS, appById, appForFile, appForMediaType, baseName, extOf } from "../shared/apps";
 import { CHANNEL, type ToHost } from "../shared/wire";
 import { readWhole, writeDocument, type FileCalls } from "./files";
 import { Frames } from "./frames";
+import { Photo } from "./photo";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { serveMcp } from "./mcp";
 import { runTool, TOOLS } from "./tools";
 
@@ -54,6 +57,9 @@ export function stop(): void {
   accepting = undefined;
   frames = undefined;
   api = undefined;
+  // A picture's copy is let go with the host: none is left in the temp folder.
+  photo?.forget();
+  photo = undefined;
 }
 
 const ready = (): Frames => frames ?? (() => { throw new Error("the Creative plugin isn't started"); })();
@@ -83,12 +89,24 @@ export const ui = {
   },
 };
 
+/** The Photo tools: one per plugin process, so a picture's copy outlives one tool call. */
+let photo: Photo | undefined;
+const photoOf = (a: HostPluginApi): Photo =>
+  (photo ??= new Photo({
+    files: filesOf(a),
+    downloads: a.downloads,
+    confirm: (text) => a.confirm(text),
+    // The files any panel holds (and files waiting for one): the program never works on those.
+    held: () => (frames === undefined ? [] : [...frames.list().map((f) => f.state?.target), ...APPS.map((x) => frames!.pending(x.id)?.path)].filter((t): t is string => typeof t === "string")),
+    tmpRoot: join(tmpdir(), "creative-photo"),
+  }));
+
 export const mcp = {
   creative: (transport: McpServerTransport, a: HostPluginApi) =>
     serveMcp(transport, {
       name: "creative",
       version: "1.0.0",
       tools: TOOLS,
-      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), downloads: a.downloads }, name, args),
+      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), downloads: a.downloads, photo: photoOf(a) }, name, args),
     }),
 };

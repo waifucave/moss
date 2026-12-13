@@ -7,6 +7,7 @@ import { copyFormat, inPlaceRefusal, looksLike, SVG_NOTE } from "../shared/save"
 import type { SaveAnswer, ToPanel } from "../shared/wire";
 import { readWhole, writeDocument, type FileCalls } from "./files";
 import { RELAY_TIMEOUT_MS, type Frame, type Frames } from "./frames";
+import type { Photo } from "./photo";
 
 export interface ToolDef { name: string; description: string; inputSchema: Record<string, unknown>; annotations?: Record<string, unknown> }
 export type ToolContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
@@ -16,6 +17,8 @@ export interface ToolDeps {
   frames: Frames;
   files: FileCalls;
   downloads: { status(name: string): Promise<DownloadStatus> };
+  /** The Photo tools (photo.ts): PhotoCraft's command-line program, with no panel. */
+  photo?: Photo;
   /** The relay's limit (tests shorten it). */
   timeoutMs?: number;
   /** The limit of a relayed save or copy, which takes longer than any other call (tests shorten it). */
@@ -34,6 +37,7 @@ export const RESTART_WAIT_MS = 60_000;
 export const STATUS_ASK_MS = 3_000;
 
 const APP_PARAM = { type: "string", description: "The editor: vector, pdf or design (vectorcraft, pdfcraft, figcraft also work)." };
+const PHOTO_PATH = { type: "string", description: "The picture the program works on (opened if it isn't already)." };
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length > 0 ? { required } : {}), additionalProperties: false });
 
 export const TOOLS: readonly ToolDef[] = [
@@ -45,6 +49,13 @@ export const TOOLS: readonly ToolDef[] = [
   { name: "CreativeRequest", description: "Calls any method of the editor's control channel (PDF: ui.state, ui.command, ui.commands; Vector: any control method) and answers its result.", inputSchema: obj({ app: APP_PARAM, method: { type: "string" }, params: { type: "object" } }, ["app", "method"]) },
   { name: "CreativeScreenshot", description: "A picture of the editor as it is drawn now.", inputSchema: obj({ app: APP_PARAM }, ["app"]), annotations: { readOnlyHint: true } },
   { name: "CreativeSave", description: "Saves the open document. PDF and Design with no path: to the document's own .pdf or .figcraft. Vector never saves in place: a path ending .svg is always needed (a Save as; an .ai, .eps, .pdf or .vectorcraft is saved as .svg only). Design never writes a .fig or a .json in place: save a .figcraft, or export a .fig, .png, .jpg, .webp, .svg or .pdf under another name. With a path: the file there, in the format its extension names (it may be the file that was opened).", inputSchema: obj({ app: APP_PARAM, path: { type: "string" } }, ["app"]) },
+  // Photo: PhotoCraft's own command-line program on a copy of a picture, one process per call. No panel (yet).
+  { name: "PhotoStatus", description: "Whether PhotoCraft's command-line program is downloaded, and the picture open in it (and whether it has unsaved edits). Never asks for the download.", inputSchema: obj({}), annotations: { readOnlyHint: true } },
+  { name: "PhotoOpen", description: "Opens a .png, .jpg, .webp, .tif, .bmp, .gif, .psd or .pcraft file for editing without a panel: PhotoCraft's command-line program works on a copy. The first PhotoOpen or PhotoExecute asks the person to download the program.", inputSchema: obj({ path: { type: "string", description: "The picture's path." }, discard: { type: "boolean", description: "Replace a picture with unsaved edits (they are lost)." } }, ["path"]) },
+  { name: "PhotoCommands", description: "PhotoCraft's commands (ids, titles), optionally only those matching `search`. Use them with PhotoExecute. Never asks for the download.", inputSchema: obj({ search: { type: "string" }, path: PHOTO_PATH }), annotations: { readOnlyHint: true } },
+  { name: "PhotoInspect", description: "The open picture's size, mode and layers, as JSON. Never asks for the download.", inputSchema: obj({ path: PHOTO_PATH }), annotations: { readOnlyHint: true } },
+  { name: "PhotoExecute", description: "Runs one PhotoCraft command (from PhotoCommands, e.g. image.adjustments.invert) on the open picture's copy, with its parameters. PhotoSave writes the result.", inputSchema: obj({ command: { type: "string" }, params: { type: "object" }, path: PHOTO_PATH }, ["command"]) },
+  { name: "PhotoSave", description: "Saves the open picture. With no path: over its own file, in its own format. With a path: a copy made in the format its extension names (.png, .jpg, .webp, .tif, .bmp, .gif, .psd).", inputSchema: obj({ path: { type: "string" } }) },
 ];
 
 export const READ_ONLY_TOOLS = TOOLS.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name);
@@ -146,6 +157,22 @@ export async function runTool(d: ToolDeps, name: string, raw: unknown): Promise<
       }
       case "CreativeSave":
         return text(await save(d, args));
+      case "PhotoStatus":
+        return text(json(await photoOf(d).status()));
+      case "PhotoOpen": {
+        if (typeof args.path !== "string" || args.path === "") refuse("PhotoOpen needs a path");
+        return text(await photoOf(d).open(args.path as string, args.discard === true));
+      }
+      case "PhotoCommands":
+        return text(await photoOf(d).commands(typeof args.search === "string" ? args.search : "", args.path));
+      case "PhotoInspect":
+        return text(await photoOf(d).inspect(args.path));
+      case "PhotoExecute": {
+        if (typeof args.command !== "string" || args.command === "") refuse("PhotoExecute needs a command (see PhotoCommands)");
+        return text(await photoOf(d).execute(args.command as string, args.params, args.path));
+      }
+      case "PhotoSave":
+        return text(await photoOf(d).save(args.path));
       default:
         return text(`unknown tool ${name}`, true);
     }
@@ -153,6 +180,8 @@ export async function runTool(d: ToolDeps, name: string, raw: unknown): Promise<
     return text(message(e), true);
   }
 }
+
+const photoOf = (d: ToolDeps): Photo => d.photo ?? refuse("the Photo tools aren't available here");
 
 /** A `commands()` answer as a list, whatever its shape (a list, `{ commands }`, or an object keyed by id). */
 export function commandList(r: unknown): Record<string, unknown>[] {

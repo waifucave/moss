@@ -153,7 +153,7 @@ const OTHERS: readonly Unit[] = [
   { id: "office", rows: OFFICE_STEPS, phase: "parallel", estimate: 1000 },
   // The Creative plugin (creative-step.ts): its Vector, PDF and Design panels, each editor downloaded by the engine on the runner
   // (the five Design rows add about 350 s to the seven before them, not yet measured).
-  { id: "creative", rows: CREATIVE_STEPS, phase: "parallel", estimate: 1200 },
+  { id: "creative", rows: CREATIVE_STEPS, phase: "parallel", estimate: 1500 },
   { id: "cold", rows: [COLD_START_STEP], phase: "serial", estimate: 16 },
   { id: "idle", rows: [IDLE_STEP], phase: "serial", estimate: 45 },
   // lane HS: the background host's rows start their own daemon (and the host) on a home no other unit has used: beside other

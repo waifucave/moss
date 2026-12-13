@@ -9,11 +9,15 @@
 //
 // The download is the engine's, over the network, so these rows run on GitHub's runners only: off a runner each row says so
 // and skips. Every fact is printed as an evidence line, `creative <os> <fact>=<value>`. Rows say what they assert.
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { deflateSync } from "node:zlib";
+import { downloadNameFolder } from "../../packages/core/src/plugin-downloads/paths";
+import { thisPlatform } from "../../packages/core/src/registry/core";
 import { callTurn, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
-import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
+import { dumpFrames, ensureCodingSession, FILES_FOLDER, readPng, toCodingSession } from "./ui-steps";
 
 export const CREATIVE_PDF_STEP = "creative: the PDF panel's \"Get the editor\" pressed, the engine fetches the pinned editor from GitHub and it starts; a .pdf opened from the Files preview's \"Open in PDF\"; the coding session's bot rotates a page (CreativeExecute), saves in place (CreativeSave) and the .pdf on disk is still a PDF and changed; CreativeScreenshot answers a picture";
 export const CREATIVE_VECTOR_STEP = "creative: the Vector panel's editor fetched by the engine and started (its API appearing is its start); an .svg opened by the bot, a rectangle added (CreativeExecute), saved as an .svg at a path of its own (CreativeSave): the original is unchanged, the new file is an .svg holding the added shape, and the panel's unsaved dot is gone; CreativeScreenshot answers a picture";
@@ -27,7 +31,10 @@ export const CREATIVE_DESIGN_FIG_STEP = "creative: a .fig opened in Design is ne
 export const CREATIVE_DESIGN_OPEN_STEP = "creative: the Files panel offers \"Open in Design\" for a .fig (a way in, never a preview of the plugin's), and pressing it opens the .fig in the Design panel as a copy";
 export const CREATIVE_DESIGN_KEY_STEP = "creative: the person's own Cmd+S (macOS, a real Meta key press) or Ctrl+S (Linux) in the Design editor saves the open .figcraft through the managed save: the file on disk changes and the panel shows no unsaved dot";
 export const CREATIVE_DESIGN_DISCARD_STEP = "creative: in Design, opening B over an edited A is refused (\"A has unsaved changes. Save it first, or pass discard: true\"), then opens with discard: true";
-export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP] as const;
+export const CREATIVE_PHOTO_ASK_STEP = "creative: with no Photo panel (there is none), a bot's PhotoStatus, PhotoCommands and PhotoInspect never ask for PhotoCraft's command-line program (each says it isn't downloaded yet, with no card); its first PhotoOpen raises the plugin's own confirm card, answered no, the bot is told plainly and nothing is downloaded";
+export const CREATIVE_PHOTO_INVERT_STEP = "creative: the confirm card answered yes, the engine places PhotoCraft's command-line program (its path printed) and a bot's PhotoExecute image.adjustments.invert and PhotoSave change a PNG on disk: its pixels are really inverted, it is still a PNG, no PhotoCraft application is running and no panel opened";
+export const CREATIVE_PHOTO_CONVERT_STEP = "creative: a bot's PhotoSave with a path makes a copy by the program's convert: a PNG saved as a .jpg starts FF D8 FF, and the PNG on disk is unchanged";
+export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP] as const;
 
 /** What a save of a REST .json opened in Design says (the plugin's `JSON_READ_ONLY`). */
 export const JSON_SENTENCE = "a .json is opened read-only; save as .figcraft";
@@ -834,5 +841,134 @@ export async function creativeDesignDiscardStep(ctx: ExampleCtx): Promise<string
     if (done.isError || !done.text.startsWith("Opened")) fail(`CreativeOpen ${DESIGN_COPY_FIGCRAFT} with discard: ${done.text.slice(0, 200)}`);
     await named(ctx, DESIGN, DESIGN_COPY_FIGCRAFT);
     return `creative ${osName()}: Design: ${DESIGN_COPY_FIGCRAFT} over the edited ${DESIGN_FIGCRAFT} refused with the unsaved words, then opened with discard`;
+  })();
+}
+
+
+// ---- the Photo tools: PhotoCraft's command-line program, with no panel (plugins/creative/host/photo.ts) ----
+
+const crcTable = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = (b: Uint8Array): number => { let c = 0xffffffff; for (const x of b) c = crcTable[(c ^ x) & 0xff]! ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+
+/** A true RGB PNG of one colour, `w` x `h`. */
+export function solidPng(w: number, h: number, rgb: [number, number, number]): Uint8Array {
+  const row = new Uint8Array(1 + w * 3);
+  for (let x = 0; x < w; x++) row.set(rgb, 1 + x * 3);
+  const raw = new Uint8Array(row.length * h);
+  for (let y = 0; y < h; y++) raw.set(row, y * row.length);
+  const chunk = (type: string, data: Uint8Array): Uint8Array => {
+    const out = new Uint8Array(12 + data.length);
+    const v = new DataView(out.buffer);
+    v.setUint32(0, data.length);
+    out.set(new TextEncoder().encode(type), 4);
+    out.set(data, 8);
+    v.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
+    return out;
+  };
+  const ihdr = new Uint8Array(13);
+  const iv = new DataView(ihdr.buffer);
+  iv.setUint32(0, w); iv.setUint32(4, h); ihdr[8] = 8; ihdr[9] = 2;
+  const parts = [new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", new Uint8Array(deflateSync(raw))), chunk("IEND", new Uint8Array(0))];
+  const outBytes = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) { outBytes.set(p, at); at += p.length; }
+  return outBytes;
+}
+
+/** Every process on this computer by name: no PhotoCraft application may run (the program is `photocraft-cli`). */
+function photoProcesses(): string[] {
+  const r = process.platform === "win32" ? spawnSync("tasklist", ["/FO", "CSV", "/NH"], { encoding: "utf8" }) : spawnSync("ps", ["-A", "-o", "comm="], { encoding: "utf8" });
+  const lines = (r.stdout ?? "").split("\n").map((l) => l.trim()).filter((l) => l !== "");
+  const names = process.platform === "win32" ? lines.map((l) => l.split('","')[0]!.replace(/^"/, "")) : lines.map((l) => l.slice(l.lastIndexOf("/") + 1));
+  return names.filter((n) => /^photocraft(\.exe)?$/i.test(n));
+}
+
+const photoPlaced = (ctx: ExampleCtx): boolean => existsSync(downloadNameFolder(ctx.home, PLUGIN_ID, `photocraft-cli-${thisPlatform()}`));
+const PHOTO_PNG = "Photo-source.png";
+const PHOTO_RGB: [number, number, number] = [200, 40, 10];
+
+/** Row 205: read-only tools never ask; the first PhotoOpen asks and a no downloads nothing. */
+export async function creativePhotoAskStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("photo-ask", async () => {
+    const folder = need();
+    const file = join(folder, PHOTO_PNG);
+    writeFileSync(file, solidPng(16, 12, PHOTO_RGB));
+    const path = await treePath(ctx, PHOTO_PNG);
+    if (photoPlaced(ctx)) fail("PhotoCraft's command-line program is already placed: the first use can't be asked");
+    const session = run.session ?? fail("no coding session");
+    for (const [name, input] of [["PhotoStatus", {}], ["PhotoCommands", {}], ["PhotoInspect", { path }]] as const) {
+      const r = await callTurn(ctx, session, name, input);
+      out(`${name} isError=${r.result.isError} cards=${JSON.stringify(r.cards).slice(0, 200)} text=${r.result.text.slice(0, 200)}`);
+      if (r.cards.some((c) => /confirm card/.test(c))) fail(`${name} raised the plugin's confirm card: a read-only call never asks`);
+      if (name !== "PhotoStatus" && !/isn't downloaded yet/.test(r.result.text)) fail(`${name} didn't say the program isn't downloaded yet: ${r.result.text.slice(0, 200)}`);
+    }
+    if (photoPlaced(ctx)) fail("a read-only call downloaded the program");
+    const no = await callTurn(ctx, session, "PhotoOpen", { path }, { deny: true });
+    out(`no isError=${no.result.isError} cards=${JSON.stringify(no.cards).slice(0, 300)} text=${no.result.text.slice(0, 300)}`);
+    if (!no.cards.some((c) => /confirm card, denied/.test(c))) fail(`no confirm card was asked and denied (cards: ${no.cards.join("; ").slice(0, 300)})`);
+    if (!no.result.isError || !/you said no to PhotoCraft's command-line program\. Nothing was downloaded/.test(no.result.text)) fail(`the bot wasn't told plainly: ${no.result.text.slice(0, 240)}`);
+    if (photoPlaced(ctx)) fail("PhotoCraft's command-line program was downloaded after a no");
+    return `creative ${osName()}: PhotoStatus, PhotoCommands and PhotoInspect raised no card and the last two said the program isn't downloaded yet; PhotoOpen raised the confirm card (${no.cards.find((c) => /confirm/.test(c))?.slice(0, 80)}); answered no, the bot was told "${no.result.text.slice(0, 90)}" and nothing was downloaded`;
+  })();
+}
+
+/** Row 206: yes; the program edits the PNG on disk. */
+export async function creativePhotoInvertStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("photo-invert", async () => {
+    const folder = need();
+    const file = join(folder, PHOTO_PNG);
+    if (!existsSync(file)) fail(`needs the row before (${PHOTO_PNG} isn't there)`);
+    const before = bytesOf(file);
+    const path = await treePath(ctx, PHOTO_PNG);
+    const session = run.session ?? fail("no coding session");
+    const opened = await callTurn(ctx, session, "PhotoOpen", { path });
+    out(`open isError=${opened.result.isError} cards=${JSON.stringify(opened.cards).slice(0, 300)} text=${opened.result.text.slice(0, 260)}`);
+    if (opened.result.isError || !opened.result.text.startsWith("Opened")) fail(`PhotoOpen: ${opened.result.text.slice(0, 240)}`);
+    if (!opened.cards.some((c) => /confirm card/.test(c))) fail(`the first use raised no confirm card (cards: ${opened.cards.join("; ").slice(0, 300)})`);
+    if (!photoPlaced(ctx)) fail("the card was answered yes but PhotoCraft's command-line program isn't placed");
+    const program = /\(([^;)]*cli[^;)]*);/.exec(opened.result.text)?.[1] ?? "(not named)";
+    out(`program=${program}`);
+    await tool(ctx, "PhotoExecute", { command: "image.adjustments.invert" });
+    if (!same(bytesOf(file), before)) fail("the PNG on disk changed before PhotoSave");
+    const saved = await tool(ctx, "PhotoSave", {});
+    if (!saved.text.startsWith("Saved")) fail(`PhotoSave: ${saved.text.slice(0, 200)}`);
+    const after = bytesOf(file);
+    const head = Array.from(after.subarray(0, 4));
+    if (head.join(",") !== "137,80,78,71") fail(`the saved file isn't a PNG (it starts ${head.join(",")})`);
+    const img = readPng(Buffer.from(after));
+    const px = img.rows[0]!.subarray(0, 3);
+    const want = PHOTO_RGB.map((c) => 255 - c);
+    out(`pixel0=${Array.from(px).join(",")} want=${want.join(",")} size=${img.width}x${img.height}`);
+    if (img.width !== 16 || img.height !== 12) fail(`the picture is ${img.width}x${img.height}, not 16x12`);
+    for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) {
+      const p = img.rows[y]!.subarray(x * img.bpp, x * img.bpp + 3);
+      if (Math.abs(p[0]! - want[0]!) > 1 || Math.abs(p[1]! - want[1]!) > 1 || Math.abs(p[2]! - want[2]!) > 1) fail(`pixel ${x},${y} is ${Array.from(p).join(",")}, not the inverse ${want.join(",")}`);
+    }
+    const apps = photoProcesses();
+    out(`photocraft_processes=${apps.join(",") || "none"}`);
+    if (apps.length > 0) fail(`a PhotoCraft application is running: ${apps.join(", ")}`);
+    return `creative ${osName()}: the confirm card answered yes, the engine placed PhotoCraft's command-line program (${program}); PhotoExecute image.adjustments.invert and PhotoSave made ${PHOTO_PNG} a PNG whose every pixel is the inverse of (${PHOTO_RGB.join(",")}), (${want.join(",")}); no PhotoCraft application was running`;
+  })();
+}
+
+/** Row 207: convert PNG to JPG. */
+export async function creativePhotoConvertStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("photo-convert", async () => {
+    const folder = need();
+    const png = join(folder, PHOTO_PNG);
+    if (!existsSync(png)) fail(`needs the rows before (${PHOTO_PNG} isn't there)`);
+    const before = bytesOf(png);
+    const jpgPath = await treePath(ctx, "Photo-copy.jpg");
+    const r = await tool(ctx, "PhotoSave", { path: jpgPath });
+    if (!r.text.startsWith("Saved")) fail(`PhotoSave to a .jpg: ${r.text.slice(0, 200)}`);
+    const jpg = bytesOf(join(folder, "Photo-copy.jpg"));
+    const head = Array.from(jpg.subarray(0, 3)).map((b) => b.toString(16).padStart(2, "0")).join(" ");
+    out(`jpg bytes=${jpg.length} starts=${head}`);
+    if (head !== "ff d8 ff") fail(`the copy isn't a JPEG (it starts ${head})`);
+    if (!same(bytesOf(png), before)) fail(`${PHOTO_PNG} on disk changed when the copy was made`);
+    return `creative ${osName()}: PhotoSave with a path made Photo-copy.jpg by the program's convert (${jpg.length} bytes, starts ${head}), and ${PHOTO_PNG} on disk is unchanged`;
   })();
 }
