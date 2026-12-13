@@ -15,7 +15,7 @@ import java.net.IDN
  *
  * plugins/moss/plugins/conversation/link-cases.json is the table every surface keeps: the desktop's own outcome for each
  * link. Where this port is stricter than the desktop (a backslash, whitespace or a control character anywhere, an empty
- * mail address, a label the system's IDN refuses for its length) the row says `phonesStricter`.
+ * mail address, a label whose ASCII form is over 63 characters) the row says `phonesStricter`.
  */
 object VisualLinks {
     private val SCHEME = Regex("^([A-Za-z][A-Za-z0-9+.-]*):")
@@ -112,7 +112,7 @@ object VisualLinks {
     private fun asciiHost(raw: String): String? {
         val decoded = if (raw.contains('%')) decode(raw) ?: return null else raw
         if (decoded.isEmpty() || decoded.any { it <= ' ' || it in "#/:<>?@[\\]^|%" }) return null
-        val ascii = try { IDN.toASCII(decoded) } catch (e: IllegalArgumentException) { return null }
+        val ascii = try { IDN.toASCII(decoded) } catch (e: IllegalArgumentException) { return null } catch (e: RuntimeException) { return null }
         return if (ascii.isEmpty()) null else ascii.lowercase()
     }
 
