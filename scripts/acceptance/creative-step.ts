@@ -12,7 +12,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { callTurn, fail, layerDocs, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { callTurn, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
 
 export const CREATIVE_PDF_STEP = "creative: the PDF panel's \"Get the editor\" pressed, the engine fetches the pinned editor from GitHub and it starts; a .pdf opened from the Files preview's \"Open in PDF\"; the coding session's bot rotates a page (CreativeExecute), saves in place (CreativeSave) and the .pdf on disk is still a PDF and changed; CreativeScreenshot answers a picture";
@@ -141,15 +141,9 @@ const nameIn = async (ctx: ExampleCtx, p: PanelSel): Promise<string> => (await i
 const dirtyDot = async (ctx: ExampleCtx, p: PanelSel): Promise<boolean> => inLayerHas(ctx, `${p.root} [data-creative-dirty]`);
 
 async function togglePanel(ctx: ExampleCtx, p: PanelSel, ms: number): Promise<string> {
-  const onBar = `.cl-panel-toggles--own > button${p.button}`;
-  const found = await until(`the ${p.title} panel's button or the Other panels menu`, ms, async () => ((await inTreeHas(ctx, onBar)) ? "bar" : (await inTreeHas(ctx, "[data-own-menu]")) ? "menu" : undefined));
-  if (found === "bar") {
-    await pressInTree(ctx, `the ${p.title} panel's button`, onBar, undefined, 10_000);
-    return "bar";
-  }
-  await pressInTree(ctx, "the Other panels menu", "[data-own-menu]", undefined, 10_000);
-  await pressInTree(ctx, `${p.title} in the Other panels menu`, `[role=menuitemcheckbox]${p.button}`, undefined, 10_000);
-  return "menu";
+  // One way to open or close an added panel (the bar's button, a plugin's own menu, or Other panels), by its title.
+  const press = (await isOpen(ctx, p)) ? closeOwnPanel : openOwnPanel;
+  return press(ctx.cdp, p.title, ms);
 }
 
 async function openPanel(ctx: ExampleCtx, p: PanelSel): Promise<string> {

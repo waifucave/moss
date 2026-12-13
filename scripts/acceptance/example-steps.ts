@@ -114,6 +114,7 @@ export async function setOwnPanel(cdp: Cdp, title: string, open: boolean, ms = 4
   const bar = `button.cl-panel-toggle[aria-label=${JSON.stringify(title)}]`;
   const item = "[role=menuitemcheckbox]";
   const tried: string[] = [];
+  const triedMenus = new Set<string>();
   return until(`the ${title} panel ${open ? "opened" : "closed"} (its bar button, else the Other panels menu)`, ms, async () => {
     for (const d of await treeDocs(cdp)) {
       const on = await cdp.evaluate(d.session, `(() => { const b = document.querySelector(${JSON.stringify(bar)}); return b ? b.getAttribute('aria-pressed') : null; })()`).catch(() => null);
@@ -136,15 +137,23 @@ export async function setOwnPanel(cdp: Cdp, title: string, open: boolean, ms = 4
         tried.push("Other panels menu item");
         return "menu" as const;
       }
-      const menu = await cdp.centerOf(d.session, "[data-own-menu][aria-expanded=false]").catch(() => undefined);
-      if (menu !== undefined && checked === null) {
-        await cdp.click(d.session, menu.x, menu.y);
-        await sleep(500);
-        tried.push("Other panels menu opened");
-      }
+      if (checked === null && (await openNextOwnMenu(cdp, d.session, triedMenus))) tried.push("an added-panel menu opened");
     }
     return undefined;
   }, async () => `tried: ${tried.join(", ") || "nothing found to press"}; the toggles: ${(await Promise.all((await treeDocs(cdp)).map((d) => cdp.evaluate(d.session, "[...document.querySelectorAll('.cl-panel-toggle, [role=menuitemcheckbox]')].map((b) => (b.getAttribute('aria-label') || (b.innerText || '').trim()) + '=' + (b.getAttribute('aria-pressed') ?? b.getAttribute('aria-checked'))).join(',')").catch(() => "")))).filter(Boolean).join(" | ")}`);
+}
+
+/** Opens the next closed menu of added panels (a plugin's own, or Other panels) that `tried` doesn't name yet, and names it there. False
+ *  when every closed menu was tried (the set is then emptied, so the next call starts over). */
+async function openNextOwnMenu(cdp: Cdp, session: string, tried: Set<string>): Promise<boolean> {
+  const sel = `[data-own-menu][aria-expanded=false]${[...tried].map((n) => `:not([aria-label=${JSON.stringify(n)}])`).join("")}`;
+  const c = await cdp.centerOf(session, sel).catch(() => undefined);
+  if (c === undefined) { tried.clear(); return false; }
+  const name = await cdp.evaluate(session, `(() => { const b = document.querySelector(${JSON.stringify(sel)}); return b ? b.getAttribute('aria-label') : null; })()`).catch(() => null);
+  if (typeof name === "string") tried.add(name);
+  await cdp.click(session, c.x, c.y);
+  await sleep(500);
+  return true;
 }
 
 /** One press on an added panel's button as it stands (open or closed), wherever the bar shows it: false when it is nowhere to be found. */
@@ -154,15 +163,11 @@ export async function pressOwnPanel(cdp: Cdp, title: string): Promise<boolean> {
     const c = await cdp.centerOf(d.session, bar).catch(() => undefined);
     if (c !== undefined) { await cdp.click(d.session, c.x, c.y); return true; }
   }
+  const triedMenus = new Set<string>();
   for (const d of await treeDocs(cdp)) {
     let c = await cdp.centerOf(d.session, "[role=menuitemcheckbox]", `=${title}`).catch(() => undefined);
-    if (c === undefined) {
-      const menu = await cdp.centerOf(d.session, "[data-own-menu][aria-expanded=false]").catch(() => undefined);
-      if (menu === undefined) continue;
-      await cdp.click(d.session, menu.x, menu.y);
-      await sleep(500);
-      c = await cdp.centerOf(d.session, "[role=menuitemcheckbox]", `=${title}`).catch(() => undefined);
-    }
+    // The panel may be in any plugin's own menu, or in Other panels: each closed menu is opened in turn.
+    while (c === undefined && (await openNextOwnMenu(cdp, d.session, triedMenus))) c = await cdp.centerOf(d.session, "[role=menuitemcheckbox]", `=${title}`).catch(() => undefined);
     if (c !== undefined) { await cdp.click(d.session, c.x, c.y); return true; }
   }
   return false;
