@@ -215,8 +215,13 @@ describe("the SYSTEM script and its tasks", () => {
     expect(s).toContain("$kind -eq 'other' -and -not $matchesPrior");
     expect(s).toContain("C:\\o''x");
     const r = winfspEditScript({ mode: "repair", groupSid: null, ownerSid: OWNER, dir: "C:\\p", nonce: null });
-    expect(r).toContain("$prior.outcome -ne 'stamped'");
+    expect(r).toContain("$prior.outcome -eq 'stamped'");
+    expect(r).toContain("$prior.outcome -eq 'pending' -and $prior.class.after");
     expect(r).toContain("Get-LocalGroup -Name 'sandbox-runtime-users'");
+  });
+  test("remove puts the class back from a record a cut-off setup left (pending), as from a finished or failed one", () => {
+    const s = winfspEditScript({ mode: "remove", groupSid: G, ownerSid: OWNER, dir: "C:\\p", nonce: "ab".repeat(8) });
+    expect(s).toContain("$prior.outcome -eq 'stamped' -or $prior.outcome -eq 'failed' -or $prior.outcome -eq 'pending'");
   });
   test("the repair task: the owner may start it, the sandbox group is denied first", () => {
     const s = decode(winfspRegisterTaskArgs({ name: winfspRepairTaskName(OWNER), script: "C:\\p\\winfsp-repair.ps1", systemRoot: "C:\\Windows", ownerSid: OWNER, denyGroupSid: G }));

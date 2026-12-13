@@ -56,7 +56,7 @@ const SID_RE = /^S-1-[0-9]+(?:-[0-9]+)+$/;
 export interface WinfspState {
   nonce?: string;
   done: boolean;
-  /** "stamped": both in place; "foreign": the class value is someone else's (nothing changed); "unrecorded": ours is there
+  /** "pending": the record was saved and the changes not finished (a setup cut off); "stamped": both in place; "foreign": the class value is someone else's (nothing changed); "unrecorded": ours is there
    *  with no record of what was before (nothing changed); "unreadable": the value couldn't be read (nothing changed). */
   outcome: "pending" | "stamped" | "foreign" | "unrecorded" | "unreadable" | "failed";
   reason?: string;
@@ -94,8 +94,9 @@ export function winfspRepairTaskName(ownerSid: string): string {
 const q = (s: string): string => s.replace(/'/g, "''");
 
 /** The SYSTEM script. `add` (setup): records what is there BEFORE any change, then stamps; `repair` (the standing task):
- *  the same from the record, doing nothing without a record of a stamp, and changing nothing (only its status) when it
- *  finds a foreign value; `remove`: puts back what was recorded. Every value is compared and restored as bytes. The record
+ *  the same from the record, doing nothing without a record of a stamp (or of a setup cut off after its record, whose deny
+ *  is on the class), and changing nothing (only its status) when it finds a foreign value; `remove`: puts back what was
+ *  recorded, from a setup cut off after its record as from a finished one. Every value is compared and restored as bytes. The record
  *  and its group are read when it runs (`groupSid` null: the sandbox group's SID is looked up then). */
 export function winfspEditScript(o: { mode: "add" | "remove" | "repair"; groupSid: string | null; ownerSid: string; dir: string; nonce: string | null }): string {
   if (o.groupSid !== null && !SID_RE.test(o.groupSid)) throw new Error(`not a SID: ${o.groupSid}`);
@@ -187,7 +188,13 @@ public static class MossWinFspDevices {
 
 if ($mode -eq 'add' -or $mode -eq 'repair') {
   if ($group -eq '') { if ($mode -eq 'repair') { Status @{ outcome = 'no group'; reason = 'the sandbox group can''t be found; nothing done' }; exit 0 }; throw 'the sandbox group can''t be found' }
-  if ($mode -eq 'repair' -and ($null -eq $prior -or $prior.outcome -ne 'stamped')) { Status @{ outcome = 'nothing to repair'; reason = 'setup has not stamped (no record of a stamp); nothing done' }; exit 0 }
+  if ($mode -eq 'repair') {
+    # A stamp, or a setup cut off after its record was saved whose deny is on the class (the record names what was there before).
+    $ours = $false
+    if ($null -ne $prior -and $prior.outcome -eq 'stamped') { $ours = $true }
+    elseif ($null -ne $prior -and $prior.outcome -eq 'pending' -and $prior.class.after) { try { $ours = ((B64 (ClassRead).value) -eq $prior.class.after) } catch { $ours = $false } }
+    if (-not $ours) { Status @{ outcome = 'nothing to repair'; reason = 'setup has not stamped (no record of a stamp); nothing done' }; exit 0 }
+  }
   $rec = @{ done = $false; outcome = 'pending'; groupSid = $group; services = @(); class = @{ keyExisted = $false; previous = $null; after = $null }; devices = @(); at = (Get-Date).ToUniversalTime().ToString('o') }
   function Refuse([string]$outcome, [string]$why) {
     if ($mode -eq 'repair') { Status @{ outcome = $outcome; reason = $why }; exit 0 }
@@ -245,7 +252,7 @@ try {
     elseif ((Strip $cur) -ne $cur) { SdSet $s.name (Strip $cur); $res.services += @{ name = $s.name; result = 'deny-taken-out' } }
     else { $res.services += @{ name = $s.name; result = 'left (changed since setup)' } }
   }
-  if ($prior.outcome -eq 'stamped' -or $prior.outcome -eq 'failed') {
+  if ($prior.outcome -eq 'stamped' -or $prior.outcome -eq 'failed' -or $prior.outcome -eq 'pending') {
     $c = ClassRead
     $cur = B64 $c.value
     if ($cur -eq $prior.class.after) {

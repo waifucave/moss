@@ -16,7 +16,7 @@ $sectionsOf = @{
   launcher = @('install.core', 'close.tasks', 'close.setup', 'close.stampClass', 'install.developer', 'close.afterInstaller', 'R4.developer', 'close.b', 'close.d', 'close.remove', 'close.ctl.b', 'close.ctl.d')
   repair = @('install.core', 'close.tasks', 'close.setup', 'close.stampClass', 'close.repair')
   foreign = @('install.core', 'close.tasks', 'close.setup', 'close.foreign')
-  doors = @('doors.absent', 'doors.preSetup', 'close.tasks', 'doors.installAfter', 'doors.before', 'doors.setup', 'doors.loads', 'doors.remove', 'doors.foreign', 'doors.callback', 'doors.authz', 'doors.reinstall', 'doors.group', 'doors.cutoff.setup', 'doors.cutoff.remove', 'doors.cutoff.before', 'doors.cutoff.repair')
+  doors = @('doors.absent', 'doors.preSetup', 'close.tasks', 'doors.installAfter', 'doors.before', 'doors.setup', 'doors.loads', 'doors.remove', 'doors.foreign', 'doors.callback', 'doors.authz', 'doors.reinstall', 'doors.group', 'doors.cutoff.setup', 'doors.cutoff.remove', 'doors.cutoff.before', 'doors.cutoff.repair', 'doors.cutoff.byhand')
   custom = @('close.tasks', 'custom')
 }
 # A row's expectation: a failed one is printed and fails the job at the end (the evidence lines are printed either way).
@@ -1998,7 +1998,7 @@ function DropRepairTask {
 }
 # Nothing of setup's anywhere, WinFsp's own value on the class: returns its bytes.
 function CutBase([string]$k) {
-  Fact "$k.clean" (Doors 'remove')
+  Fact "$k.clean" (Doors 'remove') | Out-Host
   Start-ScheduledTask -TaskName 'WM Class Default'; Start-Sleep -Seconds 4
   ClassB64 "$k.classDefault"
 }
@@ -2095,6 +2095,30 @@ Section 'doors.cutoff.repair' {
   Fact "$k.remove" (Doors 'remove')
   $c1 = ClassB64 "$k.classBack"
   Expect 'doors.cutoff.repair: remove puts everything back' (($c1 -ceq $c0) -and ((SdShowNow) -ceq $sd0))
+}
+# MOSS's deny on WinFsp's class with no record at all (setup refuses it, remove has nothing to put back): what an
+# administrator can do by hand, the class value deleted as SYSTEM, after which setup and remove work.
+Section 'doors.cutoff.byhand' {
+  $k = 'doors.cutoff.byhand'
+  $c0 = CutBase $k
+  Fact "$k.first" (Doors 'setup')
+  $cStamped = ClassB64 "$k.classStamped"
+  Remove-Item -Force "$doorPool\winfsp.json"
+  DropRepairTask
+  Fact "$k.refused" (Doors 'setup')
+  $key = 'HKLM\SYSTEM\CurrentControlSet\Control\Class\{6F9D25FA-6DEE-4A9D-80F5-E98E14F35E54}\Properties'
+  $tn = 'WM Class Delete By Hand'
+  schtasks /create /f /tn $tn /sc once /st 00:00 /ru SYSTEM /rl HIGHEST /tr "reg delete $key /v Security /f" | Out-Null
+  schtasks /run /tn $tn | Out-Null
+  Start-Sleep -Seconds 5
+  schtasks /delete /f /tn $tn 2>&1 | Out-Null
+  $cGone = ClassB64 "$k.classDeleted"
+  $again = Doors 'setup'
+  Fact "$k.again" $again
+  Fact "$k.record" (Brief (Get-Content "$doorPool\winfsp.json" -Raw -ErrorAction SilentlyContinue) 1500)
+  Expect 'doors.cutoff: with MOSS''s deny on the class and no record, deleting the class value as SYSTEM lets setup run again' (($cGone -ceq 'absent') -and ("$($again.out)" -match '"ok":true') -and ((DoorRec).outcome -eq 'stamped'))
+  Fact "$k.remove" (Doors 'remove')
+  Fact "$k.classEnd" (ClassB64 "$k.classBack")
 }
 # A WinFsp installed in a folder of its own and with no install record of its own (as a product that bundles WinFsp
 # might leave it): found by its driver service; before setup every command is refused; setup denies it; a load raced
