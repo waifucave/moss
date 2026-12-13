@@ -329,7 +329,9 @@ export class GroupKeeper {
     }
     if (this.#o.registry.group()?.id === old.id) {
       await this.#o.store.delete(groupKeyRef(old.id));
-      this.#o.registry.leaveGroup(how);
+      // The key's removal waits on the disk while requests are served: a group set meanwhile (a pairing's merge) is kept,
+      // and only the group this leaves is let go, checked in the same step as the leave.
+      if (this.#o.registry.group()?.id === old.id) this.#o.registry.leaveGroup(how);
     }
   }
 

@@ -602,23 +602,37 @@ export class PairingService {
         const written = [pairKeyRef(keys.pairId), pairSecretRef(keys.pairId)] as const;
         await this.#o.store.set(written[0], p.pairKey.seed(), { synced: false });
         await this.#o.store.set(written[1], toBase64(keys.secret), { synced: false });
-        // The device is in the lists from `add` on, and the store's writes wait on the disk while requests are served: a
-        // removal may have landed meanwhile. The pair is recorded only for a device still paired, in the same step as this check.
-        await this.#endIfRevoked(p, written);
         const sigs: [string, string] = p.role === "host"
           ? [toBase64Url(p.ownConfirm!.pairSig), toBase64Url(p.peerConfirm!.pairSig)]
           : [toBase64Url(p.peerConfirm!.pairSig), toBase64Url(p.ownConfirm!.pairSig)];
-        this.#o.registry.addPair({
-          pairId: keys.pairId, peer: peer.record.id, ownKey: toBase64Url(p.pairKey.publicKey), peerKey: toBase64Url(peer.pairKey),
-          registration: { t: p.t!, keys: keys.ordered, sigs },
-        });
+        // The device is in the lists from `add` on, and the store's writes wait on the disk while requests are served: a
+        // removal may have landed meanwhile. The pair is recorded only for a device still paired, checked in the same step
+        // as the record (no wait between them); a refusal of the record for a removed device ends the pairing the same way.
+        if (this.#revokedNow(p)) await this.#endAsRevoked(p, written);
+        try {
+          this.#o.registry.addPair({
+            pairId: keys.pairId, peer: peer.record.id, ownKey: toBase64Url(p.pairKey.publicKey), peerKey: toBase64Url(peer.pairKey),
+            registration: { t: p.t!, keys: keys.ordered, sigs },
+          });
+        } catch (e) {
+          if (this.#revokedNow(p)) await this.#endAsRevoked(p, written);
+          throw e;
+        }
         if (this.#o.handshake) {
+          let taken = false;
           try {
             await this.#o.handshake.registerPair({ pair: keys.pairId, keys: keys.ordered, t: p.t!, sigs });
-            this.#o.registry.markPairRegistered(keys.pairId);
+            taken = true;
           } catch {
             // Kept with its signatures: `retryRegistrations` sends it again.
           }
+          // Removed while the service was asked: a pair the service took is ended there with the key this pairing holds,
+          // and its items go (the removal saw a pair not yet registered, so it ended nothing at the service itself).
+          if (this.#revokedNow(p)) {
+            if (taken) await this.#o.handshake.endPair(keys.pairId, p.pairKey).catch(() => undefined);
+            await this.#endAsRevoked(p, written);
+          }
+          if (taken) this.#o.registry.markPairRegistered(keys.pairId);
         }
       }
       if (this.#groupExchange(p)) {
@@ -630,7 +644,8 @@ export class PairingService {
           const old = this.#o.registry.group();
           await this.#o.store.set(groupKeyRef(p.group!), p.groupKey.seed(), { synced: false });
           // The group's key this device already held (the same group) is never taken away; only one written for this join.
-          await this.#endIfRevoked(p, old?.id === p.group ? [] : [groupKeyRef(p.group!)]);
+          const joinWritten = old?.id === p.group ? [] : [groupKeyRef(p.group!)];
+          if (this.#revokedNow(p)) await this.#endAsRevoked(p, joinWritten);
           const mine = toBase64Url(p.groupKey.publicKey);
           const join = {
             key: mine, t: p.t!, sig: toBase64Url(p.groupKey.sign(joinStatement(p.group!, mine, p.t!, old?.id))), by: peerGroupKey, bysig: toBase64Url(p.peerConfirm!.admit!),
@@ -645,6 +660,9 @@ export class PairingService {
               // Kept below with its signatures: `retryRegistrations` sends it again.
             }
           }
+          // Removed while the service was asked, and the service did not take the join: nothing of it is kept. A join the
+          // service took is this device's group now, there and here; the removed device's key is still never bound (below).
+          if (!joined && this.#revokedNow(p)) await this.#endAsRevoked(p, joinWritten);
           if (old && !joined) {
             // A merge the service didn't take: this device stays in its own group (it never leaves on a join that
             // isn't in), and the user can pair again.
@@ -663,12 +681,16 @@ export class PairingService {
             if (old) this.#o.onMerged?.(old, peer.record.id);
           }
           // The host's key is bound here only once the service took the join it admitted (I's review): otherwise the
-          // possession-proved `link.group.info` binds it later.
+          // possession-proved `link.group.info` binds it later. Never for a device removed meanwhile.
+          if (this.#revokedNow(p)) await this.#endAsRevoked(p, []);
           if (joined) this.#o.registry.addGroupMember(peer.record.id, peerGroupKey);
         } else {
+          if (this.#revokedNow(p)) await this.#endAsRevoked(p, []);
           this.#o.registry.addGroupMember(peer.record.id, peerGroupKey);
         }
       }
+      // Paired only while the device still is: the service's answers above are waited for while requests are served.
+      if (this.#revokedNow(p)) await this.#endAsRevoked(p, []);
       p.status = "paired";
       this.#emit(p);
       p.stream?.finish();
@@ -678,11 +700,15 @@ export class PairingService {
     return p.done;
   }
 
-  /** A device removed while its pairing was being written down ends that pairing as revoked: the items written for it here
-   *  go, nothing more is recorded for it, and the caller is refused. Returns at once (no wait) for a device still paired. */
-  async #endIfRevoked(p: Pending, written: readonly SecretRef[]): Promise<void> {
+  /** Whether the device this pairing adds was removed (revoked) since its add. Read in the same step as what it guards. */
+  #revokedNow(p: Pending): boolean {
     const d = this.#o.registry.get(p.peer!.record.id);
-    if (d !== undefined && d.revokedAt === undefined) return;
+    return d === undefined || d.revokedAt !== undefined;
+  }
+
+  /** A device removed while its pairing was being written down ends that pairing as revoked: the items written for it here
+   *  go, nothing more is recorded or bound for it, it is never marked paired, and the caller is refused (always throws). */
+  async #endAsRevoked(p: Pending, written: readonly SecretRef[]): Promise<never> {
     for (const ref of written) await this.#o.store.delete(ref).catch(() => false);
     this.#fail(p, "the device was removed while its pairing was being written down");
     p.conn?.close(CLOSE_NORMAL, "revoked");

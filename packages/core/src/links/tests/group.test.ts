@@ -380,6 +380,47 @@ describe("voters and the quorum (lane I's proposal)", () => {
     expect(removed[0]!.slice(0, 1).concat(removed[0]!.slice(2))).toEqual(["g1", "target"]);
   });
 
+  test("a group set while this computer leaves its old one (a pairing's merge) keeps the new group: only the old group is let go", async () => {
+    const { DeviceKey } = await import("../../identity/device-key");
+    const { FileDeviceRegistry } = await import("../../devices/registry");
+    const { generateEd25519 } = await import("../../identity/keys");
+    const { GroupKeeper } = await import("../group");
+    // The old group's key is removed slowly (a disk slow to flush): the merge's group is set while it is.
+    let reached!: () => void, release!: () => void;
+    const deleting = new Promise<void>((r) => { reached = r; });
+    const gate = new Promise<void>((r) => { release = r; });
+    class SlowDelete extends MemorySecretStore {
+      override async delete(ref: Parameters<MemorySecretStore["delete"]>[0]): Promise<boolean> {
+        if (ref.name === groupKeyRef("g1").name) { reached(); await gate; }
+        return super.delete(ref);
+      }
+    }
+    const store = new SlowDelete();
+    const key = await DeviceKey.loadOrCreate(store);
+    const registry = await FileDeviceRegistry.open({ home: mkdtempSync(join(tmpdir(), "moss-h-group-leave-")), key, clock, self: { name: "Studio" } });
+    const own = generateEd25519();
+    registry.setGroup({ id: "g1", joinedAt: Date.now(), ownKey: toBase64Url(own.publicKey), members: {} });
+    await store.set(groupKeyRef("g1"), own.seed(), { synced: false });
+    // The service no longer names this computer in g1 (another member removed it); with an account, nothing is founded after.
+    const handshake = {
+      now: () => Date.now(),
+      readGroup: async () => ({ group: "g1", members: [{ key: "another-member", joinedAt: 1 }], lease: { holder: null, epoch: 0, expiresAt: null } }),
+    } as unknown as HandshakeClient;
+    const keeper = new GroupKeeper({
+      registry, store, handshake, clock, signedIn: () => true,
+      transport: { connect: async () => { throw new Error("no links"); }, handle: () => () => undefined, links: () => [], watch: () => () => undefined },
+    });
+    stops.push(() => keeper.close());
+    const refreshing = keeper.refresh();
+    await deleting;
+    const merged = generateEd25519();
+    registry.setGroup({ id: "g2", joinedAt: Date.now(), ownKey: toBase64Url(merged.publicKey), members: {} });
+    release();
+    await refreshing;
+    expect(registry.group()?.id).toBe("g2");
+    expect(await store.get(groupKeyRef("g1"))).toBeNull();
+  });
+
   test("the removal's card lists the keys its rollback would drop; the one the user keeps stays, the other goes", async () => {
     const hs = service({ voteAfterMs: 0 });
     const net = new MemoryNetwork();
