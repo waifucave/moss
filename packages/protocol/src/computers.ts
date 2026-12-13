@@ -306,6 +306,12 @@ export const COMPUTERS_METHODS = {
     params: z.object({ grant: utf16(64, 1), fence: FencingToken.optional() }), result: Ok,
     doc: "Ends a write grant at its command's end; only the computer it was given to can end it.",
   }),
+  treeRenew: defineMethod({
+    name: "tree.renew", owner: "J", roles: ["peer"],
+    params: z.object({ grant: utf16(64, 1), session: SessionId, fence: FencingToken.optional() }),
+    result: z.object({ expiresAt: Timestamp }),
+    doc: "Extends a live command write grant whose command's background job still runs: asked by the computer and the session it was given to, it moves only the expiry, to now plus the holder's cap; the folder, the command and the level stay as granted, nothing is judged again and no card is shown. Any other grant (ended, expired, a file's, another computer's or session's) gets one refusal that doesn't say which. A computer whose MOSS predates it answers that it serves no `tree.renew`.",
+  }),
   treeWalk: defineMethod({
     name: "tree.walk", owner: "J", ...Files,
     params: z.object({
