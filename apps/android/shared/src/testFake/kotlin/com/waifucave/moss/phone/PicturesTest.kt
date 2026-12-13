@@ -82,7 +82,7 @@ val PICTURES = listOf(
     moss("34-visual-trip", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v2")),
     moss("35-visual-tip", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v4")),
     moss("36-visual-fallback", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v6")),
-    moss("37-approvals", FakeLaunch.of(Screen.conversation, scenario = Scenario.approvals)),
+    moss("40-approvals", FakeLaunch.of(Screen.conversation, scenario = Scenario.approvals)),
     code("01-sessions", FakeLaunch.of(scenario = Scenario.quiet)),
     code("02-sessions-waiting", FakeLaunch.of()),
     code("03-session", FakeLaunch.of(Screen.session)),
