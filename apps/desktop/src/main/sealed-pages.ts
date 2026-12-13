@@ -326,6 +326,8 @@ export function buttonPage(input: { cardId: string; token: string; option: strin
     const enough = e.target instanceof HTMLElement && e.target.getBoundingClientRect().width >= 24 && e.target.getBoundingClientRect().height >= 24;
     return whole === true && e.isVisible === true && enough === true;
   };
+  // What the entry read, as numbers for the log (diagnostic only: it decides nothing, and a reading it cannot make is left out).
+  const termsOf = (e) => { try { return { ratio: e.intersectionRatio, vis: e.isVisible === true ? 1 : 0, bw: e.boundingClientRect.width, bh: e.boundingClientRect.height, iw: e.intersectionRect.width, ih: e.intersectionRect.height, fw: innerWidth, fh: innerHeight, dpr: devicePixelRatio }; } catch (x) { return undefined; } };
   const io = new IntersectionObserver((entries) => {
     const e = entries[entries.length - 1];
     if (e === undefined) return;
@@ -335,7 +337,7 @@ export function buttonPage(input: { cardId: string; token: string; option: strin
       if (seen && !visible) visibleAt = Date.now();
       visible = seen;
       // Report visibility to the main process so it can disarm the fallback once all of a card's buttons show (S1).
-      if (b !== undefined) b.visible?.(seen);
+      if (b !== undefined) b.visible?.(seen, termsOf(e));
     }
     if (freshWatch !== null) freshWatch(entries);
   }, { threshold: [0, 0.25, 0.5, 0.75, 1], trackVisibility: true, delay: 200 });

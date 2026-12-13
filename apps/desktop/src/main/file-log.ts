@@ -161,6 +161,7 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^sealed: answer refused at handler\b.*/, "sealed: answer refused at handler"],
   [/^sealed: answer refused \(.*/, "sealed: answer refused (reason not kept)"],
   [/^sealed: core refused answer\b.*/, "sealed: the core refused an answer"],
+  [new RegExp(`^sealed: ${CARD} button:\\S{1,40} reads in (${SURF}): (ratio \\d{1,6}\\.\\d{4}, isVisible (?:yes|no), button ${DEC}x${DEC}, seen ${DEC}x${DEC}, frame \\d{1,6}x\\d{1,6}, scale ${DEC})$`), "sealed: a card's button reads in $1: $2"],
   [/^sealed: answer accepted for \S+$/, "sealed: an answer was accepted"],
   [/^sealed: review opened for \S+$/, "sealed: a part's approve on a card with boxes opened MOSS Code's own card"],
   [new RegExp(`^sealed: ${CARD} (?:\\S{1,40}) (visible|not visible) in (${SURF})$`), "sealed: a card's button is $1 in $2"],

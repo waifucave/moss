@@ -100,6 +100,7 @@ import { CardReplacer } from "./card-replace";
 import { FallbackNet } from "./fallback-net";
 import { APP_EVENT_AREAS, previewMainState, mossFront, FrontWatcher, islandMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
 import { afterTap, afterTray, appIsRegular, mainWindowFront, surfaceShown, type MainWindowState, type PutAway } from "./front-rules";
+import { sealedTermsText } from "./sealed-terms";
 import { linuxSession, mainWindowPlan, surfaceDrawsOffscreen, surfaceWindowPlan, TITLE_BAR_HEIGHT, webPreferences, windowsHasAcrylic } from "./window";
 
 // First of all, before any window or daemon connection: a debugging switch on the signed app would drive its renderer
@@ -767,12 +768,24 @@ async function ready(): Promise<void> {
     // A sealed frame's page reports its own visibility (IOv2). When a card's approve and deny buttons both show,
     // the fallback's timer is disarmed (§5.5: only show the fallback when no plugin has both buttons visible within
     // 2 s). When either stops being visible, the timer starts again.
-    sealedVisible: (token: string, visible: boolean) => {
+    sealedVisible: (token: string, visible: boolean, terms?: unknown) => {
       sealed.markVisible(token, visible === true);
       const cardId = sealed.cardOf(token);
       if (cardId === undefined) return;
       // Each change of a frame's own visibility verdict, once (ids and the surface's name only): what armed a fallback card, or kept
       // a press from being ready, is then in the log, not a guess.
+      // A button frame never seen visible says the terms its page read (numbers only), at every report, and once more on the first that says
+      // visible; at most 6 a token (5 before it shows, the 6th is the first visible). Read before `sealedEverSeen` takes the token.
+      const element = sealed.elementOf(token);
+      if (element?.startsWith("button:") === true && !sealedEverSeen.has(token)) {
+        const n = sealedTermsLogged.get(token) ?? 0;
+        const text = sealedTermsText(terms);
+        if (text !== undefined && (visible === true ? n < 6 : n < 5)) {
+          sealedTermsLogged.set(token, n + 1);
+          if (sealedTermsLogged.size > 256) sealedTermsLogged.delete(sealedTermsLogged.keys().next().value!);
+          log(`sealed: ${cardId} ${element} reads in ${surfaceName(sealed.windowOf(token))}: ${text}`);
+        }
+      }
       if (visible === true) {
         sealedEverSeen.add(token);
         if (sealedEverSeen.size > 512) sealedEverSeen.delete(sealedEverSeen.values().next().value!);
@@ -1147,6 +1160,8 @@ let signedDevice: string | undefined;
 const sealedSeen = new Map<string, boolean>();
 /** The sealed frames whose page has said "visible" at least once (watchSealedDraw redraws only a page that never has). */
 const sealedEverSeen = new Set<string>();
+/** How many "reads in" lines (the page's visibility terms) each sealed button frame has logged. */
+const sealedTermsLogged = new Map<string, number>();
 /** 2 s; times the acceptance run's scale on a test or source build (`test-scale.ts`), never on a released app. */
 const FALLBACK_DELAY_MS = 2_000 * testTimeScale(process.env, app.isPackaged && typeof __MOSS_TEST_BUILD__ !== "string" && typeof __MOSS_ACCEPTANCE_BUILD__ !== "string");
 /** Each pending card's own-card timer or window (fallback-net.ts); the window is made by `showFallbackCard`. */
