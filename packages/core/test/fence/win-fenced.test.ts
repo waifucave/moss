@@ -218,7 +218,7 @@ function machine(o: { pinned?: boolean; marker?: string | null; files?: Record<s
       return { code: 0, stdout: "", stderr: "" };
     },
     readFile: (p) => (p.endsWith("S-1-5-21-1.json") ? marker : files[win32.basename(p)] ?? null),
-    writeFile: (p, text) => { const k = win32.basename(p); if (!(k in files)) return false; files[k] = text; writes.push(`${k}=${text}`); return true; },
+    writeFile: async (p, text) => { const k = win32.basename(p); if (!(k in files)) return false; files[k] = text; writes.push(`${k}=${text}`); return true; },
     leaseTimeoutMs: 0,
     comProblem: async () => null,
     startReapMs: 0,
