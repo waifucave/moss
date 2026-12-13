@@ -164,7 +164,7 @@ import { DISTRUST, answerKeyFileFor, keepStateProblem, oldHalfRow, readState, se
 import { FAKE_ARTICLE_TEXT, FAKE_HIT_PATH, FAKE_PRIVATE_ADDRESS, FAKE_PRIVATE_SITE, FAKE_PUBLIC_SITE, FAKE_SEARCH_HIT, serveOutsideWorld, type OutsideWorld } from "./fake-exa";
 import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
 import { KeyHandover, sessionLockPid } from "./key-handover";
-import { KEYS_ARRIVE_STEP, KEYS_BETA_TURN_STEP, KEYS_REVOKE_STEP, KEYS_SIGN_IN_STEP, KEYS_SYNC_STEPS, keysArriveStep, keysBetaTurnStep, keysRevokeStep, keysSignInStep, type CredentialRowView, type KeysDeps } from "./keys-sync-step";
+import { KEYS_ARRIVE_STEP, KEYS_REVOKE_STEP, KEYS_SIGN_IN_STEP, KEYS_SYNC_STEPS, keysArriveStep, keysRevokeStep, keysSignInStep, type AuthEntryView, type KeysDeps } from "./keys-sync-step";
 import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP, MOUNT_WRITE_FG_STEP, MOUNT_WRITE_BG_STEP, MOUNT_WRITE_PROG_STEP, MOUNT_WRITE_TOOLS_STEP } from "./mount-step";
 import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_BOTH_RESTART_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_FOLDER_FORGET_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_LAST_STEPS, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
 import { CODE_ADAPTER_STEP, codeAdapterWrong, GEMINI_MODEL, GEMINI_REPLY, GOOGLE_PLUGIN, OAUTH_MODEL, OAUTH_PLUGIN, OAUTH_REPLY, OAUTH_SIGN_IN_STEP, OPENAI_REPLY, OPENAI_WIRE_PROVIDERS, openAiWireWrong, THIRD_PARTY_KEY, THIRD_PARTY_MODEL, THIRD_PARTY_MODEL_STEP, THIRD_PARTY_PLUGIN, THIRD_PARTY_REPLY } from "./code-adapter-step";
@@ -5883,47 +5883,57 @@ async function computersRun(): Promise<void> {
       return `both engines stopped and started again on their homes with no handshake service, relay or lookup: Alpha had kept ${alphaKept.join(", ")} for Beta and Beta ${betaKept.join(", ")} for Alpha; Beta is online on Alpha again`;
     });
 
-    // ── the key rows (keys-sync-step.ts): after every other row of the unit, since the sign-in row restarts Alpha's engine once
-    // and the last one unpairs Beta. Each reads an engine's own `credential.list` (the Providers pane's data: `present` and `from`);
-    // `c` and `betaApp` are read at each call, so a reconnect is seen. ──
+    // ── the key rows (keys-sync-step.ts): after every other row of the unit, since the first restarts Beta on plugins, the second
+    // restarts Alpha's engine and the last one unpairs Beta. Settings' data is each engine's `plugin.auth.list`; `c` and `betaApp`
+    // are read at each call, so a reconnect is seen. ──
     const keysDeps: KeysDeps = {
-      rows: async (who) => (await (who === "Alpha" ? c : betaApp).request<{ providers: CredentialRowView[] }>("credential.list", {}, 30_000)).providers,
-      setKey: async (providerId, apiKey) => { await c.request("credential.set", { providerId, apiKey }, 30_000); },
+      auth: async (who, pluginId) => {
+        const client = () => (who === "Alpha" ? c : betaApp);
+        // A plugin's sign-ins aren't served until its registry has opened (the start's flake: "is not served yet").
+        return (await until(`${who}'s plugin.auth.list of ${pluginId}`, 90_000, async () => {
+          try { return await client().request<{ auth: AuthEntryView[] }>("plugin.auth.list", { id: pluginId }, 30_000); } catch (err) {
+            if (err instanceof RpcError && /is not served yet|not found|no such plugin/i.test(err.message)) return undefined;
+            throw err;
+          }
+        }, 500)).auth;
+      },
+      signInKey: async (id, index, key) => (await c.request<{ state: string }>("plugin.auth.signIn", { id, index, key }, 30_000)).state,
+      // A source Beta has no bundled plugins (the run built them into Alpha's home alone): it is given a copy of that stage, its
+      // settings point at the run's fake provider (`providers` never syncs), and it starts again on them.
+      prepareBeta: async () => {
+        const stage = join(home, "run", "dev-bundled");
+        if (!existsSync(join(stage, "plugins"))) fail("Alpha's home holds no staged dev bundled plugins to give Beta");
+        if (alive(betaProc)) {
+          betaProc.kill("SIGTERM");
+          await until("Beta's engine to stop", 30_000, () => (alive(betaProc) ? undefined : true));
+        }
+        rmSync(join(betaHome, "run", "dev-bundled"), { recursive: true, force: true });
+        cpSync(stage, join(betaHome, "run", "dev-bundled"), { recursive: true });
+        const file = join(betaHome, "settings.json");
+        writeFileSync(file, settingsWithFake(existsSync(file) ? readFileSync(file, "utf8") : undefined, fake!.url), { mode: 0o600 });
+        await betaRunning();
+      },
       until, fail,
     };
     /** The dummy sign-in written where `moss login` writes it, with Alpha's engine stopped (keys-sync-plant.ts), then Alpha started
-     *  again on its home and the run connected to it as the restart row does. */
+     *  again on its home (whatever the write did) and the run connected to it as the restart row does. */
     const plantSignIn = async (): Promise<void> => {
       alpha.proc.kill("SIGTERM");
       await until("Alpha's engine to stop", 30_000, () => (alive(alpha.proc) ? undefined : true));
-      const planted = spawnSync(process.execPath, [join(import.meta.dir, "keys-sync-plant.ts")], { cwd: REPO, env: baseEnv(), encoding: "utf8", timeout: 120_000 });
-      if (planted.status !== 0 || (planted.stdout ?? "").trim() !== "planted") fail(`the dummy sign-in wasn't written to Alpha's store (exit ${planted.status}): ${(planted.stderr ?? "").trim().split("\n").slice(-3).join(" | ").slice(0, 400)}`);
-      alpha = await startAlpha();
-      c = (await appDriver(appRelease)).client;
-      ta = await terminal(home);
-      await until("Beta online on Alpha again", 120_000, async () => {
-        const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
-        return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
-      }).catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
-    };
-    /** Beta's engine at the fake provider, as Alpha's settings have it (`providers` never syncs: where a key is sent is each
-     *  computer's own), so the turn on Beta reaches nothing outside this machine. */
-    const betaToFake = (): void => {
-      const file = join(betaHome, "settings.json");
-      writeFileSync(file, settingsWithFake(existsSync(file) ? readFileSync(file, "utf8") : undefined, fake!.url), { mode: 0o600 });
-    };
-    /** A MOSS Code session started on Beta by Beta's own app, one turn on the keyed model, and what the fake saw of it. */
-    const betaTurn = async () => {
-      const folder = "keys-sync-work";
-      mkdirSync(join(betaUser, folder), { recursive: true });
-      const session = (await betaApp.request<{ session: string }>("agent.start", { backend: "moss-code", computer: "Beta", root: `home/Beta/${folder}`, model: KEYED_MODEL }, 60_000)).session;
-      await betaApp.request("events.subscribe", { areas: ["sessions", "approvals"] }).catch(() => undefined);
-      await betaApp.request("session.attach", { id: session });
-      const seen = fake!.requests.length;
-      const { events } = await turn(betaApp, session, "ACCEPTANCE-REPLY: say hello");
-      const requests = fake!.requests.slice(seen).map((r) => ({ path: r.path, keyMatched: r.keyMatched, keyPresent: r.keyPresent }));
-      const error = errorsOf(events)[0];
-      return { replied: JSON.stringify(events).includes("ACCEPTANCE-REPLY-OK"), requests, stop: stopOf(events), ...(error === undefined ? {} : { error }) };
+      let problem: string | undefined;
+      try {
+        const planted = spawnSync(process.execPath, [join(import.meta.dir, "keys-sync-plant.ts")], { cwd: REPO, env: baseEnv(), encoding: "utf8", timeout: 120_000 });
+        if (planted.status !== 0 || (planted.stdout ?? "").trim() !== "planted") problem = `the dummy sign-in wasn't written to Alpha's store (exit ${planted.status}): ${(planted.stderr ?? "").trim().split("\n").slice(-3).join(" | ").slice(0, 400)}`;
+      } finally {
+        alpha = await startAlpha();
+        c = (await appDriver(appRelease)).client;
+        ta = await terminal(home);
+        await until("Beta online on Alpha again", 120_000, async () => {
+          const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
+          return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
+        }).catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
+      }
+      if (problem !== undefined) fail(problem);
     };
     /** Alpha revokes Beta as a person does: `device.revoke`, and the card it raises answered. */
     const revokeBeta = async (): Promise<string> => {
@@ -5941,9 +5951,8 @@ async function computersRun(): Promise<void> {
       opened.push(w);
       return (await w.request<{ notices: { kind: string }[] }>("notices.list", {})).notices;
     };
-    await step(KEYS_ARRIVE_STEP, async () => { betaToFake(); return keysArriveStep(keysDeps); });
+    await step(KEYS_ARRIVE_STEP, () => keysArriveStep(keysDeps));
     await step(KEYS_SIGN_IN_STEP, () => keysSignInStep(keysDeps, plantSignIn));
-    await step(KEYS_BETA_TURN_STEP, () => keysBetaTurnStep(keysDeps, betaTurn));
     // The unit's last row: it unpairs Beta.
     await step(KEYS_REVOKE_STEP, () => keysRevokeStep(keysDeps, revokeBeta, betaNotices));
   } catch (err) {
