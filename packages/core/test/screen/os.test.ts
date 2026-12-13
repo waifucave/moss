@@ -113,6 +113,44 @@ describe("what a directly started helper says on stderr", () => {
   });
 });
 
+describe("the helper's note about its video", () => {
+  async function control(video: unknown) {
+    const f = new FakeHelper();
+    const transport = new FakeTransport();
+    const h = new ScreenHost({
+      helper: { spawn: (io) => { const p = f.spawn(io); queueMicrotask(() => f.event({ ev: "ready", version: 1, pid: 1, ...(video !== undefined ? { video } : {}) })); return p; } },
+      transport, newId: () => "sc_1", helperTimeouts: { readyMs: 300, displaysMs: 300, startMs: 300, stopMs: 300 },
+    });
+    closers.push(() => h.close());
+    f.silent = true;
+    transport.onStream("screen.control", (s, meta, from) => h.attachControl(s, meta, from));
+    await h.watch({ device: A, display: 1 });
+    return transport.openFromViewer("screen.control", { stream: "sc_1" }, A);
+  }
+
+  test("a note in ready is written once on the control stream as a notice", async () => {
+    const c = await control({ encoder: "stills", vaapiH264: false, note: "install libopenh264-7 for smooth video" });
+    await until(() => c.lines().length > 0);
+    expect(c.lines().filter((l) => l.ev === "notice")).toEqual([{ ev: "notice", text: "install libopenh264-7 for smooth video" }]);
+  });
+
+  test("no note, or no video field at all (a Mac), writes no notice", async () => {
+    for (const video of [undefined, { encoder: "openh264", vaapiH264: false }]) {
+      const c = await control(video);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(c.lines().filter((l) => l.ev === "notice")).toEqual([]);
+    }
+  });
+
+  test("an over-long note is cut to 256 units and carries no control characters", async () => {
+    const c = await control({ encoder: "stills", vaapiH264: false, note: `a\u0007b${"x".repeat(400)}` });
+    await until(() => c.lines().length > 0);
+    const text = (c.lines().find((l) => l.ev === "notice") as { text: string }).text;
+    expect(text.length).toBe(256);
+    expect(text.startsWith("a b")).toBe(true);
+  });
+});
+
 describe("the desktop session a Linux helper gets", () => {
   const MANAGER = [
     "DISPLAY=:1", "XAUTHORITY=/run/user/1000/gdm/Xauthority", "WAYLAND_DISPLAY=wayland-0", "XDG_RUNTIME_DIR=/run/user/1000",

@@ -90,6 +90,7 @@ export class HelperClient {
   private dead = false;
   private readonly readyWait: Promise<void>;
   private responsible: boolean | undefined;
+  private note: string | undefined;
 
   constructor(spawn: SpawnHelper, private readonly handlers: HelperHandlers, private readonly timeouts: HelperTimeouts = DEFAULT_HELPER_TIMEOUTS) {
     // Waiting for `ready` starts before anything can arrive.
@@ -98,6 +99,8 @@ export class HelperClient {
       this.responsible = typeof said === "boolean" ? said : undefined;
       // A field the engine doesn't act on (the encoder the helper offers, say) is logged, never refused.
       const video = (ev as { video?: unknown }).video;
+      const note = typeof video === "object" && video !== null ? (video as { note?: unknown }).note : undefined;
+      this.note = typeof note === "string" && note !== "" ? note : undefined;
       if (video !== undefined) this.handlers.log?.(`helper ready: video ${JSON.stringify(video).slice(0, 200)}`);
     });
     this.readyWait.catch(() => undefined);
@@ -116,6 +119,11 @@ export class HelperClient {
    *  does. An older one is neither asked nor refused for want of a grant it cannot report. Known once `ready()` has resolved. */
   get knowsPermissions(): boolean {
     return this.responsible !== undefined;
+  }
+
+  /** The plain line the helper's `ready` carried about its video (`video.note`: stills for want of an encoder, and what gives video), if any. */
+  get videoNote(): string | undefined {
+    return this.note;
   }
 
   /** Whether the helper said it is its own TCC-responsible process (undefined: it did not say). */

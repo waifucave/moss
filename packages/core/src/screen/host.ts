@@ -231,6 +231,13 @@ function answerOf(v: Pick<Viewer, "id" | "display" | "window" | "relayed" | "mod
 }
 
 const utf8 = new TextEncoder();
+/** A helper's note as a notice: plain text (no control characters) cut to the protocol's 256 UTF-16 units, never inside a surrogate pair. */
+export function noticeText(note: string): string {
+  const plain = note.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+  let end = Math.min(plain.length, 256);
+  if (end < plain.length && plain.charCodeAt(end - 1) >= 0xd800 && plain.charCodeAt(end - 1) <= 0xdbff) end--;
+  return plain.slice(0, end);
+}
 const MAX_SHAPES = 64;
 /** Input refused for want of Accessibility re-reads the grants at most this often, and holds at most this many inputs while it does. */
 export const GRANTS_REREAD_MS = 2000;
@@ -415,6 +422,9 @@ export class ScreenHost {
     for (const line of this.shapes.values()) this.writeLine(control, line);
     const cap = this.capture;
     if (cap !== undefined && this.lastCursor !== undefined) this.sendCursor(control, cap.display, this.lastCursor);
+    // The helper's own line about its video (stills for want of an encoder, and what to install), once on each control stream.
+    const note = this.helper?.videoNote;
+    if (note !== undefined) this.writeLine(control, JSON.stringify({ ev: "notice", text: noticeText(note) } satisfies ScreenControlNotice));
   }
 
   sessions(): ScreenSessionInfo[] {
