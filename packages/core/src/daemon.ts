@@ -3216,7 +3216,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // `computer` capability server's getter reads — one service, one lease set, two doors); only
     // the construction stays here, unchanged.
     // Minor 5e (fix wave): `computerUseEnabledFrom` — the ONE reader, see this const's own doc.
-    if (settings ? computerUseEnabledFrom(settings) : true) {
+    // The legacy `computer` tool is driven by the Mac app's peripheral broker, which only a Mac has: registered on a Mac only.
+    if (process.platform === "darwin" && (settings ? computerUseEnabledFrom(settings) : true)) {
       computerUse = new ComputerUseService({ broker: peripheral, heartbeatMs: settings?.peripheral?.heartbeatMs });
       // D1-T2: `deferred: ["dispatch"]` — immediate in code (unchanged), deferred only for the
       // dispatch coordinator (matches the hot-toggle re-registration below, registerComputer).
@@ -3465,7 +3466,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         computerUse = svc; // reassigns the SAME holder the `computerUse: () => computerUse` getter above reads
         // D1-T2: same `deferred: ["dispatch"]` as the boot-time registration above — a hot toggle
         // must not re-register computer with weaker (or different) deferral than boot gave it.
-        registerComputerTool(registry, { screenshotMaxDim: s?.computerUse?.screenshotMaxDim, deferred: ["dispatch"] });
+        if (process.platform === "darwin") registerComputerTool(registry, { screenshotMaxDim: s?.computerUse?.screenshotMaxDim, deferred: ["dispatch"] });
       },
       teardownComputer: () => {
         // T4's drain (computerInFlight gate below) already waited out any in-flight `computer`

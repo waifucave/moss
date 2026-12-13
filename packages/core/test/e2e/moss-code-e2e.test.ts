@@ -33,6 +33,7 @@ import { sessionLegOf } from "../../src/runtime-sdk/leg";
 import { memoryDirFor } from "../../src/agent/memory-dir";
 import { disallowedToolsFor } from "../../src/runtime-sdk/mode-options";
 import { describeWithEmbeddedRuntime } from "../helpers/embedded-runtime";
+import { sandboxAvailable } from "../../src/agent/sandbox";
 import { storeProjectsDir } from "../../src/agent/paths";
 
 class TestClient {
@@ -234,7 +235,8 @@ describeWithEmbeddedRuntime("code on the MOSS leg — the built binary through a
     // `computerUse.legacyComputer`; the spy below still drives the legacy capability directly)
     const cwd = realpathSync(mkdtempSync(join(tmpdir(), "moss-code-cap-")));
     const record = daemon!.buildSessionCapabilities({ sessionId: "s_probe", mode: "code", cwd, roots: [cwd], tmpDir: cwd });
-    expect(Object.keys(record)).toContain("moss__computer_v2");
+    if (sandboxAvailable()) expect(Object.keys(record)).toContain("moss__computer_v2");
+    else expect(Object.keys(record)).not.toContain("moss__computer_v2");
     expect(Object.keys(record)).not.toContain("moss__computer");
     expect(disallowedToolsFor("chat", {})).toContain("ComputerV2");
     expect(disallowedToolsFor("code", {})).not.toContain("ComputerV2");
