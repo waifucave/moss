@@ -1,6 +1,6 @@
 // The helper-programs check of a built tree (scripts/release/helper-programs-check.ts), on fakes: no program is started.
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { declaredFor } from "./plugin-staging";
@@ -14,6 +14,12 @@ describe("the build file's pins, as the check reads them", () => {
   test("plugins/moss/moss.build.json stages the same three helpers for every target, each in its own folder under bin/, and yt-dlp's licence text beside them", () => {
     const into = (t: Parameters<typeof declaredFor>[1]) => top(t).flatMap((u) => u.fetches.map((f) => `${u.base}${f.into}`));
     for (const t of ["darwin-arm64", "linux-x64", "linux-arm64", "windows-x64"] as const) expect(into(t)).toEqual(["licenses/yt-dlp", "bin/yt-dlp", "bin/deno", "bin/ffmpeg"]);
+  });
+
+  test("the deno notices workflow reads the same deno release the build file pins", () => {
+    const urls = top("linux-x64").flatMap((u) => u.fetches.map((f) => f.url));
+    const workflow = readFileSync(resolve(import.meta.dir, "..", "..", ".github", "workflows", "deno-notices.yml"), "utf8");
+    expect(/^\s+DENO_TAG: (v\S+)$/m.exec(workflow)?.[1]).toBe(`v${pinnedVersions(urls).deno}`);
   });
 
   test("the pinned yt-dlp and deno releases come from the URLs", () => {

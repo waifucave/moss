@@ -1,12 +1,19 @@
 name: deno notices
 
 # Makes the third-party notices file of the deno program the release stages (plugins/moss/licenses/deno-notices.txt) from the
-# sources at the tags the build files pin, on a runner (scripts/release/deno-notices.ts). Run by hand when the pinned deno changes:
-#   gh workflow run "deno notices" --repo waifucave/moss --ref <branch>
+# sources at the tags the build files pin, on a runner (scripts/release/deno-notices.ts). It runs when a push to a lane branch
+# changes its own files (the script or this workflow): a `workflow_dispatch` workflow is
+# dispatched only when its file is on the DEFAULT branch ("This event will only trigger a workflow run if the workflow file
+# exists on the default branch", GitHub's docs), which a lane's new file is not; once it is, `gh workflow run "deno notices"` runs it too.
 # The job prints the file in its log (gzip, then base64, between two marker lines) and its SHA-256, so it is read through the API
 # like any other row and committed; nothing is uploaded, signed or published. It reads sources only: no program is built or run.
 
 on:
+  push:
+    branches: ["lane/**"]
+    paths:
+      - scripts/release/deno-notices.ts
+      - .github/workflows/deno-notices.yml
   workflow_dispatch:
 
 permissions:
@@ -22,6 +29,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
+      # The deno release the build file pins (plugins/moss/moss.build.json); scripts/release/helper-programs-check.test.ts holds the two equal.
+      DENO_TAG: v2.9.9
       # Deno's rust-toolchain.toml names a toolchain a runner would install first; `cargo fetch` needs none of it.
       RUSTUP_TOOLCHAIN: stable
     steps:
@@ -35,7 +44,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag=$(bun -e 'const d=JSON.parse(require("fs").readFileSync("plugins/moss/moss.build.json","utf8")).fetch["linux-x64"].map((x)=>x.url).find((u)=>u.includes("/denoland/deno/"));console.log(/\/download\/(v[^/]+)\//.exec(d)[1])')
+          tag="$DENO_TAG"
           echo "deno tag: $tag"
           git clone --depth 1 --branch "$tag" https://github.com/denoland/deno.git "$RUNNER_TEMP/deno"
           cd "$RUNNER_TEMP/deno"
