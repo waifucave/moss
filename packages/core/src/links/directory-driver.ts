@@ -72,10 +72,12 @@ export class DirectoryDriver {
    */
   refresh(): Promise<void> {
     if (this.#refreshing) {
-      this.#followUp ??= this.#refreshing.then(() => {
+      // The follow-up runs whether the running one ended well or not.
+      const next = (): Promise<void> | undefined => {
         this.#followUp = undefined;
         return this.#closed ? undefined : this.refresh();
-      });
+      };
+      this.#followUp ??= this.#refreshing.then(next, next);
       return this.#followUp;
     }
     this.#refreshing = (async () => {
