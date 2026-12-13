@@ -935,7 +935,7 @@ export class PluginMcp {
     if (signal?.aborted || this.#closed) return;
     // Whatever cut the hold short, the turn goes ahead without these tools, and is told so (the line here, the note for its session).
     const left = this.#bundledLeft();
-    if (left.length > 0) this.#o.log?.(`plugin MCP: the first turn after the start went ahead without the tools of ${left.join(", ")} (not listed after ${MCP_FIRST_TURN_BUNDLED_WAIT_MS} ms); the session opens again with them once they are listed`);
+    if (left.length > 0) this.#o.log?.(`plugin MCP: the first turn after the start went ahead without the tools of ${left.join(", ")} (not listed within the first turn's ${MCP_FIRST_TURN_BUNDLED_WAIT_MS} ms hold); the session opens again with them once they are listed`);
     this.#firstTurnLeft = left;
   }
 
