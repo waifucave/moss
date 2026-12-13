@@ -71,6 +71,12 @@ read; CI fetches them into a copy of the built tree to prove every row. The rest
   the libraries V8 links (ICU, abseil, libc++ and the others of the `v8` crate's repository), each printed once with the folders that carry it; and
   every crate's licence text once, with the crates that carry it and their copyright lines as the crates themselves print them. It lists Cargo.lock's
   crates for every platform, so it names a few that one platform's binary does not link.
+- What the generated file found beyond the crates: V8 carries ICU (Unicode-3.0 and the ICU licence's other parts), abseil, libc++ and libc++abi and libunwind and llvm-libc
+  (Apache-2.0 with the LLVM exception), highway, simdutf, dragonbox and fast_float (Apache-2.0, MIT or Boost), fp16 (MIT), and its own BSD-3-Clause texts
+  (`LICENSE.v8`, `LICENSE.fdlibm`, `LICENSE.strongtalk` and the `third_party` folders'). One text is more than a notice: **partition_alloc's `apple_apsl/LICENSE` is the Apple Public Source License 2.0**
+  (a file-level copyleft; it covers Apple's files in that folder, whose source is in the `v8` crate's repository named in
+  `licenses/deno-notices.txt`; whether this build links them is not shown by the licence texts, and nobody here changed them). 112 of the 1047 crates ship no
+  licence file at all (their `license` field is all they say, listed at the end of the notices file: permissive, MIT or Apache-2.0 or the like).
 - yt-dlp is given the program's path with `--js-runtimes deno:<path>`; the program is started by command line, never linked into MOSS.
 
 ## moss-ffmpeg v9.1-moss.1 (ffmpeg and ffprobe)

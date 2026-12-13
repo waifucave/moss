@@ -26,6 +26,8 @@ export const V8_LINKED = [
 ] as const;
 
 const LICENCE_FILE = /^(licen[sc]e|copying|unlicense|notice|copyright)([-._].*)?$/i;
+/** A source file that happens to be named like a licence file (V8's `copying-phase.cc`). */
+const SOURCE_FILE = /\.(c|cc|cpp|h|hh|hpp|rs|js|ts|py|go|mjs|cjs|s|asm)$/i;
 /** A folder that is never code a binary links, wherever it is in a tree. */
 const SKIPPED_FOLDER = /^(\.git|node_modules|test|tests|testing|fuzz|fuzzer|benchmarks?|examples?|docs?|samples?)$/i;
 
@@ -40,7 +42,7 @@ export function registryCrates(lock: string): Crate[] {
 
 /** The path of each licence file at the top of `dir` (names only). */
 export function licenceFilesIn(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && LICENCE_FILE.test(e.name)).map((e) => e.name).sort();
+  return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && LICENCE_FILE.test(e.name) && !SOURCE_FILE.test(e.name)).map((e) => e.name).sort();
 }
 
 /** Every licence file under `dir`, recursively (symlinks and the folders SKIPPED_FOLDER names are not entered), as paths relative to `dir`. */
@@ -50,7 +52,7 @@ export function licenceFilesUnder(dir: string, rel = ""): string[] {
     const r = rel === "" ? e.name : `${rel}/${e.name}`;
     if (e.isSymbolicLink()) continue;
     if (e.isDirectory()) { if (!SKIPPED_FOLDER.test(e.name)) out.push(...licenceFilesUnder(dir, r)); continue; }
-    if (e.isFile() && LICENCE_FILE.test(e.name)) out.push(r);
+    if (e.isFile() && LICENCE_FILE.test(e.name) && !SOURCE_FILE.test(e.name)) out.push(r);
   }
   return out;
 }

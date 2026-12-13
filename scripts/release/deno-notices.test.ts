@@ -28,6 +28,7 @@ function world() {
   put(join(reg, "nolicence-0.1.0", "Cargo.toml"), `[package]\nname = "nolicence"\nlicense = "MIT OR Apache-2.0"\n`);
   for (const f of V8_LINKED) put(join(v8, ...f.split("/"), "LICENSE"), f === "v8" ? "V8 BSD\n" : `licence of ${f}\n`);
   put(join(v8, "v8", "test", "LICENSE"), "a test's licence, never printed\n");
+  put(join(v8, "v8", "copying-phase.cc"), "// a source file named like a licence file\n");
   return { deno, registry: join(root, "registry"), v8, root };
 }
 
