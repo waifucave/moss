@@ -35,6 +35,7 @@ describe("MOSS's Screen card", () => {
   test("opening it only reads; Allow… asks once, and the line then says what macOS has given", async () => {
     const c = await card({ available: true, screenRecording: false, accessibility: false }, { available: true, screenRecording: true, accessibility: false });
     expect(c.calls).toEqual(["read"]);
+    expect(c.r.container.querySelector("h2")?.textContent).toBe("Screen viewing");
     expect(c.r.container.querySelector("[data-screen-state]")?.textContent).toBe("Screen Recording is off");
     await act(async () => { (c.r.container.querySelector("[data-screen-button]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 10)); });
     expect(c.calls.filter((x) => x === "ask")).toEqual(["ask"]);
