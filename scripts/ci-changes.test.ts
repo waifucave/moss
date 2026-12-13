@@ -366,6 +366,29 @@ describe("CI for the lanes", () => {
     expect(names.indexOf("Merges this run covers")).toBeLessThan(names.indexOf("Every job passed, or was not needed"));
   });
 
+  test("an upload is never a job's verdict, and a failed one is a warning and a summary line naming the artifact", () => {
+    type Step = { id?: string; name?: string; uses?: string; if?: string; shell?: string; "continue-on-error"?: boolean; env?: Record<string, string>; with?: Record<string, unknown>; run?: string };
+    let uploads = 0;
+    for (const [id, job] of Object.entries(ci.jobs)) {
+      const steps = ((job as Job & { steps?: Step[] }).steps ?? []);
+      steps.forEach((step, i) => {
+        if (!step.uses?.startsWith("actions/upload-artifact@")) return;
+        uploads++;
+        expect(step["continue-on-error"], `${id}: ${String(step.with?.name)}`).toBe(true);
+        expect(step.id, `${id}: ${String(step.with?.name)}`).toBeDefined();
+        // The step right after it says so when it failed: a warning and the artifact's name in the job's summary.
+        const say = steps[i + 1]!;
+        expect(say.if, `${id}: ${String(step.with?.name)}`).toBe(`\${{ !cancelled() && steps.${step.id}.outcome == 'failure' }}`);
+        expect(say.env?.ARTIFACT).toBe(String(step.with?.name));
+        expect(say.shell).toBe("bash");
+        expect(say.run).toContain("::warning title=artifact not kept::$ARTIFACT");
+        expect(say.run).toContain('>> "$GITHUB_STEP_SUMMARY"');
+      });
+    }
+    // Eleven upload steps in the file; machine-windows runs machine's steps (a YAML alias), so its two count again.
+    expect(uploads).toBe(13);
+  });
+
   test("the parity workflow and its scripts start the parity job (it runs on the core's Linux area)", () => {
     for (const f of [".github/workflows/parity.yml", "scripts/ci/parity/as-standard-user.ps1"]) expect(on([f]), f).toContain("corelinux");
     expect(ci.jobs["parity"]!.if).toContain("needs.changes.outputs.corelinux == 'true'");
