@@ -138,14 +138,14 @@ export const S = {
   // Levels.
   // Tools.
   toolsTitle: "What each tool may do",
-  toolsDetail: "Always allow means the tool runs without asking, whatever it is given. Always block refuses it with no card, and the bot is told you blocked it. Ask is the default: your computer's level decides, and a tool that only reads may run without a card. These hold for every bot on this computer. An always-allowed tool also runs in routines, and after its plugin is updated or edited.",
+  toolsDetail: "Always allow runs a tool without asking; Ask follows your computer's level; Always block refuses every use, and the bot is told. This holds for every bot on this computer.",
   toolsNone: "No plugin gives your bots tools yet.",
   toolsLoading: "Reading the tools…",
   toolAllow: "Always allow",
   toolAsk: "Ask",
   toolDeny: "Always block",
   toolsAll: "All tools",
-  toolsOfferedDetail: "Off hides a tool from every bot and agent and refuses any call to it. On demand holds it back until they look for it: MOSS Code's own agent loads it through Glossary. An agent with a tool search of its own, such as Claude Code, decides with that search. An agent with neither is given it from the start. Always on gives it to them from the start. This is separate from what a tool may do: a tool set to Always block is still offered, and is refused when it is called.",
+  toolsOfferedDetail: "Off hides a tool and refuses calls to it; On demand lets bots look it up when they need it; Always on gives it to them from the start. The plugin's own choice is marked default.",
   toolOffered: "Offered to bots and agents",
   toolOff: "Off",
   toolOnDemand: "On demand",
@@ -164,8 +164,11 @@ export const S = {
   toolTakeBackFor: (bot: string, tool: string) => `Take back ${bot}'s Always allow for ${tool}`,
   levels: "Approval level",
   levelsDetail: "What its bots may do without asking you first. A change raises a card for you to answer.",
+  levelsDetailFixed: "What its bots may do without asking you first.",
+  /** Under the levels when this window cannot change one: where it can be changed today. */
+  levelsElsewhere: "To change a level, open MOSS and go to Settings, then Approval level.",
   levelFor: (computer: string) => `${computer}'s level`,
-  levelAsked: (label: string) => `${label} asked for`,
+  levelAsked: (label: string) => `Asked for: ${label}`,
   // The language chooser.
   chooseLanguage: "Language",
   searchLanguages: "Find a language",

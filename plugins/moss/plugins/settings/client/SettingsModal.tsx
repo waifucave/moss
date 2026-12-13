@@ -153,8 +153,8 @@ function ToolsPage({ tools, onSet, onSetAvailability, onTakeBack, item }: { tool
   return (
     <>
       <h3 className="cl-settings__subhead">{S.toolsTitle}</h3>
-      <p className="cl-settings__note">{S.toolsDetail}</p>
       {tools.plugins.some((p) => p.tools.some((t) => t.availability !== undefined)) && <p className="cl-settings__note">{S.toolsOfferedDetail}</p>}
+      <p className="cl-settings__note">{S.toolsDetail}</p>
       {tools.plugins.length === 0 && <p className="cl-settings__note">{S.toolsNone}</p>}
       {tools.plugins.map((p) => {
         const every = p.tools.every((t) => t.permission === p.tools[0]!.permission) ? p.tools[0]!.permission : undefined;
@@ -553,7 +553,7 @@ function Page({ props }: { props: SettingsModalProps }) {
       return (
         <>
           <h3 className="cl-settings__subhead">{S.levels}</h3>
-          <p className="cl-settings__note">{S.levelsDetail}</p>
+          <p className="cl-settings__note">{props.onRequestLevel ? S.levelsDetail : S.levelsDetailFixed}</p>
           {values.levels.map((l) => {
             const name = (id: string) => values.levelOptions.find((o) => o.id === id)?.label ?? id;
             const asked = l.requested && l.requested !== l.level ? l.requested : undefined;
@@ -579,6 +579,7 @@ function Page({ props }: { props: SettingsModalProps }) {
               </Row>
             );
           })}
+          {!props.onRequestLevel && <p className="cl-settings__note">{S.levelsElsewhere}</p>}
         </>
       );
     case "devices":

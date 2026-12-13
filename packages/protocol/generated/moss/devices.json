@@ -2302,6 +2302,63 @@
                   "text": {
                     "type": "string",
                     "maxLength": 1000000
+                  },
+                  "approval": {
+                    "type": "object",
+                    "properties": {
+                      "callId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "tool": {
+                        "type": "string",
+                        "enum": [
+                          "Bash",
+                          "PowerShell"
+                        ]
+                      },
+                      "command": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "outcome": {
+                        "type": "string",
+                        "enum": [
+                          "allowed",
+                          "declined",
+                          "running",
+                          "finished",
+                          "stopped",
+                          "timed-out",
+                          "cut-off",
+                          "not-run",
+                          "lapsed"
+                        ]
+                      },
+                      "exitCode": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "stoppedBy": {
+                        "type": "string",
+                        "enum": [
+                          "bot",
+                          "pause"
+                        ]
+                      },
+                      "reason": {
+                        "type": "string",
+                        "maxLength": 300
+                      }
+                    },
+                    "required": [
+                      "callId",
+                      "tool",
+                      "command",
+                      "outcome"
+                    ]
                   }
                 },
                 "required": [

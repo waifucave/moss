@@ -108,7 +108,7 @@ describe("the gallery", () => {
   });
 
   test("every whole-window screen holds the sidebar; every tab's, the toggles, the conversation and the composer", () => {
-    expect(screenStories.length).toBe(40);
+    expect(screenStories.length).toBe(44);
     expect(M2_SCREENS).toHaveLength(15);
     expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(3);
     for (const story of screenStories) expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window .cl-sidebar`) !== null]).toEqual([story.id, true]);
@@ -148,6 +148,8 @@ describe("the gallery", () => {
   });
 
   test("no screen shows a bot's tab (MOSS Code's window has none); a code session has the terminal, the changes and the files (the owner's scope ruling)", () => {
+    const OWN_BAR = ["screen/own-panels-900", "screen/own-panels-other-900", "screen/own-panels-1440", "screen/own-panels-menu-1440"];
+    const OWN_PLUGIN_BUTTONS = ["Office", "Creative", "Mochi Maker", "Screen", "3D", "MOSS Editor"];
     const toggles = (story: Element) => [...story.querySelectorAll(".cl-window__toggles .cl-panel-toggles .cl-panel-toggle")].map((b) => b.getAttribute("aria-label"));
     for (const story of screenStories) {
       const frame = root!.querySelector(`[data-story="${story.id}"]`)!;
@@ -162,12 +164,17 @@ describe("the gallery", () => {
         expect([story.id, frame.querySelector('.cl-session[data-kind="coding"]')]).toEqual([story.id, null]);
       } else if (kind === "agent") {
         expect([story.id, toggles(frame)]).toEqual([story.id, ["Session", "Avatar"]]);
+      } else if (OWN_BAR.includes(story.id)) {
+        // The plugins' panel buttons beside the stock ones and the Avatar (all fit: this test has no layout; the pictures show the narrow bar).
+        const all = toggles(frame);
+        expect([story.id, all.filter((t) => !OWN_PLUGIN_BUTTONS.includes(t!))]).toEqual([story.id, ["Session", "Terminal", "Changes", "Files", "Avatar"]]);
+        expect([story.id, all.filter((t) => OWN_PLUGIN_BUTTONS.includes(t!)).sort()]).toEqual([story.id, [...OWN_PLUGIN_BUTTONS].sort()]);
       } else {
         expect([story.id, toggles(frame)]).toEqual([story.id, ["Session", "Terminal", "Changes", "Files", "Avatar"]]);
       }
     }
     const kinds = (k: string) => screenStories.filter((s) => root!.querySelector(`[data-story="${s.id}"] .cl-panel-toggles[data-kind="${k}"]`)).length;
-    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 33]);
+    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 37]);
   });
 
   test("the card-under-bar screen has a waiting card with more of the transcript after it", () => {

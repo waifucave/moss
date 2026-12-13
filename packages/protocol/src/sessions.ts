@@ -805,6 +805,10 @@ export const MessageDeliveryEvent = sessionEvent("message_delivery", {
   state: z.enum(["taken", "waiting", "not_delivered"]),
   why: utf16(500).optional(),
 });
+/** The `why` of a `message_delivery` `not_delivered` on the person's own message that their Stop kept from running (lead L10,
+ *  M18): it was still waiting in line, or it started the stopped turn and the model never took it. A client may show it as
+ *  "Not run"; one that prefixes "Not delivered: " still reads plainly. */
+export const STOPPED_BEFORE_RUN_WHY = "you pressed Stop before this ran";
 /** The field `turn_started` gains (lead L10, M6): the messages the turn starts with, by the seq of the event each was first
  *  shown as: the one that started it, then the notes that waited for it. Absent on a log written before it was (the turn then
  *  started with the oldest message waiting). */
@@ -841,8 +845,30 @@ export const RoutineResultEvent = sessionEvent("routine_result", {
   failed: z.boolean(),
   ...delivered,
 });
+/** How a bot's command that waited for the person stands (lead L10, M16): `allowed` (a command outside the sandbox the
+ *  person allowed; the bot runs it again itself), `declined`, `running` (the person allowed it and MOSS runs it in the
+ *  background), `finished` (it exited, with `exitCode`), `stopped` (`stoppedBy`: the bot's TaskStop, or the bots paused),
+ *  `timed-out`, `cut-off` (MOSS stopped while it ran), `not-run` (the person allowed it but it didn't start, `reason`
+ *  says why) and `lapsed` (an allowed command outside the sandbox not run again in time). */
+export const COMMAND_APPROVAL_OUTCOMES = ["allowed", "declined", "running", "finished", "stopped", "timed-out", "cut-off", "not-run", "lapsed"] as const;
+export const CommandApprovalOutcome = z.enum(COMMAND_APPROVAL_OUTCOMES);
+export type CommandApprovalOutcome = z.infer<typeof CommandApprovalOutcome>;
+/** A "Command approval" note's structured outcome (`NoteEvent.approval`), written by the core alone, so the window draws it
+ *  without reading the note's words. `command`: the command's first line, at most 200 characters. */
+export const CommandApprovalNote = z.object({
+  callId: utf16(128, 1),
+  tool: z.enum(["Bash", "PowerShell"]),
+  command: utf16(200),
+  outcome: CommandApprovalOutcome,
+  exitCode: z.number().int().optional(),
+  stoppedBy: z.enum(["bot", "pause"]).optional(),
+  /** Why an allowed command didn't run (`not-run`), in MOSS's own words. */
+  reason: utf16(300).optional(),
+});
+export type CommandApprovalNote = z.infer<typeof CommandApprovalNote>;
+
 /** A labelled note: a plugin's (`conversation.post`), a `turn.start` hook's, or the core's (servers added between
- *  compactions, §6.1). */
+ *  compactions, §6.1; a bot's command that waited for the person, with `approval`). */
 export const NoteEvent = sessionEvent("note", {
   from: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("plugin"), pluginId: AnyPluginId }),
@@ -851,6 +877,8 @@ export const NoteEvent = sessionEvent("note", {
   ]),
   label: utf16(120),
   text: utf16(100_000),
+  /** The core's "Command approval" note only: how the command stands. */
+  approval: CommandApprovalNote.optional(),
   ...delivered,
 });
 /** A message a plugin sends a bot: its `conversation.send` (with `conversation.post`), or an MCP Apps page's

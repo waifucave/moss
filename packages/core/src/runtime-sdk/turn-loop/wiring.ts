@@ -18,9 +18,12 @@ import type { CoreToolDef } from "./servers";
 export interface BotCoreToolsOptions {
   /** Lane D's bot side: `SendMessage` and `ListAgents` for one session. */
   side: { tools(sessionId: string): readonly CoreToolDef[] };
-  /** A background task of the session's that `TaskStop` stops by its id when no agent has it: on Windows the core's
-   *  background commands (`stopWindowsBackground`, lane WS7). Null: none has that id. */
+  /** A background task of the session's that `TaskStop` stops by its id when no agent has it: a command the person
+   *  allowed that MOSS runs in the background (bots/deferred-commands.ts), and on Windows the core's background commands
+   *  (`stopWindowsBackground`, lane WS7). Null: none has that id. */
   stopTask?: (ctx: BotSessionContext, id: string) => Promise<{ text: string; isError: boolean } | null>;
+  /** What `stopTask` reaches, for TaskStop's description (`AgentToolOptions.stopReaches`). */
+  stopReaches?: "background" | "approved";
   /** Lane K's agents: `Agent` and `TaskStop`. */
   agents?: {
     /** The manager, or a getter for one that comes up with the bot side (none yet: no Agent tool). */
@@ -50,6 +53,7 @@ export function botCoreTools(o: BotCoreToolsOptions): NonNullable<BotDriverDeps[
         botModel: () => ctx.current().model,
         ...(o.stopTask === undefined ? {} : {
           stopRuntimeTask: async (id: string) => (await o.stopTask!(ctx, id)) ?? { text: `TaskStop: none of your background agents or commands has the id ${id}`, isError: true },
+          ...(o.stopReaches === undefined ? {} : { stopReaches: o.stopReaches }),
         }),
         // Lane D's provider check: an agent on a provider the user didn't choose or allow for the bot asks first.
         ...(ctx.providerCheck === undefined ? {} : { checkModel: (model: string) => ctx.providerCheck!(model, origin()) }),

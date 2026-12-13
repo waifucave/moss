@@ -1131,7 +1131,33 @@ button.cl-window__title:hover {
   height: 100% !important;
 }
 
-/* The buttons of panels plugins add, after the stock ones; the overflow menu past three. */
+/* The buttons of panels plugins add, after the stock ones: one per plugin, a plugin with several panels opening a menu of them; the
+   plugins past the bar's room are in one overflow menu, a several-panel plugin's panels grouped under its name. */
+.cl-panel-toggle--menu {
+  gap: 0;
+}
+
+.cl-panel-toggle--menu .cl-panel-toggle__mark {
+  flex: none;
+  margin-left: -2px;
+}
+
+/* The bar clips what overflows it; an open menu under a button reaches past the bar's height. */
+.cl-window__bar:has([data-own-menu][aria-expanded="true"]) {
+  overflow: visible;
+}
+
+.cl-panel-toggles__group {
+  display: flex;
+  flex-direction: column;
+}
+
+.cl-panel-toggles__group-name {
+  padding: 6px 8px 2px;
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-label);
+}
+
 .cl-panel-toggle__image {
   width: 18px;
   height: 18px;

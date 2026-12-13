@@ -210,6 +210,15 @@ export function mainView(name: string, value: SealedValue): { value: SealedValue
 
 /** The start of the sentence a held command's card ends its reason with (the core's `CARD_SENTENCE`, bots/deferred-commands.ts). */
 const HELD_COMMAND_REASON = "The bot didn't wait for this";
+/** The label of the row a held command's card names its working folder in (the core's `FOLDER_ROW`): such a command runs by
+ *  itself once allowed (lane M16). A held command outside the sandbox has no such row: the bot runs it again itself. */
+const FOLDER_ROW = "Working folder";
+/** The line a held command's card carries at first look: one that runs by itself once allowed, and one outside the sandbox. */
+export const HELD_RUNS_NOTE = "The bot isn't waiting: allowing runs this once, in the background, and sends the bot what it printed.";
+export const HELD_RERUN_NOTE = "The bot isn't waiting: allowing sends it a message to run this once.";
+
+/** A row's value in a sealed rows field, by its label. */
+const rowOf = (v: SealedValue | undefined, label: string): string | undefined => (v?.type === "rows" ? v.rows.find((r) => r.label === label)?.value : undefined);
 
 /** The card's one line and preview, or undefined for a card that isn't a tool call this knows how to say. */
 export function summarize(card: { kind: string; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, botName?: string, home?: string): CardSummary | undefined {
@@ -306,10 +315,12 @@ export function summarize(card: { kind: string; fields: Readonly<Record<string, 
       const out: CardSummary = { ...base, verb: "run a command", shortened: false };
       // A bot's command the core held without making the bot wait: its card's reason says so at the end. The line that rides
       // with the ask says it at first look, since every field sits behind "Show everything" on a summarised card.
-      if (textOf(f.reason)?.includes(HELD_COMMAND_REASON) === true) out.note = "The bot isn't waiting: allowing sends it a message to run this once.";
+      const folder = rowOf(f.detail, FOLDER_ROW);
+      if (textOf(f.reason)?.includes(HELD_COMMAND_REASON) === true) out.note = folder !== undefined ? HELD_RUNS_NOTE : HELD_RERUN_NOTE;
       if (text !== undefined) {
         const h = head(text);
-        out.preview = { kind: "lines", lines: h.lines, hidden: h.hidden, mono: true };
+        // The folder it runs in, above the command, when the card names one.
+        out.preview = { kind: "lines", ...(folder !== undefined ? { label: `In ${shortenPath(underHome(folder, home))}` } : {}), lines: h.lines, hidden: h.hidden, mono: true };
         out.shortened = h.hidden > 0 || h.cut;
       }
       return out;

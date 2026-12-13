@@ -191,6 +191,9 @@ export function projectRecord(record: SessionRecord, opts: ProjectOptions): Wire
     case "driver": {
       // The core's records of the line (core-only, never sent as they are: `inputs_dropped` holds what other sessions are owed):
       // a fresh event of how the messages they name stand now.
+      // A command the person allowed, started in the background (bots/deferred-commands.ts): the person's note that it runs. The
+      // bot is told nothing until it ends.
+      if (record.event.type === APPROVED_RUN_STARTED_EVENT) return approvedRunNote(record.event, envelope);
       if (record.event.type === INPUTS_DROPPED_EVENT || record.event.type === INPUTS_WITHDRAWN_EVENT) {
         const messages = messageSeqs(record.event["orders"]);
         if (messages === undefined) return undefined;
@@ -207,6 +210,19 @@ export function projectRecord(record: SessionRecord, opts: ProjectOptions): Wire
       return out;
     }
   }
+}
+
+/** The core's record that a command the person allowed started (`command_approval_started`, written by
+ *  bots/deferred-commands.ts, which names it), shown as the person's "Command approval" note with its outcome. A record
+ *  missing what the note shows is left out. */
+export const APPROVED_RUN_STARTED_EVENT = "command_approval_started";
+function approvedRunNote(event: Record<string, unknown>, envelope: Pick<WireEvent, "seq" | "sessionId" | "ts">): WireEvent | undefined {
+  const { callId, tool, command } = event;
+  if (typeof callId !== "string" || callId === "" || (tool !== "Bash" && tool !== "PowerShell") || typeof command !== "string") return undefined;
+  return {
+    type: "note", ...envelope, from: { kind: "core" }, label: "Command approval", text: "You allowed this command; it is running.",
+    approval: { callId: callId.slice(0, 128), tool, command: command.slice(0, 200), outcome: "running" },
+  };
 }
 
 /** The event an input record (not one put back in line) is first shown as. */
@@ -246,9 +262,12 @@ function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope:
     case "note":
       return { type: "note", ...envelope, from: input.by, label: input.label, text: input.text };
     case "notice":
-      return { type: "note", ...envelope, from: { kind: "core" }, label: input.label, text: input.text };
+      return { type: "note", ...envelope, from: { kind: "core" }, label: input.label, text: input.text, ...(input.approval === undefined ? {} : { approval: input.approval }) };
     case "task":
-      return { type: "note", ...envelope, from: { kind: "core" }, label: input.status === "event" ? "Background task event" : `Background task ${input.status}`, text: input.text };
+      return {
+        type: "note", ...envelope, from: { kind: "core" }, label: input.label ?? (input.status === "event" ? "Background task event" : `Background task ${input.status}`), text: input.text,
+        ...(input.approval === undefined ? {} : { approval: input.approval }),
+      };
   }
   return undefined;
 }

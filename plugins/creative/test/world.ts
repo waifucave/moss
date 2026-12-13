@@ -3,7 +3,7 @@
 import { acceptChannels, type FilePickResult } from "@waifucave/moss-plugin-sdk";
 import { fakeApi, fakeFiles as fakeSdkFiles, fakePiecedWrites, fakeStreams } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { PanelController } from "../client/controller";
-import { PdfEditor, VectorEditor, type BaseEditor } from "../client/editor";
+import { FigEditor, PdfEditor, VectorEditor, type BaseEditor } from "../client/editor";
 import { Frames } from "../host/frames";
 import { servePanel } from "../host/index";
 import { runTool, type ToolDeps } from "../host/tools";
@@ -14,9 +14,11 @@ const dec = new TextDecoder();
 export const pdfFile = (text: string) => enc.encode(`%PDF-1.4\n${text}`);
 export const svgFile = (text: string) => enc.encode(`<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg">${text}</svg>`);
 export const rawFile = (text: string) => enc.encode(text);
+/** A .figcraft or a .fig as the editor writes them: a ZIP archive (its first bytes), here holding the text. */
+export const zipFile = (text: string) => enc.encode(`PK\x03\x04${text}`);
 export const textOf = (b: Uint8Array | undefined): string | undefined => (b === undefined ? undefined : dec.decode(b));
 /** The content a fake keeps of a file: whatever follows the magic or the svg tag. */
-const contentOf = (b: Uint8Array): string => dec.decode(b).replace(/^%PDF-1\.4\n/, "").replace(/^<\?xml[^>]*\?><svg[^>]*>/, "").replace(/<\/svg>$/, "");
+const contentOf = (b: Uint8Array): string => dec.decode(b).replace(/^PK\x03\x04/, "").replace(/^%PDF-1\.4\n/, "").replace(/^<\?xml[^>]*\?><svg[^>]*>/, "").replace(/<\/svg>$/, "");
 
 interface Doc { id: number; title: string; content: string; dirty: boolean }
 export type Mode = "shown" | "ignore";
@@ -220,6 +222,127 @@ export class FakePdf extends FakeBase {
   }
 }
 
+export class FakeFig extends FakeBase {
+  calls: string[] = [];
+  /** The name a .fig or a .json lands under (the editor names a document by what the file holds). */
+  nameless = "Untitled";
+  /** The document's file name as the editor's own Save names it (a Save of the file the host opened). */
+  saves = 0;
+  /** An editor that gives no id in its report. */
+  noId = false;
+  /** `file.close` leaves a document with unsaved work open (as the real one asks the person). */
+  #saveSeq = 0;
+  /** The save ids the host has confirmed. */
+  confirmed: string[] = [];
+  /** An editor whose `file.markSaved` doesn't clear the unsaved flag. */
+  markSavedWorks = true;
+  /** Whether the editor opens a file sent as its host message (`figcraft:open`); off: only its own `openFile` does. */
+  viaEvent = true;
+  /** The host message opens its file late: only when the editor next lists its documents (after its wait for it has run out). */
+  landOnNextList = false;
+  #held?: { name: string; bytes: Uint8Array };
+  #landHeld(): void {
+    const h = this.#held;
+    if (h === undefined) return;
+    this.#held = undefined;
+    this.add(h.name.endsWith(".figcraft") ? h.name.replace(/\.figcraft$/i, "") : this.nameless, contentOf(h.bytes));
+  }
+  #land(name: string, bytes: Uint8Array): void {
+    const ext = name.slice(name.lastIndexOf(".") + 1).toLowerCase();
+    this.landed(ext === "figcraft" ? name.replace(/\.figcraft$/i, "") : this.nameless, bytes);
+  }
+  constructor(app: CreativeApp, canvas: HTMLCanvasElement) {
+    super(app, canvas);
+    canvas.addEventListener("figcraft:open", (e) => {
+      const d = (e as CustomEvent).detail as { name: string; bytes: Uint8Array };
+      if (this.landOnNextList) this.#held = d;
+      else if (this.viaEvent) this.#land(d.name, d.bytes);
+    });
+    canvas.addEventListener("figcraft:saved", (e) => {
+      const id = String(((e as CustomEvent).detail as { id?: unknown }).id);
+      this.confirmed.push(id);
+      const d = this.shown;
+      if (d !== undefined && this.#waiting === id) {
+        d.dirty = false;
+        this.#waiting = undefined;
+        canvas.dispatchEvent(new CustomEvent("figcraft:dirty", { detail: { dirty: false } }));
+      }
+    });
+    (globalThis as Record<string, unknown>)[app.id] = this.api();
+  }
+  #waiting?: string;
+  /** The person's Ctrl/Cmd+S: the editor hands the file over with an id and keeps the document unsaved until the host confirms. */
+  pressSave(o: { name?: string; saveAs?: boolean } = {}): string {
+    const d = this.shown!;
+    const id = `save-${++this.#saveSeq}`;
+    this.#waiting = id;
+    this.saves++;
+    this.canvas.dispatchEvent(new CustomEvent("figcraft:save", { detail: { name: o.name ?? `${d.title}.figcraft`, saveAs: o.saveAs ?? false, id, bytes: zipFile(d.content).buffer } }));
+    return id;
+  }
+  /** A copy or an export the editor hands over by itself (no id): never the person's save. */
+  emitExport(name: string): void {
+    this.canvas.dispatchEvent(new CustomEvent("figcraft:save", { detail: { name, saveAs: false, bytes: zipFile("x").buffer } }));
+  }
+  api() {
+    const b64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
+    const execute = async (command: string, params: Record<string, unknown> = {}): Promise<unknown> => {
+      this.calls.push(command);
+      const d = this.shown;
+      if (command === "doc.list") this.#landHeld();
+      if (command === "doc.list") return this.docs.map((x) => ({ ...(this.noId ? {} : { id: x.id }), name: x.title, dirty: x.dirty }));
+      if (command === "file.close") {
+        if (d === undefined) throw new Error("no document is open");
+        if (!d.dirty) this.removeShown();
+        return {};
+      }
+      if (command === "file.save") throw new Error("command `file.save` is not available right now: the file has no path yet: pass `path`");
+      if (command === "file.saveAs") {
+        if (d === undefined) throw new Error("no document is open");
+        if (params.data !== true) throw new Error("command `file.saveAs` is not available right now: pass `path`");
+        const bytes = zipFile(d.content);
+        return { bytes: bytes.length, data: b64(bytes), name: `${d.title}.figcraft` };
+      }
+      if (command === "file.export") {
+        if (d === undefined) throw new Error("no document is open");
+        const f = String(params.format);
+        const bytes = f === "png" ? Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]) : f === "svg" ? svgFile(d.content) : f === "pdf" ? pdfFile(d.content) : zipFile(d.content);
+        return { data: b64(bytes), format: f, warnings: [] };
+      }
+      if (command === "file.markSaved") {
+        if (this.markSavedWorks && d !== undefined) {
+          d.dirty = false;
+          canvas().dispatchEvent(new CustomEvent("figcraft:dirty", { detail: { dirty: false } }));
+        }
+        return { saved: true };
+      }
+      if (command === "shape.rectangle") {
+        if (d === undefined) throw new Error("no document is open");
+        if (params.x === undefined) throw new Error("invalid parameters for `shape.rectangle`: missing number `x`");
+        this.edit(`<rect x="${String(params.x)}"/>`);
+        canvas().dispatchEvent(new CustomEvent("figcraft:dirty", { detail: { dirty: true } }));
+        return { id: 5 };
+      }
+      return {};
+    };
+    const canvas = () => this.canvas;
+    return {
+      execute,
+      request: async (method: string) => { throw new Error(`unknown method \`${method}\``); },
+      commands: async () => ["file.new", "file.saveAs", "file.export", "shape.rectangle"],
+      docInspect: async () => {
+        this.#landHeld();
+        const d = this.shown;
+        if (d === undefined) return { documents: 0 };
+        return { ...(this.noId ? {} : { id: d.id }), name: d.title, path: null, dirty: d.dirty, pages: [], colorProfile: "srgb" };
+      },
+      uiInspect: async () => ({ documents: this.docs.length }),
+      screenshot: async () => ({ data: "iVBORw0KGgo=", format: "png", width: 1, height: 1 }),
+      openFile: async (name: string, bytes: Uint8Array) => { this.calls.push(`openFile ${name}`); this.#land(name, bytes); return { index: this.docs.length }; },
+    };
+  }
+}
+
 /** The disk the host half reads and writes (the pieced-write fake). */
 export function disk(initial: Record<string, Uint8Array>) {
   const store = new Map(Object.entries(initial));
@@ -245,7 +368,7 @@ export interface World {
   app: CreativeApp;
   ctl: PanelController;
   editor: BaseEditor;
-  craft: FakeVector | FakePdf;
+  craft: FakeVector | FakePdf | FakeFig;
   fs: ReturnType<typeof disk>;
   frames: Frames;
   picks: { save?: FilePickResult; open?: { name: string; token: string; size: number } };
@@ -253,7 +376,7 @@ export interface World {
 }
 
 /** A panel (real controller and editor) and the host half (real frames and tools), joined by a fake channel. */
-export async function world(appId: AppId, files: Record<string, Uint8Array>, o: { needsInput?: boolean; nudgeMs?: number; reload?: () => void; keepReplyMs?: number } = {}): Promise<World> {
+export async function world(appId: AppId, files: Record<string, Uint8Array>, o: { needsInput?: boolean; nudgeMs?: number; reload?: () => void; keepReplyMs?: number; eventMs?: number } = {}): Promise<World> {
   const app = appById(appId)!;
   const streams = fakeStreams();
   const fs = disk(files);
@@ -269,9 +392,9 @@ export async function world(appId: AppId, files: Record<string, Uint8Array>, o: 
     if (frames.add(ch, meta ?? ch.meta) !== undefined) servePanel(ch, () => fs);
   });
   const picks: World["picks"] = {};
-  const opts = { confirmMs: 700, pollMs: 5, watchMs: 0, startMs: 700, nudgeMs: o.nudgeMs ?? 10, ...(o.reload !== undefined ? { reload: o.reload } : {}) };
-  const editor = appId === "vectorcraft" ? new VectorEditor(app, document, opts) : new PdfEditor(app, document, opts);
-  const craft = appId === "vectorcraft" ? new FakeVector(app, editor.canvas) : new FakePdf(app, editor.canvas);
+  const opts = { confirmMs: 700, pollMs: 5, watchMs: 0, startMs: 700, nudgeMs: o.nudgeMs ?? 10, eventMs: o.eventMs ?? 150, ...(o.reload !== undefined ? { reload: o.reload } : {}) };
+  const editor = appId === "vectorcraft" ? new VectorEditor(app, document, opts) : appId === "figcraft" ? new FigEditor(app, document, opts) : new PdfEditor(app, document, opts);
+  const craft = appId === "vectorcraft" ? new FakeVector(app, editor.canvas) : appId === "figcraft" ? new FakeFig(app, editor.canvas) : new FakePdf(app, editor.canvas);
   if (craft instanceof FakePdf && o.needsInput === true) craft.needsInput = true;
   const api = fakeApi({
     pluginId: "creative",
@@ -280,7 +403,7 @@ export async function world(appId: AppId, files: Record<string, Uint8Array>, o: 
       list: async () => [], fetch: async () => ({ base: "x" }),
       read: (async () => { throw new Error("no read"); }) as never,
       program: (async () => { throw new Error("no program"); }) as never,
-      import: (async () => ({ default: async () => void (appId === "pdfcraft" ? editor.canvas.dispatchEvent(new Event(`${appId}:ready`)) : undefined) })) as never,
+      import: (async () => ({ default: async () => void (appId !== "vectorcraft" ? editor.canvas.dispatchEvent(new Event(`${appId}:ready`)) : undefined) })) as never,
     },
     host: { call: async () => ({ ok: true }) as never, on: () => () => undefined },
     streams: streams.frame(),

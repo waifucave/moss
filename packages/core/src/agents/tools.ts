@@ -42,6 +42,10 @@ export interface AgentToolOptions {
   /** The runtime's own `TaskStop`, which this one hides (A-M3's `shadowBuiltins`): a task id that names none of the
    *  bot's agents is passed on to it, so the bot's background commands and monitors still stop. */
   stopRuntimeTask?: (taskId: string) => Promise<{ text: string; isError: boolean }>;
+  /** What `stopRuntimeTask` reaches, for TaskStop's description: `background`, the bot's background commands and monitors
+   *  too (Windows, where the core runs them); `approved`, only a command the person allowed that MOSS runs in the
+   *  background (macOS and Linux, where the runtime's own background commands are not stopped through it). */
+  stopReaches?: "background" | "approved";
   /** Whether the bot may start an agent on `model` (lane D's provider check, #311 S1): a provider the user didn't
    *  choose or allow for the bot asks the user first, and a no refuses the call. */
   checkModel?: (model: string) => Promise<{ ok: true } | { ok: false; reason: string }>;
@@ -242,9 +246,11 @@ export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, op
     },
     {
       name: "TaskStop",
-      description: opts.stopRuntimeTask
-        ? "Stop one of your background agents by its session id (it is cancelled, its process ends, and you get its task notification), or one of your background commands or monitors by its task id."
-        : "Stop one of your background agents by its session id: it is cancelled, its process ends, and you get its task notification.",
+      description: !opts.stopRuntimeTask
+        ? "Stop one of your background agents by its session id: it is cancelled, its process ends, and you get its task notification."
+        : opts.stopReaches === "approved"
+          ? "Stop one of your background agents by its session id (it is cancelled, its process ends, and you get its task notification), or, by its task id, a command the person allowed that MOSS is running for you in the background. It doesn't stop your own background Bash commands or monitors."
+          : "Stop one of your background agents by its session id (it is cancelled, its process ends, and you get its task notification), or one of your background commands or monitors by its task id.",
       inputSchema: {
         type: "object",
         properties: {

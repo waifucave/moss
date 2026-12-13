@@ -256,4 +256,61 @@ darwinDescribe("a host of its own that runs programs", () => {
       opened.close();
     }
   }, 90_000);
+  test("a host that declares programs: { picks: \"files\" } keeps its process across a pick (an open and a Save as), its program can't read the picked file, and one that declares true is replaced as before", async () => {
+    const home = temp("cf-progs-files-");
+    const userHome = temp("cf-progs-files-user-");
+    const movies = join(userHome, "Movies");
+    mkdirSync(movies, { recursive: true });
+    const clip = join(movies, "clip.txt");
+    const saveTo = join(movies, "export.txt");
+    writeFileSync(clip, "the picked clip");
+    plugin(home, "viafiles", { process: "own", programs: { picks: "files" } });
+    plugin(home, "fenced", { process: "own", programs: true });
+    const broker = new FakeApprovalBroker({ clock: new FakeClock() });
+    const secrets = new MemorySecretStore();
+    const opened = await openPluginRegistry({ mossHome: home, os: "macos", broker, secrets, settleMs: 50 });
+    const grants = new PluginGrants({ mossHome: home, userHome });
+    const ph = await startPluginHost({ home, computer: "Studio", registry: opened.registry, secrets, userHome, picked: (id) => grants.fencePaths(id) });
+    const changed: Promise<void>[] = [];
+    const off = grants.watch((id) => void changed.push(ph.picksChanged(id)));
+    try {
+      for (const id of ["viafiles", "fenced"]) {
+        const { card } = await opened.registry.installed(id, "app");
+        const shown = broker.cards().find((c) => c.id === card)!;
+        await broker.answer(card!, { optionId: "approve", hash: shown.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card!)!, input: "click", at: Date.now() }, ...((shown.children ?? []).some((c) => c.checked) ? { children: shown.children!.filter((c) => c.checked).map((c) => c.id) } : {}) }, { role: "app" });
+        await approved(opened.registry, id);
+      }
+      const cat = (id: string, path: string) => ph.host.invoke<{ code: number; out: string; err: string }>({ pluginId: id, handler: "cat", args: { path }, caller: USER });
+      const pid = (id: string) => ph.host.invoke<number>({ pluginId: id, handler: "pid", args: null, caller: USER });
+      const files0 = await pid("viafiles");
+      const fenced0 = await pid("fenced");
+      // The person picks the clip to open and a file to save to, for both plugins.
+      const tokens = { viafiles: ["11111111", "41111111"], fenced: ["51111111", "61111111"] } as const;
+      for (const id of ["viafiles", "fenced"] as const) {
+        grants.add({ pluginId: id, token: `grant:${tokens[id][0]}-2222-4333-8444-555555555555`, path: clip, kind: "file", access: "read" });
+        grants.add({ pluginId: id, token: `grant:${tokens[id][1]}-2222-4333-8444-555555555555`, path: saveTo, kind: "file", access: "write" });
+      }
+      await Promise.all(changed.splice(0));
+      // The one that reaches picks through files.* is the same process: nothing replaced it, and it started no later than before.
+      expect(await pid("viafiles")).toBe(files0);
+      expect(ph.host.status("viafiles").state).toBe("running");
+      // Its program doesn't read the picked file: the fence holds none of the user's picks (an ordinary refusal).
+      const refused = await cat("viafiles", clip);
+      expect(refused.code).not.toBe(0);
+      expect(refused.code).not.toBe(-1);
+      expect(refused.out).toBe("");
+      // The one that declares true is replaced as before and reads the pick.
+      expect(await pid("fenced")).not.toBe(fenced0);
+      expect(await cat("fenced", clip)).toMatchObject({ code: 0, out: "the picked clip" });
+      // A pick taken back changes nothing for the first either.
+      grants.remove("viafiles", "grant:11111111-2222-4333-8444-555555555555");
+      await Promise.all(changed.splice(0));
+      expect(await pid("viafiles")).toBe(files0);
+      expect(ph.host.status("viafiles").crashes ?? 0).toBe(0);
+    } finally {
+      off();
+      await ph.close();
+      opened.close();
+    }
+  }, 90_000);
 });

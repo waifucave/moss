@@ -154,3 +154,11 @@ export const OPEN_MAX = 128 * 1024 * 1024 - 64 * 1024;
 export const PENDING_OPEN_MS = 10 * 60_000;
 /** One piece of a host read. */
 export const READ_PIECE = 1024 * 1024;
+
+/** The command-line program downloads (the manifest's `<app id>-cli-<platform>`), by name: their archives' sizes in bytes, for the
+ *  card that asks before one is fetched. A test holds them equal to the manifest's. */
+export const CLI_SIZES: Record<string, number> = {
+  "wordcraft-cli-darwin-arm64": 120870652, "wordcraft-cli-linux-x64": 173578039, "wordcraft-cli-linux-arm64": 167189607, "wordcraft-cli-windows-x64": 174731870,
+  "gridcraft-cli-darwin-arm64": 21049868, "gridcraft-cli-linux-x64": 63805153, "gridcraft-cli-linux-arm64": 61259583, "gridcraft-cli-windows-x64": 63113797,
+  "deckcraft-cli-darwin-arm64": 96301900, "deckcraft-cli-linux-x64": 111511787, "deckcraft-cli-linux-arm64": 108231120, "deckcraft-cli-windows-x64": 111137479,
+};

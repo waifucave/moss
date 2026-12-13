@@ -875,7 +875,7 @@ export class PluginMcp {
   takeFirstTurnLeft(): string[] {
     const ids = this.#firstTurnLeft;
     this.#firstTurnLeft = [];
-    const unlisted = new Set(this.#bundledUnlisted().map((x) => x.pluginId));
+    const unlisted = new Set(this.#bundledLeft());
     return ids.filter((id) => unlisted.has(id)).map((id) => {
       const name = this.#o.registry.get(id)?.manifest?.name;
       return typeof name === "string" ? name : name?.en ?? id;
@@ -914,24 +914,44 @@ export class PluginMcp {
   /** The first turn after a start: waits, at most `boundMs`, until every bundled server is listed, then goes ahead and says so once.
    *  The plugins still unlisted when it goes ahead are kept for `takeFirstTurnLeft`. */
   async #bundledFirstTurn(boundMs: number, signal?: AbortSignal): Promise<void> {
-    if (this.#closed || boundMs <= 0 || this.#bundledUnlisted().length === 0) return;
+    if (this.#closed) return;
     // A server not wanted yet (the first refresh has not run) starts listing now; one already listing is joined.
     if (this.#bundledUnlisted().some(({ key }) => !this.#want.has(key))) this.refresh().catch((err: unknown) => this.#o.log?.(`plugin MCP: the first turn's listing failed: ${err instanceof Error ? err.message : String(err)}`));
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let offs: Unsubscribe[] = [];
-    await new Promise<void>((resolve) => {
-      const check = () => { if (this.#closed || this.#bundledUnlisted().length === 0) resolve(); };
-      offs = [this.#listingWatchers.add(check)];
-      if (signal?.aborted) return resolve();
-      signal?.addEventListener("abort", () => resolve(), { once: true });
-      timer = setTimeout(resolve, boundMs);
-    });
-    clearTimeout(timer);
-    for (const off of offs) off();
+    // The hold, with what is left of the bound: none when the waits before it used the bound up (a slow start), and none when no bundled
+    // server is still listing (one still starting had its own wait, `#startingSettled`).
+    if (boundMs > 0 && this.#bundledUnlisted().length > 0) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let offs: Unsubscribe[] = [];
+      await new Promise<void>((resolve) => {
+        const check = () => { if (this.#closed || this.#bundledUnlisted().length === 0) resolve(); };
+        offs = [this.#listingWatchers.add(check)];
+        if (signal?.aborted) return resolve();
+        signal?.addEventListener("abort", () => resolve(), { once: true });
+        timer = setTimeout(resolve, boundMs);
+      });
+      clearTimeout(timer);
+      for (const off of offs) off();
+    }
     if (signal?.aborted || this.#closed) return;
-    const left = [...new Set(this.#bundledUnlisted().map((x) => x.pluginId))];
-    if (left.length > 0) this.#o.log?.(`plugin MCP: the first turn after the start went ahead without the tools of ${left.join(", ")} (not listed after ${MCP_FIRST_TURN_BUNDLED_WAIT_MS} ms); the session opens again with them once they are listed`);
+    // Whatever cut the hold short, the turn goes ahead without these tools, and is told so (the line here, the note for its session).
+    const left = this.#bundledLeft();
+    if (left.length > 0) this.#o.log?.(`plugin MCP: the first turn after the start went ahead without the tools of ${left.join(", ")} (not listed within the first turn's ${MCP_FIRST_TURN_BUNDLED_WAIT_MS} ms hold); the session opens again with them once they are listed`);
     this.#firstTurnLeft = left;
+  }
+
+  /** The bundled plugins a first turn goes without: those with a server here that holds no listing, still listing or not yet asked
+   *  (`#bundledUnlisted`), or refused while the host still reports the plugin as starting. */
+  #bundledLeft(): string[] {
+    const ids = new Set(this.#bundledUnlisted().map((x) => x.pluginId));
+    for (const [key, c] of this.#want) {
+      if (this.#listed.has(key) || !this.#failed.has(key) || ids.has(c.pluginId)) continue;
+      const record = this.#o.registry.get(c.pluginId);
+      if (record === undefined || !isBundledMoss(record) || record.enabled === false) continue;
+      let state: string | undefined;
+      try { state = this.#o.host.status?.(c.pluginId)?.state; } catch { state = undefined; }
+      if (state === "starting") ids.add(c.pluginId);
+    }
+    return [...ids];
   }
 
   /** Servers this computer serves that hold no listing, whose plugin the host says is starting (`HostedState`). */

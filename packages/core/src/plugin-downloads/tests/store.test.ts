@@ -718,7 +718,7 @@ describe("downloads.program", () => {
     await api["downloads.fetch"]!(ctxWith("office", { tool: d }, RUNS), ["tool"]);
     // Only a process of its own with `programs`.
     const refusals = [await program(undefined, ["tool", "bin/tool"]), await program({ process: "own" }, ["tool", "bin/tool"]), await program({ programs: true }, ["tool", "bin/tool"])];
-    for (const r of refusals) expect(r).toBe(`office's host half doesn't run programs: its manifest's host needs "process": "own" and "programs": true`);
+    for (const r of refusals) expect(r).toBe(`office's host half doesn't run programs: its manifest's host needs "process": "own" and "programs": true (or { "picks": "files" })`);
     const before = statSync(join(s.filesFolder("office", "tool", d), "bin", "tool")).mode & 0o777;
     const got = (await api["downloads.program"]!(ctxWith("office", { tool: d }, RUNS), ["tool", "bin/tool"])) as { path: string; dir: string };
     const dir = realpathSync(s.filesFolder("office", "tool", d));
