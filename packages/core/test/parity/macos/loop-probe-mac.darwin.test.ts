@@ -76,5 +76,11 @@ describe("the macOS readers", () => {
       expect(macVerdict(hello(null, [], 0), 0, 3).red).toBe(true);
       expect(macVerdict(hello(900, [], 0.1), 0, 3)).toMatchObject({ red: false, printed: false });
     });
+    test("a slow hello whose main thread was never read is printed, not counted as a wait", () => {
+      const v = macVerdict(hello(2_019, [], 0.38), 37.5, 3);
+      expect(v).toMatchObject({ red: false, printed: true });
+      expect(v.why).toContain("no state read");
+      expect(macVerdict(hello(6_000, [], 0.1), 1, 3)).toMatchObject({ red: false, printed: true });
+    });
   });
 });
