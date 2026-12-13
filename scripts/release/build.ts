@@ -103,7 +103,7 @@ import { declaredExecutables, declaredHelpers, executableEntitlementProblems, he
 import {
   authenticodeCommand, authenticodeProblems, buildCommitFile, channelArgs, checkCoreFeed, checkoutCommit, checkUpdateInfo, codesignArgs, codesignDmgArgs, CORE_TARGET, entitlementsIn,
   expectedArtifacts, feedFile, formatUpdateInfo, identityTeam, parseEntitlementKeys, writeBuildCommit,
-  notarizeArgs, parseChannel, parseCodesignDisplay, parseUpdateInfo, refreshEntry, RESOURCE_BINARIES, signatureProblems, codesignDevArgs, teamRequirement,
+  notarizeArgs, notarizeStep, parseChannel, parseCodesignDisplay, parseUpdateInfo, refreshEntry, RESOURCE_BINARIES, signatureProblems, codesignDevArgs, teamRequirement,
   checkPluginBunFeed, checkPluginsFeed, writeCoreAssets, writePluginBunAssets, writePluginsAssets, writeServedCopies, type Channel,
 } from "./lib";
 import { coreFeedFile, pluginBunFeedFile, pluginsFeedFile } from "../../packages/update-feed/src/index";
@@ -812,7 +812,15 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
         const dmgName = `${app.artifact}-${version}.dmg`;
         const dmg = join(outDir, dmgName);
         must(`sign ${app.product}'s dmg`, codesignDmgArgs(dmg, process.env.MOSS_MAC_IDENTITY!), outDir);
-        must(`notarize ${app.product}'s dmg`, notarizeArgs(dmg, process.env.APPLE_KEYCHAIN_PROFILE!), outDir);
+        // The notary's verdict read, never assumed from an exit status: a refusal prints the files its log names, a dropped
+        // network or a wait past NOTARY_WAIT a plain line, and the build stops (lib.ts `notarizeStep`).
+        console.log(`release/build: notarize ${app.product}'s dmg…`);
+        const notarized = notarizeStep(`${app.product}'s dmg`, dmg, process.env.APPLE_KEYCHAIN_PROFILE!, (cmd) => run(cmd, outDir));
+        if (!notarized.ok) {
+          for (const l of notarized.lines) console.error(`release/build: notary: ${l}`);
+          throw new Error(`notarize ${app.product}'s dmg failed`);
+        }
+        console.log(`release/build: notarize ${app.product}'s dmg: Accepted (submission ${notarized.id})`);
         must(`staple ${app.product}'s dmg`, ["xcrun", "stapler", "staple", dmg], outDir);
         // The staple changed the dmg's bytes: its entry in each update file is measured again.
         for (const f of readdirSync(outDir).filter((n) => n.endsWith("-mac.yml"))) {

@@ -1,13 +1,22 @@
 #!/bin/bash
 # An owner's try, in one command, on the owner's Mac, from a clean checkout of the try's commit (int/try's head):
 #
-#   scripts/try/run.sh <commit> <out folder> [--runs N] [--cold-start N] [--work <dir>]
+#   scripts/try/run.sh <commit> <out folder> [--runs N] [--cold-start N] [--work <dir>] [--notarize] [--plan]
 #
 #   1. the real build: `release/build.ts --sign --no-notarize` (Developer ID signed and hardened, never notarized or
 #      stapled, no update files, BUILD-COMMIT marked sign-only) into apps/desktop/out/sign-only: BOTH apps of the release
 #      (lane PK), MOSS Code and MOSS. Their dmgs and zips (MOSS-Code-*, MOSS-*), BUILD-COMMIT and SHA256SUMS are copied to
 #      the out folder.
-#   2. its static checks (scripts/try/verify.sh --sign-only, on a copy) into <out>/verify.txt.
+#      With --notarize (only on the owner's word: it submits to Apple under his account) the release's own build instead:
+#      `release/build.ts --sign` with APPLE_KEYCHAIN_PROFILE=norma-notary (the profile his login keychain keeps), each app
+#      and each dmg notarized and stapled, the update files written, into apps/desktop/out/dist, which must be empty
+#      before (the build empties it first, and an unpublished release may sit there) and is removed at the end. When the
+#      notary refuses a submission, the build stops and the try prints the files the notary's log names
+#      (scripts/try/notary-failure.ts); a dropped network or no answer in time is a plain line; the try stops there.
+#      The dmgs' submissions (release/build.ts) wait an hour at most; each app's own, electron-builder's, waits with no
+#      limit it lets us set: a queue that never answers is stopped by hand (Ctrl-C), and nothing has been published.
+#   2. its static checks (scripts/try/verify.sh --sign-only, on a copy; with --notarize the full checks: Gatekeeper's
+#      verdict and the staples) into <out>/verify.txt.
 #   3. the test twin: the same commit as `release/build.ts --test-build` (apps/desktop/out/test-build): both apps.
 #   4. the packaged acceptance on the twin pair (`--app` MOSS Code, `--moss-app` MOSS: the `moss` unit runs the packaged
 #      MOSS), N times (default 3), each under the keychain-prompt watchdog
@@ -30,22 +39,24 @@
 #   --build-only is the quick install's build (the owner, 2026-11-22: small look and text changes need no two-hour try):
 #   1 and 2 only (the signed real build and its static checks); no test twin, no packaged run, no upgrade pair. What it
 #   does not prove is said in its summary; GitHub's run of the same commit from source is the tests' judge.
+#   --plan prints what the try would run (the real build's arguments, its notary profile, its folder, verify's mode, the
+#   twin and the runs) and exits before anything is built, locked or checked.
 #   6. the per-step table (each run's status per step; a step the script can't drive on a packaged app is shown NOT
 #      RUN ON PACKAGED with its reason), the upgrade pair's two tables, and how long each stage took, printed and kept
 #      in <out>/SUMMARY.txt.
 #
-# Nothing is published, uploaded or notarized, and nothing is opened: the real build is never launched, the twin runs
-# headless from copies started by their binary path (never `open`), each copy is unregistered from Launch Services
-# and deleted, and the script reports that none stays registered. It stops at once if a keychain prompt (a new
+# Nothing is published or uploaded, nothing is notarized without --notarize, and nothing is opened: the real build is
+# never launched, the twin runs headless from copies started by their binary path (never `open`), each copy is
+# unregistered from Launch Services and deleted, and the script reports that none stays registered. It stops at once if a keychain prompt (a new
 # SecurityAgent process) appears. The Developer ID identity is found by MOSS's team in the login keychain
 # (`security find-identity`), never printed, and replaced in everything kept; NODE_AUTH_TOKEN (for the build's
 # installs) is taken from `gh auth token` inline when it isn't set, and never printed or written. The build's lines
 # carry the time, so a try's minutes can be read off its log. The out folder must be new or empty.
 set -u
 ARGV=("$@")
-usage() { echo "usage: scripts/try/run.sh <commit> <out folder> [--runs N] [--cold-start N] [--upgrade-from <previous try's commit>] [--twin-only] [--build-only] [--keep-twin <dir>] [--renders <dir>] [--work <dir>]" >&2; exit 2; }
+usage() { echo "usage: scripts/try/run.sh <commit> <out folder> [--runs N] [--cold-start N] [--upgrade-from <previous try's commit>] [--twin-only] [--build-only] [--notarize] [--keep-twin <dir>] [--renders <dir>] [--work <dir>] [--plan]" >&2; exit 2; }
 [ $# -ge 2 ] || usage
-COMMIT="$1"; OUT="$2"; shift 2; RUNS=3; COLD=5; WORK=""; UPFROM=""; TWINONLY=false; BUILDONLY=false; RENDERS=""; KEEPTWIN=""
+COMMIT="$1"; OUT="$2"; shift 2; RUNS=3; COLD=5; WORK=""; UPFROM=""; TWINONLY=false; BUILDONLY=false; RENDERS=""; KEEPTWIN=""; NOTARIZE=false; PLAN=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --runs) RUNS="${2:-}"; shift 2 ;;
@@ -55,6 +66,8 @@ while [ $# -gt 0 ]; do
     --renders) RENDERS="${2:-}"; [ -n "$RENDERS" ] || usage; shift 2 ;;
     --twin-only) TWINONLY=true; shift ;;
     --build-only) BUILDONLY=true; shift ;;
+    --notarize) NOTARIZE=true; shift ;;
+    --plan) PLAN=true; shift ;;
     --keep-twin) KEEPTWIN="${2:-}"; [ -n "$KEEPTWIN" ] || usage; shift 2 ;;
     *) usage ;;
   esac
@@ -64,6 +77,26 @@ if [ "$BUILDONLY" = true ]; then
   [ "$TWINONLY" = false ] || usage
   # Nothing after the real build and its checks: no twin, no runs, no upgrade pair.
   RUNS=0; COLD=0; UPFROM=""; KEEPTWIN=""
+fi
+# --notarize is about the real build, which --twin-only skips.
+[ "$NOTARIZE" = false ] || [ "$TWINONLY" = false ] || usage
+# The real build's mode: sign-only (the default: the owner's own tries need no notarization), or the release's own with
+# --notarize. Everything below reads these, and --plan prints them.
+NOTARY_PROFILE="norma-notary"; BUILD_NOTARY=""
+if [ "$NOTARIZE" = true ]; then
+  REAL_ARGS=(--sign); REAL_DIR="dist"; REAL_LOG="build-notarized.log"; REAL_KIND="notarized"; VERIFY_ARGS=(); BUILD_NOTARY="$NOTARY_PROFILE"
+else
+  REAL_ARGS=(--sign --no-notarize); REAL_DIR="sign-only"; REAL_LOG="build-sign-only.log"; REAL_KIND="sign-only"; VERIFY_ARGS=(--sign-only)
+fi
+if [ "$PLAN" = true ]; then
+  if [ "$TWINONLY" = true ]; then echo "plan: real build: none (--twin-only), no verify"
+  else
+    echo "plan: real build: release/build.ts ${REAL_ARGS[*]} ($REAL_KIND; notary profile: ${BUILD_NOTARY:-none})"
+    echo "plan: artifacts: apps/desktop/out/$REAL_DIR; build log: $REAL_LOG"
+    echo "plan: verify: scripts/try/verify.sh <copy> <checkout>${VERIFY_ARGS[*]:+ ${VERIFY_ARGS[*]}}"
+  fi
+  echo "plan: test twin: $([ "$BUILDONLY" = true ] && echo no || echo yes); runs: $RUNS; cold start: $COLD; upgrade pair: ${UPFROM:-none}"
+  exit 0
 fi
 # One acceptance or try run on this machine at a time: the whole try holds scripts/heavy's exclusive lock, as a packaged
 # run (ordinary heavy jobs wait while it runs; what it starts through heavy runs under the same hold).
@@ -109,8 +142,10 @@ timed() { local name="$1"; shift; local t0; t0=$(date +%s); "$@"; local rc=$?; T
 build() {
   local log="$1"; shift
   # The identity under both names: a tree from before the rename (the upgrade pair's old twin) reads its own.
+  # The notary profile's NAME reaches the notarized real build alone (its credentials stay in the keychain).
+  local notary=(); [ -n "$BUILD_NOTARY" ] && notary=("APPLE_KEYCHAIN_PROFILE=$BUILD_NOTARY")
   NODE_AUTH_TOKEN="${NODE_AUTH_TOKEN:-$(gh auth token 2>/dev/null)}" MOSS_MAC_IDENTITY="$ID" CLOVER_MAC_IDENTITY="$ID" \
-    scripts/heavy bun scripts/release/build.ts "$@" 2>&1 | redact | stamp | tee "$log"
+    env ${notary[@]+"${notary[@]}"} scripts/heavy bun scripts/release/build.ts "$@" 2>&1 | redact | stamp | tee "$log"
   return "${PIPESTATUS[0]}"
 }
 unregister_under() { while IFS= read -r p; do $LSR -u "$p" 2>/dev/null; done < <($LSR -dump 2>/dev/null | grep -E '^path:' | grep -F "$1/" | sed -E 's/^path: *//; s/ \(0x[0-9a-f]+\)$//'); }
@@ -129,21 +164,35 @@ cleanup() {
   [ -d "$WORK/old" ] && git worktree remove --force "$WORK/old" 2>/dev/null; git worktree prune 2>/dev/null
   [ -n "$UPSTATE" ] && rm -rf "$UPSTATE"
   rm -rf "$WORK" "$DESKTOP/out/sign-only" "$DESKTOP/out/test-build" "$DESKTOP/out/host-helper" "$MOSSOUT/sign-only" "$MOSSOUT/test-build"
+  # A notarized try's release-shaped build goes too (its dmgs and zips are in the out folder), and only when this try made
+  # it: OWN_DIST is set once out/dist was found empty.
+  if [ "$OWN_DIST" = true ]; then rm -rf "$DESKTOP/out/dist" "$MOSSOUT/dist"; fi
 }
+OWN_DIST=false
+if [ "$NOTARIZE" = true ]; then
+  # Anything inside either (an empty or missing folder is nothing to keep; `find` lists contents only, never a header).
+  [ -z "$(find "$DESKTOP/out/dist" "$MOSSOUT/dist" -mindepth 1 -maxdepth 1 2>/dev/null | head -1)" ] || die "apps/desktop/out/dist or apps/moss/out/dist isn't empty: a notarized try builds there and the build empties it first (an unpublished release may sit there)"
+  OWN_DIST=true
+fi
 trap cleanup EXIT
 echo "try: $COMMIT ($(git rev-parse --short HEAD)) into $OUT; the identity: team $TEAM's Developer ID (found)"
 
 # ── 1-2. the real build and its checks ──────────────────────────────────────────────────────────────────────────
 VERIFY=0
 if [ "$TWINONLY" = false ]; then
-  timed "real build (sign-only: app, plugins, daemon, package, sign)" build "$OUT/build-sign-only.log" --sign --no-notarize || die "the sign-only build failed (build-sign-only.log)"
-  SO="$DESKTOP/out/sign-only"
-  cp "$SO"/MOSS-*.dmg "$SO"/MOSS-*-mac.zip "$SO/BUILD-COMMIT-mac.txt" "$SO/SHA256SUMS-mac.txt" "$OUT/" || die "the sign-only build's files are missing"
-  ditto "$SO" "$WORK/sign-only"
+  timed "real build ($REAL_KIND: app, plugins, daemon, package, sign$([ "$NOTARIZE" = true ] && echo ", notarize, staple"))" build "$OUT/$REAL_LOG" "${REAL_ARGS[@]}" || {
+    # A refused submission, a dropped network or no answer in time: the notary's own words, then the try stops (a FAILED step).
+    [ "$NOTARIZE" = true ] && scripts/pinned-bun scripts/try/notary-failure.ts "$OUT/$REAL_LOG"
+    die "the $REAL_KIND build failed ($REAL_LOG)"
+  }
+  BUILD_NOTARY=""
+  SO="$DESKTOP/out/$REAL_DIR"
+  cp "$SO"/MOSS-*.dmg "$SO"/MOSS-*-mac.zip "$SO/BUILD-COMMIT-mac.txt" "$SO/SHA256SUMS-mac.txt" "$OUT/" || die "the $REAL_KIND build's files are missing"
+  ditto "$SO" "$WORK/real"
   unregister_builds
-  timed "verify (static checks)" bash -c 'scripts/try/verify.sh "$1" "$2" --sign-only 2>&1 | tee "$3"; exit "${PIPESTATUS[0]}"' _ "$WORK/sign-only" "$ROOT" "$OUT/verify.txt"
+  timed "verify (static checks)" bash -c 'out="$1"; shift; scripts/try/verify.sh "$@" 2>&1 | tee "$out"; exit "${PIPESTATUS[0]}"' _ "$OUT/verify.txt" "$WORK/real" "$ROOT" ${VERIFY_ARGS[@]+"${VERIFY_ARGS[@]}"}
   VERIFY=$?
-  unregister_under "$WORK/sign-only"; rm -rf "$WORK/sign-only"
+  unregister_under "$WORK/real"; rm -rf "$WORK/real"
 else
   echo "try: --twin-only: no real build and no verify"
 fi
@@ -259,6 +308,6 @@ LEFT=$(( $(registered_under "$DESKTOP/out") + $(registered_under "$MOSSOUT") + $
   echo "how long each stage took:"
   for t in "${TIMES[@]}"; do IFS='|' read -r n s rc <<< "$t"; printf '  %-58s %3dm%02ds%s\n' "$n" $((s / 60)) $((s % 60)) "$([ "$rc" = 0 ] && echo "" || echo "  (exit $rc)")"; done
   echo "  (an acceptance run exits 1 when any step is FAIL or BLOCKED, NOT RUN ON PACKAGED included: the table says which)"
-  echo "  the build logs carry each line's time: build-sign-only.log, build-test-twin.log"
+  echo "  the build logs carry each line's time: $REAL_LOG, build-test-twin.log"
 } | tee "$OUT/SUMMARY.txt"
 [ "$VERIFY" = 0 ] && [ "$PROMPT" = false ] && [ "$LEFT" = 0 ]
