@@ -273,6 +273,8 @@ export async function sceneRow(s: SceneRowCtx): Promise<string> {
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       s.fail(`the figure half failed: ${why} (the box half passed, without pictures on Linux: ${boxedL})`);
+    } finally {
+      setFront(s, false);
     }
   }
   const after = await capture();
@@ -297,6 +299,9 @@ export async function sceneRow(s: SceneRowCtx): Promise<string> {
     // A red reads as the figure's, never the panel's: the figure half names itself, and the box half's verdict follows.
     const why = e instanceof Error ? e.message : String(e);
     s.fail(`the figure half failed: ${why} (the box half passed: ${boxed})`);
+  } finally {
+    // MOSS in front again, as the unit had it.
+    setFront(s, false);
   }
 }
 

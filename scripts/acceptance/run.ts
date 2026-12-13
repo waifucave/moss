@@ -4073,7 +4073,9 @@ async function canvasRun(app: { exe: string; args: string[] }): Promise<void> {
     startCodeApp: (port, appearance) => startChild("canvas-code-app", app.exe, [...app.args, "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${port}`], {
       ...baseEnv(), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_APPEARANCE_FILE: appearance, MOSS_DEV_DEBUG: "1", MOSS_TEST_MAIN_FRONT_FILE: codeFront,
     }),
-    setCodeFront: (on) => writeFileSync(codeFront, on ? "front" : "back"),
+    // One app in front at a time, as on a person's screen: MOSS Code in front puts MOSS's window back (its seam is "front" from the
+    // unit's start), else the router moves a card placed in MOSS Code's conversation to MOSS's strip (run 49048490434).
+    setCodeFront: (on) => { writeFileSync(codeFront, on ? "front" : "back"); writeFileSync(front, on ? "back" : "front"); },
     startMossApp: (port) => {
       const built = mossApp();
       return startChild("canvas-moss-app", built.exe, [...built.args, "--mute-audio", "--moss-headless", `--remote-debugging-port=${port}`], {

@@ -68,7 +68,7 @@ export interface CanvasAppUnitCtx extends Pick<SetupUnitCtx, "root" | "logs" | "
   /** run.ts's `pressInHerTab`: a card pressed with her tab open (her conversation's buttons, else the island's or the fallback
    *  card's); says where. */
   pressInHerTab(c: MossClient, cdp: Cdp, cardId: string, appLog: string): Promise<string>;
-  /** MOSS Code's window in front or not (its test seam, MOSS_TEST_MAIN_FRONT_FILE). */
+  /** MOSS Code's window in front or not (its test seam, MOSS_TEST_MAIN_FRONT_FILE); MOSS's window goes the other way. */
   setCodeFront(on: boolean): void;
 }
 
