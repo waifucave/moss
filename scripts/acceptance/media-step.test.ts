@@ -48,7 +48,7 @@ describe("the media unit's helpers", () => {
 
   test("more magic: PNG, MOV and MXF", () => {
     expect(sniff("png", new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).toBe("ok");
-    expect(sniff("mov", new Uint8Array([0, 0, 0, 20, 0x66, 0x74, 0x79, 0x70]))).toBe("ok");
+    expect(sniff("mov", new Uint8Array([0, 0, 0, 20, 0x66, 0x74, 0x79, 0x70, 0x71, 0x74, 0x20, 0x20]))).toBe("ok");
     expect(sniff("mxf", new Uint8Array([0x06, 0x0e, 0x2b, 0x34]))).toBe("ok");
     expect(sniff("mov", new Uint8Array([1, 2, 3]))).toContain("found");
   });
