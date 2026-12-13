@@ -321,8 +321,9 @@ export class ScreenHost {
   private async grantsAnswer(ask: boolean): Promise<ScreenPermissionsAnswer> {
     const session: { type?: "x11" | "wayland" } = {};
     const answer = await this.grantsAnswerOf(ask, session);
-    if (this.os === "macos") return answer;
-    return { ...answer, os: this.os, ...(session.type !== undefined ? { session: session.type } : {}) };
+    const os = this.os;
+    if (os === "macos") return answer;
+    return { ...answer, os, ...(session.type !== undefined ? { session: session.type } : {}) };
   }
 
   private async grantsAnswerOf(ask: boolean, seen: { type?: "x11" | "wayland" }): Promise<ScreenPermissionsAnswer> {
