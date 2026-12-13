@@ -2155,7 +2155,7 @@ Section 'doors.adopt.record' {
     $cNow = ClassB64 "$k.$how.classAfter"
     $gate = Doors 'gate' $person.cred
     Fact "$k.$how.gate" $gate
-    Expect "doors.adopt: setup finishes when MOSS's own deny is on the class and its record is $how" (("$($again.out)" -match '"ok":true') -and $rec.outcome -eq 'stamped' -and $rec.done -eq $true -and ($rec.class.previous -ceq $c0) -and ($rec.class.keyExisted -eq $true) -and ($rec.class.classKeyExisted -eq $true) -and ($cNow -ceq $cStamped) -and (RepairTaskThere) -and ("$($gate.out)" -match 'answer.{0,4}:null'))
+    Expect "doors.adopt: setup finishes when MOSS's own deny is on the class and its record is $how" (("$($again.out)" -match '"ok":true') -and $rec.outcome -eq 'stamped' -and $rec.done -eq $true -and ($rec.adopted -eq $true) -and ($rec.class.previous -ceq $c0) -and ($rec.class.keyExisted -eq $true) -and ($rec.class.classKeyExisted -eq $true) -and ($cNow -ceq $cStamped) -and (RepairTaskThere) -and ("$($gate.out)" -match 'answer.{0,4}:null'))
     Fact "$k.$how.remove" (Doors 'remove')
     $c1 = ClassB64 "$k.$how.classBack"
     Expect "doors.adopt: remove after that setup puts WinFsp's own value back ($how)" (($c1 -ceq $c0) -and ((SdShowNow) -ceq $sd0) -and (-not (Test-Path "$doorPool\winfsp.json")))
@@ -2171,7 +2171,7 @@ Section 'doors.adopt.more' {
   $Gnow = (New-Object System.Security.Principal.NTAccount('sandbox-runtime-users')).Translate([System.Security.Principal.SecurityIdentifier]).Value
   $sdStamped = SdShowNow
   # Two values that hold MOSS's deny with no record: another entry beside it, and a different owner and group.
-  foreach ($v in @(@('entry', "O:SYG:SYD:P(D;;FA;;;$Gnow)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GR;;;WD)(A;;GR;;;BU)"), @('owner', "O:BAG:BAD:P(D;;FA;;;$Gnow)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GR;;;WD)"))) {
+  foreach ($v in @(@('entry', "O:SYG:SYD:P(D;;FA;;;$Gnow)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GR;;;WD)(A;;GR;;;BU)", 'foreign'), @('owner', "O:BAG:BAD:P(D;;FA;;;$Gnow)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GR;;;WD)", 'unrecorded'))) {
     $n = $v[0]
     Remove-Item -Force "$doorPool\winfsp.json" -ErrorAction SilentlyContinue
     DropRepairTask
@@ -2181,7 +2181,7 @@ Section 'doors.adopt.more' {
     Fact "$k.$n.again" $again
     Fact "$k.$n.record" (Brief (Get-Content "$doorPool\winfsp.json" -Raw -ErrorAction SilentlyContinue) 600)
     $cAfter = ClassB64 "$k.$n.classAfter"
-    Expect "doors.adopt: setup still refuses when the class holds more than WinFsp's own plus MOSS's deny ($n), and changes nothing" (("$($again.out)" -match '"ok":false') -and (@('foreign', 'unrecorded') -contains (DoorRec).outcome) -and ($cAfter -ceq $cMore) -and ((SdShowNow) -ceq $sdStamped) -and (-not (RepairTaskThere)))
+    Expect "doors.adopt: setup still refuses when the class holds more than WinFsp's own plus MOSS's deny ($n), and changes nothing" (("$($again.out)" -match '"ok":false') -and ((DoorRec).outcome -eq $v[2]) -and ($cAfter -ceq $cMore) -and ((SdShowNow) -ceq $sdStamped) -and (-not (RepairTaskThere)))
   }
   # Clean up: WinFsp's own value and the service as they were.
   Remove-Item -Force "$doorPool\winfsp.json" -ErrorAction SilentlyContinue
