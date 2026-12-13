@@ -580,6 +580,11 @@ class CoreEngineClient(
 
     override suspend fun skipQuestion(session: String, question: AskQuestion): Unit = io { c().skipQuestion(session, question.callId) }
 
+    // Watching a tab (`browser.watchable`, `browser.stream`): the core's `TabWatch` is wrapped in `TabWatches.kt`.
+
+    override suspend fun watchableTabs(): List<ViewableTab> = io { c().watchable().map(TabTyped::tab) }
+    override suspend fun watchTab(id: String): TabWatching = io { TabWatchImpl(c().watchTab(id, null)) }
+
     // The link
 
     override suspend fun connectionState(): ConnectionState = io { state }

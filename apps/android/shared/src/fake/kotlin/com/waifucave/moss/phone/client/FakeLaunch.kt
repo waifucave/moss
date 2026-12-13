@@ -3,6 +3,7 @@ package com.waifucave.moss.phone.client
 import android.os.Bundle
 import com.waifucave.moss.phone.model.Bot
 import com.waifucave.moss.phone.model.SessionRow
+import com.waifucave.moss.phone.model.ViewableTab
 import com.waifucave.moss.phone.ui.AppLaunch
 import com.waifucave.moss.phone.ui.AppLaunch.Screen
 import com.waifucave.moss.phone.ui.ComposerPreset
@@ -69,4 +70,5 @@ private class SampleComputer(private val scenario: FakeEngineClient.Scenario, pr
     override val pairCode: String = "moss-pair:sample"
     override val unpaired: Boolean = screen == Screen.pairScan || screen == Screen.pairWords || scenario == FakeEngineClient.Scenario.unpaired
     override val sendsOnOpen: String? = if (scenario == FakeEngineClient.Scenario.sendFails) "Can you also look at the invoice?" else null
+    override val browserTab: ViewableTab? = if (scenario == FakeEngineClient.Scenario.browserTab) SampleData.alphaTab else null
 }

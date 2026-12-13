@@ -1,6 +1,11 @@
 package com.waifucave.moss.phone.client
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import com.waifucave.moss.phone.model.*
+import java.io.ByteArrayOutputStream
 
 /** Sample data shaped like the engine's payloads: the iPhone fake's, value for value. Not real people, bots or paths. */
 object SampleData {
@@ -323,5 +328,29 @@ object SampleData {
         last = RecentStart.Choice("claude-code", "claude-sonnet", "medium"),
         byBackend = listOf(RecentStart.Choice("claude-code", "claude-sonnet", "medium"), RecentStart.Choice("codex", "gpt-5-codex", "high")),
         roots = listOf("home/Studio/moss", "home/Studio/website", "home/Studio/tools"),
+    )
+
+    // A tab Alpha has open, and the stream the fake watch brings
+
+    val alphaTab = ViewableTab("tab_alpha_1", computerName, ViewableTab.Owner.Bot("alpha"), "Quarterly report", "https://example.com/reports/q3", 640, 400)
+
+    /** A plain picture of the given grey, as a JPEG: what a headless tab's stream is made of. Needs the platform's graphics (a device or Robolectric). */
+    fun tabJPEG(shade: Int, label: String = ""): ByteArray {
+        val bitmap = Bitmap.createBitmap(320, 200, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.rgb(shade, shade, shade))
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; textSize = 24f }
+        canvas.drawText(label, 16f, 40f, paint)
+        val out = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 80, out)
+        return out.toByteArray()
+    }
+
+    /** A JPEG stream: its config, then three pictures, each a keyframe. */
+    fun tabPieces(): List<TabPiece> = listOf(
+        TabPiece.Config(TabVideoCodec.jpeg, 640, 400, "jpeg"),
+        TabPiece.Frame(true, 1_000, tabJPEG(242, "Quarterly report")),
+        TabPiece.Frame(true, 2_000, tabJPEG(217, "Quarterly report")),
+        TabPiece.Frame(true, 3_000, tabJPEG(191, "Quarterly report")),
     )
 }

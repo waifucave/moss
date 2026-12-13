@@ -18,6 +18,13 @@ The core and the binding are built, and the real build proven against a real eng
 answer a card, survive the engine restarting and unpair), by `.github/workflows/android-engine.yml`. Nothing here asks for a
 fingerprint, a face or the device credential.
 
+A conversation whose bot or coding session has a browser tab open on the computer shows a Browser button: the live view of that
+tab (`TabWatchScreen`, `TabWatchModel`), as on the iPhone. H.264 goes through `MediaCodec` (low-latency mode on Android 11 and
+newer) onto a `SurfaceView`, whole JPEG pictures through `BitmapFactory`; VP8 is said to be unsupported. "Take over" holds the tab
+(the bot waits): taps, a one-finger drag, a two-finger pan and the keyboard then go to the tab, and "Give back" or leaving the
+screen lets the bot go on. Over a slow relay the computer sends pictures only, and the screen says so. Not here yet: the phone's
+own screen viewer, and the phone as a browser place for a bot.
+
 The one permission is the camera (`android.permission.CAMERA`, not required: `android.hardware.camera.any` is optional). It is asked
 for once, when the pairing screen shows its scanner and after a line saying what it is for, to read the QR code on the computer
 (CameraX and ZXing's own reader; no Google Play services). Nothing is recorded or kept. If it is refused, or the phone has no
