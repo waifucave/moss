@@ -48,6 +48,9 @@ data class ComputerDisplay(
 /** `screen.displays`' answer: the displays, and the computer's words when the list is empty for a reason. */
 data class ComputerDisplays(val displays: List<ComputerDisplay>, val reason: String? = null)
 
+/** The computer refused a screen call in its own plain sentence (a missing grant, for one), already cleaned by the core. */
+class ScreenRefused(val words: String) : Exception(words)
+
 /** The computer's engine doesn't offer its screen to this phone (an older engine). */
 class ScreenNotOffered : Exception("the computer doesn't offer its screen to this phone")
 
@@ -117,6 +120,8 @@ sealed class ScreenCursorEvent {
     data class Cursor(val x: Double, val y: Double, val shapeId: String) : ScreenCursorEvent()
     /** A shape's picture (PNG; its pixels are the display's points) and its hotspot, once, before the first [Cursor] naming it. */
     class Shape(val id: String, val png: ByteArray, val hotspot: Pt) : ScreenCursorEvent()
+    /** The computer's own sentence about the watch (input it can't carry out): shown until the next one or the end. Empty clears it. */
+    data class Notice(val text: String) : ScreenCursorEvent()
 }
 
 /** A decoded cursor picture; its width and height are in the display's points. */

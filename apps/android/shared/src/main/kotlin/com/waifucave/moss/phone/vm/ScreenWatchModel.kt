@@ -44,6 +44,8 @@ class ScreenDisplaysModel(private val client: EngineClient) {
             throw e
         } catch (e: ScreenNotOffered) {
             state = State.Failed(notOfferedWords)
+        } catch (e: ScreenRefused) {
+            state = State.Failed(e.words.ifEmpty { "Your computer can't be reached right now." })
         } catch (e: Exception) {
             state = State.Failed("Your computer can't be reached right now.")
         }
@@ -115,6 +117,9 @@ class ScreenWatchModel(
     /** A plain line when input can't reach the computer (shown under the picture). */
     var controlNote by mutableStateOf<String?>(null)
         private set
+    /** The computer's own sentence about the watch (input it can't carry out): the newest one, until the end or a retry. */
+    var computerNotice by mutableStateOf<String?>(null)
+        private set
     private var controllable by mutableStateOf(false)
 
     /** The phone's idea of the pointer and the buttons it holds down. */
@@ -156,7 +161,7 @@ class ScreenWatchModel(
     /** Watches again after an end or a failure. */
     fun retry() {
         stop()
-        picture = null; showsVideo = false; framesShown = 0; controlNote = null
+        picture = null; showsVideo = false; framesShown = 0; controlNote = null; computerNotice = null
         start()
     }
 
@@ -281,6 +286,7 @@ class ScreenWatchModel(
                 shapes[e.id] = shape
                 if (cursorShapeId == e.id) cursorShape = shape
             }
+            is ScreenCursorEvent.Notice -> computerNotice = e.text.ifEmpty { null }
             is ScreenCursorEvent.Cursor -> {
                 val p = Pt(e.x, e.y)
                 if (cursor != p) cursor = p
@@ -298,7 +304,7 @@ class ScreenWatchModel(
     private suspend fun run(g: Int) {
         val w = try { client.watchScreen(display.id) } catch (e: CancellationException) { throw e } catch (e: Exception) {
             if (g == generation) {
-                state = State.Failed(if (e is ScreenNotOffered) ScreenDisplaysModel.notOfferedWords else "This screen can't be watched right now.")
+                state = State.Failed(failureWords(e))
                 job = null
             }
             return
@@ -362,6 +368,7 @@ class ScreenWatchModel(
     }
 
     private fun finish() {
+        computerNotice = null
         watch = null
         job = null
         controllable = false
@@ -406,6 +413,14 @@ class ScreenWatchModel(
 
         /** Said above the picture while the link is a slow relay (`SCREEN_RELAY_NOTICE`). */
         const val relayWords = "Connected through a slow relay: video is not available"
+        const val notWatchableWords = "This screen can't be watched right now."
+
+        /** Why a watch didn't start: the computer's own sentence when it gave one, else a plain one. */
+        fun failureWords(e: Exception): String = when {
+            e is ScreenNotOffered -> ScreenDisplaysModel.notOfferedWords
+            e is ScreenRefused && e.words.isNotEmpty() -> e.words
+            else -> notWatchableWords
+        }
         const val watchOnlyWords = "You can watch this screen, but not control it from here right now."
         const val notReachedWords = "That didn't reach your computer."
         const val noVideoWords = "This phone can't show the video your computer sends."

@@ -202,6 +202,42 @@ class ScreenWatchTest {
         assertEquals(ScreenWatchModel.State.Starting, r.model.state)
     }
 
+    @Test fun aNoticeFromTheComputerIsShownThenReplacedByALaterOne() = runTest {
+        val r = ScreenRig(backgroundScope)
+        r.model.start(); testScheduler.runCurrent()
+        assertNull("no notice yet", r.model.computerNotice)
+        r.watch.say(ScreenCursorEvent.Notice("Control needs Accessibility for MOSS Screen on that Mac."))
+        testScheduler.runCurrent()
+        assertEquals("Control needs Accessibility for MOSS Screen on that Mac.", r.model.computerNotice)
+        r.watch.say(ScreenCursorEvent.Notice("Another sentence."))
+        testScheduler.runCurrent()
+        assertEquals("a later notice replaces it", "Another sentence.", r.model.computerNotice)
+        r.watch.say(ScreenCursorEvent.Notice(""))
+        testScheduler.runCurrent()
+        assertNull("an empty notice clears it", r.model.computerNotice)
+        r.watch.say(ScreenCursorEvent.Notice("Again."))
+        testScheduler.runCurrent()
+        r.watch.end(TabEndReason.stopped); testScheduler.runCurrent()
+        assertNull("the end takes it away", r.model.computerNotice)
+    }
+
+    @Test fun aRefusalsWordsAreShownAndAnEmptyOrInternalOneShowsTheGenericText() = runTest {
+        val words = "Screen viewing isn't allowed on this Mac yet: allow Screen Recording for MOSS Screen in MOSS's Settings"
+        val refused = ScreenRig(backgroundScope) { failNext = ScreenRefused(words) }
+        refused.model.start(); testScheduler.runCurrent()
+        assertEquals("the computer's sentence", ScreenWatchModel.State.Failed(words), refused.model.state)
+        val empty = ScreenRig(backgroundScope) { failNext = ScreenRefused("") }
+        empty.model.start(); testScheduler.runCurrent()
+        assertEquals("an empty refusal", ScreenWatchModel.State.Failed(ScreenWatchModel.notWatchableWords), empty.model.state)
+        assertEquals("an internal error has no sentence for a person", ScreenWatchModel.notWatchableWords, ScreenWatchModel.failureWords(Exception("internal")))
+        val list = ScreenDisplaysModel(FakeEngineClient(Scenario.screenShare).also { it.failNext = ScreenRefused(words) })
+        list.load()
+        assertEquals("the list shows the sentence too", ScreenDisplaysModel.State.Failed(words), list.state)
+        val blank = ScreenDisplaysModel(FakeEngineClient(Scenario.screenShare).also { it.failNext = ScreenRefused("") })
+        blank.load()
+        assertEquals(ScreenDisplaysModel.State.Failed("Your computer can't be reached right now."), blank.state)
+    }
+
     @Test fun watchAgainStartsASecondWatch() = runTest {
         val r = ScreenRig(backgroundScope)
         r.model.start(); testScheduler.runCurrent()

@@ -185,6 +185,9 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, onDone: () 
             if (model.relayed) {
                 Text(ScreenWatchModel.relayWords, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-relay-note"))
             }
+            model.computerNotice?.let {
+                Text(it, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-notice"))
+            }
             val d = model.display
             val aspect = if (d.width > 0 && d.height > 0) (d.width / d.height).toFloat() else 16f / 10f
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {

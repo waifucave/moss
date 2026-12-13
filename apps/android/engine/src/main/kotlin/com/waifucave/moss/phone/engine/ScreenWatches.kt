@@ -23,7 +23,10 @@ object ScreenTyped {
      */
     fun notOffered(e: CoreException.Rpc): Exception {
         val gone = e.code == -32601L || e.code == -32010L || (e.code == -32001L && e.computersWords.contains("may not call"))
-        return if (gone) ScreenNotOffered() else e
+        if (gone) return ScreenNotOffered()
+        // The computer's own sentence for any other refusal (a missing grant, for one), cleaned by the core. An internal or
+        // parse error is no sentence for a person: it keeps the screens' own words.
+        return if (e.code != -32603L && e.code != -32700L) ScreenRefused(e.computersWords) else e
     }
 }
 
@@ -53,6 +56,7 @@ class ScreenWatchImpl(private val w: CScreen) : ScreenWatching {
         val e = withContext(Dispatchers.IO) { w.nextControlEvent() } ?: return null
         return when (e) {
             is CCursorEvent.Cursor -> ScreenCursorEvent.Cursor(e.x, e.y, e.shapeId)
+            is CCursorEvent.Notice -> ScreenCursorEvent.Notice(e.text)
             is CCursorEvent.CursorShape -> ScreenCursorEvent.Shape(e.shapeId, e.png, Pt(e.hotspotX, e.hotspotY))
         }
     }
