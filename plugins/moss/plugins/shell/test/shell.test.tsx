@@ -107,7 +107,7 @@ async function mount(start?: ShellStart, extra: UiEntry[] = [], sessions: Sessio
   const core = fakeCore({ "session.interrupt": () => ({ ok: true }), "session.stop": () => ({ ok: true }), ...handlers });
   const approvals = fakeApprovals();
   const api = fakeApi({
-    sessions: { list: async () => { await listGate; return sessions; }, get: async (id) => sessions.find((x) => x.id === id)!, watch: (l) => { onWatch?.(l); return () => undefined; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, ...sessionsApi } as never,
+    sessions: { list: async () => { await listGate; return sessions; }, get: async (id: string) => sessions.find((x) => x.id === id)!, watch: (l: (v: SessionView) => void) => { onWatch?.(l); return () => undefined; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, ...sessionsApi } as never,
   });
   const runtime = runtimeWith({
     spot: catalogSpot,
@@ -173,8 +173,8 @@ describe("the shell's session list when the window opens before the core answers
           return stop;
         },
       });
-      expect(stubText("main:start")).toContain('"route":"start"');
       await act(() => wait(80));
+      expect(document.querySelector('[class*="cl-new-session"]')).not.toBeNull();
       expect(opens).toBe(2);
       expect(lists).toBeGreaterThanOrEqual(3);
       // A coding session is started, then opened the way the sidebar does.
@@ -195,10 +195,10 @@ describe("the shell's session list when the window opens before the core answers
       let lists = 0;
       await mount(undefined, [], SESSIONS, undefined, {}, {}, { list: async () => { if (++lists < 3) throw new Error("busy"); return SESSIONS; } });
       // Still loading after the first failure: no start page decided.
-      expect(stubText("main:start")).toBeNull();
+      expect(document.querySelector('[class*="cl-new-session"]')).toBeNull();
       await act(() => wait(80));
       expect(lists).toBe(3);
-      expect(stubText("main:start")).toBeNull();
+      expect(document.querySelector('[class*="cl-new-session"]')).toBeNull();
       expect(stubText("conversation")).toContain('"session":"code-1"');
     });
   });
@@ -208,7 +208,7 @@ describe("the shell's session list when the window opens before the core answers
     const asked: string[] = [];
     await mount({ route: { route: "agent", params: { session: "code-far" } } }, [], SESSIONS, undefined, {}, {}, { get: async (id: string) => { asked.push(id); return id === "code-far" ? found : undefined; } });
     await act(() => settle(20));
-    expect(asked).toEqual(["code-far"]);
+    expect(asked).toContain("code-far");
     expect(toggles()).toContain("Terminal");
     expect(title()).toBe("Found by id");
   });

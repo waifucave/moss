@@ -12,7 +12,7 @@
 import { fieldText } from "./local";
 import type { EntryProps, SessionKind, SessionView } from "@waifucave/moss-plugin-sdk";
 import { Spot, useApprovals, useCore, useKept, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ShellApp, ShellState } from "@waifucave/moss-plugin-sdk";
 import type { ShellAct } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { useLiveList } from "./data";
@@ -119,7 +119,28 @@ export function Shell({ props }: EntryProps<ShellProps>) {
 
   // The code sessions, read once and followed through `sessions.watch` (`sessions.read`): one started outside the window
   // (the CLI, another window, a bot's coding task) is known at once.
-  const sessions = useLiveList<SessionView>(() => api.sessions?.list?.() ?? Promise.resolve([] as SessionView[]), api.sessions?.watch ? (l) => api.sessions!.watch(l) : undefined, (a, b) => a.id === b.id, [api]);
+  const listed = useLiveList<SessionView>(() => api.sessions?.list?.() ?? Promise.resolve([] as SessionView[]), api.sessions?.watch ? (l) => api.sessions!.watch(l) : undefined, (a, b) => a.id === b.id, [api]);
+
+  // A session the route shows that the loaded list doesn't hold (a window that opened before the core answered) is asked for by id,
+  // twice at most: once the list has loaded, and once more after the list next changes. What it finds joins the list; the list's own view wins.
+  const [byId, setById] = useState<SessionView[]>([]);
+  const askedFor = useRef(new Map<string, number>());
+  const asking = useRef(false);
+  const wanted = (route?.route === "settings" ? under : route);
+  const wantedId = wanted?.route === "agent" ? wanted.params.session : undefined;
+  useEffect(() => {
+    if (wantedId === undefined || listed === undefined || listed.some((x) => x.id === wantedId) || byId.some((x) => x.id === wantedId)) return;
+    const n = askedFor.current.get(wantedId) ?? 0;
+    if (n >= 2 || asking.current) return;
+    askedFor.current.set(wantedId, n + 1);
+    asking.current = true;
+    void (async () => api.sessions?.get?.(wantedId))().then(
+      (found) => { if (found) setById((l) => (l.some((x) => x.id === found.id) ? l : [...l, found])); },
+      () => undefined,
+    ).finally(() => { asking.current = false; });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantedId, listed]);
+  const sessions = useMemo(() => (listed === undefined ? undefined : [...listed, ...byId.filter((x) => !listed.some((y) => y.id === x.id))]), [listed, byId]);
 
   // No route (a first start, or a kept one that named a bot): the newest code session, else the page that starts one.
   useEffect(() => {

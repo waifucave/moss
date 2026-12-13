@@ -76,6 +76,8 @@ export interface LayerLinkDeps {
   /** An event (a notification) on a plugin's connection. */
   onEvent(pluginId: string, method: string, params: unknown): void;
   log(line: string): void;
+  /** The clock for the once-a-minute failure line (a seam for the unit). */
+  now?(): number;
 }
 
 export class LayerLinks {
@@ -125,8 +127,23 @@ export class LayerLinks {
     if (open !== undefined) return open;
     const made = this.open(pluginId);
     this.links.set(pluginId, made);
-    made.catch(() => this.links.delete(pluginId));
+    made.catch((err: unknown) => {
+      this.links.delete(pluginId);
+      this.noteFailure(pluginId, err);
+    });
     return made;
+  }
+
+  private readonly failedAt = new Map<string, number>();
+
+  /** A plugin's connection that fails to open leaves one line, at most one per plugin a minute: the error's message only, cut short. */
+  private noteFailure(pluginId: string, err: unknown): void {
+    const now = this.deps.now?.() ?? Date.now();
+    const last = this.failedAt.get(pluginId);
+    if (last !== undefined && now - last < 60_000) return;
+    this.failedAt.set(pluginId, now);
+    const why = (err instanceof Error ? err.message : String(err)).replace(/[^\w .,:'/()-]/g, "?").slice(0, 120);
+    this.deps.log(`layers: ${pluginId}'s layer couldn't connect (${why})`);
   }
 
   private async open(pluginId: string): Promise<DaemonClient> {

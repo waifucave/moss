@@ -97,6 +97,18 @@ describe("the frame's material and its bar", () => {
     expect(decl(".cl-window__bar", "overflow")).toBe("hidden");
   });
 
+  test("the bar, with any of its menus open, stacks above the session tab's corner and under the dialog layer; nothing between makes a context that undoes it", () => {
+    const open = '.cl-window__bar:has([data-own-menu][aria-expanded="true"])';
+    const bar = Number(decl(open, "z-index"));
+    expect(bar).toBeGreaterThan(Number(decl(".cl-agent-tab__corner", "z-index")));
+    expect(bar).toBeGreaterThan(Number(decl(".cl-window__bar", "z-index")));
+    expect(bar).toBeLessThan(Number(decl(".cl-window__dialog", "z-index")));
+    // The corner and the bar share the window's main column as their context: the tab, and the content it sits in, form none of their own.
+    for (const selector of [".cl-agent-tab", ".cl-window__content"]) {
+      for (const property of ["z-index", "isolation", "transform", "filter", "opacity", "contain", "container-type", "will-change"]) expect([selector, property, decl(selector, property)]).toEqual([selector, property, undefined]);
+    }
+  });
+
   test("the dialog layer never drags the window, and its dialog starts below the bar (review round 3)", () => {
     expect(decl(".cl-window__dialog", "-webkit-app-region")).toBe("no-drag");
     expect(decl(".cl-window__dialog", "padding")).toMatch(/^calc\(var\(--moss-plugin-moss-bar-height\) \+ /);

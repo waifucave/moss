@@ -108,7 +108,7 @@ describe("the gallery", () => {
   });
 
   test("every whole-window screen holds the sidebar; every tab's, the toggles, the conversation and the composer", () => {
-    expect(screenStories.length).toBe(45);
+    expect(screenStories.length).toBe(47); // with the two 1024-wide bar-menu stories (Office with Sheets open, Creative with Files open)
     expect(M2_SCREENS).toHaveLength(16); // with settings-screen (the Devices page opened at the Screen row)
     expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(3);
     for (const story of screenStories) expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window .cl-sidebar`) !== null]).toEqual([story.id, true]);
@@ -164,6 +164,11 @@ describe("the gallery", () => {
         expect([story.id, frame.querySelector('.cl-session[data-kind="coding"]')]).toEqual([story.id, null]);
       } else if (kind === "agent") {
         expect([story.id, toggles(frame)]).toEqual([story.id, ["Session", "Avatar"]]);
+      } else if (story.id.startsWith("screen/own-panels-corner")) {
+        // The stacking stories: two several-panel plugins and the session's corner, one side panel open at 1024 wide.
+        expect([story.id, toggles(frame).filter((t) => !["Office", "Creative"].includes(t!))]).toEqual([story.id, ["Session", "Terminal", "Changes", "Files", "Avatar"]]);
+        expect([story.id, toggles(frame).filter((t) => ["Office", "Creative"].includes(t!)).sort()]).toEqual([story.id, ["Creative", "Office"]]);
+        expect([story.id, frame.querySelector(".cl-agent-tab__corner")?.textContent]).toEqual([story.id, "Show on the canvas"]);
       } else if (OWN_BAR.includes(story.id)) {
         // The plugins' panel buttons beside the stock ones and the Avatar (all fit: this test has no layout; the pictures show the narrow bar).
         const all = toggles(frame);
@@ -174,7 +179,7 @@ describe("the gallery", () => {
       }
     }
     const kinds = (k: string) => screenStories.filter((s) => root!.querySelector(`[data-story="${s.id}"] .cl-panel-toggles[data-kind="${k}"]`)).length;
-    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 38]);
+    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 40]);
   });
 
   test("the card-under-bar screen has a waiting card with more of the transcript after it", () => {

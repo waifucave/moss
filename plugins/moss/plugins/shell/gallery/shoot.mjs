@@ -140,7 +140,15 @@ for (const theme of ["light", "dark"]) {
         await menu.waitFor({ state: "visible", timeout: 10_000 });
         const [m, f] = [await menu.boundingBox(), await frame.boundingBox()];
         if (!m || !f || m.width < 20 || m.height < 20 || m.x < f.x || m.y < f.y || m.x + m.width > f.x + f.width || m.y + m.height > f.y + f.height) problems.push(`${theme}/${id}: the "${openName}" menu's box ${JSON.stringify(m)} is not inside the frame ${JSON.stringify(f)}`);
-        else console.log(`  ${theme}/${id}: the "${openName}" menu is open, ${Math.round(m.width)} x ${Math.round(m.height)} inside the frame`);
+        else if (id.startsWith("screen/own-panels-corner")) {
+          // The press at the first item's centre must reach that item (the session tab's corner once painted over it).
+          const first = page.locator(`[data-story="${id}"] [role="menu"] [data-own-panel]`).first();
+          const b = await first.boundingBox();
+          const hit = b ? await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("[data-own-panel]")?.getAttribute("data-own-panel") ?? document.elementFromPoint(x, y)?.className ?? "nothing", [b.x + b.width / 2, b.y + b.height / 2]) : "no box";
+          const want = await first.getAttribute("data-own-panel");
+          if (hit !== want) problems.push(`${theme}/${id}: a press at the first item's centre reaches ${hit}, not ${want}`);
+          else console.log(`  ${theme}/${id}: the first item (${want}) is what a press at its centre reaches`);
+        } else console.log(`  ${theme}/${id}: the "${openName}" menu is open, ${Math.round(m.width)} x ${Math.round(m.height)} inside the frame`);
       } catch (e) {
         problems.push(`${theme}/${id}: the "${openName}" menu did not open (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
       }
