@@ -11,9 +11,9 @@ export interface OwnPlugin {
 
 /** What one bar button takes: its 28 px and the 4 px gap before it. */
 export const OWN_SLOT = 32;
-/** What the title and the session's state keep before the buttons take any room (their floors in a narrow bar: about 12
- *  characters of the title and 6em of the state, with the gaps between). */
-export const OWN_RESERVE = 240;
+/** What the title and the session's state keep before the buttons take any room: about 16 characters of the title and a state
+ *  word such as "Waiting for you", with the gaps between. */
+export const OWN_RESERVE = 320;
 
 /** The plugins that add panels on this tab, in the order their panels are listed (each plugin where its first panel is). */
 export function groupOwn(own: readonly OwnPanel[]): OwnPlugin[] {

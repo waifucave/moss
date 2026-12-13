@@ -289,26 +289,27 @@ const M2: { id: string; title: string; notes: string; config: ScreenConfig }[] =
   },
 ];
 
-// The panels plugins add, as the real plugins list them on a coding tab: nine panels from six plugins (Office 3, Creative 2, four with one), beside the Avatar the world already has.
+// The panels plugins add (the single-panel plugins first, then Creative, then Office, so in a narrow bar the several-panel ones are the ones in Other panels), as the real plugins list them on a coding tab: nine panels from six plugins (Office 3, Creative 2, four with one), beside the Avatar the world already has.
 const PanelStub: EntryComponent = () => <div style={{ padding: 16 }}>A plugin's panel</div>;
-const addedPanels = (pluginId: string, pluginName: string, panels: [key: string, title: string][]): NonNullable<WorldOptions["extra"]>[number] => ({
+const addedPanels = (pluginId: string, pluginName: string, order: number, panels: [key: string, title: string][]): NonNullable<WorldOptions["extra"]>[number] => ({
   pluginId,
   components: { PanelStub },
-  entries: panels.map(([key, title]) => ({ id: `panel-${key}`, key, spot: "panel", component: "PanelStub", pluginName, fields: { title }, when: { session: ["coding"] } })),
+  entries: panels.map(([key, title]) => ({ id: `panel-${key}`, key, spot: "panel", component: "PanelStub", pluginName, order, fields: { title }, when: { session: ["coding"] } })),
 });
 const OWN_PANEL_PLUGINS = [
-  addedPanels("office", "Office", [["documents", "Documents"], ["sheets", "Sheets"], ["slides", "Slides"]]),
-  addedPanels("creative", "Creative", [["vector", "Vector"], ["pdf", "PDF"]]),
-  addedPanels("mochi-maker", "Mochi Maker", [["mochi", "Mochi Maker"]]),
-  addedPanels("screen-view", "Screen View", [["screen", "Screen"]]),
-  addedPanels("scene", "Scene", [["scene", "3D"]]),
-  addedPanels("vscode", "MOSS Editor", [["editor", "MOSS Editor"]]),
+  addedPanels("office", "Office", 300, [["documents", "Documents"], ["sheets", "Sheets"], ["slides", "Slides"]]),
+  addedPanels("creative", "Creative", 200, [["vector", "Vector"], ["pdf", "PDF"]]),
+  addedPanels("mochi-maker", "Mochi Maker", 100, [["mochi", "Mochi Maker"]]),
+  addedPanels("screen-view", "Screen View", 100, [["screen", "Screen"]]),
+  addedPanels("scene", "Scene", 100, [["scene", "3D"]]),
+  addedPanels("vscode", "MOSS Editor", 100, [["editor", "MOSS Editor"]]),
 ];
 const ownPanels = (pressOpen?: string): ScreenConfig => ({ start: { route: CODE_TAB, panels: [] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, extra: OWN_PANEL_PLUGINS }, ...(pressOpen !== undefined ? { pressOpen } : {}) });
 /** The title bar's buttons for added panels: narrow (some plugins in Other panels), wide (all fit), and the Office menu open. */
 const PANEL_BAR: { id: string; title: string; notes: string; width: number; height: number; config: ScreenConfig }[] = [
   { id: "own-panels-900", title: "Plugins' panel buttons, a narrow window", notes: "A coding tab with nine added panels from six plugins (Office 3, Creative 2, four with one): one button per plugin; those that don't fit the bar go into the Other panels button.", width: 900, height: 700, config: ownPanels() },
   { id: "own-panels-1440", title: "Plugins' panel buttons, a wide window", notes: "The same nine panels in a wide window: every plugin has its button.", width: 1440, height: 900, config: ownPanels() },
+  { id: "own-panels-other-900", title: "Plugins' panel buttons, the Other panels menu open", notes: "A narrow window: the plugins past the bar's room are in Other panels, a plugin with several panels grouped under its name.", width: 900, height: 700, config: ownPanels("Other panels") },
   { id: "own-panels-menu-1440", title: "Plugins' panel buttons, the Office menu open", notes: "A plugin with several panels opens a menu of them from its one button.", width: 1440, height: 900, config: ownPanels("Office") },
 ];
 
