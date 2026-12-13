@@ -139,6 +139,8 @@ export const S = {
   // Tools.
   toolsTitle: "What each tool may do",
   toolsDetail: "Always allow runs a tool without asking; Ask follows your computer's level; Always block refuses every use, and the bot is told. This holds for every bot on this computer.",
+  toolsReadsDetail: "A tool that only reads may run without a card at Ask.",
+  toolsAlwaysDetail: "An always-allowed tool also runs in routines, and after its plugin is updated or edited.",
   toolsNone: "No plugin gives your bots tools yet.",
   toolsLoading: "Reading the tools…",
   toolAllow: "Always allow",
