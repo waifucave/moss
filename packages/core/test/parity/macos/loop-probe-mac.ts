@@ -178,8 +178,8 @@ export function macReader(root: string): EngineReader & { loadBetween: (from: nu
         const top = heaviestMainStack(s.text);
         if (top === undefined) out.push(`sample (${s.how}) has no main thread in its call graph`);
         else {
-          const named = top.frames.slice().reverse().find((f) => !f.text.startsWith("???"));
-          tops.push(named === undefined ? "no frame named" : named.text);
+          const leaf = top.frames.at(-1);
+          tops.push(leaf === undefined || leaf.text.startsWith("???") ? "none (the top frame has no symbol)" : leaf.text);
           out.push(`sample (${s.how}, 1 s): ${top.thread}, ${top.total} samples; heaviest stack from its top frame down (count name):`);
           for (const f of top.frames.slice(-14).reverse()) out.push(`    ${f.count} ${cut(f.text, 200)}`);
           out.push(`  on top of a stack, all threads (samples, name): ${cut(topOfStack(s.text).join(" | "), 900)}`);
