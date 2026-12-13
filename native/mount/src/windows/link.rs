@@ -115,12 +115,14 @@ impl Link {
         std::thread::Builder::new().name("mount-link-out".into()).spawn(move || {
             let mut out = std::io::stdout();
             for b in rx {
-                let t0 = Instant::now();
+                let t0 = super::iotrace::TRACE.load(Ordering::Relaxed).then(Instant::now);
                 if out.write_all(&b).and_then(|_| out.flush()).is_err() {
                     lw.close();
                     break;
                 }
-                super::iotrace::pipe(t0.elapsed());
+                if let Some(t) = t0 {
+                    super::iotrace::pipe(t.elapsed());
+                }
             }
         }).expect("the link's writer");
         let l = link.clone();
@@ -289,9 +291,10 @@ impl Link {
             self.pending.lock().unwrap().remove(&id);
             return Err(LINK_CLOSED);
         }
-        let l0 = Instant::now();
+        // Measured only under `--trace` (iotrace.rs): the line's making, and its wait for the answer.
+        let l0 = super::iotrace::TRACE.load(Ordering::Relaxed).then(Instant::now);
         let line = line_of(id, method, params).into_bytes();
-        let sent = Instant::now();
+        let sent = l0.map(|l| (l, Instant::now()));
         if self.w.lock().unwrap().send(line).is_err() {
             self.pending.lock().unwrap().remove(&id);
             return Err(LINK_CLOSED);
@@ -299,8 +302,8 @@ impl Link {
         let answer_by = cap(Instant::now() + d);
         match rx.recv_timeout(answer_by.saturating_duration_since(Instant::now())) {
             Ok(a) => {
-                if super::iotrace::TRACE.load(Ordering::Relaxed) {
-                    LAST_CALL.with(|c| c.set((sent - l0, sent.elapsed())));
+                if let Some((l, at)) = sent {
+                    LAST_CALL.with(|c| c.set((at - l, at.elapsed())));
                 }
                 a
             }

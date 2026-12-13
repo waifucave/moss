@@ -440,17 +440,19 @@ fn call_by(method: &str, params: J, sid: &str, until: Option<std::time::Instant>
     }
     // A change: what was kept of the other computer's files is dropped before it is sent and again once it is answered,
     // and so are the read-ahead buffers of the files it names (a write, a size change, a rename, a delete).
-    let f0 = std::time::Instant::now();
+    // Measured only under `--trace`: the time dropping what was kept, before and after the call.
+    let traced = iotrace::TRACE.load(Ordering::Relaxed);
+    let f0 = traced.then(std::time::Instant::now);
     let touched = if method == "mount.fsync" { Vec::new() } else { touched_paths(&params) };
     forget_attrs();
     forget_data(Some(&touched));
-    let f1 = f0.elapsed();
+    let f1 = f0.map(|t| t.elapsed());
     let r = call_link(method, params, sid, until);
-    let f2 = std::time::Instant::now();
+    let f2 = traced.then(std::time::Instant::now);
     forget_attrs();
     forget_data(Some(&touched));
-    if iotrace::TRACE.load(Ordering::Relaxed) {
-        FORGET.with(|c| c.set(f1 + f2.elapsed()));
+    if let (Some(a), Some(b)) = (f1, f2) {
+        FORGET.with(|c| c.set(a + b.elapsed()));
     }
     r
 }
@@ -1079,10 +1081,11 @@ fn write_pieces(io: &Io, pieces: &mut u32, first: &mut Option<std::time::Duratio
         let p0 = std::time::Instant::now();
         *pieces += 1;
         let params = obj(vec![("path", s(path)), ("offset", u(off + done)), ("data", s(&b64_encode(slice)))]);
-        let e = p0.elapsed();
+        let traced = iotrace::TRACE.load(Ordering::Relaxed);
+        let e = if traced { p0.elapsed() } else { std::time::Duration::ZERO };
         let r = call_by("mount.write", params, sid, Some(until));
         iotrace::add(io, "writePiece", p0.elapsed(), n as u64);
-        if iotrace::TRACE.load(Ordering::Relaxed) {
+        if traced {
             let (line, wait) = super::link::LAST_CALL.with(|c| c.get());
             iotrace::add_handle(io, "wEncode", e);
             iotrace::add_handle(io, "wLine", line);
@@ -1150,14 +1153,18 @@ unsafe extern "C" fn write(fs: *mut FileSystem, fc: PVOID, buf: PVOID, offset: u
     if let Some((hint, kind)) = pending_of() {
         let (fsu, bufu) = (fs as usize, buf as usize);
         let (te, co) = (to_end != 0, constrained != 0);
-        let s0 = std::time::Instant::now();
+        // Measured only under `--trace`: the spawn's wait and the answer to the kernel.
+        let s0 = iotrace::TRACE.load(Ordering::Relaxed).then(std::time::Instant::now);
         if !inject::no_thread(&path) && std::thread::Builder::new().name("mount-write".into()).spawn(move || {
-            // Measured only under `--trace` (add_handle counts nothing otherwise).
-            iotrace::add_handle(&io, "wSpawn", s0.elapsed());
+            if let Some(t) = s0 {
+                iotrace::add_handle(&io, "wSpawn", t.elapsed());
+            }
             let (status, n, info) = do_write(&io, &path, &sid, bufu as *const u8, offset, len, te, co, until);
-            let a0 = std::time::Instant::now();
+            let a0 = s0.map(|_| std::time::Instant::now());
             answer(fsu, hint, kind, status, n, Some(&info));
-            iotrace::add_handle(&io, "wRespond", a0.elapsed());
+            if let Some(t) = a0 {
+                iotrace::add_handle(&io, "wRespond", t.elapsed());
+            }
         }).is_ok() {
             return STATUS_PENDING;
         }
