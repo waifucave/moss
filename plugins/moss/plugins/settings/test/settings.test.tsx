@@ -82,7 +82,18 @@ describe("the settings window", () => {
     expect(h.onRequestLevel).toHaveBeenCalledWith("Studio", "automatic");
     const laptop = screen.getByRole("combobox", { name: "Laptop's level" }) as HTMLSelectElement;
     expect(laptop.value).toBe("ask");
-    expect(screen.getByRole("group", { name: "Laptop" }).textContent).toContain("Ask before risky actions, edits allowed asked for");
+    expect(screen.getByRole("group", { name: "Laptop" }).textContent).toContain("Asked for: Ask before risky actions, edits allowed");
+  });
+
+  test("a level that cannot be changed here says where it can; one that can says nothing of the kind", () => {
+    const h = setup({ section: "levels", onRequestLevel: undefined });
+    expect((screen.getByRole("combobox", { name: "Studio's level" }) as HTMLSelectElement).disabled).toBe(true);
+    expect(screen.getByText("To change a level, open MOSS and go to Settings, then Approval level.")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("A change raises a card");
+    cleanup();
+    setup({ section: "levels", onRequestLevel: h.onRequestLevel });
+    expect((screen.getByRole("combobox", { name: "Studio's level" }) as HTMLSelectElement).disabled).toBe(false);
+    expect(screen.queryByText(/open MOSS/)).toBeNull();
   });
 
   test("nothing of the reference app's own features: no code page, no desktop page", () => {
@@ -198,7 +209,24 @@ describe("the Tools tab", () => {
     const row = screen.getByRole("radiogroup", { name: "What every tool of Reel may do" });
     expect(within(row).getAllByRole("radio").map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "false", "false"]);
     expect(screen.getByText("New: asks until you set it")).toBeTruthy();
-    expect(screen.getAllByText(/runs without asking, whatever it is given|Always allow means the tool runs without asking, whatever it is given/)).toHaveLength(1);
+    expect(screen.getAllByText(/Always allow runs a tool without asking/)).toHaveLength(1);
+  });
+
+  test("the page explains its controls in two short plain lines, and the second shows only when a tool has the offered control", () => {
+    const PERMISSION = "Always allow runs a tool without asking; Ask follows your computer's level; Always block refuses every use, and the bot is told. This holds for every bot on this computer.";
+    const OFFERED = "Off hides a tool and refuses calls to it; On demand lets bots look it up when they need it; Always on gives it to them from the start. The plugin's own choice is marked default.";
+    setup({ section: "tools", tools });
+    expect(screen.getByText(PERMISSION)).toBeTruthy();
+    expect(screen.queryByText(OFFERED)).toBeNull();
+    cleanup();
+    const withSetting = { plugins: [{ pluginId: "reel", name: "Reel", server: "reel-reel", tools: [
+      { name: "Export", permission: "ask" as const, availability: "on-demand" as const, declared: "on-demand" as const, cardRules: [] },
+    ] }] };
+    setup({ section: "tools", tools: withSetting, onSetAvailability: mock(() => undefined) });
+    expect(screen.getByText(PERMISSION)).toBeTruthy();
+    expect(screen.getByText(OFFERED)).toBeTruthy();
+    const page = document.body.textContent ?? "";
+    for (const word of ["Glossary", "tool search", "updated or edited", "still offered", "whatever it is given"]) expect(page).not.toContain(word);
   });
 
   test("each tool also has whether it is offered: off, on demand or always on, the plugin's own default marked, and it never reads as Always block", () => {

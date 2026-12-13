@@ -37,6 +37,15 @@ describe("the settings stylesheet", () => {
     expect(positioned.filter((p) => p.escapes)).toEqual([]);
   });
 
+  test("a tool row wraps its controls under the label, keeps the label a readable width, and puts a card rule on its own line", () => {
+    const decl = (selector: string, property: string): string | undefined =>
+      parseCss(css).filter((r) => r.prelude.split(",").map((x) => x.trim()).includes(selector)).flatMap((r) => r.declarations).filter((d) => d.property === property).pop()?.value;
+    expect(decl(".cl-settings__tool-group .cl-settings__row", "flex-wrap")).toBe("wrap");
+    expect(decl(".cl-settings__tool-group .cl-settings__text", "flex")).toMatch(/\b1 1 \d+(\.\d+)?rem$/);
+    expect(decl(".cl-settings__tool-group .cl-settings__control", "margin-inline-start")).toBe("auto");
+    expect(decl(".cl-settings__tool-group .cl-settings__tool-rule", "flex-basis")).toBe("100%");
+  });
+
   test("animations stop for reduced motion", () => {
     expect(css).toContain("@media (prefers-reduced-motion: reduce)");
   });
