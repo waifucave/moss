@@ -240,6 +240,14 @@ export class RemoteHolder implements Holder {
     await this.#call("tree.ungrant", { grant }, "control");
   }
 
+  /** A background job of the grant's command still runs here: its expiry moved on (`tree.renew`), for the session it
+   *  was given to. An older holder answers `not_found` (it serves no `tree.renew`); a grant it won't renew, `refused`. */
+  async renew(grant: string, call: HolderCall): Promise<{ expiresAt: number }> {
+    const { session } = viaPeer(call);
+    if (session === undefined) throw new ContractError("invalid", "a grant is renewed for its session");
+    return this.#call("tree.renew", { grant, session }, "control");
+  }
+
   async walk(path: string, call: HolderCall & { depth?: number; cookie?: string; limit?: number; inlineMax?: number }): Promise<{ entries: TreeWalkEntry[]; cookie?: string }> {
     const extra: Record<string, unknown> = {};
     for (const k of ["depth", "cookie", "limit", "inlineMax"] as const) if (call[k] !== undefined) extra[k] = call[k];

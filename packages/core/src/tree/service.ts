@@ -7,6 +7,7 @@
 //   tree.stat (+ `noFollow`*, echoed), tree.read (+ `noFollow`*, echoed), tree.write (+ `executable`*), tree.list, tree.remove, tree.move, tree.glob,
 //   tree.grep (+ `ignoreCase`*), tree.mkdir* (+ `exact`), tree.readlink*, tree.symlink*, tree.watch*, tree.unwatch*,
 //   tree 1.2 for a mount: tree.writeAt, tree.create, tree.setattr, `replace` on tree.move,
+//   tree.grant, tree.ungrant, tree.renew (a background job's grant kept past the 15-minute cap, `mount-grants.ts`),
 //   tool.run, tool.cancel (+ `session`*); every one with the calling computer's fencing token (`fence`, `fencing.ts`)
 // Notifications sent: `tree.changed`* (a watch's changes), `tool_output` (a running call's output, + `session`*).
 //
@@ -53,6 +54,7 @@ export const TREE_PEER_PARAMS = {
   "tree.walk": M.treeWalk.params,
   "tree.grant": M.treeGrant.params,
   "tree.ungrant": M.treeUngrant.params,
+  "tree.renew": M.treeRenew.params,
   "tree.glob": M.treeGlob.params,
   "tree.grep": M.treeGrep.params.extend({ ignoreCase: z.boolean().optional() }),
   "tree.mkdir": z.object({ ...Via, path: TreePath, exact: z.boolean().optional() }),
@@ -192,7 +194,7 @@ export class TreeService {
         const call: HolderCall = {
           as, ...(p.level === undefined ? {} : { level: p.level }), ...(p.answer === undefined ? {} : { answer: p.answer }),
           // A mount's change rides its write grant; never on the grant call itself (that is what settles one).
-          ...(p.grant === undefined || method === "tree.ungrant" ? {} : { grant: p.grant }),
+          ...(p.grant === undefined || method === "tree.ungrant" || method === "tree.renew" ? {} : { grant: p.grant }),
         };
         const delay = opts.answerDelay?.() ?? 0;
         const t0 = Date.now();
@@ -292,6 +294,9 @@ export class TreeService {
     serve("tree.grant", (p, call, from) => this.#grant(p, call, from));
     // The write's end: a file grant's temps still there, and those it left when its link dropped, are removed now.
     serve("tree.ungrant", async (p, _call, from) => (await h.mountGrants.end(p.grant, from), { ok: true }));
+    // A background job of the grant's command still runs on the calling computer: the same grant, its expiry moved to
+    // now plus the cap, for the device and session it was given to; nothing judged, nothing widened (`MountGrants.renew`).
+    serve("tree.renew", (p, call) => ({ expiresAt: h.mountGrants.renew(p.grant, call.as) }));
     serve("tree.walk", (p, call) => h.walk(p.path, {
       ...call, ...(p.depth === undefined ? {} : { depth: p.depth }), ...(p.cookie === undefined ? {} : { cookie: p.cookie }),
       ...(p.limit === undefined ? {} : { limit: p.limit }), ...(p.inlineMax === undefined ? {} : { inlineMax: p.inlineMax }),
