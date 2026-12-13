@@ -116,6 +116,14 @@ const INPUTS: Record<string, Record<string, unknown>> = {
   PhotoExecute: { command: "acceptance.smoke" },
   PhotoSave: {},
   // The Media tools with no Video panel open (plugins/media/host/tools.ts): each reads, or is refused before it reaches anything.
+  MediaStatus: {},
+  MediaOpen: { path: "acceptance-smoke.txt" },
+  MediaCommands: {},
+  MediaInspect: {},
+  MediaExecute: { command: "acceptance.smoke" },
+  MediaSave: {},
+  MediaScreenshot: {},
+  MediaExport: { format: "gif", path: "acceptance-smoke.gif" },
 };
 
 /** The honest refusals a harmless call may get, by tool: the avatar plugin's tools (plugins/moss/plugins/character/server)
@@ -134,6 +142,7 @@ const HONEST: Record<string, RegExp> = {
   // The Photo tools say so when the program isn't downloaded yet, no picture is open, or the file isn't one it opens.
   ...Object.fromEntries(["PhotoOpen", "PhotoCommands", "PhotoInspect", "PhotoExecute", "PhotoSave"].map((t) => [t, /isn't downloaded yet|no picture is open|doesn't open \.txt files|doesn't exist/])),
   // The Media tools when no Video panel is open, or its editor isn't downloaded or started.
+  ...Object.fromEntries(["MediaOpen", "MediaCommands", "MediaInspect", "MediaExecute", "MediaSave", "MediaScreenshot", "MediaExport"].map((t) => [t, /panel isn't open|isn't downloaded yet|still (?:downloading|starting)|open but not showing|no Media editor takes/])),
   // The 3D tools that need the panel's view say so when no panel is open (plugins/scene/host/tools.ts).
   scene_look: /Open the 3D panel to let me look/,
   scene_export: /Open the 3D panel to let me export/,
