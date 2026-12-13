@@ -4,6 +4,8 @@
 // marker would already be cleared. So each named step (`blocking`, around code with no `await` inside) records itself when
 // it took 200 ms or more, and the late tick lists the steps that overlap the gap, with the process's CPU time in it (a gap
 // with little CPU waited on a child process or on the machine; one with a lot was work in this process).
+// A step with an `await` in it is a `during` span: other work ran in its awaits, so a gap lists it apart ("under way in
+// it"), with the wall time and the CPU it used. Every start also prints one summary line of the start's named steps.
 // One line per gap, in the engine's log: "[loop] the event loop was blocked 6.3 s ...". A step of one second or more also
 // says so itself when it ends, so a named step shows even where no timer runs (a worker).
 
@@ -11,8 +13,13 @@ const TICK_MS = 250;
 const SAY_MS = 1_000;
 const NOTE_MS = 200;
 const KEEP = 64;
+const SUMMARY_AFTER_MS = 60_000;
 
-interface Span { name: string; from: number; to: number }
+interface Span { name: string; from: number; to: number; cpu: number; async: boolean }
+interface OpenSpan { name: string; from: number; cpu0: number }
+
+/** The process CPU a step used, as the line shows it. */
+const used = (ms: number): string => `${seconds(Math.max(0, ms))} CPU`;
 
 export interface LoopWatchOptions {
   /** Wall-clock milliseconds; a test's own. */
@@ -27,9 +34,13 @@ export interface LoopWatchOptions {
 export interface LoopWatch {
   /** Runs `fn`, which must not await, and notes it when it took 200 ms or more. */
   blocking<T>(name: string, fn: () => T): T;
+  /** Runs `fn`, which awaits, and notes it (wall time and CPU) when it took 200 ms or more; a gap it overlaps lists it as under way. */
+  during<T>(name: string, fn: () => Promise<T>): Promise<T>;
+  /** Says the start's named steps of 200 ms or more, once (the first call; later calls and the 60 s tick say nothing more). */
+  startSummary(): void;
   /** One tick: says a line when this call came more than a second after it was due. */
   tick(): void;
-  /** Starts the clock again from now (the first tick of a timer started late). */
+  /** Starts the clock again from now (the first tick of a timer started late); a new start's summary is armed again. */
   reset(): void;
 }
 
@@ -40,38 +51,85 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
   const cpu = o.cpu ?? (() => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; });
   const say = o.say ?? ((line: string) => console.error(line));
   const spans: Span[] = [];
+  const open = new Set<OpenSpan>();
+  let begun: Span[] = [];
+  let summarised = false;
   let lastAt = now();
   let lastCpu = cpu();
+  let startedAt = lastAt;
+  const note = (name: string, from: number, to: number, cpu0: number, cpu1: number, async: boolean): void => {
+    if (to - from >= NOTE_MS) {
+      const span = { name, from, to, cpu: Math.max(0, cpu1 - cpu0), async };
+      spans.push(span);
+      if (spans.length > KEEP) spans.shift();
+      if (!summarised && begun.length < KEEP) begun.push(span);
+    }
+  };
+  const startSummary = (): void => {
+    if (summarised) return;
+    summarised = true;
+    const list = begun.map((s) => `${s.name} ${seconds(s.to - s.from)} (${used(s.cpu)})`);
+    begun = [];
+    say(`[loop] the start's named steps of 200 ms or more: ${list.length === 0 ? "none" : list.join(", ")}`);
+  };
   return {
     blocking<T>(name: string, fn: () => T): T {
       o.started?.(name);
       const from = now();
+      const cpu0 = cpu();
       try {
         return fn();
       } finally {
         const to = now();
-        if (to - from >= NOTE_MS) {
-          spans.push({ name, from, to });
-          if (spans.length > KEEP) spans.shift();
-        }
+        note(name, from, to, cpu0, cpu(), false);
         if (to - from >= SAY_MS) say(`[loop] ${name} held this engine's event loop for ${seconds(to - from)}`);
       }
     },
+    async during<T>(name: string, fn: () => Promise<T>): Promise<T> {
+      o.started?.(name);
+      const from = now();
+      const cpu0 = cpu();
+      const mine: OpenSpan = { name, from, cpu0 };
+      open.add(mine);
+      try {
+        return await fn();
+      } finally {
+        open.delete(mine);
+        const to = now();
+        const cpu1 = cpu();
+        note(name, from, to, cpu0, cpu1, true);
+        if (to - from >= SAY_MS) say(`[loop] ${name} was under way ${seconds(to - from)} (${seconds(Math.max(0, cpu1 - cpu0))} of CPU)`);
+      }
+    },
+    startSummary,
     tick() {
       const at = now();
       const late = at - lastAt - TICK_MS;
-      const used = cpu();
+      const total = cpu();
       if (late >= SAY_MS) {
         const within = spans.filter((s) => s.to > lastAt && s.from < at);
-        const named = within.length === 0 ? "no named step ran in it" : `steps that ran in it: ${within.map((s) => `${s.name} ${seconds(s.to - s.from)}`).join(", ")}`;
-        say(`[loop] the event loop was blocked ${seconds(late)}; this process used ${seconds(Math.max(0, used - lastCpu))} of CPU in the time; ${named}`);
+        const line = (s: Span) => `${s.name} ${seconds(s.to - s.from)} (${used(s.cpu)})`;
+        const sync = within.filter((s) => !s.async).map(line);
+        const under = [
+          ...within.filter((s) => s.async).map(line),
+          ...[...open].filter((s) => at - s.from >= NOTE_MS).map((s) => `${s.name} ${seconds(at - s.from)} (${used(total - s.cpu0)})`),
+        ];
+        const named = [
+          sync.length === 0 ? "no named step ran in it" : `steps that ran in it: ${sync.join(", ")}`,
+          ...(under.length === 0 ? [] : [`under way in it: ${under.join(", ")}`]),
+        ].join("; ");
+        say(`[loop] the event loop was blocked ${seconds(late)}; this process used ${seconds(Math.max(0, total - lastCpu))} of CPU in the time; ${named}`);
       }
       lastAt = at;
-      lastCpu = used;
+      lastCpu = total;
+      if (!summarised && at - startedAt >= SUMMARY_AFTER_MS) startSummary();
     },
     reset() {
       lastAt = now();
       lastCpu = cpu();
+      startedAt = lastAt;
+      summarised = false;
+      begun = [];
     },
   };
 }
@@ -109,3 +167,9 @@ export function loopWatchRunning(): boolean {
 
 /** `fn`, a step with no `await` in it, noted by name when it holds the loop 200 ms or more. */
 export const blocking = <T>(name: string, fn: () => T): T => shared.blocking(name, fn);
+
+/** `fn`, a step with an `await` in it, noted by name (wall time and CPU) when it takes 200 ms or more. */
+export const during = <T>(name: string, fn: () => Promise<T>): Promise<T> => shared.during(name, fn);
+
+/** Says the start's named steps once (the model plugins' catalog is up); the watch says it itself 60 s after it started if this is not called. */
+export const sayStartSummary = (): void => shared.startSummary();

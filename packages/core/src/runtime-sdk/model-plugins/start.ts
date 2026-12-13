@@ -7,6 +7,7 @@
 //
 // A host without `addApiHandlers` can't carry a code plugin's keyed fetch: no code adapter is served then, and every
 // code provider stays on the compiled path.
+import { sayStartSummary } from "../../loop-watch";
 import type { PluginHost } from "../../contracts/plugin-host";
 import type { ApiHandlers } from "../../plugin-host/api/router";
 import type { PluginRegistry } from "../../contracts/plugin-registry";
@@ -140,12 +141,14 @@ export async function startModelPlugins(opts: StartModelPluginsOptions): Promise
   const first = plugins.snapshot;
   const describing = first?.describing ?? [];
   opts.log?.(`[model-plugins] catalog ready ${Math.round(performance.now())} ms after the engine's start: ${first?.served.size ?? 0} code adapter(s) served${describing.length > 0 ? `, ${describing.length} still describing (${[...describing].sort().join(", ")})` : ""}`);
+  sayStartSummary();
   let stopped = false;
   // One line once every code adapter has answered (the acceptance run waits for it before a turn that must run on a
   // plugin's adapter).
   const done = settled.then(
     (snap) => {
       if (stopped) return;
+      sayStartSummary();
       const served = [...snap.served.keys()].sort();
       opts.log?.(`[model-plugins] up: ${plugins.active ? "the plugins' catalog" : "the compiled catalog"}, ${served.length} code adapter(s) served${served.length > 0 ? ` (${served.join(", ")})` : ""}`);
     },
