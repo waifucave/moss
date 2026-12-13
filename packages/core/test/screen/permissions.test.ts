@@ -119,6 +119,22 @@ describe("Accessibility is off", () => {
     expect(c.lines().filter((l) => l.ev === "notice")).toHaveLength(1);
   });
 
+  test("while the read is in flight a full hold gives up moves, never the button's up", async () => {
+    const m = midSession();
+    await m.host.watch({ device: A, display: 1 });
+    const c = m.transport.openFromViewer("screen.control", { stream: "sc_1" }, A);
+    m.state.grants = { screenRecording: true, accessibility: true };
+    m.clock.t += 2_000;
+    const moves = Array.from({ length: 70 }, (_, i) => ({ kind: "move" as const, x: i, y: i }));
+    c.send({ kind: "down", button: "left", x: 1, y: 1 }, ...moves, { kind: "up", button: "left", x: 2, y: 2 });
+    await until(() => m.g.helper.ops("input").length === 64);
+    await flush();
+    const kinds = m.g.helper.ops("input").map((o) => o.kind);
+    expect(kinds).toHaveLength(64);
+    expect(kinds[0]).toBe("down");
+    expect(kinds[kinds.length - 1]).toBe("up");
+  });
+
   test("with it still off, the re-read is at most once in 2 s and the line is not written again", async () => {
     const m = midSession();
     await m.host.watch({ device: A, display: 1 });

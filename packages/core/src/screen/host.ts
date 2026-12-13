@@ -972,7 +972,16 @@ export class ScreenHost {
     // with one plain line, and dropped.
     if (this.grants?.accessibility === false) {
       if (this.heldInput !== undefined) {
+        // Full: a move is the one input that may go (a later move says where the pointer is); anything else takes the oldest move's place,
+        // so a button's up or a key is never dropped for the moves before it.
         if (this.heldInput.length < HELD_INPUT_MAX) this.heldInput.push({ v, c, input });
+        else if (input.kind !== "move") {
+          const oldestMove = this.heldInput.findIndex((h) => h.input.kind === "move");
+          if (oldestMove >= 0) {
+            this.heldInput.splice(oldestMove, 1);
+            this.heldInput.push({ v, c, input });
+          }
+        }
         return;
       }
       if (this.now() - this.grantsReadAt >= GRANTS_REREAD_MS) {
