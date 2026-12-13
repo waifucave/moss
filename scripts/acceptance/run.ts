@@ -124,8 +124,8 @@ import { ACP_BACKEND_STEP, acpBackendStep } from "./acp-backend-step";
 import { CANVAS_BOT_REACH_STEP, canvasBotReachStep, CANVAS_CROSS_SESSION_STEP, canvasCrossSessionStep, CANVAS_CHILD_STEP, CANVAS_SUBAGENT_STEP, CANVAS_TITLE_STEP, CANVAS_WAITING_STEP, canvasChildStep, canvasSubagentStep, canvasTitleStep, canvasWaitingStep } from "./canvas-step";
 import { BUILDER_EXAMPLES_STEP, builderExamplesStep } from "./builder-examples-step";
 import { WORKSHOP_POINTS_STEP, workshopPointsStep } from "./workshop-points-step";
-import { OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS } from "./office-step";
-import { CREATIVE_CLOSE_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, creativeCloseStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
+import { OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, officeHeadlessNoStep, officeHeadlessSheetsStep, officeHeadlessDocsDeckStep } from "./office-step";
+import { CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
 import { callText, WORKSHOP_STEP, workshopStep } from "./workshop-step";
 import { BOT_RECORDS_ENV, BOT_RECORDS_STEP, botRecordsWrong } from "./bot-records-step";
 import { SECOND_PROVIDER, SETUP_STEPS, setupUnit } from "./setup-step";
@@ -593,13 +593,22 @@ function alive(proc: ChildProcess): boolean {
   return proc.exitCode === null && proc.signalCode === null;
 }
 
+/** One process of the system's table; `started` (ms since the epoch) on Windows only. */
+interface TableProcess { pid: number; ppid: number; name: string; started?: number }
+
 /** The processes of this machine as (pid, parent pid, name), read from the system's own process table (no name or pattern
- *  is matched here: the callers walk it from a pid this run started). */
-function processTable(): { pid: number; ppid: number; name: string }[] {
-  const out: { pid: number; ppid: number; name: string }[] = [];
+ *  is matched here: the callers walk it from a pid this run started). On Windows each comes with its start: the parent pid
+ *  Windows records is never updated when that parent ends, and pids are given out again, so a process older than the one
+ *  its parent pid names now isn't that one's child. */
+function processTable(): TableProcess[] {
+  const out: TableProcess[] = [];
   if (process.platform === "win32") {
-    const r = spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $($_.Name)\" }"], { encoding: "utf8", timeout: 60_000, windowsHide: true });
-    for (const l of (r.stdout ?? "").split(/\r?\n/)) { const m = /^(\d+) (\d+) (.+)$/.exec(l.trim()); if (m) out.push({ pid: Number(m[1]), ppid: Number(m[2]), name: m[3]! }); }
+    const ps = "Get-CimInstance Win32_Process | ForEach-Object { $t = 0; if ($_.CreationDate) { $t = ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() }; \"$($_.ProcessId) $($_.ParentProcessId) $t $($_.Name)\" }";
+    const r = spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", ps], { encoding: "utf8", timeout: 60_000, windowsHide: true });
+    for (const l of (r.stdout ?? "").split(/\r?\n/)) {
+      const m = /^(\d+) (\d+) (\d+) (.+)$/.exec(l.trim());
+      if (m) out.push({ pid: Number(m[1]), ppid: Number(m[2]), name: m[4]!, ...(Number(m[3]) > 0 ? { started: Number(m[3]) } : {}) });
+    }
     return out;
   }
   const r = spawnSync("ps", ["-A", "-o", "pid=,ppid=,comm="], { encoding: "utf8", timeout: 30_000 });
@@ -607,16 +616,35 @@ function processTable(): { pid: number; ppid: number; name: string }[] {
   return out;
 }
 
-/** The pids of the link sidecar (`binary`'s file name) among the descendants of `root`, an engine this run started. */
-function linkSidecarsUnder(root: number, binary: string): number[] {
+/** The pids of the link sidecar (`binary`'s file name) among the descendants of `root`, an engine this run started, and an
+ *  account of every such process on the machine (each one's start and its parent's) for a row that finds other than one.
+ *  A process that started before the one its recorded parent pid names now is not walked through (that pid was given out
+ *  again after its own parent ended); such a link process is printed, not counted. */
+function linkSidecarsUnder(root: number, binary: string): { pids: number[]; account: string } {
   const table = processTable();
+  const byPid = new Map(table.map((p) => [p.pid, p]));
+  const childOf = (p: TableProcess): boolean => {
+    const parent = byPid.get(p.ppid);
+    return parent?.started === undefined || p.started === undefined || parent.started <= p.started;
+  };
   const below = new Set<number>([root]);
   for (let grew = true; grew;) {
     grew = false;
-    for (const p of table) if (!below.has(p.pid) && below.has(p.ppid)) { below.add(p.pid); grew = true; }
+    for (const p of table) if (!below.has(p.pid) && below.has(p.ppid) && childOf(p)) { below.add(p.pid); grew = true; }
   }
   const want = basename(binary).toLowerCase();
-  return table.filter((p) => p.pid !== root && below.has(p.pid) && p.name.toLowerCase() === want).map((p) => p.pid);
+  const links = table.filter((p) => p.pid !== root && p.name.toLowerCase() === want);
+  const at = (t: number | undefined) => (t === undefined ? "start unknown" : `started ${new Date(t).toISOString()}`);
+  const one = (p: TableProcess): string => {
+    const parent = byPid.get(p.ppid);
+    const whose = parent === undefined ? "gone" : childOf(p) ? `${parent.name}, ${at(parent.started)}` : `now ${parent.name}, ${at(parent.started)}: given out again after this one's parent ended`;
+    return `pid ${p.pid} (${at(p.started)}; parent pid ${p.ppid}: ${whose}${below.has(p.pid) ? "; under the engine" : ""})`;
+  };
+  const engine = byPid.get(root);
+  const stale = links.filter((p) => !below.has(p.pid) && below.has(p.ppid));
+  if (stale.length > 0) console.error(`acceptance: ${basename(binary)} not counted under the engine pid ${root} (its recorded parent started after it): ${stale.map(one).join(", ")}`);
+  const account = `the engine pid ${root}: ${engine === undefined ? "not in the table" : at(engine.started)}; every ${basename(binary)} on this machine: ${links.map(one).join(", ") || "none"}`;
+  return { pids: links.filter((p) => below.has(p.pid)).map((p) => p.pid), account };
 }
 
 /** Ends a child: SIGTERM, then SIGKILL after `graceMs`. True when it exited by itself before the kill. */
@@ -1461,6 +1489,8 @@ async function bundledMcpStep(n = stepNo("each boot lists the bundled web tools"
     await Promise.all(bundledBoots.map((b) => b.waited));
     if (bundledBoots.length === 0) fail("no daemon started");
     const cut: string[] = [];
+    /** Boots whose first turn went without the web tools and was told so in its own input ("Tools still loading: …"). */
+    const told: string[] = [];
     for (const b of bundledBoots) {
       // A plugin a row crashes on purpose says so in the same line (the workshop's step 7, "acceptance crash: …"): that is
       // the row's own doing on a home every row shares (a packaged run), not a listing that failed.
@@ -1498,14 +1528,19 @@ async function bundledMcpStep(n = stepNo("each boot lists the bundled web tools"
       // Offered under their exact names.
       const web = first.tools.filter((t) => /(^|__)Web(Search|Fetch)$/.test(t));
       const named = [WEB_SEARCH_TOOL, WEB_FETCH_TOOL].every((t) => first.tools.some((x) => isWebTool(x, t)));
-      if (listed && !named) fail(`daemon ${b.run}: the web tools were listed, but its first turn's request didn't offer ${WEB_SEARCH_TOOL} and ${WEB_FETCH_TOOL} (web tools: ${web.join(", ") || "none"}; tools: ${first.tools.join(", ").slice(0, 300)}) [judged request #${firstAt}, the boot's requests ${requestsAtBoot[b.run] ?? 0}.., ${b.requestsAtListed === undefined ? "none yet" : `${b.requestsAtListed} requests`} when the web server listed, ${((b.ms ?? 0) / 1000).toFixed(1)} s after the start; the judged turn's log offset ${b.turnLogAt?.get(firstAt) ?? "unknown"} of ${readLog(b.log).length}; the engine's plugin lines: ${pluginListingLines({ daemonLog: () => readLog(b.log) })}]`);
+      // A slow start: the first turn's hold for the bundled tools (plugin-mcp.ts, what is left of 3 s) ran out before the web server
+      // listed. The turn goes without them and its own input says so ("Tools still loading: Web. …", driver.ts): the designed
+      // answer, kept in the row's detail. A turn that went without them and was not told fails.
+      const toldLoading = /Tools still loading: [^\n]*\bweb\b/i.test(first.lastUserText);
+      if (listed && !named && toldLoading) told.push(`daemon ${b.run}'s first turn went without the web tools and was told so ("${/Tools still loading: [^\n]*/i.exec(first.lastUserText)![0].slice(0, 120)}")`);
+      if (listed && !named && !toldLoading) fail(`daemon ${b.run}: the web tools were listed, but its first turn's request didn't offer ${WEB_SEARCH_TOOL} and ${WEB_FETCH_TOOL}, and its input carried no "Tools still loading" note naming them (web tools: ${web.join(", ") || "none"}; tools: ${first.tools.join(", ").slice(0, 300)}) [judged request #${firstAt}, the boot's requests ${requestsAtBoot[b.run] ?? 0}.., ${b.requestsAtListed === undefined ? "none yet" : `${b.requestsAtListed} requests`} when the web server listed, ${((b.ms ?? 0) / 1000).toFixed(1)} s after the start; the judged turn's log offset ${b.turnLogAt?.get(firstAt) ?? "unknown"} of ${readLog(b.log).length}; the engine's plugin lines: ${pluginListingLines({ daemonLog: () => readLog(b.log) })}]`);
       if (!listed && web.length > 0) fail(`daemon ${b.run}: the web server isn't served, yet its first turn offered ${web.join(", ")}`);
     }
     if (bundledBoots.every((b) => b.listed === undefined)) fail(`no boot listed moss/web/web (${cut.join("; ")})`);
     const listedAll = [...bundledBoots.filter((b) => b.listed !== undefined).map((b) => `daemon ${b.run}: moss/web/web ${b.listed!.slice(0, 120)} (${((b.ms ?? 0) / 1000).toFixed(1)} s${(b.ms ?? 0) > BUNDLED_MCP_WAIT_MS ? `, after the ${BUNDLED_MCP_WAIT_MS / 1000} s a turn waits: this boot's first turn still had them` : ""})${b.echoMs === undefined ? "" : `, acceptance-echo/echo listed (${(b.echoMs / 1000).toFixed(1)} s)`}${b.graceMs > 0 ? ` after the registry opened (held ${b.graceMs / 1000} s)` : ""}`), ...cut].join("; ");
     // An upgrade whose old run approved no plugin can't show the old plugin's server: the web half passed, said so.
     if (upgrade && kept?.pluginId === undefined) block(`the old run left no approved plugin, so its server can't be listed (the web tools: ${listedAll})`);
-    record(n, "PASS", listedAll);
+    record(n, "PASS", told.length === 0 ? listedAll : `${listedAll}; ${told.join("; ")}`);
   } catch (err) {
     record(n, statusOf(err), why(err));
   } finally {
@@ -5602,8 +5637,9 @@ async function computersRun(): Promise<void> {
       const ended = () => /mount: ended Beta at /.test(readLog(alpha.log).slice(from));
       const sidecar = (who: string, root: number | undefined): number => {
         if (bin === undefined || bin === "") fail("the link process's binary isn't named (no MOSS_ACCEPTANCE_LINK_BIN, no packaged moss-link): its process can't be found");
-        const found = root === undefined ? [] : linkSidecarsUnder(root, bin!);
-        if (found.length !== 1) fail(`${who}'s engine (pid ${root}) has ${found.length} link process(es) under it, not one`);
+        const seen = root === undefined ? { pids: [], account: "no engine pid" } : linkSidecarsUnder(root, bin!);
+        const found = seen.pids;
+        if (found.length !== 1) fail(`${who}'s engine (pid ${root}) has ${found.length} link process(es) under it, not one (${seen.account})`);
         return found[0]!;
       };
       // Beta's link process first; when Alpha's own engine never sees the link end (it takes the new connection of the same peer
@@ -6056,6 +6092,12 @@ function exampleCtxFor(cdp: Cdp, rpc: MossClient, log: string, pickFile: string,
     // Its cards pressed in this app's window (the app that drew them logs to its own log, not the first app's).
     turn: (s, text, ms) => turn(rpc, s, text, ms, { press: { cdp, log } }),
     alwaysTurn: (s, text, ms) => turn(rpc, s, text, ms, { always: true, log }),
+    // The tool's own card is approved; the plugin's own question (a `confirm` card) is answered no.
+    denyTurn: (s, text, ms) => turn(rpc, s, text, ms, { log, answer: async (card) => {
+      if (card.kind === "confirm") { await deny(rpc, card, log); return `a ${card.kind} card, denied`; }
+      const how = await approve(rpc, card, { log });
+      return `a ${card.kind} card, approved${how === "always" ? " (Always allow)" : ""}`;
+    } }),
     inspectTurn: (s, text, ms, inspect) => turn(rpc, s, text, ms, { press: { cdp, log }, inspect: async () => inspect() }),
     history: (s) => history(rpc, s),
     appCli: (words) => appCli(words),
@@ -6139,6 +6181,15 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CREATIVE_DISCARD_STEP, () => creativeDiscardStep(ctx)],
     [CREATIVE_PREVIEW_STEP, () => creativePreviewStep(ctx)],
     [CREATIVE_CLOSE_STEP, () => creativeCloseStep(ctx)],
+    [OFFICE_HEADLESS_NO_STEP, () => officeHeadlessNoStep(ctx)],
+    [OFFICE_HEADLESS_SHEETS_STEP, () => officeHeadlessSheetsStep(ctx)],
+    [OFFICE_HEADLESS_DOCS_DECK_STEP, () => officeHeadlessDocsDeckStep(ctx)],
+    // The Design panel (FigCraft): a .figcraft saved in place, a .fig never, the person's own key press saving through the managed save, opening over unsaved work.
+    [CREATIVE_DESIGN_STEP, () => creativeDesignStep(ctx)],
+    [CREATIVE_DESIGN_FIG_STEP, () => creativeDesignFigStep(ctx)],
+    [CREATIVE_DESIGN_OPEN_STEP, () => creativeDesignOpenStep(ctx)],
+    [CREATIVE_DESIGN_KEY_STEP, () => creativeDesignKeyStep(ctx)],
+    [CREATIVE_DESIGN_DISCARD_STEP, () => creativeDesignDiscardStep(ctx)],
     // A plugin that holds a plugin, and the core's updates reaching the notifier plugins.
     [CHILD_STEP, () => childStep(ctx, bot)],
     [NOTIFY_STEP, () => notifyStep(ctx, session)],

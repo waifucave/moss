@@ -978,7 +978,7 @@ export interface DownloadsApi {
   read(name: string, path: string, opts?: { encoding?: undefined }): Promise<Uint8Array>;
   read(name: string, path: string, opts?: { encoding?: "utf8" }): Promise<string | Uint8Array>;
   /** A program file of its own ready download, for its host half to run itself (`host.process: "own"` with
-   *  `host.programs: true`, whose fence reads its own downloads for this computer, never writes them). `path` is a plain
+   *  `host.programs: true` or `{ picks: "files" }`, whose fence reads its own downloads for this computer, never writes them). `path` is a plain
    *  path inside the files `base` serves: the file the download placed, still of the size and time it had then, reached
    *  through no link; it is made executable (0755). Answers its real `path` and `dir`, the download's files folder (a
    *  program's own folder to run in). Refused with why otherwise: not ready, changed, another platform's, or a host half

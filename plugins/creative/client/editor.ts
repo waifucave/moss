@@ -6,7 +6,7 @@
 import type { DownloadsApi } from "@waifucave/moss-plugin-sdk";
 import { nameKey, withExt, type CreativeApp } from "../shared/apps";
 import { looksLike, routeSaveEvent, type SaveEvent } from "../shared/save";
-import { bind, describeSnapshot, DIFFERENT_DOCUMENT, isBound, judgeOpen, refOf, shownName, unsavedReason, type Bound, type DocRef, type Snapshot } from "./identity";
+import { bind, describeSnapshot, DIFFERENT_DOCUMENT, isBound, isFresh, judgeOpen, refOf, shownName, unsavedReason, type Bound, type DocRef, type Snapshot } from "./identity";
 
 export type EditorStatus = "idle" | "loading" | "ready" | "failed";
 export type OpenResult = { opened: true } | { opened: false; reason: string; unsaved?: true; restarting?: true };
@@ -40,7 +40,16 @@ export interface EditorLike {
   /** Reads the shown document's unsaved report now. */
   refresh(): Promise<void>;
   onChange(fn: () => void): () => void;
+  /** An editor whose Save the host confirms (Design's `?save=managed`): the person's own Save, as the editor hands it over. */
+  onPersonSave?(fn: (save: PersonSave) => void): () => void;
+  /** Answers a person's save the host stored (`figcraft:saved`): the editor marks the document saved. */
+  confirmSaved?(id: string): void;
+  /** The document is now the file `name` (a Save as the editor confirmed itself): its name and the names a save is checked against. */
+  adoptName?(name: string): void;
 }
+
+/** A save the person made in the editor itself (Ctrl/Cmd+S), waiting for the host's word that the file is stored. */
+export interface PersonSave { id: string; name: string; saveAs: boolean; bytes: Uint8Array }
 
 export const CALL_MS = 22_000;
 export const SAVE_EVENT_MS = 15_000;
@@ -138,7 +147,7 @@ export abstract class BaseEditor implements EditorLike {
   #busy = 0;
   readonly #change = new Set<() => void>();
 
-  constructor(readonly app: CreativeApp, protected readonly doc: Document = document, protected readonly o: { confirmMs?: number; pollMs?: number; watchMs?: number; startMs?: number; nudgeMs?: number; reload?: () => void } = {}) {
+  constructor(readonly app: CreativeApp, protected readonly doc: Document = document, protected readonly o: { confirmMs?: number; pollMs?: number; watchMs?: number; startMs?: number; nudgeMs?: number; eventMs?: number; reload?: () => void } = {}) {
     const c = doc.createElement("canvas");
     c.id = app.canvasId;
     c.className = "creative-canvas";
@@ -189,10 +198,39 @@ export abstract class BaseEditor implements EditorLike {
   protected abstract closeShown(force: boolean, ms: number): Promise<{ threw?: string; answer: string }>;
   protected abstract produce(format: string, name: string, own: boolean): Promise<Uint8Array>;
   protected abstract afterSaved(): Promise<void>;
+  /** Whether the editor's report after an open shows the file as a new document it shows. */
+  protected judge(before: Snapshot, after: Snapshot, name: string): { confirmed: DocRef } | { none: true } {
+    return judgeOpen(before, after, name);
+  }
   abstract call(method: CallMethod, args: unknown[]): Promise<unknown>;
 
   protected within<T>(p: Promise<T> | T, ms: number, what: string): Promise<T> {
     return within(p, Math.max(500, ms), `${this.app.title}: ${what}`);
+  }
+
+  #pending = 0;
+  #nudge?: ReturnType<typeof setInterval>;
+
+  /** Starts the pointer input that makes an editor whose frame loop draws only on input draw frames (a command or a click is
+   *  applied on a frame). Counted: input goes on until every `draw` has its `rest`. */
+  protected draw(): void {
+    if (this.#pending++ === 0) {
+      let i = 0;
+      this.#nudge = setInterval(() => {
+        i++;
+        const c = this.doc.getElementById(this.app.canvasId) ?? this.canvas;
+        const o = { bubbles: true, clientX: 120 + (i % 9), clientY: 120 + (i % 7) };
+        c.dispatchEvent(new PointerEvent("pointermove", { ...o, pointerType: "mouse" }));
+        c.dispatchEvent(new MouseEvent("mousemove", o));
+      }, this.o.nudgeMs ?? NUDGE_MS);
+    }
+  }
+
+  protected rest(): void {
+    if (--this.#pending === 0 && this.#nudge !== undefined) {
+      clearInterval(this.#nudge);
+      this.#nudge = undefined;
+    }
   }
 
   protected checkReady(): void {
@@ -275,7 +313,7 @@ export abstract class BaseEditor implements EditorLike {
       await sleep(this.o.pollMs ?? OPEN_POLL_MS);
       try {
         after = await this.snapshot(left(), true);
-        const j = judgeOpen(before, after, name);
+        const j = this.judge(before, after, name);
         if ("confirmed" in j) {
           this.bound = bind(j.confirmed, name);
           this.#binding = undefined;
@@ -288,6 +326,13 @@ export abstract class BaseEditor implements EditorLike {
       }
     }
     return no(`${title} didn't show ${name} as a new open document within ${Math.round(total / 1000)} s, so it wasn't opened (before: ${describeSnapshot(before)}; after: ${describeSnapshot(after)}${why !== "" ? `; ${why}` : ""})`);
+  }
+
+  /** The shown document is now the file `name`, with nothing else told to the editor (it has marked itself saved). */
+  adoptName(name: string): void {
+    this.name = name;
+    this.bound?.names.add(nameKey(name));
+    this.tell();
   }
 
   async saved(name: string): Promise<void> {
@@ -495,9 +540,6 @@ type PdfApi = { request(method: string, params?: unknown): Promise<unknown> };
 export class PdfEditor extends BaseEditor {
   #asked?: Asked;
   #eventDirty = false;
-  #pending = 0;
-  #nudge?: ReturnType<typeof setInterval>;
-
   constructor(app: CreativeApp, doc: Document = document, o: ConstructorParameters<typeof BaseEditor>[2] = {}) {
     super(app, doc, o);
     const c = this.canvas;
@@ -537,32 +579,11 @@ export class PdfEditor extends BaseEditor {
    *  goes to the canvas every NUDGE_MS (a resize event alone doesn't do it). */
   async #ask(method: string, params: unknown, ms: number): Promise<unknown> {
     const api = this.#api();
-    this.#draw();
+    this.draw();
     try {
       return await this.within(api.request(method, params), ms, method);
     } finally {
-      this.#rest();
-    }
-  }
-
-  /** Starts the pointer input that makes the editor draw frames (a command or a click is applied on a frame). */
-  #draw(): void {
-    if (this.#pending++ === 0) {
-      let i = 0;
-      this.#nudge = setInterval(() => {
-        i++;
-        const c = this.doc.getElementById(this.app.canvasId) ?? this.canvas;
-        const o = { bubbles: true, clientX: 120 + (i % 9), clientY: 120 + (i % 7) };
-        c.dispatchEvent(new PointerEvent("pointermove", { ...o, pointerType: "mouse" }));
-        c.dispatchEvent(new MouseEvent("mousemove", o));
-      }, this.o.nudgeMs ?? NUDGE_MS);
-    }
-  }
-
-  #rest(): void {
-    if (--this.#pending === 0 && this.#nudge !== undefined) {
-      clearInterval(this.#nudge);
-      this.#nudge = undefined;
+      this.rest();
     }
   }
 
@@ -688,7 +709,7 @@ export class PdfEditor extends BaseEditor {
       return st;
     };
     // A queued command or a click is applied on a frame, and the editor draws only on input: the input goes on between the requests too.
-    this.#draw();
+    this.draw();
     try {
       const before = listed(await state());
       answer = JSON.stringify(await this.#ask("ui.command", { id: "file.close" }, ms)) ?? "";
@@ -707,7 +728,7 @@ export class PdfEditor extends BaseEditor {
     } catch (e) {
       return { threw: msg(e), answer };
     } finally {
-      this.#rest();
+      this.rest();
     }
   }
 
@@ -736,10 +757,282 @@ export class PdfEditor extends BaseEditor {
   }
 }
 
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+type FigApi = {
+  request(method: string, params?: unknown): Promise<unknown>;
+  execute(command: string, params?: unknown): Promise<unknown>;
+  commands(): Promise<unknown>;
+  docInspect(params?: unknown): Promise<unknown>;
+  uiInspect?(params?: unknown): Promise<unknown>;
+  screenshot(params?: unknown): Promise<unknown>;
+};
+
+/** FigCraft's start (the page host mode with `?control` and `?save=managed`): its own `figcraft:ready` and then `window.figcraft`. */
+export const FIG_START_MS = 60_000;
+/** How long a file sent with `figcraft:open` has to show before `openFile` is tried. */
+export const FIG_OPEN_EVENT_MS = 8_000;
+
+const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+
+/** The document an inspect answer describes, or none: with no document open it answers `{ documents: 0 }` (no name, no id). */
+export function figDocOf(raw: unknown): DocRef | undefined {
+  if (!isObject(raw)) return undefined;
+  const r = refOf(raw);
+  return r !== undefined && (r.names.length > 0 || r.key !== undefined) ? r : undefined;
+}
+
+/** A listing of the open documents, whatever its shape (a list, or an object holding one). */
+export function figDocsOf(raw: unknown): DocRef[] {
+  const list = Array.isArray(raw) ? raw : isObject(raw) ? (["documents", "docs", "list", "items"].map((k) => raw[k]).find((x) => Array.isArray(x)) as unknown[] | undefined) ?? [] : [];
+  return list.map(figDocOf).filter((d): d is DocRef => d !== undefined);
+}
+
+export class FigEditor extends BaseEditor {
+  #eventDirty = false;
+  #readySeen = false;
+  /** Our own file requests in flight: an editor event meanwhile is never the person's save. */
+  #own = 0;
+  readonly #saves = new Set<(s: PersonSave) => void>();
+
+  constructor(app: CreativeApp, doc: Document = document, o: ConstructorParameters<typeof BaseEditor>[2] = {}) {
+    super(app, doc, o);
+    const c = this.canvas;
+    const id = app.id;
+    c.setAttribute("data-host", "page");
+    c.setAttribute("data-control", "");
+    // A save of the document stays unsaved in the editor until the host answers `figcraft:saved` (the person's own Ctrl/Cmd+S).
+    c.setAttribute("data-save", "managed");
+    c.addEventListener(`${id}:ready`, () => {
+      this.#readySeen = true;
+    });
+    c.addEventListener(`${id}:failed`, (e) => {
+      const d = (e as CustomEvent).detail as { error?: unknown; id?: unknown } | undefined;
+      // A failed save carries its id (the editor tells the person itself); only a failed start stops the editor.
+      if (typeof d?.id === "string" && d.id !== "") return;
+      this.error = String(d?.error ?? "the editor couldn't start");
+      this.set("failed");
+    });
+    c.addEventListener(`${id}:dirty`, (e) => {
+      this.#eventDirty = ((e as CustomEvent).detail as { dirty?: unknown } | undefined)?.dirty === true;
+      this.dirty = this.#eventDirty;
+      this.tell();
+    });
+    c.addEventListener(`${id}:save`, (e) => this.#onSave((e as CustomEvent).detail));
+  }
+
+  #onSave(detail: unknown): void {
+    const d = (detail ?? {}) as { name?: unknown; bytes?: unknown; saveAs?: unknown; id?: unknown };
+    // Only a save of the document carries an id (copies and exports carry none), and none of our own requests is the person's.
+    if (this.#own > 0 || typeof d.id !== "string" || d.id === "") return;
+    const save: PersonSave = { id: d.id, name: String(d.name ?? "untitled"), saveAs: d.saveAs === true, bytes: toBytes(d.bytes) ?? new Uint8Array() };
+    for (const fn of [...this.#saves]) fn(save);
+  }
+
+  onPersonSave(fn: (save: PersonSave) => void): () => void {
+    this.#saves.add(fn);
+    return () => this.#saves.delete(fn);
+  }
+
+  confirmSaved(id: string): void {
+    (this.doc.getElementById(this.app.canvasId) ?? this.canvas).dispatchEvent(new CustomEvent(`${this.app.id}:saved`, { detail: { id } }));
+  }
+
+  #raw(): FigApi | undefined {
+    const a = (globalThis as unknown as Record<string, FigApi | undefined>)[this.app.id];
+    return a !== undefined && typeof a.request === "function" && typeof a.execute === "function" && typeof a.docInspect === "function" ? a : undefined;
+  }
+
+  #api(): FigApi {
+    const a = this.#raw();
+    if (a === undefined || this.status !== "ready") throw new Error(`${this.app.title}'s editor isn't ready`);
+    return a;
+  }
+
+  /** Its frame loop draws only on input, and a command is applied on a frame: while a request waits, input goes to the canvas. */
+  async #ask<T>(job: (api: FigApi) => Promise<T> | T, ms: number, what: string): Promise<T> {
+    const api = this.#api();
+    this.draw();
+    try {
+      return await this.within(job(api), ms, what);
+    } finally {
+      this.rest();
+    }
+  }
+
+  start(base: string, load?: GlueLoader): Promise<void> {
+    if (this.starting !== undefined) return this.starting;
+    this.set("loading");
+    this.starting = (async () => {
+      try {
+        const root = new URL(base.endsWith("/") ? base : `${base}/`, location.href);
+        if (load === undefined) throw new Error(NO_LOADER);
+        // Its control API exists only with `?control`, and its saves wait for the host with `?save=managed`: set by replaceState so the mount token in the query is kept.
+        const u = new URL(location.href);
+        if (!u.searchParams.has("control") || u.searchParams.get("save") !== "managed") {
+          u.searchParams.set("control", "");
+          u.searchParams.set("save", "managed");
+          history.replaceState(history.state, "", `${u.pathname}${u.search}${u.hash}`);
+        }
+        const mod = await load(this.app.glue);
+        await mod.default({ module_or_path: new URL(this.app.wasm, root).href });
+        const deadline = Date.now() + (this.o.startMs ?? FIG_START_MS);
+        while (this.status === "loading" && !(this.#readySeen && this.#raw() !== undefined) && Date.now() < deadline) await sleep(100);
+        if (this.status === "loading") {
+          if (this.#readySeen && this.#raw() !== undefined) {
+            this.#notes?.[0]?.remove();
+            this.set("ready");
+          } else {
+            this.error = `${this.app.title} didn't start in ${Math.round((this.o.startMs ?? FIG_START_MS) / 1000)} s`;
+            this.set("failed");
+          }
+        }
+      } catch (e) {
+        this.error = msg(e);
+        this.set("failed");
+      }
+    })();
+    return this.starting;
+  }
+
+  async call(method: CallMethod, args: unknown[]): Promise<unknown> {
+    if (this.doc.hidden) throw new Error(`the ${this.app.title} panel isn't showing, and its editor answers only while it shows`);
+    this.#api();
+    const answer = await this.#ask((api) => {
+      switch (method) {
+        case "commands": return api.commands();
+        case "docInspect": return api.docInspect(...args);
+        case "uiInspect": return typeof api.uiInspect === "function" ? api.uiInspect(...args) : api.request("ui.inspect", args[0] ?? {});
+        case "screenshot": return api.screenshot(...(args.length > 0 ? args : [{}]));
+        case "execute": return api.execute(String(args[0]), args[1] ?? {});
+        case "request": return api.request(String(args[0]), args[1] ?? {});
+      }
+    }, CALL_MS, method);
+    if (method === "execute" || method === "request") void this.snapshot().catch(() => undefined);
+    return answer;
+  }
+
+  protected async read(ms: number, full: boolean): Promise<Snapshot> {
+    let raw: unknown;
+    try {
+      raw = await this.#ask((api) => api.docInspect(), ms, "document.inspect");
+    } catch (e) {
+      if (!NO_DOCUMENT.test(msg(e))) throw e;
+      return { docs: [], via: "document.inspect (no document open)" };
+    }
+    const active = figDocOf(raw);
+    if (active !== undefined && active.dirty === undefined) active.dirty = this.#eventDirty;
+    const docs = active === undefined ? [] : [active];
+    if (full) {
+      // The editor's own list of open documents, where it gives one: an open is told from it too.
+      const listed = figDocsOf(await this.#ask((api) => api.execute("doc.list", {}), ms, "doc.list").catch(() => undefined));
+      for (const d of listed) if (!docs.some((x) => (x.key !== undefined && x.key === d.key) || x.names.some((n) => d.names.includes(n)))) docs.push(d);
+    }
+    return { docs, ...(active !== undefined ? { active } : {}), via: "document.inspect" };
+  }
+
+  /** The editor names a document it opens from a .fig or a REST .json by what the file holds, not by its file name: an open is
+   *  confirmed by a document the editor didn't hold before (its id, else its name or its count), whatever it is called. */
+  protected override judge(before: Snapshot, after: Snapshot, _name: string): { confirmed: DocRef } | { none: true } {
+    const a = after.active;
+    return a !== undefined && isFresh(a, before, after) ? { confirmed: a } : { none: true };
+  }
+
+  /** The editor's page has a loading note and a "stopped" note beside its canvas (its start looks them up by id): they are made
+   *  here, empty, and the loading one goes once the editor runs. */
+  override attach(el: HTMLElement): void {
+    super.attach(el);
+    if (this.#notes !== undefined) return;
+    const loading = this.doc.createElement("div");
+    loading.id = `${this.app.id}_loading`;
+    loading.style.cssText = "position:absolute;inset:0;pointer-events:none";
+    const stopped = this.doc.createElement("div");
+    stopped.id = `${this.app.id}_stopped`;
+    stopped.hidden = true;
+    const detail = this.doc.createElement("p");
+    detail.id = `${this.app.id}_stopped_detail`;
+    stopped.append(detail);
+    this.#notes = [loading, stopped];
+    el.append(loading, stopped);
+  }
+  #notes?: HTMLElement[];
+
+  /** How the last open reached the editor: `event` (its documented host message) or `openFile` (its own control call, when the event showed nothing). */
+  openRoute?: string;
+
+  /** The file goes in with `figcraft:open` on the canvas, the editor's documented host message: it opens as a file picked, and
+   *  its Save of that file under its own name is the host's. If the editor shows nothing within a few seconds, `openFile` (the
+   *  control call the editor's own measurements used) is tried; whichever lands is the document, and the open is confirmed by the report. */
+  protected async sendOpen(name: string, bytes: Uint8Array): Promise<void> {
+    const api = this.#api();
+    const had = await this.snapshot(SNAPSHOT_MS, true).catch(() => undefined);
+    (this.doc.getElementById(this.app.canvasId) ?? this.canvas).dispatchEvent(new CustomEvent(`${this.app.id}:open`, { detail: { name, bytes } }));
+    this.openRoute = "event";
+    this.canvas.setAttribute("data-open-route", "event");
+    const until = Date.now() + (this.o.eventMs ?? FIG_OPEN_EVENT_MS);
+    while (Date.now() < until) {
+      await sleep(this.o.pollMs ?? OPEN_POLL_MS);
+      const now = await this.snapshot(SNAPSHOT_MS, true).catch(() => undefined);
+      if (had !== undefined && now !== undefined && "confirmed" in this.judge(had, now, name)) return;
+    }
+    // One more look just before the fallback: the event may have landed late, and a second open would leave two documents.
+    const last = await this.snapshot(SNAPSHOT_MS, true).catch(() => undefined);
+    if (had !== undefined && last !== undefined && "confirmed" in this.judge(had, last, name)) return;
+    this.openRoute = "openFile";
+    this.canvas.setAttribute("data-open-route", "openFile");
+    const r = await this.#ask(() => (api as unknown as { openFile(n: string, b: Uint8Array): Promise<unknown> }).openFile(name, bytes), CALL_MS, "openFile");
+    if (r === false) throw new Error("it didn't take the file");
+  }
+
+  /** Closes the shown document (`file.close`); an unsaved one is never closed here (a discard restarts the frame). */
+  protected async closeShown(_force: boolean, ms: number): Promise<{ threw?: string; answer: string }> {
+    let answer = "";
+    try {
+      answer = JSON.stringify(await this.#ask((api) => api.execute("file.close", {}), ms, "file.close")) ?? "";
+      const until = Date.now() + Math.min(ms, 4_000);
+      while (Date.now() < until) {
+        const s = await this.snapshot(SNAPSHOT_MS).catch(() => undefined);
+        if (s !== undefined && (s.active === undefined || (this.bound !== undefined && !isBound(this.bound, s.active)))) break;
+        await sleep(100);
+      }
+      return { answer };
+    } catch (e) {
+      return { threw: msg(e), answer };
+    }
+  }
+
+  /** The document's bytes: `file.saveAs { data: true }` answers the .figcraft as base64 data (a path fails in a browser), and
+   *  `file.export { format }` an export; the answer's byte count and the file's own beginning must agree with the format. */
+  protected async produce(format: string, _name: string, _own: boolean): Promise<Uint8Array> {
+    const doc = this.app.copies.includes(format);
+    if (!doc && !this.app.exports.includes(format)) throw new Error(`${this.app.title} doesn't write .${format} files`);
+    this.#own++;
+    try {
+      const res = await this.#ask((api) => (doc ? api.execute("file.saveAs", { data: true }) : api.execute("file.export", { format })), 60_000, doc ? "file.saveAs" : "file.export") as { pending?: unknown; bytes?: unknown; format?: unknown; data?: unknown } | null;
+      if (res !== null && typeof res === "object" && "pending" in res) throw new Error(`${this.app.title} asked for options instead of saving, so nothing was written`);
+      if (res?.format !== undefined && res.format !== format) throw new Error(`${this.app.title} gave a ${String(res.format)} file, not a .${format}, so nothing was written`);
+      const got = toBytes(res?.data);
+      if (got === undefined || got.length === 0) throw new Error(`${this.app.title} gave no file to save`);
+      if (typeof res?.bytes === "number" && res.bytes !== got.length) throw new Error(`${this.app.title}'s file is ${got.length} bytes, not the ${res.bytes} it said, so nothing was written`);
+      if (!looksLike(format, got)) throw new Error(`the editor's file isn't a .${format} file, so nothing was written`);
+      return got;
+    } finally {
+      this.#own--;
+    }
+  }
+
+  protected async afterSaved(): Promise<void> {
+    this.#eventDirty = false;
+    // The data route hands the file over without marking the document saved: it is told so.
+    await this.#ask((api) => api.execute("file.markSaved", {}), CLOSE_MS, "file.markSaved");
+  }
+}
+
 /** The editors of this document, one per app, for the document's life (a module starts once per document). */
 const editors = new Map<string, BaseEditor>();
 export function editorFor(app: CreativeApp): BaseEditor {
   let e = editors.get(app.id);
-  if (e === undefined) editors.set(app.id, (e = app.id === "vectorcraft" ? new VectorEditor(app) : new PdfEditor(app)));
+  if (e === undefined) editors.set(app.id, (e = app.id === "vectorcraft" ? new VectorEditor(app) : app.id === "figcraft" ? new FigEditor(app) : new PdfEditor(app)));
   return e;
 }

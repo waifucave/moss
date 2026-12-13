@@ -56,8 +56,8 @@ describe("the Office manifest", () => {
     }
   });
 
-  test("the downloads are the three pinned releases, each unpacked from its root folder", () => {
-    expect(Object.keys(m.downloads).sort()).toEqual(APPS.map((a) => a.id).sort());
+  test("the downloads are the three pinned web builds, each unpacked from its root folder, and each app's command-line program for each platform", () => {
+    expect(Object.keys(m.downloads).filter((n) => !n.includes("-cli-")).sort()).toEqual(APPS.map((a) => a.id).sort());
     for (const app of APPS) {
       const d = m.downloads[app.id]!;
       expect(d.size).toBe(app.size);
@@ -69,6 +69,29 @@ describe("the Office manifest", () => {
     expect(m.downloads.gridcraft!.sha256).toBe("0ae1cc078775c692fcdb1f034367024d56f41cd143d9e47086f1b63796f07e4e");
     expect(m.downloads.deckcraft!.sha256).toBe("43df09982a8472b7abf3519b9018c049f3b5024e77f7983ed7fd9644860e0551");
     expect(m.downloads.wordcraft!.sha256).toBe("56bb1f196094694004d5439115df44375d40f852d810f1506e2b443fa4451b3f");
+  });
+
+  test("the command-line programs: one per app and platform, the release's own asset pinned by its size and sha256, a root folder, the platform named", () => {
+    const platforms = { "darwin-arm64": ["zip", (e: string, v: string) => `${e}-cli-${v}-macos-universal.zip`, (e: string, v: string) => `${e}-cli-${v}-macos-universal`], "linux-x64": ["tar.gz", (e: string, v: string) => `${e}-${v}-linux-x86_64.tar.gz`, (e: string, v: string) => `${e}-${v}-linux-x86_64`], "linux-arm64": ["tar.gz", (e: string, v: string) => `${e}-${v}-linux-aarch64.tar.gz`, (e: string, v: string) => `${e}-${v}-linux-aarch64`], "windows-x64": ["zip", (e: string, v: string) => `${e}-${v}-windows-x64-portable.zip`, (e: string, v: string) => `${e}-${v}-windows-x64-portable`] } as const;
+    const all = m.downloads as Record<string, { url: string; sha256: string; size: number; unpack: string; root: string; platform?: string }>;
+    for (const app of APPS) {
+      for (const [plat, [unpack, asset, root]] of Object.entries(platforms)) {
+        const d = all[`${app.id}-cli-${plat}`]!;
+        expect(d, `${app.id}-cli-${plat}`).toBeDefined();
+        expect(d.url).toBe(`https://github.com/storytold/${app.id}/releases/download/v${app.version}/${asset(app.id, app.version)}`);
+        expect([d.unpack, d.root, d.platform]).toEqual([unpack, root(app.id, app.version), plat]);
+        expect(d.sha256).toMatch(/^[0-9a-f]{64}$/);
+        expect(d.size).toBeLessThanOrEqual(256 * 1024 * 1024);
+      }
+    }
+    // The Linux x64 archives are the ones the headless probe measured.
+    expect(all["wordcraft-cli-linux-x64"]!.sha256).toBe("c2528a92a18eed37bd19439323cf86fb67d05088b5c9ef925a5105c2e9b5dde7");
+    expect(all["photocraft-cli-linux-x64"]).toBeUndefined();
+  });
+
+  test("its host runs in a process of its own that may run programs (the command-line programs) with the person's picks out of its fence (they reach it through files.*, so a Save as never replaces the process)", () => {
+    const host = (m as unknown as { host: Record<string, unknown> }).host;
+    expect([host.process, host.programs]).toEqual(["own", { picks: "files" }]);
   });
 
   test("its tools: one host server, the read-only ones listed as the server marks them, its instructions present", () => {

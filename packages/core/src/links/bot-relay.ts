@@ -32,7 +32,7 @@
 //   it (`peerAgents`, made when that computer opened it) vouches for it, to that computer only.
 // * Every delivery carries the sender's id for it (`deliveryId`), the same on each try: the receiver's host takes it once.
 // * Computers are named by their tree name (`DeviceRecord.computer`), as lane D's main computer names them.
-import { DEVICES_METHODS, reachRefusal, type RoutineView, type SessionView } from "@waifucave/moss-protocol";
+import { DEVICES_METHODS, LINK_FEATURE_APPROVAL_NOTE, reachRefusal, type RoutineView, type SessionView } from "@waifucave/moss-protocol";
 import { mainSessionIdFor, SESSION_ID_PREFIX } from "../sessions/ids";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
@@ -83,7 +83,7 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
   return {
     async deliver(computer, session, input, x) {
       const link = await o.transport.connect(device(computer));
-      return link.request<{ disposition: Disposition; seq: number }>(SESSION_DELIVER, { id: session, computer: o.self(), deliveryId: x.deliveryId, input: wireInput(input), ...(x.fence ? { fence: x.fence } : {}) }, { timeoutMs });
+      return link.request<{ disposition: Disposition; seq: number }>(SESSION_DELIVER, { id: session, computer: o.self(), deliveryId: x.deliveryId, input: inputForPeer(wireInput(input), link.view().features), ...(x.fence ? { fence: x.fence } : {}) }, { timeoutMs });
     },
     async sendUser(computer, session, p, x) {
       const id = deviceOfComputer(o.registry, computer);
@@ -153,6 +153,14 @@ function servesNo(err: unknown, method: string): boolean {
 function wireInput(input: DeliveredInput): DeliveredInput {
   const { deliveryId: _id, ...rest } = input as DeliveredInput & { deliveryId?: unknown };
   return rest as DeliveredInput;
+}
+
+/** `input` as the receiving computer takes it: a notice's `approval` only for one whose hello names
+ *  `LINK_FEATURE_APPROVAL_NOTE` (an older MOSS refuses a field it doesn't know, so it gets the notice without it). */
+export function inputForPeer(input: DeliveredInput, peerFeatures: readonly string[] | undefined): DeliveredInput {
+  if (input.from !== "notice" || input.approval === undefined || peerFeatures?.includes(LINK_FEATURE_APPROVAL_NOTE) === true) return input;
+  const { approval: _a, ...rest } = input;
+  return rest;
 }
 
 /** `fence`: this computer's lease token (`MainLease.fence()`), stamped on every message it delivers for its bots.

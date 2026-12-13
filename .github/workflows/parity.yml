@@ -258,6 +258,53 @@ jobs:
           MOSS_HEADLESS_TESTS: "1"
         run: bun test --timeout 300000 ./test/parity/linux/headless-userns-live.test.ts
 
+  # The engine from source on a fresh throwaway home answers a hello within 2 s unless it is busy computing, and within 5 s always, while it starts and its plugin registry opens, with the
+  # app's first connection making its first calls (test/parity/linux/loop-free-start.test.ts). One job per engine: `chain`, the acceptance
+  # run's engine with its markers and the dev bundled plugins built into the home (the acceptance chain's setup); `login`, `moss daemon run`
+  # with nothing of a test in its environment; `wrapped`, the chain's engine inside the chain's own wrapper.
+  # The same tools as the acceptance-linux jobs (the plugins' fence needs bubblewrap and user
+  # namespaces). The main thread's waits are read from /proc while it runs (the engine is a child of the row's process).
+  linux-loop:
+    name: parity · linux (loop, ${{ matrix.engine }} engine)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chain, login, wrapped]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: The dummy keyring's tools, the fence's, and a virtual display
+        run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus dbus-daemon gnome-keyring libsecret-1-0 libsecret-tools xvfb xauth x11-utils bubblewrap socat iproute2 procps
+
+      - name: User namespaces for the plugins' fence (as the acceptance-linux jobs set it)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Loop rows
+        working-directory: packages/core
+        env:
+          MOSS_LOOP_ROWS: ${{ matrix.engine }}
+        # `wrapped`: inside the acceptance chain's own wrapper (its private bus, unlocked keyring and xvfb-run's display), as that job runs.
+        run: |
+          if [ "$MOSS_LOOP_ROWS" = wrapped ]; then
+            xvfb-run -a ../../scripts/with-private-secret-service.sh bun test --timeout 480000 ./test/parity/linux/loop-free-start.test.ts
+          else
+            bun test --timeout 480000 ./test/parity/linux/loop-free-start.test.ts
+          fi
+
   # A Linux with no systemd: a bare Debian container, where there is no systemctl and no user manager to reach (as on WSL without systemd,
   # Alpine, or a login with no user bus). Login start is set up, and the real engine (from source, a throwaway HOME and MOSS_HOME) is
   # started directly by the same core calls `autostart enable|start|status` make, answers on its socket, and is stopped.

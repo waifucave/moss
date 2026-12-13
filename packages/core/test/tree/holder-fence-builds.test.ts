@@ -2,7 +2,8 @@
 // (its `canonical`): a mount's writeAt and read, a remove, a move and a listing of 300 entries, each as a peer under a
 // write grant on a throwaway home. The builds are pinned: one per fence check of the call (a check's scope works the set
 // out once, `Fence.oneFencedSet`), and a listing's entries judged 128 to a build. Before that change the same calls built
-// it 8, 4, 4, 5 and 602 times. The fence is the engine's (`daemon-parts.ts`) with a counting canonical form that still
+// it 8, 4, 4, 5 and 602 times. A writeAt or a read whose opened file is exactly the path it just fenced isn't fenced again
+// at the open (one build, was two); a peer's change without a grant, which may wait on a card, still is (two). The fence is the engine's (`daemon-parts.ts`) with a counting canonical form that still
 // takes one build's shared disk calls (`memoIo`); since a fence given its own canonical walks no links unless told, it is
 // given the engine's link walk (`linksOnTheWay`) too. It imports the core's darwin-only helper so the macOS job runs it
 // too (scripts/platform-tests.ts).
@@ -71,6 +72,7 @@ test("fence builds per holder call: one per check, and a listing's entries 128 t
     console.log(`FC1-BUILDS ${system} ${what}: builds=${fence.builds - b0} asks=${fence.asks - a0} canonicals=${canonicals - c0} ms=${(performance.now() - t0).toFixed(1)}`);
   };
   await count("writeAt work/a.txt", () => h.writeAt("home/Studio/work/a.txt", 0, { encoding: "utf8", text: "AL" }, change));
+  await count("writeAt work/a.txt judged (no grant)", () => h.writeAt("home/Studio/work/a.txt", 0, { encoding: "utf8", text: "AL" }, { as, level: "automatic" }));
   await count("read work/a.txt", () => h.read("home/Studio/work/a.txt", { ...read, encoding: "base64" }));
   await count("remove work/gone.txt", () => h.remove("home/Studio/work/gone.txt", change));
   await count("move work/a.txt to work/b.txt", () => h.move("home/Studio/work/a.txt", "home/Studio/work/b.txt", change));
@@ -82,6 +84,6 @@ test("fence builds per holder call: one per check, and a listing's entries 128 t
   expect(existsSync(join(home, "work", "gone.txt"))).toBe(false);
   expect(listed).toBe(300);
   expect(builds).toEqual({
-    "writeAt work/a.txt": 2, "read work/a.txt": 2, "remove work/gone.txt": 1, "move work/a.txt to work/b.txt": 1, "list work/many (300 entries)": 4,
+    "writeAt work/a.txt": 1, "writeAt work/a.txt judged (no grant)": 2, "read work/a.txt": 1, "remove work/gone.txt": 1, "move work/a.txt to work/b.txt": 1, "list work/many (300 entries)": 4,
   });
 }, 600_000);

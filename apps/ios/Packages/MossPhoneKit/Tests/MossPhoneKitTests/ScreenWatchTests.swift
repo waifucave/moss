@@ -112,6 +112,36 @@ final class ScreenWatchTests: XCTestCase {
         XCTAssertEqual(o.state, .failed(ScreenDisplaysModel.notOfferedWords))
     }
 
+    func testARefusedWatchShowsTheComputersOwnWords() async {
+        let c = fake()
+        await c.setScreenRefusal("MOSS needs the Screen Recording grant to share this screen.")
+        let m = ScreenWatchModel(display: main, client: c)
+        m.start()
+        await until("failed") { if case .failed = m.state { return true } else { return false } }
+        XCTAssertEqual(m.state, .failed("MOSS needs the Screen Recording grant to share this screen."))
+    }
+
+    func testARefusalWithNoWordsFallsBackToTheGenericSentence() async {
+        let c = fake()
+        await c.setScreenRefusal("")
+        let m = ScreenWatchModel(display: main, client: c)
+        m.start()
+        await until("failed") { if case .failed = m.state { return true } else { return false } }
+        XCTAssertEqual(m.state, .failed(ScreenWatchModel.notWatchableWords))
+        XCTAssertEqual(ScreenWatchModel.notWatchableWords, "This screen can't be watched right now.")
+    }
+
+    func testTheComputersNoticeIsShownUntilALaterOneReplacesIt() async {
+        let c = fake()
+        let (m, w) = await live(c)
+        XCTAssertNil(m.computerNotice)
+        w.say(.notice("MOSS needs the Accessibility grant to control this screen."))
+        await until("the notice") { m.computerNotice == "MOSS needs the Accessibility grant to control this screen." }
+        w.say(.notice("Control is back."))
+        await until("the later notice") { m.computerNotice == "Control is back." }
+        m.stop()
+    }
+
     func testAScreenThatCanOnlyBeWatchedSaysSoAndSendsNothing() async {
         let c = fake()
         await c.setScreenControl(false)

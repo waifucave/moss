@@ -4,6 +4,9 @@
 //    format, but no key for writing it was found in the editor's command list, so it is a Save as… to .svg too.)
 //    A Save as… may name the file that was opened: the normal replace question, then the file is overwritten.
 //  - PDF saves a .pdf it opened from a path in place (PdfCraft's own format).
+//  - Design saves a .figcraft in place. A .fig is opened as a copy and a REST .json read-only: neither is written in place
+//    (a save of one says so, word for word: `app.refusals`); their Save as… goes to .figcraft. A .fig, .png, .jpg, .webp, .svg
+//    or .pdf may be exported under another name (`app.exports`), which is never the document's own file.
 import { baseName, extOf, nameKey, withExt, type CreativeApp } from "./apps";
 
 export type Target =
@@ -36,15 +39,20 @@ export function planSave(app: CreativeApp, doc: DocInfo): SavePlan {
   if (t === undefined) return asNew("a new document has no file yet");
   if (t.kind === "grant" && !t.writable) return asNew("a file opened with Open… is read-only here");
   const ext = extOf(targetName(t));
-  if (!app.inPlace.includes(ext)) return asNew(`${app.title} doesn't write .${ext || "(no extension)"} files`);
+  if (!app.inPlace.includes(ext)) return asNew(app.refusals[ext] ?? `${app.title} doesn't write .${ext || "(no extension)"} files`);
   return { action: "write", target: t, format: ext };
 }
+
+/** The sentence a save of a document opened from this file says when it is never written in place (a .fig, a .json), if the app has one. */
+export const inPlaceRefusal = (app: CreativeApp, name: string): string | undefined => (app.inPlace.length > 0 ? app.refusals[extOf(name)] : undefined);
 
 /** The format a Save as… or a copy writes for the name chosen, or why that name can't be used. */
 export function copyFormat(app: CreativeApp, path: string): { format: string } | { refused: string } {
   const ext = extOf(path);
-  if (app.copies.includes(ext)) return { format: ext };
-  return { refused: `${app.title} saves ${app.copies.map((c) => `.${c}`).join(" or ")} files; ${baseName(path)} isn't one: choose a name ending in ${app.copies.map((c) => `.${c}`).join(" or ")}` };
+  if (app.copies.includes(ext) || app.exports.includes(ext)) return { format: ext };
+  const all = [...app.copies, ...app.exports].map((c) => `.${c}`);
+  const list = all.length > 1 ? `${all.slice(0, -1).join(", ")} or ${all[all.length - 1]}` : all.join("");
+  return { refused: `${app.title} saves ${list} files; ${baseName(path)} isn't one: choose a name ending in ${list}` };
 }
 
 /** A file an editor handed over (`<app>:save`). */
@@ -62,5 +70,10 @@ export function routeSaveEvent(e: SaveEvent, asked: { format: string; names?: Re
 export function looksLike(format: string, bytes: Uint8Array): boolean {
   if (format === "pdf") return bytes.length > 5 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d;
   if (format === "svg") return /<svg[\s>]/i.test(new TextDecoder().decode(bytes.subarray(0, 4000)));
+  // .figcraft and .fig are ZIP archives.
+  if (format === "figcraft" || format === "fig") return bytes.length > 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
+  if (format === "png") return bytes.length > 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+  if (format === "jpg") return bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  if (format === "webp") return bytes.length > 12 && new TextDecoder().decode(bytes.subarray(0, 4)) === "RIFF" && new TextDecoder().decode(bytes.subarray(8, 12)) === "WEBP";
   return bytes.length > 0;
 }

@@ -311,7 +311,8 @@ function pluginPreToolUseHook(deps: SessionHooksDeps): HookCallback {
  *  ordering makes that bookkeeping unnecessary here). Fires only for a call that COMPLETED — a
  *  failed call routes to `PostToolUseFailure` instead (below), which is why `isError` is always
  *  `false` here (mirrors the retired engine's `firePostTool`, which only ever saw one branch or the
- *  other per call, never both). Review r1 MAJOR 1: a throwing facade is caught, never propagated. */
+ *  other per call, never both). Since agent runtime 0.0.115 a Bash command that exits nonzero is such a failed call:
+ *  it reaches the plugins from the failure hook below, with `isError: true`. Review r1 MAJOR 1: a throwing facade is caught, never propagated. */
 function pluginPostToolUseHook(deps: SessionHooksDeps): HookCallback {
   return async (input, _toolUseID, { signal }) => {
     if (!deps.hookFacade) return allow();

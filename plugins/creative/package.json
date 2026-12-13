@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Creative: Vector and PDF panels beside a session, each an open-source editor downloaded unmodified from its GitHub release, with tools a bot uses on the open drawing or PDF.",
+  "description": "Creative: Vector, PDF and Design panels beside a session, each an open-source editor downloaded unmodified from its GitHub release, with tools a bot uses on the open drawing, PDF or design.",
   "scripts": {
     "test": "bun test",
     "typecheck": "tsc --noEmit -p ."

@@ -30,6 +30,9 @@ export interface ChromeApi {
   toggleView(id: string): void;
   /** The panels plugins add on this tab (their buttons follow the stock ones in the row). */
   own: readonly OwnPanel[];
+  /** The plugins whose added panels were used, most recent first, and what a use says. */
+  ownRecent?: readonly string[];
+  onOwnUsed?(pluginId: string): void;
   editBot(): void;
   sidebarCollapsed: boolean;
   toggleSidebar(): void;
@@ -104,7 +107,7 @@ export function ChromeActionRow({ skip = [] }: { skip?: readonly ChromePartId[] 
       {!not.has("action:edit") && <ChromeEditButton />}
       <div className="cl-panel-toggles" data-kind={c.kind}>
         {(["session", "browser"] as const).filter((id) => !not.has(`action:${id}`) && c.available.includes(id)).map((id) => <PanelToggleButton key={id} id={id} kind={c.kind!} open={c.open} onToggle={c.toggleView} />)}
-        <OwnPanelToggles own={c.own} open={c.open} onToggle={c.toggleView} />
+        <OwnPanelToggles own={c.own} open={c.open} onToggle={c.toggleView} {...(c.ownRecent !== undefined ? { recent: c.ownRecent } : {})} {...(c.onOwnUsed !== undefined ? { onUsed: c.onOwnUsed } : {})} />
       </div>
     </div>
   );

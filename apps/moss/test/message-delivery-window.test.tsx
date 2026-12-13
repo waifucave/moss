@@ -87,4 +87,17 @@ describe("the status line and a held card", () => {
     expect(cmd.textContent).toBe("git push");
     expect(cmd.parentElement?.textContent).toContain("You allowed this command; Kite will run it.");
   });
+
+  test("a message stopped before it ran says Not run, not Not delivered", async () => {
+    const live: { fn?: (b: string, m: Message) => void } = {};
+    (window as unknown as { moss: MossBridge }).moss = bridgeFor({ bot: "kite", hasMore: false, messages: [
+      { id: "s:1", from: "user", text: "Also check the logs", at: 1_001, seq: 1, delivery: { state: "not_delivered", why: "you pressed Stop before this ran" } },
+    ] }, live);
+    const r = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {} }));
+    await settle();
+    const mark = r.container.querySelector("[data-delivery]")!;
+    expect(mark.textContent).toBe("Not run: you pressed Stop before it ran");
+    expect(mark.getAttribute("data-delivery")).toBe("not_run");
+    expect(r.container.textContent).not.toContain("Not delivered");
+  });
 });

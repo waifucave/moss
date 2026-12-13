@@ -9,14 +9,15 @@
 // elsewhere than its own file leaves it unsaved.
 import { openChannel } from "@waifucave/moss-plugin-sdk/ui";
 import type { Channel, FileGrant, PluginApi } from "@waifucave/moss-plugin-sdk";
-import { baseName, OPEN_MAX, type CreativeApp } from "../shared/apps";
-import { looksLike, noteFor, planSave, targetName, type Target } from "../shared/save";
+import { baseName, extOf, nameKey, OPEN_MAX, type CreativeApp } from "../shared/apps";
+import { inPlaceRefusal, looksLike, noteFor, planSave, targetName, type Target } from "../shared/save";
 import { CHANNEL, WHO_EVENT, type OpenAnswer, type PanelState, type SaveAnswer, type ToPanel } from "../shared/wire";
-import { glueLoaderOf, type EditorLike } from "./editor";
+import { glueLoaderOf, type EditorLike, type PersonSave } from "./editor";
 import { DIFFERENT_DOCUMENT, unsavedReason } from "./identity";
 
 export interface PanelView {
-  fetched: PanelState["fetched"];
+  /** "checking": the download's status has not answered yet (what the panel shows is the same as for a start, never the button). */
+  fetched: PanelState["fetched"] | "checking";
   got?: number;
   size: number;
   fetchError?: string;
@@ -67,8 +68,11 @@ export class PanelController {
     this.#o = o;
     this.#session = o.session;
     this.#activeAt = (o.now ?? Date.now)();
-    this.view = { fetched: "absent", size: o.app.size, editor: o.editor.status, dirty: o.editor.dirty };
+    this.view = { fetched: "checking", size: o.app.size, editor: o.editor.status, dirty: o.editor.dirty };
     this.#undo.push(o.editor.onChange(() => this.#fromEditor()));
+    // The person's own Save inside the editor (Ctrl/Cmd+S): the file is written through MOSS and the editor told it is stored.
+    const person = o.editor.onPersonSave?.((save) => void this.#personSave(save));
+    if (person !== undefined) this.#undo.push(person);
     const doc = o.doc ?? (typeof document === "undefined" ? undefined : document);
     if (doc !== undefined) {
       const vis = () => this.#push();
@@ -109,7 +113,7 @@ export class PanelController {
     const hidden = (this.#o.doc ?? (typeof document === "undefined" ? undefined : document))?.hidden ?? false;
     return {
       app: this.#o.app.id, ...(this.#session !== undefined ? { session: this.#session } : {}),
-      fetched: v.fetched, ready: v.editor === "ready", hidden, dirty: v.dirty,
+      fetched: v.fetched === "checking" ? "absent" : v.fetched, ready: v.editor === "ready", hidden, dirty: v.dirty,
       ...(v.name !== undefined ? { name: v.name } : {}),
       ...(v.target !== undefined ? { target: v.target.kind === "path" ? v.target.path : `${v.target.name} (picked${v.target.writable ? "" : ", read-only"})` } : {}),
       activeAt: this.#activeAt,
@@ -338,8 +342,13 @@ export class PanelController {
     const a = this.#o.app;
     const plan = planSave(a, { name: this.view.name ?? "", ...(this.view.target !== undefined ? { target: this.view.target } : {}) });
     if (plan.action === "save-as") {
-      if (fromPress) return { saveAs: plan.suggestedName };
-      return { saved: false, reason: `${plan.reason}; save it with a path ending .${a.copies[0]}` };
+      // A document opened from a file that is never written in place says so, word for word (to the person and to a bot).
+      const says = inPlaceRefusal(a, this.view.target !== undefined ? targetName(this.view.target) : this.view.name ?? "");
+      if (fromPress) {
+        if (says !== undefined) this.#update({ note: { text: says } });
+        return { saveAs: plan.suggestedName };
+      }
+      return { saved: false, reason: says ?? `${plan.reason}; save it with a path ending .${a.copies[0]}` };
     }
     const planned = { name: this.view.name, target: this.view.target };
     try {
@@ -366,7 +375,7 @@ export class PanelController {
   /** Save as…: the person picks where (the pick first, inside their press), in a format the editor writes; an .svg opened in
    *  Vector shows its rewrite notice first. The file picked may be the file that was opened (the dialog asks about replacing
    *  it). The document's name and target move there only once it is written. */
-  async saveAs(suggested?: string): Promise<SaveAnswer> {
+  async saveAs(suggested?: string, mode: "save" | "export" = "save"): Promise<SaveAnswer> {
     const files = this.#o.api.files;
     const a = this.#o.app;
     const no = (reason: string, shown = true): SaveAnswer => {
@@ -375,15 +384,19 @@ export class PanelController {
     };
     if (files?.pickSave === undefined) return no("Save as… isn't available here.");
     const from = this.view.target !== undefined ? targetName(this.view.target) : this.view.name;
-    const note = noteFor(a, from);
+    const note = mode === "save" ? noteFor(a, from) : undefined;
     if (note !== undefined && !(await this.#ask(note))) return no("cancelled", false);
-    const name = suggested ?? `${baseName(this.view.name ?? a.untitled).replace(/\.[^.]*$/, "")}.${a.copies[0]}`;
-    const picked = await files.pickSave({ suggestedName: name, filters: [{ name: a.title, extensions: [...a.copies] }] });
+    const formats = mode === "export" ? a.exports : a.copies;
+    const name = suggested ?? `${baseName(this.view.name ?? a.untitled).replace(/\.[^.]*$/, "")}.${formats[0]}`;
+    const picked = await files.pickSave({ suggestedName: name, filters: [{ name: a.title, extensions: [...formats] }] });
     if ("cancelled" in picked) return no("cancelled", false);
     const g: FileGrant | undefined = picked.grants[0];
     if (g === undefined) return no("nothing was picked", false);
-    const ext = g.name.slice(g.name.lastIndexOf(".") + 1).toLowerCase();
-    if (!a.copies.includes(ext)) return no(`${a.title} saves ${a.copies.map((c) => `.${c}`).join(" or ")} files; choose a name ending in ${a.copies.map((c) => `.${c}`).join(" or ")}`);
+    const ext = extOf(g.name);
+    const words = formats.map((c) => `.${c}`).join(", ").replace(/, ([^,]*)$/, " or $1");
+    if (!formats.includes(ext)) return no(`${a.title} ${mode === "export" ? "exports" : "saves"} ${words} files; choose a name ending in ${words}`);
+    // An export is a copy under another name: never over the document's own file (a .fig opened as a copy, above all).
+    if (mode === "export" && from !== undefined && nameKey(g.name) === nameKey(from)) return no(inPlaceRefusal(a, from) ?? `an export goes under another name than ${from}`);
     return this.#serial(() => this.#saveAsTo(g, ext, no));
   }
 
@@ -394,6 +407,11 @@ export class PanelController {
       if (!looksLike(format, r.bytes)) throw new Error(`the editor's file isn't a .${format} file, so nothing was written`);
       const target: Target = { kind: "grant", token: g.token, name: g.name, writable: true };
       await this.#write(target, r.bytes);
+      // An export is a copy: the document keeps its own name, file and unsaved state.
+      if (!this.#o.app.copies.includes(format)) {
+        this.#update({ note: { text: `Exported ${g.name}.` } });
+        return { saved: true, name: g.name, to: g.name };
+      }
       this.#stale = false;
       await this.#o.editor.saved(g.name);
       await this.#o.editor.bindActive(g.name);
@@ -405,6 +423,55 @@ export class PanelController {
     } finally {
       this.#update({ busy: undefined });
     }
+  }
+
+  /** The person's Ctrl/Cmd+S in the editor: written to the document's own file (a Save of the file that was opened), or, for a
+   *  Save as (or a document opened from a .fig or a .json, which saves as .figcraft), beside the opened file or where the person
+   *  picks. Only once the file is written is the editor told it is stored; until then it keeps the document unsaved. */
+  async #personSave(s: PersonSave): Promise<void> {
+    await this.#serial(async () => {
+      const a = this.#o.app;
+      const e = this.#o.editor;
+      const name = baseName(s.name);
+      try {
+        this.#update({ busy: "Saving…" });
+        if (!a.copies.includes(extOf(name))) throw new Error(`${a.title} saves ${a.copies.map((c) => `.${c}`).join(" or ")} files; ${name} isn't one`);
+        if (!looksLike(extOf(name), s.bytes)) throw new Error(`the editor's file isn't a .${extOf(name)} file, so nothing was written`);
+        const t = this.view.target;
+        let to: Target | undefined;
+        // The editor's save of the document's own file under its own name (a first Save of a file it was handed comes as a Save as
+        // with that same name) is that file's save. Any other name (a Save as to another name, or a document that has no file to
+        // write in place: a .fig, a .json, a new one, which the editor names by what it holds) is saved where the person says, in
+        // the picker, which asks before it replaces a file: a file is never written under a name of the editor's choosing.
+        if (t !== undefined && nameKey(name) === nameKey(targetName(t)) && !(t.kind === "grant" && !t.writable) && a.inPlace.includes(extOf(name))) to = t;
+        else {
+          const files = this.#o.api.files;
+          if (files?.pickSave === undefined) throw new Error("Save as… isn't available here");
+          const from = t !== undefined ? targetName(t) : this.view.name;
+          const suggested = from !== undefined && from !== "" ? `${baseName(from).replace(/\.[^.]*$/, "")}.${a.copies[0]}` : name;
+          const picked = await files.pickSave({ suggestedName: suggested, filters: [{ name: a.title, extensions: [...a.copies] }] });
+          if ("cancelled" in picked || picked.grants[0] === undefined) throw new Error("no place was chosen");
+          const g = picked.grants[0];
+          if (!a.copies.includes(extOf(g.name))) throw new Error(`${a.title} saves ${a.copies.map((c) => `.${c}`).join(" or ")} files; ${g.name} isn't one`);
+          to = { kind: "grant", token: g.token, name: g.name, writable: true };
+        }
+        await this.#write(to, s.bytes);
+        const moved = t === undefined || targetName(t) !== targetName(to) || (t.kind === "path" && to.kind === "path" && t.path !== to.path);
+        this.#stale = false;
+        e.confirmSaved?.(s.id);
+        if (moved) {
+          e.adoptName?.(targetName(to));
+          await e.bindActive(targetName(to));
+        }
+        this.#fromEditor();
+        if (moved) this.#update({ target: to, name: targetName(to) });
+        this.#update({ note: { text: `Saved to ${to.kind === "path" ? to.path : to.name}.` } });
+      } catch (err) {
+        this.#update({ note: { text: `Not saved: ${message(err)}`, error: true } });
+      } finally {
+        this.#update({ busy: undefined });
+      }
+    });
   }
 
   setSession(session: string | undefined): void {

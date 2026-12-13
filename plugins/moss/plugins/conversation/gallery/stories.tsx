@@ -21,6 +21,7 @@ import {
   FORMAT,
   GREETING,
   INTERRUPT,
+  DELIVERY,
   NOTES,
   NOW,
   QUESTION_ANSWERED,
@@ -200,6 +201,12 @@ export const stories: Story[] = [
     title: "The user interrupts",
     notes: "The answer, the running command and the pending card stop at once; the new message starts the next step.",
     render: () => <View items={INTERRUPT} turn={{ running: true, phase: "thinking" }} />,
+  },
+  {
+    id: "conversation/delivery",
+    title: "Queued, not delivered and not run",
+    notes: "The person's three messages: one waits for the next turn, one was dropped with its reason, one was stopped before it ran (muted, not a fault).",
+    render: () => <View items={DELIVERY} />,
   },
   {
     id: "conversation/devices",

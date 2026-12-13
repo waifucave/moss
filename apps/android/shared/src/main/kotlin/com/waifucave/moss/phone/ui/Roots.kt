@@ -19,6 +19,7 @@ import com.waifucave.moss.phone.model.Bot
 import com.waifucave.moss.phone.model.Card
 import com.waifucave.moss.phone.model.PhoneApp
 import com.waifucave.moss.phone.model.SessionRow
+import com.waifucave.moss.phone.model.ViewableTab
 import com.waifucave.moss.phone.vm.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -47,7 +48,7 @@ data class AppLaunch(
     /** The fake build's sample computer; `null` on the real build. */
     val sample: Sample? = null,
 ) {
-    enum class Screen { home, conversation, cards, pairScan, pairWords, session, settings, newSession, newBot, search }
+    enum class Screen { home, conversation, cards, pairScan, pairWords, session, settings, newSession, newBot, search, browser, screenDisplays, screenWatch }
 }
 
 /** The fake build's sample computer, as the screens' pictures show it. The real build has none. */
@@ -63,6 +64,8 @@ interface Sample {
     val unpaired: Boolean
     /** A message sent as a conversation opens (the picture of a failed send). */
     val sendsOnOpen: String?
+    /** The tab the opened bot has on the computer, for the Browser screen's picture. */
+    val browserTab: ViewableTab? get() = null
 }
 
 fun appVersion(context: Context): String = try {
@@ -115,6 +118,8 @@ sealed class MossDest {
     data class Conversation(val bot: Bot) : MossDest()
     data object NeedsYou : MossDest()
     data object Settings : MossDest()
+    data class Browser(val model: TabWatchModel) : MossDest()
+    data object Screen : MossDest()
 }
 
 /**
@@ -144,6 +149,11 @@ fun MossApp(engine: EngineClient, launch: AppLaunch = AppLaunch(), dark: Boolean
                 AppLaunch.Screen.conversation -> sample?.bots?.firstOrNull { it.id == (launch.openID ?: "alpha") }?.let { s.add(MossDest.Conversation(it)) }
                 AppLaunch.Screen.cards -> s.add(MossDest.NeedsYou)
                 AppLaunch.Screen.settings -> s.add(MossDest.Settings)
+                AppLaunch.Screen.screenDisplays, AppLaunch.Screen.screenWatch -> { s.add(MossDest.Settings); s.add(MossDest.Screen) }
+                AppLaunch.Screen.browser -> {
+                    sample?.bots?.firstOrNull { it.id == (launch.openID ?: "alpha") }?.let { s.add(MossDest.Conversation(it)) }
+                    sample?.browserTab?.let { s.add(MossDest.Browser(TabWatchModel(it, client))) }
+                }
                 else -> {}
             }
         }
@@ -166,14 +176,17 @@ fun MossApp(engine: EngineClient, launch: AppLaunch = AppLaunch(), dark: Boolean
                             startSearching = launch.screen == AppLaunch.Screen.search)
                         is MossDest.Conversation -> {
                             val model = remember(dest) { ConversationModel(ConversationModel.Source.OfBot(dest.bot), client, autoSend = sample?.sendsOnOpen) }
-                            ConversationScreen(model, cards, onBack = { stack.removeAt(stack.lastIndex) }, preset = launch.composer, startsAtTop = launch.scrollTop, scrollTo = launch.scrollTo)
+                            ConversationScreen(model, cards, onBack = { stack.removeAt(stack.lastIndex) }, preset = launch.composer, startsAtTop = launch.scrollTop, scrollTo = launch.scrollTo,
+                                onBrowser = { stack.add(MossDest.Browser(it)) })
                         }
+                        is MossDest.Browser -> TabWatchScreen(dest.model) { stack.removeAt(stack.lastIndex) }
                         MossDest.NeedsYou -> NeedsYouScreen(cards, owners::of) {
                             stack.removeAt(stack.lastIndex)
                         }
                         MossDest.Settings -> SettingsScreen(settings, "MOSS", onUnpaired = {
                             stack.clear(); stack.add(MossDest.Home); paired = false; pairing.retry()
-                        }, onBack = { stack.removeAt(stack.lastIndex) })
+                        }, onBack = { stack.removeAt(stack.lastIndex) }, onScreen = { stack.add(MossDest.Screen) })
+                        MossDest.Screen -> ScreenFlow(client, computerName, if (launch.screen == AppLaunch.Screen.screenWatch) 1L else null) { stack.removeAt(stack.lastIndex) }
                     }
                 }
                 if (showNewBot) NewBotSheet(newBot, computerName, onCreated = { bot ->
@@ -192,6 +205,8 @@ sealed class CodeDest {
     data object NeedsYou : CodeDest()
     data object Settings : CodeDest()
     data object NewSession : CodeDest()
+    data class Browser(val model: TabWatchModel) : CodeDest()
+    data object Screen : CodeDest()
 }
 
 /** The MOSS Code app: the sessions with coding agents, and what needs the person. `engine` as for [MossApp]. */
@@ -216,6 +231,7 @@ fun MossCodeApp(engine: EngineClient, launch: AppLaunch = AppLaunch(), dark: Boo
                 AppLaunch.Screen.session -> sample?.sessions?.firstOrNull { it.id == (launch.openID ?: "c2") }?.let { s.add(CodeDest.Session(it)) }
                 AppLaunch.Screen.cards -> s.add(CodeDest.NeedsYou)
                 AppLaunch.Screen.settings -> s.add(CodeDest.Settings)
+                AppLaunch.Screen.screenDisplays, AppLaunch.Screen.screenWatch -> { s.add(CodeDest.Settings); s.add(CodeDest.Screen) }
                 AppLaunch.Screen.newSession -> s.add(CodeDest.NewSession)
                 else -> {}
             }
@@ -246,14 +262,17 @@ fun MossCodeApp(engine: EngineClient, launch: AppLaunch = AppLaunch(), dark: Boo
                         onNew = { stack.add(CodeDest.NewSession) }, onOpen = { stack.add(CodeDest.Session(it)) })
                     is CodeDest.Session -> {
                         val model = remember(dest) { ConversationModel(ConversationModel.Source.OfSession(dest.session), client, autoSend = sample?.sendsOnOpen) }
-                        ConversationScreen(model, cards, onBack = { stack.removeAt(stack.lastIndex) }, preset = launch.composer, startsAtTop = launch.scrollTop, scrollTo = launch.scrollTo)
+                        ConversationScreen(model, cards, onBack = { stack.removeAt(stack.lastIndex) }, preset = launch.composer, startsAtTop = launch.scrollTop, scrollTo = launch.scrollTo,
+                            onBrowser = { stack.add(CodeDest.Browser(it)) })
                     }
+                    is CodeDest.Browser -> TabWatchScreen(dest.model) { stack.removeAt(stack.lastIndex) }
                     CodeDest.NeedsYou -> NeedsYouScreen(cards, owners::of) {
                         stack.removeAt(stack.lastIndex)
                     }
                     CodeDest.Settings -> SettingsScreen(settings, "MOSS Code", onUnpaired = {
                         stack.clear(); stack.add(CodeDest.Home); paired = false; pairing.retry()
-                    }, onBack = { stack.removeAt(stack.lastIndex) })
+                    }, onBack = { stack.removeAt(stack.lastIndex) }, onScreen = { stack.add(CodeDest.Screen) })
+                    CodeDest.Screen -> ScreenFlow(client, computerName, if (launch.screen == AppLaunch.Screen.screenWatch) 1L else null) { stack.removeAt(stack.lastIndex) }
                     CodeDest.NewSession -> NewSessionScreen(newSession, onStarted = { id ->
                         stack.removeAt(stack.lastIndex)
                         scope.launch {

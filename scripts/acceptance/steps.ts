@@ -170,7 +170,7 @@ export const FULL_STEPS = [
   ...OFFICE_STEPS,
   // A plugin's own server shown in its panel (outside-servers-step.ts; the `plugin-app` unit): after every row it could renumber but the cold start and the idle row.
   OUTSIDE_SERVERS_STEP,
-  // The Creative plugin (creative-step.ts; the `creative` unit): the Vector and PDF panels.
+  // The Creative plugin (creative-step.ts; the `creative` unit): the Vector, PDF and Design panels.
   ...CREATIVE_STEPS,
   COLD_START_STEP,
   IDLE_STEP,

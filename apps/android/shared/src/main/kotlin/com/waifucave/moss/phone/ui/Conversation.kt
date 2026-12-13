@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.ArrowCircleDown
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -45,6 +46,7 @@ import com.waifucave.moss.phone.ui.openui.LocalReplyInterface
 import com.waifucave.moss.phone.ui.openui.ReplyInterface
 import com.waifucave.moss.phone.ui.openui.VisualBlock
 import com.waifucave.moss.phone.ui.openui.VisualLibrary
+import com.waifucave.moss.phone.vm.TabWatchModel
 import kotlinx.coroutines.launch
 
 /** For pictures: what the composer starts with (real runs pass none). */
@@ -69,7 +71,11 @@ private sealed class Item {
  * conversation and a coding session alike; the header is the bot's face and name, or the session's title, agent and mark.
  */
 @Composable
-fun ConversationScreen(model: ConversationModel, cards: CardsModel, onBack: () -> Unit, preset: ComposerPreset = ComposerPreset(), startsAtTop: Boolean = false, scrollTo: String? = null) {
+fun ConversationScreen(
+    model: ConversationModel, cards: CardsModel, onBack: () -> Unit, preset: ComposerPreset = ComposerPreset(), startsAtTop: Boolean = false, scrollTo: String? = null,
+    /** The Browser button was pressed: the watching of this conversation's tab, to show. */
+    onBrowser: (TabWatchModel) -> Unit = {},
+) {
     val c = MossTheme.colors
     val now = nowMs()
     val scope = rememberCoroutineScope()
@@ -131,7 +137,7 @@ fun ConversationScreen(model: ConversationModel, cards: CardsModel, onBack: () -
     DisposableEffect(model) { onDispose { model.blocks.close() } }
     CompositionLocalProvider(LocalReplyInterface provides reply) {
     Column(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
-        ConversationHeader(model, onBack)
+        ConversationHeader(model, onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
         // The composer is measured first and its height handed to the list, the fade and the picker in the same pass
         // (no size written to state during layout and read back by a sibling).
         ComposerOverlay(
@@ -221,7 +227,7 @@ fun ConversationScreen(model: ConversationModel, cards: CardsModel, onBack: () -
 }
 
 @Composable
-private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit) {
+private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, onBrowser: () -> Unit) {
     val c = MossTheme.colors
     Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp)) {
         Box(Modifier.align(Alignment.CenterStart)) { RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack) }
@@ -236,7 +242,7 @@ private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit) {
             }
             is ConversationModel.Source.OfSession -> {
                 Column(
-                    Modifier.align(Alignment.Center).padding(horizontal = 60.dp).semantics(mergeDescendants = true) { heading() },
+                    Modifier.align(Alignment.Center).padding(horizontal = if (model.browserTab != null) 108.dp else 60.dp).semantics(mergeDescendants = true) { heading() },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(s.session.title ?: "Session", style = MossType.name.copy(fontSize = MossType.line.fontSize), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -245,6 +251,12 @@ private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit) {
                 Box(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp).size(40.dp).background(c.softButton, RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
                     AgentMark(s.session.backend, 26.dp)
                 }
+            }
+        }
+        // Only while the bot or session has a tab open that the computer lets this phone watch.
+        if (model.browserTab != null) {
+            Box(Modifier.align(Alignment.CenterEnd).padding(end = if (model.source is ConversationModel.Source.OfSession) 48.dp else 0.dp)) {
+                RoundButton(Icons.Outlined.Language, "Browser", onClick = onBrowser)
             }
         }
     }

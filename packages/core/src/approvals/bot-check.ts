@@ -693,11 +693,11 @@ export function botApprovalCheck(
      *  offers "Always allow" for this bot and this backend, and read-only refuses; or it is refused before any card (a side
      *  thread's, past the turn's cap, a task too long to show). Without it, the core tool rule stands. */
     agentStart?: (ctx: BotSessionContext, input: Record<string, unknown>, origin: TurnOrigin) => Promise<AgentStartClass>;
-    /** A bot's main conversation's commands that need the person (lane M4, `bots/deferred-commands.ts`): the built-in
-     *  `Bash` or `PowerShell` call of the bot's own model whose decision is a card raises it without waiting and is told
-     *  so at once; the person's answer reaches the bot as a message, and an allowed command runs once when the bot runs
-     *  exactly it again. Used only with a broker that can raise such a card (`MossApprovalBroker`); without either, every
-     *  card blocks as before. */
+    /** A bot's main conversation's commands that need the person (lanes M4 and M16, `bots/deferred-commands.ts`): the
+     *  built-in `Bash` or `PowerShell` call of the bot's own model whose decision is a card raises it without waiting and
+     *  is told so at once. An allowed command runs by itself in the background and its end reaches the bot as a message;
+     *  one outside the sandbox runs once when the bot runs exactly it again (its grant, `use`). Used only with a broker
+     *  that can raise such a card (`MossApprovalBroker`); without either, every card blocks as before. */
     deferred?: DeferredCommands;
     /** Writes an engine record into a session's own log (the host's `recordCore`): a bot's `Agent` call that was refused is
      *  recorded there (`AGENT_START_REFUSED_EVENT`) so the apps can show the person; the model has the tool's refusal
@@ -995,7 +995,9 @@ export function botApprovalCheck(
     let decision: Awaited<ReturnType<typeof broker.request>> | undefined;
     if (deferred !== undefined) {
       const levelNow = ctx.level ?? opts.levelOf?.(ctx.computer);
-      // The person allowed exactly this command, in this folder, while it waited: it runs once, under the checks that hold now.
+      // The person allowed exactly this command outside the sandbox (or one asked before allowed commands ran by themselves),
+      // in this folder, while it waited: it runs once, under the checks that hold now. (Any other command the person allowed
+      // has no grant: it ran by itself.)
       const used = deferred.use(ctx, tool, input, levelNow);
       if (used !== undefined) return used.ok ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: used.message };
       // Decided with no card (the level, a saved rule, the reviewer): as before. Left to a card: raised without waiting.

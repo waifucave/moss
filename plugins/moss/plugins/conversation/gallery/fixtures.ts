@@ -16,6 +16,7 @@ import type {
   UserItem,
 } from "../client/types";
 import type { SealedCardData } from "./mock-runtime";
+import { STOPPED_BEFORE_RUN_WHY } from "../client/types";
 
 export const FORMAT: ConversationFormat = { locale: "en-US", timeZone: "UTC" };
 /** Thursday, November 5, 2026, 16:30 UTC. */
@@ -482,6 +483,12 @@ export const INTERRUPT: ConversationItem[] = [
   approval(at(0, 16, 1), { cardId: "card-migrate", state: "withdrawn", withdrawnBy: "interrupt" }),
   user(at(0, 16, 2), "Stop, use the staging database first."),
   thinking(at(0, 16, 2), { title: "Switching to staging", live: true }),
+];
+
+export const DELIVERY: ConversationItem[] = [
+  user(at(0, 16, 4), "Also check the staging logs.", { delivery: { state: "queued" } }),
+  user(at(0, 16, 5), "Send the summary to Mira.", { delivery: { state: "not_delivered", why: "its turn failed" } }),
+  user(at(0, 16, 6), "Then clean up the old branches.", { delivery: { state: "not_delivered", why: STOPPED_BEFORE_RUN_WHY } }),
 ];
 
 export const DEVICES: ConversationItem[] = [

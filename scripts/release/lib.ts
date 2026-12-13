@@ -378,9 +378,129 @@ export function codesignDmgArgs(path: string, identity: string): string[] {
   return ["codesign", "--force", "--sign", identity, "--timestamp", path];
 }
 
-/** notarytool with a stored profile (`xcrun notarytool store-credentials`): its credentials stay in the keychain. */
+/** How long one submission is waited for. Past it notarytool exits with the submission still in Apple's queue, and the build
+ *  stops and says so (the service goes on with it): never a wait without end. */
+export const NOTARY_WAIT = "1h";
+
+/** notarytool with a stored profile (`xcrun notarytool store-credentials`): its credentials stay in the keychain. It answers
+ *  in JSON (`readNotarySubmit`), once, when the wait ends. */
 export function notarizeArgs(path: string, keychainProfile: string): string[] {
-  return ["xcrun", "notarytool", "submit", path, "--keychain-profile", keychainProfile, "--wait"];
+  return ["xcrun", "notarytool", "submit", path, "--keychain-profile", keychainProfile, "--wait", "--timeout", NOTARY_WAIT, "--output-format", "json"];
+}
+
+/** The notary's log of one finished submission: JSON whose `issues` name each file it refused. */
+export function notaryLogArgs(id: string, keychainProfile: string): string[] {
+  return ["xcrun", "notarytool", "log", id, "--keychain-profile", keychainProfile];
+}
+
+/** What one submission came to: accepted; refused (Invalid, Rejected), whose log names the files; still in the queue when
+ *  the wait ended; the network gone during it; or notarytool failing before any answer (its own words kept). */
+export type NotaryVerdict =
+  | { kind: "accepted"; id: string }
+  | { kind: "refused"; id: string; status: string }
+  | { kind: "unfinished"; id: string; status: string }
+  | { kind: "network"; detail: string }
+  | { kind: "failed"; detail: string };
+
+/** What a submission's log says: its summary and, per issue, `<severity>: <path>: <message>`. */
+export interface NotaryLog { summary?: string; files: string[] }
+
+// The URL loading system's words for a dropped or absent network (NSURLErrorDomain: -1001 timed out, -1003 host not found,
+// -1004 can't connect, -1005 connection lost, -1009 offline, -1020 data not allowed).
+const NETWORK_GONE = /NSURLErrorDomain|(^|[^\d])-10(0[1345]|09|20)(?!\d)|connection appears to be offline|network connection was lost|could not connect to the server|request timed out|not connected to the internet/i;
+
+/** The first JSON object in `text` (a line of tool output may come before it, or pretty-printed lines after), or undefined. */
+export function firstJsonObject(text: string): Record<string, unknown> | undefined {
+  for (let start = text.indexOf("{"); start >= 0; start = text.indexOf("{", start + 1)) {
+    let depth = 0, inString = false, escaped = false;
+    for (let i = start; i < text.length; i++) {
+      const c = text[i]!;
+      if (inString) { if (escaped) escaped = false; else if (c === "\\") escaped = true; else if (c === "\"") inString = false; continue; }
+      if (c === "\"") inString = true;
+      else if (c === "{") depth++;
+      else if (c === "}" && --depth === 0) {
+        try {
+          const v = JSON.parse(text.slice(start, i + 1)) as unknown;
+          if (v !== null && typeof v === "object" && !Array.isArray(v)) return v as Record<string, unknown>;
+        } catch { /* not this brace: try the next */ }
+        break;
+      }
+    }
+  }
+  return undefined;
+}
+
+const firstWords = (text: string): string => text.split("\n").map((l) => l.trim()).filter((l) => l !== "").slice(0, 3).join(" ").slice(0, 400) || "no output";
+
+/** notarytool's answer to `notarizeArgs` (its exit status and output): what the submission came to. */
+export function readNotarySubmit(status: number, out: string): NotaryVerdict {
+  const json = firstJsonObject(out);
+  const id = typeof json?.id === "string" ? json.id : undefined;
+  const answer = typeof json?.status === "string" ? json.status : undefined;
+  if (id !== undefined && answer !== undefined) {
+    if (answer === "Accepted" && status === 0) return { kind: "accepted", id };
+    if (answer === "Invalid" || answer === "Rejected") return { kind: "refused", id, status: answer };
+    if (answer !== "Accepted") return { kind: "unfinished", id, status: answer };
+  }
+  return NETWORK_GONE.test(out) ? { kind: "network", detail: firstWords(out) } : { kind: "failed", detail: firstWords(out) };
+}
+
+/** A submission's log (`notaryLogArgs`' output): its summary and the files its issues name. Nothing readable: no file. */
+export function readNotaryLog(text: string): NotaryLog {
+  const json = firstJsonObject(text);
+  const summary = typeof json?.statusSummary === "string" ? json.statusSummary : undefined;
+  const issues = Array.isArray(json?.issues) ? json.issues : [];
+  const files = issues.flatMap((x: unknown) => {
+    if (x === null || typeof x !== "object") return [];
+    const { severity, path, message } = x as Record<string, unknown>;
+    return typeof path === "string" ? [`${typeof severity === "string" ? severity : "issue"}: ${path}${typeof message === "string" ? `: ${message}` : ""}`] : [];
+  });
+  return { ...(summary !== undefined ? { summary } : {}), files: [...new Set(files)] };
+}
+
+/** The lines a build prints when a submission isn't accepted: plain words, the file the notary names, never a hang. */
+export function notaryFailureLines(what: string, v: Exclude<NotaryVerdict, { kind: "accepted" }>, log?: NotaryLog): string[] {
+  switch (v.kind) {
+    case "refused": {
+      const head = `notarize ${what}: the notary answered ${v.status} (submission ${v.id})${log?.summary !== undefined ? `: ${log.summary}` : ""}`;
+      const files = log?.files ?? [];
+      return files.length > 0 ? [head, ...files.map((f) => `  ${f}`)] : [head, `  its log names no file (\`xcrun notarytool log ${v.id} --keychain-profile <profile>\` shows it whole)`];
+    }
+    case "unfinished":
+      return [`notarize ${what}: no answer within ${NOTARY_WAIT} (submission ${v.id}, still ${v.status}): stopped here; Apple goes on with it, and a new run submits again`];
+    case "network":
+      return [`notarize ${what}: the network dropped during the submission (${v.detail}): nothing was published; run it again once online`];
+    case "failed":
+      return [`notarize ${what}: notarytool failed before any answer: ${v.detail}${/\b403\b|agreement/i.test(v.detail) ? " (a 403 can be Apple's expired developer agreement: the account holder accepts it at developer.apple.com/account)" : ""}`];
+  }
+}
+
+/** One submission with its verdict: on a refusal the submission's log is fetched and the files it names are in the lines.
+ *  `exec` runs a command and returns its exit status and output (the build's own runner; a stub in the tests). */
+export function notarizeStep(what: string, path: string, keychainProfile: string, exec: (cmd: readonly string[]) => { status: number; out: string }): { ok: true; id: string } | { ok: false; lines: string[] } {
+  const submitted = exec(notarizeArgs(path, keychainProfile));
+  const v = readNotarySubmit(submitted.status, submitted.out);
+  if (v.kind === "accepted") return { ok: true, id: v.id };
+  return { ok: false, lines: notaryFailureLines(what, v, v.kind === "refused" ? readNotaryLog(exec(notaryLogArgs(v.id, keychainProfile)).out) : undefined) };
+}
+
+/** electron-builder notarizes each app itself (`-c.mac.notarize=true`, through @electron/notarize, which fetches the log of
+ *  a refused submission and puts it in its error): the same lines, read from a build's log (the try's stamps let be), or
+ *  undefined when the log holds no notarization failure. */
+export function electronNotaryFailure(buildLog: string): string[] | undefined {
+  const text = buildLog.split("\n").map((l) => l.replace(/^\d\d:\d\d:\d\d /, "")).join("\n");
+  const at = text.indexOf("Failed to notarize via notarytool");
+  if (at < 0) return undefined;
+  const region = text.slice(at);
+  const unexpected = region.indexOf("Failed with unexpected result");
+  if (unexpected >= 0) {
+    const raw = region.slice(unexpected + "Failed with unexpected result".length).replace(/^[:\s]+/, "");
+    return notaryFailureLines("an app", NETWORK_GONE.test(raw.slice(0, 2000)) ? { kind: "network", detail: firstWords(raw) } : { kind: "failed", detail: firstWords(raw) });
+  }
+  const diag = region.indexOf("Diagnostics from notarytool log:");
+  const submitted = readNotarySubmit(1, diag >= 0 ? region.slice(0, diag) : region);
+  const v = submitted.kind === "accepted" ? ({ kind: "failed", detail: firstWords(region) } as const) : submitted;
+  return notaryFailureLines("an app", v, diag >= 0 ? readNotaryLog(region.slice(diag + "Diagnostics from notarytool log:".length)) : undefined);
 }
 
 export interface CodeSignature {

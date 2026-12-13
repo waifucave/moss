@@ -190,6 +190,7 @@ describe("settings on the runtime", () => {
     const select = screen.getAllByRole("combobox")[0] as HTMLSelectElement;
     expect(select.value).toBe("ask-risky");
     expect(select.disabled).toBe(true);
+    expect(screen.getByText("To change a level, open MOSS and go to Settings, then Approval level.")).toBeTruthy();
     cleanup();
     const dv = await mount({ section: "devices" });
     expect(screen.getByRole("button", { name: "Make Laptop the main computer" })).toBeTruthy();

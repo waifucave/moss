@@ -2,14 +2,24 @@
 import { useState } from "react";
 import { LanguageChooser } from "../client/LanguageChooser";
 import { SettingsModal } from "../client/SettingsModal";
-import type { SettingsPairing, SettingsSection } from "../client/types";
+import type { SettingsPairing, SettingsSection, ToolsView } from "../client/types";
 import { LANGUAGES, LOG_LINES, VALUES } from "./fixtures";
 import type { Story } from "./story";
 
 const noop = () => undefined;
 
+const TOOLS: ToolsView = {
+  plugins: [
+    { pluginId: "reel", name: "Reel", server: "reel-reel", tools: [
+      { name: "Export", permission: "ask", availability: "on-demand", declared: "on-demand", cardRules: [{ bot: "alpha", botName: "Alpha", computers: ["Studio"] }] },
+      { name: "Trim", permission: "allow", availability: "always", declared: "on-demand", isNew: true, cardRules: [] },
+      { name: "Cut", permission: "deny", availability: "off", declared: "preload", cardRules: [] },
+    ] },
+  ],
+};
+
 /** Settings over the gallery's fixtures. A host that draws the cards Settings raises passes their doors. */
-export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = noop, logs, extra, pairing }: { start: SettingsSection | string; onRequestLevel?: () => void; onRemoveDevice?: () => void; logs?: boolean; extra?: boolean; pairing?: SettingsPairing }) {
+export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = noop, logs, extra, pairing, fixedLevels, tools }: { start: SettingsSection | string; onRequestLevel?: () => void; onRemoveDevice?: () => void; logs?: boolean; extra?: boolean; pairing?: SettingsPairing; /** The levels as MOSS Code's window draws them: no way to change one here. */ fixedLevels?: boolean; tools?: ToolsView }) {
   const [section, setSection] = useState<SettingsSection | string>(start);
   const [showLogs, setShowLogs] = useState(logs === true);
   return (
@@ -25,7 +35,8 @@ export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = no
       onOpenLanguage={noop}
       onOpenPluginManager={noop}
       onOpenPluginLogs={noop}
-      onRequestLevel={onRequestLevel}
+      {...(fixedLevels ? {} : { onRequestLevel })}
+      {...(tools ? { tools, onSetTool: noop, onSetAvailability: noop } : {})}
       onRemoveDevice={onRemoveDevice}
       onEditBot={noop}
       onMakeMain={onRequestLevel}
@@ -44,7 +55,8 @@ export const settingsStories: Story[] = [
   { id: "settings/plugins", title: "Settings: Plugins", notes: "Each plugin with its state, the OKs it runs with, its logs and its switch (spec §5.8).", width: 1060, height: 820, render: () => <SettingsDemo start="plugins" /> },
   { id: "settings/plugin-logs", title: "Settings: a plugin's logs", notes: "A plugin's log in place of the list, with Back (spec §5.8). Story mode stopped after an error.", width: 1060, height: 820, render: () => <SettingsDemo start="plugins" logs /> },
   { id: "settings/bots", title: "Settings: Bots", notes: "Each bot, opening in the bot editor.", width: 1060, height: 820, render: () => <SettingsDemo start="bots" /> },
-  { id: "settings/levels", title: "Settings: Levels", notes: "Each computer's level (spec §9.1). A pick raises a sealed card, and Settings closes for it; Laptop's change, asked from another device, still waits for its card.", width: 1060, height: 820, render: () => <SettingsDemo start="levels" /> },
+  { id: "settings/levels", title: "Settings: Levels", notes: "Each computer's level as this window draws it: the choice is greyed, and one line says where a level is changed today.", width: 1060, height: 820, render: () => <SettingsDemo start="levels" fixedLevels /> },
+  { id: "settings/tools", title: "Settings: Tools", notes: "What each plugin tool may do, and whether bots are offered it (two short lines above the rows).", width: 1060, height: 820, render: () => <SettingsDemo start="tools" tools={TOOLS} /> },
   { id: "settings/devices", title: "Settings: Devices", notes: "The paired devices; removing one asks on a card first.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" /> },
   { id: "settings/usage", title: "A section a plugin adds: Usage", notes: "Usage is the usage plugin's (`settings.section`), after MOSS's own; a stand-in draws its page here.", width: 1060, height: 820, render: () => <SettingsDemo start="moss-usage#settings" extra /> },
   { id: "settings/pairing", title: "Settings: pairing a device", notes: "Another device is in: a card on this computer draws the four words, and the person compares them with the other screen. The page never has them. Make main asks on a card too.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" pairing={{ checking: true, peerName: "Pixel" }} /> },

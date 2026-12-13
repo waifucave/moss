@@ -356,6 +356,9 @@ public actor FakeEngineClient: EngineClient {
     /// A computer whose engine doesn't offer its screen: `computerDisplays` and `watchScreen` throw `ScreenNotOffered`.
     private var offersScreen = true
     public func setOffersScreen(_ on: Bool) { offersScreen = on }
+    /// The computer refuses the next watches in these words (empty: with none).
+    private var screenRefusal: String?
+    public func setScreenRefusal(_ words: String?) { screenRefusal = words }
     /// The screen watches started, in order: tests read what each was sent and acknowledged.
     public private(set) var screenWatches: [FakeScreenWatch] = []
 
@@ -368,6 +371,7 @@ public actor FakeEngineClient: EngineClient {
     public func watchScreen(display: UInt32) async throws -> ScreenWatching {
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
+        if let words = screenRefusal { throw ScreenRefused(words: words) }
         guard scenario == .screenShare, FakeScreenSamples.displays.contains(where: { $0.id == display }) else { throw Failure("no such display") }
         let w = FakeScreenWatch(pieces: screenScript ?? FakeScreenSamples.pieces, cursor: FakeScreenSamples.cursorEvents, relayed: screenRelayed, canControl: screenControl)
         screenWatches.append(w)

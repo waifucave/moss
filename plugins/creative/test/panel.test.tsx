@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { acceptChannels, type DownloadStatus } from "@waifucave/moss-plugin-sdk";
 import { fakeApi, fakeFiles, fakeStreams, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { CreativePanel, CreativePreview, VectorOpen } from "../client/index";
+import { CreativePanel, CreativePreview, DesignOpen, VectorOpen } from "../client/index";
 import { glueLoaderOf, installFontsShim, NO_LOADER, PdfEditor, VectorEditor, type EditorLike, type EditorStatus } from "../client/editor";
 import { appById, type CreativeApp } from "../shared/apps";
 import { FakePdf, FakeVector } from "./world";
@@ -49,6 +49,32 @@ function api(app: CreativeApp, status: DownloadStatus, fetch?: () => Promise<{ b
 
 describe("each panel shows 'Get the editor' until its pinned zip is on disk", () => {
   for (const app of [vector, pdf]) {
+    test(`${app.title}: while the download's status is unanswered the panel says Starting, with no button; once it answers absent the button appears; ready starts the editor`, async () => {
+      const a = api(app, { state: "absent", size: app.size });
+      let answer!: (s: DownloadStatus) => void;
+      (a.downloads as { status: unknown }).status = () => new Promise<DownloadStatus>((r) => (answer = r));
+      const editor = new StubEditor(app);
+      const { container } = render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePanel app={app} editor={editor} /></TestLayer>);
+      await act(() => settle());
+      expect(screen.queryByRole("button", { name: "Get the editor" })).toBeNull();
+      expect(screen.getByText(`Starting ${app.title}…`)).toBeTruthy();
+      expect(container.querySelector("[data-creative-panel]")?.getAttribute("data-creative-state")).toBe("download-checking");
+      await act(async () => { answer({ state: "absent", size: app.size }); await settle(); });
+      expect(screen.getByRole("button", { name: "Get the editor" })).toBeTruthy();
+      expect(container.querySelector("[data-creative-panel]")?.getAttribute("data-creative-state")).toBe("download-absent");
+    });
+    test(`${app.title}: a download that is already there never shows the button: checking goes straight to starting`, async () => {
+      const a = api(app, { state: "absent", size: app.size });
+      let answer!: (s: DownloadStatus) => void;
+      (a.downloads as { status: unknown }).status = () => new Promise<DownloadStatus>((r) => (answer = r));
+      const editor = new StubEditor(app);
+      render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePanel app={app} editor={editor} /></TestLayer>);
+      await act(() => settle());
+      expect(screen.queryByRole("button", { name: "Get the editor" })).toBeNull();
+      await act(async () => { answer({ state: "ready", size: app.size, base: `/_x/creative/${app.id}/` }); await settle(); });
+      expect(screen.queryByRole("button", { name: "Get the editor" })).toBeNull();
+      expect(editor.started).toEqual([`/_x/creative/${app.id}/`]);
+    });
     test(`${app.title}: the card with its size, source and credit; the press fetches; the editor then starts from the download's base`, async () => {
       let finish!: (v: { base: string }) => void;
       const a = api(app, { state: "absent", size: app.size }, () => new Promise((r) => (finish = r)));
@@ -174,6 +200,16 @@ describe("the Files preview", () => {
     const p = render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePreview props={{ path: "home/S/A.pdf", mediaType: "application/pdf" }} /></TestLayer>);
     expect(p.container.querySelector("[data-creative-preview]")).not.toBeNull();
     expect(p.container.querySelector("[data-creative-open]")).toBeNull();
+  });
+  test("a .fig's way in from Files (file.open) says \"Open in Design\" and sends the file to the Design panel's editor", async () => {
+    const calls: unknown[] = [];
+    const design = appById("figcraft")!;
+    const a = api(design, { state: "absent", size: 1 });
+    (a.host as { call: unknown }).call = async (m: string, args: unknown) => { calls.push([m, args]); return { delivered: true, app: "figcraft" }; };
+    const { container } = render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><DesignOpen props={{ path: "home/S/D.fig", extension: "fig" }} /></TestLayer>);
+    expect(container.querySelector("[data-creative-preview=figcraft][data-creative-open]")).not.toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Open in Design" })); await settle(); await new Promise((r) => setTimeout(r, 20)); });
+    expect(calls[0]).toEqual(["open", { path: "home/S/D.fig", app: "figcraft" }]);
   });
   test("an unknown media type says no Creative editor opens it", async () => {
     const a = api(pdf, { state: "absent", size: 1 });

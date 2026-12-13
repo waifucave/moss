@@ -145,20 +145,28 @@ describe("through the engine", () => {
 });
 
 describe("the answer to a held command", () => {
-  const fence = (c: string) => `\`\`\`sh\n${c}\n\`\`\``;
-  const note = (text: string) => ev("note", 6, { from: { kind: "core" }, label: "Command approval", text });
-  test("allowed, declined and lapsed read in the person's words, with the command's first line", () => {
-    const run = `Approved: run it now; this approval is for exactly this command in this folder, once. It has not run yet: call Bash again with exactly this command (within 24 hours) and it runs without asking:\n${fence("git push\n  --force")}`;
-    expect(messageOf(note(run), undefined, undefined, "Juniper")).toMatchObject({ from: "note", text: "You allowed this command; Juniper will run it.", command: "git push" });
-    expect(messageOf(note(`The person declined your Bash command; it did not run:\n${fence("rm -rf x")}`))).toMatchObject({ text: "You declined this command.", command: "rm -rf x" });
-    expect(messageOf(note(`The approval for your Bash command lapsed unused; it did not run. Ask again if you still need it:\n${fence("make")}`))).toMatchObject({ text: "The approval lapsed; the command didn't run.", command: "make" });
+  const note = (approval: Record<string, unknown> | undefined, text = "words written for the bot") =>
+    ev("note", 6, { from: { kind: "core" }, label: "Command approval", text, ...(approval === undefined ? {} : { approval }) });
+  const a = (outcome: string, extra: Record<string, unknown> = {}) => ({ callId: "call_1", tool: "Bash", command: "git push --force", outcome, ...extra });
+  test("each outcome reads in the person's words from the engine's structured field, with the command's first line", () => {
+    expect(messageOf(note(a("running")))).toMatchObject({ from: "note", text: "You allowed this command; it is running.", command: "git push --force" });
+    expect(messageOf(note(a("allowed")), undefined, undefined, "Juniper")).toMatchObject({ text: "You allowed this command; Juniper will run it." });
+    expect(messageOf(note(a("declined")))).toMatchObject({ text: "You declined this command." });
+    expect(messageOf(note(a("finished", { exitCode: 0 })))).toMatchObject({ text: "The command you allowed finished." });
+    expect(messageOf(note(a("finished", { exitCode: 2 })))).toMatchObject({ text: "The command you allowed finished with exit 2." });
+    expect(messageOf(note(a("stopped", { stoppedBy: "bot" })), undefined, undefined, "Juniper")).toMatchObject({ text: "Juniper stopped the command you allowed." });
+    expect(messageOf(note(a("stopped", { stoppedBy: "pause" })))).toMatchObject({ text: "The command you allowed was stopped when the bots were paused." });
+    expect(messageOf(note(a("timed-out")))).toMatchObject({ text: "The command you allowed ran past its time limit and was ended." });
+    expect(messageOf(note(a("cut-off")))).toMatchObject({ text: "The command you allowed was cut off before it finished." });
+    expect(messageOf(note(a("not-run", { reason: "its working folder is gone" })))).toMatchObject({ text: "The command you allowed didn't run." });
+    expect(messageOf(note(a("lapsed")))).toMatchObject({ text: "The approval lapsed; the command didn't run." });
   });
-  test("a long command is shortened; one with no block says the words alone; any other wording or label is shown as it was", () => {
-    const long = approvalNote(`The person declined your Bash command; it did not run:\n${fence("x".repeat(300))}`)!;
-    expect(long.command!.length).toBe(120);
-    expect(approvalNote("Approved: run it.")).toEqual({ text: "You allowed this command; the bot will run it." });
-    expect(approvalNote("Something else entirely")).toBeUndefined();
-    expect(messageOf(note("Something else entirely"))).toMatchObject({ text: "Command approval: Something else entirely" });
+  test("the words are never read: a note without the field is shown as it was, whatever it says; a long command is shortened", () => {
+    expect(messageOf(note(undefined, "Approved: run it now"))).toMatchObject({ text: "Command approval: Approved: run it now" });
+    expect(messageOf(note(undefined, "Something else entirely"))).toMatchObject({ text: "Command approval: Something else entirely" });
+    expect(approvalNote({ outcome: "made-up" })).toBeUndefined();
+    expect(approvalNote(a("declined", { command: "x".repeat(300) }))!.command!.length).toBe(120);
+    expect(approvalNote({ outcome: "declined" })).toEqual({ text: "You declined this command." });
     expect(messageOf(ev("note", 7, { label: "Servers", text: "Approved: yes" }))?.text).toBe("Servers: Approved: yes");
   });
 });

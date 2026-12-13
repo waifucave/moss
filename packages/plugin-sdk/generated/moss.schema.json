@@ -151,8 +151,25 @@
           "const": "own"
         },
         "programs": {
-          "type": "boolean",
-          "const": true
+          "anyOf": [
+            {
+              "type": "boolean",
+              "const": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "picks": {
+                  "type": "string",
+                  "const": "files"
+                }
+              },
+              "required": [
+                "picks"
+              ],
+              "additionalProperties": false
+            }
+          ]
         },
         "outside": {
           "type": "object",

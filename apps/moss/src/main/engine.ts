@@ -104,8 +104,8 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     return { id, from: "note", text: `${backend.charAt(0).toUpperCase()}${backend.slice(1)} wasn't started: ${reason}`, at };
   }
   if (e.type === "note") {
-    // The person's answer to a held command, which the engine words for the bot: the person reads it in their own words.
-    const answered = e.label === "Command approval" ? approvalNote(body, owner) : undefined;
+    // A bot's command that waited for the person: the engine's structured outcome, read in the person's own words.
+    const answered = approvalNote(e.approval, owner);
     if (answered !== undefined) return { id, from: "note", text: answered.text, at, ...(answered.command !== undefined ? { command: answered.command } : {}) };
     const label = typeof e.label === "string" ? e.label.trim().slice(0, 120) : "";
     const said = body.trim();
@@ -115,18 +115,24 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
   return undefined;
 }
 
-/** The "Command approval" note's words for the person (the engine writes it for the bot: its leading words say which answer it is), and
- *  the command's first line from the fenced block, shortened; undefined for any other wording, which is shown as it is. A structured
- *  outcome field from the engine would be cleaner than reading its sentence. */
-export function approvalNote(text: string, owner?: string): { text: string; command?: string } | undefined {
-  const t = text.trim();
-  const said = /^Approved:/.test(t) ? `You allowed this command; ${owner ?? "the bot"} will run it.`
-    : /^The person declined/.test(t) ? "You declined this command."
-    : /^The approval\b.*\blapsed\b/.test(t) ? "The approval lapsed; the command didn't run."
+/** A "Command approval" note's words for the person, from the engine's structured outcome (`NoteEvent.approval`, written by
+ *  the core alone), and the command's first line, shortened; undefined for a note without one, which is shown as it is. */
+export function approvalNote(approval: unknown, owner?: string): { text: string; command?: string } | undefined {
+  if (typeof approval !== "object" || approval === null) return undefined;
+  const a = approval as { outcome?: unknown; exitCode?: unknown; stoppedBy?: unknown; command?: unknown };
+  const who = owner ?? "the bot";
+  const said = a.outcome === "running" ? "You allowed this command; it is running."
+    : a.outcome === "allowed" ? `You allowed this command; ${who} will run it.`
+    : a.outcome === "declined" ? "You declined this command."
+    : a.outcome === "finished" ? (a.exitCode === 0 ? "The command you allowed finished." : `The command you allowed finished with exit ${typeof a.exitCode === "number" ? a.exitCode : "unknown"}.`)
+    : a.outcome === "stopped" ? (a.stoppedBy === "pause" ? "The command you allowed was stopped when the bots were paused." : `${who.charAt(0).toUpperCase()}${who.slice(1)} stopped the command you allowed.`)
+    : a.outcome === "timed-out" ? "The command you allowed ran past its time limit and was ended."
+    : a.outcome === "cut-off" ? "The command you allowed was cut off before it finished."
+    : a.outcome === "not-run" ? "The command you allowed didn't run."
+    : a.outcome === "lapsed" ? "The approval lapsed; the command didn't run."
     : undefined;
   if (said === undefined) return undefined;
-  const fence = /(`{3,})(?:sh|powershell)?\n([\s\S]*?)\n\1\s*$/.exec(t);
-  const first = fence?.[2]?.split("\n")[0]?.replace(/[\u0000-\u001f\u007f]+/g, " ").trim() ?? "";
+  const first = typeof a.command === "string" ? a.command.split("\n")[0]!.replace(/[\u0000-\u001f\u007f]+/g, " ").trim() : "";
   return { text: said, ...(first !== "" ? { command: first.length > 120 ? `${first.slice(0, 119)}…` : first } : {}) };
 }
 

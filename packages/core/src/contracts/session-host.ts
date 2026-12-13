@@ -36,7 +36,7 @@
 // thinking). A session's view carries its needs-you counts (`SessionView.needsYou`): its pending cards and its
 // unanswered questions.
 import {
-  SENT_AT_WINDOW_MS, type SessionFailure, type SessionStarter, type SessionKind, type SessionStatus, type SessionView, type TurnOrigin, type UserMessageInput,
+  SENT_AT_WINDOW_MS, type CommandApprovalNote, type SessionFailure, type SessionStarter, type SessionKind, type SessionStatus, type SessionView, type TurnOrigin, type UserMessageInput,
   userMessageHashInput, userMessageSigningInput,
 } from "@waifucave/moss-protocol";
 import { fromBase64, type Unsubscribe } from "./common";
@@ -88,12 +88,16 @@ type DeliveredBody =
   | { from: "note"; label: string; text: string; by: { kind: "plugin"; pluginId: string } | { kind: "hook"; pluginId: string; hook: string } | { kind: "core" } }
   /** MOSS's own message to a bot that starts a turn, where a note waits for one: a plugin the bot built stopped
    *  (crash-notice.ts). Shown as the core's note (`label`); its turn's origin is `plugin`, at the bot's own level. */
-  | { from: "notice"; label: string; text: string }
+  /** `approval`: a bot's command that waited for the person (bots/deferred-commands.ts), shown on the note as it stands. */
+  | { from: "notice"; label: string; text: string; approval?: CommandApprovalNote }
   /** A background task the session's own runtime ran (a Bash run in the background, a monitor) finished, failed or
    *  was stopped, or (`event`) a running monitor reported an event and goes on running. A driver never starts a turn by itself: it hands this to the host (`BotSessionContext.wake`), which
    *  records it and folds it into the running turn or starts one (through the pause, the lease and the update gate),
    *  so the turn is logged, its usage counted and its end recorded like any other. */
-  | { from: "task"; task: string; status: "completed" | "failed" | "stopped" | "event"; text: string };
+  | { from: "task"; task: string; status: "completed" | "failed" | "stopped" | "event"; text: string;
+    /** The note's label in place of "Background task <status>", and its structured outcome: the end of a command the person
+     *  allowed, which MOSS ran in the background (bots/deferred-commands.ts). */
+    label?: string; approval?: CommandApprovalNote };
 
 export type TurnInput = UserInput | DeliveredInput;
 
