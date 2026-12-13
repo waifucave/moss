@@ -65,15 +65,25 @@ afterAll(() => {
 });
 
 let nextId = 1;
-function request(ch: McpChannel, method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+function request(ch: McpChannel, method: string, params: Record<string, unknown> = {}, timeoutMs = 60_000, label = method): Promise<Record<string, unknown>> {
   const id = nextId++;
-  return new Promise((resolve) => {
-    const off = ch.onMessage((m) => {
+  let off: (() => void) | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const answered = new Promise<Record<string, unknown>>((resolve) => {
+    off = ch.onMessage((m) => {
       if (m.id !== id) return;
-      off();
       resolve(m);
     });
     ch.send({ jsonrpc: "2.0", id, method, params });
+  });
+  // A server that stopped answering fails the row with a plain message instead of hanging past the test's timeout (the
+  // `finally` below then still stops the server and the helper).
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`the server did not answer ${label} within ${Math.round(timeoutMs / 1000)} s`)), timeoutMs);
+  });
+  return Promise.race([answered, late]).finally(() => {
+    off?.();
+    if (timer !== undefined) clearTimeout(timer);
   });
 }
 
@@ -83,8 +93,8 @@ interface Called {
   isError: boolean;
   error: string | undefined;
 }
-async function callTool(ch: McpChannel, name: string, args: Record<string, unknown>): Promise<Called> {
-  const r = await request(ch, "tools/call", { name, arguments: args });
+async function callTool(ch: McpChannel, name: string, args: Record<string, unknown>, waitMs = 60_000): Promise<Called> {
+  const r = await request(ch, "tools/call", { name, arguments: args }, waitMs, `tools/call ${name}`);
   const result = r.result as { content?: { type: string; text?: string }[]; isError?: boolean } | undefined;
   const content = result?.content ?? [];
   return {
@@ -94,7 +104,7 @@ async function callTool(ch: McpChannel, name: string, args: Record<string, unkno
     error: r.error === undefined ? undefined : JSON.stringify(r.error),
   };
 }
-const js = (ch: McpChannel, code: string, timeoutMs = 60_000) => callTool(ch, "js", { code, timeout_ms: timeoutMs });
+const js = (ch: McpChannel, code: string, timeoutMs = 60_000) => callTool(ch, "js", { code, timeout_ms: timeoutMs }, timeoutMs + 10_000);
 const clip = (s: string, n = 600) => (s.length > n ? `${s.slice(0, n)}...(${s.length} chars)` : s);
 
 /** Source lines of the copied runtime that could ask macOS for a privacy prompt: a `prompt: true`, a `prompt = true`
@@ -323,7 +333,7 @@ describe("OpenSky on a real Mac", () => {
       // ---- (1) the supervisor started the helper.
       await row("1", async () => {
         const named = existsSync(paths.pidFile);
-        const found = realHelperWorld.instances?.(appReal) ?? [];
+        const found = realHelperWorld.instances(appReal);
         const said = lines.filter((l) => l.includes("helper OpenSky Helper.app")).map((l) => l.replace(home, "<home>"));
         if (pid === undefined) throw new Error(`PluginHelpers has no helper pid; the helper wrote its pid file (${paths.pidFile.replace(home, "<home>")}): ${named}; running instances of the copied app by path: ${found.length}; engine lines: ${JSON.stringify(said)}`);
         const image = processImage(pid);
@@ -404,18 +414,26 @@ describe("OpenSky on a real Mac", () => {
 
       // ---- (7) the plugin is turned off: the helper gets SIGTERM and exits.
       await row("7", async () => {
-        const watched = pid ?? (realHelperWorld.instances?.(appReal) ?? [])[0];
+        // No `?.` and no `?? []` on the supervisor's world: a renamed `instances` throws here, never reads as "gone".
+        const watched: number | undefined = pid ?? realHelperWorld.instances(appReal)[0];
+        if (watched === undefined) throw new Error("no helper process to watch");
         record = { ...record, enabled: false } as PluginRecord;
         for (const fn of fns) fn({ type: "plugin", id: PLUGIN_ID, state: "off" });
+        // The exit, by the helper's own pid: `kill(pid, 0)` throws ESRCH once it is gone.
         let gone = false;
         for (let i = 0; i < 200 && !gone; i++) {
-          gone = watched === undefined || !(realHelperWorld.instances?.(appReal) ?? []).includes(watched);
-          if (!gone) await Bun.sleep(50);
+          try {
+            process.kill(watched, 0);
+            await Bun.sleep(50);
+          } catch (err) {
+            gone = (err as { code?: string }).code === "ESRCH";
+            if (!gone) throw err;
+          }
         }
-        const left = (realHelperWorld.instances?.(appReal) ?? []).length;
-        const said = lines.filter((l) => l.includes("stopped") && l.includes("its plugin is off")).map((l) => l.replace(home, "<home>"));
-        if (!gone || left > 0) throw new Error(`after its plugin was turned off, helper pid ${watched} is gone: ${gone}; instances of the copied app left: ${left}`);
-        return `after its plugin was turned off, the helper (pid ${watched}) exited and no instance of the copied app is left; engine lines: ${JSON.stringify(said)}`;
+        const left = realHelperWorld.instances(appReal).length;
+        const said = lines.filter((l: string) => l.includes("stopped") && l.includes("its plugin is off")).map((l: string) => l.replace(home, "<home>"));
+        if (!gone || left > 0) throw new Error(`after its plugin was turned off, helper pid ${watched} is gone (kill(pid, 0) gave ESRCH): ${gone}; instances of the copied app left: ${left}`);
+        return `after its plugin was turned off, the helper (pid ${watched}) exited (kill(pid, 0) gave ESRCH) and no instance of the copied app is left; engine lines: ${JSON.stringify(said)}`;
       });
     } finally {
       // Calculator is quit only when row 6 started it, by its exact pid, and only while that pid is still Calculator.
