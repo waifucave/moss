@@ -4950,10 +4950,19 @@ async function computersRun(): Promise<void> {
           return at.size === 0 ? "none" : [...at].map(([n, xs]) => `${n} ${(xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(1)}`).join(", ");
         };
         const pick = (map: Map<string, number[]>, names: string[]) => names.map((n) => `${n} ${stat(map.get(n) ?? [])}`).join("; ");
+        // One write split end to end (the engines' and the helper's `split <tag>:` lines): each name's mean, by tag.
+        const split = new Map<string, Map<string, number[]>>();
+        for (const m of `${alphaText}\n${betaText}`.matchAll(/mount trace: \d+ (?:helper )?split (\w+): (.*)/g)) {
+          const at = split.get(m[1]!) ?? new Map<string, number[]>();
+          split.set(m[1]!, at);
+          for (const [, name, v] of m[2]!.matchAll(/(\w+) ([\d.]+)/g)) at.set(name!, [...(at.get(name!) ?? []), Number(v)]);
+        }
+        const splitLine = ["helperWrite", "engineWrite", "linkOut", "linkIn", "verdicts"].map((tag) => `${tag} ${[...(split.get(tag) ?? [])].map(([n, xs]) => `${n} ${(xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(tag === "verdicts" ? 3 : 2)}`).join(", ") || "none"}`).join("; ");
         return [
           `the helper's kernel writes: ${bySize(sizes.write)} (${pieces} mount.write, ${(pieces / mib).toFixed(1)} a MiB); reads: ${bySize(sizes.read)} (${calls} mount.read, ${(calls / mib).toFixed(1)} a MiB)`,
           `Alpha's engine: ${pick(engine, ["mount.write", "mount.read"])}; also ${[...engine.keys()].filter((k) => k !== "mount.write" && k !== "mount.read").map((k) => `${k} ${engine.get(k)!.length}`).join(", ") || "nothing else"}`,
           `Beta's holder: ${pick(holder, ["tree.writeAt", "tree.read"])}; writeAt phases (mean ms) ${phases("writeAt")}; read phases (mean ms) ${phases("read")}`,
+          `split (mean ms): ${splitLine}`,
         ];
       };
       // Sizes that fit a command's 10 minutes at the Windows mount's speed (run 47335058795: 10 MiB both ways in 65 s at no

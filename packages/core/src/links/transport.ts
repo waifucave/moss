@@ -25,6 +25,7 @@ import { ContractError, isContractError, Listeners, type Unsubscribe } from "../
 import { deviceIdFor, type DeviceChange, type DeviceRecord } from "../contracts/device-registry";
 import { LINK_PRIORITIES, type Link, type LinkPriority, type LinkRequestOptions, type LinkStream, type LinkTransport } from "../contracts/link-transport";
 import { decode, encode } from "./codec";
+import { mountTrace, mountTraceOn } from "../mount/trace";
 import { FrameReader, frame } from "./frames";
 import { LEGACY_IDLE_TIMEOUT_MS, LEGACY_KEEPALIVE_MS, LINK_IDLE_TIMEOUT_MS, LINK_KEEPALIVE_MS } from "./timings";
 import {
@@ -495,20 +496,29 @@ class PeerLink implements Link {
   request<R = unknown>(method: string, params: unknown, opts: LinkRequestOptions = {}): Promise<R> {
     if (opts.signal?.aborted) return Promise.reject(new ContractError("cancelled", "the request was cancelled"));
     let payload: Uint8Array;
+    // Measured only (the mount trace seam), for a live folder's write: the params' encoding, the wait for a connection, the call whole.
+    const t0 = mountTraceOn && method === "tree.writeAt" ? performance.now() : undefined;
     try {
       payload = encode(params);
     } catch (err) {
       return Promise.reject(err);
     }
-    return this.ready(opts.signal).then((s) => {
+    const t1 = t0 === undefined ? 0 : performance.now();
+    const asked = this.ready(opts.signal).then((s) => {
       // A peer on an older protocol would drop what it doesn't know (a `noFollow` read, and follow links): refused here,
       // judged by what the peer's hello named on the connection the call would take, never trusted to the peer.
       if (!peerTakesTreeCall(method, params, s.peerFeatures)) {
         const has = treeProtocolOf(s.peerFeatures);
         throw new ContractError("unsupported", `${this.peer} speaks tree protocol ${has.major}.${has.minor}, which can't take ${method} as asked`, { peer: this.peer, method });
       }
-      return s.request<R>(method, payload, opts);
+      if (t0 === undefined) return s.request<R>(method, payload, opts);
+      const t2 = performance.now();
+      return s.request<R>(method, payload, opts).then((r) => {
+        mountTrace(`split linkOut: encode ${(t1 - t0).toFixed(3)}, ready ${(t2 - t1).toFixed(3)}, request ${(performance.now() - t2).toFixed(3)}, bytes ${payload.byteLength}`);
+        return r;
+      });
     });
+    return asked;
   }
 
   notify(method: string, params: unknown, opts: { priority?: LinkPriority } = {}): void {
@@ -1061,16 +1071,20 @@ class Session {
 
   async #sendRaw(priority: LinkPriority, head: unknown[], payload: Uint8Array): Promise<void> {
     if (this.#ended) throw offline(this.#link.peer);
+    const t0 = mountTraceOn && head[2] === "tree.writeAt" ? performance.now() : undefined;
     // The params were encoded once by the caller; splice them in as the last element of the message array.
     const headBytes = encode(head);
     // Framed before the write: a message past one frame is refused as that (`frame`), never read as the peer gone.
     const bytes = frame(spliceLast(headBytes, payload));
     this.#lastOut = this.#t.opts.clock.monotonic();
+    const t1 = t0 === undefined ? 0 : performance.now();
     try {
       await this.#lane(priority).write(bytes);
     } catch {
       throw offline(this.#link.peer);
     }
+    // Measured only: the head and frame made, and the lane's write until it took the bytes.
+    if (t0 !== undefined) mountTrace(`split linkOut: frame ${(t1 - t0).toFixed(3)}, laneWrite ${(performance.now() - t1).toFixed(3)}`);
   }
 
   async #reply(laneP: number, id: number, ok: boolean, value: unknown): Promise<void> {
@@ -1172,12 +1186,15 @@ class Session {
           continue;
         }
         let msg: unknown;
+        const d0 = mountTraceOn ? performance.now() : 0;
         try {
           msg = decode(f);
         } catch {
           this.close(CLOSE_PROTOCOL, "a malformed message");
           return;
         }
+        // Measured only (the mount trace seam): a live folder's write decoded on the holder's side.
+        if (mountTraceOn && Array.isArray(msg) && msg[0] === "q" && msg[2] === "tree.writeAt") mountTrace(`split linkIn: decode ${(performance.now() - d0).toFixed(3)}, frames ${frames.length}, bytes ${f.byteLength}`);
         if (kind === undefined) {
           if (Array.isArray(msg) && msg[0] === "L") {
             kind = "lane";
@@ -1277,6 +1294,7 @@ class Session {
     try {
       let ok = true;
       let value: unknown;
+      const t0 = mountTraceOn && method === "tree.writeAt" ? performance.now() : undefined;
       try {
         value = await this.#t.serve(method, params, this.#link.peer);
       } catch (err) {
@@ -1284,7 +1302,10 @@ class Session {
         value = errorToWire(err);
       }
       if (this.#ended) return;
+      const t1 = t0 === undefined ? 0 : performance.now();
       await this.#reply(lane, id, ok, value).catch(() => undefined);
+      // Measured only: the holder's handler whole, and the answer encoded, framed and taken by the lane.
+      if (t0 !== undefined) mountTrace(`split linkIn: serve ${(t1 - t0).toFixed(3)}, reply ${(performance.now() - t1).toFixed(3)}`);
     } finally {
       this.#serving--;
       this.#closeWhenIdle();

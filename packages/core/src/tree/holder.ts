@@ -75,6 +75,11 @@ interface KeptVerdict { id: string; at: number; settings: string }
 
 /** Measured only: the classes of a call that found no kept verdict to reuse (`#missWhy`). */
 const MISS_CLASSES = ["missFirst", "missExpired", "missSettings", "missAt", "missElse", "missFence", "missFull"] as const;
+/** Measured only: for a miss a holder call's clear caused, which call and which caller kind (and `Self`: the same device
+ *  and session as the missed key), each a 0-or-1 phase as the classes are. */
+const MISS_BY_OPS = ["write", "create", "setattr", "mkdir", "remove", "move", "symlink"] as const;
+const MISS_BY_KINDS = ["user", "core", "session", "peer", "plugin"] as const;
+const MISS_BY = [...MISS_BY_OPS.map((o) => `missBy_${o}`), ...MISS_BY_KINDS.map((k) => `missBy_${k}`), "missBySelf"] as const;
 
 /** What `#openChecked` saw of the file it opened: its real path and its identity (`dev:ino`, read from the handle). */
 interface Opened { real?: string; id?: string }
@@ -354,7 +359,7 @@ export class LocalHolder implements Holder {
   #fenceGen = 0;
   /** Measured only (the mount trace seam or a test's `phases`): for a key whose kept verdict was ended by a clear, what
    *  ended it (`#keptEnded`), so the next call's miss says why; never read to decide anything. */
-  readonly #endedBy = new Map<string, { why: string; paths?: readonly string[] }>();
+  readonly #endedBy = new Map<string, { why: string; paths?: readonly string[]; by?: { op: string; kind: string; device?: unknown; session?: unknown } }>();
 
   /** This computer's name in the tree. */
   /** The home folder `home/<name>/` is. */
@@ -1574,7 +1579,10 @@ export class LocalHolder implements Holder {
       // summary's mean is each class's share); under the trace seam, a miss's full reason as a line of its own.
       const why = kept === undefined ? this.#missWhy(key!, held, settings, path) : undefined;
       for (const c of MISS_CLASSES) laps.phases.push([c, why?.cls === c ? 1 : 0]);
+      for (const c of MISS_BY) laps.phases.push([c, why?.by?.includes(c) === true ? 1 : 0]);
       if (why !== undefined && mountTraceOn) mountTrace(`holder verdict miss: ${op} ${why.detail}`);
+      // The same for a write as a `split` line (row 175's split summary prints each name's mean, the share of writes).
+      if (op === "write" && mountTraceOn) mountTrace(`split verdicts: kept ${kept === undefined ? 0 : 1}, ${laps.phases.slice(-(MISS_CLASSES.length + MISS_BY.length)).map(([n, v]) => `${n} ${v}`).join(", ")}`);
     }
     return { key: key!, settings, ...(kept === undefined ? {} : { kept }), at: performance.now() };
   }
@@ -1626,23 +1634,26 @@ export class LocalHolder implements Holder {
   /** A name changed through this holder: no kept verdict outlives it. `op`, `call` and `paths` are for the measurement
    *  only (`#keptEnded`). */
   #namesChanged(op: string, call: HolderCall, paths: readonly string[]): void {
-    if (this.#verdicts.size > 0 && (this.#o.phases !== undefined || mountTraceOn)) this.#keptEnded(`${op} by a ${call.as.kind}`, paths);
+    if (this.#verdicts.size > 0 && (this.#o.phases !== undefined || mountTraceOn)) {
+      const as = call.as as { kind: string; device?: unknown; sessionId?: unknown };
+      this.#keptEnded(`${op} by a ${as.kind}`, paths, { op, kind: as.kind, device: as.device, session: as.sessionId });
+    }
     this.#verdicts.clear();
   }
 
   /** Measured only: every kept verdict about to be cleared remembers what ended it (a holder call by a caller kind, with
    *  the tree paths it changed; the fence's change signal; the map full), for the next call of its key (`#missWhy`). */
-  #keptEnded(why: string, paths?: readonly string[]): void {
+  #keptEnded(why: string, paths?: readonly string[], by?: { op: string; kind: string; device?: unknown; session?: unknown }): void {
     if (this.#o.phases === undefined && !mountTraceOn) return;
     if (this.#endedBy.size > VERDICT_REUSE_MAX * 4) this.#endedBy.clear();
-    for (const key of this.#verdicts.keys()) this.#endedBy.set(key, { why, ...(paths === undefined ? {} : { paths }) });
+    for (const key of this.#verdicts.keys()) this.#endedBy.set(key, { why, ...(paths === undefined ? {} : { paths }), ...(by === undefined ? {} : { by }) });
   }
 
   /** Measured only: why a call found no kept verdict to reuse: `missFirst` (none was kept for its key, or it was dropped
    *  unmeasured), `missExpired` (older than VERDICT_REUSE_MS), `missSettings` (which part differs, in the detail), a
    *  holder call's clear (`missAt` when a tree path it changed is at or above this call's path, `missElse` when elsewhere;
    *  which call by which caller kind, in the detail), `missFence` (the fence's change signal) or `missFull`. */
-  #missWhy(key: string, held: KeptVerdict | undefined, settings: string, path: string | undefined): { cls: (typeof MISS_CLASSES)[number]; detail: string } {
+  #missWhy(key: string, held: KeptVerdict | undefined, settings: string, path: string | undefined): { cls: (typeof MISS_CLASSES)[number]; detail: string; by?: string[] } {
     if (held !== undefined) {
       if (held.settings !== settings) {
         const parts = ["fenceGen", "level", "callLevel", "rules", "unreadable", "bots"];
@@ -1661,7 +1672,14 @@ export class LocalHolder implements Holder {
     const norm = (p: string) => (this.os === "windows" ? p.toLowerCase() : p).replace(/\/+$/, "");
     const mine = path === undefined ? undefined : norm(path);
     const at = mine !== undefined && (ended.paths ?? []).some((c) => { const n = norm(c); return mine === n || mine.startsWith(`${n}/`); });
-    return { cls: at ? "missAt" : "missElse", detail: `ended by ${ended.why}, ${at ? "at or above this path" : "elsewhere"}` };
+    const by: string[] = [];
+    if (ended.by !== undefined) {
+      by.push(`missBy_${ended.by.op}`, `missBy_${ended.by.kind}`);
+      let k: unknown[] = [];
+      try { k = JSON.parse(key) as unknown[]; } catch { /* ours */ }
+      if (ended.by.device !== undefined && k[0] === ended.by.device && k[1] === ended.by.session) by.push("missBySelf");
+    }
+    return { cls: at ? "missAt" : "missElse", detail: `ended by ${ended.why}${by.includes("missBySelf") ? " (the same session)" : ""}, ${at ? "at or above this path" : "elsewhere"}`, by };
   }
 
   /** Every caller but the user on this computer and the core meets the fence; a peer always (review N2). */

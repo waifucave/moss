@@ -15,6 +15,7 @@ import { ContractError } from "../contracts/common";
 import type { Holder, HolderCall } from "../tree/holder";
 import type { EngineGrants, RefusedChanges } from "./grants";
 import { MountError, type MountRequests } from "./link";
+import { mountTrace, mountTraceOn } from "./trace";
 
 export interface MountRequestDeps {
   computer: string;
@@ -125,11 +126,19 @@ export function mountRequests(d: MountRequestDeps): MountRequests {
         default: break;
       }
       if (!CHANGES.has(method)) throw new MountError("ENOTSUP", "no such request");
+      const c0 = mountTraceOn && method === "mount.write" ? performance.now() : 0;
       const c = change(paths, signal, typeof p["as"] === "string" ? (p["as"] as string) : undefined);
       session = c.session;
       const { holder, call } = c;
       switch (method) {
-        case "mount.write": return { attr: attrOf(await holder.writeAt(tree(p["path"] as string), p["offset"] as number, { encoding: "base64", data: p["data"] as string }, call)) };
+        case "mount.write": {
+          if (!mountTraceOn) return { attr: attrOf(await holder.writeAt(tree(p["path"] as string), p["offset"] as number, { encoding: "base64", data: p["data"] as string }, call)) };
+          // Measured only (the trace seam): the grant and reach, and the holder's call whole (another computer's: the link).
+          const w0 = performance.now();
+          const st = await holder.writeAt(tree(p["path"] as string), p["offset"] as number, { encoding: "base64", data: p["data"] as string }, call);
+          mountTrace(`split engineWrite: grant ${(w0 - c0).toFixed(3)}, holderCall ${(performance.now() - w0).toFixed(3)}`);
+          return { attr: attrOf(st) };
+        }
         case "mount.create": return { attr: attrOf(await holder.create(tree(p["path"] as string), { ...call, exclusive: p["exclusive"] as boolean, ...(p["executable"] === undefined ? {} : { executable: p["executable"] as boolean }) })) };
         case "mount.mkdir": {
           await holder.mkdir(tree(p["path"] as string), { ...call, exact: true });

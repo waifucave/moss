@@ -138,6 +138,12 @@ pub fn add(io: &Io, kind: &'static str, d: Duration, bytes: u64) {
     mine(io, |t| t.add(kind, d, bytes));
 }
 
+/// `--trace`: a part of a handle's request (iotrace's `split`), on the handle's own counts only: never in the mount's
+/// `served:` line nor a request line.
+pub fn add_handle(io: &Io, kind: &'static str, d: Duration) {
+    mine(io, |t| t.add(kind, d, 0));
+}
+
 /// A request no handle names (a `mount.getattr` round trip).
 pub fn add_mount(kind: &'static str, d: Duration) {
     mark(kind, d);
@@ -225,8 +231,40 @@ pub fn closed(io: &Io) {
         if !t.is_empty() {
             eprintln!("moss-mount trace: a file handle closed: {}", line(&t));
         }
+        if t.count("writePiece") > 0 {
+            eprintln!("moss-mount trace: split helperWrite: {}", split(&t));
+        }
     }
     say(false);
+}
+
+/// `--trace`: the link writer's time on the pipe for each line it wrote (`write_all` and `flush`), summed since the last
+/// `split helperWrite` line (microseconds, lines).
+static PIPE_US: AtomicU64 = AtomicU64::new(0);
+static PIPE_N: AtomicU64 = AtomicU64::new(0);
+
+/// `--trace`: one line written to the engine, and the time it took on the pipe.
+pub fn pipe(d: Duration) {
+    if !trace() {
+        return;
+    }
+    PIPE_US.fetch_add(d.as_micros().min(u64::MAX as u128) as u64, Ordering::Relaxed);
+    PIPE_N.fetch_add(1, Ordering::Relaxed);
+}
+
+/// One handle's writes split end to end (the means, ms): `spawn`, the kernel's callback to the thread that serves it;
+/// `forget`, what was kept dropped before and after each `mount.write`; `encode`, the piece's base64 and its params;
+/// `line`, the JSON line made of them; `wait`, the line handed to the writer until its answer came; `piece`, one
+/// `mount.write` whole; `respond`, the answer given to the kernel; `write`, a kernel write whole; `pipe` and `pipeLines`,
+/// the writer's time on the pipe per line since the last such line (every line, writes and others).
+fn split(t: &Tally) -> String {
+    let mean = |k: &str| t.stats.get(k).filter(|s| s.n > 0).map(|s| format!("{:.3}", s.us as f64 / s.n as f64 / 1000.0)).unwrap_or_else(|| "0".into());
+    let (us, n) = (PIPE_US.swap(0, Ordering::Relaxed), PIPE_N.swap(0, Ordering::Relaxed));
+    let pipe = if n == 0 { 0.0 } else { us as f64 / n as f64 / 1000.0 };
+    format!(
+        "spawn {}, forget {}, encode {}, line {}, wait {}, piece {}, respond {}, write {}, pipe {:.3}, pipeLines {}",
+        mean("wSpawn"), mean("wForget"), mean("wEncode"), mean("wLine"), mean("wWait"), mean("writePiece"), mean("wRespond"), mean("write"), pipe, n
+    )
 }
 
 /// The mount's `served:` line: when `now`, at once if anything was counted; otherwise at most every 30 s, and only

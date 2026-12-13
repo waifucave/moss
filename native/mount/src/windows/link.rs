@@ -29,6 +29,13 @@ pub enum Note {
 
 type Answer = Result<J, NTSTATUS>;
 
+thread_local! {
+    /// The measurement's (`--trace`, iotrace.rs): this thread's last answered call, the time its JSON line took to make and
+    /// the time from handing it to the writer until its answer came. Read by the caller right after the call; nothing
+    /// is decided by it.
+    pub static LAST_CALL: std::cell::Cell<(Duration, Duration)> = const { std::cell::Cell::new((Duration::ZERO, Duration::ZERO)) };
+}
+
 pub struct Link {
     /// Lines for the engine, written by a thread of their own: a caller (or the heartbeat's answer) never waits on the
     /// pipe itself, so an engine that stops reading costs each call its deadline, not a block for ever.
@@ -108,10 +115,12 @@ impl Link {
         std::thread::Builder::new().name("mount-link-out".into()).spawn(move || {
             let mut out = std::io::stdout();
             for b in rx {
+                let t0 = Instant::now();
                 if out.write_all(&b).and_then(|_| out.flush()).is_err() {
                     lw.close();
                     break;
                 }
+                super::iotrace::pipe(t0.elapsed());
             }
         }).expect("the link's writer");
         let l = link.clone();
@@ -280,13 +289,19 @@ impl Link {
             self.pending.lock().unwrap().remove(&id);
             return Err(LINK_CLOSED);
         }
-        if self.w.lock().unwrap().send(line_of(id, method, params).into_bytes()).is_err() {
+        let l0 = Instant::now();
+        let line = line_of(id, method, params).into_bytes();
+        let sent = Instant::now();
+        if self.w.lock().unwrap().send(line).is_err() {
             self.pending.lock().unwrap().remove(&id);
             return Err(LINK_CLOSED);
         }
         let answer_by = cap(Instant::now() + d);
         match rx.recv_timeout(answer_by.saturating_duration_since(Instant::now())) {
-            Ok(a) => a,
+            Ok(a) => {
+                LAST_CALL.with(|c| c.set((sent - l0, sent.elapsed())));
+                a
+            }
             Err(mpsc::RecvTimeoutError::Disconnected) => Err(LINK_CLOSED),
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 self.pending.lock().unwrap().remove(&id);

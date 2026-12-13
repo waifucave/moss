@@ -180,7 +180,9 @@ export class TreeService {
     const serve = <K extends keyof typeof TREE_PEER_PARAMS>(method: K, fn: (p: z.infer<(typeof TREE_PEER_PARAMS)[K]>, call: HolderCall, from: string) => unknown) => {
       this.#off.push(t.handle(method, async (raw, from) => {
         if (!opts.mayCall(from)) throw new ContractError("refused", "this computer isn't paired with yours");
+        const p0 = mountTraceOn ? performance.now() : 0;
         const parsed = TREE_PEER_PARAMS[method].safeParse(raw);
+        const schemaMs = mountTraceOn ? performance.now() - p0 : 0;
         if (!parsed.success) throw new ContractError("invalid", `${method}: ${parsed.error.issues[0]?.message ?? "bad params"}`);
         // The calling computer's fencing token, against this computer's own lease (`fencing.ts`).
         checkActFence(opts.fence, (parsed.data as { fence?: unknown }).fence, method, from);
@@ -200,11 +202,15 @@ export class TreeService {
           return fn(parsed.data as never, call, from);
         }
         let slotAt = Date.now();
+        const s0 = performance.now();
+        let slotP = s0;
         try {
           const r = BULK_METHODS.has(method)
-            ? await this.#bulk.run(from, async () => { slotAt = Date.now(); return fn(parsed.data as never, call, from); })
+            ? await this.#bulk.run(from, async () => { slotAt = Date.now(); slotP = performance.now(); return fn(parsed.data as never, call, from); })
             : await fn(parsed.data as never, call, from);
           mountTrace(`holder ${method}: delay ${delay} ms, slot after ${slotAt - t0} ms, answered after ${Date.now() - t0} ms`);
+          // A live folder's write on this side (ms): the params' schema, the wait for a bulk slot, the handler whole.
+          if (method === "tree.writeAt") mountTrace(`split linkIn: schema ${schemaMs.toFixed(3)}, slot ${(slotP - s0).toFixed(3)}, handler ${(performance.now() - slotP).toFixed(3)}`);
           return r;
         } catch (e) {
           mountTrace(`holder ${method}: delay ${delay} ms, slot after ${slotAt - t0} ms, refused after ${Date.now() - t0} ms: ${e instanceof ContractError ? e.code : "error"}`);
