@@ -5,7 +5,7 @@
 // plugin from the menu brings it into the bar in the place of the least recently used one, which has no panel open; a plugin with a
 // panel open always shows. A button says whether its panel is open (`aria-pressed`), as the stock ones do. The press is the app's own.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { IconMenuMark, IconOwnPanel } from "./icons";
+import { IconMenuMark, IconOtherPanels, IconOwnPanel } from "./icons";
 import { capacityFor, groupOwn, iconOf, OWN_SLOT, ownRoomSeam, reconcile, roomIn, SAFE_ASSET, type OwnPlugin } from "./own-bar";
 import type { OwnPanel } from "./panel-types";
 import { S } from "./strings";
@@ -93,7 +93,7 @@ export function OwnPanelToggles({ own, open, onToggle, recent = [], onUsed }: { 
       {rest.length > 0 && (
         <div className="cl-panel-toggles__menu-wrap">
           <button type="button" className="cl-panel-toggle" data-own-menu="" aria-haspopup="menu" aria-expanded={menu === "other"} aria-pressed={restOpen} aria-label={S.otherPanels} title={S.otherPanels} onClick={() => setMenu(menu === "other" ? null : "other")}>
-            <IconOwnPanel />
+            <IconOtherPanels />
           </button>
           {menu === "other" && (
             <div className="cl-panel-toggles__menu" role="menu" aria-label={S.otherPanels}>

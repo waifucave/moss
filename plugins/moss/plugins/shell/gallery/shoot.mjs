@@ -138,7 +138,26 @@ for (const theme of ["light", "dark"]) {
         problems.push(`${theme}/${id}: no waiting card to check`);
       }
     }
+    if (id.startsWith("screen/own-panels")) {
+      const labels = await page.locator(`[data-story="${id}"] .cl-panel-toggles--own button.cl-panel-toggle`).evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label")));
+      console.log(`own bar ${id} (${theme}): ${labels.join(" | ")}`);
+    }
+    const openName = opens.get(id);
+    if (openName !== undefined) {
+      try {
+        const button = page.locator(`[data-story="${id}"] [data-own-menu][aria-label=${JSON.stringify(openName)}]`).first();
+        await button.click();
+        const menu = page.locator(`[data-story="${id}"] [role="menu"]`).first();
+        await menu.waitFor({ state: "visible", timeout: 10_000 });
+        const [m, f] = [await menu.boundingBox(), await frame.boundingBox()];
+        if (!m || !f || m.width < 20 || m.height < 20 || m.x < f.x || m.y < f.y || m.x + m.width > f.x + f.width || m.y + m.height > f.y + f.height) problems.push(`${theme}/${id}: the "${openName}" menu's box ${JSON.stringify(m)} is not inside the frame ${JSON.stringify(f)}`);
+        else console.log(`  ${theme}/${id}: the "${openName}" menu is open, ${Math.round(m.width)} x ${Math.round(m.height)} inside the frame`);
+      } catch (e) {
+        problems.push(`${theme}/${id}: the "${openName}" menu did not open (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
+      }
+    }
     await frame.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), animations: "disabled", caret: "hide" });
+    if (openName !== undefined) await page.keyboard.press("Escape");
     console.log(`  ${theme}/${id}`);
   }
 }
