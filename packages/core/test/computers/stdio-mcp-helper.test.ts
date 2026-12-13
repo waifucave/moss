@@ -66,14 +66,18 @@ class FakeMac {
       const pid = this.#next++;
       this.procs.set(pid, join(app, "Contents", "MacOS", "Echo"));
       setTimeout(() => {
-        writeFileSync(join(arg("--socket"), "..", "helper.pid"), String(pid));
-        writeFileSync(arg("--socket"), "");
+        try {
+          writeFileSync(join(arg("--socket"), "..", "helper.pid"), String(pid));
+          writeFileSync(arg("--socket"), "");
+        } catch {
+          // The test ended and took its folder.
+        }
       }, this.delayMs);
     },
   };
 }
 
-function rig(o: { enabled?: boolean } = {}) {
+function rig(o: { enabled?: boolean; delayMs?: number; startWaitMs?: number; acquire?: "throws"; beforeCall?: "throws" } = {}) {
   // A short home: the helper's socket path must fit a socket address.
   const home = temp("mh-", "/tmp");
   const folder = join(temp("moss-sky-plugin-"), "sky");
@@ -89,23 +93,39 @@ function rig(o: { enabled?: boolean } = {}) {
     entries: () => [{ point: "mcpServers", pluginId: "sky", ref: "mcpServers/sky", entryId: "sky", value: entry, state: "active" as const }],
   };
   const mac = new FakeMac();
-  const helpers = new PluginHelpers({ home, registry, launcher: mac.launcher, world: mac.world, platform: "darwin", startWaitMs: 2_000, pollMs: 10, stopGraceMs: 30 });
-  const guard = { files: ensurePluginRunFiles(join(home, "run", "plugin-host"), { mossHome: home }), shared: [], fence: false as const, helper: (id: string) => helpers.access(id) };
-  const prepare = pluginStdioPrepare({
+  if (o.delayMs !== undefined) mac.delayMs = o.delayMs;
+  const helpers = new PluginHelpers({ home, registry, launcher: mac.launcher, world: mac.world, platform: "darwin", startWaitMs: o.startWaitMs ?? 2_000, pollMs: 10, stopGraceMs: 30 });
+  // `acquire: "throws"`: the lease can't be taken at all.
+  const access = (id: string) => {
+    const a = helpers.access(id);
+    return a !== undefined && o.acquire === "throws" ? { ...a, acquire: (): never => { throw new Error("no lease"); } } : a;
+  };
+  const guard = { files: ensurePluginRunFiles(join(home, "run", "plugin-host"), { mossHome: home }), shared: [], fence: false as const, helper: access };
+  const real = pluginStdioPrepare({
     registry: registry as never, guard, secretFiles: new PluginSecretFiles(home), dataDir: (id) => join(home, "plugin-data", id),
     settings: () => ({ account: {}, device: {} }), secrets: () => ({ get: async () => null }),
   });
+  // `beforeCall: "throws"`: the hook itself throws as it is called, before it returns anything.
+  const prepare: typeof real = o.beforeCall === "throws" ? async (id, server) => ({ ...(await real(id, server)), beforeCall: (): never => { throw new Error("hook broke"); } }) : real;
   const launcher = new StdioMcpLauncher({ prepare, stopGraceMs: 500, sleep: async () => {} });
   return { home, mac, helpers, launcher };
 }
 
 function request(ch: McpChannel, id: number, method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const off = ch.onMessage((m) => {
       if (m.id !== id) return;
       off();
+      clearInterval(poll);
       resolve(m);
     });
+    // A call the server never answers because it stopped is a call that is told so: the channel closes under it.
+    const poll = setInterval(() => {
+      if (!ch.closed) return;
+      off();
+      clearInterval(poll);
+      reject(new Error("closed"));
+    }, 10);
     ch.send({ jsonrpc: "2.0", id, method, params });
   });
 }
@@ -203,6 +223,98 @@ describe("a stdio server's helper starts at its first call", () => {
       expect(await sock(ch, 2)).toEqual({ named: true, up: false });
       expect(mac.opens).toEqual([]);
       expect(helpers.pidOf("sky")).toBeUndefined();
+    } finally {
+      await launcher.close();
+      helpers.close();
+    }
+  });
+});
+
+describe("the first call's hold ends on every path", () => {
+  test("the server stopped while the first call waits for the helper: the lease goes back, the call is told it closed, nothing is written to it", async () => {
+    const { helpers, mac, launcher } = rig({ delayMs: 400 });
+    try {
+      const ch = await launcher.openMcp("sky", "sky");
+      await request(ch, 1, "initialize");
+      const held = request(ch, 2, "tools/call", { name: "js", arguments: {} });
+      const told = held.then(() => "answered", (e: Error) => e.message);
+      await until(() => helpers.leasesOf("sky") === 1);
+      await launcher.stop("sky", "sky");
+      expect(await told).toBe("closed");
+      expect(helpers.leasesOf("sky")).toBe(0);
+      expect(ch.closed).toBe(true);
+      // The launch that was in flight is ended with the lease, not left running.
+      await until(() => mac.procs.size === 0 || mac.signals.length > 0);
+    } finally {
+      await launcher.close();
+      helpers.close();
+    }
+  });
+
+  test("the server crashing while the first call waits for the helper: the same", async () => {
+    const { helpers, launcher } = rig({ delayMs: 400 });
+    try {
+      const ch = await launcher.openMcp("sky", "sky");
+      await request(ch, 1, "initialize");
+      const told = request(ch, 2, "tools/call", { name: "js", arguments: {} }).then(() => "answered", (e: Error) => e.message);
+      await until(() => helpers.leasesOf("sky") === 1);
+      // The server's own process, started by this test's launcher.
+      const pid = launcher.running().find((r) => r.server === "sky")?.pid;
+      expect(pid).toBeDefined();
+      process.kill(pid!, "SIGKILL");
+      expect(await told).toBe("closed");
+      await until(() => helpers.leasesOf("sky") === 0);
+    } finally {
+      await launcher.close();
+      helpers.close();
+    }
+  });
+
+  test("a lease that can't be taken (acquire throws) still lets the call through, to the server's own words", async () => {
+    const { helpers, mac, launcher } = rig({ acquire: "throws" });
+    try {
+      const ch = await launcher.openMcp("sky", "sky");
+      await request(ch, 1, "initialize");
+      expect(await sock(ch, 2)).toEqual({ named: true, up: false });
+      expect([helpers.leasesOf("sky"), mac.opens.length]).toEqual([0, 0]);
+      // And the calls after it are not held.
+      expect(await sock(ch, 3)).toEqual({ named: true, up: false });
+    } finally {
+      await launcher.close();
+      helpers.close();
+    }
+  });
+
+  test("a hook that throws as it is called releases the hold the same way: the call and those behind it are written", async () => {
+    const { helpers, launcher } = rig({ beforeCall: "throws" });
+    try {
+      const ch = await launcher.openMcp("sky", "sky");
+      await request(ch, 1, "initialize");
+      expect(await sock(ch, 2)).toEqual({ named: true, up: false });
+      expect((await request(ch, 3, "tools/list")).result).toBeDefined();
+      expect(helpers.leasesOf("sky")).toBe(0);
+    } finally {
+      await launcher.close();
+      helpers.close();
+    }
+  });
+
+  test("a second start of the server takes its own lease at its own first call", async () => {
+    const { helpers, mac, launcher } = rig();
+    try {
+      const first = await launcher.openMcp("sky", "sky");
+      await request(first, 1, "initialize");
+      await sock(first, 2);
+      expect([helpers.leasesOf("sky"), mac.opens.length]).toEqual([1, 1]);
+      // Opened again (a restart): the first is stopped and its lease given back; the second has none until it is called.
+      const second = await launcher.openMcp("sky", "sky");
+      await request(second, 1, "initialize");
+      expect(helpers.leasesOf("sky")).toBe(0);
+      expect(await sock(second, 2)).toEqual({ named: true, up: true });
+      expect(helpers.leasesOf("sky")).toBe(1);
+      expect(mac.opens).toHaveLength(2);
+      expect(await sock(second, 3)).toEqual({ named: true, up: true });
+      expect([helpers.leasesOf("sky"), mac.opens.length]).toEqual([1, 2]);
     } finally {
       await launcher.close();
       helpers.close();

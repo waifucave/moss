@@ -207,7 +207,8 @@ class StdioChannel implements McpChannel {
       const before = this.before;
       this.before = undefined;
       const held: string[] = (this.#held = []);
-      void before().catch(() => {}).then(() => {
+      // A `before` that throws as it is called settles like one that rejects: the hold never stays set.
+      void new Promise<void>((resolve) => resolve(before())).catch(() => {}).then(() => {
         this.#held = undefined;
         if (this.#closed) return;
         try {
