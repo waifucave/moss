@@ -113,9 +113,9 @@ describe("a plugin's helper on a real Mac", () => {
     try {
       const ch = await launcher.openMcp("echo", "echo");
       await request(ch, "initialize");
-      const pid = helpers.pidOf("echo");
-      evidence(`helper pid ${pid}, its executable ${pid === undefined ? "none" : processImage(pid)}`);
-      evidence(`helper socket ${paths.socket} (${Buffer.byteLength(paths.socket)} bytes) exists: ${existsSync(paths.socket)}`);
+      // The helper starts at the server's first call, not before it.
+      evidence(`before the first call: helper pid ${helpers.pidOf("echo")}, leases ${helpers.leasesOf("echo")}`);
+      expect(helpers.pidOf("echo")).toBeUndefined();
       // How the launcher starts the server: the same preparation once more, released at once.
       const prepared = await prepare("echo", "echo");
       const fenced = JSON.stringify(prepared.config).includes("/usr/bin/sandbox-exec");
@@ -125,6 +125,9 @@ describe("a plugin's helper on a real Mac", () => {
       const reply = textOf(await request(ch, "tools/call", { name: "Echo", arguments: { text: "hello from the fence" } }));
       evidence(`echo through the helper's socket: ${reply}`);
       expect(reply).toBe('{"ok":true,"echo":"hello from the fence"}');
+      const pid = helpers.pidOf("echo");
+      evidence(`helper pid ${pid}, its executable ${pid === undefined ? "none" : processImage(pid)}`);
+      evidence(`helper socket ${paths.socket} (${Buffer.byteLength(paths.socket)} bytes) exists: ${existsSync(paths.socket)}`);
       const log = textOf(await request(ch, "tools/call", { name: "Log", arguments: {} }));
       evidence(`the helper's log read from the fence: ${JSON.stringify(log.split("\n")[0])}`);
       expect(log.startsWith(`listening pid=${pid}`)).toBe(true);

@@ -23,8 +23,10 @@
 // that get it are the owner's and its clients' own, each fenced apart: their stdio MCP servers, and a host half that
 // runs in a process of its own (`host.process: "own"`); never a host process that holds other plugins.
 //
-// When it runs. While any of those processes runs: each takes a lease when it starts (`PluginHelperAccess.acquire`)
-// and gives it back when it ends, and the helper starts with the first lease and stops (SIGTERM, then SIGKILL after a
+// When it runs. While any of those processes runs and has used it: a host half takes a lease when it starts
+// (`PluginHelperAccess.acquire`), a stdio server at its FIRST `tools/call` (listing its tools never starts the helper,
+// so macOS's own prompts for the helper's permissions come at a bot's first use, not at the engine's start), and each
+// gives it back when it ends, and the helper starts with the first lease and stops (SIGTERM, then SIGKILL after a
 // grace) when the last is given back. It also stops when its owner is turned off, removed or stopped, when the owner's
 // folder changes (the next lease starts the new one), and when the engine stops. An exit nobody asked for starts it
 // again after a delay that grows, and after `HELPER_CRASH_LIMIT` such exits inside `HELPER_CRASH_WINDOW_MS` the engine
