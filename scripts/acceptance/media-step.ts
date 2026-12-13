@@ -130,7 +130,7 @@ export function jsonDiff(a: unknown, b: unknown, max = 40): string[] {
     if (JSON.stringify(x) === JSON.stringify(y)) return;
     const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object";
     if (isObj(x) && isObj(y) && Array.isArray(x) === Array.isArray(y)) {
-      for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) walk((x as Record<string, unknown>)[k], (y as Record<string, unknown>)[k], Array.isArray(x) ? `${at}[${k}]` : `${at}.${k}`);
+      for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) walk((x as Record<string, unknown>)[k], (y as Record<string, unknown>)[k], Array.isArray(x) ? `${at}[${k}]` : at === "" ? k : `${at}.${k}`);
       return;
     }
     found.push(`${at || "(root)"}: ${show(x)} -> ${show(y)}`);
