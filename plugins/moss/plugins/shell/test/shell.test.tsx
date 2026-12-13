@@ -10,6 +10,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { AgentStatus, AgentTab } from "../client/Tabs";
+import { LISTING } from "../client/data";
 import { keptRouteOf, newestCoding, Shell, startRoute, type ShellStart } from "../client/Shell";
 import { agentsHere } from "../client/NewSession";
 import { setOwnRoom } from "../client/own-bar";
@@ -34,6 +35,9 @@ const SidebarStub: EntryComponent = ({ props }) => (
     {JSON.stringify(props.route)}
     <button type="button" onClick={() => (props.navigate as (r: unknown) => void)({ route: "agent", params: { session: "code-1" } })}>
       go code
+    </button>
+    <button type="button" onClick={() => (props.navigate as (r: unknown) => void)({ route: "agent", params: { session: "code-new" } })}>
+      go new
     </button>
     <button type="button" onClick={() => (props.navigate as (r: unknown) => void)({ route: "settings", params: {} })}>
       go settings
@@ -99,11 +103,11 @@ const ENTRIES: UiEntry[] = [
 /** Held back by a test: the sessions list answers only after it is released. */
 let listGate: Promise<void> | undefined;
 
-async function mount(start?: ShellStart, extra: UiEntry[] = [], sessions: SessionView[] = SESSIONS, onWatch?: (listener: (v: SessionView) => void) => void, shellProps: Record<string, unknown> = {}, handlers: Record<string, (params: any) => unknown> = {}) {
+async function mount(start?: ShellStart, extra: UiEntry[] = [], sessions: SessionView[] = SESSIONS, onWatch?: (listener: (v: SessionView) => void) => void, shellProps: Record<string, unknown> = {}, handlers: Record<string, (params: any) => unknown> = {}, sessionsApi: Record<string, unknown> = {}) {
   const core = fakeCore({ "session.interrupt": () => ({ ok: true }), "session.stop": () => ({ ok: true }), ...handlers });
   const approvals = fakeApprovals();
   const api = fakeApi({
-    sessions: { list: async () => { await listGate; return sessions; }, get: async (id) => sessions.find((x) => x.id === id)!, watch: (l) => { onWatch?.(l); return () => undefined; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined },
+    sessions: { list: async () => { await listGate; return sessions; }, get: async (id: string) => sessions.find((x) => x.id === id)!, watch: (l: (v: SessionView) => void) => { onWatch?.(l); return () => undefined; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, ...sessionsApi } as never,
   });
   const runtime = runtimeWith({
     spot: catalogSpot,
@@ -126,6 +130,7 @@ async function mount(start?: ShellStart, extra: UiEntry[] = [], sessions: Sessio
   return { core, approvals, send };
 }
 
+const title = () => document.querySelector(".cl-window__title-text")?.textContent ?? null;
 const toggles = () => [...document.querySelectorAll(".cl-panel-toggles .cl-panel-toggle")].map((b) => b.getAttribute("aria-label"));
 const stubText = (label: string) => document.querySelector(`[data-stub="${label}"]`)?.textContent ?? null;
 
@@ -144,6 +149,70 @@ describe("an agent's live tab, its state", () => {
     expect(state({ status: "prompting", failure: "crashed" })).toBe("Working");
     expect(state({ status: "ready", failure: "sign-in" })).toBe("Needs sign-in");
     expect(state({ status: "prompting" })).toBe("Working");
+  });
+});
+
+describe("the shell's session list when the window opens before the core answers", () => {
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const fast = async (run: () => Promise<void>) => {
+    const real = LISTING.delayMs;
+    LISTING.delayMs = () => 5;
+    try { await run(); } finally { LISTING.delayMs = real; }
+  };
+  test("a window whose first listing and watch fail starts on the start page, and a session opened from the sidebar afterwards gets the coding panels and a title that arrives later", async () => {
+    await fast(async () => {
+      let lists = 0;
+      let opens = 0;
+      const listeners: ((v: SessionView) => void)[] = [];
+      await mount({ route: { route: "start", params: {} } }, [], SESSIONS, undefined, {}, {}, {
+        list: async () => { if (++lists === 1) throw new Error("not connected yet"); return []; },
+        watch: (l: (v: SessionView) => void) => {
+          const n = ++opens;
+          // The first watch could not open: it is dead, nothing it was handed is ever called, and it ends at once; the reopened one
+          // stays and delivers.
+          listeners.push(n === 1 ? () => undefined : l);
+          return Object.assign(() => undefined, { opened: Promise.resolve(), ended: n === 1 ? Promise.resolve("could not open") : new Promise<string>(() => undefined) });
+        },
+      });
+      await act(() => wait(80));
+      expect(document.querySelector('[class*="cl-new-session"]')).not.toBeNull();
+      // A coding session is started, then opened the way the sidebar does.
+      const code = s("code-new", { kind: "coding", root: "home/Studio/projects/x", startedAt: 9 });
+      await act(async () => listeners[listeners.length - 1]!(code));
+      // The sidebar's "go code" names code-1; this session is reached by id, as the sidebar's row does.
+      fireEvent.click(screen.getByRole("button", { name: "go new" }));
+      await act(() => settle(20));
+      expect(toggles()).toEqual(expect.arrayContaining(["Terminal"]));
+      expect(title()).toBe("Untitled session");
+      await act(async () => listeners[listeners.length - 1]!({ ...code, title: "Named later" }));
+      expect(title()).toBe("Named later");
+      // How: the watch was opened again and the list read again after the reopen.
+      expect(opens).toBe(2);
+      expect(lists).toBeGreaterThanOrEqual(3);
+    });
+  });
+
+  test("a listing that fails is asked again; the window does not go to the start page on a failure", async () => {
+    await fast(async () => {
+      let lists = 0;
+      await mount(undefined, [], SESSIONS, undefined, {}, {}, { list: async () => { if (++lists < 3) throw new Error("busy"); return SESSIONS; } });
+      // Still loading after the first failure: no start page decided.
+      expect(document.querySelector('[class*="cl-new-session"]')).toBeNull();
+      await act(() => wait(80));
+      expect(lists).toBe(3);
+      expect(document.querySelector('[class*="cl-new-session"]')).toBeNull();
+      expect(stubText("conversation")).toContain('"session":"code-1"');
+    });
+  });
+
+  test("a route id the loaded list doesn't hold is asked for by id; one it finds gets its kind and title", async () => {
+    const found = s("code-far", { kind: "coding", root: "home/Studio/projects/far", title: "Found by id", startedAt: 3 });
+    const asked: string[] = [];
+    await mount({ route: { route: "agent", params: { session: "code-far" } } }, [], SESSIONS, undefined, {}, {}, { get: async (id: string) => { asked.push(id); return id === "code-far" ? found : undefined; } });
+    await act(() => settle(20));
+    expect(asked).toContain("code-far");
+    expect(toggles()).toContain("Terminal");
+    expect(title()).toBe("Found by id");
   });
 });
 

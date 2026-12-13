@@ -314,6 +314,25 @@ const PANEL_BAR: { id: string; title: string; notes: string; width: number; heig
   { id: "own-panels-menu-1440", title: "Plugins' panel buttons, the Office menu open", notes: "A plugin with several panels opens a menu of them from its one button.", width: 1440, height: 900, config: ownPanels("Office") },
 ];
 
+// The stacking of the bar's menus over the session tab's corner (the canvas plugin's "Show on the canvas" button), at 1024 wide with a side panel open: the
+// column ends where the first item of a left-placed menu opens, so the corner must not paint over it. The picture-taker checks that a point at the first item's centre hits that item.
+const CornerStub: EntryComponent = () => <button type="button" style={{ padding: "4px 10px" }}>Show on the canvas</button>;
+const cornerPlugin: NonNullable<WorldOptions["extra"]>[number] = { pluginId: "canvas", components: { CornerStub }, entries: [{ id: "corner", spot: "session.corner", component: "CornerStub", order: 100 }] };
+const stackingStory = (id: string, title: string, menu: string, panels: string[], open: string, plugins: NonNullable<WorldOptions["extra"]>): { id: string; title: string; notes: string; width: number; height: number; config: ScreenConfig } => ({
+  id,
+  title,
+  notes: `1024 wide, ${open} open as the side panel, the ${menu} menu open: its first item is pressable, and the session tab's corner doesn't paint over it.`,
+  width: 1024,
+  height: 720,
+  config: { start: { route: CODE_TAB, panels }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, extra: [cornerPlugin, ...plugins] }, pressOpen: menu },
+});
+PANEL_BAR.push(
+  stackingStory("own-panels-corner-office-1024", "Office menu over the session corner, Sheets open", "Office", ["office#sheets"], "Sheets", OWN_PANEL_PLUGINS.slice(0, 2)),
+  // Creative's panels at 1024 with only Files open (the creative acceptance's Design row closes its other panels first): no panel of
+  // Creative's is open, so the bar has room for no plugin button and Creative's panels are in Other panels, whose menu opens over the corner.
+  stackingStory("own-panels-corner-creative-1024", "Other panels menu (Creative's panels) over the session corner, Files open", "Other panels", ["files"], "Files", OWN_PANEL_PLUGINS.slice(1, 2)),
+);
+
 export const screenStories: Story[] = [
   ...SCREENS.flatMap((s) =>
     SIZES.map((size) => ({
