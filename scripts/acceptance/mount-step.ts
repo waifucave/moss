@@ -27,7 +27,16 @@ export const MOUNT_BIG_STEP = "live folders: a large file is read and written th
 export const MOUNT_DROP_STEP = "live folders: after the link between the engines drops and comes back (the link's own process ended by its pid, the engine starts it again; Beta's engine keeps running), Read, Glob and Write on the live folder's own path work with no command in between";
 export const MOUNT_OFF_STEP = "live folders: with Beta's engine stopped, Read, Glob and Write on the live folder's own path fail at once with \"computer offline\", nothing waited for";
 
-export const MOUNT_STEPS = [MOUNT_NONE_STEP, MOUNT_FILES_STEP, MOUNT_CD_STEP, MOUNT_TOOLS_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_LIFE_STEP, MOUNT_END_STEP, MOUNT_SLOW_STEP, MOUNT_BIG_STEP, ENGINE_NO_LIVE_OPEN_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP] as const;
+// Lane MR1: what a live folder on a Mac lets a bot write, at fully automatic, by each way a write is made (the unit's own
+// order runs them before the drop row, with Beta online; steps.ts numbers them just before the idle row, so no earlier row moves).
+export const MOUNT_WRITE_FG_STEP = "live folders: a bot's foreground command writes a new file under home/Beta/project (the shell's redirection), and the bytes are on Beta's disk";
+export const MOUNT_WRITE_BG_STEP = "live folders: a job a bot's command starts in the background writes a file under home/Beta/project seconds after the command returned, and the bytes are on Beta's disk";
+export const MOUNT_WRITE_PROG_STEP = "live folders: a separate program a bot's command starts (perl, opening and writing the file itself) writes a file under home/Beta/project, and the bytes are on Beta's disk";
+export const MOUNT_WRITE_TOOLS_STEP = "live folders: Write and Edit on the live folder's own path (<scratch>/home/Beta/project/…) write a file and change it, and the bytes are on Beta's disk";
+export const MOUNT_WRITES_STEPS = [MOUNT_WRITE_FG_STEP, MOUNT_WRITE_BG_STEP, MOUNT_WRITE_PROG_STEP, MOUNT_WRITE_TOOLS_STEP] as const;
+
+export const MOUNT_BASE_STEPS = [MOUNT_NONE_STEP, MOUNT_FILES_STEP, MOUNT_CD_STEP, MOUNT_TOOLS_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_LIFE_STEP, MOUNT_END_STEP, MOUNT_SLOW_STEP, MOUNT_BIG_STEP, ENGINE_NO_LIVE_OPEN_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP] as const;
+export const MOUNT_STEPS = [...MOUNT_BASE_STEPS, ...MOUNT_WRITES_STEPS] as const;
 
 /** The packaged form of the unit (lane MNM): both engines are the built, test-marked engine as a person's install lays it
  *  out (`MOSS_ACCEPTANCE_PACKAGED_DAEMON`: the folder holding moss-core and moss-link; the mount helper (macOS) or

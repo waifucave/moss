@@ -162,7 +162,7 @@ import { DISTRUST, answerKeyFileFor, keepStateProblem, oldHalfRow, readState, se
 import { FAKE_ARTICLE_TEXT, FAKE_HIT_PATH, FAKE_PRIVATE_ADDRESS, FAKE_PRIVATE_SITE, FAKE_PUBLIC_SITE, FAKE_SEARCH_HIT, serveOutsideWorld, type OutsideWorld } from "./fake-exa";
 import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
 import { KeyHandover, sessionLockPid } from "./key-handover";
-import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP } from "./mount-step";
+import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP, MOUNT_WRITE_FG_STEP, MOUNT_WRITE_BG_STEP, MOUNT_WRITE_PROG_STEP, MOUNT_WRITE_TOOLS_STEP } from "./mount-step";
 import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_BOTH_RESTART_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_FOLDER_FORGET_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_LAST_STEPS, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
 import { CODE_ADAPTER_STEP, codeAdapterWrong, GEMINI_MODEL, GEMINI_REPLY, GOOGLE_PLUGIN, OAUTH_MODEL, OAUTH_PLUGIN, OAUTH_REPLY, OAUTH_SIGN_IN_STEP, OPENAI_REPLY, OPENAI_WIRE_PROVIDERS, openAiWireWrong, THIRD_PARTY_KEY, THIRD_PARTY_MODEL, THIRD_PARTY_MODEL_STEP, THIRD_PARTY_PLUGIN, THIRD_PARTY_REPLY } from "./code-adapter-step";
 import { placeModelsFixture, startFakeModels, type FakeModels } from "./fake-models";
@@ -5650,6 +5650,60 @@ async function computersRun(): Promise<void> {
       const all = fake!.requests.slice(from).flatMap((q) => [q.toolResult?.text, ...(q.toolResults ?? []).map((t) => t.text), q.afterResults]).filter((t): t is string => t !== undefined && t !== "").join("\n");
       return { r, all };
     };
+    // Lane MR1: each way a bot writes into the live folder, at fully automatic, Beta online. A row passes with what it saw and
+    // fails with the text the bot got; the bytes are read on Beta's disk (onBeta), never through the live folder.
+    const diskOf = (name: string): string => (existsSync(onBeta(name)) ? readFileSync(onBeta(name), "utf8") : "absent");
+    const writeSetup = async (): Promise<void> => {
+      await betaRunning();
+      await bothAt("automatic");
+      await toOwnFolder();
+    };
+    const gave = (r: Seen | undefined): string => (r === undefined ? "no result" : `${r.isError ? "error" : "ok"}: ${JSON.stringify(r.text.slice(0, 300))}`);
+    await mstep(MOUNT_WRITE_FG_STEP, async () => {
+      await writeSetup();
+      const r = await callOn("Bash", { command: "printf 'fg one\\n' > home/Beta/project/w-fg.txt && echo done-fg", description: "write a file in Beta's folder" });
+      if (r === undefined || r.isError || !r.text.includes("done-fg")) fail(`the command's write was refused or failed (${gave(r)})`);
+      if (diskOf("w-fg.txt") !== "fg one\n") fail(`the file isn't on Beta's disk as written (Beta's disk holds ${JSON.stringify(diskOf("w-fg.txt").slice(0, 60))}; the bot got ${gave(r)})`);
+      return "a foreground command's redirection into home/Beta/project made a new file; its bytes are on Beta's disk";
+    });
+    await mstep(MOUNT_WRITE_BG_STEP, async () => {
+      await writeSetup();
+      // Output and input closed, so the command can return while the job lives on; the job waits 8 s, then writes.
+      const r = await callOn("Bash", { command: "(sleep 8; printf 'bg one\\n' > home/Beta/project/w-bg.txt) >/dev/null 2>&1 </dev/null & echo started-bg", description: "start a job that writes later" });
+      const returned = Date.now();
+      if (r === undefined || r.isError || !r.text.includes("started-bg")) fail(`the command that starts the job failed (${gave(r)})`);
+      const early = existsSync(onBeta("w-bg.txt"));
+      await until("the background job's file on Beta's disk", 60_000, () => (existsSync(onBeta("w-bg.txt")) ? true : undefined), 500).catch(() => undefined);
+      const got = diskOf("w-bg.txt");
+      if (got !== "bg one\n") fail(`the job's write never reached Beta's disk (Beta's disk holds ${JSON.stringify(got.slice(0, 60))} 60 s after the command returned; the command's own result was ${gave(r)})`);
+      return `the command returned (${gave(r)}); ${early ? "the file was already on Beta's disk at that moment (the job was not outliving the command here)" : `${Math.round((Date.now() - returned) / 1000)} s after the return the job's file appeared on Beta's disk`}, bytes right`;
+    });
+    await mstep(MOUNT_WRITE_PROG_STEP, async () => {
+      await writeSetup();
+      const perl = "open(my $f, \">\", \"home/Beta/project/w-prog.txt\") or die \"open: $!\\n\"; print $f \"prog one\\n\"; close($f) or die \"close: $!\\n\"; print \"done-prog\\n\";";
+      const r = await callOn("Bash", { command: `/usr/bin/perl -e '${perl}'`, description: "a program writes a file in Beta's folder" });
+      if (r === undefined || r.isError || !r.text.includes("done-prog")) fail(`the program's write was refused or failed (${gave(r)})`);
+      if (diskOf("w-prog.txt") !== "prog one\n") fail(`the file isn't on Beta's disk as written (Beta's disk holds ${JSON.stringify(diskOf("w-prog.txt").slice(0, 60))}; the bot got ${gave(r)})`);
+      return "perl, a separate program, opened and wrote home/Beta/project/w-prog.txt itself; its bytes are on Beta's disk";
+    });
+    await mstep(MOUNT_WRITE_TOOLS_STEP, async () => {
+      await writeSetup();
+      const point = livePoint();
+      if (point === undefined) fail("no home/Beta folder in the bot's scratch on Alpha");
+      const file = join(point!, "project", "w-tools.md");
+      const w = await toolAll("Write", { file_path: file, content: "tools one\n" });
+      const onDisk1 = diskOf("w-tools.md");
+      const e = await toolAll("Edit", { file_path: file, old_string: "tools one", new_string: "tools two" });
+      const onDisk2 = diskOf("w-tools.md");
+      const bad = [
+        w.r === undefined || w.r.isError ? `Write: ${JSON.stringify((w.all || w.r?.text || "no result").slice(0, 300))}` : undefined,
+        onDisk1 !== "tools one\n" ? `after the Write Beta's disk holds ${JSON.stringify(onDisk1.slice(0, 60))}` : undefined,
+        e.r === undefined || e.r.isError ? `Edit: ${JSON.stringify((e.all || e.r?.text || "no result").slice(0, 300))}` : undefined,
+        onDisk2 !== "tools two\n" ? `after the Edit Beta's disk holds ${JSON.stringify(onDisk2.slice(0, 60))}` : undefined,
+      ].filter((x): x is string => x !== undefined);
+      if (bad.length > 0) fail(bad.join("; "));
+      return "Write made home/Beta/project/w-tools.md and Edit changed it, each by the live folder's own path; both are on Beta's disk";
+    });
     let dropPoint: string | undefined;
     await mstep(MOUNT_DROP_STEP, async () => {
       await betaRunning();
