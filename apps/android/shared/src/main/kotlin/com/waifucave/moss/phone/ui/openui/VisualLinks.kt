@@ -15,7 +15,7 @@ import java.net.IDN
  *
  * plugins/moss/plugins/conversation/link-cases.json is the table every surface keeps: the desktop's own outcome for each
  * link. Where this port is stricter than the desktop (a backslash, whitespace or a control character anywhere, an empty
- * mail address) the row says `phonesStricter`.
+ * mail address, a label the system's IDN refuses for its length) the row says `phonesStricter`.
  */
 object VisualLinks {
     private val SCHEME = Regex("^([A-Za-z][A-Za-z0-9+.-]*):")
@@ -94,7 +94,6 @@ object VisualLinks {
             val after = hostPort.substring(close + 1)
             if (after.isNotEmpty() && !after.startsWith(":")) return null
             rawPort = after.removePrefix(":")
-            if (rawHost.length < 3 || rawHost.any { it !in "[]:.0123456789abcdefABCDEF%" }) return null
         } else {
             val colon = hostPort.lastIndexOf(':')
             rawHost = if (colon < 0) hostPort else hostPort.substring(0, colon)
@@ -104,7 +103,7 @@ object VisualLinks {
         if (rawPort.any { it !in '0'..'9' }) return null
         val number = if (rawPort.isEmpty()) null else rawPort.toIntOrNull() ?: return null
         if (number != null && number > 65_535) return null
-        val host = if (rawHost.startsWith("[")) rawHost.lowercase() else ipv4(asciiHost(rawHost) ?: return null) ?: return null
+        val host = if (rawHost.startsWith("[")) ipv6(rawHost) ?: return null else ipv4(asciiHost(rawHost) ?: return null) ?: return null
         val own = if (scheme == "https") 443 else 80
         return Web(host, if (number == null || number == own) null else number.toString())
     }
@@ -115,6 +114,61 @@ object VisualLinks {
         if (decoded.isEmpty() || decoded.any { it <= ' ' || it in "#/:<>?@[\\]^|%" }) return null
         val ascii = try { IDN.toASCII(decoded) } catch (e: IllegalArgumentException) { return null }
         return if (ascii.isEmpty()) null else ascii.lowercase()
+    }
+
+    /** An IPv6 host as the desktop's address parser writes it: eight groups, or `::` once for a run of zero groups, an IPv4 tail allowed, no zone; in brackets, lower case, the longest run of two or more zero groups (the first of equals) as `::`. */
+    private fun ipv6(bracketed: String): String? {
+        if (!bracketed.startsWith("[") || !bracketed.endsWith("]") || bracketed.length < 4) return null
+        val body = bracketed.substring(1, bracketed.length - 1)
+        fun dotted(s: String): List<Int>? {
+            val parts = s.split('.')
+            if (parts.size != 4) return null
+            val n = parts.map { p ->
+                if (p.isEmpty() || p.length > 3 || p.any { it !in '0'..'9' } || (p.length > 1 && p.startsWith("0"))) return null
+                p.toInt().also { if (it > 255) return null }
+            }
+            return listOf(n[0] shl 8 or n[1], n[2] shl 8 or n[3])
+        }
+        fun groups(s: String, tail: Boolean): List<Int>? {
+            if (s.isEmpty()) return emptyList()
+            val parts = s.split(':')
+            val out = ArrayList<Int>()
+            for ((i, p) in parts.withIndex()) {
+                if (p.contains('.')) {
+                    if (!tail || i != parts.size - 1) return null
+                    out += dotted(p) ?: return null
+                } else {
+                    if (p.length !in 1..4 || p.any { it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F' }) return null
+                    out += p.toInt(16)
+                }
+            }
+            return out
+        }
+        val all: List<Int>
+        val gap = body.indexOf("::")
+        if (gap >= 0) {
+            val rightText = body.substring(gap + 2)
+            if (rightText.contains("::")) return null
+            val l = groups(body.substring(0, gap), false) ?: return null
+            val r = groups(rightText, true) ?: return null
+            if (l.size + r.size > 7) return null
+            all = l + List(8 - l.size - r.size) { 0 } + r
+        } else {
+            all = groups(body, true) ?: return null
+            if (all.size != 8) return null
+        }
+        var bestStart = -1
+        var bestLength = 1
+        var i = 0
+        while (i < 8) {
+            if (all[i] != 0) { i++; continue }
+            var j = i
+            while (j < 8 && all[j] == 0) j++
+            if (j - i > bestLength) { bestStart = i; bestLength = j - i }
+            i = j
+        }
+        fun hex(from: Int, to: Int) = all.subList(from, to).joinToString(":") { it.toString(16) }
+        return if (bestStart < 0) "[" + hex(0, 8) + "]" else "[" + hex(0, bestStart) + "::" + hex(bestStart + bestLength, 8) + "]"
     }
 
     /** An IPv4 host as four decimal numbers (`0x7f.1`, `2130706433` and `0177.0.0.1` are all 127.x), the host itself when it does not end in a number, `null` when it ends in one that is not an address. */

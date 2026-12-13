@@ -53,7 +53,6 @@ enum VisualLinks {
             let after = String(hostPort[hostPort.index(after: close)...])
             if !after.isEmpty && !after.hasPrefix(":") { return nil }
             rawPort = String(after.dropFirst())
-            if rawHost.count < 3 || rawHost.contains(where: { !"[]:.0123456789abcdefABCDEF%".contains($0) }) { return nil }
         } else if let c = hostPort.lastIndex(of: ":") {
             rawHost = String(hostPort[..<c])
             rawPort = String(hostPort[hostPort.index(after: c)...])
@@ -71,7 +70,8 @@ enum VisualLinks {
         }
         let host: String
         if rawHost.hasPrefix("[") {
-            host = rawHost.lowercased()
+            guard let v6 = ipv6(rawHost) else { return nil }
+            host = v6
         } else {
             guard let ascii = asciiHost(rawHost), let numbered = ipv4(ascii) else { return nil }
             host = numbered
@@ -112,10 +112,15 @@ enum VisualLinks {
         guard let decoded, !decoded.isEmpty,
               !decoded.unicodeScalars.contains(where: { $0.value <= 0x20 || "#/:<>?@[\\]^|%".unicodeScalars.contains($0) })
         else { return nil }
-        let folded = decoded.precomposedStringWithCompatibilityMapping.lowercased()
+        // The ideographic and full-width full stops separate labels as the ASCII one does.
+        let folded = String(String.UnicodeScalarView(decoded.precomposedStringWithCompatibilityMapping.lowercased().unicodeScalars.map {
+            $0 == "\u{3002}" || $0 == "\u{FF0E}" || $0 == "\u{FF61}" ? "." : $0
+        }))
         var labels: [String] = []
         for label in folded.split(separator: ".", omittingEmptySubsequences: false) {
             if label.unicodeScalars.allSatisfy(\.isASCII) { labels.append(String(label)); continue }
+            // The punycode loop below grows with the square of the label; the desktop refuses a label this long too.
+            if label.unicodeScalars.count > 1000 { return nil }
             guard let encoded = punycode(String(label)) else { return nil }
             labels.append("xn--" + encoded)
         }
@@ -166,6 +171,59 @@ enum VisualLinks {
             n += 1
         }
         return out
+    }
+
+    /// An IPv6 host as the desktop's address parser writes it: eight groups, or `::` once for a run of zero groups, an IPv4
+    /// tail allowed, no zone; shown in brackets, lower case, the longest run of two or more zero groups (the first of equals) as `::`.
+    private static func ipv6(_ bracketed: String) -> String? {
+        guard bracketed.hasPrefix("["), bracketed.hasSuffix("]"), bracketed.count >= 4 else { return nil }
+        let body = String(bracketed.dropFirst().dropLast())
+        func dotted(_ s: String) -> [Int]? {
+            let parts = s.split(separator: ".", omittingEmptySubsequences: false)
+            guard parts.count == 4 else { return nil }
+            var n: [Int] = []
+            for p in parts {
+                guard !p.isEmpty, p.count <= 3, p.allSatisfy({ $0.isASCII && $0.isNumber }), p == "0" || !p.hasPrefix("0"), let v = Int(p), v <= 255 else { return nil }
+                n.append(v)
+            }
+            return [n[0] << 8 | n[1], n[2] << 8 | n[3]]
+        }
+        func groups(_ s: String, tail: Bool) -> [Int]? {
+            if s.isEmpty { return [] }
+            let parts = s.split(separator: ":", omittingEmptySubsequences: false)
+            var out: [Int] = []
+            for (i, p) in parts.enumerated() {
+                if p.contains(".") {
+                    guard tail, i == parts.count - 1, let v4 = dotted(String(p)) else { return nil }
+                    out += v4
+                } else {
+                    guard (1...4).contains(p.count), p.allSatisfy({ $0.isASCII && $0.isHexDigit }), let n = Int(p, radix: 16) else { return nil }
+                    out.append(n)
+                }
+            }
+            return out
+        }
+        var all: [Int]
+        if let gap = body.range(of: "::") {
+            let rightText = String(body[gap.upperBound...])
+            guard !rightText.contains("::"), let l = groups(String(body[..<gap.lowerBound]), tail: false), let r = groups(rightText, tail: true), l.count + r.count <= 7 else { return nil }
+            all = l + Array(repeating: 0, count: 8 - l.count - r.count) + r
+        } else {
+            guard let g = groups(body, tail: true), g.count == 8 else { return nil }
+            all = g
+        }
+        var best = (start: -1, length: 1)
+        var i = 0
+        while i < 8 {
+            guard all[i] == 0 else { i += 1; continue }
+            var j = i
+            while j < 8 && all[j] == 0 { j += 1 }
+            if j - i > best.length { best = (i, j - i) }
+            i = j
+        }
+        func hex(_ range: Range<Int>) -> String { range.map { String(all[$0], radix: 16) }.joined(separator: ":") }
+        if best.start < 0 { return "[" + hex(0..<8) + "]" }
+        return "[" + hex(0..<best.start) + "::" + hex((best.start + best.length)..<8) + "]"
     }
 
     /// An IPv4 host as four decimal numbers (`0x7f.1`, `2130706433` and `0177.0.0.1` are all 127.x), the host itself when it
