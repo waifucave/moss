@@ -1427,6 +1427,52 @@ test("the first turn goes ahead at the bound when a bundled plugin lists later, 
   }
 }, 20_000);
 
+// A slow start (a loaded runner, 2026-12-13): the waits before the first turn's hold can use up its 3 s, and a bundled plugin
+// still starting has its listing refused. Either way the turn goes without those tools, and it must still be told so.
+test("the first turn whose 3 s the waits before it used up still logs its line and names the bundled tools it went without", async () => {
+  const registry = fakeRegistry([entry("moss/web", "web", { type: "host" })], { "moss/web": "/nonexistent" });
+  const fake = fakeHost();
+  fake.gate((_p, server) => (server === "web" ? new Promise<void>((r) => setTimeout(r, 8_000)) : undefined));
+  const lines: string[] = [];
+  const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio", log: (l) => lines.push(l), listTimeoutMs: 20_000 });
+  try {
+    // The listing is already going when the turn starts, and the turn's own listing wait (4 s) is longer than the first turn's bound.
+    void mcp.refresh().catch(() => {});
+    const t0 = Date.now();
+    await mcp.settled(4_000);
+    const took = Date.now() - t0;
+    expect(took).toBeGreaterThanOrEqual(3_900);
+    // Nothing is left of the bound: no wait is added after the listing wait.
+    expect(took).toBeLessThan(5_000);
+    expect(names(mcp)).toEqual([]);
+    expect(lines.filter((l) => l.includes("first turn after the start went ahead without the tools of moss/web"))).toHaveLength(1);
+    expect(mcp.takeFirstTurnLeft()).toEqual(["moss/web"]);
+  } finally {
+    mcp.close();
+  }
+}, 20_000);
+
+test("the first turn that went without a bundled plugin still starting (its listing refused) logs its line and names it", async () => {
+  const registry = fakeRegistry([entry("moss/web", "web", { type: "host" })], { "moss/web": "/nonexistent" });
+  const fake = fakeHost();
+  fake.gate((_p, server) => (server === "web" ? Promise.reject(new Error("the plugin is still starting")) : undefined));
+  const state = { value: "starting" as "idle" | "starting" | "running" };
+  const lines: string[] = [];
+  const mcp = new PluginMcp({ registry, host: startingHost(fake, state).host, self: () => "Studio", log: (l) => lines.push(l), listTimeoutMs: 1_000 });
+  try {
+    await mcp.refresh();
+    const t0 = Date.now();
+    await mcp.settled(10_000);
+    // The starting plugin's own wait, and no second one after it.
+    expect(Date.now() - t0).toBeLessThan(MCP_STARTING_PLUGIN_WAIT_MS + 1_000);
+    expect(lines.filter((l) => l.includes("moss/web: still starting"))).toHaveLength(1);
+    expect(lines.filter((l) => l.includes("first turn after the start went ahead without the tools of moss/web"))).toHaveLength(1);
+    expect(mcp.takeFirstTurnLeft()).toEqual(["moss/web"]);
+  } finally {
+    mcp.close();
+  }
+}, 20_000);
+
 test("the plugins left behind are named by their manifest name, kept until a session takes them, and only those still unlisted then", async () => {
   const registry = fakeRegistry([entry("moss/web", "web", { type: "host" })], { "moss/web": "/nonexistent" }, { "moss/web": { name: { en: "Web", de: "Netz" } } });
   const fake = fakeHost();

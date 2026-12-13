@@ -1489,6 +1489,8 @@ async function bundledMcpStep(n = stepNo("each boot lists the bundled web tools"
     await Promise.all(bundledBoots.map((b) => b.waited));
     if (bundledBoots.length === 0) fail("no daemon started");
     const cut: string[] = [];
+    /** Boots whose first turn went without the web tools and was told so in its own input ("Tools still loading: …"). */
+    const told: string[] = [];
     for (const b of bundledBoots) {
       // A plugin a row crashes on purpose says so in the same line (the workshop's step 7, "acceptance crash: …"): that is
       // the row's own doing on a home every row shares (a packaged run), not a listing that failed.
@@ -1526,14 +1528,19 @@ async function bundledMcpStep(n = stepNo("each boot lists the bundled web tools"
       // Offered under their exact names.
       const web = first.tools.filter((t) => /(^|__)Web(Search|Fetch)$/.test(t));
       const named = [WEB_SEARCH_TOOL, WEB_FETCH_TOOL].every((t) => first.tools.some((x) => isWebTool(x, t)));
-      if (listed && !named) fail(`daemon ${b.run}: the web tools were listed, but its first turn's request didn't offer ${WEB_SEARCH_TOOL} and ${WEB_FETCH_TOOL} (web tools: ${web.join(", ") || "none"}; tools: ${first.tools.join(", ").slice(0, 300)}) [judged request #${firstAt}, the boot's requests ${requestsAtBoot[b.run] ?? 0}.., ${b.requestsAtListed === undefined ? "none yet" : `${b.requestsAtListed} requests`} when the web server listed, ${((b.ms ?? 0) / 1000).toFixed(1)} s after the start; the judged turn's log offset ${b.turnLogAt?.get(firstAt) ?? "unknown"} of ${readLog(b.log).length}; the engine's plugin lines: ${pluginListingLines({ daemonLog: () => readLog(b.log) })}]`);
+      // A slow start: the first turn's hold for the bundled tools (plugin-mcp.ts, what is left of 3 s) ran out before the web server
+      // listed. The turn goes without them and its own input says so ("Tools still loading: Web. …", driver.ts): the designed
+      // answer, kept in the row's detail. A turn that went without them and was not told fails.
+      const toldLoading = /Tools still loading: [^\n]*\bweb\b/i.test(first.lastUserText);
+      if (listed && !named && toldLoading) told.push(`daemon ${b.run}'s first turn went without the web tools and was told so ("${/Tools still loading: [^\n]*/i.exec(first.lastUserText)![0].slice(0, 120)}")`);
+      if (listed && !named && !toldLoading) fail(`daemon ${b.run}: the web tools were listed, but its first turn's request didn't offer ${WEB_SEARCH_TOOL} and ${WEB_FETCH_TOOL}, and its input carried no "Tools still loading" note naming them (web tools: ${web.join(", ") || "none"}; tools: ${first.tools.join(", ").slice(0, 300)}) [judged request #${firstAt}, the boot's requests ${requestsAtBoot[b.run] ?? 0}.., ${b.requestsAtListed === undefined ? "none yet" : `${b.requestsAtListed} requests`} when the web server listed, ${((b.ms ?? 0) / 1000).toFixed(1)} s after the start; the judged turn's log offset ${b.turnLogAt?.get(firstAt) ?? "unknown"} of ${readLog(b.log).length}; the engine's plugin lines: ${pluginListingLines({ daemonLog: () => readLog(b.log) })}]`);
       if (!listed && web.length > 0) fail(`daemon ${b.run}: the web server isn't served, yet its first turn offered ${web.join(", ")}`);
     }
     if (bundledBoots.every((b) => b.listed === undefined)) fail(`no boot listed moss/web/web (${cut.join("; ")})`);
     const listedAll = [...bundledBoots.filter((b) => b.listed !== undefined).map((b) => `daemon ${b.run}: moss/web/web ${b.listed!.slice(0, 120)} (${((b.ms ?? 0) / 1000).toFixed(1)} s${(b.ms ?? 0) > BUNDLED_MCP_WAIT_MS ? `, after the ${BUNDLED_MCP_WAIT_MS / 1000} s a turn waits: this boot's first turn still had them` : ""})${b.echoMs === undefined ? "" : `, acceptance-echo/echo listed (${(b.echoMs / 1000).toFixed(1)} s)`}${b.graceMs > 0 ? ` after the registry opened (held ${b.graceMs / 1000} s)` : ""}`), ...cut].join("; ");
     // An upgrade whose old run approved no plugin can't show the old plugin's server: the web half passed, said so.
     if (upgrade && kept?.pluginId === undefined) block(`the old run left no approved plugin, so its server can't be listed (the web tools: ${listedAll})`);
-    record(n, "PASS", listedAll);
+    record(n, "PASS", told.length === 0 ? listedAll : `${listedAll}; ${told.join("; ")}`);
   } catch (err) {
     record(n, statusOf(err), why(err));
   } finally {
