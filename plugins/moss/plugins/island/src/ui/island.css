@@ -19,6 +19,12 @@
   line-height: 1.25;
 }
 
+/* The keyboard focus ring: this part's own text colour (the part is dark whatever the appearance), never the browser's blue one. */
+:where(.clv-island) :focus-visible {
+  outline: 2px solid var(--moss-island-text, #FFFFFF);
+  outline-offset: 2px;
+}
+
 :where(.clv-island button) {
   font: inherit;
   color: inherit;

@@ -24,6 +24,12 @@
   user-select: none;
 }
 
+/* The keyboard focus ring: this part's own text colour (the part is dark whatever the appearance), never the browser's blue one. */
+:where(.clp-stage) :focus-visible {
+  outline: 2px solid var(--moss-pill-text, #FFFFFF);
+  outline-offset: 2px;
+}
+
 :where(.clp-stage button) {
   font: inherit;
   color: inherit;

@@ -809,6 +809,9 @@ const PAGE_CSS = `
 :root[data-scheme="light"] { color-scheme: light }
 :root[data-scheme="dark"] { --seal-surface: #202020; --seal-raised: #2A2A2A; --seal-hairline: #3F3F3F; --seal-text: #F2F2F2; --seal-muted: #9E9E9E; --seal-control: #3B3B3B; }
 html, body { margin: 0; background: transparent; }
+:root { accent-color: var(--seal-text); }
+/* Two-tone, inside the frame (the page is iframed and a button fills it): the outline, and beside it a band of the surface colour, so the ring shows on a button filled with the accent as on one on the surface. */
+:focus-visible { outline: 2px solid var(--seal-text); outline-offset: -2px; box-shadow: inset 0 0 0 4px var(--seal-surface); }
 body {
   font-family: var(--moss-card-font-family, system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, Cantarell, sans-serif);
   font-size: var(--moss-card-font-size, 14px);
