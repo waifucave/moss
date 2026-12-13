@@ -29,9 +29,9 @@
 //     another's at a listener on loopback (the accepting side has no connecting user, only the listening one), so a program of one
 //     account is reachable from another account's commands, from the person's programs and from every other program on this computer.
 //     A marker without `ports` is from a setup before the local ports: its filters are closed, commands launch without
-//     `--allow-loopback`, and the engine says at start that `sandbox setup --force` brings them (`windowsPortsNotice`). A command the person approved to leave the sandbox runs as the
-//     escape account instead (`FencedRun.network`, `escapeMember`), whose filter blocks only the cloud metadata address
-//     (srt-win patch 0003); no other command ever runs as it.
+//     `--allow-loopback`, and the engine says at start that `sandbox setup --force` brings them (`windowsPortsNotice`). A command the person approved to leave the sandbox
+//     (`FencedRun.network`) is no sandbox principal at all: it runs as the person, with their own environment and network, as on a Mac and on Linux
+//     (`runAsPerson`). No pool account runs it and no command in the sandbox runs as the person.
 //  6. Environment: built here, whole. The broker gets a fixed system environment; the child gets a home folder of its
 //     own, made for the command inside its temp folder and removed after it, as HOME/USERPROFILE/APPDATA (never the
 //     user's: the controller's ruling 2, and the M1 floor's "HOME and TEMP in the session's own temp"), its run's temp
@@ -545,6 +545,20 @@ export function gitSafeDirectoryEnv(folders: readonly string[]): Record<string, 
   if (values.length === 0) return {};
   const out: Record<string, string> = { GIT_CONFIG_COUNT: String(values.length) };
   values.forEach((v, i) => { out[`GIT_CONFIG_KEY_${i}`] = "safe.directory"; out[`GIT_CONFIG_VALUE_${i}`] = v; });
+  return out;
+}
+
+/** The environment of a command run as the person (`runAsPerson`): this engine's own, which is the person's, whole, with Git
+ *  for Windows' own folders added to the end of the Path when it holds none of them, so `bash -c` finds `git` and the Unix
+ *  tools however the person's Path is set. Windows spells the Path any way it likes (`Path`, `PATH`): the variable that is there is the one added to. */
+export function personRunEnv(env: Readonly<Record<string, string | undefined>>, gitRoot: string | null): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(env)) if (typeof v === "string") out[k] = v;
+  if (gitRoot === null) return out;
+  const pathKey = Object.keys(out).find((k) => k.toLowerCase() === "path") ?? "Path";
+  const have = (out[pathKey] ?? "").split(";").filter((p) => p.trim() !== "").map(fold);
+  const wanted = [win32.join(gitRoot, "cmd"), win32.join(gitRoot, "mingw64", "bin"), win32.join(gitRoot, "usr", "bin")].filter((f) => !have.includes(fold(f)));
+  if (wanted.length > 0) out[pathKey] = [...(out[pathKey] ?? "").split(";").filter((p) => p !== ""), ...wanted].join(";");
   return out;
 }
 
@@ -2193,9 +2207,39 @@ export function winFencedSpawner(o: {
     return problem;
   }
 
+  /** A command the person approved to run outside the sandbox (`FencedRun.network`): it runs as the person, in the shell
+   *  they have (Git Bash or Windows PowerShell), with the environment this engine has, which is theirs, and the network
+   *  as it is, exactly as on a Mac and on Linux. It leases no account and needs no sandbox setup: nothing of the sandbox
+   *  (its accounts, filters, stamps, grants or checks) is in this path. A command too long for the command line goes in
+   *  as a script file in a folder made here for it and removed after. */
+  async function runAsPerson(r: FencedRun): Promise<FencedRunResult> {
+    const shell: WinShell = r.shell ?? "bash";
+    const exe = shell === "powershell" ? deps.shells.powershell : deps.shells.bash;
+    if (exe === null) return { kind: "refused", reason: shell === "powershell" ? "Windows PowerShell isn't in System32" : "Git for Windows' bash isn't installed (Program Files\\Git, or this user's Programs\\Git)" };
+    const folder = missingFolderNote(r.cwd);
+    if (folder !== null) return { kind: "refused", reason: folder };
+    const gitRoot = deps.shells.bash === null ? null : win32.dirname(win32.dirname(deps.shells.bash));
+    const env = personRunEnv(process.env, gitRoot);
+    let scriptDir: string | null = null;
+    let argv: string[];
+    try {
+      if (r.command.length > WIN_COMMAND_INLINE_MAX) {
+        scriptDir = join(fence.temp, `moss-outside-${randomBytes(6).toString("hex")}`);
+        mkdirSync(scriptDir, { recursive: true });
+        argv = shellScriptArgv(shell, exe, writeCommandScript(shell, r.command, scriptDir));
+      } else argv = shellArgv(shell, exe, r.command);
+    } catch (e) {
+      if (scriptDir !== null) rmSync(scriptDir, { recursive: true, force: true });
+      return { kind: "refused", reason: `the command is too long for Windows' command line and its script couldn't be written (${e instanceof Error ? e.message : String(e)}); nothing ran` };
+    }
+    try { return await runCommand({ ...r, env }, { shell: shell === "powershell" ? "none" : "git-bash", argv }); }
+    finally { if (scriptDir !== null) rmSync(scriptDir, { recursive: true, force: true }); }
+  }
+
   async function runOne(r: FencedRun): Promise<FencedRunResult> {
     {
       if (r.signal?.aborted) return { kind: "refused", reason: "cancelled before it started" };
+      if (r.network === true) return runAsPerson(r);
       const got = install();
       if ("why" in got) return refuse(got.why);
       const com = await (deps.comProblem ?? comBlockProblem)();
@@ -2222,13 +2266,13 @@ export function winFencedSpawner(o: {
       const lookAt = Date.now();
       const fresh = readNote === null ? await Promise.race([newFolders(), Bun.sleep(deps.newFoldersStartMs ?? NEW_FOLDERS_START_MS).then((): NewFoldersLook => ({ listMs: 0, stampMs: 0, note: null, behind: true }))]) : null;
       if (fresh !== null) { phases.push(fresh.behind === true ? `children ${Date.now() - lookAt} ms (the refresh goes on behind)` : `children ${fresh.listMs}/${fresh.stampMs} ms`); at = Date.now(); }
-      // Rule 5: an approved escape runs only as the escape account (the network but the metadata address), every other
-      // command only as a pool account (no network); an install without the escape account refuses the escape.
-      const kind = got.marker.members.filter((m) => (m.network === true) === (r.network === true));
+      // Rule 5: every command that reaches here runs only as a pool account (no network); an approved escape never does
+      // (`runAsPerson`), so the escape account of an install is never leased.
+      const kind = got.marker.members.filter((m) => m.network !== true);
       const open = kind.filter((m) => !leftOut.has(m.principal));
       const members = open;
       if (members.length === 0 && kind.length > 0) return refuse("every sandbox account was left out after a stopped command left it unable to enter its folder; restart MOSS");
-      if (members.length === 0) return refuse(r.network === true ? "the escape account isn't set up; set Bash up again in MOSS's Settings" : setupBashRefusal(null));
+      if (members.length === 0) return refuse(setupBashRefusal(null));
       // The command's folder must be there: the launcher starts in it (the process's own cwd), so a missing one makes the spawn itself
       // fail with an ENOENT that reads as a missing launcher. Said plainly here; a folder that exists but the sandbox account
       // can't enter is the launcher's own `cwd_unusable` (win-launch-errors.ts).
@@ -2505,7 +2549,7 @@ export function winFencedSpawner(o: {
           const healSid = got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null;
           const healHere = (paths: readonly string[], cause: "refusal" | "journal"): Promise<string | null> => healSid === null ? Promise.resolve("its SID isn't recorded") : healAccount(lease.proof, healSid, paths, async () => {
             const noop = winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: { ...grantPlan, denyRead: [], denyWrite: [] }, denyRead: [], denyWrite: [], env,
-              shell: [win32.join(deps.systemRoot, "System32", "cmd.exe"), "/d", "/c", "exit 0"], heldBy: process.pid, allowLoopback: r.network !== true && got.marker.ports === true });
+              shell: [win32.join(deps.systemRoot, "System32", "cmd.exe"), "/d", "/c", "exit 0"], heldBy: process.pid, allowLoopback: got.marker.ports === true });
             if ("refused" in noop) return noop.refused;
             const v = await runCommand({ command: "exit 0", cwd: temp, env: minimalChildEnv(), timeoutMs: 60_000, who: r.who }, { shell: "none", argv: noop.argv });
             return v.kind === "exited" && v.code === 0 ? null : v.kind === "exited" ? `it still can't start a command in ${temp} (exit ${v.code})` : `a launch as it ${v.kind === "refused" ? "was refused" : "didn't end"}`;
@@ -2536,7 +2580,7 @@ export function winFencedSpawner(o: {
             try { shellLine = shellScriptArgv(shell, exe, writeCommandScript(shell, r.command, runHome)); }
             catch (e) { return refuse(`the command is too long for Windows' command line and its script couldn't be written in ${runHome} (${e instanceof Error ? e.message : String(e)}); nothing ran`); }
           } else shellLine = shellArgv(shell, exe, r.command);
-          const built = winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: grantPlan, denyRead: deps.alsoPerExec === true ? denyRead : [], denyWrite: deps.alsoPerExec === true ? denyWrite : [], env, shell: shellLine, heldBy: process.pid, allowLoopback: r.network !== true && got.marker.ports === true });
+          const built = winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: grantPlan, denyRead: deps.alsoPerExec === true ? denyRead : [], denyWrite: deps.alsoPerExec === true ? denyWrite : [], env, shell: shellLine, heldBy: process.pid, allowLoopback: got.marker.ports === true });
           if ("refused" in built) return refuse(built.refused);
           // The stamps are this process's, not the launcher's (`acl stamp --holder-pid`): the launcher takes the denies it stamped per exec
           // off when it ends, and a process the command left outside its job (a COM server, anything that outlived it) holds the command's
