@@ -2,14 +2,14 @@
 // panel is a writable that can hold its writes. No Simulator, no baguette.
 import { describe, expect, test } from "bun:test";
 import { PreviewHost, type PreviewHostApi } from "../host/index";
-import { CANT_STREAM_YET, makeStartStream, SPAWN_NAME, SPAWNS_ENTRY } from "../host/stream-source";
+import { makeStartStream, SPAWN_NAME, SPAWNS_ENTRY } from "../host/stream-source";
 import { AVCC_TAG } from "../shared/avcc";
 import { BAGUETTE, ENDED_EVENT, FRAMES_STREAM, PLUTIL, XCRUN } from "../shared/protocol";
 import { bytes, chunk, fakeRun, fakeStream, fakeStreams, IPAD, SE, simctlAnswer, UDID } from "./fake-tool";
 
 type Download = { state: "absent" | "fetching" | "ready" | "failed"; size: number; got?: number; error?: string };
 
-function make(o: { download?: Download; run?: ReturnType<typeof fakeRun>; streams?: ReturnType<typeof fakeStreams>; source?: ReturnType<typeof fakeStream> | "fail" } = {}) {
+function make(o: { download?: Download; run?: ReturnType<typeof fakeRun>; streams?: ReturnType<typeof fakeStreams>; source?: ReturnType<typeof fakeStream> | "fail"; spawn?: (program: string, args?: readonly string[], opts?: { name?: string; restart?: boolean }) => Promise<unknown> } = {}) {
   const run = o.run ?? fakeRun(simctlAnswer);
   const streams = o.streams ?? fakeStreams();
   const fetched: string[] = [];
@@ -17,7 +17,7 @@ function make(o: { download?: Download; run?: ReturnType<typeof fakeRun>; stream
   const sent: { event: string; data: unknown }[] = [];
   const started: { program: string; args: readonly string[] }[] = [];
   const api: PreviewHostApi = {
-    outside: { run: run.run, stop: async () => {} },
+    outside: { run: run.run, stop: async () => {}, spawn: (o.spawn ?? (async () => { throw new Error("no spawn in this test"); })) as never },
     ui: { send: (event, data) => { sent.push({ event, data }); } },
     streams: streams.api,
     downloads: {
@@ -25,10 +25,10 @@ function make(o: { download?: Download; run?: ReturnType<typeof fakeRun>; stream
       fetch: async (name) => { fetched.push(name); download.state = "ready"; return { base: "/_x/preview/baguette/" }; },
     },
   };
-  const host = new PreviewHost(api, {
+  const host = new PreviewHost(api, o.spawn !== undefined ? {} : {
     startStream: async (r) => {
       started.push(r);
-      if (o.source === "fail") throw new Error("this MOSS can't run the stream yet");
+      if (o.source === "fail") throw new Error("the tool didn't start");
       return (o.source ?? fakeStream([])).handle;
     },
   });
@@ -148,6 +148,13 @@ describe("the stream", () => {
     expect(got.every((b, i) => b === key[i])).toBe(true);
   });
 
+  test("a run cut short by the engine (another attach, a stop) tells the panel why, with neither code nor signal", async () => {
+    const t = make({ source: fakeStream([], { code: null, signal: null, why: "attached again" }) });
+    await t.host.open({ udid: UDID });
+    await flush();
+    expect(t.sent).toEqual([{ event: ENDED_EVENT, data: { udid: UDID, code: null, signal: null, why: "attached again" } }]);
+  });
+
   test("a program that ends tells the panel how: its exit code, or the signal that ended it; one that says nothing gives neither", async () => {
     const t = make({ source: fakeStream([chunk(AVCC_TAG.key, bytes(1))], { code: 3, signal: null }) });
     await t.host.open({ udid: UDID });
@@ -175,15 +182,16 @@ describe("the stream", () => {
     expect(t.streams.aborted()).toBeDefined();
   });
 
-  test("while this MOSS can't run the stream, open says so in plain words, and opens no stream to the panel", async () => {
+  test("when the stream can't be started, open says why in plain words, and opens no stream to the panel", async () => {
     const t = make({ source: "fail" });
-    expect(await t.host.open({ udid: UDID })).toEqual({ kind: "cannot-stream", message: "this MOSS can't run the stream yet" });
+    expect(await t.host.open({ udid: UDID })).toEqual({ kind: "cannot-stream", message: "the tool didn't start" });
     expect(t.streams.opened).toEqual([]);
   });
 
-  test("the real stream source, with no spawn call in this MOSS, says so in plain words", async () => {
-    const start = makeStartStream({ stop: async () => {} });
-    await expect(start({ program: BAGUETTE, args: [] })).rejects.toThrow(CANT_STREAM_YET);
+  test("a spawn the engine refuses (the download isn't ready, the program won't start) is said in its own words, and opens no stream to the panel", async () => {
+    const t = make({ spawn: async () => { throw new Error("download:baguette/Baguette isn't ready"); } });
+    expect(await t.host.open({ udid: UDID })).toEqual({ kind: "cannot-stream", message: "download:baguette/Baguette isn't ready" });
+    expect(t.streams.opened).toEqual([]);
   });
 
   test("with the engine's spawn call it runs the tool by the manifest's name and hands its output and input over; stop ends it by that name", async () => {
@@ -192,7 +200,7 @@ describe("the stream", () => {
     const out = new ReadableStream<Uint8Array>();
     const inn = new WritableStream<Uint8Array>();
     const start = makeStartStream({
-      spawn: async (program: string, args: readonly string[], opts: { name?: string; restart?: boolean }) => { spawned.push([program, args, opts.name, opts.restart]); return { name: opts.name ?? "", stdout: out, stdin: inn, exited: Promise.resolve({ code: 0, signal: null }) }; },
+      spawn: async (program: string, args: readonly string[] | undefined, opts: { name?: string; restart?: boolean } | undefined) => { spawned.push([program, args, opts?.name, opts?.restart]); return { name: opts?.name ?? "", stdout: out, stdin: inn, exited: Promise.resolve({ code: 0, signal: null }) }; },
       stop: async (n: string) => { stopped.push(n); },
     });
     const h = await start({ program: BAGUETTE, args: ["stream", "--udid", UDID] });

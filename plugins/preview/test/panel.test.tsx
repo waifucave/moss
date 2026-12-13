@@ -117,13 +117,13 @@ describe("the panel's states", () => {
     expect(document.querySelector('[data-preview="bezel"] canvas')).not.toBeNull();
   });
 
-  test("while this MOSS can't run the stream it says what the host half said, as text, and draws no screen", async () => {
-    const f = fakes(READY_STATUS, { kind: "cannot-stream", message: "this MOSS can't run the stream yet" });
+  test("when the stream can't be started it says what the host half said, as text, and draws no screen", async () => {
+    const f = fakes(READY_STATUS, { kind: "cannot-stream", message: "download:baguette/Baguette isn't ready" });
     mount(f);
     await flush();
     fireEvent.click(screen.getByText(text("preview.show")));
     await flush();
-    expect(status()?.textContent).toContain("this MOSS can't run the stream yet");
+    expect(status()?.textContent).toContain("download:baguette/Baguette isn't ready");
     expect(document.querySelector("canvas")).toBeNull();
   });
 
@@ -198,6 +198,12 @@ describe("frames", () => {
     await f.emit(ENDED_EVENT, { udid: UDID, code: 3, signal: null });
     expect(status()?.textContent).toBe(text("preview.endedCode").replace("{code}", "3"));
     expect(document.querySelector("canvas")).toBeNull();
+  });
+
+  test("a run the engine cut short says why", async () => {
+    const f = await streaming();
+    await f.emit(ENDED_EVENT, { udid: UDID, code: null, signal: null, why: "attached again" });
+    expect(status()?.textContent).toBe(text("preview.endedReason").replace("{reason}", "attached again"));
   });
 
   test("a run ended by a signal says which; one that gives neither says only that it stopped", async () => {

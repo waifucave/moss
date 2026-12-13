@@ -76,7 +76,7 @@ export function chunk(tag: number, payload: Uint8Array): Uint8Array {
 export const bytes = (...n: number[]) => new Uint8Array(n);
 
 /** A stream of `total` chunks pulled one by one: `pulled()` is how many a reader has asked for so far. */
-export function fakeStream(chunks: readonly Uint8Array[], exit?: { code: number | null; signal: string | null }): { handle: StreamHandle; pulled: () => number; stopped: () => boolean; stdinWrites: () => string[] } {
+export function fakeStream(chunks: readonly Uint8Array[], exit: { code: number | null; signal: string | null; why?: string } = { code: null, signal: null }): { handle: StreamHandle; pulled: () => number; stopped: () => boolean; stdinWrites: () => string[] } {
   let n = 0;
   let stop = false;
   const stdin: string[] = [];
@@ -90,7 +90,7 @@ export function fakeStream(chunks: readonly Uint8Array[], exit?: { code: number 
     }, { highWaterMark: 0 }),
     stdin: new WritableStream<Uint8Array>({ write: (b) => { stdin.push(decoder.decode(b)); } }),
     stop: async () => { stop = true; },
-    ...(exit !== undefined ? { exited: Promise.resolve(exit) } : {}),
+    exited: Promise.resolve(exit),
   };
   return { handle, pulled: () => n, stopped: () => stop, stdinWrites: () => stdin };
 }

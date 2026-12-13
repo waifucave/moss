@@ -19,6 +19,12 @@
         "xcrun",
         "plutil",
         "download:baguette/Baguette"
+      ],
+      "spawns": [
+        {
+          "name": "stream",
+          "program": "download:baguette/Baguette"
+        }
       ]
     }
   },

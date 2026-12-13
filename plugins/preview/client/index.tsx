@@ -51,7 +51,7 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
     const heard = api.host.on(ENDED_EVENT, (data) => {
       const e = data as Partial<EndedEvent>;
       setStream(null);
-      setNote({ text: typeof e.code === "number" ? t("preview.endedCode", { code: e.code }) : typeof e.signal === "string" ? t("preview.endedSignal", { signal: e.signal }) : t("preview.ended") });
+      setNote({ text: typeof e.code === "number" ? t("preview.endedCode", { code: e.code }) : typeof e.signal === "string" ? t("preview.endedSignal", { signal: e.signal }) : typeof e.why === "string" ? t("preview.endedReason", { reason: e.why }) : t("preview.ended") });
     });
     return () => {
       accepted();

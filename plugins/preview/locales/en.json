@@ -13,7 +13,7 @@
     "preview.booting": "Starting the device\u2026",
     "preview.noDevices": "No simulators found. Xcode and its Simulator need to be on this computer.",
     "preview.problem": "Xcode said: {problem}",
-    "preview.cantStream": "The screen can't be shown yet: {message}",
+    "preview.cantStream": "The screen can't be shown: {message}",
     "preview.ended": "The screen stopped.",
     "preview.endedCode": "The screen stopped: the tool ended with exit {code}.",
     "preview.noDecoder": "This window can't play the screen's video.",

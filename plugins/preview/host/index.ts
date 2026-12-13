@@ -7,13 +7,13 @@
 // close, tap, swipe, key, type.
 import { devicePoint, framePoint, type DevicePoint } from "../shared/geometry";
 import { BAGUETTE, DEFAULT_PIXELS_PER_POINT, DOWNLOAD, ENDED_EVENT, FRAMES_STREAM, KEY_CODES, PIXELS_PER_POINT_BY_FAMILY, PLUTIL, TYPE_MAX, XCRUN, type Device, type Done, type OpenAnswer, type PicturePoint, type PictureSwipe, type StatusAnswer, type ToolState } from "../shared/protocol";
-import { makeStartStream, type StartStream, type StreamHandle } from "./stream-source";
+import { makeStartStream, type SpawnOutside, type StartStream, type StreamHandle } from "./stream-source";
 
 type Run = { code: number | null; stdout: string; stderr: string };
 
 /** The parts of the plugin API this half uses. */
 export interface PreviewHostApi {
-  outside: { run(program: string, args?: readonly string[], opts?: { timeoutMs?: number }): Promise<Run>; stop(name: string): Promise<void>; spawn?: unknown };
+  outside: { run(program: string, args?: readonly string[], opts?: { timeoutMs?: number }): Promise<Run> } & SpawnOutside;
   ui?: { send(event: string, data?: unknown): void };
   streams: { open(name: string, options?: { meta?: Record<string, unknown> }): Promise<WritableStream<Uint8Array>> };
   downloads: { status(name: string): Promise<{ state: "absent" | "fetching" | "ready" | "failed"; size: number; got?: number; error?: string }>; fetch(name: string): Promise<{ base: string }> };
@@ -254,11 +254,9 @@ export class PreviewHost {
 
   /** The run ended by itself: the panel is told, with the exit code (or the signal that ended it) when the engine has it. */
   async #ended(s: Session): Promise<void> {
-    let end: { code: number | null; signal: string | null } = { code: null, signal: null };
-    if (s.handle.exited !== undefined) {
-      end = await Promise.race([s.handle.exited, new Promise<typeof end>((r) => setTimeout(() => r({ code: null, signal: null }), PreviewHost.EXIT_WAIT_MS))]).catch(() => end);
-    }
-    try { this.#api.ui?.send(ENDED_EVENT, { udid: s.udid, code: end.code, signal: end.signal }); } catch { /* the panel is gone */ }
+    const none = { code: null, signal: null } as { code: number | null; signal: string | null; why?: string };
+    const end = await Promise.race([s.handle.exited, new Promise<typeof none>((r) => setTimeout(() => r(none), PreviewHost.EXIT_WAIT_MS))]).catch(() => none);
+    try { this.#api.ui?.send(ENDED_EVENT, { udid: s.udid, code: end.code, signal: end.signal, ...(end.why !== undefined ? { why: end.why } : {}) }); } catch { /* the panel is gone */ }
   }
 
   async close(_a?: unknown): Promise<void> {

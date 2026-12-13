@@ -47,5 +47,5 @@ export interface PictureSwipe { udid: string; fromX: number; fromY: number; toX:
 
 /** The host half tells the panel the tool's run ended (its exit code, when the engine gave one). */
 export const ENDED_EVENT = "preview.ended";
-/** How a run ended: its exit code, or (code null) the signal that ended it; both null when the engine didn't say. */
-export interface EndedEvent { udid: string; code: number | null; signal: string | null }
+/** How a run ended: its exit code, or (code null) the signal that ended it; both null when the engine didn't say; `why` when the engine cut the run short (another attach, a stop). */
+export interface EndedEvent { udid: string; code: number | null; signal: string | null; why?: string }

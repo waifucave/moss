@@ -6,12 +6,13 @@ import { join } from "node:path";
 import { validateManifest } from "@waifucave/moss-plugin-sdk";
 import { BAGUETTE, DOWNLOAD, PLUTIL, XCRUN } from "../shared/protocol";
 import * as host from "../host/index";
+import { SPAWNS_ENTRY } from "../host/stream-source";
 
 const root = join(import.meta.dir, "..");
 const raw = readFileSync(join(root, "moss.json"), "utf8");
 const manifest = JSON.parse(raw) as {
   id: string; client: { entry: string; css?: string[] };
-  host: { entry: string; process?: string; programs?: unknown; outside?: { programs?: string[]; servers?: unknown } };
+  host: { entry: string; process?: string; programs?: unknown; outside?: { programs?: string[]; servers?: unknown; spawns?: { name: string; program: string }[] } };
   capabilities?: string[];
   downloads?: Record<string, { url: string; sha256: string; size: number; unpack: string; root?: string; platform?: string }>;
   contributes: { ui: { spot: string; key: string; component: string; when?: { session?: string }; icon?: string }[]; locales?: { lang: string; file: string }[] };
@@ -53,6 +54,11 @@ describe("moss.json", () => {
     expect(manifest.host.outside?.servers).toBeUndefined();
     expect(manifest.host.programs).toBeUndefined();
     expect(manifest.capabilities ?? []).toEqual([]);
+  });
+
+  test("the stream's program is a spawn the manifest names (host.outside.spawns), the baguette download's file, by the name the host half uses", () => {
+    expect(manifest.host.outside?.spawns).toEqual([{ name: "stream", program: BAGUETTE }]);
+    expect(manifest.host.outside?.spawns).toEqual([{ ...SPAWNS_ENTRY }]);
   });
 
   test("its words are in locales/en.json", () => {
