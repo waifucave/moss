@@ -258,7 +258,7 @@ export class ScreenHost {
   private grants: ScreenGrants | undefined;
   /** When the grants were last read, and (while a re-read for input is in flight) the input that waits for it, in order. */
   private grantsReadAt = Number.NEGATIVE_INFINITY;
-  private heldInput: { v: Viewer; c: Control; input: ScreenInput }[] | undefined;
+  private inputAwaitingGrants: { v: Viewer; c: Control; input: ScreenInput }[] | undefined;
 
   constructor(private readonly opts: ScreenHostOptions) {
     this.tuning = { ...DEFAULT_SCREEN_TUNING, ...opts.tuning };
@@ -971,28 +971,28 @@ export class ScreenHost {
     // while that read is in flight waits for it, in order (a button's down is never sent without its up). Refused input is answered once
     // with one plain line, and dropped.
     if (this.grants?.accessibility === false) {
-      if (this.heldInput !== undefined) {
+      if (this.inputAwaitingGrants !== undefined) {
         // Full: a move is the one input that may go (a later move says where the pointer is); anything else takes the oldest move's place,
         // so a button's up or a key is never dropped for the moves before it.
-        if (this.heldInput.length < HELD_INPUT_MAX) this.heldInput.push({ v, c, input });
+        if (this.inputAwaitingGrants.length < HELD_INPUT_MAX) this.inputAwaitingGrants.push({ v, c, input });
         else if (input.kind !== "move") {
-          const oldestMove = this.heldInput.findIndex((h) => h.input.kind === "move");
+          const oldestMove = this.inputAwaitingGrants.findIndex((h) => h.input.kind === "move");
           if (oldestMove >= 0) {
-            this.heldInput.splice(oldestMove, 1);
-            this.heldInput.push({ v, c, input });
+            this.inputAwaitingGrants.splice(oldestMove, 1);
+            this.inputAwaitingGrants.push({ v, c, input });
           }
         }
         return;
       }
       if (this.now() - this.grantsReadAt >= GRANTS_REREAD_MS) {
         const held = [{ v, c, input }];
-        this.heldInput = held;
+        this.inputAwaitingGrants = held;
         this.grantsReadAt = this.now();
         void helper.permissions().then(
           (g) => { if (this.helper === helper) this.grants = g; },
           () => undefined,
         ).finally(() => {
-          if (this.heldInput === held) this.heldInput = undefined;
+          if (this.inputAwaitingGrants === held) this.inputAwaitingGrants = undefined;
           for (const h of held) this.forwardInput(h.v, h.c, h.input);
         });
         return;

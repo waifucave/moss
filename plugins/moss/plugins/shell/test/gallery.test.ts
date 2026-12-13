@@ -109,7 +109,7 @@ describe("the gallery", () => {
 
   test("every whole-window screen holds the sidebar; every tab's, the toggles, the conversation and the composer", () => {
     expect(screenStories.length).toBe(45);
-    expect(M2_SCREENS).toHaveLength(15);
+    expect(M2_SCREENS).toHaveLength(16); // with settings-screen (the Devices page opened at the Screen row)
     expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(3);
     for (const story of screenStories) expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window .cl-sidebar`) !== null]).toEqual([story.id, true]);
     for (const story of tabScreens) {
@@ -174,7 +174,7 @@ describe("the gallery", () => {
       }
     }
     const kinds = (k: string) => screenStories.filter((s) => root!.querySelector(`[data-story="${s.id}"] .cl-panel-toggles[data-kind="${k}"]`)).length;
-    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 37]);
+    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 38]);
   });
 
   test("the card-under-bar screen has a waiting card with more of the transcript after it", () => {
