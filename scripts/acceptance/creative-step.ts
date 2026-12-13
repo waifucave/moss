@@ -22,13 +22,15 @@ export const CREATIVE_SVG_STEP = "creative: an .svg opened in Vector: the panel'
 export const CREATIVE_DISCARD_STEP = "creative: in each panel, opening B over an edited A is refused (\"A has unsaved changes. Save it first, or pass discard: true\"), then opens with discard: true, and the editor's own list holds B and not A";
 export const CREATIVE_PREVIEW_STEP = "creative: the Files panel's preview of a .pdf offers \"Open in PDF\" and that of an .svg and an .ai offer none of the plugin's (only the PDF has a preview); the .ai's way in, \"Open in Vector\", opens it in the Vector panel";
 export const CREATIVE_CLOSE_STEP = "creative: a panel with an edited document asks the shell's \"Close X? It has changes that aren't saved\" when closed; after a save it doesn't (no stale question); each panel closed and opened again starts its editor again";
-export const CREATIVE_DESIGN_STEP = "creative: the Design panel's editor fetched by the engine and started; a REST .json opened by the bot and saved as a .figcraft beside it, a shape added (CreativeExecute) and saved in place (CreativeSave): the file on disk changed, no unsaved dot, and it re-opens holding the shape";
+export const CREATIVE_DESIGN_STEP = "creative: the Design panel's editor fetched by the engine and started; a REST .json opened by the bot (a save in place refused, the file byte-identical) and saved as a .figcraft beside it, a shape added (CreativeExecute) and saved in place (CreativeSave): the file on disk changed, no unsaved dot, and it re-opens holding the shape";
 export const CREATIVE_DESIGN_FIG_STEP = "creative: a .fig opened in Design is never saved in place: the bot's CreativeSave to its own path (and with none) is refused with \"a .fig is opened as a copy; save as .figcraft, or export a .fig under another name\" and the file is byte-identical, while a Save as .figcraft beside it is written";
 export const CREATIVE_DESIGN_OPEN_STEP = "creative: the Files panel offers \"Open in Design\" for a .fig (a way in, never a preview of the plugin's), and pressing it opens the .fig in the Design panel as a copy";
 export const CREATIVE_DESIGN_KEY_STEP = "creative: the person's own Cmd+S (macOS, a real Meta key press) or Ctrl+S (Linux) in the Design editor saves the open .figcraft through the managed save: the file on disk changes and the panel shows no unsaved dot";
 export const CREATIVE_DESIGN_DISCARD_STEP = "creative: in Design, opening B over an edited A is refused (\"A has unsaved changes. Save it first, or pass discard: true\"), then opens with discard: true";
 export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP] as const;
 
+/** What a save of a REST .json opened in Design says (the plugin's `JSON_READ_ONLY`). */
+export const JSON_SENTENCE = "a .json is opened read-only; save as .figcraft";
 /** What a save of a .fig opened in Design says (word for word; the plugin's `FIG_COPY`). */
 export const FIG_SENTENCE = "a .fig is opened as a copy; save as .figcraft, or export a .fig under another name";
 
@@ -636,6 +638,12 @@ export async function creativeDesignStep(ctx: ExampleCtx): Promise<string> {
     const json = await tool(ctx, "CreativeOpen", { path: await treePath(ctx, DESIGN_JSON), app: "design", discard: true });
     if (!json.text.startsWith("Opened")) fail(`CreativeOpen ${DESIGN_JSON}: ${json.text.slice(0, 200)}`);
     await named(ctx, DESIGN, DESIGN_JSON);
+    // A REST .json opens read-only: a save to its own path is refused with the plugin's sentence and the file is byte-identical.
+    const jsonBefore = bytesOf(join(folder, DESIGN_JSON));
+    const jsonSave = await tool(ctx, "CreativeSave", { app: "design", path: await treePath(ctx, DESIGN_JSON) }, true);
+    out(`json_save_refused=${jsonSave.isError} exact=${jsonSave.text === JSON_SENTENCE}`);
+    if (!jsonSave.isError || jsonSave.text !== JSON_SENTENCE) fail(`a save of the opened .json: expected the refusal ${JSON.stringify(JSON_SENTENCE)}, got ${JSON.stringify(jsonSave.text.slice(0, 200))}`);
+    if (!same(jsonBefore, bytesOf(join(folder, DESIGN_JSON)))) fail(`${DESIGN_JSON} on disk changed though its save was refused`);
     const at = join(folder, DESIGN_FIGCRAFT);
     const first = await tool(ctx, "CreativeSave", { app: "design", path: await treePath(ctx, DESIGN_FIGCRAFT) });
     if (!first.text.startsWith("Saved")) fail(`Save as .figcraft: ${first.text.slice(0, 200)}`);
@@ -666,7 +674,7 @@ export async function creativeDesignStep(ctx: ExampleCtx): Promise<string> {
     const holds = names.includes("Added box");
     out(`reopened_layer_names=${names.join(" | ").slice(0, 400)} holds_shape=${holds}`);
     if (!holds) fail(`the re-opened .figcraft doesn't hold the added shape (its layers: ${names.join(", ").slice(0, 300)}; the inspect starts ${inspected.text.replace(/\s+/g, " ").slice(0, 200)})`);
-    return `creative ${osName()}: the Design panel's editor fetched through the engine and started (ready in ${ms} ms); ${DESIGN_JSON} opened, saved as ${DESIGN_FIGCRAFT} (a ZIP), a shape added and saved in place (${sha(made)} → ${sha(after)}), no unsaved dot after, and the re-opened file holds the shape`;
+    return `creative ${osName()}: the Design panel's editor fetched through the engine and started (ready in ${ms} ms); ${DESIGN_JSON} opened, refused a save in place (byte-identical), saved as ${DESIGN_FIGCRAFT} (a ZIP), a shape added and saved in place (${sha(made)} → ${sha(after)}), no unsaved dot after, and the re-opened file holds the shape`;
   })();
 }
 
@@ -722,6 +730,10 @@ export async function creativeDesignOpenStep(ctx: ExampleCtx): Promise<string> {
     const preview = (await inLayer<boolean>(ctx, "!!document.querySelector('[data-creative-preview]:not([data-creative-open])')")) !== undefined;
     out(`fig_preview_from_creative=${preview}`);
     if (preview) fail("the plugin offers a preview for a .fig (only the PDF has one)");
+    // ...and the stock preview region is what shows for it, drawn by the app.
+    const stock = await inTreeHas(ctx, ".cl-files__preview");
+    out(`fig_stock_preview_shown=${stock}`);
+    if (!stock) fail("the Files panel shows no preview region for the .fig");
     await pressInLayer(ctx, "the Files panel's Open in Design for the .fig", "[data-creative-open][data-creative-preview=figcraft] button", "Open in Design", 30_000);
     out("fig_open_with=Open in Design pressed");
     await named(ctx, DESIGN, DESIGN_FIG);
