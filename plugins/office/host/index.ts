@@ -69,6 +69,7 @@ export function stop(): void {
   accepting = undefined;
   frames = undefined;
   api = undefined;
+  headless?.forgetAll();
   headless = undefined;
 }
 

@@ -2,7 +2,7 @@
 // it is downloaded, the file written back through the save guard, and a file a panel holds is never touched. The program is a
 // stand-in that edits the copy the way a real one would; one test starts a real process to see what it is given.
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { channelPair, fakePiecedWrites } from "@waifucave/moss-plugin-sdk/ui/testing";
@@ -11,7 +11,7 @@ import { Frames } from "../host/frames";
 import { SaveGuards } from "../host/files";
 import { Headless, OUTPUT_CAP, programPath, spawnProgram, spawnWith, type RunResult, type Runner } from "../host/headless";
 import { runTool, type ToolDeps, type ToolResult } from "../host/tools";
-import { CLI_SIZES, type AppId } from "../shared/apps";
+import { appById, CLI_SIZES, type AppId } from "../shared/apps";
 import type { PanelState } from "../shared/wire";
 import { CT, makePackage } from "./package";
 
@@ -293,6 +293,38 @@ describe("OfficeStatus", () => {
     await runTool(s.d, "OfficeExecute", { app: "sheets", command: "home.bold", path: "home/B.xlsx" });
     const st = JSON.parse(textOf(await runTool(s.d, "OfficeStatus", {}))) as { withoutPanel: Record<string, unknown> };
     expect(st.withoutPanel.sheets).toEqual({ program: "ready", file: "home/B.xlsx", unsaved: true });
+  });
+});
+
+describe("letting go of every copy when the host stops", () => {
+  const allApps = (): ReturnType<typeof fakeDownloads> => {
+    const d = fakeDownloads("gridcraft", true);
+    return { ...d, list: async () => ["wordcraft-cli-linux-x64", "gridcraft-cli-linux-x64", "deckcraft-cli-linux-x64"] };
+  };
+  const make = (root: string) => new Headless({
+    files: fakeFiles({ "home/A.docx": new Uint8Array([0x50, 0x4b, 0x03, 0x04]), "home/B.xlsx": new Uint8Array([0x50, 0x4b, 0x03, 0x04]), "home/C.pptx": new Uint8Array([0x50, 0x4b, 0x03, 0x04]) }),
+    guards: new SaveGuards(), downloads: allApps(), confirm: async () => true, run: runner().run, tmpRoot: root, platform: "linux",
+  });
+
+  test("forgetAll removes the copy folders of Documents, Sheets and Slides, and a new open makes a fresh copy", async () => {
+    const root = temp();
+    const h = make(root);
+    for (const [id, path] of [["wordcraft", "home/A.docx"], ["gridcraft", "home/B.xlsx"], ["deckcraft", "home/C.pptx"]] as const) await h.open(appById(id)!, path, false);
+    const first = readdirSync(root);
+    expect(first.length).toBe(3);
+    h.forgetAll();
+    expect(readdirSync(root)).toEqual([]);
+    expect(h.copyOf("gridcraft")).toBeUndefined();
+    await h.open(appById("gridcraft")!, "home/B.xlsx", false);
+    const after = readdirSync(root);
+    expect(after.length).toBe(1);
+    expect(first).not.toContain(after[0]!);
+  });
+
+  test("forgetAll with nothing open does nothing", () => {
+    const root = temp();
+    make(root).forgetAll();
+    expect(readdirSync(root)).toEqual([]);
   });
 });
 
