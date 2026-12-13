@@ -102,20 +102,9 @@ for (const [id, label] of presses) {
     problems.push(`${id}: pressing "${label}" showed no notice (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
   }
 }
-// A screen whose button's menu must show open names the button (`data-press-open`): clicked once, with a real click, after the presses above.
-const opens = await page.$$eval("[data-story] [data-press-open]", (els) => els.map((e) => [e.closest("[data-story]").getAttribute("data-story"), e.getAttribute("data-press-open")]));
-for (const [id, name] of opens) {
-  const story = page.locator(`[data-story="${id}"]`);
-  try {
-    const button = story.locator(`[data-own-menu][aria-label=${JSON.stringify(name)}]`).first();
-    await button.scrollIntoViewIfNeeded();
-    await button.click();
-    await story.locator('[role="menu"]').first().waitFor({ state: "visible", timeout: 10_000 });
-    console.log(`  ${id}: opened the "${name}" menu`);
-  } catch (e) {
-    problems.push(`${id}: the "${name}" menu did not open (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
-  }
-}
+// A screen whose button's menu must show open names the button (`data-press-open`): pressed with a real click just before that
+// screen's own shot, in each theme (one open menu at a time: a press anywhere else closes it), and checked to show inside the frame.
+const opens = new Map(await page.$$eval("[data-story] [data-press-open]", (els) => els.map((e) => [e.closest("[data-story]").getAttribute("data-story"), e.getAttribute("data-press-open")])));
 const broken = await page.$$eval("[data-story-error]", (els) => els.map((e) => e.getAttribute("data-story-error")));
 console.log(`${ids.length} stories`);
 
