@@ -122,9 +122,10 @@ enum Records {
             text.isEmpty ? .other : .message(ChatMessage(id: i.id, role: role, text: text, at: i.at))
         }
         switch i.kind {
-        case .user(let text, _, let answers):
+        case .user(let text, _, let answers, let disposition):
             guard !text.isEmpty else { return .other }
-            return .message(ChatMessage(id: i.id, role: .user, text: text, at: i.at, answersQuestion: answers))
+            // A message that arrived `queued` waits for the next turn; later events change that (the client's `DeliveryTracker`).
+            return .message(ChatMessage(id: i.id, role: .user, text: text, at: i.at, answersQuestion: answers, delivery: disposition == .queued ? .queued : nil))
         case .assistant(let text): return m(.agent, text)
         // An agent's message names the agent (its backend isn't in the event: the plain name); its end says how it ended.
         case .agent(let agent, let text): return AgentReport.message(id: i.id, backend: nil, text: text, at: i.at, agent: agent).map { .message($0) } ?? .other
@@ -134,7 +135,17 @@ enum Records {
         case .note(_, let text, let approval):
             guard let a = approval else { return m(.note, text) }
             return .message(ChatMessage(id: i.id, role: .note, text: text, at: i.at, approval: Self.approval(a)))
-        case .turnEnded: return .turnEnded
+        case .turnEnded(let reason):
+            // Ended by the person's Stop: the "Interrupted" note.
+            return reason == "aborted" ? .turnAborted(ChatMessage(id: i.id, role: .note, text: DeliveryWords.interrupted, at: i.at)) : .turnEnded
+        case .turnStarted(let messages): return .turnStarted(messages: messages)
+        case .messageDelivery(let messages, let state, let why):
+            let change: DeliveryChange
+            switch state { case .taken: change = .taken; case .waiting: change = .waiting; case .notDelivered: change = .notDelivered }
+            return .delivery(messages: messages, change: change, why: why)
+        // A bot's agent start the engine refused: one line, naming the backend as the phone names agents.
+        case .agentStartRefused(let backend, let reason):
+            return .message(ChatMessage(id: i.id, role: .note, text: DeliveryWords.agentNotStarted(backend: AgentLook.of(backend).name, reason: reason), at: i.at))
         case .questionAsked(let q):
             // Where it was asked, as asked: every question of the call.
             guard let first = q.questions.first else { return .other }
@@ -154,7 +165,7 @@ enum Records {
             case .closed: state = .closed
             }
             return .questionResolved(callId: callId, state: state)
-        case .other(let kind): return kind == "turn_started" ? .turnStarted : .other
+        case .other: return .other
         }
     }
     static func page(_ p: MossPhoneCore.MessagePage) -> LinkPage { LinkPage(session: p.session, items: p.items.map { ($0.seq, item($0)) }, hasMore: p.hasMore) }

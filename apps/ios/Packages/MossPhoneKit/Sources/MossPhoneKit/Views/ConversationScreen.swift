@@ -254,12 +254,13 @@ struct MessageRow: View {
                     .foregroundStyle(Theme.userBubbleText)
                     .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 if let d = message.device { Text("from \(d)").font(.caption2).foregroundStyle(.secondary) }
+                if let mark = message.delivery { DeliveryMarkView(mark: mark) }
             }
 
             .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(.leading, 64)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel(message.answersQuestion == nil ? "You: \(message.text)" : "Your answer: \(message.text)")
+            .accessibilityLabel((message.answersQuestion == nil ? "You: \(message.text)" : "Your answer: \(message.text)") + (message.delivery.map { ". \($0.label)" } ?? ""))
         case .bot, .agent:
             if let visual, let segments = visualSegments, segments.contains(where: { if case .visual = $0 { return true }; return false }) {
                 drawnReply(segments, visual)
@@ -392,5 +393,25 @@ struct AskedQuestionRow: View {
         .padding(.trailing, 32)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(asker) asked: \(question.parts.map(\.text).joined(separator: " ")). \(question.state.status.map { s in s.detail.map { "\(s.title): \($0)" } ?? s.title } ?? "Waiting for your answer")")
+    }
+}
+
+
+/// A small muted line under the person's bubble: "Queued", or "Not delivered: <why>" with the danger tone on the first
+/// words only. It is read with the bubble (the row's label names it); "Not delivered" is a status.
+struct DeliveryMarkView: View {
+    let mark: Delivery
+    var body: some View {
+        Group {
+            if let word = mark.word {
+                // Text concatenation keeps one line that wraps as one; the danger tone is on the words only.
+                Text(word).foregroundColor(Color(uiColor: .systemRed)) + Text(mark.detail.map { ": \($0)" } ?? "").foregroundColor(Theme.subtle)
+            } else {
+                Text(mark.label).foregroundStyle(Theme.subtle)
+            }
+        }
+        .font(.caption2)
+        .multilineTextAlignment(.trailing)
+        .accessibilityHidden(true)
     }
 }

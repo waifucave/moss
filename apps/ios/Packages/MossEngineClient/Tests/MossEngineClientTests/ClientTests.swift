@@ -297,7 +297,7 @@ final class ClientTests: XCTestCase {
         let stream = await c.events()
         _ = try await c.bots()
         conn.push(.up)
-        conn.push(.sessionItem(session: "s1", seq: 4, item: .turnStarted))
+        conn.push(.sessionItem(session: "s1", seq: 4, item: .turnStarted(messages: [])))
         conn.push(.sessionItem(session: "s1", seq: 5, item: .message(ChatMessage(id: "s1#5", role: .agent, text: "Hi", at: 11))))
         conn.push(.sessionItem(session: "s1", seq: 6, item: .other))
         conn.push(.sessionItem(session: "s1", seq: 7, item: .turnEnded))
@@ -307,6 +307,34 @@ final class ClientTests: XCTestCase {
         XCTAssertTrue(seen.contains(.statusLine(subject: "s1", line: "Alpha is thinking")))
         XCTAssertTrue(seen.contains(.message(subject: "s1", ChatMessage(id: "s1#5", role: .bot, text: "Hi", at: 11))), "a bot's words are the bot's")
         XCTAssertTrue(seen.contains(.statusLine(subject: "s1", line: nil)))
+    }
+
+    /// The person's own message over the log: queued, then a turn naming it; queued then dropped by Stop; and a turn the Stop ended.
+    func testDeliveryMarksFollowTheLogsEvents() async throws {
+        let conn = FakeConnection()
+        conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
+        let (c, _) = client(conn)
+        let stream = await c.events()
+        _ = try await c.bots()
+        conn.push(.up)
+        func user(_ seq: UInt64, queued: Bool) -> LinkItem {
+            .message(ChatMessage(id: "s1#\(seq)", role: .user, text: "m\(seq)", at: 1, delivery: queued ? .queued : nil))
+        }
+        conn.push(.sessionItem(session: "s1", seq: 3, item: user(3, queued: true)))
+        conn.push(.sessionItem(session: "s1", seq: 4, item: .turnStarted(messages: [3])))
+        conn.push(.sessionItem(session: "s1", seq: 5, item: user(5, queued: true)))
+        conn.push(.sessionItem(session: "s1", seq: 6, item: .delivery(messages: [5], change: .notDelivered, why: DeliveryWords.stoppedBeforeRunWhy)))
+        conn.push(.sessionItem(session: "s1", seq: 7, item: .turnAborted(ChatMessage(id: "s1#7", role: .note, text: DeliveryWords.interrupted, at: 2))))
+        var seen: [EngineEvent] = []
+        var it = stream.makeAsyncIterator()
+        while !seen.contains(.statusLine(subject: "s1", line: nil)), let e = await it.next() { seen.append(e) }
+        func message(_ id: String) -> ChatMessage? { seen.compactMap { if case .message(_, let m) = $0, m.id == id { return m }; return nil }.first }
+        XCTAssertEqual(message("s1#3")?.delivery, .queued, "it arrived queued")
+        XCTAssertTrue(seen.contains(.delivered(subject: "s1", id: "s1#3", mark: nil)), "the turn that started with it takes the mark off")
+        XCTAssertEqual(message("s1#5")?.delivery, .queued)
+        XCTAssertTrue(seen.contains(.delivered(subject: "s1", id: "s1#5", mark: .notDelivered(why: DeliveryWords.stoppedBeforeRunWhy))))
+        XCTAssertEqual(Delivery.notDelivered(why: DeliveryWords.stoppedBeforeRunWhy).label, "Not run: you pressed Stop before it ran")
+        XCTAssertEqual(message("s1#7")?.text, "Interrupted", "an aborted turn is noted")
     }
 
     /// An answer whose question is in a page not loaded: the client reads back for the question's words (once), so the

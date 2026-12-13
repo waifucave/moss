@@ -1,0 +1,96 @@
+import Foundation
+import XCTest
+@testable import MossPhoneKit
+
+/// The mark on the person's own message over a log's events (the desktop's `project.ts` rules), in the phone's words.
+final class DeliveryTests: XCTestCase {
+    func testQueuedThenTakenRemovesTheMark() {
+        var t = DeliveryTracker()
+        XCTAssertEqual(t.message(seq: 12, queued: true), .queued)
+        XCTAssertEqual(t.delivery([12], .taken, why: nil), [MarkChange(seq: 12, mark: nil)])
+        XCTAssertNil(t.mark(12))
+    }
+
+    func testQueuedThenATurnStartNamingItRemovesTheMark() {
+        var t = DeliveryTracker()
+        t.message(seq: 12, queued: true)
+        t.message(seq: 13, queued: false)
+        XCTAssertEqual(t.turnStarted([12, 13]), [MarkChange(seq: 12, mark: nil)])
+        XCTAssertNil(t.mark(12))
+    }
+
+    func testWaitingThenNotDeliveredSaysWhy() {
+        var t = DeliveryTracker()
+        t.message(seq: 12, queued: false)
+        XCTAssertEqual(t.delivery([12], .waiting, why: nil), [MarkChange(seq: 12, mark: .queued)])
+        _ = t.delivery([12], .notDelivered, why: "its turn failed")
+        XCTAssertEqual(t.mark(12)?.label, "Not delivered: its turn failed")
+        XCTAssertEqual(t.mark(12)?.word, "Not delivered")
+    }
+
+    func testTheStopWhyReadsNotRun() {
+        var t = DeliveryTracker()
+        t.message(seq: 12, queued: true)
+        _ = t.delivery([12], .notDelivered, why: DeliveryWords.stoppedBeforeRunWhy)
+        XCTAssertEqual(t.mark(12)?.label, "Not run: you pressed Stop before it ran")
+        XCTAssertEqual(t.mark(12)?.word, "Not run")
+    }
+
+    func testADroppedMessageWithNoWhyIsJustNotDelivered() {
+        var t = DeliveryTracker()
+        t.message(seq: 1, queued: false)
+        _ = t.delivery([1], .notDelivered, why: nil)
+        XCTAssertEqual(t.mark(1)?.label, "Not delivered")
+    }
+
+    func testTakenLeavesADroppedMarkAlone() {
+        var t = DeliveryTracker()
+        t.message(seq: 1, queued: false)
+        _ = t.delivery([1], .notDelivered, why: "x")
+        XCTAssertEqual(t.delivery([1], .taken, why: nil), [])
+        XCTAssertEqual(t.mark(1)?.label, "Not delivered: x")
+    }
+
+    func testAChangeReadBeforeItsMessageAppliesWhenTheMessageComes() {
+        // Pages are read newest first: the turn start is known before the queued message.
+        var t = DeliveryTracker()
+        XCTAssertEqual(t.turnStarted([7], history: true), [])
+        XCTAssertNil(t.message(seq: 7, queued: true))
+        // An older page's change never overrides the newer one already kept.
+        _ = t.delivery([8], .notDelivered, why: "newer", history: true)
+        _ = t.delivery([8], .waiting, why: nil, history: true)
+        XCTAssertEqual(t.message(seq: 8, queued: true)?.label, "Not delivered: newer")
+    }
+
+    func testTheLabelsAreOnePlace() {
+        XCTAssertEqual(Delivery.queued.label, "Queued")
+        XCTAssertNil(Delivery.queued.word)
+        XCTAssertEqual(DeliveryWords.agentNotStarted(backend: "Codex", reason: "nope"), "Codex wasn't started: nope")
+        XCTAssertEqual(DeliveryWords.interrupted, "Interrupted")
+    }
+
+    @MainActor func testTheConversationUpdatesAMessagesMarkInPlace() async {
+        let c = FakeEngineClient(scenario: .delivery)
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        await m.load()
+        XCTAssertEqual(m.messages.first { $0.id == "d3" }?.delivery, .queued)
+        m.apply(.delivered(subject: "s_alpha", id: "d3", mark: nil))
+        XCTAssertNil(m.messages.first { $0.id == "d3" }?.delivery)
+        XCTAssertEqual(m.messages.first { $0.id == "d4" }?.delivery?.label, "Not delivered: its turn failed")
+        XCTAssertEqual(m.messages.first { $0.id == "d5" }?.delivery?.label, "Not run: you pressed Stop before it ran")
+    }
+
+    /// The phone's Stop-why equals the protocol's `STOPPED_BEFORE_RUN_WHY` (lead L10's M18 adds it; until it is there, the row skips).
+    func testTheStopWhyIsTheProtocols() throws {
+        var url = URL(fileURLWithPath: #filePath)
+        for _ in 0..<7 { url.deleteLastPathComponent() }  // …/apps/ios/Packages/MossPhoneKit/Tests/MossPhoneKitTests/<file>
+        let ts = try String(contentsOf: url.appendingPathComponent("packages/protocol/src/sessions.ts"), encoding: .utf8)
+        let re = try NSRegularExpression(pattern: #"STOPPED_BEFORE_RUN_WHY\s*=\s*"((?:[^"\\]|\\.)*)""#)
+        let range = NSRange(ts.startIndex..., in: ts)
+        guard let m = re.firstMatch(in: ts, range: range), let r = Range(m.range(at: 1), in: ts) else {
+            print("SKIPPED: STOPPED_BEFORE_RUN_WHY not in the protocol yet (lead L10 M18)")
+            throw XCTSkip("STOPPED_BEFORE_RUN_WHY not in the protocol yet (lead L10 M18)")
+        }
+        XCTAssertEqual(String(ts[r]), DeliveryWords.stoppedBeforeRunWhy)
+    }
+}
