@@ -267,6 +267,17 @@ function findComponent(mod: ClientModule | undefined, name: string): UiComponent
 /** Renders one entry's component in its part. */
 function EntryView({ part, component, props, stopped }: { part: Part; component: UiComponent<EntryProps<any>>; props: unknown; stopped?: ReactNode }) {
   const C = component as (p: EntryProps<any>) => ReactNode;
+  const { pluginId } = part.entry;
+  const { mount } = part;
+  useEffect(() => {
+    const mounts = mountedParts.get(pluginId) ?? new Set<string>();
+    mountedParts.set(pluginId, mounts);
+    mounts.add(mount);
+    return () => {
+      mounts.delete(mount);
+      if (mounts.size === 0 && mountedParts.get(pluginId) === mounts) mountedParts.delete(pluginId);
+    };
+  }, [pluginId, mount]);
   return (
     <PartContext.Provider value={part}>
       <PartBoundary name={`${part.entry.pluginId}#${part.entry.id}`} {...(stopped !== undefined ? { stopped } : {})}>
@@ -796,12 +807,59 @@ const subscribed = new Map<string, Set<string>>();
 /** Cards this document heard resolved (the last 512), so a pending list read before the answer doesn't bring one back. */
 const resolvedCards = new Set<string>();
 
-function subscribe(mount: string, pluginId: string, area: string): void {
+/** The mounts of each plugin's parts that are on this document now (an `EntryView` is in each), so a retry that is still
+ *  waiting for the core knows whether anyone is left to hear its answer, and which mount to ask through. */
+const mountedParts = new Map<string, Set<string>>();
+
+/** How a call the core could not take yet (its plugin's connection not open at a part's first paint) is asked again: after
+ *  1 s, 2 s, 4 s, 8 s and 16 s, then every 30 s (the cap), and at most 10 times after the first ask (about 3.5 minutes in
+ *  all). It stops at an answer, when the tries run out (a console warning says so, once), or when no part of the
+ *  plugin is mounted in this document any more. An area `subscribe()` asks for has one such schedule per plugin and area,
+ *  however many parts ask; a later `subscribe()` of the same area, after the tries ran out, starts it again. */
+const RETRY_TRIES = 10;
+const retryWaitMs = (retry: number): number => (retry < 5 ? 1_000 * 2 ** retry : 30_000);
+
+interface AreaAsk { retries: number; failed: boolean; readonly waiters: Set<() => void> }
+/** The areas being asked for (not yet answered), by plugin and area. */
+const asking = new Map<string, AreaAsk>();
+
+/** Asks the core to send this plugin's connection the events of `area`. `onLate` is called when the answer comes only after
+ *  a failed ask (what the area carries may have been missed meanwhile); the returned function takes it back. */
+function subscribe(mount: string, pluginId: string, area: string, onLate?: () => void): () => void {
   const areas = subscribed.get(pluginId) ?? new Set<string>();
   subscribed.set(pluginId, areas);
-  if (areas.has(area)) return;
-  areas.add(area);
-  void rt().bridge.api(mount, "events.subscribe", { areas: [area] }).catch(() => areas.delete(area));
+  const nothing = (): void => undefined;
+  if (areas.has(area)) return nothing;
+  const key = `${pluginId}\n${area}`;
+  const joined = asking.get(key);
+  if (joined !== undefined) {
+    if (onLate === undefined) return nothing;
+    joined.waiters.add(onLate);
+    return () => void joined.waiters.delete(onLate);
+  }
+  const ask: AreaAsk = { retries: 0, failed: false, waiters: new Set(onLate !== undefined ? [onLate] : []) };
+  asking.set(key, ask);
+  const send = (via: string): void => {
+    void rt().bridge.api(via, "events.subscribe", { areas: [area] }).then(() => {
+      asking.delete(key);
+      areas.add(area);
+      if (ask.failed) for (const w of [...ask.waiters]) w();
+    }, () => {
+      if (ask.retries >= RETRY_TRIES) {
+        asking.delete(key);
+        console.warn(`${pluginId}: the core did not take its "${area}" events after ${RETRY_TRIES + 1} asks; they will not arrive until a part asks again`);
+        return;
+      }
+      ask.failed = true;
+      setTimeout(() => {
+        const via = mountedParts.get(pluginId)?.values().next().value;
+        if (via === undefined) asking.delete(key);
+        else send(via);
+      }, retryWaitMs(ask.retries++));
+    });
+  };
+  send(mount);
+  return onLate === undefined ? nothing : () => void ask.waiters.delete(onLate);
 }
 
 /** `terminal` (components of the bundled `moss` tree): what reaches a terminal the core derives from the trusted
@@ -905,20 +963,31 @@ function layerWatch(mount: string, pluginId: string, path: string, args: readonl
   });
   const unwatch = (watch: string) => void rt().bridge.api(mount, "plugin.layer.unwatch", { watch }).catch(() => undefined);
   // A watch refused only for the page's calls-per-second cap (many parts mounting at once) is opened again a moment
-  // later, a few times, so a listener isn't lost to a busy second.
-  const open = (tries: number): Promise<void> => (rt().bridge.api(mount, "plugin.layer.watch", { call: path, args: toLayerWire(sent) }) as Promise<{ watch: string }>).then((r) => {
+  // later, a few times, so a listener isn't lost to a busy second. Any other failure (the plugin's connection not open
+  // yet at first paint) is opened again on the schedule above, until it opens, the tries run out, or the watch is stopped.
+  const open = (busy: number, retries: number): Promise<void> => (rt().bridge.api(mount, "plugin.layer.watch", { call: path, args: toLayerWire(sent) }) as Promise<{ watch: string }>).then((r) => {
     id = r.watch;
     if (stopped) return unwatch(r.watch);
     for (const e of early.splice(0)) if (e.watch === id) deliver(e);
   }, (err: unknown) => {
     const why = err instanceof Error ? err.message : String(err);
-    if (!stopped && tries < WATCH_BUSY_TRIES && BUSY.test(why)) return new Promise<void>((resolve, reject) => setTimeout(() => open(tries + 1).then(resolve, reject), WATCH_BUSY_RETRY_MS));
-    off();
-    early.length = 0;
-    endedWith(why);
-    throw err;
+    if (!stopped && busy < WATCH_BUSY_TRIES && BUSY.test(why)) return new Promise<void>((resolve, reject) => setTimeout(() => open(busy + 1, retries).then(resolve, reject), WATCH_BUSY_RETRY_MS));
+    const giveUp = (): never => {
+      off();
+      early.length = 0;
+      endedWith(why);
+      throw err;
+    };
+    if (stopped || retries >= RETRY_TRIES) return giveUp();
+    return new Promise<void>((resolve, reject) => setTimeout(() => {
+      if (stopped) {
+        try { giveUp(); } catch (e) { reject(e); }
+        return;
+      }
+      open(busy, retries + 1).then(resolve, reject);
+    }, retryWaitMs(retries)));
   });
-  const opened = open(0);
+  const opened = open(0, 0);
   const stop = Object.assign(() => {
     if (stopped) return;
     stopped = true;
@@ -1850,24 +1919,45 @@ export function useApprovals(): { readonly cards: readonly CardMeta[]; subscribe
   const part = usePart();
   const mount = part.mount;
   const pluginId = part.entry.pluginId;
-  useEffect(() => subscribe(mount, pluginId, "approvals"), [mount, pluginId]);
   const [cards, setCards] = useState(() => rt().cards);
   // The cards already pending when this part mounts (a document loaded again, a part placed after a card was raised):
   // the events only bring what comes next. Refused without the `approvals` capability, which leaves the list as it is.
+  // A read that fails (the plugin's connection not open at first paint) is asked again on the schedule above while the
+  // part is mounted, and the list is read again when the `approvals` subscription is taken only after a failed ask:
+  // the cards raised meanwhile were told to no one.
   useEffect(() => {
     let live = true;
-    void rt().bridge.api(mount, "card.pending", {}).then((r) => {
-      const now = (r as { cards?: unknown } | undefined)?.cards;
-      if (!live || !Array.isArray(now)) return;
-      const known = new Set(rt().cards.map((c) => c.id));
-      const added = (now as CardMeta[]).filter((c) => typeof c?.id === "string" && !known.has(c.id) && !resolvedCards.has(c.id));
-      if (added.length > 0) rt().cards = [...rt().cards, ...added];
-      // Every part's list is the layer's now: one that mounted beside another (whose read added the cards first) heard
-      // nothing of them otherwise, and drew a pending card as answered.
-      setCards((old) => (old.length === rt().cards.length && old.every((c, i) => c === rt().cards[i]) ? old : [...rt().cards]));
-    }, () => undefined);
-    return () => { live = false; };
-  }, [mount]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let retries = 0;
+    const read = (): void => {
+      if (!live) return;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+      void rt().bridge.api(mount, "card.pending", {}).then((r) => {
+        const now = (r as { cards?: unknown } | undefined)?.cards;
+        if (!live || !Array.isArray(now)) return;
+        const known = new Set(rt().cards.map((c) => c.id));
+        const added = (now as CardMeta[]).filter((c) => typeof c?.id === "string" && !known.has(c.id) && !resolvedCards.has(c.id));
+        if (added.length > 0) rt().cards = [...rt().cards, ...added];
+        // Every part's list is the layer's now: one that mounted beside another (whose read added the cards first) heard
+        // nothing of them otherwise, and drew a pending card as answered.
+        setCards((old) => (old.length === rt().cards.length && old.every((c, i) => c === rt().cards[i]) ? old : [...rt().cards]));
+      }, () => {
+        if (live && retries < RETRY_TRIES) timer = setTimeout(read, retryWaitMs(retries++));
+      });
+    };
+    const leave = subscribe(mount, pluginId, "approvals", () => {
+      if (!live) return;
+      retries = 0;
+      read();
+    });
+    read();
+    return () => {
+      live = false;
+      if (timer !== undefined) clearTimeout(timer);
+      leave();
+    };
+  }, [mount, pluginId]);
   const listeners = useRef(new Set<() => void>());
   useEffect(() => onLayerMessage(() => setCards([...rt().cards])), []);
   useEffect(() => { for (const l of listeners.current) l(); }, [cards]);

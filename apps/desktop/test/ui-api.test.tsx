@@ -72,6 +72,8 @@ function fakeBridge(views: Record<string, SpotView>) {
     },
     api: async (mount, method, params) => {
       calls.push({ op: "api", args: [mount, method, params] });
+      const over = apiOverride[method];
+      if (over !== undefined) return over(params, mount);
       return method === "terminal.open" ? { terminalId: "term_1" } : method === "session.get" ? { session: { id: "s", computer: "Laptop" } }
         : method === "card.pending" ? { cards: pendingAtMount.map((id) => ({ id, computers: ["Studio"] })) } : { ok: true };
     },
@@ -124,6 +126,47 @@ const observers = new Set<{ cb: (e: { isIntersecting: boolean }[]) => void; els:
 function setNear(near: boolean) {
   for (const o of observers) if (o.els.size > 0) o.cb([{ isIntersecting: near }]);
 }
+/** A method the fake core answers differently for a row (it may throw: the call then rejects), by method name. */
+const apiOverride: Record<string, ((params: unknown, mount: string) => unknown) | undefined> = {};
+/** A part that holds what the row needs to reach: its api and its approvals. */
+const held: { api?: ReturnType<typeof ui.usePluginApi>; cards?: () => readonly { id: string }[] } = {};
+const RetryPart = () => {
+  held.api = ui.usePluginApi();
+  const approvals = ui.useApprovals();
+  held.cards = () => approvals.cards;
+  return h("p", null, "retry");
+};
+/** The waits a failed first ask is asked again after (the SDK's schedule: 1, 2, 4, 8 and 16 s, then 30 s, at most 10 times). */
+const SCHEDULE = [1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000, 30000, 30000];
+/** The retry timers (waits of 1 s and more) held back so a row fires them itself: no row waits a real second. */
+function heldTimers() {
+  const real = globalThis.setTimeout;
+  const waits: number[] = [];
+  let queue: (() => void)[] = [];
+  globalThis.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => {
+    if (typeof ms === "number" && SCHEDULE.includes(ms)) {
+      waits.push(ms);
+      queue.push(() => fn(...(rest as [])));
+      return 0 as unknown as ReturnType<typeof setTimeout>;
+    }
+    return real(fn, ms, ...rest);
+  }) as unknown as typeof setTimeout;
+  return {
+    waits,
+    pending: () => queue.length,
+    fire: async () => {
+      const now = queue;
+      queue = [];
+      await act(async () => {
+        for (const run of now) run();
+        await new Promise((r) => real(r, 5));
+      });
+    },
+    restore: () => { globalThis.setTimeout = real; },
+  };
+}
+const retryInfo = (pluginId: string) => ({ mount: `m-${pluginId}`, pluginId, entryId: "page", component: "RetryPart", spot: "main", props: {}, tokens: {}, context: CTX, css: [] });
+
 /** The cards `card.pending` answers with (what was pending before a part mounted). */
 const pendingAtMount: string[] = ["card_before"];
 
@@ -185,7 +228,7 @@ describe("the UI API in a layer", () => {
       hooks.claim = () => drag.claim("g1");
       return h("nav", { "data-route": props.route, "data-plugin": entry.pluginId, "data-accent": String(tokens["color.accent"]) }, h("div", { ref: viewRef, "data-live-view": "" }));
     };
-    ui.configureLayer({ bridge: fake.bridge, modules: { "moss/shell": { Window: Shell }, "moss/sidebar": { Sidebar }, vn: { VnPage }, "test/fill": { Columns, NarrowProbe } }, sleepAfterMs: 30 });
+    ui.configureLayer({ bridge: fake.bridge, modules: { "moss/shell": { Window: Shell }, "moss/sidebar": { Sidebar }, vn: { VnPage }, "ret-cards": { RetryPart }, "ret-late": { RetryPart }, "ret-watch": { RetryPart }, "ret-stops": { RetryPart }, "ret-gone": { RetryPart }, "ret-open": { RetryPart }, "test/fill": { Columns, NarrowProbe } }, sleepAfterMs: 30 });
   });
 
   test("the document's entry renders with its props and tokens; an inline part from the same layer with its own", async () => {
@@ -565,6 +608,176 @@ describe("the UI API in a layer", () => {
     expect(hooks.cards!().filter((c) => c.id === "card_before").length).toBe(1);
     await act(async () => fake.emit({ type: "api-event", pluginId: "moss/sidebar", method: "core.event", params: { type: "card_resolved", id: "card_before", outcome: "approved" } }));
     expect(hooks.cards!().map((c) => c.id)).not.toContain("card_before");
+  });
+
+  test("an `approvals` subscription and pending read that fail at first paint are asked again: a card raised afterwards is drawn", async () => {
+    const t = heldTimers();
+    let subs = 0;
+    let reads = 0;
+    apiOverride["events.subscribe"] = () => { if (++subs === 1) throw new Error("the plugin's connection is not open yet"); return { ok: true }; };
+    apiOverride["card.pending"] = () => { if (++reads === 1) throw new Error("the plugin's connection is not open yet"); return { cards: [{ id: "ret-found", computers: ["Studio"] }] }; };
+    try {
+      const view = render(h(ui.LayerRoot, { info: retryInfo("ret-cards") }));
+      await tick();
+      expect([subs, reads]).toEqual([1, 1]);
+      expect(held.cards!().map((c) => c.id)).not.toContain("ret-found");
+      await t.fire();
+      expect(subs).toBe(2);
+      // The read asked again finds the card that was already pending.
+      expect(held.cards!().map((c) => c.id)).toContain("ret-found");
+      // And a card raised after the subscription went through is drawn.
+      await act(async () => fake.emit({ type: "api-event", pluginId: "ret-cards", method: "core.event", params: { type: "card_pending", card: { id: "ret-raised", computers: ["Studio"] } } }));
+      expect(held.cards!().map((c) => c.id)).toEqual(expect.arrayContaining(["ret-found", "ret-raised"]));
+      view.unmount();
+    } finally {
+      t.restore();
+      delete apiOverride["events.subscribe"];
+      delete apiOverride["card.pending"];
+    }
+  });
+
+  test("a card raised while the `approvals` subscription was failing is found when the subscription succeeds on a later try", async () => {
+    const t = heldTimers();
+    let subs = 0;
+    let now: string[] = [];
+    apiOverride["events.subscribe"] = () => { if (++subs === 1) throw new Error("the plugin's connection is not open yet"); return { ok: true }; };
+    apiOverride["card.pending"] = () => ({ cards: now.map((id) => ({ id, computers: ["Studio"] })) });
+    try {
+      const view = render(h(ui.LayerRoot, { info: retryInfo("ret-late") }));
+      await tick();
+      expect(held.cards!().map((c) => c.id)).not.toContain("ret-while-failing");
+      // Raised while the subscription failed: told to no one; only the list has it.
+      now = ["ret-while-failing"];
+      await t.fire();
+      expect(subs).toBe(2);
+      expect(held.cards!().map((c) => c.id)).toContain("ret-while-failing");
+      view.unmount();
+    } finally {
+      t.restore();
+      delete apiOverride["events.subscribe"];
+      delete apiOverride["card.pending"];
+    }
+  });
+
+  test("a component watch that can't open is opened again: it opens on the second try and its values reach the listener", async () => {
+    const t = heldTimers();
+    let opens = 0;
+    apiOverride["plugin.layer.watch"] = () => { if (++opens === 1) throw new Error("the plugin's connection is not open yet"); return { watch: "w-ret" }; };
+    try {
+      const view = render(h(ui.LayerRoot, { info: retryInfo("ret-watch") }));
+      await tick();
+      const got: unknown[] = [];
+      const stop = held.api!.sessions!.watch((v: unknown) => got.push(v)) as unknown as (() => void) & { opened: Promise<void>; ended: Promise<string> };
+      let opened = false;
+      void stop.opened.then(() => { opened = true; });
+      await tick();
+      expect([opens, opened]).toEqual([1, false]);
+      await t.fire();
+      expect([opens, opened]).toEqual([2, true]);
+      await act(async () => fake.emit({ type: "api-event", pluginId: "ret-watch", method: "core.event", params: { type: "plugin_api_event", pluginId: "ret-watch", watch: "w-ret", value: { id: "s1" } } }));
+      expect(got).toEqual([{ id: "s1" }]);
+      stop();
+      view.unmount();
+    } finally {
+      t.restore();
+      delete apiOverride["plugin.layer.watch"];
+    }
+  });
+
+  test("the retries stop: at most 10 tries after the first, the wait capped at 30 s, a warning once, and a later ask starts them again", async () => {
+    const t = heldTimers();
+    const warned: string[] = [];
+    const warn = console.warn;
+    console.warn = (...a: unknown[]) => { warned.push(a.join(" ")); };
+    let subs = 0;
+    apiOverride["events.subscribe"] = () => { subs++; throw new Error("the plugin's connection is not open yet"); };
+    try {
+      const view = render(h(ui.LayerRoot, { info: retryInfo("ret-stops") }));
+      await tick();
+      while (t.pending() > 0) await t.fire();
+      // The part's own `approvals` ask and the two areas asked here: each area's schedule is one, however many parts ask.
+      const approvalsAsks = subs;
+      held.api!.devices!.watch(() => undefined);
+      held.api!.devices!.watch(() => undefined);
+      await tick();
+      while (t.pending() > 0) await t.fire();
+      expect(subs - approvalsAsks).toBe(11);
+      expect(t.waits.slice(0, 10)).toEqual(SCHEDULE);
+      expect(Math.max(...t.waits)).toBe(30000);
+      expect(warned.filter((w) => w.includes('"devices"')).length).toBe(1);
+      expect(warned.filter((w) => w.includes('"approvals"')).length).toBe(1);
+      // A later ask of the same area, the tries having run out, starts the schedule again.
+      const before = subs;
+      held.api!.devices!.watch(() => undefined);
+      await tick();
+      expect(subs).toBe(before + 1);
+      expect(t.pending()).toBe(1);
+      view.unmount();
+      await t.fire();
+      // The part is gone: nothing more is asked.
+      expect(subs).toBe(before + 1);
+      expect(t.pending()).toBe(0);
+    } finally {
+      console.warn = warn;
+      t.restore();
+      delete apiOverride["events.subscribe"];
+    }
+  });
+
+  test("the retries stop: none after the part unmounts, for a subscription, a pending read and a watch", async () => {
+    const t = heldTimers();
+    let subs = 0;
+    let reads = 0;
+    let opens = 0;
+    apiOverride["events.subscribe"] = () => { subs++; throw new Error("not open"); };
+    apiOverride["card.pending"] = () => { reads++; throw new Error("not open"); };
+    apiOverride["plugin.layer.watch"] = () => { opens++; throw new Error("not open"); };
+    try {
+      const view = render(h(ui.LayerRoot, { info: retryInfo("ret-gone") }));
+      await tick();
+      const stop = held.api!.sessions!.watch(() => undefined) as unknown as (() => void) & { opened: Promise<void>; ended: Promise<string> };
+      stop.opened.catch(() => undefined);
+      await tick();
+      const first = [subs, reads, opens];
+      expect(first.every((n) => n >= 1)).toBe(true);
+      // The watch is stopped and the part unmounted before the first wait is over.
+      stop();
+      view.unmount();
+      await t.fire();
+      await tick();
+      expect([subs, reads, opens]).toEqual(first);
+      expect(t.pending()).toBe(0);
+      // The stopped watch said so.
+      expect(await stop.ended).toBe("not open");
+    } finally {
+      t.restore();
+      delete apiOverride["events.subscribe"];
+      delete apiOverride["card.pending"];
+      delete apiOverride["plugin.layer.watch"];
+    }
+  });
+
+  test("a watch that never opens ends after its tries: `opened` refuses and `ended` says why", async () => {
+    const t = heldTimers();
+    let opens = 0;
+    apiOverride["plugin.layer.watch"] = () => { opens++; throw new Error("not open"); };
+    try {
+      const view = render(h(ui.LayerRoot, { info: retryInfo("ret-open") }));
+      await tick();
+      const stop = held.api!.sessions!.watch(() => undefined) as unknown as (() => void) & { opened: Promise<void>; ended: Promise<string> };
+      let refused = "";
+      void stop.opened.catch((e: Error) => { refused = e.message; });
+      await tick();
+      while (t.pending() > 0) await t.fire();
+      expect(opens).toBe(11);
+      expect(t.waits.slice(0, 10)).toEqual(SCHEDULE);
+      expect(refused).toBe("not open");
+      expect(await stop.ended).toBe("not open");
+      view.unmount();
+    } finally {
+      t.restore();
+      delete apiOverride["plugin.layer.watch"];
+    }
   });
 
   test("props across a frame's edge: functions become markers; markers become functions", () => {
