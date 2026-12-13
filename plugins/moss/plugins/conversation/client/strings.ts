@@ -147,6 +147,7 @@ export const S = {
   // Delivery: a message that waits for the next turn, or was dropped.
   deliveryQueued: "Queued",
   deliveryNotDelivered: "Not delivered",
+  deliveryNotRun: "Not run: you pressed Stop before it ran",
   /** A bot's agent start MOSS refused: "Codex wasn't started: <the refusal>". */
   agentNotStarted: (backend: string, reason: string) => `${backend} wasn't started: ${reason}`,
 
