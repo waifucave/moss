@@ -1,0 +1,2 @@
+# The maker and its test import nothing from packages/, so the root bunfig preload (packages/core/test/preload.ts) is not wanted here.
+[test]

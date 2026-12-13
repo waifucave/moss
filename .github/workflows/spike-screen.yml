@@ -378,6 +378,51 @@ jobs:
           kill "$xvfb" 2>/dev/null
           exit $fail
 
+  # The third-party notices of the screen helpers, made from each helper's Cargo.lock and the crates' own licence files by
+  # scripts/release/screen-notices.ts, and compared with the committed THIRD-PARTY-NOTICES.txt. The generated file is printed in the log
+  # (gzip, base64, between two markers) so it is committed from the log; nothing is uploaded. Windows joins once its Cargo.lock exists.
+  screen-notices:
+    name: screen notices · ubuntu-24.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      SCREEN_RUNNER: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is the one ci.yml's RUST_TOOLCHAIN names
+        with:
+          toolchain: 1.99.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: the notices of each helper against the committed file
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          rc=0
+          for spec in "linux:native/screen/linux:" "windows:native/screen/windows:x86_64-pc-windows-msvc"; do
+            name="${spec%%:*}"; rest="${spec#*:}"; dir="${rest%%:*}"; target="${rest#*:}"
+            if [ ! -f "$dir/Cargo.lock" ]; then echo "[screen] $SCREEN_RUNNER notices_$name=skipped (no Cargo.lock yet)"; continue; fi
+            ( cd "$dir" && cargo fetch --locked ${target:+--target "$target"} )
+            out="$RUNNER_TEMP/notices-$name.txt"
+            bun scripts/release/screen-notices.ts --lock "$dir/Cargo.lock" --registry "$HOME/.cargo/registry/src" --out "$out" || { echo "[screen] $SCREEN_RUNNER notices_${name}_made=false"; rc=1; }
+            echo "[screen] $SCREEN_RUNNER notices_${name}_sha256=$(sha256sum "$out" | cut -d' ' -f1) bytes=$(wc -c < "$out")"
+            echo "-----BEGIN NOTICES $name-----"
+            gzip -9 -n < "$out" | base64 | fold -w 200
+            echo "-----END NOTICES $name-----"
+            if [ -f "$dir/THIRD-PARTY-NOTICES.txt" ] && diff -u "$dir/THIRD-PARTY-NOTICES.txt" "$out" | head -40; [ "${PIPESTATUS[0]}" = 0 ]; then
+              echo "[screen] $SCREEN_RUNNER notices_${name}_matches_committed=true"
+            else
+              echo "[screen] $SCREEN_RUNNER notices_${name}_matches_committed=false (the diff is above)"; rc=1
+            fi
+            grep -qF "This software is based in part on the work of the Independent JPEG Group." "$out" && echo "[screen] $SCREEN_RUNNER notices_${name}_ijg_line=true" || { echo "[screen] $SCREEN_RUNNER notices_${name}_ijg_line=false"; rc=1; }
+          done
+          exit $rc
+      - name: the maker's tests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: bun --config=scripts/release/screen-notices.bunfig.toml test ./scripts/release/screen-notices.test.ts
+
   screen-core:
     # The shared Rust core of the Windows and Linux screen helpers (native/screen/core): its tests (the macOS ScreenCore's Swift
     # tests are the oracle), clippy with warnings as errors, and the key tables against each system's own header.
