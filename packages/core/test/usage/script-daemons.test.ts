@@ -94,6 +94,8 @@ const NO_DAEMON_OF_ITS_OWN: Record<string, string> = {
   "scripts/rename/codemod.test.ts": "the rename codemod's fixtures (strings)",
   "scripts/test-build.test.ts": "the test build's marker gate on byte fixtures; its one moss-core is a text file verify-sealed-core refuses before running anything",
   "scripts/try/verify.sh": "a try's static checks: runs the built moss-core's probe routes only (`__worker-entry-probe`, `__fd-receiver-probe`, `__host-bundles`, `__bundled-manifest`; each prints and exits, no daemon) on a temp home",
+  "scripts/try/try.test.ts": "checks the try scripts' text and the signing identifiers verify.sh expects (moss-core's among them) against fixtures; runs no daemon",
+  "scripts/acceptance/entry-compare.test.ts": "compares two daemon folders of fixture files (one named moss-core) entry by entry; runs no daemon",
 };
 
 /** Every script file (any language this repo writes them in), tests included. */
