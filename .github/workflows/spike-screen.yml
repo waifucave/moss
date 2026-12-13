@@ -175,3 +175,44 @@ jobs:
       - name: run the probe
         timeout-minutes: 5
         run: bash spikes/screen/linux/probe.sh
+
+  screen-core:
+    # The shared Rust core of the Windows and Linux screen helpers (native/screen/core): its tests (the macOS ScreenCore's Swift
+    # tests are the oracle), clippy with warnings as errors, and the key tables against each system's own header.
+    name: screen core (rust) · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    defaults:
+      run:
+        shell: bash
+    env:
+      MOSS_KEYMAP_HEADERS: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is the one ci.yml's RUST_TOOLCHAIN names
+        with:
+          toolchain: 1.99.1
+          components: clippy
+      - name: the lockfile, until one is committed
+        run: |
+          if [ ! -f native/screen/core/Cargo.lock ]; then
+            cargo generate-lockfile --manifest-path native/screen/core/Cargo.toml
+            if [ "$RUNNER_OS" = "Linux" ]; then
+              echo "@@LOCK BEGIN"
+              cat native/screen/core/Cargo.lock
+              echo "@@LOCK END"
+            fi
+          fi
+      - name: the dependency tree and its licences
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: cargo tree --manifest-path native/screen/core/Cargo.toml --target all --prefix none --format '{p} {l}' | sort -u
+      - name: tests
+        if: ${{ !cancelled() }}
+        run: cargo test --no-fail-fast --manifest-path native/screen/core/Cargo.toml
+      - name: clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --manifest-path native/screen/core/Cargo.toml --all-targets -- -D warnings
