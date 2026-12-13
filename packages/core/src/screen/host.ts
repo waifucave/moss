@@ -333,8 +333,9 @@ export class ScreenHost {
   private async grantsAnswer(ask: boolean): Promise<ScreenPermissionsAnswer> {
     const session: { type?: "x11" | "wayland" } = {};
     const answer = await this.grantsAnswerOf(ask, session);
-    const os = this.os;
-    if (os === "macos") return answer;
+    // What the helper choice says it is (a Windows or Linux one), not the platform: a Mac's answer, and a stand-in helper's, say neither.
+    const os = (this.opts.helper as { os?: "windows" | "linux" }).os;
+    if (os === undefined) return answer;
     return { ...answer, os, ...(session.type !== undefined ? { session: session.type } : {}) };
   }
 

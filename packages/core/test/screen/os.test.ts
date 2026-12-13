@@ -188,7 +188,7 @@ describe("a notice the helper sends while the watch goes on", () => {
     closers.push(() => h.close());
     transport.onStream("screen.control", (s, meta, from) => h.attachControl(s, meta, from));
     const devices = ["a", "b"].map((c) => c.repeat(32)).slice(0, viewers);
-    const controls = [];
+    const controls: ReturnType<FakeTransport["openFromViewer"]>[] = [];
     for (const [i, d] of devices.entries()) {
       await h.watch({ device: d, display: 1 });
       controls.push(transport.openFromViewer("screen.control", { stream: `sc_${i + 1}` }, d));
@@ -279,8 +279,8 @@ function host(helper: ScreenHelperChoice, platform: NodeJS.Platform) {
   return h;
 }
 const both = { available: true, screenRecording: true, accessibility: true };
-const winBoth = { ...both, os: "windows" };
-const x11Both = { ...both, os: "linux", session: "x11" };
+const winBoth = { ...both, os: "windows" as const };
+const x11Both = { ...both, os: "linux" as const, session: "x11" as const };
 
 describe("permissions and ask, per OS", () => {
   test("Windows: both true, at once, and the helper is never started (ask raises nothing)", async () => {
@@ -299,11 +299,11 @@ describe("permissions and ask, per OS", () => {
     expect(f.spawned).toBe(0);
 
     const none = host({ os: "linux", spawn: f.spawn, desktop: async () => undefined }, "linux");
-    expect(await none.permissions()).toEqual({ available: false, reason: NO_DESKTOP_SESSION, screenRecording: false, accessibility: false, os: "linux" });
+    expect(await none.permissions()).toEqual({ available: false, reason: NO_DESKTOP_SESSION, screenRecording: false, accessibility: false, os: "linux" as const });
 
     const g = grantingHelper({ grants: { screenRecording: false, accessibility: true } });
     const way = host({ os: "linux", spawn: g.spawn, desktop: async () => ({ type: "wayland", env: { WAYLAND_DISPLAY: "wayland-0" } }) }, "linux");
-    expect(await way.permissions()).toEqual({ available: true, screenRecording: false, accessibility: true, os: "linux", session: "wayland" });
+    expect(await way.permissions()).toEqual({ available: true, screenRecording: false, accessibility: true, os: "linux" as const, session: "wayland" as const });
   });
 
   test("a helper that isn't installed answers not available, with its reason, on both", async () => {
