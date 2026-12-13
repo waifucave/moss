@@ -7,7 +7,7 @@
 //
 // The streams belong to this connection: when it goes, the engine ends the sessions, and the window is told they are over. One session
 // per `watch`; a failed open ends the session on the engine, so none is left to wait out its 15 second attach.
-import { STREAM_EVENT_NOTIFICATION, ScreenDisplay } from "@waifucave/moss-protocol";
+import { STREAM_EVENT_NOTIFICATION, ScreenDisplay, ScreenOs } from "@waifucave/moss-protocol";
 import type { RemoteDisplays, RemoteScreenPort, RemoteWatch } from "../shared/remote-screen";
 
 /** A window's frame is an ack or an input: a few bytes to a few hundred. */
@@ -52,8 +52,9 @@ export class RemoteScreens implements RemoteScreenPort {
 
   async displays(computer: string): Promise<RemoteDisplays> {
     try {
-      const r = await this.#deps.request<{ displays?: unknown; reason?: unknown }>("screen.remote.displays", { computer }, 20_000);
-      const displays = (Array.isArray(r.displays) ? r.displays : []).flatMap((d) => { const p = ScreenDisplay.safeParse(d); return p.success ? [p.data] : []; });
+      const r = await this.#deps.request<{ displays?: unknown; reason?: unknown; os?: unknown }>("screen.remote.displays", { computer }, 20_000);
+      const os = ScreenOs.safeParse(r.os);
+      const displays = (Array.isArray(r.displays) ? r.displays : []).flatMap((d) => { const p = ScreenDisplay.safeParse(d); return p.success ? [os.success ? { ...p.data, os: os.data } : p.data] : []; });
       return { ok: true, displays, ...(typeof r.reason === "string" ? { reason: r.reason } : {}) };
     } catch (e) {
       return { ok: false, why: why(e, `${computer}'s displays couldn't be read.`) };

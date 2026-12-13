@@ -23,12 +23,45 @@ export function macKeyCode(code: string): number | undefined {
 
 export type Modifier = "shift" | "control" | "option" | "command";
 
-/** The modifier state of an event as the input's `flags`: held shift, control, alt (option) and meta (command), in that order. */
-export function modifierFlags(e: { shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean }): Modifier[] | undefined {
+/** Which kind of computer is watched (`os` on `screen.displays`): a computer that doesn't say is a Mac. */
+export type ScreenOs = "macos" | "windows" | "linux";
+
+/** Whether the watched computer is a Windows or Linux one, whose keys are not a Mac's. */
+export function isPcOs(os: ScreenOs | undefined): boolean {
+  return os === "windows" || os === "linux";
+}
+
+/** The names of the four modifier keys on the watched computer: Ctrl, Alt, Win (Windows) or Super (Linux) and Shift there, ⌃ ⌥ ⌘ ⇧ on a Mac
+ *  (and on a computer that doesn't say). */
+export function modifierLabels(os?: ScreenOs): Readonly<Record<Modifier, string>> {
+  if (os === "windows") return { shift: "Shift", control: "Ctrl", option: "Alt", command: "Win" };
+  if (os === "linux") return { shift: "Shift", control: "Ctrl", option: "Alt", command: "Super" };
+  return { shift: "⇧", control: "⌃", option: "⌥", command: "⌘" };
+}
+
+const KV_COMMAND_LEFT = 55;
+const KV_COMMAND_RIGHT = 54;
+const KV_CONTROL_LEFT = 59;
+const KV_CONTROL_RIGHT = 62;
+
+/** The virtual key code to send for a `KeyboardEvent.code` to a computer of kind `os`. The codes stay `kVK_*` whatever the computer is (its
+ *  helper maps them); only the Command keys are Ctrl on a Windows or Linux computer (the viewer's ⌘ is that computer's Ctrl, so ⌘C copies there). */
+export function keyCodeFor(code: string, os?: ScreenOs): number | undefined {
+  const vk = macKeyCode(code);
+  if (vk === undefined || !isPcOs(os)) return vk;
+  if (vk === KV_COMMAND_LEFT) return KV_CONTROL_LEFT;
+  if (vk === KV_COMMAND_RIGHT) return KV_CONTROL_RIGHT;
+  return vk;
+}
+
+/** The modifier state of an event as the input's `flags`: held shift, control, alt (option) and meta (command), in that order. For a Windows or
+ *  Linux computer a held ⌘ is sent as `control` (once, even with the real Ctrl also down). */
+export function modifierFlags(e: { shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean }, os?: ScreenOs): Modifier[] | undefined {
+  const pc = isPcOs(os);
   const flags: Modifier[] = [];
   if (e.shiftKey) flags.push("shift");
-  if (e.ctrlKey) flags.push("control");
+  if (e.ctrlKey || (pc && e.metaKey)) flags.push("control");
   if (e.altKey) flags.push("option");
-  if (e.metaKey) flags.push("command");
+  if (e.metaKey && !pc) flags.push("command");
   return flags.length > 0 ? flags : undefined;
 }

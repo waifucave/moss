@@ -10,7 +10,7 @@
 //     when the view is hidden, loses the focus or closes.
 import type { ScreenInput } from "@waifucave/moss-protocol";
 import { encodeAck, encodeInput, FrameReader, TEXT_MAX, type Config, type Ended, type ScreenFrame } from "./frames";
-import { macKeyCode, modifierFlags } from "./keys";
+import { keyCodeFor, modifierFlags, type ScreenOs } from "./keys";
 
 /** One picture to draw; the viewer closes it once `draw` returned. */
 export interface Picture {
@@ -65,6 +65,8 @@ export interface ViewerOptions {
   relayed?: boolean;
   /** `watch`'s `mode: "stills"`, when it says so. */
   stills?: boolean;
+  /** The kind of computer watched (`os` on its display list). A Windows or Linux one gets the viewer's ⌘ as its Ctrl; a missing one is a Mac. */
+  os?: ScreenOs;
   /** Writes bytes on the uplink; the viewer sends one frame at a time, in order. */
   send(bytes: Uint8Array): Promise<void> | void;
   /** Ends the session (`screen.remote.stop`), once, when the view goes away. */
@@ -456,9 +458,9 @@ export class ScreenViewer {
   /** A key going down, by `KeyboardEvent.code`; a key with no virtual code is not sent (false). A printable key also types its character on the computer.
    *  A key pressed while Command is held gets no key-up from the page on macOS, so it is let go at once (a shortcut is one press). */
   keyDown(code: string, mods: { shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean }): boolean {
-    const vk = macKeyCode(code);
+    const vk = keyCodeFor(code, this.#o.os);
     if (vk === undefined) return false;
-    const flags = modifierFlags(mods);
+    const flags = modifierFlags(mods, this.#o.os);
     const chord = mods.metaKey && !code.startsWith("Meta");
     if (!chord) this.#keys.set(code, vk);
     this.#input({ kind: "keyDown", code: vk, ...(flags !== undefined ? { flags } : {}) });
@@ -468,10 +470,10 @@ export class ScreenViewer {
 
   /** A key going up; one that isn't held (a chord's key, already let go, or one released with the focus) sends nothing. */
   keyUp(code: string, mods: { shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean }): boolean {
-    const vk = macKeyCode(code);
+    const vk = keyCodeFor(code, this.#o.os);
     if (vk === undefined) return false;
     if (!this.#keys.delete(code)) return true;
-    const flags = modifierFlags(mods);
+    const flags = modifierFlags(mods, this.#o.os);
     this.#input({ kind: "keyUp", code: vk, ...(flags !== undefined ? { flags } : {}) });
     return true;
   }

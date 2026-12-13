@@ -71,6 +71,11 @@ describe("a screen session", () => {
     expect(await readDisplays(bad.core, "Studio")).toEqual({ ok: false, why: "Studio's displays couldn't be read. Studio is offline" });
   });
 
+  test("the computer's kind (os) goes with each display it lists", async () => {
+    const r = rig({ "screen.remote.displays": () => ({ displays: [DISPLAY], os: "linux" }) });
+    expect(await readDisplays(r.core, "Studio")).toEqual({ ok: true, displays: [{ ...DISPLAY, os: "linux" }] });
+  });
+
   test("it names this plugin as the viewer, opens the downlink and the uplink by the session and the window's token, and says what the computer answered", async () => {
     const r = rig({ "screen.remote.watch": () => ({ session: "sr_1", viewer: "tok", window: 1, relayed: true, mode: "stills" }) });
     const s = await startSession({ core: r.core, streams: r.streams }, "Studio", DISPLAY, r.hooks);

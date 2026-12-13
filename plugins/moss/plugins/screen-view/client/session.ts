@@ -26,8 +26,9 @@ const said = (e: unknown, lead: string): string => {
 
 export async function readDisplays(core: Core, computer: string): Promise<DisplaysResult> {
   try {
-    const r = await core.call("screen.remote.displays", { computer }) as { displays?: Display[]; reason?: string };
-    return { ok: true, displays: Array.isArray(r?.displays) ? r.displays : [], ...(typeof r?.reason === "string" ? { reason: r.reason } : {}) };
+    const r = await core.call("screen.remote.displays", { computer }) as { displays?: Display[]; reason?: string; os?: unknown };
+    const os = r?.os === "macos" || r?.os === "windows" || r?.os === "linux" ? r.os : undefined;
+    return { ok: true, displays: Array.isArray(r?.displays) ? (os === undefined ? r.displays : r.displays.map((d) => ({ ...d, os }))) : [], ...(typeof r?.reason === "string" ? { reason: r.reason } : {}) };
   } catch (e) {
     return { ok: false, why: said(e, `${computer}'s displays couldn't be read.`) };
   }
@@ -71,6 +72,7 @@ export async function startSession(deps: SessionDeps, computer: string, display:
     window: a.window,
     relayed: a.relayed === true,
     stills: a.relayed === true || a.mode === "stills",
+    ...(display.os !== undefined ? { os: display.os } : {}),
     send: (bytes) => writer.write(bytes),
     stop: async () => {
       await writer.close().catch(() => undefined);
