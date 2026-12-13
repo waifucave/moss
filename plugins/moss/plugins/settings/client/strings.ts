@@ -168,7 +168,7 @@ export const S = {
   /** Under the levels when this window cannot change one: where it can be changed today. */
   levelsElsewhere: "To change a level, open MOSS and go to Settings, then Approval level.",
   levelFor: (computer: string) => `${computer}'s level`,
-  levelAsked: (label: string) => `${label} asked for`,
+  levelAsked: (label: string) => `Asked for: ${label}`,
   // The language chooser.
   chooseLanguage: "Language",
   searchLanguages: "Find a language",

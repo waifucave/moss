@@ -82,7 +82,7 @@ describe("the settings window", () => {
     expect(h.onRequestLevel).toHaveBeenCalledWith("Studio", "automatic");
     const laptop = screen.getByRole("combobox", { name: "Laptop's level" }) as HTMLSelectElement;
     expect(laptop.value).toBe("ask");
-    expect(screen.getByRole("group", { name: "Laptop" }).textContent).toContain("Ask before risky actions, edits allowed asked for");
+    expect(screen.getByRole("group", { name: "Laptop" }).textContent).toContain("Asked for: Ask before risky actions, edits allowed");
   });
 
   test("a level that cannot be changed here says where it can; one that can says nothing of the kind", () => {

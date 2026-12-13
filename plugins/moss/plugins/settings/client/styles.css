@@ -546,8 +546,26 @@
   margin-block-end: var(--moss-space-l);
 }
 
-.cl-settings__tool-group .cl-settings__control {
+/* A tool's row: the label keeps a readable width, and controls that do not fit beside it wrap onto their own line under it, at the
+   end; a card's rule sits on a line of its own under the controls. */
+.cl-settings__tool-group .cl-settings__row {
   flex-wrap: wrap;
+}
+
+.cl-settings__tool-group .cl-settings__text {
+  flex: 1 1 14rem;
+}
+
+.cl-settings__tool-group .cl-settings__control {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-inline-size: 100%;
+  margin-inline-start: auto;
+}
+
+.cl-settings__tool-group .cl-settings__tool-rule {
+  flex-basis: 100%;
   justify-content: flex-end;
 }
 
