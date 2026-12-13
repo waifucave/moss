@@ -70,4 +70,16 @@ describe("the placed copy's code checks, cached", () => {
     s.check(s.file, "req");
     expect(s.runs.length).toBe(5);
   });
+
+  test("a folder has no file identity: its check runs every time and nothing is recorded for it", () => {
+    const s = setup();
+    const folder = join(s.dir, "X.app");
+    mkdirSync(join(folder, "Contents"), { recursive: true });
+    writeFileSync(join(folder, "Contents", "Info.plist"), "x");
+    expect(s.check(folder, "req")).toBe(true);
+    expect(s.check(folder, "req")).toBe(true);
+    expect(s.check(folder, "req")).toBe(true);
+    expect(s.runs.length).toBe(3);
+    expect(existsSync(s.record)).toBe(false);
+  });
 });
