@@ -59,6 +59,11 @@ pub enum Op {
     Bitrate { kbps: u32 },
     Ack { timestamp_us: i64, need_keyframe: bool },
     Input(Input),
+    /// Answer with a `permissions` event; reads only, raises no prompt.
+    Permissions,
+    /// Ask the system for the grants (its prompts), then answer with a `permissions` event. The engine sends it only for a
+    /// person's own press.
+    Ask,
     Stats,
     Shutdown,
 }
@@ -106,6 +111,8 @@ pub fn parse_op(payload: &[u8]) -> Result<Op, String> {
         "encoders" => Ok(Op::Encoders),
         "start" => parse_start(m).map(Op::Start),
         "stop" => Ok(Op::Stop),
+        "permissions" => Ok(Op::Permissions),
+        "ask" => Ok(Op::Ask),
         "keyframe" => Ok(Op::Keyframe),
         "bitrate" => match number(m, "kbps") {
             Some(k) => Ok(Op::Bitrate { kbps: clamp_kbps(k) }),
@@ -140,6 +147,8 @@ mod tests {
         assert_eq!(op(json!({"op": "stop"})), Ok(Op::Stop));
         assert_eq!(op(json!({"op": "keyframe"})), Ok(Op::Keyframe));
         assert_eq!(op(json!({"op": "stats"})), Ok(Op::Stats));
+        assert_eq!(op(json!({"op": "permissions"})), Ok(Op::Permissions));
+        assert_eq!(op(json!({"op": "ask"})), Ok(Op::Ask));
         assert_eq!(op(json!({"op": "shutdown"})), Ok(Op::Shutdown));
         assert_eq!(op(json!({"op": "bitrate", "kbps": 2500})), Ok(Op::Bitrate { kbps: 2500 }));
         assert_eq!(op(json!({"op": "bitrate", "kbps": 5})), Ok(Op::Bitrate { kbps: 50 }));
@@ -209,7 +218,7 @@ mod tests {
     fn control_messages_round_trip() {
         let m = json!({"op": "input", "kind": "keyDown", "code": 36, "flags": ["shift", "command"]});
         let mut r = WireReader::new();
-        let got = r.feed(&control(&m));
+        let got = r.feed(&control(&m).unwrap());
         assert_eq!(
             parse_op(&got[0].payload),
             Ok(Op::Input(Input::KeyDown { code: 36, flags: Modifiers::NONE.with(Modifier::Shift).with(Modifier::Command) }))

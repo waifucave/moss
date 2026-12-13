@@ -9,6 +9,7 @@ pub enum Event {
     Ready(Ready),
     Displays(DisplayList),
     Encoders(EncoderList),
+    Permissions(Permissions),
     Started(Started),
     Stopped(Stopped),
     Cursor(Cursor),
@@ -18,8 +19,8 @@ pub enum Event {
 }
 
 impl Event {
-    /// The event as one wire message.
-    pub fn to_wire(&self) -> Vec<u8> {
+    /// The event as one wire message (None when it cannot be serialised).
+    pub fn to_wire(&self) -> Option<Vec<u8>> {
         wire::control(self)
     }
 }
@@ -29,11 +30,34 @@ impl Event {
 pub struct Ready {
     pub version: u32,
     pub pid: u32,
+    /// Whether the process is its own responsible process (macOS TCC). Absent from the JSON when None: the engine takes a
+    /// `ready` without it as a helper that does not answer `permissions` or `ask`. A helper that answers them sends it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub responsible: Option<bool>,
 }
 
 impl Ready {
+    /// A `ready` without `responsible`.
     pub fn event(pid: u32) -> Event {
-        Event::Ready(Ready { version: crate::PROTOCOL_VERSION, pid })
+        Event::Ready(Ready { version: crate::PROTOCOL_VERSION, pid, responsible: None })
+    }
+
+    pub fn event_responsible(pid: u32, responsible: bool) -> Event {
+        Event::Ready(Ready { version: crate::PROTOCOL_VERSION, pid, responsible: Some(responsible) })
+    }
+}
+
+/// The answer to `permissions` and `ask`. Windows and X11 have no grants and answer true and true.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Permissions {
+    pub screen_recording: bool,
+    pub accessibility: bool,
+}
+
+impl Permissions {
+    pub fn event(screen_recording: bool, accessibility: bool) -> Event {
+        Event::Permissions(Permissions { screen_recording, accessibility })
     }
 }
 
@@ -106,13 +130,16 @@ pub enum StopReason {
     Restarted,
     Shutdown,
     Failed,
+    /// The screen could not be captured for want of the person's permission. The `stopped` event comes first and the engine
+    /// ends the viewers in its own words, so no `ended` frame follows.
+    Permission,
 }
 
 impl StopReason {
-    /// A stream replaced by a new `start` is not ended: its viewers go on from the new stream's config. Every other stop
-    /// ends the stream with an `ended` frame.
+    /// A stream replaced by a new `start` is not ended: its viewers go on from the new stream's config. A stop for want of
+    /// permission sends no `ended` frame either. Every other stop ends the stream with one.
     pub fn sends_ended(self) -> bool {
-        self != StopReason::Restarted
+        !matches!(self, StopReason::Restarted | StopReason::Permission)
     }
 
     /// The reason the `ended` frame carries: `failed` for a failure, `stopped` for everything else.
@@ -197,6 +224,19 @@ mod tests {
     #[test]
     fn ready_names() {
         assert_eq!(as_json(&Ready::event(42)), json!({"ev": "ready", "version": 1, "pid": 42}));
+        assert_eq!(as_json(&Ready::event_responsible(42, false)), json!({"ev": "ready", "version": 1, "pid": 42, "responsible": false}));
+        assert_eq!(as_json(&Ready::event_responsible(7, true))["responsible"], true);
+        // The macOS helper's shape parses, and so does one without `responsible`.
+        let with: Event = serde_json::from_value(json!({"ev": "ready", "version": 1, "pid": 1, "responsible": true})).unwrap();
+        assert_eq!(with, Ready::event_responsible(1, true));
+        let without: Event = serde_json::from_value(json!({"ev": "ready", "version": 1, "pid": 1})).unwrap();
+        assert_eq!(without, Ready::event(1));
+    }
+
+    #[test]
+    fn permissions_names() {
+        assert_eq!(as_json(&Permissions::event(true, true)), json!({"ev": "permissions", "screenRecording": true, "accessibility": true}));
+        assert_eq!(as_json(&Permissions::event(false, true)), json!({"ev": "permissions", "screenRecording": false, "accessibility": true}));
     }
 
     #[test]
@@ -240,7 +280,7 @@ mod tests {
 
     #[test]
     fn stopped_reasons() {
-        for (r, s) in [(StopReason::Requested, "requested"), (StopReason::Restarted, "restarted"), (StopReason::Shutdown, "shutdown"), (StopReason::Failed, "failed")] {
+        for (r, s) in [(StopReason::Requested, "requested"), (StopReason::Restarted, "restarted"), (StopReason::Shutdown, "shutdown"), (StopReason::Failed, "failed"), (StopReason::Permission, "permission")] {
             assert_eq!(as_json(&Event::Stopped(Stopped { reason: r })), json!({"ev": "stopped", "reason": s}));
         }
     }
@@ -251,6 +291,9 @@ mod tests {
         assert!(StopReason::Requested.sends_ended());
         assert!(StopReason::Shutdown.sends_ended());
         assert!(StopReason::Failed.sends_ended());
+        // A stop for want of permission: the `stopped` event comes first and no `ended` frame follows.
+        assert!(!StopReason::Permission.sends_ended());
+        assert_eq!(StopReason::Permission.end_reason(), wire::EndReason::Stopped);
         assert_eq!(StopReason::Failed.end_reason(), wire::EndReason::Failed);
         assert_eq!(StopReason::Requested.end_reason(), wire::EndReason::Stopped);
         assert_eq!(StopReason::Shutdown.end_reason(), wire::EndReason::Stopped);
@@ -279,7 +322,7 @@ mod tests {
         let e = ErrorMessage::event("unknown op x");
         assert_eq!(as_json(&e), json!({"ev": "error", "message": "unknown op x"}));
         let mut r = wire::WireReader::new();
-        let got = r.feed(&e.to_wire());
+        let got = r.feed(&e.to_wire().unwrap());
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].kind, wire::TYPE_CONTROL);
         let back: Event = serde_json::from_slice(&got[0].payload).unwrap();

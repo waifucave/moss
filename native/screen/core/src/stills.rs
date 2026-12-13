@@ -183,7 +183,7 @@ mod tests {
         let v: serde_json::Value = serde_json::from_slice(&cfg.payload).unwrap();
         assert_eq!(v["codec"], "jpeg");
         assert_eq!(v["codecString"], "jpeg");
-        let frame = StreamFrame::parse(&StreamFrame::frame(5, true, &[0xff, 0xd8])).unwrap();
+        let frame = StreamFrame::parse(&StreamFrame::frame(5, true, &[0xff, 0xd8]).unwrap()).unwrap();
         assert!(frame.key);
     }
 

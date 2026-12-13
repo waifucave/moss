@@ -8,23 +8,24 @@ pub const TYPE_VIDEO: u8 = 1;
 /// A video frame is at most 16 MiB plus its 16-byte header; the type byte makes it one more.
 pub const MAX_PAYLOAD: usize = 16 * 1024 * 1024 + 16;
 
-/// One wire message: the length, the type byte and the payload.
-pub fn encode(kind: u8, payload: &[u8]) -> Vec<u8> {
-    let n = u32::try_from(payload.len() + 1).unwrap_or(u32::MAX);
+/// One wire message: the length, the type byte and the payload. None when the length does not fit a u32 (such a message
+/// cannot be sent; a reader would refuse it long before).
+pub fn encode(kind: u8, payload: &[u8]) -> Option<Vec<u8>> {
+    let n = u32::try_from(payload.len().checked_add(1)?).ok()?;
     let mut out = Vec::with_capacity(5 + payload.len());
     out.extend_from_slice(&n.to_be_bytes());
     out.push(kind);
     out.extend_from_slice(payload);
-    out
+    Some(out)
 }
 
-/// A control message (an event, usually) as JSON.
-pub fn control<T: Serialize>(message: &T) -> Vec<u8> {
-    encode(TYPE_CONTROL, &serde_json::to_vec(message).unwrap_or_default())
+/// A control message (an event, usually) as JSON. None when it cannot be serialised or is too long.
+pub fn control<T: Serialize>(message: &T) -> Option<Vec<u8>> {
+    encode(TYPE_CONTROL, &serde_json::to_vec(message).ok()?)
 }
 
-/// One whole stream frame as a video message.
-pub fn video(stream_frame: &[u8]) -> Vec<u8> {
+/// One whole stream frame as a video message. None when it is too long.
+pub fn video(stream_frame: &[u8]) -> Option<Vec<u8>> {
     encode(TYPE_VIDEO, stream_frame)
 }
 
@@ -146,18 +147,25 @@ pub struct ParsedFrame {
 pub struct StreamFrame;
 
 impl StreamFrame {
-    pub fn encode(kind: u8, key: bool, timestamp_us: i64, payload: &[u8]) -> Vec<u8> {
+    /// None when the payload's length does not fit the header's u32.
+    pub fn encode(kind: u8, key: bool, timestamp_us: i64, payload: &[u8]) -> Option<Vec<u8>> {
         let mut out = Vec::with_capacity(HEADER_BYTES + payload.len());
         out.extend_from_slice(&[VERSION, kind, u8::from(key), 0]);
         out.extend_from_slice(&timestamp_us.to_be_bytes());
-        out.extend_from_slice(&u32::try_from(payload.len()).unwrap_or(u32::MAX).to_be_bytes());
+        out.extend_from_slice(&u32::try_from(payload.len()).ok()?.to_be_bytes());
         out.extend_from_slice(payload);
-        out
+        Some(out)
     }
 
     pub fn config(codec: StreamCodec, width: u32, height: u32, codec_string: &str) -> Vec<u8> {
         let json = ConfigJson { codec, width, height, codec_string: codec_string.to_string() };
-        Self::encode(KIND_CONFIG, false, 0, &serde_json::to_vec(&json).unwrap_or_default())
+        Self::small(KIND_CONFIG, &json)
+    }
+
+    /// A frame whose payload is a small JSON object, which always fits.
+    fn small<T: Serialize>(kind: u8, json: &T) -> Vec<u8> {
+        let payload = serde_json::to_vec(json).unwrap_or_default();
+        Self::encode(kind, false, 0, &payload).unwrap_or_default()
     }
 
     pub fn h264_config(width: u32, height: u32, codec_string: &str) -> Vec<u8> {
@@ -169,13 +177,14 @@ impl StreamFrame {
         Self::config(StreamCodec::Jpeg, width, height, "jpeg")
     }
 
-    pub fn frame(timestamp_us: i64, key: bool, payload: &[u8]) -> Vec<u8> {
+    /// None when the payload is too long for the header.
+    pub fn frame(timestamp_us: i64, key: bool, payload: &[u8]) -> Option<Vec<u8>> {
         Self::encode(KIND_FRAME, key, timestamp_us, payload)
     }
 
     pub fn ended(reason: EndReason, message: Option<&str>) -> Vec<u8> {
         let json = EndedJson { message: message.map(str::to_string), reason };
-        Self::encode(KIND_ENDED, false, 0, &serde_json::to_vec(&json).unwrap_or_default())
+        Self::small(KIND_ENDED, &json)
     }
 
     /// One whole frame; None when the version, the flags or the length are not right.
@@ -199,13 +208,13 @@ mod tests {
 
     #[test]
     fn encode_layout() {
-        assert_eq!(encode(1, &[9, 8, 7]), vec![0, 0, 0, 4, 1, 9, 8, 7]);
+        assert_eq!(encode(1, &[9, 8, 7]).unwrap(), vec![0, 0, 0, 4, 1, 9, 8, 7]);
     }
 
     #[test]
     fn reader_cuts_messages_from_any_pieces() {
-        let a = control(&json!({"op": "keyframe"}));
-        let b = video(&[1, 2, 3, 4, 5]);
+        let a = control(&json!({"op": "keyframe"})).unwrap();
+        let b = video(&[1, 2, 3, 4, 5]).unwrap();
         let all = [a.clone(), b, a].concat();
         for step in [1, 2, 3, 7, all.len()] {
             let mut r = WireReader::new();
@@ -232,7 +241,7 @@ mod tests {
         head.push(1);
         assert!(big.feed(&head).is_empty());
         assert!(big.failed());
-        assert!(big.feed(&control(&json!({"op": "stop"}))).is_empty());
+        assert!(big.feed(&control(&json!({"op": "stop"})).unwrap()).is_empty());
     }
 
     #[test]
@@ -245,7 +254,7 @@ mod tests {
 
     #[test]
     fn stream_frame_header_layout() {
-        let b = StreamFrame::frame(0x0102_0304_0506_0708, true, &[0xaa, 0xbb]);
+        let b = StreamFrame::frame(0x0102_0304_0506_0708, true, &[0xaa, 0xbb]).unwrap();
         assert_eq!(b[0..16], [1, 2, 1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 0, 2]);
         assert_eq!(b[16..], [0xaa, 0xbb]);
         let p = StreamFrame::parse(&b).unwrap();
@@ -257,7 +266,7 @@ mod tests {
 
     #[test]
     fn delta_frame_and_negative_timestamp() {
-        let b = StreamFrame::frame(-5, false, &[1]);
+        let b = StreamFrame::frame(-5, false, &[1]).unwrap();
         assert_eq!(b[2], 0);
         assert_eq!(StreamFrame::parse(&b).unwrap().timestamp_us, -5);
     }
@@ -294,7 +303,7 @@ mod tests {
 
     #[test]
     fn parse_refuses_bad_frames() {
-        let mut b = StreamFrame::frame(1, false, &[1, 2, 3]);
+        let mut b = StreamFrame::frame(1, false, &[1, 2, 3]).unwrap();
         assert!(StreamFrame::parse(&b[..b.len() - 1]).is_none());
         let mut longer = b.clone();
         longer.push(0);
@@ -309,7 +318,7 @@ mod tests {
 
     #[test]
     fn ack_frame_from_a_receiver_has_no_payload() {
-        let a = StreamFrame::encode(KIND_ACK, false, 777, &[]);
+        let a = StreamFrame::encode(KIND_ACK, false, 777, &[]).unwrap();
         assert_eq!(a.len(), 16);
         assert_eq!(StreamFrame::parse(&a).unwrap().timestamp_us, 777);
     }
