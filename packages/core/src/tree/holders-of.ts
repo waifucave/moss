@@ -6,17 +6,33 @@ import { ffiLib, ffiPtr as ptr } from "../platform/ffi";
 const RM_PROCESS_INFO = 668; // RM_UNIQUE_PROCESS (pid, start time: 12 bytes), name (256 wide), service (64 wide), 4 more DWORDs
 const ERROR_MORE_DATA = 234;
 
-/** `name (pid N)` for each program that holds `file` open, joined by ", "; "holder unknown" when Windows doesn't say (or off Windows). */
-export function holdersOfFile(file: string, platform: NodeJS.Platform = process.platform): string {
-  if (platform !== "win32") return "holder unknown";
+/** One program that holds a file open: its process id, and `name (pid N)` for a log line. */
+export interface FileHolder {
+  pid: number;
+  text: string;
+}
+
+/** The programs that hold `file` open; null when Windows doesn't say (or off Windows). */
+export function holdersOf(file: string, platform: NodeJS.Platform = process.platform): FileHolder[] | null {
+  if (platform !== "win32") return null;
   try {
-    return ask(file) ?? "holder unknown";
+    return ask(file);
   } catch {
-    return "holder unknown";
+    return null;
   }
 }
 
-function ask(file: string): string | null {
+/** Holders as one log text: each `name (pid N)` joined by ", "; "holder unknown" when there are none to name. */
+export function holdersText(holders: readonly FileHolder[] | null): string {
+  return holders === null || holders.length === 0 ? "holder unknown" : holders.map((h) => h.text).join(", ");
+}
+
+/** `name (pid N)` for each program that holds `file` open, joined by ", "; "holder unknown" when Windows doesn't say (or off Windows). */
+export function holdersOfFile(file: string, platform: NodeJS.Platform = process.platform): string {
+  return holdersText(holdersOf(file, platform));
+}
+
+function ask(file: string): FileHolder[] | null {
   const rm = ffiLib("tree-restart-manager", "rstrtmgr.dll", {
     RmStartSession: { args: ["ptr", "u32", "ptr"], returns: "u32" },
     RmRegisterResources: { args: ["u32", "u32", "ptr", "u32", "ptr", "u32", "ptr"], returns: "u32" },
@@ -49,15 +65,15 @@ function ask(file: string): string | null {
     if (rc !== 0) return null;
     const n = Math.min(have.readUInt32LE(0), infos.length / RM_PROCESS_INFO);
     if (n === 0) return null;
-    const out: string[] = [];
+    const out: FileHolder[] = [];
     for (let i = 0; i < n; i++) {
       const at = i * RM_PROCESS_INFO;
       const pid = infos.readUInt32LE(at);
       const app = infos.subarray(at + 12, at + 12 + 512).toString("utf16le").split("\0")[0] ?? "";
       const exe = k ? imageName(k, pid) : "";
-      out.push(`${exe !== "" ? exe : app !== "" ? app : "a program"}${exe !== "" && app !== "" ? ` "${app}"` : ""} (pid ${pid})`);
+      out.push({ pid, text: `${exe !== "" ? exe : app !== "" ? app : "a program"}${exe !== "" && app !== "" ? ` "${app}"` : ""} (pid ${pid})` });
     }
-    return out.join(", ");
+    return out;
   } finally {
     rm.RmEndSession!(id);
   }
