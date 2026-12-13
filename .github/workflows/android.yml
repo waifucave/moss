@@ -7,9 +7,9 @@ name: Android apps
 on:
   push:
     branches: ["lane-int/**", "lane/an-**"]
-    paths: ["apps/android/**", ".github/workflows/android.yml", "plugins/moss/plugins/conversation/openui-spec.json"]
+    paths: ["apps/android/**", ".github/workflows/android.yml", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json"]
   pull_request:
-    paths: ["apps/android/**", ".github/workflows/android.yml", "plugins/moss/plugins/conversation/openui-spec.json"]
+    paths: ["apps/android/**", ".github/workflows/android.yml", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json"]
   workflow_dispatch:
     inputs:
       print_pictures:
