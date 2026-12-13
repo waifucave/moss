@@ -185,7 +185,17 @@ describe("the Plugins page", () => {
     expect(fill.querySelector("[data-setting=permission]")?.textContent).not.toContain("Off");
     expect(fillAvail.getAttribute("aria-label")).toBe("Fill: bots get it");
     expect(fill.querySelector("[data-setting=permission]")?.getAttribute("aria-label")).toBe("Fill: when a bot uses it");
-    expect(r.container.querySelector(".ma2-legend")?.textContent).toContain("Always block refuses every use while the tool stays in sight");
+    // The same words as MOSS Code's Settings (Tools), word for word.
+    const legend = r.container.querySelector(".ma2-legend")?.textContent ?? "";
+    for (const words of [
+      "Off hides a tool and refuses calls to it, On demand lets bots look it up when they need it, Always on gives it to them from the start.",
+      "The plugin's own choice is marked default.",
+      "Always allow runs a tool without asking, Ask follows your computer's level, Always block refuses every use, and the bot is told.",
+      "This holds for every bot on this computer.",
+      "A tool that only reads may run without a card at Ask.",
+      "An always-allowed tool also runs in routines, and after its plugin is updated or edited.",
+    ]) expect(legend).toContain(words);
+    expect(legend).not.toContain("while the tool stays in sight");
 
     await act(async () => { fireEvent.click(fillAvail.querySelector("[data-value=always]")!); });
     await until(() => callsOf(e, "tool.setAvailability").length === 1);

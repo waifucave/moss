@@ -155,6 +155,8 @@ function ToolsPage({ tools, onSet, onSetAvailability, onTakeBack, item }: { tool
       <h3 className="cl-settings__subhead">{S.toolsTitle}</h3>
       {tools.plugins.some((p) => p.tools.some((t) => t.availability !== undefined)) && <p className="cl-settings__note">{S.toolsOfferedDetail}</p>}
       <p className="cl-settings__note">{S.toolsDetail}</p>
+      <p className="cl-settings__note">{S.toolsReadsDetail}</p>
+      <p className="cl-settings__note">{S.toolsAlwaysDetail}</p>
       {tools.plugins.length === 0 && <p className="cl-settings__note">{S.toolsNone}</p>}
       {tools.plugins.map((p) => {
         const every = p.tools.every((t) => t.permission === p.tools[0]!.permission) ? p.tools[0]!.permission : undefined;
