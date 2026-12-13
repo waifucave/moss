@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { placeLine } from "../src/main/card-place";
+import { placeLine, pressRefusal } from "../src/main/card-place";
 import { KEEP, REDUCE, fileLine } from "../src/main/file-log";
 import { isKnownTreeMethod, loggedMethod } from "../src/main/ui/tree-calls";
 import { COMPONENT_CALLS } from "@waifucave/moss-plugin-sdk";
@@ -142,7 +142,11 @@ const KEPT: string[] = [
   "sealed: answer refused (the button was covered or not shown at the press)",
   "sealed: answer refused (no visibility report came with the press (another press))",
   "sealed: answer refused (no visibility report came with the press)",
-  "sealed: answer refused (a press on the island for a card the router placed in the window)",
+  "sealed: answer refused (a press from MOSS Code's window for a card the router placed on the island)",
+  "sealed: answer refused (a press from MOSS Code's window for a card the router placed nowhere on this computer (no window of MOSS's is in front))",
+  "sealed: answer refused (a press from the island for a card the router placed in MOSS Code's window, its conversation)",
+  "sealed: answer refused (a press from MOSS Code's own card for a card the router placed in MOSS's window, its own card)",
+  "sealed: answer refused (a press from the island for a card the router has not placed yet)",
   "sealed: answer refused (a press from a window that has closed)",
   "sealed: answer refused (computer use acting)",
   "sealed: refusing a sealed load (no channel)",
@@ -378,6 +382,14 @@ describe("what MOSS Code writes to its log file", () => {
         expect([moved.startsWith("card: a card moved to the "), moved.includes(CARD)]).toEqual([true, false]);
       }
     }
+    // A refused press names the card's real place (`pressRefusal`): every line it can build is kept whole, so the file says where the card was.
+    const placements = [undefined, { kind: "island" }, { kind: "elsewhere" }, ...(["code", "moss"] as const).flatMap((program) => (["conversation", "strip"] as const).map((kind) => ({ kind, program, window: "main" })))] as const;
+    for (const from of ["island", "window", "fallback"] as const) {
+      for (const placed of placements) {
+        const { log } = pressRefusal(from, placed as never);
+        expect(fileLine(log)).toBe(log);
+      }
+    }
     const counter = ipcLine({ seconds: 5, in: new Map([["props", 40], ["size", 20]]), out: new Map([["props", 15]]) } as never, [{ type: "Browser", percent: 4.1 }, { type: "Tab", percent: 2 }]);
     expect(fileLine(counter)).toBe(counter);
     // The busiest shapes the counter can say: six long channel names a side and many process types are still kept whole.
@@ -412,13 +424,13 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "index.ts": 186, "overlap.ts": 1, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "index.ts": 185, "overlap.ts": 1, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 17, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 13, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });
     // Built elsewhere, each shaped by code that is in the lists above or reduced to its source word: the ternaries of answer-key.ts and the
-    // audio line, `placeLine` (card-place.ts), the ipc counter's `ipcLine`, the xvfb line (`visibleXvfb.line`, classed in file-log.ts), and the pass-throughs of one `log` into another module.
-    expect(dynamic).toEqual({ "answer-key.ts": 1, "index.ts": 8, "ui/ipc-stats.ts": 1 });
+    // audio line, `placeLine` and a refused press's `pressRefusal` (card-place.ts), the ipc counter's `ipcLine`, the xvfb line (`visibleXvfb.line`, classed in file-log.ts), and the pass-throughs of one `log` into another module.
+    expect(dynamic).toEqual({ "answer-key.ts": 1, "index.ts": 9, "ui/ipc-stats.ts": 1 });
   });
 
   // The release and updater code is shared with MOSS (packages/app-release) and logs through the app's `log`, so its lines are classed here too.
