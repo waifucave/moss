@@ -151,52 +151,53 @@ const buttonFor = (text, names) => {
 const displayOf = (text) => text.split("\\n").map((line) => line.match(/^\\s*\\d+ text\\b(.*)$/)).filter(Boolean).map((m) => m[1].replace(/[\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]/g, "").trim());
 const out = { steps: [] };
 let st = "";
+// (the runtime keeps a name declared at the start of a line, so the body of this block is indented)
 try {
-const listed = (await cua.listApps()).find((a) => a.id === "com.apple.calculator");
-out.runningBefore = listed ? listed.isRunning : "unlisted";
-const calc = await cua.getApp("Calculator");
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const hasWindow = (text) => /^\\s*\\d+ standard window\\b/m.test(text);
-let first = null;
-let attempts = 0;
-let lastError = "";
-while (attempts < 10 && !(first && hasWindow(first.state))) {
-  if (attempts > 0) await pause(1000);
-  attempts += 1;
-  try { first = await calc.getAXStateAndScreenshot({ disableDiffing: true, emit: false }); }
-  catch (error) { lastError = String(error && error.message ? error.message : error); }
-}
-out.readAttempts = attempts;
-out.firstReadError = lastError;
-if (first === null || !hasWindow(first.state)) throw new Error("Calculator's window was not in the element list after " + attempts + " reads (one per second): " + lastError);
-st = first.state;
-out.shotBytes = first.screenshot ? first.screenshot.length : 0;
-out.treeChars = st.length;
-out.buttons = (st.match(/^\\s*\\d+ button\\b/gm) || []).length;
-out.displayBefore = displayOf(st);
-const press = async (label, names) => {
-  const index = buttonFor(st, names);
-  if (index === null) { out.steps.push(label + ": no such button in the list"); return false; }
-  try { await calc.click(index); }
-  catch (error) {
-    out.steps.push(label + ": click refused (" + String(error && error.message ? error.message : error) + "), reading the window again");
-    await pause(1000);
-    st = await calc.getAXState({ disableDiffing: true, emit: false });
-    const again = buttonFor(st, names);
-    if (again === null) return false;
-    await calc.click(again);
+  const listed = (await cua.listApps()).find((a) => a.id === "com.apple.calculator");
+  out.runningBefore = listed ? listed.isRunning : "unlisted";
+  const calc = await cua.getApp("Calculator");
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const hasWindow = (text) => /^\\s*\\d+ standard window\\b/m.test(text);
+  let first = null;
+  let attempts = 0;
+  let lastError = "";
+  while (attempts < 10 && !(first && hasWindow(first.state))) {
+    if (attempts > 0) await pause(1000);
+    attempts += 1;
+    try { first = await calc.getAXStateAndScreenshot({ disableDiffing: true, emit: false }); }
+    catch (error) { lastError = String(error && error.message ? error.message : error); }
   }
-  st = await calc.getAXState({ disableDiffing: true, emit: false });
-  out.steps.push(label + ": clicked element " + index);
-  return true;
-};
-await press("clear", ["clear", "all-clear", "ac"]);
-await press("7", ["7", "seven"]);
-await press("+", ["+", "add", "plus"]);
-await press("5", ["5", "five"]);
-await press("=", ["=", "equals"]);
-out.displayAfter = displayOf(st);
-out.twelve = out.displayAfter.some((d) => tokensOf(d).includes("12"));
+  out.readAttempts = attempts;
+  out.firstReadError = lastError;
+  if (first === null || !hasWindow(first.state)) throw new Error("Calculator's window was not in the element list after " + attempts + " reads (one per second): " + lastError);
+  st = first.state;
+  out.shotBytes = first.screenshot ? first.screenshot.length : 0;
+  out.treeChars = st.length;
+  out.buttons = (st.match(/^\\s*\\d+ button\\b/gm) || []).length;
+  out.displayBefore = displayOf(st);
+  const press = async (label, names) => {
+    const index = buttonFor(st, names);
+    if (index === null) { out.steps.push(label + ": no such button in the list"); return false; }
+    try { await calc.click(index); }
+    catch (error) {
+      out.steps.push(label + ": click refused (" + String(error && error.message ? error.message : error) + "), reading the window again");
+      await pause(1000);
+      st = await calc.getAXState({ disableDiffing: true, emit: false });
+      const again = buttonFor(st, names);
+      if (again === null) return false;
+      await calc.click(again);
+    }
+    st = await calc.getAXState({ disableDiffing: true, emit: false });
+    out.steps.push(label + ": clicked element " + index);
+    return true;
+  };
+  await press("clear", ["clear", "all-clear", "ac"]);
+  await press("7", ["7", "seven"]);
+  await press("+", ["+", "add", "plus"]);
+  await press("5", ["5", "five"]);
+  await press("=", ["=", "equals"]);
+  out.displayAfter = displayOf(st);
+  out.twelve = out.displayAfter.some((d) => tokensOf(d).includes("12"));
 } catch (error) {
   out.error = String(error && error.message ? error.message : error);
 }
