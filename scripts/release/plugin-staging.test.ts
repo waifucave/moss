@@ -7,7 +7,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { buildBundledPlugins } from "./bundled-plugins";
-import { botCodeSourceProblems, BUILD_FILE, FETCH_STAMP, parseBuildFile, unpackFetched, fetchDeclared, type FetchDecl } from "./plugin-staging";
+import { botCodeSourceProblems, BUILD_FILE, FETCH_STAMP, parseBuildFile, unpackFetched, fetchDeclared, tarProgram, type FetchDecl } from "./plugin-staging";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
@@ -246,4 +246,16 @@ describe("the bundled build stages each plugin's declarations for its target", (
       expect([target, modeOf(join(out, "moss/plugins/media/bin/ffmpeg/ffmpeg")), modeOf(join(out, "moss/plugins/media/bin/ffmpeg/ffprobe"))]).toEqual([target, 0o755, 0o755]);
     }
   }, 60_000);
+});
+
+describe("tarProgram", () => {
+  test("Windows runs its own bsdtar by full path: SystemRoot, then windir, then C:\\Windows", () => {
+    expect(tarProgram("win32", { SystemRoot: "C:\\Windows" })).toBe("C:\\Windows\\System32\\tar.exe");
+    expect(tarProgram("win32", { windir: "D:\\Win" })).toBe("D:\\Win\\System32\\tar.exe");
+    expect(tarProgram("win32", {})).toBe("C:\\Windows\\System32\\tar.exe");
+  });
+  test("elsewhere it is tar", () => {
+    expect(tarProgram("darwin", { SystemRoot: "C:\\Windows" })).toBe("tar");
+    expect(tarProgram("linux", {})).toBe("tar");
+  });
 });

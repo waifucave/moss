@@ -24,7 +24,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, win32 } from "node:path";
 import { parseJsonc } from "../../packages/plugin-sdk/src/jsonc";
 import type { ShipTarget, StagedFolder } from "../../packages/core/src/registry/ship";
 
@@ -230,8 +230,17 @@ export async function downloadPinned(decl: Pick<FetchDecl, "url" | "sha256">, ge
   return bytes;
 }
 
+/**
+ * The tar to run. Windows' own bsdtar by full path: under a bash on the PATH (CI's) `tar` is GNU tar, which reads
+ * `D:\…` as host:path. bsdtar takes drive-letter paths for the archive and `-C`. Elsewhere it is `tar`.
+ */
+export function tarProgram(platform: string = process.platform, env: Record<string, string | undefined> = process.env): string {
+  if (platform !== "win32") return "tar";
+  return win32.join(env.SystemRoot ?? env.windir ?? "C:\\Windows", "System32", "tar.exe");
+}
+
 function tar(args: string[], input: Uint8Array): void {
-  const r = spawnSync("tar", args, { input, maxBuffer: 512 * 1024 * 1024 });
+  const r = spawnSync(tarProgram(), args, { input, maxBuffer: 512 * 1024 * 1024 });
   if (r.error) throw r.error;
   if (r.status !== 0) throw new Error(`tar ${args.join(" ")} failed (${r.status}): ${String(r.stderr).trim()}`);
 }
@@ -257,7 +266,7 @@ export function unpackFetched(bytes: Uint8Array, decl: FetchDecl, dest: string, 
         // bsdtar reads a zip (macOS, Windows); GNU tar doesn't, so Linux uses unzip.
         const file = join(work, "archive.zip");
         writeFileSync(file, bytes);
-        const r = process.platform === "linux" ? spawnSync("unzip", ["-q", file, "-d", raw]) : spawnSync("tar", ["-xf", file, "-C", raw]);
+        const r = process.platform === "linux" ? spawnSync("unzip", ["-q", file, "-d", raw]) : spawnSync(tarProgram(), ["-xf", file, "-C", raw]);
         if (r.error) throw r.error;
         if (r.status !== 0) throw new Error(`the zip didn't unpack (${r.status}): ${String(r.stderr).trim()}`);
       } else tar([o.tar === true ? "-xf" : "-xzf", "-", "-C", raw], bytes);
