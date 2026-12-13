@@ -70,11 +70,14 @@ export const SRT_WIN_IDENTIFIER = { dist: "com.waifucave.moss.core.srt-win", dev
  *  copies it to the protected folder. Not our signature to check: the identifier is the set's shape. */
 export const WINFSP_IDENTIFIER = { dist: "com.waifucave.moss.core.winfsp", dev: "com.waifucave.moss.core.winfsp.dev" } as const;
 
+/** One entry of the set beside the engine: a file, or (`folder`, macOS's only) a signed app bundle placed as a folder. */
+export interface SidecarSpec { file: string; identifier: { readonly dist: string; readonly dev: string }; optional?: true; folder?: true }
+
 /** The files a MOSS app bundle ships in its `daemon/` folder besides `moss-core`, each with the identifier it is signed
  *  under (dist, dev): the set the engine copy places beside the engine (`update/engine-copy.ts`) and the set
  *  `scripts/try/verify.sh` holds a build's `Resources/daemon/` to. The process holder is macOS's alone, the terminal's
  *  pseudo-console helper Windows'. `.exe` names on Windows. A file that is in the bundle and not here is a file the copy would not place: the verify check says so. */
-export function engineSidecars(platform: NodeJS.Platform = process.platform): { file: string; identifier: { readonly dist: string; readonly dev: string }; optional?: true }[] {
+export function engineSidecars(platform: NodeJS.Platform = process.platform): SidecarSpec[] {
   const exe = platform === "win32" ? ".exe" : "";
   return [
     { file: `${PLUGIN_BUN_FILE}${exe}`, identifier: PLUGIN_BUN_IDENTIFIER },

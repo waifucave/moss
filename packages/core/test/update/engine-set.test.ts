@@ -2,14 +2,15 @@
 // (`engineSidecars`: plugin Bun, link sidecar, on macOS the process holder) and the bundled tree, staged, checked and swapped
 // so a half-placed set is never what runs. Temp homes and stand-in files only; no engine is started.
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { FakeClock } from "../../src/contracts/fakes/clock";
-import { engineSidecars } from "../../src/bundled-identities";
+import { engineSidecars, type SidecarSpec } from "../../src/bundled-identities";
 import { WINFSP_PIN } from "../../src/mount/winfsp-pin";
-import { compareBuilds, engineBinaryPath, engineVersionEnv, engineSidecarPaths, installedSetProblem, isNewerCopy, isSameCopy, locateEngineIn, placeEngine, readEngineMarker, verifyBundleEngine, verifyStagedEngine, verifyStagedSidecar, type CopyPolicy } from "../../src/update/engine-copy";
+import { compareBuilds, engineBinaryPath, engineVersionEnv, engineSidecarPaths, installedSetProblem, isNewerCopy, isSameCopy, locateEngineIn, placeEngine, readEngineMarker, sidecarCopyRequirement, verifyBundleEngine, verifyStagedEngine, verifyStagedSidecar, type CopyPolicy } from "../../src/update/engine-copy";
 import { EngineReleaseHome } from "../../src/update/release-home";
+import { SCREEN, SCREEN_NAME, SCREEN_OPTIONAL, writeFolderEntry } from "./fixtures/folder-entry";
 import { writeSidecars } from "./fixtures/sidecars";
 
 const root = mkdtempSync(join(tmpdir(), "moss-ei-set-"));
@@ -454,5 +455,302 @@ describe("which copy replaces which", () => {
         expect(readEngineMarker(t.home)).toMatchObject({ release: best!.release, ...(best!.build ? { build: best!.build } : {}) });
       }
     }
+  });
+});
+
+// ---- a folder entry: a signed app bundle beside the engine (macOS's only; no entry of engineSidecars is one yet, so the spec list is given) ----
+
+const specsFor = (platform: NodeJS.Platform, ...extra: SidecarSpec[]): SidecarSpec[] => [...engineSidecars(platform), ...extra];
+const daemonOf = (home: string): string => join(home, "bin", "daemon");
+const screenIn = (home: string): string => join(daemonOf(home), SCREEN_NAME);
+const screenTag = (folder: string): string => read(join(folder, "Contents", "Info.plist")).trim();
+/** A bundle of `platform`'s layout that also carries the folder entry (unless `withFolder` is false). */
+function folderBundle(release: string, tag: string, platform: NodeJS.Platform = "darwin", withFolder = true): string {
+  const dir = bundle(release, tag, platform);
+  if (withFolder) writeFolderEntry(dirname(locateEngineIn(dir, platform)!.binary), tag);
+  return dir;
+}
+const folderOf = (dir: string, platform: NodeJS.Platform = "darwin"): string => join(dirname(locateEngineIn(dir, platform)!.binary), SCREEN_NAME);
+/** `place`, with the spec list handed in: the source names every spec's file beside the engine, the way the app's own caller would. */
+function placeWith(home: string, dir: string, copy: { release: string; build?: string }, specs: readonly SidecarSpec[], platform: NodeJS.Platform = "darwin", verify?: { engine?: (s: string) => void; sidecar?: (s: string, f: string) => void }): void {
+  const src = locateEngineIn(dir, platform)!;
+  const sidecars = specs.map((s) => join(dirname(src.binary), s.file));
+  placeEngine(home, { ...src, sidecars, specs, root: dir }, { ...copy, from: dir }, platform, verify?.engine, verify?.sidecar);
+}
+const posix = process.platform !== "win32";
+
+describe("a folder entry beside the engine", () => {
+  const snapshot = (home: string) => ({ set: setOf(home, "darwin"), folder: existsSync(screenIn(home)) ? screenTag(screenIn(home)) : undefined, marker: readEngineMarker(home) });
+
+  test("the seam: the list defaults to engineSidecars and can be given; the requirement is asked through the list too", () => {
+    const a = homeOf(), b = homeOf(), c = homeOf();
+    place(a, bundle("1.0.0", "a", "darwin"), { release: "1.0.0" }, "darwin");
+    placeWith(b, bundle("1.0.0", "a", "darwin"), { release: "1.0.0" }, specsFor("darwin"));
+    expect(tagsOf(b, "darwin")).toEqual(tagsOf(a, "darwin"));
+    expect(ls(daemonOf(b)).sort()).toEqual(ls(daemonOf(a)).sort());
+    // With no list the folder in a bundle is not a thing the copy knows: it is not placed.
+    place(c, folderBundle("1.0.0", "a"), { release: "1.0.0" }, "darwin");
+    expect(existsSync(screenIn(c))).toBe(false);
+    // Through the list the folder entry has its own identifier's requirement; without it the name is a stranger.
+    expect(sidecarCopyRequirement("dist", true, SCREEN_NAME, "darwin", specsFor("darwin", SCREEN))).toContain('identifier "com.waifucave.moss.core.screen"');
+    expect(sidecarCopyRequirement("dev", false, SCREEN_NAME, "darwin", specsFor("darwin", SCREEN))).toContain('identifier "com.waifucave.moss.core.screen.dev"');
+    expect(() => sidecarCopyRequirement("dist", true, SCREEN_NAME, "darwin")).toThrow("isn't one of the files");
+    // The policy carries the list to the staged check and to the installed-set check.
+    const asked: string[] = [];
+    const p = policy({ specs: specsFor("darwin", SCREEN), check: (path, req) => { asked.push(`${path.split("/").at(-1)}|${/identifier "([^"]+)"/.exec(req)![1]}`); return true; } });
+    verifyStagedSidecar("/x/MOSS Screen.app.new", SCREEN_NAME, p);
+    expect(asked).toEqual(["MOSS Screen.app.new|com.waifucave.moss.core.screen"]);
+    expect(() => verifyStagedSidecar("/x/MOSS Screen.app.new", SCREEN_NAME, policy())).toThrow("isn't one of the files");
+  });
+
+  test("folder entries are macOS's only: another OS's copy refuses a list that holds one, before anything is staged", () => {
+    for (const platform of ["win32", "linux"] as const) {
+      for (const spec of [SCREEN, SCREEN_OPTIONAL]) {
+        const home = homeOf();
+        expect(() => placeWith(home, folderBundle("1.0.0", "a", platform), { release: "1.0.0" }, specsFor(platform, spec), platform)).toThrow("folder entries are macOS's only");
+        expect(existsSync(join(home, "bin"))).toBe(false);
+        // Even a bundle that doesn't carry it.
+        expect(() => placeWith(home, folderBundle("1.0.0", "a", platform, false), { release: "1.0.0" }, specsFor(platform, spec), platform)).toThrow("folder entries are macOS's only");
+        expect(existsSync(join(home, "bin"))).toBe(false);
+      }
+    }
+  });
+
+  test("source rules: a folder, not a file or a link, beside the engine under its own name; a required one missing is refused, an optional one skipped", () => {
+    const home = homeOf();
+    const specs = specsFor("darwin", SCREEN);
+    placeWith(home, folderBundle("1.0.0", "old"), { release: "1.0.0" }, specs);
+    const was = snapshot(home);
+    // A file where a folder is listed.
+    const file = bundle("1.1.0", "new", "darwin");
+    writeFileSync(folderOf(file), "not a folder");
+    expect(() => placeWith(home, file, { release: "1.1.0" }, specs)).toThrow("MOSS Screen.app is not a folder");
+    // A folder where a file is listed.
+    expect(() => placeWith(home, folderBundle("1.1.0", "new"), { release: "1.1.0" }, specsFor("darwin", { file: SCREEN_NAME, identifier: SCREEN.identifier }))).toThrow("MOSS Screen.app is not a file");
+    // A link at the entry: to another folder of the bundle, and to one outside it.
+    if (posix) {
+      const inside = bundle("1.1.0", "new", "darwin");
+      writeFolderEntry(dirname(locateEngineIn(inside, "darwin")!.binary), "other", "Other.app");
+      symlinkSync(join(dirname(locateEngineIn(inside, "darwin")!.binary), "Other.app"), folderOf(inside));
+      expect(() => placeWith(home, inside, { release: "1.1.0" }, specs)).toThrow("MOSS Screen.app");
+      const outside = join(root, `outside${n++}`);
+      writeFolderEntry(outside, "planted", SCREEN_NAME);
+      const out = bundle("1.1.0", "new", "darwin");
+      symlinkSync(join(outside, SCREEN_NAME), folderOf(out));
+      expect(() => placeWith(home, out, { release: "1.1.0" }, specs)).toThrow("MOSS Screen.app");
+    }
+    // A required one missing.
+    expect(() => placeWith(home, bundle("1.1.0", "new", "darwin"), { release: "1.1.0" }, specs)).toThrow("MOSS Screen.app is missing from the bundle");
+    expect(snapshot(home)).toEqual(was);
+    expect(leftovers(home)).toEqual([]);
+    // An optional one missing is skipped: the rest of the set is placed.
+    placeWith(home, bundle("1.2.0", "newer", "darwin"), { release: "1.2.0" }, specsFor("darwin", SCREEN_OPTIONAL));
+    expect(tagsOf(home, "darwin")).toEqual(Array(6).fill("newer"));
+    expect(readEngineMarker(home)).toMatchObject({ release: "1.2.0" });
+  });
+
+  test("a link inside the folder that leads outside it refuses the copy, naming it, before anything is copied; one that stays inside is copied as it is", () => {
+    if (!posix) return;
+    const specs = specsFor("darwin", SCREEN);
+    const outsideFile = join(root, `outside${n++}`);
+    writeFileSync(outsideFile, "planted");
+    for (const [name, target] of [["abs-out", outsideFile], ["rel-out", join("..", "..", "moss-core")]] as const) {
+      const home = homeOf();
+      const dir = folderBundle("1.0.0", "a");
+      symlinkSync(target, join(folderOf(dir), "Contents", name));
+      expect(() => placeWith(home, dir, { release: "1.0.0" }, specs)).toThrow(name);
+      expect(existsSync(join(home, "bin"))).toBe(false);
+    }
+    // A link to a folder that leads out through another link of the folder.
+    const outsideDir = join(root, `outside${n++}`);
+    mkdirSync(outsideDir);
+    const chained = folderBundle("1.0.0", "a");
+    symlinkSync(outsideDir, join(folderOf(chained), "Contents", "hop"));
+    symlinkSync(join("hop", "x"), join(folderOf(chained), "Contents", "via-hop"));
+    expect(() => placeWith(homeOf(), chained, { release: "1.0.0" }, specs)).toThrow(/hop/);
+    // Inside links are allowed and kept verbatim.
+    const home = homeOf();
+    const ok = folderBundle("1.0.0", "a");
+    symlinkSync("x", join(folderOf(ok), "Contents", "MacOS", "y"));
+    symlinkSync(join("MacOS"), join(folderOf(ok), "Contents", "Alias"));
+    placeWith(home, ok, { release: "1.0.0" }, specs);
+    expect(lstatSync(join(screenIn(home), "Contents", "MacOS", "y")).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(join(screenIn(home), "Contents", "MacOS", "y"))).toBe("x");
+    expect(readlinkSync(join(screenIn(home), "Contents", "Alias"))).toBe("MacOS");
+    expect(leftovers(home)).toEqual([]);
+  });
+
+  test("staging: the folder is copied whole with its file modes, and its check is asked of the STAGED folder; a refusal leaves the installed set", () => {
+    const specs = specsFor("darwin", SCREEN);
+    const home = homeOf();
+    const seen: string[] = [];
+    const sidecar = (s: string, f: string): void => {
+      if (f !== SCREEN_NAME) return;
+      const exec = posix ? (lstatSync(join(s, "Contents", "MacOS", "x")).mode & 0o111) !== 0 : true;
+      seen.push(`${s}|${screenTag(s)}|${exec}`);
+    };
+    placeWith(home, folderBundle("1.0.0", "a"), { release: "1.0.0" }, specs, "darwin", { sidecar });
+    expect(seen).toEqual([`${screenIn(home)}.new|a|true`]);
+    expect(screenTag(screenIn(home))).toBe("a");
+    expect(read(join(screenIn(home), "Contents", "MacOS", "x"))).toContain("# a");
+    if (posix) expect(lstatSync(join(screenIn(home), "Contents", "MacOS", "x")).mode & 0o111).not.toBe(0);
+    expect(tagsOf(home, "darwin")).toEqual(Array(6).fill("a"));
+    expect(leftovers(home)).toEqual([]);
+    // A refusal on the folder: every .new is cleared and the installed set, folder included, stays.
+    const was = snapshot(home);
+    expect(() => placeWith(home, folderBundle("1.1.0", "b"), { release: "1.1.0" }, specs, "darwin", { sidecar: (_s, f) => { if (f === SCREEN_NAME) throw new Error("MOSS Screen.app's code signature isn't MOSS's"); } })).toThrow("MOSS Screen.app's code signature");
+    expect(snapshot(home)).toEqual(was);
+    expect(leftovers(home)).toEqual([]);
+    expect(existsSync(`${screenIn(home)}.old`)).toBe(false);
+  });
+
+  test("on macOS the staged folder is asked its own identifier's requirement, in the copy's pre-check as well", () => {
+    const specs = specsFor("darwin", SCREEN);
+    const home = homeOf();
+    mkdirSync(join(home, "bin"), { recursive: true });
+    const asked: string[] = [];
+    const p = policy({ specs, versionOf: () => "moss 1.1.0", check: (path, req) => { asked.push(`${path.split("/").at(-1)}|${/identifier "([^"]+)"/.exec(req)![1]}`); return true; } });
+    verifyBundleEngine(home, folderBundle("1.1.0", "n"), "1.1.0", p);
+    expect(asked).toContain("MOSS Screen.app|com.waifucave.moss.core.screen");
+    expect(asked).toContain("moss-core|com.waifucave.moss.core");
+    expect(() => verifyBundleEngine(home, folderBundle("1.1.0", "n"), "1.1.0", { ...p, check: (path) => !path.endsWith(SCREEN_NAME) })).toThrow("MOSS Screen.app's code signature isn't MOSS's");
+    expect(() => verifyBundleEngine(home, bundle("1.1.0", "n", "darwin"), "1.1.0", p)).toThrow("MOSS Screen.app is missing from the bundle");
+    expect(leftovers(home)).toEqual([]);
+    // Through placeEngine the same policy's check is what the staged folder meets.
+    const wired = policy({ specs, check: (path, req) => { asked.push(`placed:${path.split("/").at(-1)}|${/identifier "([^"]+)"/.exec(req)![1]}`); return true; } });
+    placeWith(homeOf(), folderBundle("1.0.0", "a"), { release: "1.0.0" }, specs, "darwin", { sidecar: (s, f) => verifyStagedSidecar(s, f, wired) });
+    expect(asked).toContain("placed:MOSS Screen.app.new|com.waifucave.moss.core.screen");
+  });
+
+  test("the folder swaps with the set and its old copy is kept as .old; a swap that fails later puts the old folder back", () => {
+    const specs = specsFor("darwin", SCREEN);
+    const home = homeOf();
+    placeWith(home, folderBundle("1.0.0", "old"), { release: "1.0.0", build: "1" }, specs);
+    placeWith(home, folderBundle("1.1.0", "new"), { release: "1.1.0", build: "1" }, specs);
+    expect(screenTag(screenIn(home))).toBe("new");
+    expect(tagsOf(home, "darwin")).toEqual(Array(6).fill("new"));
+    expect(screenTag(`${screenIn(home)}.old`)).toBe("old");
+    expect(read(join(`${screenIn(home)}.old`, "Contents", "MacOS", "x"))).toContain("# old");
+    expect(readEngineMarker(home)).toMatchObject({ release: "1.1.0" });
+    // The marker is the last write: an obstacle at its temp file fails it with the folder already swapped.
+    placeWith(home, folderBundle("1.2.0", "third"), { release: "1.2.0", build: "1" }, specs);
+    expect(screenTag(`${screenIn(home)}.old`)).toBe("new");
+    const was = snapshot(home);
+    mkdirSync(join(home, "bin", `engine.json.${process.pid}.tmp`));
+    expect(() => placeWith(home, folderBundle("1.3.0", "fourth"), { release: "1.3.0", build: "1" }, specs)).toThrow();
+    expect(snapshot(home)).toEqual(was);
+    expect(screenTag(screenIn(home))).toBe("third");
+    expect(existsSync(`${screenIn(home)}.old`)).toBe(false);
+    expect(leftovers(home)).toEqual([]);
+    rmSync(join(home, "bin", `engine.json.${process.pid}.tmp`), { recursive: true });
+    placeWith(home, folderBundle("1.3.0", "fourth"), { release: "1.3.0", build: "1" }, specs);
+    expect(screenTag(screenIn(home))).toBe("fourth");
+  });
+
+  test("a first install that fails after the folder was swapped in leaves no folder behind", () => {
+    const home = homeOf();
+    mkdirSync(join(home, "bin", `engine.json.${process.pid}.tmp`), { recursive: true });
+    expect(() => placeWith(home, folderBundle("1.0.0", "a"), { release: "1.0.0" }, specsFor("darwin", SCREEN))).toThrow();
+    expect(existsSync(screenIn(home))).toBe(false);
+    expect(existsSync(`${screenIn(home)}.old`)).toBe(false);
+    expect(leftovers(home)).toEqual([]);
+  });
+
+  test("leftovers of the folder are removed whole before staging: a stale non-empty .new or .old never reaches the placed folder", () => {
+    const specs = specsFor("darwin", SCREEN);
+    const home = homeOf();
+    const stale = (): void => {
+      for (const suffix of [".new", ".old"]) {
+        mkdirSync(join(`${screenIn(home)}${suffix}`, "deep", "er"), { recursive: true });
+        writeFileSync(join(`${screenIn(home)}${suffix}`, "deep", "er", "junk"), "stale");
+        writeFileSync(join(`${screenIn(home)}${suffix}`, "Contents-junk"), "stale");
+      }
+    };
+    mkdirSync(daemonOf(home), { recursive: true });
+    stale();
+    placeWith(home, folderBundle("1.0.0", "a"), { release: "1.0.0" }, specs);
+    expect(existsSync(`${screenIn(home)}.new`)).toBe(false);
+    expect(existsSync(`${screenIn(home)}.old`)).toBe(false);
+    expect(existsSync(join(screenIn(home), "deep"))).toBe(false);
+    expect(leftovers(home)).toEqual([]);
+    stale();
+    placeWith(home, folderBundle("1.1.0", "b"), { release: "1.1.0" }, specs);
+    expect(existsSync(join(screenIn(home), "deep"))).toBe(false);
+    expect(existsSync(join(`${screenIn(home)}.old`, "deep"))).toBe(false);
+    expect(screenTag(`${screenIn(home)}.old`)).toBe("a");
+    expect(leftovers(home)).toEqual([]);
+  });
+
+  test("an optional folder an earlier copy installed and this bundle no longer carries is set aside, when it is a real folder only", () => {
+    const specs = specsFor("darwin", SCREEN_OPTIONAL);
+    const home = homeOf();
+    placeWith(home, folderBundle("1.0.0", "old"), { release: "1.0.0" }, specs);
+    expect(screenTag(screenIn(home))).toBe("old");
+    placeWith(home, folderBundle("1.1.0", "new", "darwin", false), { release: "1.1.0" }, specs);
+    expect(existsSync(screenIn(home))).toBe(false);
+    expect(screenTag(`${screenIn(home)}.old`)).toBe("old");
+    expect(tagsOf(home, "darwin")).toEqual(Array(6).fill("new"));
+    expect(readEngineMarker(home)).toMatchObject({ release: "1.1.0" });
+    // A required entry is never set aside: it is part of what is placed.
+    // A file there is left.
+    const other = homeOf();
+    placeWith(other, folderBundle("1.0.0", "old", "darwin", false), { release: "1.0.0" }, specs);
+    writeFileSync(screenIn(other), "mine");
+    placeWith(other, folderBundle("1.1.0", "new", "darwin", false), { release: "1.1.0" }, specs);
+    expect(read(screenIn(other))).toBe("mine");
+    expect(existsSync(`${screenIn(other)}.old`)).toBe(false);
+    if (!posix) return;
+    // A link there is left, and what it points to is untouched.
+    const linked = homeOf();
+    placeWith(linked, folderBundle("1.0.0", "old", "darwin", false), { release: "1.0.0" }, specs);
+    const outside = join(root, `outside${n++}`);
+    writeFolderEntry(outside, "not the engine's");
+    symlinkSync(join(outside, SCREEN_NAME), screenIn(linked));
+    placeWith(linked, folderBundle("1.1.0", "new", "darwin", false), { release: "1.1.0" }, specs);
+    expect(lstatSync(screenIn(linked)).isSymbolicLink()).toBe(true);
+    expect(existsSync(`${screenIn(linked)}.old`)).toBe(false);
+    expect(screenTag(join(outside, SCREEN_NAME))).toBe("not the engine's");
+    // The engine's own folder being a link: nothing is set aside through it.
+    const viaLink = homeOf();
+    const real = join(root, `outside${n++}`);
+    writeFolderEntry(real, "not the engine's");
+    mkdirSync(join(viaLink, "bin"), { recursive: true });
+    symlinkSync(real, join(viaLink, "bin", "daemon"));
+    try { placeWith(viaLink, folderBundle("1.1.0", "new", "darwin", false), { release: "1.1.0" }, specs); } catch { /* whatever the placement does through the link, the stale step must not */ }
+    expect(screenTag(join(real, SCREEN_NAME))).toBe("not the engine's");
+    expect(existsSync(join(real, `${SCREEN_NAME}.old`))).toBe(false);
+  });
+
+  test("installedSetProblem: a folder entry must be a folder, not a file or a link; optional and absent is fine; on macOS it is checked as it sits", () => {
+    const specs = specsFor("darwin", SCREEN);
+    const home = homeOf();
+    placeWith(home, folderBundle("1.0.0", "a"), { release: "1.0.0" }, specs);
+    expect(installedSetProblem(home, policy({ specs }))).toBeUndefined();
+    // The check is asked of the folder, under its own identifier's requirement.
+    const asked: string[] = [];
+    expect(installedSetProblem(home, policy({ specs, check: (path, req) => { asked.push(`${path}|${/identifier "([^"]+)"/.exec(req)![1]}`); return true; } }))).toBeUndefined();
+    expect(asked).toContain(`${screenIn(home)}|com.waifucave.moss.core.screen`);
+    expect(installedSetProblem(home, policy({ specs, check: (path) => !path.endsWith(SCREEN_NAME) }))).toBe("MOSS Screen.app's code signature isn't MOSS's");
+    // Another OS asks no signature of it.
+    expect(installedSetProblem(home, policy({ specs, platform: "linux", check: () => { throw new Error("asked"); } }))).toBeUndefined();
+    // Absent: required is a problem, optional is fine.
+    const moved = join(root, `moved${n++}`);
+    renameSync(screenIn(home), moved);
+    expect(installedSetProblem(home, policy({ specs }))).toBe(`MOSS Screen.app is missing from ${daemonOf(home)}`);
+    expect(installedSetProblem(home, policy({ specs: specsFor("darwin", SCREEN_OPTIONAL) }))).toBeUndefined();
+    // A file there, and (optional or not) a link there, is "missing".
+    writeFileSync(screenIn(home), "a file");
+    expect(installedSetProblem(home, policy({ specs }))).toContain("MOSS Screen.app is missing");
+    expect(installedSetProblem(home, policy({ specs: specsFor("darwin", SCREEN_OPTIONAL) }))).toContain("MOSS Screen.app is missing");
+    rmSync(screenIn(home));
+    if (posix) {
+      symlinkSync(moved, screenIn(home));
+      expect(installedSetProblem(home, policy({ specs }))).toContain("MOSS Screen.app is missing");
+      expect(installedSetProblem(home, policy({ specs: specsFor("darwin", SCREEN_OPTIONAL) }))).toContain("MOSS Screen.app is missing");
+      rmSync(screenIn(home));
+    }
+    // With no list given the folder is not part of what is asked.
+    renameSync(moved, screenIn(home));
+    expect(installedSetProblem(home, policy())).toBeUndefined();
   });
 });
