@@ -95,6 +95,14 @@ interface EngineClient {
     /** Starts watching a tab (`browser.stream`): H.264 or whole pictures, never VP8. One watch of a tab at a time. */
     suspend fun watchTab(id: String): TabWatching
 
+    /**
+     * The computer's displays the person may watch and drive from here (`screen.displays`), and why the list is empty when it is.
+     * Throws [ScreenNotOffered] when the computer's engine doesn't offer it. A client that doesn't watch screens yet offers none.
+     */
+    suspend fun computerDisplays(): ComputerDisplays = throw ScreenNotOffered()
+    /** Starts watching a display (`screen.watch`) and opens its input and cursor stream. One watch of a display at a time. */
+    suspend fun watchScreen(display: Long): ScreenWatching = throw ScreenNotOffered()
+
     /** The state of the link now (`events()` tells the changes), and forgetting this computer. */
     suspend fun connectionState(): ConnectionState
     suspend fun unpair()

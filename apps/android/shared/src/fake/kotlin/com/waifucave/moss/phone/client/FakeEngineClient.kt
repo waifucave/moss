@@ -56,6 +56,8 @@ class FakeEngineClient(
         visualReply,
         /** Paired; Alpha has a tab open on the computer that the phone may watch (a stream of three pictures). */
         browserTab,
+        /** Paired; the computer shares its two displays (Settings, Screen): still pictures, the pointer and its shape. */
+        screenShare,
     }
 
     class Failure(message: String) : Exception(message)
@@ -96,7 +98,7 @@ class FakeEngineClient(
         paired = here
         when (scenario) {
             Scenario.quiet -> cardList = mutableListOf()
-            Scenario.idle, Scenario.loading, Scenario.sendFails, Scenario.browserTab -> {}
+            Scenario.idle, Scenario.loading, Scenario.sendFails, Scenario.browserTab, Scenario.screenShare -> {}
             Scenario.botLimit, Scenario.tallQuestion, Scenario.severalQuestions -> cardList = mutableListOf()
             Scenario.midTurn -> {
                 statusLines["s_alpha"] = "Alpha is working"
@@ -405,6 +407,23 @@ class FakeEngineClient(
         w.refusesTake = takeRefused
         watches.add(w)
         return w
+    }
+
+    // Watching the computer's screen (the scripts and the watches are in [screens])
+
+    val screens = FakeScreens()
+
+    override suspend fun computerDisplays(): ComputerDisplays {
+        if (!screens.offered) throw ScreenNotOffered()
+        maybeFail()
+        return if (scenario == Scenario.screenShare) ComputerDisplays(screens.displays)
+        else ComputerDisplays(emptyList(), "screen control is not on this computer yet")
+    }
+    override suspend fun watchScreen(display: Long): ScreenWatching {
+        if (!screens.offered) throw ScreenNotOffered()
+        maybeFail()
+        if (scenario != Scenario.screenShare || screens.displays.none { it.id == display }) throw Failure("no such display")
+        return screens.start()
     }
 
     // Link
