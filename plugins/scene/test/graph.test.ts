@@ -230,3 +230,26 @@ describe("helpers", () => {
     expect(m.children).toHaveLength(2);
   });
 });
+
+describe("a VRM model's spring-bone colliders", () => {
+  test("each node's copy keeps its colliders' shapes, so measuring it (the selection outline, Fit to view) doesn't throw", async () => {
+    const { VRMSpringBoneCollider, VRMSpringBoneColliderShapeSphere } = await import("@pixiv/three-vrm");
+    const { Box3, Vector3 } = await import("three");
+    const source = fakeModel();
+    const shape = new VRMSpringBoneColliderShapeSphere({ offset: new Vector3(0, 0.1, 0), radius: 0.05 });
+    const collider = new VRMSpringBoneCollider(shape);
+    collider.name = "Collider";
+    source.getObjectByName("Arm")!.add(collider);
+    const graph = new SceneGraph({ loadModel: async () => source, changed: () => {} });
+    graph.apply(doc([node("m1", { kind: { type: "model", path: "home/Mac/figure.vrm" } })]));
+    await settle();
+    const model = graph.modelOf("m1")!;
+    const copied = model.getObjectByName("Collider") as InstanceType<typeof VRMSpringBoneCollider>;
+    expect(copied).toBeDefined();
+    expect(copied).not.toBe(collider);
+    expect(copied.shape).toBe(shape);
+    expect(() => new Box3().setFromObject(graph.objectOf("m1")!)).not.toThrow();
+    expect(() => new Box3().setFromObject(graph.objectOf("m1")!, true)).not.toThrow();
+    graph.dispose();
+  });
+});

@@ -300,6 +300,9 @@ const coreHandlers: Handlers = {
       uiPluginView("midnight", [{ id: "midnight", file: "midnight.css" }], [{ lang: "de", file: "de.json" }, { lang: "fr", file: "fr.json" }]),
     ],
   }),
+  // MOSS Screen's two macOS grants, as a Mac that has allowed neither answers (Settings' Devices page shows its row with Allow…).
+  "screen.permissions": () => ({ available: true, screenRecording: false, accessibility: false }),
+  "screen.ask": () => ({ available: true, screenRecording: false, accessibility: false }),
   "plugin.settings.get": () => ({ settings: [] }),
   "plugin.auth.list": () => ({ auth: [] }),
   "plugin.index.list": () => ({ indexes: INDEXES }),

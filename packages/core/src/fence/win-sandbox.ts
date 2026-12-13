@@ -35,7 +35,7 @@ export async function protectedCopyPath(): Promise<string> {
     $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     Write-Output "$pf\\MOSS Sandbox\\$sid\\moss-core.exe"
   `.trim();
-  const out = execFileSync("powershell", ["-NoProfile", "-NoLogo", "-NonInteractive", "-Command", ps], { encoding: "utf8", windowsHide: true });
+  const out = blocking("powershell protected copy path (child process)", () => execFileSync("powershell", ["-NoProfile", "-NoLogo", "-NonInteractive", "-Command", ps], { encoding: "utf8", windowsHide: true }));
   return String(out).trim();
 }
 
@@ -47,7 +47,7 @@ export async function isProtectedCopy(execPath: string = process.execPath): Prom
   const sid = installerTargetSid(execPath);
   if (sid === null) return false;
   const { execFileSync } = await import("node:child_process");
-  const pf = String(execFileSync("powershell", ["-NoProfile", "-NoLogo", "-NonInteractive", "-Command", "[Environment]::GetFolderPath('ProgramFiles')"], { encoding: "utf8", windowsHide: true, env: minimalChildEnv() })).trim();
+  const pf = String(blocking("powershell Program Files path (child process)", () => execFileSync("powershell", ["-NoProfile", "-NoLogo", "-NonInteractive", "-Command", "[Environment]::GetFolderPath('ProgramFiles')"], { encoding: "utf8", windowsHide: true, env: minimalChildEnv() }))).trim();
   return win32.normalize(execPath).toUpperCase() === win32.join(pf, "MOSS Sandbox", sid, "moss-core.exe").toUpperCase();
 }
 

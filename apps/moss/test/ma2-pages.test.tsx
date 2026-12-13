@@ -85,7 +85,7 @@ async function setup(opts: { longTalk?: { bot: string; messages: number }; model
     signIn: (p, i, k) => engine.signIn(p, i, k), signOut: (p, i) => engine.signOut(p, i), renewHere: (id) => engine.renewHere(id),
     accountSignIn: (p) => startAccountSignIn(engine, p, (url) => { opened.push(url); }), accountSignOut: () => engine.accountSignOut(),
     botRecord: (id) => engine.botRecord(id), editBot: (id, patch) => engine.editBot(id, patch), models: () => engine.models(),
-    setup: () => engine.setup(), setupProviders: () => engine.setupProviders(), openTerms: async () => false, setDefaultModel: (m) => engine.setDefaultModel(m), skipSetup: () => engine.skipSetup(), sandbox: () => engine.sandbox(), setUpSandbox: () => engine.setUpSandbox(),
+    setup: () => engine.setup(), setupProviders: () => engine.setupProviders(), openTerms: async () => false, setDefaultModel: (m) => engine.setDefaultModel(m), skipSetup: () => engine.skipSetup(), sandbox: () => engine.sandbox(), setUpSandbox: () => engine.setUpSandbox(), screenGrants: () => engine.screenGrants(), askScreenGrants: () => engine.askScreenGrants(),
     archiveBot: (id) => engine.archiveBot(id), deleteBot: (id) => engine.deleteBot(id), deleteConversation: (b) => engine.deleteConversation(b), deleteAccount: () => engine.deleteAccount(), eraseEverything: () => engine.eraseEverything(), archivedBots: () => engine.archivedBots(), restoreBot: (id) => engine.restoreBot(id), retry: (b) => engine.retry(b), answer: (b, c, a, n) => engine.answerQuestion(b, c, a, n), skipQuestion: (b, c) => engine.answerQuestion(b, c, {}, undefined, true), stop: (b) => engine.stop(b), openLink: async () => false, pictureInput: () => {}, noticesSeen: (id) => engine.noticesSeen(id), noticesDismiss: (id) => engine.noticesDismiss(id),
   };
   const used: string[] = [];
@@ -185,7 +185,17 @@ describe("the Plugins page", () => {
     expect(fill.querySelector("[data-setting=permission]")?.textContent).not.toContain("Off");
     expect(fillAvail.getAttribute("aria-label")).toBe("Fill: bots get it");
     expect(fill.querySelector("[data-setting=permission]")?.getAttribute("aria-label")).toBe("Fill: when a bot uses it");
-    expect(r.container.querySelector(".ma2-legend")?.textContent).toContain("Always block refuses every use while the tool stays in sight");
+    // The same words as MOSS Code's Settings (Tools), word for word.
+    const legend = r.container.querySelector(".ma2-legend")?.textContent ?? "";
+    for (const words of [
+      "Off hides a tool and refuses calls to it, On demand lets bots look it up when they need it, Always on gives it to them from the start.",
+      "The plugin's own choice is marked default.",
+      "Always allow runs a tool without asking, Ask follows your computer's level, Always block refuses every use, and the bot is told.",
+      "This holds for every bot on this computer.",
+      "A tool that only reads may run without a card at Ask.",
+      "An always-allowed tool also runs in routines, and after its plugin is updated or edited.",
+    ]) expect(legend).toContain(words);
+    expect(legend).not.toContain("while the tool stays in sight");
 
     await act(async () => { fireEvent.click(fillAvail.querySelector("[data-value=always]")!); });
     await until(() => callsOf(e, "tool.setAvailability").length === 1);

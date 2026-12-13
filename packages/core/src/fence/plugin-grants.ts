@@ -28,6 +28,7 @@ import { readJsonFile, writeJsonFile } from "../devices/json-file";
 import { foldPath, pathWithin } from "./fold";
 import { opaqueWindowsPath } from "../agents/memory";
 import { piecedTempName, type PiecedBackend } from "../files-pieced/pieced";
+import { blocking } from "../loop-watch";
 
 /** A token as main mints it: `grant:` and a UUID. */
 export const GRANT_TOKEN = /^grant:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -327,7 +328,7 @@ export function grantFiles(grants: PluginGrants) {
           try {
             let done = 0;
             while (done < bytes.length) done += writeSync(t, bytes, done, bytes.length - done, offset + done);
-            fsyncSync(t);
+            blocking("picked file piece flush", () => fsyncSync(t));
           } finally { closeSync(t); }
         },
         async commit(length) {
@@ -337,7 +338,7 @@ export function grantFiles(grants: PluginGrants) {
           try {
             // Cut to the length written: a piece that failed part way may have left bytes past it.
             ftruncateSync(t, length);
-            fsyncSync(t);
+            blocking("picked file flush", () => fsyncSync(t));
             if (process.platform !== "win32") fchmodSync(t, mode);
           } finally { closeSync(t); }
           renameSync(temp, path);

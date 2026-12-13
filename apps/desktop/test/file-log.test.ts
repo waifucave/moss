@@ -108,6 +108,7 @@ const KEPT: string[] = [
   "window 4: every document answers; it has 20 s to come back",
   "audio: muted (a headless run or a test build)",
   "layers: moss/island's layer connected to the core",
+  "layers: moss/island's layer couldn't connect (the endpoint isn't this user's daemon (no proof))",
   "layers: acc-extra's layer connection closed (it no longer shows UI)",
   "files: acc-files: the core keeps no grants yet; the page's token works for the media URL only",
   "ipc: 5 s in 58.2/s (entries 95, resolve 63, api 40, sealed-visible 19, sealed-frame 18, root-call 18) out 12.2/s (respot 36, api-event 8, child-size 7, shell-provides-changed 5, plugin-frame-ready:1 4, ui.set 2) cpu Browser 4.1% Tab 2.0% GPU 0.3% Sandbox helper 0.0%",

@@ -169,6 +169,7 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
       {shown !== undefined && state !== undefined ? (
         <>
           {state.relayed ? <p className="cl-screen__note" role="status" data-relay-notice>{RELAY_NOTICE}</p> : null}
+          {state.notice !== undefined ? <p className="cl-screen__note" role="status" data-screen-notice>{state.notice}</p> : null}
           <div
             ref={box} className="cl-screen__view" role="group" aria-label={`${shown.computer}'s screen, you can click and type on it`} data-screen-view data-phase={state.phase}
             style={{ aspectRatio: `${shown.display.width} / ${shown.display.height}` }}

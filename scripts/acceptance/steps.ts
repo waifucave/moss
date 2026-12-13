@@ -32,6 +32,7 @@ import { REVIEW_STEP } from "./review-step";
 import { SURFACE_COPY_STEP } from "./surface-copy-step";
 import { MOCHI_MAKER_STEP } from "./mochi-maker-step";
 import { OUTSIDE_SERVERS_STEP } from "./outside-servers-step";
+import { OUTSIDE_SPAWNS_STEP } from "./outside-spawns-step";
 import { CONVERSATION_COPY_STEP } from "./conversation-copy-step";
 import { STAGE_COPY_STEP } from "./stage-copy-step";
 import { API_AREAS_STEP } from "./api-areas-step";
@@ -170,6 +171,8 @@ export const FULL_STEPS = [
   ...OFFICE_STEPS,
   // A plugin's own server shown in its panel (outside-servers-step.ts; the `plugin-app` unit): after every row it could renumber but the cold start and the idle row.
   OUTSIDE_SERVERS_STEP,
+  // A plugin's own spawned program (outside-spawns-step.ts; the `plugin-app` unit), right after it.
+  OUTSIDE_SPAWNS_STEP,
   // The Creative plugin (creative-step.ts; the `creative` unit): the Vector, PDF and Design panels.
   ...CREATIVE_STEPS,
   COLD_START_STEP,

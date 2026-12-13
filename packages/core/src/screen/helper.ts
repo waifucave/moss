@@ -3,6 +3,7 @@
 // It knows nothing of viewers or links.
 import { z } from "zod";
 import { ScreenDisplay } from "@waifucave/moss-protocol";
+import { PERMISSION_STOPPED, type ScreenGrants } from "./permissions";
 import { encodeControl, WIRE_CONTROL, WIRE_VIDEO, WireBroken, WireReader } from "./wire";
 
 export interface HelperExit {
@@ -53,9 +54,11 @@ export interface HelperTimeouts {
   displaysMs: number;
   startMs: number;
   stopMs: number;
+  /** How long `permissions` and `ask` wait for the helper's answer (5 s when left out). */
+  permissionsMs?: number;
 }
 
-export const DEFAULT_HELPER_TIMEOUTS: HelperTimeouts = { readyMs: 10_000, displaysMs: 5_000, startMs: 20_000, stopMs: 3_000 };
+export const DEFAULT_HELPER_TIMEOUTS: HelperTimeouts = { readyMs: 10_000, displaysMs: 5_000, startMs: 20_000, stopMs: 3_000, permissionsMs: 5_000 };
 
 interface Waiter {
   /** undefined: not an answer to this wait; `{ value }`: it is; a throw: the wait fails. */
@@ -71,10 +74,14 @@ export class HelperClient {
   private readonly waiters = new Set<Waiter>();
   private dead = false;
   private readonly readyWait: Promise<void>;
+  private responsible: boolean | undefined;
 
   constructor(spawn: SpawnHelper, private readonly handlers: HelperHandlers, private readonly timeouts: HelperTimeouts = DEFAULT_HELPER_TIMEOUTS) {
     // Waiting for `ready` starts before anything can arrive.
-    this.readyWait = this.wait((ev) => (ev.ev === "ready" ? { value: undefined } : undefined), timeouts.readyMs, "the screen helper didn't start").then(() => undefined);
+    this.readyWait = this.wait((ev) => (ev.ev === "ready" ? { value: ev } : undefined), timeouts.readyMs, "the screen helper didn't start").then((ev) => {
+      const said = (ev as { responsible?: unknown }).responsible;
+      this.responsible = typeof said === "boolean" ? said : undefined;
+    });
     this.readyWait.catch(() => undefined);
     this.proc = spawn({
       data: (chunk) => this.onData(chunk),
@@ -84,6 +91,17 @@ export class HelperClient {
 
   get closed(): boolean {
     return this.dead;
+  }
+
+  /** Whether this helper answers `permissions` and `ask`: one that says in its `ready` whether it is its own responsible process
+   *  does. An older one is neither asked nor refused for want of a grant it cannot report. Known once `ready()` has resolved. */
+  get knowsPermissions(): boolean {
+    return this.responsible !== undefined;
+  }
+
+  /** Whether the helper said it is its own TCC-responsible process (undefined: it did not say). */
+  get isResponsible(): boolean | undefined {
+    return this.responsible;
   }
 
   /** Resolves once the helper said `ready`; rejects when it never does or ends first. */
@@ -108,6 +126,23 @@ export class HelperClient {
     });
   }
 
+  /** The grants as the helper sees them. Reads only: it never raises a macOS prompt. */
+  permissions(): Promise<ScreenGrants> {
+    return this.grants({ op: "permissions" }, "the screen helper didn't say what is allowed");
+  }
+
+  /** Asks macOS for the grants (its own prompts), then reads them. Only ever for a person's own press. */
+  ask(): Promise<ScreenGrants> {
+    return this.grants({ op: "ask" }, "the screen helper didn't answer the request");
+  }
+
+  private async grants(op: Record<string, unknown>, onTimeout: string): Promise<ScreenGrants> {
+    const pending = this.wait((ev) => (ev.ev === "permissions" ? { value: ev } : undefined), this.timeouts.permissionsMs ?? 5_000, onTimeout);
+    this.send(op);
+    const ev = (await pending) as { screenRecording?: unknown; accessibility?: unknown };
+    return { screenRecording: ev.screenRecording === true, accessibility: ev.accessibility === true };
+  }
+
   /** Starts the stream; resolves with what the helper says it started, rejects with its error. Only one request of this kind should be in flight. */
   async start(args: { display: number; maxKbps: number; fps: number; window: number; codec?: "jpeg"; scale?: number; quality?: number }): Promise<StartedInfo> {
     const pending = this.wait((ev) => {
@@ -118,6 +153,7 @@ export class HelperClient {
       }
       if (ev.ev === "error") throw new HelperError(typeof ev.message === "string" ? ev.message : "the screen helper refused");
       if (ev.ev === "stopped" && ev.reason === "failed") throw new HelperError("the screen capture failed to start");
+      if (ev.ev === "stopped" && ev.reason === "permission") throw new HelperError(PERMISSION_STOPPED);
       return undefined;
     }, this.timeouts.startMs, "the screen helper didn't start the capture");
     // The narrow-link options go only when asked for: a helper that doesn't know them is never sent them.

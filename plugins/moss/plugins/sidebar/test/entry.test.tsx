@@ -18,10 +18,10 @@ const SESSIONS = [
   s("code-3", { kind: "coding", root: "home/Laptop/code/tarot", title: "Spreads" }),
 ];
 
-async function mount(route: ShellRoute = { route: "agent", params: { session: "code-1" } }, opts: { list?: () => Promise<SessionView[]>; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; onWatch?: (listener: (s: SessionView) => void) => void; onClose?: (id: string) => Promise<boolean> | boolean; computers?: ComputerView[]; onComputers?: (listener: (c: ComputerView) => void) => void; listGate?: Promise<void> } = {}) {
+async function mount(route: ShellRoute = { route: "agent", params: { session: "code-1" } }, opts: { list?: () => Promise<SessionView[]>; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; onWatch?: (listener: (s: SessionView) => void) => void; onClose?: (id: string) => Promise<boolean> | boolean; computers?: ComputerView[]; onComputers?: (listener: (c: ComputerView) => void) => void; listGate?: Promise<void>; watch?: (l: (s: SessionView) => void) => () => void } = {}) {
   const core = fakeCore({ "account.status": () => ({ signedIn: true, user: { id: "u1", name: "Sam" } }), "session.delete": () => ({ applied: false, card: "card-del" }) });
   const api = fakeApi({
-    sessions: { list: opts.list ?? (async () => SESSIONS), get: async (id) => SESSIONS.find((x) => x.id === id)!, watch: (l) => { opts.onWatch?.(l); return () => undefined; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined },
+    sessions: { list: opts.list ?? (async () => SESSIONS), get: async (id) => SESSIONS.find((x) => x.id === id)!, watch: (l) => { opts.onWatch?.(l); return opts.watch ? opts.watch(l) : () => undefined; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined },
     computers: { list: async () => { await opts.listGate; return opts.computers ?? [computerView("Studio", { device: "d1", level: "ask", link: "self", isMain: true })]; }, watch: (l) => { opts.onComputers?.(l); return () => undefined; } },
   });
   const routes: ShellRoute[] = [];
@@ -217,6 +217,29 @@ describe("the sidebar lists its sessions again when the first listing fails", ()
       expect(screen.getByText("Renamed by the watch")).toBeTruthy();
       expect(screen.queryByText("The panels")).toBeNull();
       expect(screen.getByText("The docs")).toBeTruthy();
+    } finally { LISTING.delayMs = real; }
+  });
+
+  test("a watch that could not open is opened again, and a title it delivers shows on the row", async () => {
+    quiet();
+    const real = LISTING.delayMs;
+    LISTING.delayMs = () => 5;
+    try {
+      let opens = 0;
+      let lists = 0;
+      const listeners: ((v: SessionView) => void)[] = [];
+      await mount(undefined, {
+        list: async () => { lists++; return SESSIONS; },
+        watch: (l) => {
+          listeners.push(l);
+          return Object.assign(() => undefined, { opened: Promise.resolve(), ended: ++opens === 1 ? Promise.resolve("could not open") : new Promise<string>(() => undefined) });
+        },
+      });
+      await act(() => wait(60));
+      expect(opens).toBe(2);
+      expect(lists).toBe(2);
+      await act(async () => listeners[listeners.length - 1]!(s("code-1", { kind: "coding", root: "home/Studio/projects/moss", title: "Named by the reopened watch" })));
+      expect(screen.getByText("Named by the reopened watch")).toBeTruthy();
     } finally { LISTING.delayMs = real; }
   });
 });

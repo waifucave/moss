@@ -226,7 +226,13 @@ describe("the Tools tab", () => {
     expect(screen.getByText(PERMISSION)).toBeTruthy();
     expect(screen.getByText(OFFERED)).toBeTruthy();
     const page = document.body.textContent ?? "";
-    for (const word of ["Glossary", "tool search", "updated or edited", "still offered", "whatever it is given"]) expect(page).not.toContain(word);
+    for (const word of ["Glossary", "tool search", "still offered", "whatever it is given"]) expect(page).not.toContain(word);
+  });
+
+  test("two short lines say what the controls leave out: a tool that only reads, and an always-allowed tool in routines and after an update (the same words as MOSS's Plugins page)", () => {
+    setup({ section: "tools", tools });
+    expect(screen.getByText("A tool that only reads may run without a card at Ask.")).toBeTruthy();
+    expect(screen.getByText("An always-allowed tool also runs in routines, and after its plugin is updated or edited.")).toBeTruthy();
   });
 
   test("each tool also has whether it is offered: off, on demand or always on, the plugin's own default marked, and it never reads as Always block", () => {

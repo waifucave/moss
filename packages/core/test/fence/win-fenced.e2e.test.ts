@@ -2524,6 +2524,63 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     rmSync(project, { recursive: true, force: true });
   }, 300_000);
 
+  /** A coding session's background command in a sandbox that may write the whole home (so the folder the daemon keeps the
+   *  command's log in is under one of its write roots): the start is not an error, a task exists, the log reads what the
+   *  command printed, and the end is reported. `denyWrite` is what the sandbox denies besides. */
+  const backgroundInWideSandbox = async (name: string, denyWrite: string[]) => {
+    const project = join(home, `ws-m20-${name}`);
+    rmSync(project, { recursive: true, force: true });
+    mkdirSync(project, { recursive: true });
+    const session = `e2e-agent-bg-${name}`;
+    const agent = { kind: "session", sessionId: session, sessionKind: "agent" } as Extract<Caller, { kind: "session" }>;
+    const events: string[] = [];
+    const agentTools = Object.fromEntries(agentShellTools({
+      spawner: fencedSpawner({ fence }), caller: agent, cwd: () => project, userHome: home, temp: fence.temp, mossHome: moss,
+      sandbox: () => botSandbox(withSecretReads({ filesystem: { allowWrite: [home], denyWrite, denyRead: [moss] } }, { userHome: home, os: "windows" }), { userHome: home, os: "windows" }),
+      wake: async (w) => { events.push(`wake ${w.status}`); },
+      tasks: { started: (id, label) => { events.push(`started ${id} ${label}`); }, ended: (id) => { events.push(`ended ${id}`); } },
+    }).map((t) => [t.name, t]));
+    try {
+      const r = await call(agentTools.Bash!, { command: "echo bg-wide-began; sleep 4; echo bg-wide-done", description: `wide ${name}`, run_in_background: true });
+      expect(r.isError).toBe(false);
+      expect(r.text).not.toContain("can't be kept");
+      const id = /win_bg_[0-9a-f]{8}/.exec(r.text)![0];
+      const log = /written to (\S+\.log)/.exec(r.text)![1]!;
+      expect(log).toBe(join(moss, "logs", "background", session, `${id}.log`));
+      // The task exists: the host was told it started, and the session lists it.
+      expect(events).toEqual([`started ${id} wide ${name}`]);
+      expect(windowsBackgroundOf(session)).toEqual([id]);
+      // TaskOutput waits for its end, a minute at a time (the launch waits for a reset account first, 10-15 s on the runner, longer
+      // with a whole-home grant): looked at again while it still runs, up to four minutes; null is its end (the task left the list).
+      let out = await answerWindowsTask(session, "TaskOutput", { task_id: id, block: true, timeout: 60_000 });
+      for (let i = 0; i < 3 && out !== null && out.text.includes("still running"); i++) out = await answerWindowsTask(session, "TaskOutput", { task_id: id, block: true, timeout: 60_000 });
+      expect(out === null || out.text.includes("finished"), "the command ended by itself").toBe(true);
+      if (out !== null) {
+        expect(out.isError).toBe(false);
+        expect(out.text).toContain("bg-wide-began");
+        expect(out.text).toContain("bg-wide-done");
+      }
+      // Its end is reported: the task ended and the session was woken with the completed status.
+      for (let i = 0; i < 600 && !events.includes("wake completed"); i++) await Bun.sleep(100);
+      expect(events).toEqual([`started ${id} wide ${name}`, `ended ${id}`, "wake completed"]);
+      expect(windowsBackgroundOf(session)).toEqual([]);
+      const whole = readFileSync(log, "utf8");
+      expect(whole).toContain("bg-wide-began");
+      expect(whole).toContain("bg-wide-done");
+      expect(whole).toContain("exited with code 0");
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
+  };
+
+  test("a coding session whose sandbox may write the whole home starts a background command: it is not refused, a task exists, its log reads, and its end is reported", async () => {
+    await backgroundInWideSandbox("home-wide", []);
+  }, 300_000);
+
+  test("a background command in a sandbox that may write the whole home and denies the MOSS home: it starts, a task exists, its log reads, and its end is reported", async () => {
+    await backgroundInWideSandbox("home-wide-denied-moss", [moss]);
+  }, 300_000);
+
   test("rule 8c (lane WS8): a new conversation's sidecar made while a background command runs is stamped for it, and it runs on; a new protected root ends it", async () => {
     wakes.length = 0;
     // The sidecar and, as the control, the transcript beside it (a bot reads transcripts): made after the command started.

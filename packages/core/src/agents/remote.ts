@@ -80,7 +80,7 @@ const OpenParams = z.object({
   bot: BotId.optional(), parent: SessionId.optional(), level: Level.optional(),
   model: Model.optional(), effort: Model.optional(), reattach: z.string().min(1).max(256).optional(),
   /** On a re-open: the plugin whose backend ran it, which must still be the one (#233's review). */
-  pluginId: z.string().min(1).max(256).optional(),
+  pluginId: z.string().min(1).max(256).optional(), visual: z.literal(true).optional(),
   paused: z.boolean(), epoch: z.string().min(1).max(64), ...Fence,
 });
 export type PeerOpen = Omit<z.infer<typeof OpenParams>, "paused" | "epoch" | "fence">;
@@ -1152,7 +1152,7 @@ export class RemoteAgentDriver implements SessionDriver {
       ...(e.level === undefined ? {} : { level: e.level }),
       ...(e.model === undefined ? {} : { model: e.model }), ...(e.effort === undefined ? {} : { effort: e.effort }),
       ...(e.daemon.agentSessionId === undefined ? {} : { reattach: e.daemon.agentSessionId }),
-      ...(e.daemon.pluginId === undefined ? {} : { pluginId: e.daemon.pluginId }),
+      ...(e.daemon.pluginId === undefined ? {} : { pluginId: e.daemon.pluginId }), ...(e.daemon.visual === true ? { visual: true } : {}),
     });
     if (typeof reply?.pluginId === "string") e.pinned(reply.pluginId);
     this.#opened = true;

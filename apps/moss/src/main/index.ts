@@ -970,6 +970,9 @@ function wireBridge(): void {
   // The Windows sandbox's button (the guide's Windows step, Settings): the state any time; the setup only right after the person's own press.
   handle("moss:sandbox", () => engine.sandbox());
   handle("moss:sandbox-setup", (w) => (personPressed(w, "the sandbox's setup") ? engine.setUpSandbox() : engine.sandbox()));
+  // MOSS Screen's two macOS grants (a Settings row): the state any time (it never makes macOS prompt); the asking only right after the person's own press.
+  handle("moss:screen-grants", () => engine.screenGrants());
+  handle("moss:screen-ask", (w) => (personPressed(w, "allowing screen viewing") ? engine.askScreenGrants() : engine.screenGrants()));
   handle("moss:archive-bot", (w, a) => {
     const id = str(a.id, 64);
     if (id === undefined || !personPressed(w)) return false;

@@ -38,6 +38,12 @@ It can't delete or edit a bot, pair a new device, install plugins or change MOSS
 
 **Anyone holding your paired, unlocked phone can do all of this.** Keep the phone locked.
 
+## Watching and controlling a computer
+
+A paired phone can also watch a computer's screen and drive it, with touches and the keyboard. On a Mac, the program that shares the screen is **MOSS Screen**, and you allow it two things in MOSS's Settings, where the row **Screen viewing** has an **Allow…** button: Screen Recording, to view the screen, and Accessibility, to control it. Until Screen Recording is allowed the phone says so instead of showing the screen. Without Accessibility the phone can still watch, and says that control needs it.
+
+On a Mac, macOS may ask again about once a month to keep allowing screen viewing; until someone clicks Allow at that Mac, viewing from the phone stops and says why.
+
 ## Notifications
 
 **Not in this release yet:** the push service isn't running. When it is, this is how it works. When something needs you, the phone gets a push that says only how many things are waiting: *You have 3 updates*. It never carries what they are. The app then connects to your computer itself to fetch them, so the push service never sees your bots' words.

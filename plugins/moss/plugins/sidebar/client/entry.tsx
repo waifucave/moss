@@ -100,7 +100,7 @@ const folderName = (path: string) => path.split("/").filter(Boolean).pop() ?? pa
 const GLYPHS: Record<string, AppGlyph> = { archive: "archive", usage: "chart", browser: "globe", plugins: "grid" };
 
 /** How the sessions listing is asked again when it fails: its tries in all and the wait before each (a seam for the unit). */
-export const LISTING = { tries: 5, delayMs: (attempt: number): number => 1_000 * 2 ** attempt };
+export const LISTING = { tries: 5, delayMs: (attempt: number): number => 1_000 * 2 ** attempt, stableMs: 60_000 };
 
 export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const api = usePluginApi();
@@ -158,14 +158,37 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     };
     load(0);
     // A session started outside the window (the CLI, another window, a bot's coding task) or changed anywhere shows
-    // without a remount (`sessions.watch`, code sessions only).
-    const stop = api.sessions?.watch?.((v: SessionView) => {
-      watched.set(v.id, v);
-      setSessions((list) => (list.some((x) => x.id === v.id) ? list.map((x) => (x.id === v.id ? v : x)) : [...list, v]));
-    });
+    // without a remount (`sessions.watch`, code sessions only). A watch that ends or could not open (the core's watch carries
+    // `ended`) is opened again, after a wait, and the sessions are listed once more after each reopen.
+    let stop: (() => void) | undefined;
+    let failures = 0;
+    const reopenTimers = new Set<ReturnType<typeof setTimeout>>();
+    const openWatch = (): void => {
+      const mine = api.sessions?.watch?.((v: SessionView) => {
+        watched.set(v.id, v);
+        setSessions((list) => (list.some((x) => x.id === v.id) ? list.map((x) => (x.id === v.id ? v : x)) : [...list, v]));
+      });
+      stop = mine;
+      const openedAt = Date.now();
+      void (mine as { ended?: Promise<string> } | undefined)?.ended?.then(() => {
+        if (!live || stop !== mine) return;
+        if (Date.now() - openedAt >= LISTING.stableMs) failures = 0;
+        if (failures >= LISTING.tries) return;
+        const t = setTimeout(() => { reopenTimers.delete(t); if (live) { openWatch(); relist(); } }, LISTING.delayMs(failures++));
+        reopenTimers.add(t);
+      });
+    };
+    const relist = (): void => {
+      api.sessions?.list?.().then(
+        (listed) => { if (live) setSessions([...listed.map((x) => watched.get(x.id) ?? x), ...[...watched.values()].filter((w) => !listed.some((x) => x.id === w.id))]); },
+        () => undefined,
+      );
+    };
+    openWatch();
     return () => {
       live = false;
       if (timer !== undefined) clearTimeout(timer);
+      for (const t of reopenTimers) clearTimeout(t);
       stop?.();
       stopComputers?.();
     };

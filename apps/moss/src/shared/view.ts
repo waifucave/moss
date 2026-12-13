@@ -125,6 +125,15 @@ export interface SandboxRow {
   last?: { result: "done" | "declined" | "failed"; say: string };
 }
 
+/** What macOS has granted MOSS Screen, the program that shares this computer's screen (the engine's `screen.permissions`). `available` is false
+ *  where this computer has no such program, with the engine's `reason`. */
+export interface ScreenGrantsRow {
+  available: boolean;
+  reason?: string;
+  screenRecording: boolean;
+  accessibility: boolean;
+}
+
 export interface SetupRow {
   ready: boolean;
   missing: ("provider" | "model" | "default-provider")[];
@@ -490,6 +499,10 @@ export interface MossBridge {
    *  (Windows asks for its one permission prompt; the answer comes at once, and `working` says the setup is going: ask again). */
   sandbox(): Promise<SandboxRow | { waiting: true }>;
   setUpSandbox(): Promise<SandboxRow | { waiting: true }>;
+  /** MOSS Screen's two macOS grants (a Settings row): what is allowed now (never a prompt), and the person's press on Allow… (macOS's own prompts;
+   *  the answer is what is allowed at that moment, which may not yet include a grant the person is still giving). */
+  screenGrants(): Promise<ScreenGrantsRow | { waiting: true }>;
+  askScreenGrants(): Promise<ScreenGrantsRow | { waiting: true }>;
   /** The guide's relay page (spec §8.3): which relay this computer's links use, and the person's choice of another (their own
    *  press); the engine's why on a refusal. */
   relay(): Promise<RelayRow | { waiting: true }>;

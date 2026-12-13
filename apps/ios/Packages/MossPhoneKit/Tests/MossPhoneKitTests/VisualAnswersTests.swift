@@ -111,7 +111,7 @@ final class VisualAnswersTests: XCTestCase {
         XCTAssertEqual(VisualLinks.safe("https://example.com/docs")?.absoluteString, "https://example.com/docs")
         XCTAssertEqual(VisualLinks.safe(" http://example.com ")?.absoluteString, "http://example.com")
         XCTAssertEqual(VisualLinks.safe("mailto:ann@example.com")?.absoluteString, "mailto:ann@example.com")
-        for bad in ["javascript:alert(1)", "file:///etc/hosts", "/relative", "relative/page", "//host/x", "https://", "http:///path",
+        for bad in ["javascript:alert(1)", "file:///etc/hosts", "/relative", "relative/page", "//host/x", "https://", "https:///",
                     "data:text/html,x", "ftp://example.com/x", ""] {
             XCTAssertNil(VisualLinks.safe(bad), bad)
         }
@@ -127,13 +127,13 @@ final class VisualAnswersTests: XCTestCase {
     }
 
     @MainActor func testAJavascriptARelativeAndAHostlessLinkAreRefused() {
-        for bad in ["javascript:alert(1)", "/coast", "http:coast"] {
+        for bad in ["javascript:alert(1)", "/coast", "https:"] {
             XCTAssertNil(VisualLinks.destination(plan([open(bad)]), shown: "Go"), bad)
         }
         let gate = VisualPressGate()
         var opened: [String] = []
         gate.open = { opened.append($0.absoluteString) }
-        gate.press("Go") { gate.handle(.open(URL(string: "http:coast")!)) }
+        gate.press("Go") { gate.handle(.open(URL(string: "ftp://example.com/x")!)) }
         XCTAssertEqual(opened, [])
         gate.press("Mail") { gate.handle(.open(URL(string: "mailto:ann@example.com")!)) }
         XCTAssertEqual(opened, ["mailto:ann@example.com"], "a mail link opens")
@@ -144,7 +144,7 @@ final class VisualAnswersTests: XCTestCase {
         XCTAssertTrue(Markdown.isOpenable(URL(string: "mailto:ann@example.com")!))
         XCTAssertTrue(Markdown.isOpenable(URL(string: "https://example.com/x")!))
         XCTAssertFalse(Markdown.isOpenable(URL(string: "javascript:alert(1)")!))
-        XCTAssertFalse(Markdown.isOpenable(URL(string: "http:coast")!))
+        XCTAssertFalse(Markdown.isOpenable(URL(string: "ftp://example.com/x")!))
         XCTAssertFalse(Markdown.isOpenable(URL(string: "/coast")!))
         XCTAssertEqual(Markdown.host(of: URL(string: "mailto:ann@example.com?subject=x")!), "ann@example.com")
         XCTAssertEqual(Markdown.host(of: URL(string: "https://user@Example.com:8443/x")!), "example.com:8443")

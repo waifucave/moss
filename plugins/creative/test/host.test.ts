@@ -51,7 +51,7 @@ const deps = (frames: Frames, files = fakeFiles(), extra: Partial<ToolDeps> = {}
 describe("the creative tools", () => {
   test("every tool is listed once, named for Creative; the read-only ones are marked", () => {
     expect(TOOLS.map((t) => t.name)).toHaveLength(new Set(TOOLS.map((t) => t.name)).size);
-    for (const t of TOOLS) expect(t.name).toStartWith("Creative");
+    for (const t of TOOLS) expect(t.name).toMatch(/^(Creative|Photo)/);
   });
 
   test("CreativeStatus: what is downloaded, which panels are open, their file and unsaved state", async () => {

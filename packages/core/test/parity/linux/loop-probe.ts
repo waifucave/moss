@@ -161,31 +161,45 @@ export function slowHelloKind(t: HelloTry): { computing: boolean; why: string } 
 
 export const busyComputing = (t: HelloTry): boolean => slowHelloKind(t).computing;
 
+/** How the hello poll reads the engine: whether it lives, its main thread's state letter and CPU seconds, and the facts printed for a late hello
+ *  (a promise when taking them takes a while, as macOS's `sample` does). Linux's own reads /proc; the macOS rows give theirs (../macos). */
+export interface EngineReader {
+  alive: (pid: number) => boolean;
+  thread: (pid: number) => { state: string; cpu: number };
+  facts: (pid: number, since: { cpu: number; at: number }) => string[] | Promise<string[]>;
+}
+export const LINUX_READER: EngineReader = { alive: (pid) => existsSync(`/proc/${pid}`), thread: (pid) => threadStat(pid, pid), facts: engineFacts };
+
 /** From now until `stop`, every 500 ms a NEW connection says hello to the engine and is closed once answered; a hello with no answer
  *  after 2 s has the engine's facts taken, once per stretch of late hellos. */
-export function pollHellos(o: { socket: string; token: () => string; pid: number; say: (line: string) => void }): { tries: HelloTry[]; late: string[][]; stop: () => Promise<void> } {
+export function pollHellos(o: { socket: string; token: () => string; pid: number; say: (line: string) => void; reader?: EngineReader }): { tries: HelloTry[]; late: string[][]; stop: () => Promise<void> } {
   const tries: HelloTry[] = [];
   const late: string[][] = [];
   const open = new Set<Promise<void>>();
   // A stretch of late hellos: its first late hello has the facts taken, and again once 20 s into it (the same call or another).
   let stretch: { from: number; cpu: number; again: boolean } | undefined;
   let stopped = false;
-  const take = (what: string, since: { cpu: number; at: number }): void => {
-    const facts = engineFacts(o.pid, since);
+  const rd = o.reader ?? LINUX_READER;
+  const printed = (what: string, facts: string[]): void => {
     late.push(facts);
     o.say(what);
     for (const f of facts) o.say(`  ${f}`);
   };
+  const take = (what: string, since: { cpu: number; at: number }): void => {
+    const facts = rd.facts(o.pid, since);
+    if (Array.isArray(facts)) printed(what, facts);
+    else { const p = facts.then((f) => printed(what, f)); open.add(p); void p.finally(() => open.delete(p)); }
+  };
   const one = async (): Promise<void> => {
     const t: HelloTry = { at: Date.now(), ms: null, answer: "none", cpu: null, states: [] };
-    const cpu = threadStat(o.pid, o.pid).cpu;
+    const cpu = rd.thread(o.pid).cpu;
     tries.push(t);
     // The main thread's state each second from 2 s on, while this hello has no answer.
     let reads: ReturnType<typeof setInterval> | undefined;
     const watch = setTimeout(() => {
       if (t.ms !== null) return;
-      t.states.push(threadStat(o.pid, o.pid).state);
-      reads = setInterval(() => { if (t.ms === null) t.states.push(threadStat(o.pid, o.pid).state); }, 1_000);
+      t.states.push(rd.thread(o.pid).state);
+      reads = setInterval(() => { if (t.ms === null) t.states.push(rd.thread(o.pid).state); }, 1_000);
       if (stretch === undefined) {
         stretch = { from: t.at, cpu, again: false };
         take(`a hello sent ${new Date(t.at).toISOString()} has no answer after 2 s:`, { cpu: stretch.cpu, at: t.at });
@@ -205,7 +219,7 @@ export function pollHellos(o: { socket: string; token: () => string; pid: number
       t.answer = `${theirs ? "refused" : "no answer"}: ${cut(String((e as Error).message ?? e), 120)}`;
     } finally {
       t.ms = Date.now() - t.at;
-      t.cpu = existsSync(`/proc/${o.pid}`) ? threadStat(o.pid, o.pid).cpu - cpu : null;
+      t.cpu = rd.alive(o.pid) ? rd.thread(o.pid).cpu - cpu : null;
       clearTimeout(watch);
       if (reads !== undefined) clearInterval(reads);
       client?.close();

@@ -238,6 +238,7 @@ const M2: { id: string; title: string; notes: string; config: ScreenConfig }[] =
   { id: "settings-plugins", title: "Settings: the plugins and their states", notes: "Each plugin with its state (B's eight), why it is in it, the OKs it runs with in plain words, its logs and its switch.", config: { start: { route: { route: "settings", params: { section: "plugins" } }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
   { id: "settings-levels", title: "Settings: each computer's level", notes: "From the computers the core knows; a pick raises a sealed card, and Settings closes for it.", config: { start: { route: { route: "settings", params: { section: "levels" } }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
   { id: "settings-devices", title: "Settings: devices", notes: "The devices page manages them (R3): pair one by a code, remove one, choose the main computer; each change asks on a card.", config: { start: { route: { route: "settings", params: { section: "devices" } }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
+  { id: "settings-screen", title: "Settings: the screen row", notes: "The row for MOSS Screen's two macOS permissions in the Devices page, opened at it: Screen Recording is off, with Allow….", config: { start: { route: { route: "settings", params: { section: "devices", item: "screen" } }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
   { id: "settings-device-item", title: "Settings opened at a device", notes: "How the island's Devices tab opens it (lane E's useOpen, a section and an item): the Laptop's row is brought into view and marked until you move on.", config: { start: { route: { route: "settings", params: { section: "devices", item: "dev_laptop" } }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
   { id: "plugins-installed", title: "The Plugins page: what is installed", notes: "Grouped by what needs you, what is on and what is off, searchable; one plugin.list, no call per plugin.", config: { start: { route: { route: "plugins", params: {} } } } },
   { id: "plugins-detail", title: "The Plugins page: one plugin opened", notes: "Its source, what its OK lets it do, its tools, settings, sign-ins and log; Remove asks on a sealed card.", config: { start: { route: { route: "plugins", params: { id: "alpha" } } } } },
@@ -312,6 +313,25 @@ const PANEL_BAR: { id: string; title: string; notes: string; width: number; heig
   { id: "own-panels-other-900", title: "Plugins' panel buttons, the Other panels menu open", notes: "A narrow window: the plugins past the bar's room are in Other panels, a plugin with several panels grouped under its name.", width: 900, height: 700, config: ownPanels("Other panels") },
   { id: "own-panels-menu-1440", title: "Plugins' panel buttons, the Office menu open", notes: "A plugin with several panels opens a menu of them from its one button.", width: 1440, height: 900, config: ownPanels("Office") },
 ];
+
+// The stacking of the bar's menus over the session tab's corner (the canvas plugin's "Show on the canvas" button), at 1024 wide with a side panel open: the
+// column ends where the first item of a left-placed menu opens, so the corner must not paint over it. The picture-taker checks that a point at the first item's centre hits that item.
+const CornerStub: EntryComponent = () => <button type="button" style={{ padding: "4px 10px" }}>Show on the canvas</button>;
+const cornerPlugin: NonNullable<WorldOptions["extra"]>[number] = { pluginId: "canvas", components: { CornerStub }, entries: [{ id: "corner", spot: "session.corner", component: "CornerStub", order: 100 }] };
+const stackingStory = (id: string, title: string, menu: string, panels: string[], open: string, plugins: NonNullable<WorldOptions["extra"]>): { id: string; title: string; notes: string; width: number; height: number; config: ScreenConfig } => ({
+  id,
+  title,
+  notes: `1024 wide, ${open} open as the side panel, the ${menu} menu open: its first item is pressable, and the session tab's corner doesn't paint over it.`,
+  width: 1024,
+  height: 720,
+  config: { start: { route: CODE_TAB, panels }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, extra: [cornerPlugin, ...plugins] }, pressOpen: menu },
+});
+PANEL_BAR.push(
+  stackingStory("own-panels-corner-office-1024", "Office menu over the session corner, Sheets open", "Office", ["office#sheets"], "Sheets", OWN_PANEL_PLUGINS.slice(0, 2)),
+  // Creative's panels at 1024 with only Files open (the creative acceptance's Design row closes its other panels first): no panel of
+  // Creative's is open, so the bar has room for no plugin button and Creative's panels are in Other panels, whose menu opens over the corner.
+  stackingStory("own-panels-corner-creative-1024", "Other panels menu (Creative's panels) over the session corner, Files open", "Other panels", ["files"], "Files", OWN_PANEL_PLUGINS.slice(1, 2)),
+);
 
 export const screenStories: Story[] = [
   ...SCREENS.flatMap((s) =>

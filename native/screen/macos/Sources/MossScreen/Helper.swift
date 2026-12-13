@@ -40,7 +40,10 @@ final class Helper: @unchecked Sendable {
     // MARK: wire
 
     func startReading() {
-        send(event: ["ev": "ready", "version": 1, "pid": Int(ProcessInfo.processInfo.processIdentifier)])
+        // `responsible`: whether this process is its own TCC-responsible process, which is what makes the grants it holds its own
+        // (the engine starts it through the spawn trampoline, which disclaims the engine's responsibility). The engine takes
+        // a `ready` with this field to be a helper that answers `permissions` and `ask`.
+        send(event: ["ev": "ready", "version": 1, "pid": Int(ProcessInfo.processInfo.processIdentifier), "responsible": Responsibility.isOwn()])
         startCursorTimer()
         Thread.detachNewThread { [self] in
             var buf = [UInt8](repeating: 0, count: 65536)
@@ -83,6 +86,13 @@ final class Helper: @unchecked Sendable {
             let list = H264Encoder.list().filter { $0.codec == "avc1" }
             send(event: ["ev": "encoders", "encoders": list.map { ["id": $0.id, "name": $0.name, "codec": $0.codec, "hardware": $0.hardware] as [String: Any] },
                          "hardwareId": list.first(where: { $0.hardware })?.id ?? ""])
+        case "permissions":
+            // What is granted now; never a prompt.
+            send(event: Permissions.event(Permissions.current()))
+        case "ask":
+            // The one op that may raise macOS's prompts: the engine sends it only for the person's own press. Off the control
+            // thread, so a prompt waiting for the person never holds the wire.
+            ctrl.async { [self] in send(event: Permissions.event(Permissions.ask())) }
         case "start":
             ctrl.async { [self] in start(m) }
         case "stop":
@@ -143,6 +153,12 @@ final class Helper: @unchecked Sendable {
 
     private func start(_ m: [String: Any]) {
         stopStream(reason: "restarted")
+        // Without Screen Recording the capture is not started at all: ScreenCaptureKit's first call would raise macOS's prompt by
+        // itself. The stream ends the way a declined one does.
+        guard Permissions.current().screenRecording else {
+            send(event: ["ev": "stopped", "reason": "permission"])
+            return
+        }
         let infos = DisplayInfo.list()
         let wantedID = UInt32(JSONWire.number(m["display"]) ?? Double(CGMainDisplayID()))
         guard let d = infos.first(where: { $0.id == wantedID }) else {
@@ -190,11 +206,13 @@ final class Helper: @unchecked Sendable {
         }
         // The system ends the capture by itself (a display unplugged, a sleep, an error): the stream stops with `ended` and
         // `stopped`, so no viewer waits on frames that will never come. A stream already replaced is left alone.
-        cap.onFailure = { [weak self, weak cap] _ in
+        // A declined or still pending permission (macOS asks again about once a month) is its own reason, `permission`.
+        cap.onFailure = { [weak self, weak cap] error in
             guard let self = self, let cap = cap else { return }
+            let reason = Permissions.isPermissionError(error) ? "permission" : "failed"
             self.ctrl.async {
                 self.lock.lock(); let same = self.capture === cap; self.lock.unlock()
-                if same { self.stopStream(reason: "failed") }
+                if same { self.stopStream(reason: reason) }
             }
         }
         do {
@@ -202,8 +220,9 @@ final class Helper: @unchecked Sendable {
                 self?.captured(pb, arrivedNs: arrived)
             } }
         } catch {
-            send(event: ["ev": "error", "message": "capture could not start: \(error.localizedDescription)"])
-            stopStream(reason: "failed")
+            let permission = Permissions.isPermissionError(error)
+            if !permission { send(event: ["ev": "error", "message": "capture could not start: \(error.localizedDescription)"]) }
+            stopStream(reason: permission ? "permission" : "failed")
             return
         }
         send(event: ["ev": "started", "display": Int(d.id), "width": w, "height": h, "scale": d.scale, "fps": isStills ? (rawFps ?? StillsPlan.defaultFps) : Double(fps),
@@ -225,6 +244,12 @@ final class Helper: @unchecked Sendable {
         guard was else { return }
         if let cap = cap { _ = try? Blocking.run { await cap.stop() } }
         enc?.finish()
+        // A stream the system ended for want of permission says so first, with no `ended` frame after it: the engine ends its
+        // viewers with the words for it, and a frame of ours behind that would find them gone.
+        if reason == "permission" {
+            send(event: ["ev": "stopped", "reason": reason])
+            return
+        }
         // A stream replaced by a new `start` is not ended: its viewers go on, from the new stream's config.
         if reason != "restarted" { emit(Wire.video(StreamFrame.ended(reason: reason == "failed" ? "failed" : "stopped"))) }
         send(event: ["ev": "stopped", "reason": reason])

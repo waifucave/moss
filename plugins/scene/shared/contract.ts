@@ -129,6 +129,17 @@ export type MeshOpRequest = {
 } & (
   | { readonly op: "decimate"; readonly ratio: number }
   | { readonly op: "paint"; readonly color: string }
+  // The bot's scene_rig, scene_pose and scene_pose_reset (host/pose-tools.ts): points are world metres, the effectors are
+  // leftHand, rightHand, leftFoot, rightFoot, head and hips. The panel saves a pose to the scene with `setPose`.
+  | { readonly op: "rig" }
+  | {
+    readonly op: "pose";
+    readonly targets?: Readonly<Record<string, readonly [number, number, number]>>;
+    readonly pins?: Readonly<Record<string, boolean>>;
+    readonly balance?: boolean;
+    readonly settle?: boolean;
+  }
+  | { readonly op: "poseReset" }
 );
 /** panel -> host, `host.call("meshOpDone", …)`: the answer to a `MeshOpRequest`: what happened in a sentence, or why not. */
 export type MeshOpDone = { readonly id: string; readonly ok: true; readonly note: string } | { readonly id: string; readonly ok: false; readonly error: string };

@@ -7,12 +7,13 @@ name: spike-screen
 
 on:
   push:
-    branches: ['lane/l9-a0-*', 'lane/l9-a2-*']
+    branches: ['lane/l9-a0-*', 'lane/l9-a2-*', 'lane/l9-sa-*']
     paths:
       - spikes/screen/**
       - native/screen/**
       - packages/core/src/screen/**
       - packages/core/test/screen/**
+      - packages/core/src/registry/plugin-fence.ts
       - .github/workflows/spike-screen.yml
   workflow_dispatch:
 
@@ -105,10 +106,55 @@ jobs:
         timeout-minutes: 5
         run: bun packages/core/test/screen/real-helper.row.ts native/screen/macos/.build/release/moss-screen
 
+  # MOSS Screen as the engine starts it: the helper built arm64, laid out as the app (the Beta runner's own layout function, sourced, signed ad hoc: no
+  # identity, no timestamp), started through the spawn trampoline on this job's Bun. Rows: it says ready and `responsible`; `permissions` answers two
+  # booleans and never prompts; the engine's host refuses displays and a watch in words when Screen Recording is off. `ask` is never sent. Whether
+  # macOS judges the disclaimed child as the app (the grants held by it alone) is the Beta runner's row (native/screen/macos/Beta/level1.sh).
+  app:
+    name: app helper · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    env:
+      SCREEN_RUNNER: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        timeout-minutes: 6
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: build the helper (arm64) and run the Swift rows
+        timeout-minutes: 14
+        run: |
+          swift build -c release --arch arm64 --package-path native/screen/macos --product moss-screen
+          swift test --package-path native/screen/macos
+      - name: lay the app out, ad hoc signed
+        timeout-minutes: 3
+        run: |
+          bin="$(swift build -c release --arch arm64 --package-path native/screen/macos --show-bin-path)"
+          source native/screen/macos/Beta/level1.sh
+          lay_out_check_app "$RUNNER_TEMP/MOSS Screen.app" "$bin/moss-screen" -
+          codesign --verify --strict "$RUNNER_TEMP/MOSS Screen.app"
+          plutil -lint "$RUNNER_TEMP/MOSS Screen.app/Contents/Info.plist"
+          echo "[screen] $SCREEN_RUNNER app_signature_identifier=$(codesign -dv "$RUNNER_TEMP/MOSS Screen.app" 2>&1 | sed -n 's/^Identifier=//p')"
+      - name: the helper through the trampoline, and the engine's host over it
+        timeout-minutes: 5
+        run: bun packages/core/test/screen/app-helper.row.ts "$RUNNER_TEMP/MOSS Screen.app/Contents/MacOS/moss-screen"
+
   windows:
     name: screen probe · windows-2025
     runs-on: windows-2025
-    timeout-minutes: 10
+    timeout-minutes: 40
     env:
       SCREEN_RUNNER: windows-2025
     steps:
@@ -117,11 +163,70 @@ jobs:
         timeout-minutes: 3
         shell: powershell
         run: ./spikes/screen/windows/probe.ps1
+      # The Rust probes (DXGI, Windows.Graphics.Capture, SendInput, Media Foundation). One binary per area,
+      # each built and run on its own so a failure in one leaves the other rows.
+      - name: toolchain
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          if ! command -v cargo >/dev/null 2>&1; then rustup toolchain install stable --profile minimal; fi
+          cargo --version
+      - name: build the Rust probes
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          cd spikes/screen/windows/probe-rs
+          for b in dxgi wgc wgcaccess input mf; do
+            echo "::group::cargo build $b"
+            cargo build --release --bin "$b" 2>&1 | tail -n 80
+            [ -f "target/release/$b.exe" ] || echo "[screen] $SCREEN_RUNNER build_$b=false (can't run: cargo build failed)"
+            echo "::endgroup::"
+          done
+      - name: dxgi
+        if: always()
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          cd spikes/screen/windows/probe-rs
+          [ -f target/release/dxgi.exe ] && { timeout 90 ./target/release/dxgi.exe || echo "[screen] $SCREEN_RUNNER dxgi_exit=$?"; }
+          true
+      - name: wgc
+        if: always()
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          cd spikes/screen/windows/probe-rs
+          [ -f target/release/wgc.exe ] && { timeout 90 ./target/release/wgc.exe || echo "[screen] $SCREEN_RUNNER wgc_exit=$?"; }
+          true
+      - name: wgc borderless access
+        if: always()
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          cd spikes/screen/windows/probe-rs
+          [ -f target/release/wgcaccess.exe ] && { timeout 40 ./target/release/wgcaccess.exe || echo "[screen] $SCREEN_RUNNER wgc_borderless_access=false (can't run: exit $?)"; }
+          true
+      - name: sendinput
+        if: always()
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          cd spikes/screen/windows/probe-rs
+          [ -f target/release/input.exe ] && { timeout 90 ./target/release/input.exe || echo "[screen] $SCREEN_RUNNER sendinput_exit=$?"; }
+          true
+      - name: media foundation h264
+        if: always()
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          cd spikes/screen/windows/probe-rs
+          [ -f target/release/mf.exe ] && { timeout 180 ./target/release/mf.exe || echo "[screen] $SCREEN_RUNNER mf_exit=$?"; }
+          true
 
   linux:
     name: screen probe · ubuntu-24.04
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 40
     env:
       SCREEN_RUNNER: ubuntu-24.04
     steps:
@@ -129,3 +234,46 @@ jobs:
       - name: run the probe
         timeout-minutes: 5
         run: bash spikes/screen/linux/probe.sh
+      - name: X11 (MIT-SHM, XDamage, XFixes, XTEST, XRandR)
+        if: always()
+        timeout-minutes: 10
+        run: bash spikes/screen/linux/x11.sh
+      - name: encoders (libopenh264, VA-API)
+        if: always()
+        timeout-minutes: 8
+        run: bash spikes/screen/linux/encoders.sh
+      - name: Wayland ScreenCast (headless Sway, portal-wlr with no chooser)
+        if: always()
+        timeout-minutes: 10
+        run: bash spikes/screen/linux/wayland.sh
+
+  screen-core:
+    # The shared Rust core of the Windows and Linux screen helpers (native/screen/core): its tests (the macOS ScreenCore's Swift
+    # tests are the oracle), clippy with warnings as errors, and the key tables against each system's own header.
+    name: screen core (rust) · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    defaults:
+      run:
+        shell: bash
+    env:
+      MOSS_KEYMAP_HEADERS: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is the one ci.yml's RUST_TOOLCHAIN names
+        with:
+          toolchain: 1.99.1
+          components: clippy
+      - name: the dependency tree and its licences
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: cargo tree --locked --manifest-path native/screen/core/Cargo.toml --target all --prefix none --format '{p} {l}' | sort -u
+      - name: tests
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --no-fail-fast --manifest-path native/screen/core/Cargo.toml
+      - name: clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --manifest-path native/screen/core/Cargo.toml --all-targets -- -D warnings

@@ -72,6 +72,9 @@ const INPUTS: Record<string, Record<string, unknown>> = {
   scene_add_model: { path: "home/acceptance/none.glb" },
   scene_decimate: { node: "acceptance-smoke", ratio: 0.5 },
   scene_paint: { node: "acceptance-smoke", color: "#808080" },
+  scene_rig: { node: "acceptance-smoke" },
+  scene_pose: { node: "acceptance-smoke", settle: true },
+  scene_pose_reset: { node: "acceptance-smoke" },
   [BROWSER_TOOL]: { verb: "tabs" },
   WebSearch: { query: "acceptance smoke" },
   WebFetch: { url: `https://${FAKE_PUBLIC_SITE}/article` },
@@ -103,6 +106,13 @@ const INPUTS: Record<string, Record<string, unknown>> = {
   CreativeRequest: { app: "pdf", method: "acceptance.smoke" },
   CreativeScreenshot: { app: "pdf" },
   CreativeSave: { app: "pdf" },
+  // The Photo tools (no panel): a read, or refused before the program is asked for (a .txt isn't a picture; no picture is open).
+  PhotoStatus: {},
+  PhotoOpen: { path: "acceptance-smoke.txt" },
+  PhotoCommands: {},
+  PhotoInspect: {},
+  PhotoExecute: { command: "acceptance.smoke" },
+  PhotoSave: {},
 };
 
 /** The honest refusals a harmless call may get, by tool: the avatar plugin's tools (plugins/moss/plugins/character/server)
@@ -118,6 +128,8 @@ const HONEST: Record<string, RegExp> = {
   ...Object.fromEntries(["OfficeOpen", "OfficeCommands", "OfficeInspect", "OfficeExecute", "OfficeRequest", "OfficeScreenshot", "OfficeSave"].map((t) => [t, /panel isn't open|isn't downloaded yet|still (?:downloading|starting)|open but not showing|no Office editor opens|document is open without the panel|panel showing/])),
   // The Creative tools when no Creative panel is open, or its editor isn't downloaded or started.
   ...Object.fromEntries(["CreativeOpen", "CreativeCommands", "CreativeInspect", "CreativeExecute", "CreativeRequest", "CreativeScreenshot", "CreativeSave"].map((t) => [t, /panel isn't open|isn't downloaded yet|still (?:downloading|starting)|open but not showing|no Creative editor opens/])),
+  // The Photo tools say so when the program isn't downloaded yet, no picture is open, or the file isn't one it opens.
+  ...Object.fromEntries(["PhotoOpen", "PhotoCommands", "PhotoInspect", "PhotoExecute", "PhotoSave"].map((t) => [t, /isn't downloaded yet|no picture is open|doesn't open \.txt files|doesn't exist/])),
   // The 3D tools that need the panel's view say so when no panel is open (plugins/scene/host/tools.ts).
   scene_look: /Open the 3D panel to let me look/,
   scene_export: /Open the 3D panel to let me export/,
@@ -126,6 +138,10 @@ const HONEST: Record<string, RegExp> = {
   // The mesh tools resolve the node first (the smoke sphere is gone by then) and then ask the panel.
   scene_decimate: /Open the 3D panel to let me edit a mesh|no node "acceptance-smoke"/,
   scene_paint: /Open the 3D panel to let me edit a mesh|no node "acceptance-smoke"/,
+  // The pose tools likewise (plugins/scene/host/pose-tools.ts).
+  scene_rig: /Open the 3D panel to let me rig or pose a figure|no node "acceptance-smoke"|not a figure/,
+  scene_pose: /Open the 3D panel to let me rig or pose a figure|no node "acceptance-smoke"|not a figure/,
+  scene_pose_reset: /Open the 3D panel to let me rig or pose a figure|no node "acceptance-smoke"|not a figure/,
 };
 
 /** What a bundled plugin calling into a core that doesn't serve the call looks like. */

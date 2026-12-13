@@ -470,6 +470,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
         : {})}
       {...(pairing ? { pairing } : {})}
       {...(relay ? { relay } : {})}
+      {...(core ? { screenCall: (method: string) => (core.call as (m: string, p: unknown) => Promise<unknown>)(method, {}) } : {})}
       relayPlugins={(loaded?.plugins ?? []).filter((p) => p.id !== "moss" && p.labels?.includes("Relay")).map((p) => ({ id: p.id, name: plain(p.name), ...(p.reason ? { why: p.reason } : {}) }))}
       {...(logs ? { logs: { ...logs, onBack: () => setLogs(undefined) } } : {})}
       extraSections={extra}

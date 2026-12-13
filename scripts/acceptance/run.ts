@@ -87,6 +87,8 @@ import { NOT_AVAILABLE_YET } from "../../packages/protocol/src/plugins";
 import { PRESENCE_REFRESH_MS } from "../../packages/protocol/src/surfaces";
 import { diagnoseNoAnswer } from "./rpc-timeout-diagnosis";
 import { runInspection } from "./paint-retry";
+import { removeRunFolder, windowsProcessesUnder } from "./run-folder";
+import { recordPluginEnds } from "./plugin-ends";
 import { MossClient, RpcError, hello, watchSlowRequests, watchTimeouts } from "./client";
 import { procState } from "./proc-state";
 import { writeOut } from "./write-out";
@@ -125,7 +127,7 @@ import { CANVAS_BOT_REACH_STEP, canvasBotReachStep, CANVAS_CROSS_SESSION_STEP, c
 import { BUILDER_EXAMPLES_STEP, builderExamplesStep } from "./builder-examples-step";
 import { WORKSHOP_POINTS_STEP, workshopPointsStep } from "./workshop-points-step";
 import { OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, officeHeadlessNoStep, officeHeadlessSheetsStep, officeHeadlessDocsDeckStep } from "./office-step";
-import { CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
+import { CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, creativePhotoAskStep, creativePhotoInvertStep, creativePhotoConvertStep, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
 import { callText, WORKSHOP_STEP, workshopStep } from "./workshop-step";
 import { BOT_RECORDS_ENV, BOT_RECORDS_STEP, botRecordsWrong } from "./bot-records-step";
 import { SECOND_PROVIDER, SETUP_STEPS, setupUnit } from "./setup-step";
@@ -152,6 +154,7 @@ import { REVIEW_STEP, reviewStep } from "./review-step";
 import { SURFACE_COPY_STEP, surfaceCopyStep } from "./surface-copy-step";
 import { MOCHI_MAKER_STEP, mochiMakerStep } from "./mochi-maker-step";
 import { OUTSIDE_SERVERS_STEP, outsideServersStep } from "./outside-servers-step";
+import { OUTSIDE_SPAWNS_STEP, outsideSpawnsStep } from "./outside-spawns-step";
 import { CONVERSATION_COPY_STEP, conversationCopyStep } from "./conversation-copy-step";
 import { STAGE_COPY_STEP, stageCopyStep } from "./stage-copy-step";
 import { AGENT_STEP, COLD_START_STEP, COPY_UPGRADE_STEPS, FULL_STEPS, IDLE_STEP, OUTSIDE_STEP, REOPEN_STEPS, SHELL_STEP, STAGE_STEP, UPGRADE_STEPS, finishTable, stepNumber, type Row, type Status } from "./steps";
@@ -941,12 +944,11 @@ async function cleanup(): Promise<ReapResult | undefined> {
     while (mountedUnder().length > 0 && Date.now() - t0 < 60_000) await sleep(500);
     console.error(`acceptance: waited ${((Date.now() - t0) / 1000).toFixed(1)} s for what is mounted under the run's folder to go${mountedUnder().length > 0 ? " (still mounted)" : ""}`);
   }
-  try { rmSync(root, { recursive: true, force: true }); }
-  catch (err) {
-    // A folder still in use (something mounted under it) is the run's failure, said with what holds it; the table still prints.
-    const under = process.platform === "win32" ? [] : (spawnSync("mount", [], { encoding: "utf8" }).stdout ?? "").split("\n").filter((l) => l.includes(root));
-    rootLeft = `the run's folder ${root} couldn't be removed (${(err as { code?: string }).code ?? String(err).slice(0, 80)}); mounted under it: ${under.join(" | ") || "nothing"}`;
-  }
+  // A folder still in use (something mounted under it, or on Windows a file a process holds) is the run's failure, said with what holds it; the table still prints.
+  rootLeft = removeRunFolder({
+    root, platform: process.platform, rm: rmSync, processesUnder: windowsProcessesUnder,
+    mountedUnder: (r) => (spawnSync("mount", [], { encoding: "utf8" }).stdout ?? "").split("\n").filter((l) => l.includes(r)),
+  });
   return reaped;
 }
 /** Why the run's folder was left behind at its end, or undefined. */
@@ -1184,6 +1186,9 @@ const BUNDLED_LISTED = /\[plugins\] plugin MCP moss\/web\/web: (listed \d+ tool\
 // that runs a worker must list in time too: the web one isn't started while it isn't served, so the plugin step 4
 // installs (acceptance-echo, no network) stands for every served one on the boots after its install.
 const ECHO_LISTED = /\[plugins\] plugin MCP acceptance-echo\/echo: listed \d+ tool\(s\)/;
+/** Each plugin the run removed or switched off, with the log it was asked on and that log's length then (bundled-failed.ts). */
+const pluginEnds: { id: string; at: number; log: string }[] = [];
+recordPluginEnds(MossClient.prototype as never, () => { const b = bundledBoots[bundledBoots.length - 1]; return b === undefined ? undefined : { log: b.log, length: readLog(b.log).length }; }, pluginEnds);
 const bundledBoots: { run: number; log: string; listed?: string; ms?: number; echoMs?: number; graceMs: number; waited?: Promise<void>; t0?: number; endedForCopy?: number; requestsAtListed?: number; turnLogAt?: Map<number, number>; watchDone?: boolean }[] = [];
 /** Requests the fake had when each daemon started: the turns after it are that boot's. */
 const requestsAtBoot: number[] = [];
@@ -1500,8 +1505,9 @@ async function bundledMcpStep(n = stepNo("each boot lists the bundled web tools"
       const judgedFrom = Math.max(requestsAtBoot[b.run] ?? 0, b.requestsAtListed ?? 0);
       const firstAt = (fake?.requests ?? []).findIndex((r, i) => i >= judgedFrom && r.path.endsWith("/messages") && r.keyMatched);
       const first = firstAt < 0 ? undefined : fake!.requests[firstAt];
-      // A worker that went under a listing is forgiven only when that server listed again before the judged turn (bundled-failed.ts).
-      const failed = bundledFailure(readLog(b.log), first === undefined ? undefined : b.turnLogAt?.get(firstAt));
+      // A worker that went under a listing is forgiven when that server listed again before the judged turn, or its plugin was removed or
+      // switched off before it (bundled-failed.ts); a forgiven line falls through to the web listing and "Tools still loading" checks below.
+      const failed = bundledFailure(readLog(b.log), first === undefined ? undefined : b.turnLogAt?.get(firstAt), pluginEnds.filter((e) => e.log === b.log));
       if (failed !== undefined) fail(`daemon ${b.run}: ${failed.slice(0, 400)}`);
       // Without a turn on this boot, the listing's time stands in for the owner's first turn, at twice the wait.
       const limit = first === undefined ? BUNDLED_MCP_NO_TURN_MS : BUNDLED_MCP_CEILING_MS;
@@ -4140,14 +4146,20 @@ async function canvasRun(app: { exe: string; args: string[] }): Promise<void> {
   }
   const front = join(root, "canvas-moss-front");
   writeFileSync(front, "front");
+  // MOSS Code's own front seam (a headless window is never the focused one): a row that presses a card in its window says it is in
+  // front first, so the engine places the card there. Unwritten, the app's state is as without the seam.
+  const codeFront = join(root, "canvas-code-front");
   await canvasAppUnit({
     root, logs, userHome, launchDir, keyedModel: KEYED_MODEL,
     driver: async () => (await appDriver()).client,
     installFixture: (c) => installFixture(c, "acceptance-canvas"),
     removeFixture: (c) => removeFixture(c, "acceptance-canvas"),
     startCodeApp: (port, appearance) => startChild("canvas-code-app", app.exe, [...app.args, "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${port}`], {
-      ...baseEnv(), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_APPEARANCE_FILE: appearance, MOSS_DEV_DEBUG: "1",
+      ...baseEnv(), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_APPEARANCE_FILE: appearance, MOSS_DEV_DEBUG: "1", MOSS_TEST_MAIN_FRONT_FILE: codeFront,
     }),
+    // One app in front at a time, as on a person's screen: MOSS Code in front puts MOSS's window back (its seam is "front" from the
+    // unit's start), else the router moves a card placed in MOSS Code's conversation to MOSS's strip (run 49048490434).
+    setCodeFront: (on) => { writeFileSync(codeFront, on ? "front" : "back"); writeFileSync(front, on ? "back" : "front"); },
     startMossApp: (port) => {
       const built = mossApp();
       return startChild("canvas-moss-app", built.exe, [...built.args, "--mute-audio", "--moss-headless", `--remote-debugging-port=${port}`], {
@@ -4157,6 +4169,12 @@ async function canvasRun(app: { exe: string; args: string[] }): Promise<void> {
     freePort, endChild: (p) => endChild(p), alive, readLog, until, fail,
     record: (name, status, detail) => record(stepNumber(FULL_STEPS, name), status, detail),
     statusOf, why,
+    // A tool card pressed as every row presses one with her tab open: her conversation's buttons first, else the island's or the
+    // app's fallback card button; what it says names the place that answered.
+    pressInHerTab: async (c, cdp, id, appLog) => {
+      const card = (await cards(c)).find((k) => k.id === id);
+      return card === undefined ? "the card was already answered" : pressInHerTab(cdp, card, appLog);
+    },
   });
 }
 
@@ -4950,10 +4968,19 @@ async function computersRun(): Promise<void> {
           return at.size === 0 ? "none" : [...at].map(([n, xs]) => `${n} ${(xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(1)}`).join(", ");
         };
         const pick = (map: Map<string, number[]>, names: string[]) => names.map((n) => `${n} ${stat(map.get(n) ?? [])}`).join("; ");
+        // One write split end to end (the engines' and the helper's `split <tag>:` lines): each name's mean, by tag.
+        const split = new Map<string, Map<string, number[]>>();
+        for (const m of `${alphaText}\n${betaText}`.matchAll(/mount trace: \d+ (?:helper )?split (\w+): (.*)/g)) {
+          const at = split.get(m[1]!) ?? new Map<string, number[]>();
+          split.set(m[1]!, at);
+          for (const [, name, v] of m[2]!.matchAll(/(\w+) ([\d.]+)/g)) at.set(name!, [...(at.get(name!) ?? []), Number(v)]);
+        }
+        const splitLine = ["helperWrite", "engineWrite", "linkOut", "linkIn", "verdicts"].map((tag) => `${tag} ${[...(split.get(tag) ?? [])].map(([n, xs]) => `${n} ${(xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(tag === "verdicts" ? 3 : 2)}`).join(", ") || "none"}`).join("; ");
         return [
           `the helper's kernel writes: ${bySize(sizes.write)} (${pieces} mount.write, ${(pieces / mib).toFixed(1)} a MiB); reads: ${bySize(sizes.read)} (${calls} mount.read, ${(calls / mib).toFixed(1)} a MiB)`,
           `Alpha's engine: ${pick(engine, ["mount.write", "mount.read"])}; also ${[...engine.keys()].filter((k) => k !== "mount.write" && k !== "mount.read").map((k) => `${k} ${engine.get(k)!.length}`).join(", ") || "nothing else"}`,
           `Beta's holder: ${pick(holder, ["tree.writeAt", "tree.read"])}; writeAt phases (mean ms) ${phases("writeAt")}; read phases (mean ms) ${phases("read")}`,
+          `split (mean ms): ${splitLine}`,
         ];
       };
       // Sizes that fit a command's 10 minutes at the Windows mount's speed (run 47335058795: 10 MiB both ways in 65 s at no
@@ -6190,6 +6217,9 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CREATIVE_DESIGN_OPEN_STEP, () => creativeDesignOpenStep(ctx)],
     [CREATIVE_DESIGN_KEY_STEP, () => creativeDesignKeyStep(ctx)],
     [CREATIVE_DESIGN_DISCARD_STEP, () => creativeDesignDiscardStep(ctx)],
+    [CREATIVE_PHOTO_ASK_STEP, () => creativePhotoAskStep(ctx)],
+    [CREATIVE_PHOTO_INVERT_STEP, () => creativePhotoInvertStep(ctx)],
+    [CREATIVE_PHOTO_CONVERT_STEP, () => creativePhotoConvertStep(ctx)],
     // A plugin that holds a plugin, and the core's updates reaching the notifier plugins.
     [CHILD_STEP, () => childStep(ctx, bot)],
     [NOTIFY_STEP, () => notifyStep(ctx, session)],
@@ -6209,6 +6239,8 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [MOCHI_MAKER_STEP, () => mochiMakerStep(ctx)],
     // A plugin's own server (host.outside.servers, outside.serve) framed by its sidebar page.
     [OUTSIDE_SERVERS_STEP, () => outsideServersStep(ctx)],
+    // A plugin's own spawned program (host.outside.spawns, outside.spawn): a marker through its input and output, a stop, a clean end.
+    [OUTSIDE_SPAWNS_STEP, () => outsideSpawnsStep(ctx)],
   ] as const;
 }
 

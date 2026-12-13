@@ -189,9 +189,11 @@ describe("the helper's client", () => {
 });
 
 describe("where the helper is", () => {
-  test("it is beside the engine's own executable, its links resolved first, and nowhere else", () => {
-    expect(bundledScreenBinary("/app/moss-core", "darwin", (p) => p)).toBe("/app/moss-screen");
-    expect(bundledScreenBinary("/usr/local/bin/moss", "darwin", () => "/Applications/MOSS Code.app/Contents/Resources/daemon/moss-core")).toBe("/Applications/MOSS Code.app/Contents/Resources/daemon/moss-screen");
+  test("it is the executable of its app beside the engine's own executable, its links resolved first, and nowhere else", () => {
+    // The same folder in both profiles: the dev and dist homes already differ.
+    expect(bundledScreenBinary({ execPath: "/app/moss-core", platform: "darwin", realpath: (p) => p })).toBe("/app/MOSS Screen.app/Contents/MacOS/moss-screen");
+    expect(bundledScreenBinary({ execPath: "/home/.moss-dev/bin/daemon/moss-core", platform: "darwin", realpath: (p) => p })).toBe("/home/.moss-dev/bin/daemon/MOSS Screen.app/Contents/MacOS/moss-screen");
+    expect(bundledScreenBinary({ execPath: "/usr/local/bin/moss", platform: "darwin", realpath: () => "/Users/u/.moss/bin/daemon/moss-core" })).toBe("/Users/u/.moss/bin/daemon/MOSS Screen.app/Contents/MacOS/moss-screen");
     expect(screenBinaryName("win32")).toBe("moss-screen.exe");
   });
 

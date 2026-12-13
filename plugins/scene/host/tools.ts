@@ -8,6 +8,7 @@ import type { ToolDef, ToolResult } from "./mcp";
 import type { ModelInfo } from "./types";
 import type { Picture } from "./requests";
 import { isMeshTool, MESH_TOOLS, runMeshTool, type MeshDeps } from "./mesh-tools";
+import { isPoseTool, POSE_TOOLS, runPoseTool } from "./pose-tools";
 
 export const NO_PANEL_LOOK = "Open the 3D panel to let me look: nothing answered, so I couldn't draw the scene. (Open it from the panel buttons beside this session, then ask again.)";
 /** The most base64 text of a picture handed to the model: a tool result is held to 1 MiB of JSON by the core, and a picture past it would be dropped. */
@@ -69,6 +70,7 @@ export const SCENE_TOOLS: readonly ToolDef[] = [
     focus: { ...ref, description: "A node (id or name) to frame; the whole scene when omitted." },
   }, [], true),
   ...MESH_TOOLS,
+  ...POSE_TOOLS,
 ];
 
 // ---- results -------------------------------------------------------------------------------------------------
@@ -162,6 +164,10 @@ export async function runSceneTool(name: string, args: unknown, d: ToolDeps): Pr
   if (isMeshTool(name)) {
     if (d.meshOp === undefined) return refuse("Mesh editing isn't available in this build.");
     return runMeshTool(name, args, scope, { read: d.read, meshOp: d.meshOp });
+  }
+  if (isPoseTool(name)) {
+    if (d.meshOp === undefined) return refuse("Posing isn't available in this build.");
+    return runPoseTool(name, args, scope, { read: d.read, meshOp: d.meshOp });
   }
   /** One operation, run and described. */
   const edit = async (op: Record<string, unknown>, did: (r: Extract<ApplyResult, { ok: true }>) => string): Promise<ToolResult> => {

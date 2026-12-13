@@ -168,10 +168,10 @@ export function surfaceWindowPlan(input: { surface: SurfaceWindow; webPreference
     // hangs from the very top edge of the screen, came up 33 px low with a gap above it. This option turns that frame
     // constraint off; only a floating overlay (the `moss` tree's surfaces) asks for it, and the app keeps its bounds on its display.
     ...(overlay && input.surface.alwaysOnTop === true && (input.platform ?? process.platform) === "darwin" ? { enableLargerThanScreen: true } : {}),
-    // A panel may become the key window (a click on the pill's field or an island question's field types into it) without
-    // making MOSS the active app, so the person keeps typing in it while staying in the other app; any other overlay never
-    // takes the keyboard.
-    focusable: !overlay || panel,
+    // A click on the pill's field or an island question's field types into the window. On a Mac the panel may become the key
+    // window without making MOSS the active app. On Windows and Linux an always-on-top overlay takes the keyboard when it is
+    // clicked (it is still shown without focus, so only a click brings MOSS forward). Any other overlay never takes the keyboard.
+    focusable: !overlay || panel || (overlay && input.surface.alwaysOnTop === true && (input.platform ?? process.platform) !== "darwin"),
     // The click that finds the panel not yet key (the app is not the active one) is the click on its button: it reaches the page
     // as the press it is, not only as the click that makes the panel key (a card's Approve pressed once, not twice).
     ...(panel ? { acceptFirstMouse: true } : {}),

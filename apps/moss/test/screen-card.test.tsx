@@ -1,0 +1,63 @@
+// MOSS's Settings card for MOSS Screen's two macOS grants: the state in a line, Allow… asks once and only on a press, and nothing is drawn
+// where the engine has no answer. Opening the card only reads.
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, describe, expect, test } from "bun:test";
+import type { MossBridge, ScreenGrantsRow } from "../src/shared/view";
+
+GlobalRegistrator.register();
+afterAll(async () => { await GlobalRegistrator.unregister(); });
+
+const { act, render } = await import("@testing-library/react");
+const { createElement: h } = await import("react");
+const { ScreenCard, screenStateLine } = await import("../src/window/settings/ScreenCard");
+
+const settle = async (ms = 20): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+
+async function card(first: ScreenGrantsRow | { waiting: true }, afterAsk?: ScreenGrantsRow) {
+  const calls: string[] = [];
+  (window as unknown as { moss: Partial<MossBridge> }).moss = {
+    screenGrants: async () => { calls.push("read"); return first; },
+    askScreenGrants: async () => { calls.push("ask"); return afterAsk ?? first; },
+  };
+  const r = render(h(ScreenCard));
+  await settle();
+  return { r, calls };
+}
+
+describe("MOSS's Screen card", () => {
+  test("the state line says what is off, in plain words", () => {
+    expect(screenStateLine({ available: true, screenRecording: true, accessibility: true })).toBe("Allowed");
+    expect(screenStateLine({ available: true, screenRecording: false, accessibility: false })).toBe("Screen Recording is off");
+    expect(screenStateLine({ available: true, screenRecording: true, accessibility: false })).toBe("Accessibility is off: viewing works, control doesn't");
+    expect(screenStateLine({ available: false, reason: "screen control isn't on Windows yet", screenRecording: false, accessibility: false })).toBe("Not available on this computer yet: screen control isn't on Windows yet");
+  });
+
+  test("opening it only reads; Allow… asks once, and the line then says what macOS has given", async () => {
+    const c = await card({ available: true, screenRecording: false, accessibility: false }, { available: true, screenRecording: true, accessibility: false });
+    expect(c.calls).toEqual(["read"]);
+    expect(c.r.container.querySelector("h2")?.textContent).toBe("Screen viewing");
+    expect(c.r.container.querySelector("[data-screen-state]")?.textContent).toBe("Screen Recording is off");
+    await act(async () => { (c.r.container.querySelector("[data-screen-button]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 10)); });
+    expect(c.calls.filter((x) => x === "ask")).toEqual(["ask"]);
+    expect(c.r.container.querySelector("[data-screen-state]")?.textContent).toBe("Accessibility is off: viewing works, control doesn't");
+    expect((c.r.container.querySelector("[data-screen-button]") as HTMLButtonElement).textContent).toBe("Allow…");
+    c.r.unmount();
+  });
+
+  test("when everything is allowed, or this computer has no helper, there is no button", async () => {
+    const all = await card({ available: true, screenRecording: true, accessibility: true });
+    expect(all.r.container.querySelector("[data-screen-state]")?.textContent).toBe("Allowed");
+    expect(all.r.container.querySelector("[data-screen-button]")).toBeNull();
+    all.r.unmount();
+    const none = await card({ available: false, reason: "screen control isn't on Linux yet", screenRecording: false, accessibility: false });
+    expect(none.r.container.querySelector("[data-screen-button]")).toBeNull();
+    expect(none.calls).toEqual(["read"]);
+    none.r.unmount();
+  });
+
+  test("an engine without the call shows nothing", async () => {
+    const waiting = await card({ waiting: true });
+    expect(waiting.r.container.querySelector("[data-settings=screen]")).toBeNull();
+    waiting.r.unmount();
+  });
+});

@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterContentChange, distanceFromBottom, FOLLOW_THRESHOLD_PX, isAtBottom } from "../client/follow";
 import { basename, clip, dayKey, dayLabel, firstLine, formatDuration, formatTime, hostOf, minutesUntil } from "../client/format";
+import { safeLink, targetOf, wordsShowTarget } from "../client/links";
 import { buildTimeline, streamingText } from "../client/timeline";
 import { formOf, runStatus, sharedComputer, splitPluginTool, stretches, shortenPaths, toolFragment, toolSentence } from "../client/tool-phrases";
 import type { ConversationItem, ToolCall } from "../client/types";
@@ -267,6 +270,21 @@ describe("the day of each message, read on every draw", () => {
       expect(made).toBeLessThanOrEqual(1);
     } finally {
       (Intl as { DateTimeFormat: typeof Intl.DateTimeFormat }).DateTimeFormat = Original;
+    }
+  });
+});
+
+describe("link-cases.json, the one link table every surface keeps", () => {
+  type Row = { href: string; words: string; opens: boolean; target: string | null; showsTarget: boolean; phonesStricter?: true };
+  const rows: Row[] = JSON.parse(readFileSync(join(import.meta.dir, "../link-cases.json"), "utf8"));
+  test("every row is what safeLink, targetOf and wordsShowTarget say (the phones read the same file; a phonesStricter row may be refused there)", () => {
+    expect(rows.length).toBeGreaterThan(50);
+    for (const row of rows) {
+      const url = safeLink(row.href);
+      expect([row.href, url !== undefined]).toEqual([row.href, row.opens]);
+      expect([row.href, url === undefined ? null : (targetOf(url) ?? null)]).toEqual([row.href, row.target]);
+      expect([row.href, row.words, url !== undefined && targetOf(url) !== undefined && wordsShowTarget(row.words, url)]).toEqual([row.href, row.words, row.showsTarget]);
+      if (row.phonesStricter) expect([row.href, row.opens]).toEqual([row.href, true]);
     }
   });
 });

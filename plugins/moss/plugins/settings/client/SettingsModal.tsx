@@ -9,6 +9,7 @@ import { IconClose, IconPlugin, IconSearch, SECTION_ICONS } from "./icons";
 import { OpenSourceRow } from "./OpenSource";
 import { qrEncode, qrPath } from "./qr";
 import { SandboxRow } from "./SandboxRow";
+import { ScreenRow } from "./ScreenRow";
 import { S } from "./strings";
 import type { OneAtATimeView, RelayChoice, SettingsDevice, SettingsModalProps, SettingsSection, ToolAvailability, ToolPermission, ToolsView } from "./types";
 
@@ -155,6 +156,8 @@ function ToolsPage({ tools, onSet, onSetAvailability, onTakeBack, item }: { tool
       <h3 className="cl-settings__subhead">{S.toolsTitle}</h3>
       {tools.plugins.some((p) => p.tools.some((t) => t.availability !== undefined)) && <p className="cl-settings__note">{S.toolsOfferedDetail}</p>}
       <p className="cl-settings__note">{S.toolsDetail}</p>
+      <p className="cl-settings__note">{S.toolsReadsDetail}</p>
+      <p className="cl-settings__note">{S.toolsAlwaysDetail}</p>
       {tools.plugins.length === 0 && <p className="cl-settings__note">{S.toolsNone}</p>}
       {tools.plugins.map((p) => {
         const every = p.tools.every((t) => t.permission === p.tools[0]!.permission) ? p.tools[0]!.permission : undefined;
@@ -603,6 +606,7 @@ function Page({ props }: { props: SettingsModalProps }) {
           ))}
           {(props.onPairBegin || props.onPairJoin) && <Pairing props={props} />}
           {props.onSetRelay && <Relay props={props} />}
+          {props.screenCall ? <ScreenRow call={props.screenCall} /> : null}
         </>
       );
     default:

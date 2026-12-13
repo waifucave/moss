@@ -34,6 +34,10 @@ let relaySetFails = false;
 /** The Windows sandbox's state as the engine answers it; undefined: an engine that has no answer. */
 let sandboxNow: Record<string, unknown> | undefined;
 const sandboxCalls: string[] = [];
+/** MOSS Screen's two macOS grants as the engine answers them (`screen.permissions`); undefined: an engine that has no answer. `screen.ask` gives `afterAsk`. */
+let screenNow: { available: boolean; reason?: string; screenRecording: boolean; accessibility: boolean } | undefined;
+let screenAfterAsk: typeof screenNow;
+const screenCalls: string[] = [];
 /** The account as `account.status` answers it, and what `account.signIn` does next (a refusal's sentence, or the page main opens). */
 let accountNow: { signedIn: boolean; provider?: string; user?: { id: string; name?: string } } = { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
 let signInRefusal: string | undefined;
@@ -67,6 +71,8 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     "device.relay.set": (p) => { if (relaySetFails) throw new Error("refused"); relayNow = p as typeof relayNow; return relayNow; },
     "app.openSetup": () => { if (setupFails) throw new Error("refused"); return { opened: true }; },
     // The deletion lane: from a page each is the engine's card.
+    "screen.permissions": () => { screenCalls.push("permissions"); if (screenNow === undefined) throw new Error("not served"); return screenNow; },
+    "screen.ask": () => { screenCalls.push("ask"); if (screenAfterAsk !== undefined) screenNow = screenAfterAsk; return screenNow; },
     "sandbox.state": () => { sandboxCalls.push("state"); if (sandboxNow === undefined) throw new Error("not served"); return sandboxNow; },
     "sandbox.setup": () => { sandboxCalls.push("setup"); return { ...sandboxNow, working: true, say: "Setting up.", button: undefined }; },
     "account.delete": () => ({ applied: false, card: "card-5" }),
@@ -130,6 +136,43 @@ describe("settings on the runtime", () => {
     await mount({ section: "account" });
     expect(document.querySelector("[data-sandbox]")).toBeNull();
     sandboxCalls.length = 0;
+  });
+
+  test("the Screen row: what is allowed in a line; Allow… asks once, only on a press; nothing is drawn where the engine has no answer", async () => {
+    screenNow = { available: true, screenRecording: false, accessibility: false };
+    screenAfterAsk = { available: true, screenRecording: true, accessibility: false };
+    await mount({ section: "devices" });
+    await act(() => settle());
+    const row = document.querySelector("[data-screen]") as HTMLElement;
+    expect(row.querySelector(".cl-settings__label")?.textContent).toBe("Screen viewing");
+    expect(row.querySelector("[data-screen-state]")?.textContent).toBe("Screen Recording is off");
+    // Opening the page only read: nothing asked macOS.
+    expect(screenCalls).toEqual(["permissions"]);
+    fireEvent.click(row.querySelector("[data-screen-button]") as HTMLElement);
+    await act(() => settle());
+    expect(screenCalls.filter((c) => c === "ask")).toHaveLength(1);
+    const after = document.querySelector("[data-screen]") as HTMLElement;
+    expect(after.querySelector("[data-screen-state]")?.textContent).toBe("Accessibility is off: viewing works, control doesn't");
+    expect(after.querySelector("[data-screen-button]")?.textContent).toBe("Allow…");
+    cleanup();
+    screenCalls.length = 0;
+    screenNow = { available: true, screenRecording: true, accessibility: true };
+    await mount({ section: "devices" });
+    await act(() => settle());
+    expect(document.querySelector("[data-screen-state]")?.textContent).toBe("Allowed");
+    expect(document.querySelector("[data-screen-button]")).toBeNull();
+    cleanup();
+    screenNow = { available: false, reason: "screen control isn't on Windows yet", screenRecording: false, accessibility: false };
+    await mount({ section: "devices" });
+    await act(() => settle());
+    expect(document.querySelector("[data-screen-state]")?.textContent).toBe("Not available on this computer yet: screen control isn't on Windows yet");
+    expect(document.querySelector("[data-screen-button]")).toBeNull();
+    expect(screenCalls.filter((c) => c === "ask")).toEqual([]);
+    cleanup();
+    screenNow = undefined;
+    await mount({ section: "devices" });
+    expect(document.querySelector("[data-screen]")).toBeNull();
+    screenCalls.length = 0;
   });
 
   test("a plugin's OKs read in plain words", () => {

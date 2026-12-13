@@ -441,8 +441,46 @@ export interface OutsideApi {
    *  the first server the manifest lists with this program. The token is for the host half: a component asks its host
    *  half for it. Host halves in a process of their own only. */
   serve(program: string, args?: readonly string[], opts?: { env?: Readonly<Record<string, string>>; readyLine?: string; name?: string }): Promise<OutsideServe>;
-  /** Stops its server `name`, if it runs; nothing restarts it until the next `serve`. */
+  /** Starts one of its manifest's programs to talk to (`host.outside.spawns`), or attaches to the one already running under that
+   *  name, and hands out its standard output and input as byte streams. The engine starts `program` as the person, outside the
+   *  sandbox, as `run` does, and keeps it running as `serve` does (stopped by `stop`, when the plugin stops, is turned off or
+   *  removed or its folder changes, and when MOSS stops; an exit nobody asked for starts it again after a delay that grows,
+   *  and the host half attaches again by calling `spawn(name)`). `args` go to it as given, no shell; `env` goes on top of
+   *  the person's own; `${downloadDir}` is filled for a program in a download. There is no port and no token, and no ready
+   *  wait: it resolves once the process exists, or is refused with why it could not start.
+   *
+   *  `stdout` gives the program's bytes in order, in pieces of at most 32 KiB, and ends after the last byte it wrote. The engine
+   *  reads its output only as fast as the stream is read, so a slow reader pauses the program's own writes once the OS pipe
+   *  fills; nothing is dropped inside a run. `stdin`: each write goes to the program's input in order, and a program that does
+   *  not read slows the writer; `close()` ends its input, and an exit after that counts as asked (no restart; the next `spawn`
+   *  starts it again). Its standard error is never handed out: the engine keeps its last lines for the log.
+   *
+   *  One attachment per running program: `spawn` of a running name attaches anew, and the earlier attachment's streams are
+   *  aborted (bytes it had not read are lost); `restart: true` stops the program first and starts it afresh. `exited`
+   *  resolves when the run's end arrives, after the last byte of `stdout` was sent, with how the program ended, or, when the attachment was aborted (another
+   *  attach, a stop, the plugin stopping), with a null code and signal and `why`. Host halves in a process of their own only. */
+  spawn(program: string, args?: readonly string[], opts?: { name?: string; env?: Readonly<Record<string, string>>; restart?: boolean }): Promise<OutsideProcess>;
+  /** Stops its server or spawned program `name`, if it runs; nothing restarts it until the next `serve` or `spawn`. */
   stop(name: string): Promise<void>;
+}
+
+/** A program a plugin talks to (`outside.spawn`): its name in the manifest, its output and input as byte streams, and how it ended. */
+export interface OutsideProcess {
+  name: string;
+  stdout: ReadableStream<Uint8Array>;
+  stdin: WritableStream<Uint8Array>;
+  /** When the run's end arrives, which is after its last byte was sent: its exit code (null when a signal ended it) and the signal's
+   *  name. When this attachment was aborted instead (another attach, a stop, the plugin stopping or cancelling `stdout`): both null,
+   *  and `why`. */
+  exited: Promise<OutsideExit>;
+}
+
+/** How a spawned program ended (`OutsideProcess.exited`). */
+export interface OutsideExit {
+  code: number | null;
+  signal: string | null;
+  /** Only when the attachment was aborted, not when the program ended. */
+  why?: string;
 }
 
 /** A running server of the plugin's (`outside.serve`): where its pages are, on this computer only, and its token. */
@@ -1024,11 +1062,12 @@ export interface StreamOpenOptions {
 /** What the writing end hears of its stream: the other half accepted it, or the stream was aborted (its reason). */
 export type StreamOpenEvent = { type: "open"; id: string } | { type: "aborted"; reason: string };
 
-/** What the reading end hears: a stream opened to it, its pieces in order, its end, or its abort (its reason). */
+/** What the reading end hears: a stream opened to it, its pieces in order, its end (with the `detail` the writer gave it, plain
+ *  JSON of at most `STREAM_META_MAX_BYTES`: how a program's output ended), or its abort (its reason). */
 export type StreamReadEvent =
   | { type: "opened"; id: string; meta: StreamMeta }
   | { type: "chunk"; id: string; data: Uint8Array }
-  | { type: "end"; id: string }
+  | { type: "end"; id: string; detail?: StreamMeta }
   | { type: "aborted"; id: string; reason: string };
 
 /** `accept`'s answer: its `Unsubscribe` (stop accepting, abort the streams being read), and `opened`, which settles once

@@ -1145,6 +1145,8 @@ button.cl-window__title:hover {
 /* The bar clips what overflows it; an open menu under a button reaches past the bar's height. */
 .cl-window__bar:has([data-own-menu][aria-expanded="true"]) {
   overflow: visible;
+  /* And over the session tab's corner (z-index 2), which a side panel can bring under the menu's first item; still under a panel drawer (4), a floating sidebar (5) and the dialog layer (6). */
+  z-index: 3;
 }
 
 .cl-panel-toggles__group {

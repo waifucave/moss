@@ -305,6 +305,41 @@ jobs:
             bun test --timeout 480000 ./test/parity/linux/loop-free-start.test.ts
           fi
 
+  # The same hellos on macOS (test/parity/macos/loop-free-start.darwin.test.ts): the acceptance run's engine from source on a fresh throwaway home with a
+  # throwaway keychain file and service, (a) a first start and (e) a second start on the same home. There is no /proc here: the main thread is read with
+  # `ps -M`, and a hello with no answer after 2 s has one second of `sample` of the engine printed (the heaviest main-thread stack names the call).
+  macos-loop:
+    name: parity · macos (loop)
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # As the acceptance-macos jobs start: wait out the runner's own boot-time work first (Spotlight off; the runner is thrown away after the job).
+      - name: The runner's own start-up work (Spotlight off)
+        run: scripts/ci/mac-quiet.sh
+        env:
+          MOSS_QUIET_MDUTIL: "1"
+          MOSS_QUIET_MAX_S: "0"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Loop rows
+        working-directory: packages/core
+        env:
+          MOSS_LOOP_ROWS: mac
+        run: bun test --timeout 480000 ./test/parity/macos/
+
   # A Linux with no systemd: a bare Debian container, where there is no systemctl and no user manager to reach (as on WSL without systemd,
   # Alpine, or a login with no user bus). Login start is set up, and the real engine (from source, a throwaway HOME and MOSS_HOME) is
   # started directly by the same core calls `autostart enable|start|status` make, answers on its socket, and is stopped.

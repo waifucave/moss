@@ -63,8 +63,10 @@ export function PluginsPage(props: { strip?: React.ReactNode }) {
           {note !== undefined ? <p className={`add__note${note.ok ? "" : " ma2-why"}`} role="status">{note.text}</p> : null}
         </section>
         <section className="ma2-legend" aria-label="What the two settings mean">
-          <p><strong>Bots get it</strong> decides whether bots see a tool at all: <em>Off</em> hides it, <em>On demand</em> lets them look it up when they need it, <em>Always on</em> puts it in every turn. The plugin's own choice is marked <span className="ma2-default-mark">default</span>.</p>
-          <p><strong>When a bot uses it</strong> decides what happens then: <em>Always allow</em> runs it, <em>Ask</em> follows your approval level, <em>Always block</em> refuses every use while the tool stays in sight.</p>
+          <p><strong>Bots get it</strong> decides whether bots see a tool at all: <em>Off</em> hides a tool and refuses calls to it, <em>On demand</em> lets bots look it up when they need it, <em>Always on</em> gives it to them from the start. The plugin's own choice is marked <span className="ma2-default-mark">default</span>.</p>
+          <p><strong>When a bot uses it</strong> decides what happens then: <em>Always allow</em> runs a tool without asking, <em>Ask</em> follows your computer's level, <em>Always block</em> refuses every use, and the bot is told. This holds for every bot on this computer.</p>
+          <p>A tool that only reads may run without a card at Ask.</p>
+          <p>An always-allowed tool also runs in routines, and after its plugin is updated or edited.</p>
         </section>
         {plugins === "waiting" ? <p className="muted">Waiting for the engine's plugins.</p> : null}
         {Array.isArray(plugins) && plugins.length === 0 ? <p className="muted">No plugins yet.</p> : null}

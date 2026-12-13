@@ -21,7 +21,7 @@ test("a program is a name on the PATH or an absolute path; a folder is ~/… or 
 test("the validator: valid lists pass and are reported; a bad entry, a child, or no process of its own is refused", () => {
   const good = validateManifest(manifest({ process: "own", outside: { programs: ["codex", "/usr/bin/true"], read: ["~/.codex"] } }), { folderName: "reader" });
   expect(good.issues.filter((i) => i.severity === "error")).toEqual([]);
-  expect(good.outside).toEqual({ programs: ["codex", "/usr/bin/true"], read: ["~/.codex"], servers: [] });
+  expect(good.outside).toEqual({ programs: ["codex", "/usr/bin/true"], read: ["~/.codex"], servers: [], spawns: [] });
   expect(codes({ process: "own", outside: { programs: ["a b"] } })).toEqual(["outside_program_invalid"]);
   expect(codes({ process: "own", outside: { read: ["~"] } })).toEqual(["outside_folder_invalid"]);
   expect(codes({ outside: { programs: ["codex"] } })).toEqual(["outside_own_process"]);
@@ -45,7 +45,7 @@ test("the validator: valid lists pass and are reported; a bad entry, a child, or
   // The other rules still hold for the bundled child: a process of its own.
   const shared = { ...kid, host: { entry: "host/index.ts", outside: { programs: ["codex"] } } };
   expect(validateManifest(shared, { parent: { id: "moss", namespace: "moss" }, folderName: "kid", bundled: true }).issues.map((i) => i.code)).toContain("outside_own_process");
-  expect(validateManifest(manifest({ process: "own" }), { folderName: "reader" }).outside).toEqual({ programs: [], read: [], servers: [] });
+  expect(validateManifest(manifest({ process: "own" }), { folderName: "reader" }).outside).toEqual({ programs: [], read: [], servers: [], spawns: [] });
 });
 
 test("the OK card names every program and folder with its warning; none when it names none", () => {

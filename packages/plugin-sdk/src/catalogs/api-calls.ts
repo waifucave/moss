@@ -89,6 +89,10 @@ export const API_CALLS = {
   /** Its manifest's servers (`host.outside.servers`), started as the person and kept running; the list is the grant.
    *  Only a host half in a process of its own. */
   "outside.serve": { where: "own" }, "outside.stop": { where: "own" },
+  /** Its manifest's spawns (`host.outside.spawns`): a program the engine starts as the person and keeps running, whose output and
+   *  input the host half gets as byte streams (the engine's own streams, `outside/…`). The list is the grant. Only a host half
+   *  in a process of its own. */
+  "outside.spawn": { where: "own" },
   "ui.send": { where: "host" },
   /** A layer reads its own store (`plugin.layer.call`) and hears its changes (`plugin_store_changed`); only its host half
    *  writes it, so what a component hands over is checked by the plugin's own code first. */

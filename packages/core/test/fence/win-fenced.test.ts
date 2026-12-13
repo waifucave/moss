@@ -218,7 +218,7 @@ function machine(o: { pinned?: boolean; marker?: string | null; files?: Record<s
       return { code: 0, stdout: "", stderr: "" };
     },
     readFile: (p) => (p.endsWith("S-1-5-21-1.json") ? marker : files[win32.basename(p)] ?? null),
-    writeFile: (p, text) => { const k = win32.basename(p); if (!(k in files)) return false; files[k] = text; writes.push(`${k}=${text}`); return true; },
+    writeFile: async (p, text) => { const k = win32.basename(p); if (!(k in files)) return false; files[k] = text; writes.push(`${k}=${text}`); return true; },
     leaseTimeoutMs: 0,
     comProblem: async () => null,
     startReapMs: 0,
@@ -1015,16 +1015,21 @@ describe("a background command on Windows (rule B, lane WS7)", () => {
     const esc = await t.Bash!.run({ command: "x", run_in_background: true, dangerouslyDisableSandbox: true });
     expect(esc).toMatchObject({ isError: true, text: expect.stringContaining("runs in the foreground") });
   });
-  test("never where the command may write: a write root that holds the log's folder refuses the start, and nothing runs", async () => {
+  test("a write root that holds the log's folder (the MOSS home, its logs folder, the background folder) does not stop a background command: it starts, runs, and its log is made under logs/background/<session>; the command's own folder as a root is fine too", async () => {
     for (const roots of [(moss: string) => [moss], (moss: string) => [join(moss, "logs")], (moss: string, cwd: string) => [cwd, join(moss, "logs", "background")]]) {
       const s = slow();
       const { t, moss } = make(s.spawner, "bg-d", [], roots);
       const r = await t.Bash!.run({ command: "x", run_in_background: true });
-      expect(r).toMatchObject({ isError: true, text: expect.stringContaining("can't be kept where this command may write") });
-      expect(s.runs).toHaveLength(0);
-      expect(existsSync(join(moss, "logs", "background"))).toBe(false);
+      expect(r.isError).toBe(false);
+      const id = idOf(r.text);
+      expect(s.runs).toHaveLength(1);
+      expect(windowsBackgroundOf("bg-d")).toEqual([id]);
+      const log = join(moss, "logs", "background", "bg-d", `${id}.log`);
+      expect(r.text).toContain(log);
+      expect(readFileSync(log, "utf8")).toContain("line one");
+      await stopWindowsBackground("bg-d", id);
     }
-    // The command's own folder as a root is fine: the log is not there.
+    // The command's own folder as a root.
     const s = slow();
     const { t } = make(s.spawner, "bg-e", [], (_m, cwd) => [cwd]);
     const ok = await t.Bash!.run({ command: "x", run_in_background: true });

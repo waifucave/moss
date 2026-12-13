@@ -214,6 +214,11 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "screen.remote.displays": read(SCREEN_REMOTE),
   "screen.remote.watch": press(SCREEN_REMOTE),
   "screen.remote.stop": read(SCREEN_REMOTE),
+  // The Settings row for the two macOS grants of MOSS Screen, the program that shares this computer's screen (role app and userOnly,
+  // protocol/src/screen.ts): the state is a read that never raises a macOS prompt, and `screen.ask` is the person's own press on Allow…,
+  // the one call that does. The settings part holds `app.settings`; no other capability opens either.
+  "screen.permissions": read(APP_SETTINGS),
+  "screen.ask": press(APP_SETTINGS),
   // Not served by the daemon.
   "models.catalog": { disposition: "unserved" },
   "session.changes": { disposition: "unserved" },

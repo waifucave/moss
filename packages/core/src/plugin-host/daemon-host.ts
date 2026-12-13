@@ -46,8 +46,9 @@ import { confirmApi } from "./api/confirm";
 import { keysApi } from "./api/keys";
 import { logsApi } from "./api/logs";
 import { toolsApi } from "./api/tools";
-import { noUserHome, outsideApi, outsideReadFolders, outsideServersApi, type StagedPrograms } from "./api/outside";
+import { envValue, noUserHome, outsideApi, outsideOf, outsideReadFolders, outsideServersApi, outsideSpawnsApi, resolveOutsideProgram, type StagedPrograms } from "./api/outside";
 import { PluginServers } from "./api/outside-servers";
+import { PluginSpawns } from "./api/outside-spawns";
 import { builtCopy } from "../approvals/bundled-tools";
 import { pointChanges, pointsApi, type CoreLineEntry } from "./api/points";
 import { createApiRouter, handlerOf, type ApiHandlers } from "./api/router";
@@ -697,6 +698,14 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     notify: (pluginId, event, value) => o.emit?.({ type: "plugin_ui_message", pluginId, event, value }),
     writable: (id) => o.picked?.(id)?.write ?? [],
   });
+  // A plugin's own spawned programs (`host.outside.spawns`, `outside.spawn`): started as the person, kept running, and talked to through
+  // their input and output as the engine's own streams on the hub (`outside/…`). It follows the registry itself, as the servers do.
+  // Its program is resolved as `outside.serve`'s is.
+  const spawns = new PluginSpawns({
+    hub: streams, userHome: o.userHome ?? noUserHome(), registry: o.registry, log,
+    declared: (id) => outsideOf(o.registry.get(id)).spawns,
+    resolve: (id, record, program) => resolveOutsideProgram(program, { pluginId: id, record }, { mossHome: o.home, path: envValue(process.env, "PATH"), writable: o.picked?.(id)?.write ?? [], downloads }),
+  });
   const handlers: ApiHandlers[] = [
     pointsApi({ registry: o.registry, host, assetUrl: o.assetUrl ?? defaultAssetUrl, streams, ...(o.coreEntries === undefined ? {} : { coreEntries: o.coreEntries }) }),
     storageApi(syncedStores),
@@ -711,7 +720,8 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       // A file the build staged for a tree (`staged:`): only for a plugin of the build's verified copy, checked at each start.
       ...(o.bundledDigests !== undefined && o.bundledStagedDir !== undefined ? { staged: stagedProgramsOf(o.registry, o.bundledStagedDir, o.bundledDigests) } : {}),
     }),
-    outsideServersApi(servers),
+    outsideServersApi(servers, spawns),
+    outsideSpawnsApi(spawns),
     ...(areas !== undefined ? [areas.handlers] : []),
     pointMessages.handlers(),
     turnsApi({ queues: turns, record: (id) => o.registry.get(id) }),
@@ -788,6 +798,8 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       // the running one. After a stop its next `serve` starts a new one, on a fresh token; a plugin that keeps a server for a panel
       // serves again when its panel next calls (the MOSS Editor panel's beat does).
       servers.stopPlugin(s.pluginId, `its host half stopped${s.reason !== undefined ? `: ${s.reason}` : ""}`);
+      // Its spawned programs too; a restart or an idle host half keeps them (its next `spawn` attaches to the running one).
+      spawns.stopPlugin(s.pluginId, `its host half stopped${s.reason !== undefined ? `: ${s.reason}` : ""}`);
     }
   });
   const changed = (c: { type: "plugin" | "removed"; id: string }) => {
@@ -933,8 +945,9 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     helperFor: (pluginId) => (closed ? undefined : helpers.access(pluginId)),
     stopOwn(pluginId) {
       // The servers it keeps running end with its processes (a removal moves its data folder); their pids are named too.
-      const ended: number[] = servers.pidsOf(pluginId);
+      const ended: number[] = [...servers.pidsOf(pluginId), ...spawns.pidsOf(pluginId)];
       servers.stopPlugin(pluginId, "its processes were stopped");
+      spawns.stopPlugin(pluginId, "its processes were stopped");
       for (const key of pluginId.includes("/") ? [`own:${pluginId}`] : [`own:${pluginId}`, `shared:${pluginId}`]) {
         const live = processes.get(key);
         if (live === undefined || live.peer.closed) continue;
@@ -1042,6 +1055,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       offMessagesRegistry();
       offDownloadsRegistry();
       servers.close();
+      spawns.close();
       offStreamsHost();
       offCallEnded?.();
       streams.close();

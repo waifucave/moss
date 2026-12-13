@@ -116,3 +116,11 @@ describe("nothing is born hidden under a bar", () => {
     expect(css).toContain(".panel__head > * { -webkit-app-region: no-drag; }");
   });
 });
+
+describe("links", () => {
+  test("a link is drawn in the text colour with an underline, in light and dark, never blue", () => {
+    for (const scheme of ["light", "dark"] as const) expect(token(scheme, "--link")).toBe("var(--text)");
+    expect(css).not.toMatch(/#0B63C5|#6CAEFF/i);
+    expect(/^a \{[^}]*color: var\(--link\);[^}]*text-decoration: underline;/m.test(css)).toBe(true);
+  });
+});
