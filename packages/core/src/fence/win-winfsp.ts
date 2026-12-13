@@ -33,7 +33,7 @@
 
 import { existsSync } from "node:fs";
 import { dirname, win32 } from "node:path";
-import { installMarkerPath, parseInstallMarker, psEncodedArgs } from "./win-sandbox";
+import { installMarkerPath, parseInstallMarker, poolStateDir, psEncodedArgs } from "./win-sandbox";
 import { sidOfAccountName } from "../platform/win-acl";
 
 /** Off until the Windows mount is wired: setup, remove and the fence's gate don't run the block while it is false. */
@@ -404,6 +404,11 @@ export function winfspProblem(i: { installed: boolean; check: { code: number; ou
   return `Commands can't run sandboxed on this computer while WinFsp lets MOSS's sandbox accounts make a volume of their own (${cause}); ${fix}.`;
 }
 
+/** What a person sees while the repair task is still working after a WinFsp change (not a fault to fix by hand). */
+export const WINFSP_REPAIRING = "MOSS is repairing its sandbox after a WinFsp change; try again in a moment";
+/** How long a started repair is waited for before the command is refused. */
+export const WINFSP_REPAIR_WAIT_MS = 60_000;
+
 /** The gate the fence and the mount call: null while the block is off; on, the check's answer, failing closed when
  *  there is no check. */
 export async function winfspGateNow(check: (() => Promise<string | null>) | undefined, enabled: boolean = WINFSP_BLOCK): Promise<string | null> {
@@ -429,7 +434,9 @@ export function winfspServicesPresent(out: string): boolean {
 /** The engine's check with its looks cached. WinFsp's presence (a WinFsp driver service registered) is read again every
  *  minute; the effective check at most every 2 s, with the sandbox group looked up and every sandbox account (the
  *  install marker's members) judged at each look. When it fails, the repair task is started ONCE (at most once a
- *  minute), and the check is read again until it passes or `repairWaitMs` is up. */
+ *  minute), and the check is read again until it passes, the repair's status file says it ended, or `repairWaitMs` (60 s)
+ *  is up. A refusal while that repair is still working says so (`WINFSP_REPAIRING`); one for a repair that ended, failed
+ *  or could not be started names the cause and sends the person to `sandbox setup`. */
 export function makeWinfspCheck(o: {
   exec(argv: readonly string[], o?: { timeoutMs?: number }): Promise<{ code: number; stdout: string }>;
   helper: string | null;
@@ -440,6 +447,9 @@ export function makeWinfspCheck(o: {
   /** Start the standing repair task (null: none registered). */
   repair?: (() => Promise<boolean>) | null;
   repairWaitMs?: number;
+  /** The repair task's status file (written when it ends: `outcome`, `at`), or null while there is none. A plain file
+   *  read, made only when a command is about to be refused. */
+  repairStatus?: (() => { outcome?: string; at?: string } | null) | null;
   now?(): number;
   sleep?(ms: number): Promise<void>;
   /** Each look, for a row or a log: the check's output and what was done. */
@@ -450,6 +460,18 @@ export function makeWinfspCheck(o: {
   let present: { at: number; v: boolean } | null = null;
   let last: { at: number; v: string | null } | null = null;
   let repairedAt = -Infinity;
+  let repairStarted = false;
+  // Did the repair that was last started end? Its status file is stamped with the time it ended; one older than the
+  // start is an earlier repair's.
+  const repairEnded = (): boolean => {
+    let st: { outcome?: string; at?: string } | null = null;
+    try { st = o.repairStatus?.() ?? null; } catch { st = null; }
+    const at = st?.at === undefined ? NaN : Date.parse(st.at);
+    return st !== null && Number.isFinite(at) && at >= repairedAt;
+  };
+  // The refusal for a problem `v`: while a started repair has not ended (within its wait), it is still working.
+  const refusal = (v: string): string =>
+    repairStarted && now() - repairedAt <= (o.repairWaitMs ?? WINFSP_REPAIR_WAIT_MS) + 5_000 && !repairEnded() ? WINFSP_REPAIRING : v;
   const look = async (): Promise<{ check: { code: number; out: string } | null; missing?: "helper" | "group" }> => {
     const g = o.groupSid();
     if (g === null) return { check: null, missing: "group" };
@@ -478,15 +500,24 @@ export function makeWinfspCheck(o: {
     if (v !== null && l.check !== null && o.repair && now() - repairedAt > 60_000) {
       repairedAt = now();
       repaired = true;
+      repairStarted = false;
       if (await o.repair()) {
-        for (const until = now() + (o.repairWaitMs ?? 20_000); now() < until;) {
+        repairStarted = true;
+        for (const until = now() + (o.repairWaitMs ?? WINFSP_REPAIR_WAIT_MS); now() < until;) {
           await sleep(1_000);
           l = await look();
           v = winfspProblem({ installed: true, ...l });
           if (v === null) break;
+          if (repairEnded()) {
+            // The repair stamps its end after its change: this look may have read the state from before it, so read once more.
+            l = await look();
+            v = winfspProblem({ installed: true, ...l });
+            break;
+          }
         }
       }
     }
+    if (v !== null) v = refusal(v);
     o.onLook?.({ out: l.check?.out ?? "", repaired });
     last = { at: now(), v };
     return v;
@@ -520,6 +551,10 @@ export function winfspDefaultCheck(deps: WinfspFenceDeps): () => Promise<string 
       return (m?.members ?? []).flatMap((x) => (x.principalSid ? [{ name: x.principal, sid: x.principalSid }] : []));
     },
     systemRoot: deps.systemRoot,
+    repairStatus: () => {
+      if (deps.ownerSid === null || !deps.programData || deps.readFile === undefined) return null;
+      try { return JSON.parse((deps.readFile(winfspRepairStatusPath(poolStateDir(deps.programData, deps.ownerSid))) ?? "").replace(/^\uFEFF/, "")) as { outcome?: string; at?: string }; } catch { return null; }
+    },
     repair: deps.ownerSid === null ? null : async () => (await deps.exec([schtasksOf(deps.systemRoot), "/Run", "/TN", winfspRepairTaskName(deps.ownerSid!)], { timeoutMs: 30_000 })).code === 0,
   });
   defaults.set(deps, c);
