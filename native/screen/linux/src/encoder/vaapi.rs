@@ -16,6 +16,7 @@ type Initialize = unsafe extern "C" fn(*mut c_void, *mut c_int, *mut c_int) -> c
 type MaxNumEntrypoints = unsafe extern "C" fn(*mut c_void) -> c_int;
 type QueryEntrypoints = unsafe extern "C" fn(*mut c_void, c_int, *mut c_int, *mut c_int) -> c_int;
 type Terminate = unsafe extern "C" fn(*mut c_void) -> c_int;
+type VendorString = unsafe extern "C" fn(*mut c_void) -> *const libc::c_char;
 
 unsafe fn dl(names: &[&str]) -> *mut c_void {
     for n in names {
@@ -35,16 +36,16 @@ unsafe fn sym(h: *mut c_void, name: &str) -> *mut c_void {
     }
 }
 
-/// Whether some render node's VA-API driver offers H.264 encode.
-pub fn offers_h264_encode() -> Result<(), String> {
+/// The driver's name when some render node's VA-API driver offers H.264 encode.
+pub fn offers_h264_encode() -> Result<String, String> {
     unsafe {
         let va = dl(&["libva.so.2", "libva.so"]);
         let drm = dl(&["libva-drm.so.2", "libva-drm.so"]);
         if va.is_null() || drm.is_null() {
             return Err("libva is not installed".to_string());
         }
-        let (get, init, maxn, query, term) = (sym(drm, "vaGetDisplayDRM"), sym(va, "vaInitialize"), sym(va, "vaMaxNumEntrypoints"), sym(va, "vaQueryConfigEntrypoints"), sym(va, "vaTerminate"));
-        if [get, init, maxn, query, term].iter().any(|p| p.is_null()) {
+        let (get, init, maxn, query, term, vendor) = (sym(drm, "vaGetDisplayDRM"), sym(va, "vaInitialize"), sym(va, "vaMaxNumEntrypoints"), sym(va, "vaQueryConfigEntrypoints"), sym(va, "vaTerminate"), sym(va, "vaQueryVendorString"));
+        if [get, init, maxn, query, term, vendor].iter().any(|p| p.is_null()) {
             return Err("libva has no entry points to ask".to_string());
         }
         let get = std::mem::transmute::<*mut c_void, GetDisplayDrm>(get);
@@ -52,6 +53,7 @@ pub fn offers_h264_encode() -> Result<(), String> {
         let maxn = std::mem::transmute::<*mut c_void, MaxNumEntrypoints>(maxn);
         let query = std::mem::transmute::<*mut c_void, QueryEntrypoints>(query);
         let term = std::mem::transmute::<*mut c_void, Terminate>(term);
+        let vendor = std::mem::transmute::<*mut c_void, VendorString>(vendor);
         let mut why = "no render device".to_string();
         for n in 128..136 {
             let Ok(path) = CString::new(format!("/dev/dri/renderD{n}")) else { continue };
@@ -75,10 +77,12 @@ pub fn offers_h264_encode() -> Result<(), String> {
                     offered = true;
                 }
             }
+            let v = vendor(dpy);
+            let name = if v.is_null() { "a VA-API driver".to_string() } else { std::ffi::CStr::from_ptr(v).to_string_lossy().chars().take(80).collect() };
             term(dpy);
             libc::close(fd);
             if offered {
-                return Ok(());
+                return Ok(name);
             }
             why = "the VA-API driver has no H.264 encode".to_string();
         }

@@ -2,7 +2,7 @@
 //! stats. The loop runs on its own thread with its own X connection; the control thread talks to it through `Shared`.
 
 use crate::convert::bgra_to_i420;
-use crate::encoder::{self, H264Encoder, STILLS_LINE};
+use crate::encoder::{self, H264Encoder};
 use crate::out;
 use crate::x11::{self, Capturer, Monitor};
 use moss_screen_core::control::StartOp;
@@ -136,7 +136,7 @@ pub fn start(op: &StartOp) -> Result<StreamHandle, String> {
     let video = op.codec == StreamCodec::H264;
     let fps = if video { op.video_fps() } else { 0 };
     let (w, h) = scaling::fit(mon.width, mon.height, op.scale, op.max_width);
-    let mut note: Option<&'static str> = None;
+    let mut note: Option<String> = None;
     let (mode, out_w, out_h, started_codec, started_fps) = match video.then(|| encoder::open_h264(w, h, op.max_kbps, fps)) {
         Some(Ok(enc)) => (Mode::Video(enc), w, h, StreamCodec::H264, f64::from(fps)),
         other => {
@@ -144,7 +144,8 @@ pub fn start(op: &StartOp) -> Result<StreamHandle, String> {
             // engine asked for less) and the viewer is told why.
             let half = if video { Some(op.scale.map_or(0.5, |s| s.min(0.5))) } else { op.scale };
             if matches!(other, Some(Err(_))) {
-                note = Some(STILLS_LINE);
+                let os = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
+                note = Some(encoder::stills_line(&os, encoder::vaapi::offers_h264_encode().is_ok()));
             }
             let (sw, sh) = scaling::fit(mon.width, mon.height, half, op.max_width);
             let sfps = op.stills_fps(STILLS_MAX_FPS);

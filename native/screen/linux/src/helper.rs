@@ -35,7 +35,7 @@ pub fn run(session: Session) -> ! {
         libc::sigaction(libc::SIGINT, &sa, std::ptr::null_mut());
     }
     // No `responsible`: that field is macOS's, and the engine takes a `ready` without it as a helper that has no grants to report.
-    out::event(&Ready::event(std::process::id()));
+    out::event(&Ready::event_video(std::process::id(), encoder::ready_video()));
     let mut h = Helper { session, injector: None, stream: None };
     let mut reader = WireReader::new();
     let mut buf = vec![0u8; 65536];

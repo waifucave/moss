@@ -11,8 +11,28 @@ use moss_screen_core::events::EncoderInfo;
 pub mod openh264;
 pub mod vaapi;
 
-/// The line a stream that fell to stills says it with (an `error` event after `started`, which the engine logs).
-pub const STILLS_LINE: &str = "this computer has no H.264 encoder (libopenh264 or a VA-API driver), so the screen is sent as still pictures at half size";
+pub mod distro;
+
+/// The line a stream that fell to stills says it with (an `error` event after `started`): why, and the package that gives
+/// video on this system. Nothing is downloaded by MOSS.
+pub fn stills_line(os_release: &str, vaapi_offered: bool) -> String {
+    let pkg = distro::openh264_package(os_release);
+    let mut line = format!("this computer has no H.264 encoder, so the screen is sent as still pictures at half size; {}", distro::install_advice(&pkg));
+    if vaapi_offered {
+        line.push_str(" (the graphics driver can encode H.264, but this version doesn't use it yet)");
+    }
+    line
+}
+
+/// What `ready` says about video.
+pub fn ready_video() -> moss_screen_core::events::ReadyVideo {
+    let h264 = openh264::available();
+    let va = vaapi::offers_h264_encode();
+    if let Ok(driver) = &va {
+        eprintln!("moss-screen: VA-API H.264 encode offered by {driver}; not used in this version");
+    }
+    moss_screen_core::events::ReadyVideo { encoder: if h264 { "openh264" } else { "stills" }.to_string(), vaapi_h264: va.is_ok() }
+}
 
 pub struct EncodedFrame {
     /// Annex B; a keyframe starts with SPS and PPS.

@@ -314,11 +314,13 @@ fn x11_env() -> Vec<(&'static str, &'static str)> {
 }
 
 /// Starts the helper on the Xvfb and reads its first answers; the shared opening of the h264 and stills runs.
-fn open_helper(rows: &mut Rows, bin: &str) -> (Helper, Value) {
+fn open_helper(rows: &mut Rows, bin: &str, encoder: &str) -> (Helper, Value) {
     let mut h = Helper::spawn(bin, &x11_env());
     h.wait_for(Duration::from_secs(5), |h| h.event("ready").is_some());
     let ready = h.event("ready").cloned().unwrap_or(Value::Null);
     rows.check("ready", ready["version"] == 1 && ready["pid"].as_u64().unwrap_or(0) > 0, format!("{ready}"));
+    rows.row("ready_video", &ready["video"]);
+    rows.check("ready_video_encoder", ready["video"]["encoder"] == encoder && ready["video"]["vaapiH264"].is_boolean(), format!("{}", ready["video"]));
     rows.check("ready_has_no_responsible", ready.get("responsible").is_none(), format!("{ready}"));
     h.send(json!({"op": "displays"}));
     h.wait_for(Duration::from_secs(5), |h| h.event("displays").is_some());
@@ -345,7 +347,7 @@ fn open_helper(rows: &mut Rows, bin: &str) -> (Helper, Value) {
 
 fn h264(rows: &mut Rows, bin: &str) {
     let mut screen = Screen::open();
-    let (mut h, _display) = open_helper(rows, bin);
+    let (mut h, _display) = open_helper(rows, bin, "openh264");
     rows.check("encoders_has_openh264", h.event("encoders").is_some_and(|e| e["encoders"].to_string().contains("openh264")), "openh264 is not listed");
 
     // A window of our own for the input rows, at 100,100.
@@ -599,7 +601,7 @@ fn jpeg_size(b: &[u8]) -> Option<(u32, u32)> {
 
 fn stills(rows: &mut Rows, bin: &str) {
     let mut screen = Screen::open();
-    let (mut h, _display) = open_helper(rows, bin);
+    let (mut h, _display) = open_helper(rows, bin, "stills");
     rows.check("encoders_empty_without_openh264", h.event("encoders").is_some_and(|e| e["encoders"].as_array().is_some_and(Vec::is_empty)), "an encoder is still listed");
     h.events.clear();
     h.send(json!({"op": "start", "display": 0, "maxKbps": 4000, "fps": 60, "window": 4}));
@@ -611,6 +613,7 @@ fn stills(rows: &mut Rows, bin: &str) {
     let line = first_error(&h);
     rows.row("stills_line", &line);
     rows.check("stills_line_says_why", line.contains("no H.264 encoder") && line.contains("still pictures"), format!("{line:?}"));
+    rows.check("stills_line_names_the_package", line.contains("install libopenh264-7 for smooth video"), format!("{line:?}"));
     let cfg = h.config().unwrap_or(Value::Null);
     rows.check("stills_config_jpeg", cfg["codec"] == "jpeg" && cfg["width"] == 960 && cfg["height"] == 540 && cfg["codecString"] == "jpeg", format!("{cfg}"));
     let first = h.frames.iter().find(|f| f.kind == KIND_FRAME).cloned();
