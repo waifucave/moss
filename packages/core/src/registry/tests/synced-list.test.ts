@@ -1096,29 +1096,36 @@ describe("an update follows an OK carried for its new tree", () => {
       await b.m["plugin.update"]!({ id: "hand" }, APP);
     } catch (err) {
       message = (err as Error).message;
-      code = (err as { code?: string }).code ?? "";
+      code = (err as { data?: { code?: string } }).data?.code ?? "";
     }
     delete (folders as { refresh?: unknown }).refresh;
     console.log(`row: held local update, files in place but unreadable: ${code}: ${message}`);
     expect(code).toBe("failed");
     expect(message).toContain("the new files are already in place here, but reading them failed (the folder couldn't be read)");
     expect(readFileSync(join(b.home, "plugins", "hand", "skills", "tarot", "SKILL.md"), "utf8")).toContain("Shuffle twice.");
-    expect(t2).toBeDefined();
+    expect(typeof t2).toBe("string");
   });
 
   test("an update that adds a part switched off elsewhere lands with that part off", async () => {
     const { w, a, b, luna } = await twoWithLuna(tree("luna"), ["Laptop", "Desktop"]);
     const t1 = await installOn(a, "luna");
     await waitFor("B holds the OK", () => b.opened.registry.get("luna")?.okHash === t1);
-    const deck = { path: "plugins/deck/moss.json", data: JSON.stringify({ manifest: 1, name: "Deck", version: "1.0.0" }) };
-    const v2 = await onIndexAs(w, "luna", tree("luna", { version: "1.1.0" }, [deck]), "1.1.0");
+    // The added part runs code (a local server with a script), so the update asks again on B's read and the carried OK lands only in `#countOk`.
+    const deck = [
+      { path: "plugins/deck/moss.json", data: JSON.stringify({ manifest: 1, name: "Deck", version: "1.0.0", engines: { moss: `^${PLUGIN_API_VERSION}` }, contributes: SERVER }) },
+      { path: "plugins/deck/bin/run.sh", data: "#!/bin/sh\necho hi\n", mode: 0o755 },
+    ];
+    const v2 = await onIndexAs(w, "luna", tree("luna", { version: "1.1.0" }, deck), "1.1.0");
     w.publish(INDEX, { index: 1, name: "Index", plugins: [{ id: "luna", versions: [luna, v2] }] });
     await b.opened.indexes!.refresh();
     // While luna is OK'd at the new tree on B, its new part must already be off.
     const onWhileOkd: string[] = [];
+    // The read of the new tree does not OK it: the OK lands only afterwards, in `#countOk`.
+    const okAtRead: (string | undefined)[] = [];
     b.opened.registry.watch(() => {
       const r = b.opened.registry.get("luna");
       const d = b.opened.registry.get("luna/deck");
+      if (r?.treeHash === v2.hash && okAtRead.length === 0) okAtRead.push(r.okHash === v2.hash ? "ok'd" : "not ok'd");
       if (r?.okHash === v2.hash && d !== undefined && d.enabled !== false) onWhileOkd.push(d.state);
     });
     // The record of the update names the new part as switched off.
@@ -1126,7 +1133,8 @@ describe("an update follows an OK carried for its new tree", () => {
     b.sync.list.apply("luna", { ...rec, treeHash: v2.hash, version: "1.1.0", index: { url: INDEX, version: "1.1.0" }, ok: { ...rec.ok!, treeHash: v2.hash }, switches: { "luna/deck": false } }, { writer: a.d.id, via: a.d.id });
     await waitFor("B on T2", () => b.opened.registry.get("luna")?.treeHash === v2.hash && b.opened.registry.get("luna")?.okHash === v2.hash);
     await b.sync.list.settled("luna");
-    console.log(`row: update adding a part switched off elsewhere: B's luna/deck enabled=${b.opened.registry.get("luna/deck")?.enabled}, seen on while OK'd ${JSON.stringify(onWhileOkd)}`);
+    console.log(`row: update adding a part switched off elsewhere: B's luna/deck enabled=${b.opened.registry.get("luna/deck")?.enabled}, seen on while OK'd ${JSON.stringify(onWhileOkd)}, OK state when the new tree was first read ${JSON.stringify(okAtRead)}`);
+    expect(okAtRead).toEqual(["not ok'd"]);
     expect([b.opened.registry.get("luna/deck")?.enabled, onWhileOkd]).toEqual([false, []]);
   });
 

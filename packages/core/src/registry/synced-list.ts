@@ -715,7 +715,9 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
       } else {
         await this.#o.folders.refresh(join(pluginsDir, id));
       }
-      // The new tree's parts are known now: a part this update adds gets its switch before the OK counts, so it never runs on its default.
+      // A part this update adds that has code or asks for something new isn't OK'd by the read (it asks again): its switch goes on
+      // here, before `#countOk` grants the carried OK, so it never runs on its default. A data-only part the read OK'd with its
+      // parent may sit on its default until this line; nothing runs in it, and it ends off.
       this.#applySwitches(id, v);
       await this.#countOk(id, v);
       const now = reg.get(id);
