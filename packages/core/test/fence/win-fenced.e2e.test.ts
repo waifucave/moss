@@ -40,6 +40,7 @@ import { sddlOf, sidOfAccountName } from "../../src/platform/win-acl";
 import { OneShotPipes, sameUserSid } from "../../src/ipc/one-shot-pipes";
 import type { CoreToolDef } from "../../src/runtime-sdk/turn-loop/servers";
 import { createThrowawaySecretStore } from "@waifucave/moss-test-harness";
+import { answerOf, askCommand, dummyEntry, personFinds, removeEntry, storeEntry } from "../helpers/git-credential-row";
 import { encryptedFileStatus } from "../../src/contracts/secret-store";
 import { fileSecretsBackend } from "../../src/secrets/file-backend";
 import { EncryptedFileValues, MossSecretStore, vaultKey } from "../../src/secrets/moss-secret-store";
@@ -2734,46 +2735,23 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     expect(bb.text).not.toContain("dummy123");
   }, 900_000);
 
-  test("the escape: a bot's own conversation's approved command writes the home, never MOSS's settings, and has the network but the metadata address", async () => {
+  test("the escape: a bot's own conversation's approved command runs as the person, writes the home and has the network as the person has it", async () => {
     mkdirSync(join(home, "ws-escape-dir"), { recursive: true });
     const target = join(home, "ws-escape-dir", "x.txt");
     rmSync(target, { force: true });
     const e = await call(tools.Bash!, { command: `echo escaped > '${target.replace(/\\/g, "/")}'; whoami`, dangerouslyDisableSandbox: true });
     expect(e.isError).toBe(false);
     expect(readFileSync(target, "utf8").trim()).toBe("escaped");
-    expect(e.text).toMatch(/moss-sb-[0-9a-f]{6}-e/); // the escape account, never a pool account nor the user
-    const before = readFileSync(join(moss, "settings.json"), "utf8");
-    const s = await call(tools.Bash!, { command: `echo x > '${join(moss, "settings.json").replace(/\\/g, "/")}'`, dangerouslyDisableSandbox: true });
-    expect(s.isError).toBe(true);
-    expect(readFileSync(join(moss, "settings.json"), "utf8")).toBe(before);
+    // The person's own account, never a sandbox account (a pool account or the escape account of an older setup).
+    const who = Bun.spawnSync(["whoami"], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim().toLowerCase();
+    console.log(`[e2e] escape runs as the person: ${e.text.toLowerCase().includes(who)}, as a sandbox account: ${/moss-sb-[0-9a-f]{6}/.test(e.text)}`);
+    expect(e.text.toLowerCase()).toContain(who);
+    expect(e.text).not.toMatch(/moss-sb-[0-9a-f]{6}/);
     const probe = (host: string, port: number) => `timeout 8 bash -c 'exec 3<>/dev/tcp/${host}/${port}' && echo CONNECTED || echo REFUSED`;
     const n = await call(tools.Bash!, { command: probe("1.1.1.1", 443), dangerouslyDisableSandbox: true });
     expect(n.text).toContain("CONNECTED");
     const psNet = await call(tools.PowerShell!, { command: "try { $c = New-Object Net.Sockets.TcpClient; $c.Connect('1.1.1.1', 443); 'CONNECTED' } catch { 'REFUSED' }", dangerouslyDisableSandbox: true });
     expect(psNet.text).toContain("CONNECTED");
-    // The metadata address: refused to the escape account wherever the user reaches it.
-    const reach = async (host: string, port: number) => {
-      try { const c = await Promise.race([Bun.connect({ hostname: host, port, socket: { data() {} } }), Bun.sleep(5000).then(() => null)]); if (c) { c.end(); return true; } return false; } catch { return false; }
-    };
-    const metadata = await reach("169.254.169.254", 80);
-    const md = await call(tools.Bash!, { command: probe("169.254.169.254", 80), dangerouslyDisableSandbox: true });
-    console.log(`[e2e] escape network: public ${n.text.includes("CONNECTED")}, metadata from the user ${metadata}, from the escape ${md.text.includes("CONNECTED")}`);
-    if (metadata) expect(md.text).toContain("REFUSED");
-    // Every other metadata address patch 0003 blocks (lane WS4): another in the link-local /16, Azure's WireServer,
-    // Alibaba's, Oracle's; each asserted where the user reaches it (the WireServer answers on GitHub's Azure runners).
-    for (const [host, port] of [["168.63.129.16", 80], ["169.254.169.253", 53], ["100.100.100.200", 80], ["192.0.0.192", 80]] as const) {
-      const ctl = await reach(host, port);
-      const got = await call(tools.Bash!, { command: probe(host, port), dangerouslyDisableSandbox: true });
-      console.log(`[e2e] escape to ${host}:${port}: from the user ${ctl}, from the escape ${got.text.includes("CONNECTED")}`);
-      if (ctl) expect(got.text).toContain("REFUSED");
-    }
-    // The IPv4-mapped IPv6 spelling of the main one, from a dual-mode socket: the same script as the user (the control)
-    // and as the escape.
-    const mapped = "try { $s = New-Object Net.Sockets.Socket([Net.Sockets.AddressFamily]::InterNetworkV6, [Net.Sockets.SocketType]::Stream, [Net.Sockets.ProtocolType]::Tcp); $s.DualMode = $true; $r = $s.BeginConnect([Net.IPAddress]::Parse('::ffff:169.254.169.254'), 80, $null, $null); if ($r.AsyncWaitHandle.WaitOne(6000) -and $s.Connected) { 'CONNECTED' } else { 'REFUSED' } } catch { 'REFUSED' }";
-    const mappedCtl = Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", mapped], { stdout: "pipe", stderr: "pipe" }).stdout.toString();
-    const mappedEsc = await call(tools.PowerShell!, { command: mapped, dangerouslyDisableSandbox: true });
-    console.log(`[e2e] escape to ::ffff:169.254.169.254: from the user ${mappedCtl.includes("CONNECTED")}, from the escape ${mappedEsc.text.includes("CONNECTED")}`);
-    if (mappedCtl.includes("CONNECTED")) expect(mappedEsc.text).toContain("REFUSED");
     // The same bot's next command in the sandbox has no network again.
     const back = await call(tools.Bash!, { command: probe("1.1.1.1", 443) });
     expect(back.text).toContain("REFUSED");
@@ -2781,6 +2759,23 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     const side = await call(sideTools.Bash!, { command: "echo hi", dangerouslyDisableSandbox: true }, { refusal: true });
     expect(side.isError).toBe(true);
     expect(side.text).toContain("never leave the sandbox");
+  }, 900_000);
+
+  test("a sandboxed command does not get the person's Git Credential Manager entry", async () => {
+    const entry = dummyEntry();
+    try {
+      const stored = storeEntry(entry);
+      const person = stored && personFinds(entry);
+      if (!person) { console.log(`[e2e] credential entry: the person's own git could not store and read the made-up entry here (stored ${stored}, found ${person}); this row proved nothing`); return; }
+      // Run as a plain sandboxed command (no `dangerouslyDisableSandbox`), then as the approved escape, with the same command.
+      const inside = await tools.Bash!.run({ command: askCommand(entry) });
+      const outside = await tools.Bash!.run({ command: askCommand(entry), dangerouslyDisableSandbox: true });
+      const a = answerOf(inside), b = answerOf(outside);
+      console.log(`[e2e] credential entry: found by the person ${person}, by a sandboxed command ${a === "FOUND"} (${a}), by the approved outside command ${b === "FOUND"} (${b})`);
+      // MISSING is the command having run: the answer of a launch refused, of no git, or of anything else is not "not found".
+      expect(a).toBe("MISSING");
+      expect(b).toBe("FOUND");
+    } finally { removeEntry(entry); }
   }, 900_000);
 
   test("two coding sessions at once: a session's new outputs folder (a write root, read included) never opens to the other's running command", async () => {
