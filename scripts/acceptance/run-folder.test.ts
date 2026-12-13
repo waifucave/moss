@@ -12,10 +12,10 @@ test("windows removes the folder with retries", () => {
 });
 
 test("a final windows failure names the busy file and the processes under the folder", () => {
-  const msg = removeRunFolder({ root, platform: "win32", rm: () => { throw busy; }, processesUnder: () => ["moss-core.exe 4242", "bun.exe 77"], mountedUnder: () => ["never"] });
+  const msg = removeRunFolder({ root, platform: "win32", rm: () => { throw busy; }, processesUnder: () => ["moss-link.exe 4242", "bun.exe 77"], mountedUnder: () => ["never"] });
   expect(msg).toContain("EBUSY");
   expect(msg).toContain(`${root}\\home\\logs\\daemon.log`);
-  expect(msg).toContain("processes under it: moss-core.exe 4242 | bun.exe 77");
+  expect(msg).toContain("processes under it: moss-link.exe 4242 | bun.exe 77");
   expect(msg).not.toContain("mounted under it");
 });
 
