@@ -365,6 +365,19 @@ describe("the Plugins page: what is installed", () => {
     expect(pane()).toBeNull();
   });
 
+  test("the detail says OK'd on <computer> for an OK carried from another computer, and nothing for one given here", () => {
+    const d = installedDetail("tarot-panel") as never;
+    const pane = (okFrom?: string) => {
+      const view = toDetail(okFrom === undefined ? d : ({ ...(d as object), okFrom } as never), {});
+      const r = render(<Detail plugin={view} onBack={() => undefined} onSwitch={() => undefined} onRestart={() => undefined} onRemove={() => undefined} onKey={() => undefined} onSignIn={() => undefined} onSignOut={() => undefined} />);
+      const line = r.container.querySelector("[data-ok-from]")?.textContent ?? null;
+      r.unmount();
+      return line;
+    };
+    expect(pane("Laptop")).toBe("OK'd on Laptop");
+    expect(pane()).toBeNull();
+  });
+
   test("a hidden setting (the plugin's own state) is not listed in the plugin's settings", () => {
     const d = installedDetail("tarot-panel") as never;
     const rows = [{ key: "region", type: "string", title: "Region", value: "eu" }, { key: "places", type: "string", title: "Places", hidden: true, value: "{}" }];

@@ -14,9 +14,11 @@
 //
 // Prints `<area>=true|false` per area, `acceptance_units=<json list>` (the acceptance units the run starts) and the scope
 // (`scope=` one line, `scope_ran=` and `scope_skipped=` the areas that ran and the ones skipped as untouched), and appends
-// the same lines to $GITHUB_OUTPUT when it is set.
+// the same lines to $GITHUB_OUTPUT when it is set. When the lane's diff hits the push paths of a workflow outside ci.yml that a lane
+// starts by hand (ALSO_DISPATCH: deb mount, fedora mount), the scope line ends by naming it.
 import { execFileSync } from "node:child_process";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { legacyAreasFor } from "./ci/queue-map";
 import { acceptanceUnitsFor, ACCEPTANCE_ALL } from "./ci/acceptance-scope";
 import { ON_GITHUB } from "./ci/acceptance-units";
@@ -270,6 +272,22 @@ export function acceptanceUnits(changed: readonly string[] | undefined): string[
   return acceptanceUnitsFor(changed);
 }
 
+/** The workflows outside ci.yml that a lane's diff can need and that run on their own only on pushes to lane-int and main: a lane
+ *  whose diff hits their push paths dispatches them on its head by hand and names the runs in its handover. */
+export const ALSO_DISPATCH: readonly string[] = ["deb-mount.yml", "fedora-mount.yml"];
+
+/** The names of the ALSO_DISPATCH workflows whose own `on.push.paths` take a changed path (read from each workflow, never listed
+ *  twice). No diff to go on (`undefined`): none (a run of everything is a push's, which starts them itself). */
+export function alsoDispatchFor(changed: readonly string[] | undefined, root = resolve(import.meta.dir, "..")): string[] {
+  if (changed === undefined || changed.length === 0) return [];
+  return ALSO_DISPATCH.flatMap((file) => {
+    const doc = Bun.YAML.parse(readFileSync(join(root, ".github", "workflows", file), "utf8")) as { name?: string; on?: { push?: { paths?: string[] } }; true?: { push?: { paths?: string[] } } };
+    // GitHub's `dir/**` is everything under dir: here that is the prefix `dir/` (this file's `**` stands only between segments).
+    const paths = ((doc.on ?? doc.true)?.push?.paths ?? []).map((g) => g.replace(/\/\*\*$/, "/"));
+    return paths.length > 0 && changed.some((p) => matchesAny(p, paths)) ? [doc.name ?? file] : [];
+  });
+}
+
 function changedSince(base: string): string[] | undefined {
   try {
     // No rename detection: a file moved out of one area into another counts in BOTH (the old path is a change too).
@@ -327,7 +345,12 @@ if (import.meta.main) {
   let why = flag("--why") ?? (changed === undefined ? "no diff to go on" : "the diff decides");
   if (emptyDiff) why = `the base ${base!.slice(0, 12)} counts NO changed file: a scoped run over nothing would check nothing, so every job runs. ${why}`;
   else if (base !== undefined && !argv.includes("--all") && !onlyAcceptance && changed === undefined) why = `the base ${base.slice(0, 12)} could not be read here: fail closed. ${why}`;
-  const { scope, ran, skipped } = scopeOf({ changed, areas, units, why, ...(base !== undefined && changed !== undefined ? { base: base.slice(0, 9) } : {}), onlyAcceptance });
+  const scoped = scopeOf({ changed, areas, units, why, ...(base !== undefined && changed !== undefined ? { base: base.slice(0, 9) } : {}), onlyAcceptance });
+  const { ran, skipped } = scoped;
+  // The workflows this run does not start that the lane's own diff needs (a run of everything still has the lane's diff when lane
+  // start passes it as --parked-base): said in the scope line, which the lane gate prints and annotates.
+  const also = alsoDispatchFor(changed ?? parkedDiff);
+  const scope = also.length === 0 ? scoped.scope : `${scoped.scope}; also dispatch on this head by hand (the diff hits their paths; not part of this run): ${also.join(", ")}`;
   const lines = [
     ...CI_AREA_NAMES.map((a) => `${a}=${areas[a]}`),
     `acceptance_units=${JSON.stringify(units)}`,

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { units } from "./acceptance/shards";
 import { NOT_ON_GITHUB, ON_GITHUB } from "./ci/acceptance-units";
 import { planForFiles } from "./ci/plan";
-import { acceptanceUnits, areasFor, CI_AREA_NAMES, isKnown, matches, matchesAny, PARKED, queueAreasFor, scopeOf, unmapped, type CiArea } from "./ci-changes";
+import { acceptanceUnits, ALSO_DISPATCH, alsoDispatchFor, areasFor, CI_AREA_NAMES, isKnown, matches, matchesAny, PARKED, queueAreasFor, scopeOf, unmapped, type CiArea } from "./ci-changes";
 
 const on = (changed: string[]): CiArea[] => CI_AREA_NAMES.filter((a) => areasFor(changed)[a]);
 /** Every area but the PARKED ones: what a run of everything takes (the parked ones only for their own sources). */
@@ -339,9 +339,31 @@ describe("CI for the lanes", () => {
     expect(ci.concurrency.group).toContain("github.head_ref || github.ref");
     // A manual run of the acceptance alone is its own group.
     expect(ci.concurrency.group).toContain("github.event.inputs.only");
+    // A re-run (attempt 2 on) is a group of its own, one per run: it never takes the branch's waiting place or cancels the newer run in it.
+    expect(ci.concurrency.group).toEndWith("${{ github.run_attempt != '1' && format('-rerun-{0}', github.run_id) || '' }}");
     expect(Object.keys(ci.on.workflow_dispatch?.inputs ?? {})).toEqual(["only", "units", "scope", "base", "parked"]);
     // The scope input defaults to everything: only `scripts/ci/lane start` asks for a scoped run, with the base it counts from.
     expect((ci.on.workflow_dispatch!.inputs!.scope as { default: string }).default).toBe("all");
+  });
+
+  test("a push run's lane gate names the merges it covers since the branch's last completed full run, read only, and never fails for it", () => {
+    const lane = ci.jobs["lane-gate"] as Job & { permissions?: Record<string, string>; steps?: Array<{ name?: string; if?: string; "continue-on-error"?: boolean; env?: Record<string, string>; run?: string }> };
+    expect(lane.permissions).toEqual({ contents: "read", actions: "read" });
+    const step = lane.steps?.find((x) => x.name === "Merges this run covers");
+    expect(step?.if).toBe("${{ github.event_name == 'push' }}");
+    expect(step?.["continue-on-error"]).toBe(true);
+    // The previous run is the newest completed one (success or failure, never cancelled) started before this one.
+    expect(step?.run).toContain("status=completed");
+    expect(step?.run).toContain(".id < $RUN_ID");
+    expect(step?.run).toContain('.conclusion == \\"success\\" or .conclusion == \\"failure\\"');
+    expect(step?.env?.RUN_ID).toBe("${{ github.run_id }}");
+    // Not this head's own earlier attempt, and only the branch's own line (each commit's first parent), never a lane's sync merges.
+    expect(step?.run).toContain('.head_sha != \\"$HEAD_SHA\\"');
+    expect(step?.run).toContain(".parents[0].sha");
+    expect(step?.run).toContain("c = p[c]");
+    // It runs before the gate's own verdict, so its lines are in the summary of a red run too.
+    const names = (lane.steps ?? []).map((x) => x.name);
+    expect(names.indexOf("Merges this run covers")).toBeLessThan(names.indexOf("Every job passed, or was not needed"));
   });
 
   test("the parity workflow and its scripts start the parity job (it runs on the core's Linux area)", () => {
@@ -602,6 +624,24 @@ describe("regression list: the lanes of this week", () => {
 describe("the scope a run states", () => {
   const all = (changed: string[] | undefined) => { const areas = areasFor(changed); return scopeOf({ changed, areas, units: areas.acceptance ? acceptanceUnits(changed) : [], why: "a manual scoped run", base: "8ce5aef0b" }); };
 
+  test("a diff that hits deb mount's or fedora mount's push paths names them to dispatch by hand; others, and a run with no diff, name none", () => {
+    expect(alsoDispatchFor(["packages/core/src/secrets/moss-secret-store.ts"])).toEqual(["deb mount"]);
+    expect(alsoDispatchFor(["scripts/release/headless-keyring-check.sh"])).toEqual(["deb mount"]);
+    expect(alsoDispatchFor(["native/mount/src/main.rs"])).toEqual(["deb mount", "fedora mount"]);
+    expect(alsoDispatchFor(["packaging/linux/after-install.sh"])).toEqual(["deb mount", "fedora mount"]);
+    expect(alsoDispatchFor(["apps/desktop/electron-builder.yml"])).toEqual(["deb mount", "fedora mount"]);
+    expect(alsoDispatchFor([".github/workflows/fedora-mount.yml"])).toEqual(["fedora mount"]);
+    expect(alsoDispatchFor(["apps/desktop/src/main/index.ts", "scripts/acceptance/router-step.ts"])).toEqual([]);
+    expect(alsoDispatchFor(undefined)).toEqual([]);
+    expect(alsoDispatchFor([])).toEqual([]);
+    // Each name is the workflow's own, and each list is its own push paths: no workflow in ALSO_DISPATCH without them.
+    for (const file of ALSO_DISPATCH) {
+      const doc = Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", ".github", "workflows", file), "utf8")) as { name?: string; on?: { push?: { paths?: string[] } } };
+      expect(doc.name).toBeTruthy();
+      expect(doc.on?.push?.paths?.length ?? 0).toBeGreaterThan(0);
+    }
+  });
+
   test("a run whose areas are narrower than their names says so: corelinux without core is the Linux shards only, windows is the fence only", () => {
     expect(all([".github/workflows/queue-sweep.yml"]).scope).toContain("corelinux: core · linux only, no macOS leg");
     expect(all(["docs/claude/usage.md"]).scope).toContain("corelinux: core · linux only, no macOS leg");
@@ -613,15 +653,15 @@ describe("the scope a run states", () => {
 
   test("a scoped run says SCOPED RUN, how many areas ran and were skipped, and the acceptance units; a full one says FULL RUN", () => {
     const s = all(["apps/ios/project.yml"]);
-    expect(s.scope).toBe("SCOPED RUN: 1 of 26 areas ran, 25 skipped as untouched; 0 of 27 acceptance units (1 file(s) changed since 8ce5aef0b; a manual scoped run)");
+    expect(s.scope).toBe("SCOPED RUN: 1 of 26 areas ran, 25 skipped as untouched; 0 of 28 acceptance units (1 file(s) changed since 8ce5aef0b; a manual scoped run)");
     expect(s.ran).toEqual(["scripts"]);
     expect(s.skipped).toContain("acceptance");
-    expect(all(undefined).scope).toStartWith("FULL RUN: every area, 27 of 27 acceptance units");
+    expect(all(undefined).scope).toStartWith("FULL RUN: every area, 28 of 28 acceptance units");
     // ... and it says the parked areas stayed out, and how to run them.
     expect(all(undefined).scope).toContain("parked, not run (none of their own sources changed): swift cowork; lane start --parked runs them");
     // CI's own definition runs every area but the installers and the parked ones: still a scoped run, which says so.
-    expect(all([".github/workflows/ci.yml"]).scope).toStartWith("SCOPED RUN: 23 of 26 areas ran, 3 skipped as untouched; 27 of 27 acceptance units");
-    expect(all([".github/workflows/ci.yml", "packaging/linux/after-install.sh"]).scope).toStartWith("FULL RUN: every area, 27 of 27 acceptance units, as the 2 file(s) changed since 8ce5aef0b touched them all");
+    expect(all([".github/workflows/ci.yml"]).scope).toStartWith("SCOPED RUN: 23 of 26 areas ran, 3 skipped as untouched; 28 of 28 acceptance units");
+    expect(all([".github/workflows/ci.yml", "packaging/linux/after-install.sh"]).scope).toStartWith("FULL RUN: every area, 28 of 28 acceptance units, as the 2 file(s) changed since 8ce5aef0b touched them all");
     // A change to a parked area's own sources runs it, and the full run then has nothing left out but the installers' kind of skips.
     expect(all(["apple/ComputerUse/WinterBrowserHost/Sources/Host.swift"]).ran).toContain("swift");
     expect(all(["apple/ComputerUse/WinterBrowserHost/Sources/Host.swift"]).scope).not.toContain("parked, not run");
@@ -635,7 +675,7 @@ describe("the scope a run states", () => {
 
   test("an acceptance-only run says so", () => {
     const areas = Object.fromEntries(CI_AREA_NAMES.map((a) => [a, a === "acceptance"])) as Record<CiArea, boolean>;
-    expect(scopeOf({ changed: [], areas, units: ON_GITHUB, why: "a manual run of only: acceptance", onlyAcceptance: true }).scope).toBe("ACCEPTANCE ONLY: 27 of 27 acceptance units; no other area (a manual run of only: acceptance)");
+    expect(scopeOf({ changed: [], areas, units: ON_GITHUB, why: "a manual run of only: acceptance", onlyAcceptance: true }).scope).toBe("ACCEPTANCE ONLY: 28 of 28 acceptance units; no other area (a manual run of only: acceptance)");
   });
 
   test("the CLI prints the same lines the workflow's outputs carry", () => {
@@ -643,11 +683,11 @@ describe("the scope a run states", () => {
     const out = run(["--all", "--why", "a push to an integration branch runs everything"]);
     expect(out).toContain("acceptance=true");
     expect(out).toContain(`acceptance_units=${JSON.stringify([...ON_GITHUB])}`);
-    expect(out).toContain("scope=FULL RUN: every area, 27 of 27 acceptance units (a push to an integration branch runs everything; parked, not run");
+    expect(out).toContain("scope=FULL RUN: every area, 28 of 28 acceptance units (a push to an integration branch runs everything; parked, not run");
     expect(out).toContain("swift=false\n");
     expect(out).toContain("cowork=false\n");
     // `--parked` runs them; `--parked-base` runs them for the lane's own diff (the base is read from this repository's history).
-    expect(run(["--all", "--parked", "--why", "x"])).toContain("scope=FULL RUN: every area, 27 of 27 acceptance units (x)");
+    expect(run(["--all", "--parked", "--why", "x"])).toContain("scope=FULL RUN: every area, 28 of 28 acceptance units (x)");
     expect(run(["--all", "--parked-base", "0000000000000000000000000000000000000000", "--why", "x"])).toContain("cowork=true\n");
     expect(run(["--only-acceptance", "--why", "x"])).toContain("workspaces=false\n");
     // A base that cannot be read here runs every area, and the scope says why.

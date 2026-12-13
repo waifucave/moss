@@ -18,7 +18,10 @@
 //   peer's stream (`PEER_STREAM_GRANTS`: a plugin's OK, a level, a saved rule, a raised routine level, a device added
 //   or revoked, the main computer, a development folder, a trusted repo, a connector permission, the 18+
 //   confirmation, a replaced provider credential) without its own card answered here or a signed answer bound to that
-//   change (`verifySignedAnswer`): the entry waits as a request. The
+//   change (`verifySignedAnswer`): the entry waits as a request. The one exception is the owner's ruling of 2026-12-12
+//   ("carry the OK"): the synced plugin list's record may carry the person's OK for a plugin's tree, and a computer counts
+//   it only when the files it holds hash HERE to that same tree and the OK and the record come from computers of the
+//   person's now (`registry/synced-list.ts`); a different or changed tree still asks. The
 //   same holds for what a peer's `peer.call`, `tool.run` or `tree.*` asks for (`peerCallVerdict`, `peerTreeDecision`).
 import type { LinkView } from "@waifucave/moss-protocol";
 import type { Unsubscribe } from "./common";

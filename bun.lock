@@ -130,17 +130,17 @@
       "name": "@waifucave/moss-core",
       "version": "0.124.0",
       "dependencies": {
-        "@waifucave/clover-agent-runtime": "0.0.110",
-        "@waifucave/clover-agent-sdk": "0.0.110",
-        "@waifucave/clover-provider-catalog": "0.0.110",
-        "@waifucave/clover-provider-runtime": "0.0.110",
+        "@waifucave/clover-agent-runtime": "0.0.114",
+        "@waifucave/clover-agent-sdk": "0.0.114",
+        "@waifucave/clover-provider-catalog": "0.0.114",
+        "@waifucave/clover-provider-runtime": "0.0.114",
         "@waifucave/moss-plugin-sdk": "workspace:*",
         "@waifucave/moss-protocol": "workspace:*",
         "unpdf": "^1.6.2",
         "zod": "^4.6.7",
       },
       "devDependencies": {
-        "@waifucave/clover-provider-conformance": "0.0.110",
+        "@waifucave/clover-provider-conformance": "0.0.114",
         "@waifucave/moss-service-shared": "workspace:*",
         "@waifucave/moss-test-harness": "workspace:*",
       },
@@ -502,8 +502,8 @@
       "name": "@waifucave/moss-plugin-model-azure-openai",
       "version": "0.0.0",
       "dependencies": {
-        "@waifucave/clover-provider-catalog": "0.0.110",
-        "@waifucave/clover-provider-runtime": "0.0.110",
+        "@waifucave/clover-provider-catalog": "0.0.114",
+        "@waifucave/clover-provider-runtime": "0.0.114",
       },
       "devDependencies": {
         "@types/bun": "1.4.4",
@@ -514,8 +514,8 @@
       "name": "@waifucave/moss-plugin-model-bedrock",
       "version": "0.0.0",
       "dependencies": {
-        "@waifucave/clover-provider-catalog": "0.0.110",
-        "@waifucave/clover-provider-runtime": "0.0.110",
+        "@waifucave/clover-provider-catalog": "0.0.114",
+        "@waifucave/clover-provider-runtime": "0.0.114",
       },
       "devDependencies": {
         "@types/bun": "1.4.4",
@@ -526,8 +526,8 @@
       "name": "@waifucave/moss-plugin-model-codex-oauth",
       "version": "0.0.0",
       "dependencies": {
-        "@waifucave/clover-provider-catalog": "0.0.110",
-        "@waifucave/clover-provider-runtime": "0.0.110",
+        "@waifucave/clover-provider-catalog": "0.0.114",
+        "@waifucave/clover-provider-runtime": "0.0.114",
       },
       "devDependencies": {
         "@types/bun": "1.4.4",
@@ -538,8 +538,8 @@
       "name": "@waifucave/moss-plugin-model-google",
       "version": "0.0.0",
       "dependencies": {
-        "@waifucave/clover-provider-catalog": "0.0.110",
-        "@waifucave/clover-provider-runtime": "0.0.110",
+        "@waifucave/clover-provider-catalog": "0.0.114",
+        "@waifucave/clover-provider-runtime": "0.0.114",
       },
       "devDependencies": {
         "@types/bun": "1.4.4",
@@ -550,8 +550,8 @@
       "name": "@waifucave/moss-plugin-model-vertex",
       "version": "0.0.0",
       "dependencies": {
-        "@waifucave/clover-provider-catalog": "0.0.110",
-        "@waifucave/clover-provider-runtime": "0.0.110",
+        "@waifucave/clover-provider-catalog": "0.0.114",
+        "@waifucave/clover-provider-runtime": "0.0.114",
       },
       "devDependencies": {
         "@types/bun": "1.4.4",
@@ -562,8 +562,8 @@
       "name": "@waifucave/moss-plugin-model-xai-oauth",
       "version": "0.0.0",
       "dependencies": {
-        "@waifucave/clover-provider-catalog": "0.0.110",
-        "@waifucave/clover-provider-runtime": "0.0.110",
+        "@waifucave/clover-provider-catalog": "0.0.114",
+        "@waifucave/clover-provider-runtime": "0.0.114",
       },
       "devDependencies": {
         "@types/bun": "1.4.4",
@@ -926,7 +926,7 @@
       "name": "@waifucave/moss-plugin-web",
       "version": "0.0.0",
       "dependencies": {
-        "@waifucave/clover-web": "0.0.110",
+        "@waifucave/clover-web": "0.0.114",
       },
       "devDependencies": {
         "@types/bun": "1.4.4",
@@ -936,6 +936,24 @@
     },
     "plugins/office": {
       "name": "@waifucave/moss-plugin-office",
+      "version": "0.0.0",
+      "dependencies": {
+        "@waifucave/moss-plugin-sdk": "workspace:*",
+        "react": "19.3.1",
+        "react-dom": "19.3.1",
+      },
+      "devDependencies": {
+        "@happy-dom/global-registrator": "21.0.4",
+        "@testing-library/dom": "10.4.2",
+        "@testing-library/react": "16.3.3",
+        "@types/bun": "1.4.4",
+        "@types/react": "19.3.0",
+        "@types/react-dom": "19.3.0",
+        "typescript": "5.9.3",
+      },
+    },
+    "plugins/creative": {
+      "name": "@waifucave/moss-plugin-creative",
       "version": "0.0.0",
       "dependencies": {
         "@waifucave/moss-plugin-sdk": "workspace:*",
@@ -1572,19 +1590,19 @@
 
     "@vitest/utils": ["@vitest/utils@4.1.12", "", { "dependencies": { "@vitest/pretty-format": "4.1.12", "convert-source-map": "^2.0.0", "tinyrainbow": "^3.1.0" } }, "sha512-Q3awXrwOfEV+qc3WmO5ONyE0yO7Q1gQ9/oyHxGLZ/pl7N3NO/ZztqQwKLuwMkV+CA1JYSIeO3gkHnRDIo4AVaA=="],
 
-    "@waifucave/clover-agent-runtime": ["@waifucave/clover-agent-runtime@0.0.110", "https://npm.pkg.github.com/download/@waifucave/clover-agent-runtime/0.0.110/1ef8310c8f43cff4f35ece70a790e970194b4c3c", { "dependencies": { "@modelcontextprotocol/client": "^2.3.0", "@waifucave/clover-agent-sdk": "0.0.110", "@waifucave/clover-provider-catalog": "0.0.110", "@waifucave/clover-provider-runtime": "0.0.110", "@waifucave/clover-web": "0.0.110", "ajv": "^8.20.0", "ignore": "7.0.5" } }, "sha512-BucKnnJyhFGuyx722T/oGNew8eHK8yc5w7KjE9+Lrg8J2L0NWxQwk/uVNINXoQx/lXRQ2uIGHy8WO2TldhXICg=="],
+    "@waifucave/clover-agent-runtime": ["@waifucave/clover-agent-runtime@0.0.114", "https://npm.pkg.github.com/download/@waifucave/clover-agent-runtime/0.0.114/2e2914a9f5d8376916fbf30e13071223d93378e1", { "dependencies": { "@modelcontextprotocol/client": "^2.3.0", "@waifucave/clover-agent-sdk": "0.0.114", "@waifucave/clover-provider-catalog": "0.0.114", "@waifucave/clover-provider-runtime": "0.0.114", "@waifucave/clover-web": "0.0.114", "ajv": "^8.20.0", "ignore": "7.0.5" } }, "sha512-ynFm65U8EinrKovWjVNq5Bq5hie3QsKebqqlHtImHwCQDhZHKPOqryWqZh9npA3rXHFytKTRDh9C44Ab9V3QCg=="],
 
-    "@waifucave/clover-agent-sdk": ["@waifucave/clover-agent-sdk@0.0.110", "https://npm.pkg.github.com/download/@waifucave/clover-agent-sdk/0.0.110/3034410048fb424d4977e8d67db1a245f8028d60", { "dependencies": { "@waifucave/clover-provider-catalog": "0.0.110" }, "optionalDependencies": { "@waifucave/clover-agent-sdk-darwin-arm64": "0.0.110" } }, "sha512-9Yr6sx1lQ4Hqw+mnbOrHlEnPeTNTSVruzXQOmx4YNQzKBPvX01FuNYhxhRQ6BOxlX0N2UA4yGgDaLuOTG5p2Hw=="],
+    "@waifucave/clover-agent-sdk": ["@waifucave/clover-agent-sdk@0.0.114", "https://npm.pkg.github.com/download/@waifucave/clover-agent-sdk/0.0.114/869791a1941d00356d4a07bf61a6c9a6a779133c", { "dependencies": { "@waifucave/clover-provider-catalog": "0.0.114" }, "optionalDependencies": { "@waifucave/clover-agent-sdk-darwin-arm64": "0.0.114" } }, "sha512-M6XCK/ni6fHtb/knz+LrUBWcfhbYUSh4Q9cz+65fv2UT8OBgFM6M2FLX/eegLqH+koWg7C3xO3Fsvuw4nYRNVA=="],
 
-    "@waifucave/clover-agent-sdk-darwin-arm64": ["@waifucave/clover-agent-sdk-darwin-arm64@0.0.110", "https://npm.pkg.github.com/download/@waifucave/clover-agent-sdk-darwin-arm64/0.0.110/297fd5fe9ddb42e8e5d60e2743e81168960904a8", { "os": "darwin", "cpu": "arm64", "bin": { "winter": "bin/winter" } }, "sha512-5fnXbgStYAtLymGghNsSx2fjmefGCXqD8nehX+JCdl7WqJkP82XbeW9sCAO01YFbHkHFWzViSXifCNrU6n5VdQ=="],
+    "@waifucave/clover-agent-sdk-darwin-arm64": ["@waifucave/clover-agent-sdk-darwin-arm64@0.0.114", "https://npm.pkg.github.com/download/@waifucave/clover-agent-sdk-darwin-arm64/0.0.114/0fd52356b9025cda5bf30f7a22fd7d126cc4f992", { "os": "darwin", "cpu": "arm64", "bin": { "winter": "bin/winter" } }, "sha512-hJ2qxY+vvKnPy3+jXckPOgBfVFd3dWmm8GQl4laPHTEUQPgbG2BO0OFOP+hsHuRT53/z6Rq0LSZByUB89Td7Sw=="],
 
-    "@waifucave/clover-provider-catalog": ["@waifucave/clover-provider-catalog@0.0.110", "https://npm.pkg.github.com/download/@waifucave/clover-provider-catalog/0.0.110/5872a3993b584373c931b7da994bb4ba6d5202e6", {}, "sha512-8oNdP9vEIkMplZRFoZGuTFqaJIzpCitj1XRgJvsX7vRrXpRybRncW7jObBaLGDZ7p0LEPH4v6Xh2e6ZlULclUA=="],
+    "@waifucave/clover-provider-catalog": ["@waifucave/clover-provider-catalog@0.0.114", "https://npm.pkg.github.com/download/@waifucave/clover-provider-catalog/0.0.114/8473c599bd31a8966dd907de05bb3fc199b4acde", {}, "sha512-2kx5PzaCOLVThceCsTYA0eFB+EFKekNcGP0gr49SaHpZvYBiZxtmLUuwI98LrI6r/DGzuqCPlc4Ct0jkY8TjEQ=="],
 
-    "@waifucave/clover-provider-conformance": ["@waifucave/clover-provider-conformance@0.0.110", "https://npm.pkg.github.com/download/@waifucave/clover-provider-conformance/0.0.110/98869792559945e18780714e0862e0846b1afaa5", { "dependencies": { "@waifucave/clover-provider-catalog": "0.0.110", "@waifucave/clover-provider-runtime": "0.0.110" } }, "sha512-0cyg2pRoTnhOzbKgSSx2p5ZVuC65shI1sJSQDuObdQkSo1b+2by6KxrwLhNil3aHEHcBnSlmT2e99Zr20Dvt3Q=="],
+    "@waifucave/clover-provider-conformance": ["@waifucave/clover-provider-conformance@0.0.114", "https://npm.pkg.github.com/download/@waifucave/clover-provider-conformance/0.0.114/806a337a928ad009e6ef094b40b445d0a59f3ac8", { "dependencies": { "@waifucave/clover-provider-catalog": "0.0.114", "@waifucave/clover-provider-runtime": "0.0.114" } }, "sha512-Urc1/0Rdd8aGpGfbd/3YpHhFlxnAbgwCLVTEoIbtmMHPegdb+95Ar27ENQGOYU2MCxznX+ZT0KqIJ4R+L6ZIMg=="],
 
-    "@waifucave/clover-provider-runtime": ["@waifucave/clover-provider-runtime@0.0.110", "https://npm.pkg.github.com/download/@waifucave/clover-provider-runtime/0.0.110/d7b5bfcd4eb4fa74e3d226ee0c4e7b6e9ede2734", { "dependencies": { "@waifucave/clover-provider-catalog": "0.0.110" } }, "sha512-qpoWd1ZsdOOKNxZrce67IkWO0Fhhl3VjCTcO67Ux7Btzt/Mi3nMwa9J5M8Fy888TPTnOHV0nEDD922PeqUDLIA=="],
+    "@waifucave/clover-provider-runtime": ["@waifucave/clover-provider-runtime@0.0.114", "https://npm.pkg.github.com/download/@waifucave/clover-provider-runtime/0.0.114/b27807e8931bb19496cd5a6336c1cc4c240611ad", { "dependencies": { "@waifucave/clover-provider-catalog": "0.0.114" } }, "sha512-5x1W1deW9Z3a6VZMmY3MAELhM/2nZ8KBXrpmyGJ2qNBN1cUCmX0vyKfMSuCiYRUv7657kG/4+QDITtL57yR/dg=="],
 
-    "@waifucave/clover-web": ["@waifucave/clover-web@0.0.110", "https://npm.pkg.github.com/download/@waifucave/clover-web/0.0.110/55e1ccd3999cc84808b5ff65637f60440570decb", {}, "sha512-08QWlIQugmFgXQj+nvjmVp4tgX0Tl/WlbukHiQxmqGV3RF1JMDuUJQbaHU90N5WDAyEQhIGF3uHhkduwVwaRgg=="],
+    "@waifucave/clover-web": ["@waifucave/clover-web@0.0.114", "https://npm.pkg.github.com/download/@waifucave/clover-web/0.0.114/deb428869d34c3644ce2e0730b1449a8bd7f95e1", {}, "sha512-tkw+YqAaIqDJ3P05/25JFTV40uu1XL5+Em80LWSzMyQe/g4WQMDwhauGvfFgSox85gXPXvJ/m12p/IFzDEM16g=="],
 
     "@waifucave/mochi2d": ["@waifucave/mochi2d@0.13.0", "https://npm.pkg.github.com/download/@waifucave/mochi2d/0.13.0/ea0d786b6ad5f8a5b2f268a836a92e489b6c74e5", { "peerDependencies": { "pixi.js": "^8.12.0", "playwright": ">=1.40.0" }, "bin": { "mochi2d": "dist/tools/mochi2d.js", "mochi2d-mcp": "dist/tools/mochi2d-mcp.js" } }, "sha512-xqE+nfqxkTmgVkwgi9cV+A886choH4xRvZ5V5ZiYqzMk5q5xoz4s7QVPKSH8fNopCCgr26GMzExEl76+vRPNhw=="],
 
@@ -1653,6 +1671,7 @@
     "@waifucave/moss-plugin-notifications": ["@waifucave/moss-plugin-notifications@workspace:plugins/moss/plugins/notifications"],
 
     "@waifucave/moss-plugin-office": ["@waifucave/moss-plugin-office@workspace:plugins/office"],
+    "@waifucave/moss-plugin-creative": ["@waifucave/moss-plugin-creative@workspace:plugins/creative"],
 
     "@waifucave/moss-plugin-opensky": ["@waifucave/moss-plugin-opensky@workspace:plugins/moss/plugins/opensky"],
 
@@ -2769,12 +2788,16 @@
     "@waifucave/moss-plugin-notifications/react": ["react@19.3.1", "", {}, "sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw=="],
 
     "@waifucave/moss-plugin-office/@types/react": ["@types/react@19.3.0", "", { "dependencies": { "csstype": "^3.2.2" } }, "sha512-N0rFCuH9YoxG9/m61l9MfpJKfmLOVU0em7ipIz6TRgSSkvReLB9vL85GB+yr8Bs5leqpvg96JSwF4ZS1s4viQg=="],
+    "@waifucave/moss-plugin-creative/@types/react": ["@types/react@19.3.0", "", { "dependencies": { "csstype": "^3.2.2" } }, "sha512-N0rFCuH9YoxG9/m61l9MfpJKfmLOVU0em7ipIz6TRgSSkvReLB9vL85GB+yr8Bs5leqpvg96JSwF4ZS1s4viQg=="],
 
     "@waifucave/moss-plugin-office/@types/react-dom": ["@types/react-dom@19.3.0", "", { "peerDependencies": { "@types/react": "^19.3.0" } }, "sha512-ZI7bU42mZXXKHn/qNLEw2IrbiINU7X5+vfgdixBHkCNpYWXjKgfQ/P+uyGb5CjOLB9UcnTeg3rylQtV2hym44Q=="],
+    "@waifucave/moss-plugin-creative/@types/react-dom": ["@types/react-dom@19.3.0", "", { "peerDependencies": { "@types/react": "^19.3.0" } }, "sha512-ZI7bU42mZXXKHn/qNLEw2IrbiINU7X5+vfgdixBHkCNpYWXjKgfQ/P+uyGb5CjOLB9UcnTeg3rylQtV2hym44Q=="],
 
     "@waifucave/moss-plugin-office/react": ["react@19.3.1", "", {}, "sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw=="],
+    "@waifucave/moss-plugin-creative/react": ["react@19.3.1", "", {}, "sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw=="],
 
     "@waifucave/moss-plugin-office/react-dom": ["react-dom@19.3.1", "", { "dependencies": { "scheduler": "^0.28.0" }, "peerDependencies": { "react": "^19.3.1" } }, "sha512-Y0bARz53lhEC1NMCASs0/j+faB/zqt3R8hpvg1e8+61ZVJ4UL0UdC4cBbXfZMcIuhrfgeILTLe+ZeBCavQPtKQ=="],
+    "@waifucave/moss-plugin-creative/react-dom": ["react-dom@19.3.1", "", { "dependencies": { "scheduler": "^0.28.0" }, "peerDependencies": { "react": "^19.3.1" } }, "sha512-Y0bARz53lhEC1NMCASs0/j+faB/zqt3R8hpvg1e8+61ZVJ4UL0UdC4cBbXfZMcIuhrfgeILTLe+ZeBCavQPtKQ=="],
 
     "@waifucave/moss-plugin-panel/@types/react": ["@types/react@19.3.0", "", { "dependencies": { "csstype": "^3.2.2" } }, "sha512-N0rFCuH9YoxG9/m61l9MfpJKfmLOVU0em7ipIz6TRgSSkvReLB9vL85GB+yr8Bs5leqpvg96JSwF4ZS1s4viQg=="],
 
@@ -3043,6 +3066,7 @@
     "@waifucave/moss-plugin-live2d/react-dom/scheduler": ["scheduler@0.28.0", "", {}, "sha512-juorfCmIkIw8tT+p5BXSm6PJjQF/ycEYmKyzURCIt/RaZIhL+PulbQ9Yu2z1HdOJDdqDTlxA1+xKBmHXJsczAw=="],
 
     "@waifucave/moss-plugin-office/react-dom/scheduler": ["scheduler@0.28.0", "", {}, "sha512-juorfCmIkIw8tT+p5BXSm6PJjQF/ycEYmKyzURCIt/RaZIhL+PulbQ9Yu2z1HdOJDdqDTlxA1+xKBmHXJsczAw=="],
+    "@waifucave/moss-plugin-creative/react-dom/scheduler": ["scheduler@0.28.0", "", {}, "sha512-juorfCmIkIw8tT+p5BXSm6PJjQF/ycEYmKyzURCIt/RaZIhL+PulbQ9Yu2z1HdOJDdqDTlxA1+xKBmHXJsczAw=="],
 
     "@waifucave/moss-plugin-panel-diff/react-dom/scheduler": ["scheduler@0.28.0", "", {}, "sha512-juorfCmIkIw8tT+p5BXSm6PJjQF/ycEYmKyzURCIt/RaZIhL+PulbQ9Yu2z1HdOJDdqDTlxA1+xKBmHXJsczAw=="],
 

@@ -270,6 +270,7 @@ export function Detail(props: DetailProps) {
       <Labels labels={p.labels} />
       <AppPartsSwitch p={p} onChange={props.onAppParts} />
       <p className="cl-plugin-index__intro">{p.provenance}</p>
+      {p.okFrom !== undefined && <p className="cl-plugin-index__intro" data-ok-from="">{S.okdOn(p.okFrom)}</p>}
       {p.description && <p className="cl-plugin-index__intro">{withCode(p.description)}</p>}
       {p.partlyRemoved && <p className="cl-plugin-index__state-line" data-state={p.state} data-partly-removed="" role="status">{S.partlyRemoved}</p>}
       {p.notYet ? (

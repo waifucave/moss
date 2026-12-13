@@ -19,6 +19,16 @@ import { cpus, loadavg } from "node:os";
 
 export const diagnosing = (): boolean => process.env.GITHUB_ACTIONS === "true" || process.env.MOSS_ACCEPT_DIAGNOSE === "1";
 
+/** When this process said each STALL (not its "STALL over"): a row that fails under load says how many fell inside its own window. */
+const stallTimes: number[] = [];
+function noteStall(): void {
+  stallTimes.push(Date.now());
+}
+/** How many STALLs this process has said since `t` (a time from Date.now()). */
+export function stallsSince(t: number): number {
+  return stallTimes.filter((x) => x >= t).length;
+}
+
 const run = (cmd: string, args: string[], timeoutMs = 4_000): string => {
   try {
     const r = spawnSync(cmd, args, { encoding: "utf8", timeout: timeoutMs });
@@ -108,7 +118,7 @@ export function watchAppStall(o: StallOptions): () => void {
     if (!o.alive()) { stop(); return; }
     const t0 = Date.now();
     // The harness's own timer: a tick far later than a second means this process was not run for that long.
-    if (t0 - lastTick > 2_500) o.say(`STALL: the harness itself ran ${((t0 - lastTick) / 1000).toFixed(1)} s late (its 1 s timer): the whole runner was held up. ${runnerState().split("\n").slice(0, 4).join("; ")}`);
+    if (t0 - lastTick > 2_500) { noteStall(); o.say(`STALL: the harness itself ran ${((t0 - lastTick) / 1000).toFixed(1)} s late (its 1 s timer): the whole runner was held up. ${runnerState().split("\n").slice(0, 4).join("; ")}`); }
     lastTick = t0;
     void Promise.race([ask(o.port, ASK_TIMEOUT_MS), new Promise<void>((_, no) => setTimeout(() => no(new Error("no answer")), ASK_TIMEOUT_MS + 200).unref?.())]).then(
       () => {
@@ -135,6 +145,7 @@ export function watchAppStall(o: StallOptions): () => void {
     const n = reports;
     const base = join(o.logs, `stall-${o.name}-${o.pid}-${n}`);
     const state = runnerState();
+    noteStall();
     o.say(`STALL: ${o.name} (pid ${o.pid}) has not answered its DevTools target list for ${((Date.now() - stalledSince) / 1000).toFixed(1)} s (report ${base}.txt). ${state.split("\n").slice(0, 4).join("; ")}`);
     mkdirSync(o.logs, { recursive: true });
     writeFileSync(`${base}.txt`, `${state}\n\nthe app's processes (pid ppid %cpu rss state elapsed cputime command):\n${processTree(o.pid)}\n`);
@@ -193,6 +204,7 @@ export function watchPingLines(o: { logs: string; apps(): { name: string; pid: n
         if (n >= MAX_REPORTS) return;
         n++;
         const apps = o.apps().filter((a) => a.alive());
+        noteStall();
         o.say(`STALL: the daemon (${f}) says the app (connection ${m[1]}) has not answered app.ping for ${m[2]} ms; looking at ${apps.map((a) => `${a.name} (pid ${a.pid})`).join(", ") || "no running app"}. ${runnerState().split("\n").slice(0, 4).join("; ")}`);
         for (const a of apps) {
           const base = join(o.logs, `stall-ping-${n}-${a.name}-${a.pid}`);

@@ -1,5 +1,6 @@
 // Every string the conversation view shows, in one place, so moving them to `moss.` keys behind
 // `t()` (plan, F-M3) is one mechanical change.
+import { END_LABEL } from "@waifucave/moss-plugin-sdk/session-words";
 
 const n = (count: number, one: string, many: string) => (count === 1 ? one : many.replace("#", String(count)));
 
@@ -48,7 +49,7 @@ export const S = {
   // Tools.
   toolRunning: "Running",
   /** A background agent's live status words, by what the sessions area or its finish says. */
-  agentStatus: { starting: "Starting", ready: "Working", prompting: "Working", working: "Working", cancelling: "Stopping", idle: "Done", completed: "Done", stopped: "Stopped", failed: "Failed", stalled: "Stalled" } as Record<string, string>,
+  agentStatus: { starting: "Starting", ready: "Working", prompting: "Working", working: "Working", cancelling: "Stopping", idle: END_LABEL.finished, completed: END_LABEL.finished, stopped: END_LABEL.stopped, failed: END_LABEL.failed, stalled: END_LABEL.stalled, crashed: END_LABEL.crashed, "sign-in": END_LABEL["sign-in"] } as Record<string, string>,
   toolWaiting: "Waiting for your OK",
   toolSucceeded: "Done",
   toolFailed: "Failed",

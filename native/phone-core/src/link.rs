@@ -33,11 +33,13 @@ use serde_json::{json, Value};
 use tokio::sync::{oneshot, watch, Mutex, Notify};
 
 pub use crate::cards::CardView;
+mod screen_watch;
 mod tab_input;
 mod tab_phone;
 mod tab_watch;
 pub use tab_input::{KeyAction, MouseAction, MouseButton, TabInput};
 pub use tab_phone::PhoneBrowserItem;
+pub use screen_watch::{ScreenControlEvent, ScreenWatch};
 pub use tab_watch::{TabCodec, TabEnd, TabFrame, TabWatch};
 use crate::cards::{CardState, Checked};
 use crate::names::computers_words;
@@ -293,6 +295,8 @@ struct Session {
     failure: StdMutex<Option<&'static str>>,
     /// The tabs this phone watches over this connection (`tab_watch.rs`).
     watches: tab_watch::WatchBook,
+    /// The displays this phone watches over this connection (`screen_watch.rs`).
+    screens: screen_watch::ScreenBook,
 }
 
 /// One frame waiting for the writer, holding its room in the queue until written or dropped.
@@ -696,6 +700,7 @@ impl Inner {
             last_out: AtomicU64::new(0),
             failure: StdMutex::new(None),
             watches: tab_watch::WatchBook::default(),
+            screens: screen_watch::ScreenBook::default(),
         });
         // A failure seen before the session is handed out is reported through this too.
         let report = {
@@ -752,7 +757,15 @@ impl Inner {
             )
             .await?;
             if !self.options.areas.is_empty() {
-                s.request("events.subscribe", json!({ "areas": self.options.areas }), timeout).await?;
+                if let Err(e) = s.request("events.subscribe", json!({ "areas": self.options.areas }), timeout).await {
+                    // An engine older than the screen area refuses the whole list: the rest is subscribed without it (a
+                    // screen watch still ends by its own stream).
+                    let older: Vec<&String> = self.options.areas.iter().filter(|a| a.as_str() != "screen").collect();
+                    if older.is_empty() || older.len() == self.options.areas.len() || !matches!(e, CoreError::Rpc { .. }) {
+                        return Err(e);
+                    }
+                    s.request("events.subscribe", json!({ "areas": older }), timeout).await?;
+                }
             }
             if self.options.areas.iter().any(|a| a == "approvals") {
                 let r = s.request("card.list", json!({}), timeout).await?;
@@ -803,6 +816,10 @@ impl Inner {
                 // browser for the phone's own tabs); every other label is reset.
                 if head.as_array().and_then(|a| a.get(1)).and_then(Cbor::as_str) == Some(tab_phone::PHONE_LABEL) {
                     return self.take_phone_stream(s, send, recv).await;
+                }
+                // A display this phone asked to watch (`screen_watch.rs`), taken as a tab's stream is.
+                if head.as_array().and_then(|a| a.get(1)).and_then(Cbor::as_str) == Some(screen_watch::SCREEN_STREAM_LABEL) {
+                    return self.take_screen_stream(s, head, send, recv).await;
                 }
                 return self.take_watch_stream(s, head, send, recv).await;
             }
@@ -909,6 +926,13 @@ impl Inner {
         if let Some(e) = typed {
             self.emit(e);
             return;
+        }
+        // A screen session ended on the computer: the watch it names ends with its reason (`screen_watch.rs`). The
+        // notification is still handed on as it came.
+        if kind == Some("screen_ended") {
+            if let Some(s) = self.session.borrow().clone() {
+                s.screens.ended_by_computer(&params);
+            }
         }
         if kind == Some("card_requested") {
             let card = params.get("card").cloned().unwrap_or(Value::Null);
@@ -1348,6 +1372,19 @@ impl Connection {
     pub async fn watch_tab(&self, tab: String, max_kbps: Option<u32>) -> Result<Arc<TabWatch>, CoreError> {
         let inner = self.inner.clone();
         crate::runtime::spawn(async move { inner.watch_tab(&tab, max_kbps).await }).await
+    }
+
+    /// `screen.displays`: this computer's displays the person may watch and drive from here, and why the list is empty
+    /// when it is empty for a reason.
+    pub async fn screen_displays(&self) -> Result<crate::engine::ScreenDisplays, CoreError> {
+        typed!(self, |i| crate::engine::screen_displays(&*i))
+    }
+    /// Starts watching a display (`screen.watch`) and waits for the computer's stream, then opens the control stream.
+    /// Take its frames with `ScreenWatch::next_frame` and acknowledge each; drive it with `send_input`; `stop` it when done.
+    /// One watch per display at a time. `max_kbps` caps the bitrate (50 to 50000); None lets the computer choose.
+    pub async fn watch_screen(&self, display: u32, max_kbps: Option<u32>) -> Result<Arc<ScreenWatch>, CoreError> {
+        let inner = self.inner.clone();
+        crate::runtime::spawn(async move { inner.watch_screen(display, max_kbps).await }).await
     }
 
     /// The link's state now (`next_event` tells each change).

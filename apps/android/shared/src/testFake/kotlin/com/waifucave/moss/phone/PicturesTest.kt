@@ -71,6 +71,11 @@ val PICTURES = listOf(
     moss("30-question-ends", FakeLaunch.of(Screen.conversation, scenario = Scenario.questionEnds, openID = "luna", scrollTop = true)),
     moss("27-question-tall", FakeLaunch.of(Screen.conversation, scenario = Scenario.tallQuestion, openID = "luna")),
     moss("25-file-too-big", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(bigFile = true))),
+    moss("32-visual-reply", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply)),
+    moss("33-visual-reply-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply), fontScale = 2f),
+    moss("34-visual-trip", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v2")),
+    moss("35-visual-tip", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v4")),
+    moss("36-visual-fallback", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v6")),
     code("01-sessions", FakeLaunch.of(scenario = Scenario.quiet)),
     code("02-sessions-waiting", FakeLaunch.of()),
     code("03-session", FakeLaunch.of(Screen.session)),
@@ -91,6 +96,8 @@ val PICTURES = listOf(
     code("17-largest-text", FakeLaunch.of(), fontScale = 2f),
     code("18-file-chip", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, composer = FakeComposer(file = true))),
     // A plugin's OK card is the computer's, no bot's: MOSS Code shows it (the fake's rule for cards of no bot).
+    code("20-visual-reply", FakeLaunch.of(Screen.session, scenario = Scenario.visualReply, openID = "c2")),
+    code("21-visual-trip", FakeLaunch.of(Screen.session, scenario = Scenario.visualReply, openID = "c2", scrollTo = "v2")),
     code("19-plugin-ok-checkboxes", FakeLaunch.of(Screen.cards, scenario = Scenario.pluginOk)),
 )
 

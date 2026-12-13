@@ -6,7 +6,7 @@ import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "
 import { PLUGIN_API_VERSION } from "@waifucave/moss-plugin-sdk";
 import type { DeviceKind } from "@waifucave/moss-protocol";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SystemClock } from "../../clock/system-clock";
@@ -16,6 +16,7 @@ import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { makeLinkCluster, recordFor, type ClusterDevice } from "../../links/testing";
 import { pluginRegistryMethods, removeForSync } from "../../plugin-host/registry-methods";
 import { computerDeviceOf, startPluginListSync, syncComputerNames, type PluginListSync } from "../../sync/plugins";
+import { treeEntries } from "../tree";
 import { PLUGIN_COPY_LINK } from "../../sync/plugin-copy";
 import { OLD_PLUGIN_MANIFEST } from "../../old-names";
 import { openPluginRegistry, type OpenedRegistry } from "../open";
@@ -125,7 +126,7 @@ async function world(names: string[], others: { name: string; kind: DeviceKind }
       ...(o.background ? { firstScanInBackground: true } : {}),
       remove: (id) => removeForSync(removal, id),
       ticks: { set: (server, on) => void ticks.set(server, on) },
-      notices: { add: (n) => void notices.push(`${n.kind}: ${n.text}`) },
+      notices: { add: (n) => void notices.push(`${n.kind}: ${n.text}`) }, conflictBurstMs: 100,
     });
     const m = pluginRegistryMethods({
       opened, host: { restart: async () => {} }, home, indexes: opened.indexes!, updater: opened.updater!,
@@ -155,19 +156,20 @@ async function onIndex(w: World, id: string, entries: TarEntry[]) {
   return { hash, url, version: "1.0.0" };
 }
 
-async function installOn(a: Computer, id: string): Promise<string> {
+/** Installs `id` from the index on `a`; `ok` (the default) gives the person's OK there too. */
+async function installOn(a: Computer, id: string, ok = true): Promise<string> {
   const r = (await a.m["plugin.install"]!({ source: { from: "index", id } }, APP)) as { treeHash: string };
-  await a.opened.registry.approve(id, r.treeHash);
+  if (ok) await a.opened.registry.approve(id, r.treeHash);
   return r.treeHash;
 }
 
 /** A and B, linked, with luna on the index. */
-async function twoWithLuna(entries = tree("luna")) {
-  const w = await world(["Alpha", "Beta"]);
+async function twoWithLuna(entries = tree("luna"), names: [string, string] = ["Alpha", "Beta"]) {
+  const w = await world(names);
   const luna = await onIndex(w, "luna", entries);
   w.publish(INDEX, { index: 1, name: "Index", plugins: [{ id: "luna", versions: [luna] }] });
-  const a = await w.open("Alpha");
-  const b = await w.open("Beta");
+  const a = await w.open(names[0]);
+  const b = await w.open(names[1]);
   await w.link(a, b);
   return { w, a, b, luna };
 }
@@ -175,7 +177,7 @@ async function twoWithLuna(entries = tree("luna")) {
 describe("the synced plugin list on the record stream", () => {
   test("a plugin installed from an index on A installs on B at the same tree hash, and waits there for B's own OK", async () => {
     const { w, a, b } = await twoWithLuna();
-    const hash = await installOn(a, "luna");
+    const hash = await installOn(a, "luna", false);
     await waitFor("luna on B", () => b.opened.registry.get("luna") !== undefined && b.opened.registry.okCards().length > 0);
     expect(canonicalJson(a.sync.list.read("luna"))).not.toContain("okHash");
     const onB = b.opened.registry.get("luna")!;
@@ -230,7 +232,7 @@ describe("the synced plugin list on the record stream", () => {
 
   test("switching off on A switches off on B, a child's switch too; B's later switch wins on A", async () => {
     const { a, b } = await twoWithLuna(tree("luna", {}, [{ path: "plugins/deck/moss.json", data: JSON.stringify({ manifest: 1, name: "Deck", version: "1.0.0" }) }]));
-    await installOn(a, "luna");
+    await installOn(a, "luna", false);
     await waitFor("luna on B", () => b.opened.registry.get("luna/deck") !== undefined);
     await a.m["plugin.setEnabled"]!({ id: "luna", enabled: false }, APP);
     await a.m["plugin.setEnabled"]!({ id: "luna/deck", enabled: false }, APP);
@@ -278,7 +280,7 @@ describe("the synced plugin list on the record stream", () => {
   test("plugin.setComputers is served for the user only and synced; B ticks its server only once B's own OK is given", async () => {
     const server = { mcpServers: { cards: { type: "stdio", command: "bin/run.sh" } } };
     const { a, b } = await twoWithLuna(tree("luna", { contributes: server, engines: { moss: `^${PLUGIN_API_VERSION}` } }, [{ path: "bin/run.sh", data: "#!/bin/sh\necho hi\n", mode: 0o755 }]));
-    const hash = await installOn(a, "luna");
+    const hash = await installOn(a, "luna", false);
     await waitFor("luna on B", () => b.opened.registry.get("luna") !== undefined);
     const refused = async (p: unknown, ctx: never) => Promise.resolve(a.m["plugin.setComputers"]!(p, ctx)).then(() => "applied", (e: Error) => e.message);
     const bot = await refused({ id: "luna", target: "cards", computers: ["Beta"] }, BOT);
@@ -350,7 +352,7 @@ describe("the synced plugin list on the record stream", () => {
     writeFileSync(join(src, "skills", "tarot", "SKILL.md"), "---\nname: tarot\ndescription: Reads cards\n---\nShuffle.\n");
     writeFileSync(join(src, "bin", "big.dat"), Buffer.alloc(1_300_000, 7));
     const r = (await a.m["plugin.install"]!({ source: { from: "folder", path: src } }, APP)) as { treeHash: string };
-    await a.opened.registry.approve("hand", r.treeHash);
+    // Not OK'd on A: the plugin waits for B's own OK (an OK given on A is carried; see the carried-OK rows).
     await waitFor("hand on B", () => b.opened.registry.get("hand") !== undefined);
     const onB = b.opened.registry.get("hand")!;
     console.log(`row: B copied hand over the link: tree ${onB.treeHash} (A's ${r.treeHash}), state ${onB.state}, source ${onB.source}`);
@@ -391,14 +393,14 @@ async function editTree(c: Computer, id: string, text: string): Promise<string> 
 describe("a newer tree from another computer is held back, never overwritten", () => {
   test("held on B; B's switch while held reaches A under A's tree; a restart of B doesn't flip it back; B updating settles it", async () => {
     const { w, a, b } = await twoWithLuna();
-    const t1 = await installOn(a, "luna");
+    const t1 = await installOn(a, "luna", false);
     await waitFor("luna on B", () => b.opened.registry.get("luna") !== undefined);
     const t2 = await editTree(a, "luna", "Shuffle twice.");
     expect(t2).not.toBe(t1);
     await waitFor("B holds T2 back", () => b.sync.list.problems().some((p) => p.id === "luna"));
     console.log(`row: held on B: B's tree ${b.opened.registry.get("luna")!.treeHash === t1 ? "T1" : "?"}, B's record ${b.sync.list.read("luna")!.treeHash === t2 ? "T2" : "?"}; ${b.sync.list.problems()[0]!.why}`);
     expect([b.opened.registry.get("luna")!.treeHash, b.sync.list.read("luna")!.treeHash]).toEqual([t1, t2]);
-    expect(b.sync.list.problems()[0]!.why).toContain("Update it here from Plugins");
+    expect(b.sync.list.problems()[0]!.why).toContain("Update it here from Plugins › Updates");
     // B's switch while held: it reaches A, under T2.
     b.opened.registry.setSwitches("luna", { enabled: false });
     await waitFor("A switched off", () => a.opened.registry.get("luna")!.enabled === false);
@@ -423,10 +425,51 @@ describe("a newer tree from another computer is held back, never overwritten", (
   });
 });
 
+describe("a clash on the plugin list", () => {
+  const apartWithLuna = async () => {
+    const w = await world(["Alpha", "Beta"]);
+    const luna = await onIndex(w, "luna", tree("luna"));
+    w.publish(INDEX, { index: 1, name: "Index", plugins: [{ id: "luna", versions: [luna] }] });
+    const a = await w.open("Alpha");
+    const b = await w.open("Beta");
+    // Each computer installs it on its own before they meet, then switches it its own way (B's change is the later).
+    await installOn(a, "luna");
+    await installOn(b, "luna");
+    return { w, a, b };
+  };
+
+  test("a plugin's switch changed on both computers while apart tells the person, naming the kept computer", async () => {
+    const { w, a, b } = await apartWithLuna();
+    a.opened.registry.setSwitches("luna", { enabled: false });
+    await a.sync.stream.changed("luna");
+    b.opened.registry.setSwitches("luna", { appParts: false });
+    await b.sync.stream.changed("luna");
+    await w.link(a, b);
+    await waitFor("a notice", () => [...a.notices, ...b.notices].some((n) => n.startsWith("plugin-sync-conflict:")));
+    await Bun.sleep(300);
+    const winner = a.sync.stream.meta("luna")!.by;
+    const [kept, dropped] = winner === b.d.id ? [b.name, a.name] : [a.name, b.name];
+    const name = a.opened.registry.get("luna")!.manifest?.name;
+    const text = `plugin-sync-conflict: Your ${name} in your plugin list was changed on ${kept} and ${dropped} at about the same time; the one from ${kept} is kept.`;
+    console.log(`row: ${a.notices.join(" | ")}`);
+    expect(a.notices.filter((n) => n.startsWith("plugin-sync-conflict:"))).toEqual([text]);
+  });
+
+  test("a change made on one computer only tells nothing", async () => {
+    const { a, b } = await twoWithLuna();
+    await installOn(a, "luna");
+    await waitFor("luna on B", () => b.opened.registry.get("luna") !== undefined);
+    a.opened.registry.setSwitches("luna", { enabled: false });
+    await waitFor("B switched off", () => b.opened.registry.get("luna")!.enabled === false);
+    await Bun.sleep(300);
+    expect([...a.notices, ...b.notices].filter((n) => n.startsWith("plugin-sync-conflict:"))).toEqual([]);
+  });
+});
+
 describe("opting a computer out", () => {
   test("B opted out: B removes the plugin (its data kept) and doesn't install it; A keeps it; opted back in, B installs it again", async () => {
     const { a, b } = await twoWithLuna();
-    await installOn(a, "luna");
+    await installOn(a, "luna", false);
     await waitFor("luna on B", () => b.opened.registry.get("luna") !== undefined);
     mkdirSync(join(b.home, "plugin-data", "luna"), { recursive: true });
     writeFileSync(join(b.home, "plugin-data", "luna", "notes.txt"), "kept");
@@ -490,7 +533,7 @@ describe("the plugin copy method refuses what it doesn't serve", () => {
     writeFileSync(join(src, "skills", "tarot", "SKILL.md"), "---\nname: tarot\ndescription: Reads cards\n---\nShuffle.\n");
     await a.opened.folders.refresh(src);
     const r = { treeHash: a.opened.registry.get("olden")!.treeHash! };
-    await a.opened.registry.approve("olden", r.treeHash);
+    // Not OK'd on A: the plugin waits for B's own OK (an OK given on A is carried; see the carried-OK rows).
     const onDisk = readdirSync(join(a.home, "plugins", "olden"));
     await waitFor("olden on B", () => b.opened.registry.get("olden") !== undefined || b.sync.list.problems().length > 0);
     console.log(`row: old-named manifest on A (${onDisk.filter((f) => f.endsWith(".json")).join(",")}): B's olden tree ${b.opened.registry.get("olden")?.treeHash === r.treeHash ? "= A's" : "differs"}, state ${b.opened.registry.get("olden")?.state}; problems ${JSON.stringify(b.sync.list.problems())}`);
@@ -571,7 +614,7 @@ describe("started as the daemon starts it", () => {
     const a = await w.open("Alpha", undefined, { background: true });
     const b = await w.open("Beta", undefined, { background: true });
     await w.link(a, b);
-    const hash = await installOn(a, "luna");
+    const hash = await installOn(a, "luna", false);
     await waitFor("luna on B behind its card", () => b.opened.registry.get("luna") !== undefined && b.opened.registry.okCards().some((c) => c.id === "luna"));
     const onB = b.opened.registry.get("luna")!;
     let catchUps = 0;
@@ -626,5 +669,446 @@ describe("which computer a name means", () => {
     const answers = [await call("Pocket"), await call("Tabs"), await call("Gamma"), await call("Beta")];
     console.log(`row: plugin.setOptedOut by name: ${answers.join(" | ")}`);
     expect(answers).toEqual(["not one of your computers: Pocket", "not one of your computers: Tabs", "not one of your computers: Gamma", "luna isn't in the synced plugin list"]);
+  });
+});
+
+// ---- the person's OK carried with the record (the owner's word of 2026-12-12) -----------------------------------------
+
+/** A version of a plugin on the index, with its own version number. */
+async function onIndexAs(w: World, id: string, entries: TarEntry[], version: string) {
+  const hash = await hashOf(entries);
+  const url = `https://plugins.example.test/${id}-${version}-${hash.slice(7, 15)}.tar.gz`;
+  w.files.set(url, tgz(entries));
+  return { hash, url, version };
+}
+
+/** A hand-made plugin folder installed on `a` (the person's OK on `a` only when `ok`). */
+/** The plugin gains a local server with a script in its folder on `c` (it now runs code: a change that asks for the OK again), read now. */
+async function addServer(c: Computer, id: string): Promise<string> {
+  const dir = join(c.home, "plugins", id);
+  writeFileSync(join(dir, "moss.json"), MANIFEST(id, { contributes: SERVER, engines: { moss: `^${PLUGIN_API_VERSION}` } }));
+  mkdirSync(join(dir, "bin"), { recursive: true });
+  writeFileSync(join(dir, "bin", "run.sh"), "#!/bin/sh\necho hi\n", { mode: 0o755 });
+  await c.opened.folders.refresh(dir);
+  return c.opened.registry.get(id)!.treeHash!;
+}
+
+async function installHand(a: Computer, id: string, ok: boolean): Promise<string> {
+  const src = join(temp("moss-src-"), id);
+  mkdirSync(join(src, "skills", "tarot"), { recursive: true });
+  writeFileSync(join(src, "moss.json"), MANIFEST(id));
+  writeFileSync(join(src, "skills", "tarot", "SKILL.md"), "---\nname: tarot\ndescription: Reads cards\n---\nShuffle.\n");
+  const r = (await a.m["plugin.install"]!({ source: { from: "folder", path: src } }, APP)) as { treeHash: string };
+  if (ok) await a.opened.registry.approve(id, r.treeHash);
+  return r.treeHash;
+}
+
+/** `host` answers a plugin copy with another tree than the one it holds (`tamper` changes a file's bytes). */
+function serveAnotherTree(host: Computer, id: string, tamper: (path: string, data: Buffer) => Buffer): void {
+  const folder = join(host.home, "plugins", id);
+  const files = new Map(treeEntries(folder).map((e) => {
+    const data = tamper(e.path, readFileSync(join(folder, ...e.path.split("/"))));
+    return [e.path, { data, executable: e.executable, sha256: createHash("sha256").update(data).digest("hex") }] as const;
+  }));
+  host.d.transport.handle(PLUGIN_COPY_LINK.files, () => ({ files: [...files].map(([path, f]) => ({ path, size: f.data.length, executable: f.executable, sha256: f.sha256 })) }));
+  host.d.transport.handle(PLUGIN_COPY_LINK.read, (raw) => ({ data: files.get((raw as { path: string }).path)!.data.toString("base64"), eof: true }));
+}
+
+const SERVER = { mcpServers: { cards: { type: "stdio", command: "bin/run.sh" } } };
+const withServer = () => tree("luna", { contributes: SERVER, engines: { moss: `^${PLUGIN_API_VERSION}` } }, [{ path: "bin/run.sh", data: "#!/bin/sh\necho hi\n", mode: 0o755 }]);
+
+describe("the person's OK carried with the record", () => {
+  test("a plugin OK'd on the laptop counts on the desktop for the same tree hash: no card, and it turns on there", async () => {
+    const { a, b } = await twoWithLuna(withServer(), ["Laptop", "Desktop"]);
+    const hash = await installOn(a, "luna");
+    await a.m["plugin.setComputers"]!({ id: "luna", target: "cards", computers: ["Desktop"] }, APP);
+    await waitFor("B holds the OK", () => b.opened.registry.get("luna")?.okHash === hash);
+    await waitFor("B ticks its server", () => b.ticks.get("luna-cards") === true);
+    await b.sync.list.settled();
+    const onB = b.opened.registry.get("luna")!;
+    console.log(`row: desktop holds luna at ${onB.treeHash}: state ${onB.state}, okHash same=${onB.okHash === hash}, OK cards ${b.opened.registry.okCards().length}, snapshot kept=${b.opened.store.loadOk("luna")?.okHash === hash}, ticked ${JSON.stringify([...b.ticks])}, came from ${b.sync.list.okFromOf("luna")}`);
+    expect([onB.treeHash, onB.okHash, onB.state === "found", b.opened.registry.okCards().length]).toEqual([hash, hash, false, 0]);
+    expect(b.opened.store.loadOk("luna")?.okHash).toBe(hash);
+    expect(b.sync.list.problems()).toEqual([]);
+    // Nothing is written back and forth afterwards.
+    const [ta, tb] = [a.sync.stream.meta("luna")!.ts, b.sync.stream.meta("luna")!.ts];
+    await Bun.sleep(300);
+    expect([a.sync.stream.meta("luna")!.ts, b.sync.stream.meta("luna")!.ts]).toEqual([ta, tb]);
+    expect(a.sync.list.read("luna")!.ok).toEqual({ treeHash: hash, device: a.d.id });
+    expect(b.sync.list.read("luna")!.ok).toEqual({ treeHash: hash, device: a.d.id });
+    expect([...a.notices, ...b.notices].filter((n) => n.startsWith("plugin-sync-conflict"))).toEqual([]);
+  });
+
+  test("a plugin switched off on the laptop reaches the desktop off, and never runs there on the way in", async () => {
+    const w = await world(["Laptop", "Desktop"]);
+    const luna = await onIndex(w, "luna", tree("luna"));
+    w.publish(INDEX, { index: 1, name: "Index", plugins: [{ id: "luna", versions: [luna] }] });
+    const a = await w.open("Laptop");
+    const hash = await installOn(a, "luna");
+    a.opened.registry.setSwitches("luna", { enabled: false });
+    const b = await w.open("Desktop");
+    const seen: string[] = [];
+    b.opened.registry.watch((c) => { if (c.type === "plugin" && c.id === "luna") seen.push(c.state); });
+    await w.link(a, b);
+    await waitFor("B holds the OK", () => b.opened.registry.get("luna")?.okHash === hash);
+    await b.sync.list.settled();
+    console.log(`row: switched off on the laptop: desktop luna ${b.opened.registry.get("luna")!.state}, enabled ${b.opened.registry.get("luna")!.enabled}, states seen ${JSON.stringify(seen)}`);
+    expect([b.opened.registry.get("luna")!.enabled, seen.includes("running")]).toEqual([false, false]);
+  });
+
+  test("the hash that is compared is the one computed from the files here: a record naming a tree whose files here hash differently brings no OK", async () => {
+    const { a, b } = await twoWithLuna();
+    const t = await installOn(a, "luna", false);
+    await waitFor("luna on B behind its card", () => b.opened.registry.okCards().some((c) => c.id === "luna"));
+    // The files on B change on disk; at once, a record arrives that names the old tree with the OK.
+    writeFileSync(join(b.home, "plugins", "luna", "skills", "tarot", "SKILL.md"), "---\nname: tarot\ndescription: Reads cards\n---\nChanged on B.\n");
+    b.sync.list.apply("luna", { ...b.sync.list.read("luna")!, ok: { treeHash: t, device: a.d.id } }, { writer: a.d.id, via: a.d.id });
+    await b.sync.list.settled("luna");
+    const onB = b.opened.registry.get("luna")!;
+    console.log(`row: record names ${t.slice(0, 15)} with an OK, files on B hash differently: okHash ${onB.okHash ?? "none"}, state ${onB.state}`);
+    expect([onB.okHash, onB.state, b.sync.list.okFromOf("luna")]).toEqual([undefined, "found", undefined]);
+  });
+
+  test("an OK named by a computer that is no longer paired counts for nothing, and neither does one named by a phone", async () => {
+    const w = await world(["Alpha", "Beta", "Gamma"], [{ name: "Pocket", kind: "phone" }]);
+    const luna = await onIndex(w, "luna", tree("luna"));
+    w.publish(INDEX, { index: 1, name: "Index", plugins: [{ id: "luna", versions: [luna] }] });
+    const [a, b, c] = [await w.open("Alpha"), await w.open("Beta"), await w.open("Gamma")];
+    await w.link(a, b);
+    const hash = await installOn(a, "luna");
+    await waitFor("B holds the OK", () => b.opened.registry.get("luna")?.okHash === hash);
+    // Gamma no longer has Alpha as a computer of the person's; Beta, which vouches for Alpha's OK, still does.
+    await c.d.registry.revoke(a.d.id);
+    b.opened.registry.setSwitches("luna", { enabled: false });
+    await w.link(b, c);
+    await waitFor("luna on C", () => c.opened.registry.get("luna") !== undefined && c.opened.registry.okCards().length > 0);
+    await c.sync.list.settled();
+    expect(c.sync.list.read("luna")!.ok).toEqual({ treeHash: hash, device: a.d.id });
+    const onC = c.opened.registry.get("luna")!;
+    console.log(`row: Gamma, which no longer has Alpha: luna ${onC.state}, okHash ${onC.okHash ?? "none"}, card waiting ${c.opened.registry.okCards().length > 0}`);
+    expect([onC.okHash, onC.state]).toEqual([undefined, "found"]);
+    // A phone named in the OK counts for nothing either.
+    const pocket = w.c.devices.get("Pocket")!.id;
+    b.sync.list.apply("luna", { ...b.sync.list.read("luna")!, ok: { treeHash: hash, device: pocket } }, { writer: a.d.id, via: a.d.id });
+    c.sync.list.apply("luna", { ...c.sync.list.read("luna")!, ok: { treeHash: hash, device: pocket } }, { writer: b.d.id, via: b.d.id });
+    await c.sync.list.settled("luna");
+    expect(c.opened.registry.get("luna")!.okHash).toBeUndefined();
+  });
+
+  test("only an OK travels: a refusal or a held card on one computer is not carried", async () => {
+    const { a, b } = await twoWithLuna();
+    await installOn(a, "luna", false);
+    await waitFor("luna on B behind its card", () => b.opened.registry.okCards().some((c) => c.id === "luna"));
+    // A has a card waiting; the person refuses it on A.
+    expect(a.opened.registry.okCards().map((c) => c.id)).toEqual(["luna"]);
+    await a.opened.registry.refuse("luna");
+    a.sync.list.refreshLocal();
+    await Bun.sleep(100);
+    const rec = a.sync.list.read("luna")!;
+    console.log(`row: A refused luna: its record's keys ${Object.keys(rec).sort().join(",")}; B ${b.opened.registry.get("luna")!.state} with a card waiting ${b.opened.registry.okCards().length > 0}`);
+    expect("ok" in rec).toBe(false);
+    expect(canonicalJson(rec)).not.toMatch(/refus|card/);
+    expect([b.opened.registry.get("luna")!.state, b.opened.registry.okCards().length, b.opened.registry.get("luna")!.okHash]).toEqual(["found", 1, undefined]);
+    // A refusal given on B for the tree stands over an OK that arrives for it.
+    await b.opened.registry.refuse("luna");
+    const t = b.opened.registry.get("luna")!.treeHash!;
+    b.sync.list.apply("luna", { ...b.sync.list.read("luna")!, ok: { treeHash: t, device: a.d.id } }, { writer: a.d.id, via: a.d.id });
+    await b.sync.list.settled("luna");
+    expect([b.opened.registry.get("luna")!.state, b.opened.registry.get("luna")!.okHash]).toEqual(["refused", undefined]);
+  });
+
+  test("the OK survives another computer rewriting the record (a switch flipped elsewhere)", async () => {
+    const { a, b } = await twoWithLuna(tree("luna"), ["Laptop", "Desktop"]);
+    const hash = await installOn(a, "luna");
+    await waitFor("B holds the OK", () => b.opened.registry.get("luna")?.okHash === hash);
+    const before = a.sync.stream.meta("luna")!.ts;
+    // The desktop flips a switch: its record is a new version, written by the desktop, still saying who OK'd it.
+    b.opened.registry.setSwitches("luna", { enabled: false });
+    await waitFor("A switched off", () => a.opened.registry.get("luna")!.enabled === false);
+    await a.sync.list.settled();
+    console.log(`row: after the desktop's switch: the record on the laptop says ${JSON.stringify(a.sync.list.read("luna")!.ok)} (new version ${a.sync.stream.meta("luna")!.ts !== before}), written by the desktop ${a.sync.stream.meta("luna")!.by === b.d.id}`);
+    expect(a.sync.stream.meta("luna")!.by).toBe(b.d.id);
+    expect(a.sync.list.read("luna")!.ok).toEqual({ treeHash: hash, device: a.d.id });
+    expect(b.sync.list.read("luna")!.ok).toEqual({ treeHash: hash, device: a.d.id });
+    // Each computer still holds its own OK, and neither rewrites it any more.
+    expect([a.opened.registry.get("luna")!.okHash, b.opened.registry.get("luna")!.okHash]).toEqual([hash, hash]);
+    const ts = a.sync.stream.meta("luna")!.ts;
+    await Bun.sleep(300);
+    expect(a.sync.stream.meta("luna")!.ts).toBe(ts);
+    expect([...a.notices, ...b.notices].filter((n) => n.startsWith("plugin-sync-conflict"))).toEqual([]);
+  });
+
+  test("the Plugins page view says OK'd on <computer> for a carried OK, and nothing for a local OK", async () => {
+    const { a, b } = await twoWithLuna(tree("luna"), ["Laptop", "Desktop"]);
+    const hash = await installOn(a, "luna");
+    await waitFor("B holds the OK", () => b.opened.registry.get("luna")?.okHash === hash);
+    const view = async (c: Computer) => ((await c.m["plugin.get"]!({ id: "luna" }, APP)) as { plugin: { okFrom?: string } }).plugin.okFrom;
+    console.log(`row: the page's view: desktop okFrom ${await view(b)}, laptop okFrom ${await view(a)}`);
+    expect([await view(b), await view(a)]).toEqual(["Laptop", undefined]);
+    // The person's own OK on the desktop for a tree it holds (here a refusal first, so the OK is given on this computer).
+    await b.opened.registry.refuse("luna");
+    b.sync.list.refreshLocal();
+    await b.opened.registry.installed("luna", "app");
+    await b.opened.registry.approve("luna", hash);
+    b.sync.list.refreshLocal();
+    expect(await view(b)).toBeUndefined();
+  });
+});
+
+describe("an update follows an OK carried for its new tree", () => {
+  test("an index update made and OK'd on the laptop is installed on the desktop pinned to that tree, with no card", async () => {
+    const { w, a, b, luna } = await twoWithLuna(tree("luna"), ["Laptop", "Desktop"]);
+    const t1 = await installOn(a, "luna");
+    await waitFor("B holds the OK", () => b.opened.registry.get("luna")?.okHash === t1);
+    // The new version changes its name, which asks for the OK again on the laptop (an update that adds nothing runs on the old OK).
+    const v2 = await onIndexAs(w, "luna", tree("luna", { version: "1.1.0", name: "Luna two" }, [{ path: "skills/more/SKILL.md", data: "---\nname: more\ndescription: More\n---\nMore.\n" }]), "1.1.0");
+    w.publish(INDEX, { index: 1, name: "Index", plugins: [{ id: "luna", versions: [luna, v2] }] });
+    await a.opened.indexes!.refresh();
+    await a.m["plugin.update"]!({ id: "luna" }, APP);
+    await waitFor("A asks again", () => a.opened.registry.get("luna")?.treeHash === v2.hash && a.opened.registry.okCards().some((c) => c.id === "luna"));
+    expect(a.opened.registry.get("luna")!.okHash).toBe(t1);
+    await waitFor("B holds T2 back, with no OK for it yet", () => b.sync.list.problems().some((p) => p.id === "luna"));
+    expect(b.opened.registry.get("luna")!.treeHash).toBe(t1);
+    await a.opened.registry.approve("luna", v2.hash);
+    await waitFor("B on T2", () => b.opened.registry.get("luna")?.treeHash === v2.hash && b.opened.registry.get("luna")?.okHash === v2.hash);
+    await b.sync.list.settled();
+    const onB = b.opened.registry.get("luna")!;
+    console.log(`row: desktop followed the index update: tree ${onB.treeHash === v2.hash ? "T2" : "?"}, okHash ${onB.okHash === v2.hash ? "T2" : "?"}, state ${onB.state}, version ${onB.version}, index version ${onB.provenance.index?.version}, cards ${b.opened.registry.okCards().length}, problems ${b.sync.list.problems().length}`);
+    expect([onB.version, onB.provenance.index?.version, onB.state === "found", b.opened.registry.okCards().length, b.sync.list.problems().length]).toEqual(["1.1.0", "1.1.0", false, 0, 0]);
+    expect(b.sync.list.okFromOf("luna")).toBe("Laptop");
+    expect(b.opened.store.loadOk("luna")?.okHash).toBe(v2.hash);
+  });
+
+  test("an npm update made and OK'd on the laptop is installed on the desktop pinned to that tree, with no card", async () => {
+    const w = await world(["Laptop", "Desktop"]);
+    w.publish(INDEX, { index: 1, name: "Index", plugins: [] });
+    const pack = (entries: TarEntry[]) => tgz(entries.map((e) => ({ ...e, path: `package/${e.path}` })));
+    const publishNpm = (versions: Record<string, { url: string; tar: Uint8Array }>, latest: string) => {
+      for (const v of Object.values(versions)) w.files.set(v.url, v.tar);
+      w.publish("https://registry.npmjs.org/nova-plugin", {
+        "dist-tags": { latest },
+        versions: Object.fromEntries(Object.entries(versions).map(([ver, v]) => [ver, { dist: { tarball: v.url, integrity: `sha512-${createHash("sha512").update(v.tar).digest("base64")}` } }])),
+      });
+    };
+    const one = pack(tree("nova"));
+    publishNpm({ "1.0.0": { url: "https://registry.example.test/nova-1.tgz", tar: one } }, "1.0.0");
+    const [a, b] = [await w.open("Laptop"), await w.open("Desktop")];
+    await w.link(a, b);
+    const r = (await a.m["plugin.install"]!({ source: { from: "npm", name: "nova-plugin" } }, APP)) as { treeHash: string };
+    await a.opened.registry.approve("nova", r.treeHash);
+    await waitFor("B holds the OK", () => b.opened.registry.get("nova")?.okHash === r.treeHash);
+    const two = pack(tree("nova", { version: "1.1.0" }, [{ path: "skills/more/SKILL.md", data: "---\nname: more\ndescription: More\n---\nMore.\n" }]));
+    publishNpm({ "1.0.0": { url: "https://registry.example.test/nova-1.tgz", tar: one }, "1.1.0": { url: "https://registry.example.test/nova-2.tgz", tar: two } }, "1.1.0");
+    await a.m["plugin.update"]!({ id: "nova" }, APP);
+    await waitFor("A on 1.1.0", () => a.opened.registry.get("nova")?.version === "1.1.0" && a.opened.registry.get("nova")?.okHash === a.opened.registry.get("nova")?.treeHash);
+    const t2 = a.opened.registry.get("nova")!.treeHash!;
+    await waitFor("B on 1.1.0 OK'd", () => b.opened.registry.get("nova")?.treeHash === t2 && b.opened.registry.get("nova")?.okHash === t2);
+    const onB = b.opened.registry.get("nova")!;
+    console.log(`row: desktop followed the npm update: ${onB.version}, npm ${onB.provenance.npm?.version}, state ${onB.state}, cards ${b.opened.registry.okCards().length}`);
+    expect([onB.provenance.npm?.version, onB.state === "found", b.opened.registry.okCards().length]).toEqual(["1.1.0", false, 0]);
+  });
+
+  test("a local plugin updated and OK'd on the laptop is copied to the desktop from its writer and counts as OK'd", async () => {
+    const w = await world(["Laptop", "Desktop"]);
+    w.publish(INDEX, { index: 1, name: "Index", plugins: [] });
+    const [a, b] = [await w.open("Laptop"), await w.open("Desktop")];
+    await w.link(a, b);
+    const t1 = await installHand(a, "hand", true);
+    await waitFor("B holds the OK", () => b.opened.registry.get("hand")?.okHash === t1);
+    // A new local server (it now runs code) asks for the OK again on the laptop; the person gives it there.
+    const t2 = await addServer(a, "hand");
+    expect(a.opened.registry.get("hand")!.okHash).toBe(t1);
+    await a.opened.registry.approve("hand", t2);
+    await waitFor("B on T2 OK'd", () => b.opened.registry.get("hand")?.treeHash === t2 && b.opened.registry.get("hand")?.okHash === t2);
+    await b.sync.list.settled();
+    const onB = b.opened.registry.get("hand")!;
+    console.log(`row: desktop copied the new tree from the laptop: ${onB.treeHash === t2 ? "T2" : "?"}, OK'd ${onB.okHash === t2}, state ${onB.state}, cards ${b.opened.registry.okCards().length}, folders ${readdirSync(join(b.home, "plugins")).join(",")}`);
+    expect([onB.state === "found", b.opened.registry.okCards().length, b.sync.list.problems().length, b.sync.list.okFromOf("hand")]).toEqual([false, 0, 0, "Laptop"]);
+    expect(readdirSync(join(b.home, "plugins")).filter((n) => n.startsWith("."))).toEqual([]);
+  });
+
+  test("a copy whose hash doesn't match the record is refused and shown; the old tree stays and keeps working", async () => {
+    const w = await world(["Laptop", "Desktop"]);
+    w.publish(INDEX, { index: 1, name: "Index", plugins: [] });
+    const [a, b] = [await w.open("Laptop"), await w.open("Desktop")];
+    await w.link(a, b);
+    const t1 = await installHand(a, "hand", true);
+    await waitFor("B holds the OK", () => b.opened.registry.get("hand")?.okHash === t1);
+    // The laptop will answer a copy with files that aren't the tree its record names.
+    serveAnotherTree(a, "hand", (path, data) => (path.endsWith("SKILL.md") ? Buffer.from(`${data.toString()}\nTampered.\n`) : data));
+    const t2 = await editTree(a, "hand", "Shuffle twice.");
+    serveAnotherTree(a, "hand", (path, data) => (path.endsWith("SKILL.md") ? Buffer.from(`${data.toString()}\nTampered.\n`) : data));
+    await waitFor("B refuses it", () => b.sync.list.problems().some((p) => p.id === "hand" && p.why.includes("isn't the one the synced list names")));
+    const onB = b.opened.registry.get("hand")!;
+    console.log(`row: tampered copy: ${b.sync.list.problems()[0]!.why.slice(0, 150)}; B keeps ${onB.treeHash === t1 ? "T1" : "?"}, state ${onB.state}, enabled ${onB.enabled}; notice: ${b.notices.length > 0}`);
+    expect([onB.treeHash, onB.state, onB.okHash, t2 === t1]).toEqual([t1, "running", t1, false]);
+    expect(readdirSync(join(b.home, "plugins")).filter((n) => n.startsWith("."))).toEqual([]);
+    expect(b.notices.join("\n")).toContain("hand");
+  });
+
+  test("while the writer is off, the desktop keeps its tree and says it updates when <writer> is back", async () => {
+    const w = await world(["Laptop", "Desktop"]);
+    w.publish(INDEX, { index: 1, name: "Index", plugins: [] });
+    const [a, b] = [await w.open("Laptop"), await w.open("Desktop")];
+    await w.link(a, b);
+    const t1 = await installHand(a, "hand", true);
+    await waitFor("B holds the OK", () => b.opened.registry.get("hand")?.okHash === t1);
+    w.c.net.partition(a.d.key.publicKey, b.d.key.publicKey);
+    await waitFor("the link down", () => !b.d.transport.links().some((x) => x.peer === a.d.id && x.up));
+    const t2 = await editTree(a, "hand", "Shuffle twice.");
+    // The record reaches the desktop by another way (here, handed over) while the laptop can't be reached.
+    b.sync.list.apply("hand", a.sync.list.read("hand")!, { writer: a.d.id, via: a.d.id });
+    await b.sync.list.settled("hand");
+    const onB = b.opened.registry.get("hand")!;
+    console.log(`row: writer off: B keeps ${onB.treeHash === t1 ? "T1" : "?"} (${onB.state}); says: ${b.sync.list.problems().map((p) => p.why).join(" | ")}`);
+    expect([onB.treeHash, onB.state, b.sync.list.problems().map((p) => p.why)]).toEqual([t1, "running", ["hand updates when Laptop is back"]]);
+    // The laptop is back: the update follows.
+    w.c.net.heal(a.d.key.publicKey, b.d.key.publicKey);
+    for (let i = 0; i < 50; i++) {
+      try {
+        await a.d.transport.connect(b.d.id);
+        break;
+      } catch {
+        await Bun.sleep(100);
+      }
+    }
+    await waitFor("B on T2", () => b.opened.registry.get("hand")?.treeHash === t2 && b.opened.registry.get("hand")?.okHash === t2, 15_000);
+    expect(b.sync.list.problems()).toEqual([]);
+  });
+
+  test("a record written by a computer that has since been revoked brings no OK, even on a retry", async () => {
+    const w = await world(["Laptop", "Desktop", "Gamma"]);
+    w.publish(INDEX, { index: 1, name: "Index", plugins: [] });
+    const [a, b] = [await w.open("Laptop"), await w.open("Desktop")];
+    await w.link(a, b);
+    const t1 = await installHand(a, "hand", true);
+    await waitFor("B holds the OK", () => b.opened.registry.get("hand")?.okHash === t1);
+    w.c.net.partition(a.d.key.publicKey, b.d.key.publicKey);
+    await waitFor("the link down", () => !b.d.transport.links().some((x) => x.peer === a.d.id && x.up));
+    const t2 = await editTree(a, "hand", "Shuffle twice.");
+    // The record names Gamma (still one of the person's computers) as the one that OK'd it, and the laptop wrote it.
+    const rec = { ...a.sync.list.read("hand")!, ok: { treeHash: t2, device: w.c.devices.get("Gamma")!.id } };
+    b.sync.list.apply("hand", rec, { writer: a.d.id, via: a.d.id });
+    await b.sync.list.settled("hand");
+    expect(b.sync.list.problems().map((p) => p.why)).toEqual(["hand updates when Laptop is back"]);
+    // The laptop is revoked on the desktop; its link comes up and what waited for it is tried again.
+    await b.d.registry.revoke(a.d.id);
+    b.sync.list.peerBack(a.d.id);
+    await b.sync.list.settled("hand");
+    const why = b.sync.list.problems()[0]?.why ?? "";
+    console.log(`row: writer revoked, retried: B keeps ${b.opened.registry.get("hand")!.treeHash === t1 ? "T1" : "?"}; says: ${why.slice(0, 120)}`);
+    expect([b.opened.registry.get("hand")!.treeHash, b.opened.registry.get("hand")!.okHash]).toEqual([t1, t1]);
+    expect(why).toContain("no OK for that change counts here");
+  });
+
+  test("a newer record arriving while an earlier one is still applying is not overwritten", async () => {
+    const { a, b } = await twoWithLuna(tree("luna"), ["Laptop", "Desktop"]);
+    const t1 = await installOn(a, "luna", false);
+    await waitFor("luna on B", () => b.opened.registry.get("luna") !== undefined);
+    await b.sync.list.settled();
+    // Take luna off B, then hand it its record twice: the second arrives while the first's install is running.
+    const first = a.sync.list.read("luna")!;
+    await b.m["plugin.remove"]!({ id: "luna" }, APP);
+    await waitFor("luna gone from B", () => b.opened.registry.get("luna") === undefined);
+    await b.sync.list.settled();
+    const from = { writer: a.d.id, via: a.d.id };
+    // The second record arrives at the moment the first one's plugin appears in the registry: the first is still applying.
+    let sent = false;
+    const off = b.opened.registry.watch((c) => {
+      if (c.type === "plugin" && c.id === "luna" && !sent) {
+        sent = true;
+        b.sync.list.apply("luna", { ...first, enabled: false }, from);
+      }
+    });
+    b.sync.list.apply("luna", first, from);
+    await waitFor("B's install ran", () => sent);
+    off();
+    await b.sync.list.settled("luna");
+    console.log(`row: a second record while the first applied: B's record enabled=${b.sync.list.read("luna")!.enabled}, B's plugin enabled=${b.opened.registry.get("luna")!.enabled}`);
+    expect([b.sync.list.read("luna")!.enabled, b.opened.registry.get("luna")!.enabled, b.opened.registry.get("luna")!.treeHash]).toEqual([false, false, t1]);
+  });
+
+  test("an update arriving with the plugin switched off elsewhere lands off, and never runs the new tree", async () => {
+    const { w, a, b, luna } = await twoWithLuna(tree("luna"), ["Laptop", "Desktop"]);
+    const t1 = await installOn(a, "luna");
+    await waitFor("B holds the OK", () => b.opened.registry.get("luna")?.okHash === t1);
+    const seen: string[] = [];
+    b.opened.registry.watch((c) => {
+      if (c.type !== "plugin" || c.id !== "luna") return;
+      const r = b.opened.registry.get("luna");
+      seen.push(`${r?.state}@${r?.treeHash === t1 ? "T1" : "T2"}`);
+    });
+    // Switched off on the laptop, then updated there.
+    a.opened.registry.setSwitches("luna", { enabled: false });
+    await waitFor("B off", () => b.opened.registry.get("luna")?.enabled === false);
+    const v2 = await onIndexAs(w, "luna", tree("luna", { version: "1.1.0" }, [{ path: "skills/more/SKILL.md", data: "---\nname: more\ndescription: More\n---\nMore.\n" }]), "1.1.0");
+    w.publish(INDEX, { index: 1, name: "Index", plugins: [{ id: "luna", versions: [luna, v2] }] });
+    await a.opened.indexes!.refresh();
+    seen.length = 0;
+    await a.m["plugin.update"]!({ id: "luna" }, APP);
+    await waitFor("B on T2", () => b.opened.registry.get("luna")?.treeHash === v2.hash && b.opened.registry.get("luna")?.okHash === v2.hash);
+    await b.sync.list.settled();
+    console.log(`row: update with the plugin off: B enabled=${b.opened.registry.get("luna")!.enabled}, state ${b.opened.registry.get("luna")!.state}, seen ${JSON.stringify(seen)}`);
+    expect([b.opened.registry.get("luna")!.enabled, seen.includes("running@T2")]).toEqual([false, false]);
+  });
+
+  test("a new tree with no OK in the record is held, and the message names the action that works", async () => {
+    const w = await world(["Laptop", "Desktop"]);
+    w.publish(INDEX, { index: 1, name: "Index", plugins: [] });
+    const [a, b] = [await w.open("Laptop"), await w.open("Desktop")];
+    await w.link(a, b);
+    // A local plugin not OK'd on the laptop, copied to the desktop, then changed on the laptop (still no OK).
+    const t1 = await installHand(a, "hand", false);
+    await waitFor("hand on B", () => b.opened.registry.get("hand") !== undefined && b.opened.registry.okCards().length > 0);
+    const t2 = await editTree(a, "hand", "Shuffle twice.");
+    await waitFor("B holds T2 back", () => b.sync.list.problems().some((p) => p.id === "hand"));
+    const why = b.sync.list.problems()[0]!.why;
+    console.log(`row: no OK for the new tree: ${why}`);
+    expect(why).toContain("Plugins › Updates");
+    expect(why).not.toContain("Update it here from Plugins.");
+    expect([b.opened.registry.get("hand")!.treeHash, b.sync.list.read("hand")!.treeHash]).toEqual([t1, t2]);
+    // The action works: plugin.update copies the laptop's tree, hash-checked, and asks on the desktop's own card.
+    const offered = (await b.m["plugin.update"]!({ list: true }, APP)) as { offered?: { id: string }[] };
+    expect(offered.offered?.map((o) => o.id)).toEqual(["hand"]);
+    const done = (await b.m["plugin.update"]!({ id: "hand" }, APP)) as { updated: { id: string }[] };
+    await b.sync.list.settled("hand");
+    const onB = b.opened.registry.get("hand")!;
+    console.log(`row: plugin.update on the desktop: updated ${done.updated.map((u) => u.id)}, tree ${onB.treeHash === t2 ? "T2" : "?"}, state ${onB.state}, OK card ${b.opened.registry.okCards().some((c) => c.id === "hand")}`);
+    expect([done.updated.map((u) => u.id), onB.treeHash, onB.state, onB.okHash, b.opened.registry.okCards().some((c) => c.id === "hand")]).toEqual([["hand"], t2, "found", undefined, true]);
+    await waitFor("no more problems", () => b.sync.list.problems().length === 0);
+  });
+
+  test("a plugin pinned on the desktop is not moved by a carried OK; the page says why", async () => {
+    const { w, a, b, luna } = await twoWithLuna(tree("luna"), ["Laptop", "Desktop"]);
+    const t1 = await installOn(a, "luna");
+    await waitFor("B holds the OK", () => b.opened.registry.get("luna")?.okHash === t1);
+    await b.m["plugin.pin"]!({ id: "luna", pinned: true }, APP);
+    const v2 = await onIndexAs(w, "luna", tree("luna", { version: "1.1.0" }, [{ path: "skills/more/SKILL.md", data: "---\nname: more\ndescription: More\n---\nMore.\n" }]), "1.1.0");
+    w.publish(INDEX, { index: 1, name: "Index", plugins: [{ id: "luna", versions: [luna, v2] }] });
+    await a.opened.indexes!.refresh();
+    await a.m["plugin.update"]!({ id: "luna" }, APP);
+    await waitFor("B says it is pinned", () => b.sync.list.problems().some((p) => p.id === "luna"));
+    console.log(`row: pinned on B: ${b.sync.list.problems()[0]!.why}`);
+    expect([b.opened.registry.get("luna")!.treeHash, b.sync.list.problems()[0]!.why]).toEqual([t1, expect.stringContaining("it is pinned here")]);
+  });
+
+  test("a development folder of the same id is never replaced", async () => {
+    const { a, b } = await twoWithLuna(tree("luna"), ["Laptop", "Desktop"]);
+    const t1 = await installOn(a, "luna");
+    await waitFor("B holds the OK", () => b.opened.registry.get("luna")?.okHash === t1);
+    // A development folder of the same id stands over it on the desktop.
+    const dev = join(b.home, "dev", "luna");
+    mkdirSync(dev, { recursive: true });
+    writeFileSync(join(dev, "moss.json"), MANIFEST("luna", { version: "0.0.1" }));
+    b.opened.registry.put({ id: "luna", manifest: { manifest: 1, id: "luna", name: "luna", version: "0.0.1" } as never, source: "dev", dev: true, approved: true, folder: dev });
+    const installedFolder = join(b.home, "plugins", "luna");
+    const before = readdirSync(installedFolder, { recursive: true }).length;
+    const t2 = await editTree(a, "luna", "Shuffle twice.");
+    expect(a.opened.registry.get("luna")!.okHash).toBe(t2);
+    await waitFor("B names the folder", () => b.sync.list.problems().some((p) => p.id === "luna"), 10_000);
+    await b.sync.list.settled();
+    console.log(`row: development folder on B: ${b.sync.list.problems()[0]!.why.slice(0, 120)}; its folder untouched ${readFileSync(join(dev, "moss.json"), "utf8").includes("0.0.1")}`);
+    expect([b.opened.registry.get("luna")!.dev, readFileSync(join(dev, "moss.json"), "utf8").includes("0.0.1"), readdirSync(installedFolder, { recursive: true }).length]).toEqual([true, true, before]);
+    expect(b.sync.list.problems()[0]!.why).toContain("development folder");
   });
 });

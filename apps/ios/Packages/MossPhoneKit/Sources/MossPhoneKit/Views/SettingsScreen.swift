@@ -24,6 +24,17 @@ public struct SettingsScreen: View {
                         Text("Not paired").foregroundStyle(Theme.subtle)
                     }
                 } header: { FormHeader("Paired computer") }
+                if let c = model.computer {
+                    Section {
+                        NavigationLink { ScreenDisplaysScreen(model: model.displaysModel(), computerName: c.name) } label: {
+                            // Plain text like the other rows: the tinted icon of a Label failed the contrast audit (and clipped).
+                            Text("Screen")
+                        }
+                        // Longer than 15 bytes on purpose: a shorter literal is stored inline in the x86_64 code, where its last
+                        // eight bytes ("-screen") read as the launch argument the Release check looks for.
+                        .accessibilityIdentifier("settings-screen-watch")
+                    } footer: { Text("Watch and control \(c.name)'s screen from this phone.").foregroundStyle(Theme.subtle) }
+                }
                 Section {
                     Button("Unpair \(model.computer?.name ?? "computer")", role: .destructive) { model.confirmingUnpair = true }
                         .disabled(model.computer == nil)

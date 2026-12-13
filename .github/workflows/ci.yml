@@ -48,9 +48,11 @@ on:
 # a run that is running finishes, and at most ONE newer push waits behind it (a still newer push replaces the waiting one), so the
 # branch's tip gets whole runs at the pace the runners allow, instead of every run being cancelled by the next merge (2026-11-24: on
 # lane-int/moss six pushes in a row were cancelled and the tip was rarely tested as a whole). The price is the runner time of a run
-# that is no longer the tip's when it ends, at most one at a time per integration branch.
+# that is no longer the tip's when it ends, at most one at a time per integration branch. A re-run (a failed job tried again, attempt 2
+# on) has a group of its own, one per run: it neither takes the waiting place of the branch's newer run nor cancels it, and nothing
+# newer cancels it (2026-12-12: a re-run of an older run's job took that place, and the tip's waiting run was cancelled).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}-${{ github.event.inputs.only }}
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}-${{ github.event.inputs.only }}${{ github.run_attempt != '1' && format('-rerun-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name != 'merge_group' && github.event_name != 'push' }}
 
 # A-M1: the `@waifucave` scope (the agent SDK's packages, `@waifucave/moss-*`, `@waifucave/mochi2d` and the owner's
@@ -2748,6 +2750,8 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      # The covered merges' step lists this workflow's earlier runs on the branch.
+      actions: read
     steps:
       # A green lane gate over a scoped run says so: which areas ran and which were skipped as untouched, and how many acceptance
       # units. The same lines go to the run's summary and to two annotations (`scripts/ci/lane wait` and `lane result` print them).
@@ -2772,6 +2776,45 @@ jobs:
             echo "- ran: ${RAN:-none}"
             echo "- skipped as untouched: ${SKIPPED:-none}"
             echo "- acceptance units: ${UNITS:-none}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # A push to an integration branch: the merges this run covers since the branch's last completed full run (success or failure,
+      # not cancelled; the newest one started before this run, so a late re-run of an older run is not measured against a newer
+      # tip), so a red names the merges it could be. Read only (the runs list and the compare API); it never fails the gate.
+      - name: Merges this run covers
+        if: ${{ github.event_name == 'push' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+          HEAD_SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          prev=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=$BRANCH&event=push&status=completed&per_page=50" \
+            --jq "[.workflow_runs[] | select((.conclusion == \"success\" or .conclusion == \"failure\") and .id < $RUN_ID and .head_sha != \"$HEAD_SHA\")][0] | select(. != null) | \"\(.head_sha) \(.id)\"" || true)
+          if [ -z "$prev" ]; then
+            echo "merges covered: no earlier completed full run on $BRANCH in the last 50 runs"
+            exit 0
+          fi
+          base="${prev%% *}"; run="${prev##* }"
+          gh api "repos/$REPO/compare/$base...$HEAD_SHA" --jq '.status' > status.txt 2>/dev/null || echo unknown > status.txt
+          # The branch's own line only: from this head back along each commit's first parent to the base, newest first. A lane's
+          # merge of the branch into itself (inside a merged lane) is not one of the branch's merges.
+          gh api --paginate "repos/$REPO/compare/$base...$HEAD_SHA?per_page=100" \
+            --jq '.commits[] | "\(.sha) \(.parents[0].sha) \(.parents | length) \(.commit.message | split("\n")[0] | .[0:140])"' > commits.txt 2>/dev/null || true
+          awk -v head="$HEAD_SHA" '{ c = $1; p[c] = $2; k[c] = $3; sub(/^[^ ]+ [^ ]+ [^ ]+ ?/, ""); s[c] = $0 }
+            END { c = head; while (c in p) { print substr(c, 1, 10) " " s[c] (k[c] > 1 ? "" : " (a direct commit)"); c = p[c] } }' commits.txt > merges.txt
+          n=$(grep -c . merges.txt || true)
+          echo "merges covered: $n since ${base:0:10} (run $run, the last completed full run; this head is $(cat status.txt) of it)"
+          head -60 merges.txt
+          echo "::notice title=merges covered::$n merge(s) since ${base:0:10} (run $run, the last completed full run on $BRANCH)"
+          {
+            echo "### Merges this run covers"
+            echo
+            echo "$n since \`${base:0:10}\` (run $run, the last completed full run on $BRANCH; this head is $(cat status.txt) of it)"
+            echo
+            head -60 merges.txt | sed 's/^/- /'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Every job passed, or was not needed

@@ -87,7 +87,9 @@ import { NOT_AVAILABLE_YET } from "../../packages/protocol/src/plugins";
 import { PRESENCE_REFRESH_MS } from "../../packages/protocol/src/surfaces";
 import { diagnoseNoAnswer } from "./rpc-timeout-diagnosis";
 import { runInspection } from "./paint-retry";
-import { MossClient, RpcError, hello, watchSlowRequests } from "./client";
+import { MossClient, RpcError, hello, watchSlowRequests, watchTimeouts } from "./client";
+import { procState } from "./proc-state";
+import { writeOut } from "./write-out";
 import { engineLogTailsIn } from "./log-tail";
 import { coreEndpoint, killTree } from "./win";
 import { BRIDGE_ECHO, CHILD_REPORT, netCommand, newestDirective as newestDirectiveOf, REVIEW_MARK, startFakeAnthropic, type FakeProvider } from "./fake-anthropic";
@@ -102,6 +104,7 @@ import { helloTimedOutOnce, helloTimingLines, silenceReport } from "./ping-silen
 import { parseIpcLine } from "../../apps/desktop/src/main/ui/ipc-stats";
 import { fileLine } from "../../apps/desktop/src/main/file-log";
 import { unkeptEvidence, type EvidenceStats } from "./evidence-lines";
+import { keepTree } from "./keep-tree";
 import { lastOnscreenError, BROWSER_HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_CPU_PERCENT, HOST_IDLE_MESSAGES_PER_S, HOST_IDLE_STEP, HOST_STEP, SURFACE_COPY_HOST_STEP, backgroundPart, hostCommandViaLauncher, hostLockPid, islandTarget, onscreenWindows, startHostLauncher, processAlive, readyCount } from "./host-step";
 import { BACKGROUND_IDS, writeBackground } from "./manifest-fields-step";
 import { checkPageReport } from "./layer-page-step";
@@ -122,6 +125,7 @@ import { CANVAS_BOT_REACH_STEP, canvasBotReachStep, CANVAS_CROSS_SESSION_STEP, c
 import { BUILDER_EXAMPLES_STEP, builderExamplesStep } from "./builder-examples-step";
 import { WORKSHOP_POINTS_STEP, workshopPointsStep } from "./workshop-points-step";
 import { OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS } from "./office-step";
+import { CREATIVE_CLOSE_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, creativeCloseStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
 import { callText, WORKSHOP_STEP, workshopStep } from "./workshop-step";
 import { BOT_RECORDS_ENV, BOT_RECORDS_STEP, botRecordsWrong } from "./bot-records-step";
 import { SECOND_PROVIDER, SETUP_STEPS, setupUnit } from "./setup-step";
@@ -461,6 +465,45 @@ esac
 `, { mode: 0o700 });
 
 const children: { name: string; proc: ChildProcess }[] = [];
+// An engine that answers nothing (a Linux chain row: every request unanswered for about 100 s at load 3.6, a hello on a new
+// connection too, while "app.ping silences: 0" held, the engine sending those pings itself): each of the first timeouts, at most
+// one look in 15 s and six in a run, reads what the run's live engines were doing over the next second (proc-state.ts): "state R,
+// 0.97 s CPU in 1.0 s" is synchronous work in the engine, "state S, ... waits in do_wait" a synchronous child or call. Not on Windows.
+let stateLooks = 0;
+let lastStateLook = 0;
+/** Engines started under the supervisor (supervise.ts): the pid the run holds is the supervisor's, so its children are read too. */
+const supervisedPids = new Set<number>();
+watchTimeouts((what) => {
+  if (process.platform === "win32" || stateLooks >= 6 || Date.now() - lastStateLook < 15_000) return;
+  const engines = children.filter((c) => /^daemon/.test(c.name) && alive(c.proc) && c.proc.pid !== undefined);
+  if (engines.length === 0) return;
+  stateLooks++;
+  lastStateLook = Date.now();
+  const n = stateLooks;
+  for (const e of engines) {
+    const pid = e.proc.pid!;
+    const pids = supervisedPids.has(pid) ? [pid, ...processTable().filter((x) => x.ppid === pid).map((x) => x.pid).slice(0, 2)] : [pid];
+    for (const p of pids) {
+      void procState(p).then((line) => {
+        if (line !== undefined) say(`${what}: the engine ${e.name}${p === pid ? "" : `'s child`} (pid ${p}) over the next second: ${line} (look ${n} of at most 6)`);
+      });
+    }
+  }
+});
+// A daemon that ended (the run ended it, or it ended itself), on a CI runner where the engine says when its loop ran late
+// (MOSS_ACCEPT_DIAGNOSE): its own [loop] lines (loop-watch.ts) into the run's progress, so they are read without the kept logs.
+// At most 40 per daemon and 400 in a run.
+let loopLinesShown = 0;
+function printLoopLines(name: string, log: string): void {
+  let lines: string[];
+  try { lines = readFileSync(log, "utf8").split(/\r?\n/).filter((l) => l.includes("[loop] ")); } catch { return; }
+  if (lines.length === 0) { say(`${name} ended: its [loop] lines: none`); return; }
+  const room = Math.max(0, Math.min(40, 400 - loopLinesShown));
+  const shown = room === 0 ? [] : lines.slice(-room);
+  loopLinesShown += shown.length;
+  const which = shown.length === lines.length ? "" : shown.length === 0 ? ", none shown: the run's 400 are used" : `, the last ${shown.length}`;
+  say(`${name} ended: its [loop] lines (${lines.length}${which})${shown.map((l) => `\n  ${l.slice(0, 300)}`).join("")}`);
+}
 let fake: FakeProvider | undefined;
 /** The user's own Google endpoint (`providers.google.baseUrl`): the code-adapter clause's provider. */
 let gemini: FakeGemini | undefined;
@@ -539,6 +582,7 @@ function startChild(name: string, cmd: string, args: string[], env: Record<strin
   const proc = spawn(cmd, args, { cwd, env, detached: true, windowsHide: true, stdio: ["ignore", fd, fd] });
   closeSync(fd);
   children.push({ name, proc });
+  if (diagnosing() && /^daemon/.test(name)) proc.once("exit", () => printLoopLines(name, log));
   // On a CI runner: an app (one with a DevTools port) that stops answering for 2 s is looked at while it is stuck (stall-watch.ts).
   const port = /--remote-debugging-port=(\d+)/.exec(args.join(" "))?.[1];
   if (diagnosing() && port !== undefined && proc.pid !== undefined) watchAppStall({ name, pid: proc.pid, port: Number(port), logs, say, alive: () => alive(proc) });
@@ -842,18 +886,16 @@ async function cleanup(): Promise<ReapResult | undefined> {
     }
     // The plugins' own logs (a stdio server's stderr: why it crashed), from the same temp home.
     try { cpSync(join(home, "logs", "plugins"), join(keepLogs, "plugins"), { recursive: true }); } catch { /* none, or best effort */ }
-    // The sessions' own event logs (a turn's end reason, its tool results), in the kept logs: file by file, the index database left out, and what could not be copied said.
-    try {
-      const sessionsFrom = join(home, "sessions");
-      const walk = (dir: string, to: string): void => {
-        mkdirSync(to, { recursive: true });
-        for (const e of readdirSync(dir, { withFileTypes: true })) {
-          if (/index\.db/.test(e.name)) continue;
-          try { if (e.isDirectory()) walk(join(dir, e.name), join(to, e.name)); else cpSync(join(dir, e.name), join(to, e.name)); } catch (err) { console.error(`acceptance: could not keep ${join(dir, e.name)}: ${String(err).slice(0, 120)}`); }
-        }
-      };
-      if (existsSync(sessionsFrom)) walk(sessionsFrom, join(keepLogs, "sessions")); else console.error(`acceptance: no sessions folder at ${sessionsFrom}`);
-    } catch (err) { console.error(`acceptance: the sessions' logs were not kept: ${String(err).slice(0, 120)}`); }
+    // The sessions' records, in the kept logs (keep-tree.ts: file by file, no SQLite file, a cap, what could not be copied said): the
+    // sessions folder, and transcripts/, where each session's own event log is (a turn's end reason, its tool results; a bot's under its
+    // own folder, the rest under `_`).
+    for (const part of ["sessions", "transcripts"]) {
+      try {
+        const kept = keepTree(join(home, part), join(keepLogs, part));
+        for (const note of kept.notes) console.error(`acceptance: ${note}`);
+        console.error(`acceptance: kept ${part}/: ${kept.files} file(s), ${(kept.bytes / (1024 * 1024)).toFixed(1)} MiB`);
+      } catch (err) { console.error(`acceptance: the ${part} folder was not kept: ${String(err).slice(0, 120)}`); }
+    }
     // Windows runs: the whole of the home's logs, beside the kept ones (not in them: the verdict reads those), to see a turn's own error.
     if (process.platform === "win32") { try { cpSync(join(home, "logs"), join(keepLogs, "..", "home-logs"), { recursive: true }); } catch { /* best effort */ } }
   }
@@ -1076,13 +1118,14 @@ async function startDaemonProc(extraEnv: Record<string, string> = {}, supervised
     started = startChild(`daemon-${daemonRun}`, binary ?? packagedCore(), supervised ? ["supervise"] : ["daemon", "run"], { ...packagedEnv, ...(outsideWorld === undefined ? {} : { MOSS_TEST_OUTSIDE_WORLD: outsideWorld.spec }) });
   }
   lastDaemonLog = started.log;
+  if (supervised && started.proc.pid !== undefined) supervisedPids.add(started.proc.pid);
   const socket = coreEndpoint(home);
   const tokenFile = join(home, "run", "app.token");
   await until("the daemon's socket and app token", 120_000, async () => {
     if (!alive(started.proc)) fail(`the daemon exited (${started.proc.exitCode ?? started.proc.signalCode}): ${lastLines(started.log)}`);
     // A Windows endpoint is a named pipe, which is no file: the connect below is its only look.
     if ((process.platform !== "win32" && !existsSync(socket)) || !existsSync(tokenFile)) return undefined;
-    try { (await MossClient.connect(socket, 1_000)).close(); return true; } catch { return undefined; }
+    try { (await MossClient.connect(socket, 1_000, false)).close(); return true; } catch { return undefined; }
   }, 500);
   lastDaemon = started;
   // A registry the run holds shut (the cold starts' delay) lists nothing before it opens: the wait starts there.
@@ -4419,14 +4462,14 @@ async function computersRun(): Promise<void> {
         await until("Beta's socket, app token and harness token", 120_000, async () => {
           if (!alive(b.proc)) fail(`Beta's daemon exited: ${lastLines(b.log)}`);
           if (!existsSync(join(betaHome, "run", "app.token")) || !existsSync(join(betaHome, "run", HARNESS_TOKEN_FILE))) return undefined;
-          try { (await MossClient.connect(coreEndpoint(betaHome), 1_000)).close(); return true; } catch { return undefined; }
+          try { (await MossClient.connect(coreEndpoint(betaHome), 1_000, false)).close(); return true; } catch { return undefined; }
         });
       } catch (e) {
         // Still running but not ready: its own last lines say where its start stands.
         if (alive(b.proc)) {
           // What the wait looks for, and which of it is there: the endpoint it connects to and the two token files.
           const tokenAt = (f: string) => { const p = join(betaHome, "run", f); return `${p} (${existsSync(p) ? "there" : "missing"})`; };
-          const reach = await MossClient.connect(coreEndpoint(betaHome), 1_000).then((cl) => { cl.close(); return "connects"; }, (err: unknown) => `does not connect (${why(err)})`);
+          const reach = await MossClient.connect(coreEndpoint(betaHome), 1_000, false).then((cl) => { cl.close(); return "connects"; }, (err: unknown) => `does not connect (${why(err)})`);
           console.error(`acceptance: Beta's wait looked for: the endpoint ${coreEndpoint(betaHome)}, which ${reach}; the app token ${tokenAt("app.token")}; the harness token ${tokenAt(HARNESS_TOKEN_FILE)}`);
           console.error(`acceptance: Beta's engine is running but not ready; its last lines:\n${readLog(b.log).trim().split("\n").slice(-40).join("\n")}`);
         }
@@ -5899,7 +5942,7 @@ async function otherUnitsRun(app: { exe: string; args: string[] }, ids: readonly
       await uiPhase(app, true, session, pressing, new Set(windowIds.flatMap((id) => windowIndexes(id)!)), bot);
     }
   }
-  const windowed = ids.filter((id) => id === "examples" || id === "bundled-tools" || id === "cards" || id === "workshop" || id === "arrivals" || id === "addons" || id === "archive" || id === "acp" || id === "builder-examples" || id === "workshop-points" || id === "browser" || id === "plugin-app" || id === "canvas" || id === "office");
+  const windowed = ids.filter((id) => id === "examples" || id === "bundled-tools" || id === "cards" || id === "workshop" || id === "arrivals" || id === "addons" || id === "archive" || id === "acp" || id === "builder-examples" || id === "workshop-points" || id === "browser" || id === "plugin-app" || id === "canvas" || id === "office" || id === "creative");
   if (windowed.length > 0) await unitWindow(app, windowed, session, undefined, bot);
   if (ids.includes("release")) await releaseSteps(app);
   if (ids.includes("cold")) await coldStartStep(app, 1);
@@ -5952,7 +5995,7 @@ async function unitWindow(app: { exe: string; args: string[] }, ids: readonly Un
     // The file pickers' answers (MOSS_TEST_PICK_FILES, `open=`/`save=` lines read at each pick; none = cancel): the office rows write it.
     const unitFilePicks = join(root, UNIT_FILE_PICKS);
     writeFileSync(unitFilePicks, "");
-    const env = { ...baseEnv(), ...(browserFixture !== undefined ? { MOSS_TEST_BROWSER_NAMES: browserFixture.names } : {}), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_SEALED_PRESS: "1", MOSS_TEST_APPEARANCE_FILE: unitAppearance, MOSS_TEST_PICK: pickFile, MOSS_TEST_PICK_FILES: unitFilePicks, MOSS_TEST_MAIN_FRONT_FILE: frontFile, MOSS_TEST_KEY_FILE: unitKeys, ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
+    const env = { ...baseEnv(), ...(browserFixture !== undefined ? { MOSS_TEST_BROWSER_NAMES: browserFixture.names } : {}), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_SEALED_PRESS: "1", MOSS_TEST_APPEARANCE_FILE: unitAppearance, MOSS_TEST_PICK: pickFile, MOSS_TEST_PICK_FILES: unitFilePicks, MOSS_TEST_MAIN_FRONT_FILE: frontFile, MOSS_TEST_WINDOW_FILE: join(root, "unit-main-window"), MOSS_TEST_KEY_FILE: unitKeys, ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
     proc = startChild("unit-app", app.exe, [...app.args, "--moss-headless", `--moss-capture=${join(root, "capture.png")}`, "--use-mock-keychain", `--remote-debugging-port=${port}`], env);
     await until("the window's DevTools port", 120_000, async () => {
       if (!alive(proc!.proc)) fail(`the app exited (${proc!.proc.exitCode ?? proc!.proc.signalCode}): ${lastLines(proc!.log)}`);
@@ -5962,7 +6005,7 @@ async function unitWindow(app: { exe: string; args: string[] }, ids: readonly Un
     rpc = (await appDriver()).client;
     await rpc.request("events.subscribe", { areas: ["sessions", "approvals"] }).catch(() => undefined);
     await rpc.request("session.attach", { id: session });
-    const ctx = exampleCtxFor(cdp!, rpc, proc.log, pickFile, unitAppearance, frontFile, keyPresser(unitKeys));
+    const ctx = exampleCtxFor(cdp!, rpc, proc.log, pickFile, unitAppearance, frontFile, keyPresser(unitKeys), join(root, "unit-main-window"));
     for (const [name, run] of uiRowRunners(ctx, session, launch, bot)) {
       if (!names.includes(name)) continue;
       const n = FULL_STEPS.indexOf(name) + 1;
@@ -5989,7 +6032,7 @@ function keyPresser(file: string): (key: string, modifiers: string[], type?: "do
 }
 
 /** The examples' context over one app: its cards pressed in its window, main's picker, the fake's requests. */
-function exampleCtxFor(cdp: Cdp, rpc: MossClient, log: string, pickFile: string, appearanceFile?: string, frontFile?: string, pressKey?: ExampleCtx["pressKey"]): ExampleCtx {
+function exampleCtxFor(cdp: Cdp, rpc: MossClient, log: string, pickFile: string, appearanceFile?: string, frontFile?: string, pressKey?: ExampleCtx["pressKey"], windowFile?: string): ExampleCtx {
   return {
     cdp, rpc, home, root, userHome, keychainFile: keychain, childReport: CHILD_REPORT,
     // This app's own output and the home's app log, whichever it wrote to.
@@ -6018,6 +6061,8 @@ function exampleCtxFor(cdp: Cdp, rpc: MossClient, log: string, pickFile: string,
     appCli: (words) => appCli(words),
     ...(appearanceFile !== undefined ? { setAppearance: (scheme: "dark" | "light" | "system") => writeFileSync(appearanceFile, scheme) } : {}),
     ...(frontFile !== undefined ? { setMainFront: (front: boolean) => writeFileSync(frontFile, front ? "front" : "back") } : {}),
+    // The window seam's `state <n>` (a new word each time: the seam acts on a change): one line in the app's log of how Electron has the main window.
+    ...(windowFile !== undefined ? { readWindow: () => writeFileSync(windowFile, `state ${Date.now()}`) } : {}),
     ...(pressKey !== undefined ? { pressKey } : {}),
     healFake: (id) => fake?.heal(id),
   };
@@ -6086,6 +6131,14 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [OFFICE_REOPEN_STEP, () => officeReopenStep(ctx)],
     [OFFICE_GUARD_STEP, () => officeGuardStep(ctx)],
     [OFFICE_SAVE_AS_STEP, () => officeSaveAsStep(ctx)],
+    // The Creative plugin: its PDF and Vector panels (the engine's downloads on the runner), the save rules, the preview, the close question.
+    [CREATIVE_PDF_STEP, () => creativePdfStep(ctx)],
+    [CREATIVE_VECTOR_STEP, () => creativeVectorStep(ctx)],
+    [CREATIVE_REFUSAL_STEP, () => creativeRefusalStep(ctx)],
+    [CREATIVE_SVG_STEP, () => creativeSvgStep(ctx)],
+    [CREATIVE_DISCARD_STEP, () => creativeDiscardStep(ctx)],
+    [CREATIVE_PREVIEW_STEP, () => creativePreviewStep(ctx)],
+    [CREATIVE_CLOSE_STEP, () => creativeCloseStep(ctx)],
     // A plugin that holds a plugin, and the core's updates reaching the notifier plugins.
     [CHILD_STEP, () => childStep(ctx, bot)],
     [NOTIFY_STEP, () => notifyStep(ctx, session)],
@@ -8691,7 +8744,7 @@ async function uiPhase(app: { exe: string; args: string[] }, daemonUp: boolean, 
     }
     // The SDK's two full examples, third-party plugins installed from their folders on the Plugins page (example-steps.ts),
     // and the rows after them (a shard's units leave out the ones another shard runs).
-    const exampleCtx = exampleCtxFor(cdp!, rpc, proc.log, pickFile, appearanceFile, join(root, "main-front"), pressKey);
+    const exampleCtx = exampleCtxFor(cdp!, rpc, proc.log, pickFile, appearanceFile, join(root, "main-front"), pressKey, join(root, "main-window"));
     // The rows about a bot (the tool setting, a bot's builds) in Alpha's conversation, as the units run them.
     for (const [name, run] of uiRowRunners(exampleCtx, session!, undefined, bot ?? session!)) {
       if (!runs(unitOf(name))) continue;
@@ -8831,16 +8884,20 @@ if (rowsOut !== undefined) writeFileSync(rowsOut, JSON.stringify(rows));
 // A FAIL in any step but the ones whose state the upgrade reads (OLD_HALF_STATE_STEPS) is not asserted on the old build.
 if (oldHalf) rows.splice(0, rows.length, ...rows.map(oldHalfRow));
 const w = Math.max(...rows.map((r) => r.name.length));
-console.log(`\nMOSS acceptance (${target}${appBundle ? `: ${appBundle}` : ""})\n`);
+// The table is written as one piece and the run waits for it to leave before it exits: on Windows a pipe's output still pending at
+// process.exit was dropped, and a unit whose rows had all passed was judged "the run printed no table rows".
+const tableLines: string[] = [];
+tableLines.push(`\nMOSS acceptance (${target}${appBundle ? `: ${appBundle}` : ""})\n`);
 // Each row's seconds (since the previous result in its run or shard: rows whose turns ran earlier and were recorded
 // together at the end read short) and, in a sharded run, its shard.
 const secs = (r: TimedRow) => (r.seconds === undefined ? "-" : `${r.seconds.toFixed(1)} s`).padStart(8);
-console.log(`| # | step${" ".repeat(w - 4)} | result  |        s | shard  | first failing call / detail`);
-console.log(`|---|${"-".repeat(w + 2)}|---------|----------|--------|----------------------------`);
-for (const r of rows) console.log(`| ${r.n} | ${r.name.padEnd(w)} | ${r.status.padEnd(7)} | ${secs(r)} | ${(r.shard ?? "-").padEnd(6)} | ${r.detail}`);
+tableLines.push(`| # | step${" ".repeat(w - 4)} | result  |        s | shard  | first failing call / detail`);
+tableLines.push(`|---|${"-".repeat(w + 2)}|---------|----------|--------|----------------------------`);
+for (const r of rows) tableLines.push(`| ${r.n} | ${r.name.padEnd(w)} | ${r.status.padEnd(7)} | ${secs(r)} | ${(r.shard ?? "-").padEnd(6)} | ${r.detail}`);
 const bad = rows.filter((r) => r.status !== "PASS").length;
-console.log(`\n${rows.length - bad}/${rows.length} passed`);
+tableLines.push(`\n${rows.length - bad}/${rows.length} passed`);
 const slow = slowest(rows, 5);
-if (slow.length > 0) console.log(`slowest: ${slow.map((r) => `${r.n} (${r.seconds!.toFixed(0)} s${r.shard !== undefined ? `, ${r.shard}` : ""}) ${r.name.slice(0, 50)}`).join("; ")}`);
-for (const line of shardSummary) console.log(line);
+if (slow.length > 0) tableLines.push(`slowest: ${slow.map((r) => `${r.n} (${r.seconds!.toFixed(0)} s${r.shard !== undefined ? `, ${r.shard}` : ""}) ${r.name.slice(0, 50)}`).join("; ")}`);
+for (const line of shardSummary) tableLines.push(line);
+await writeOut(`${tableLines.join("\n")}\n`);
 process.exit(code !== 0 ? code : bad > 0 ? 1 : 0);

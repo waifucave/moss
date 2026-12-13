@@ -49,6 +49,7 @@ import { botSegment } from "../sessions/ids";
 import { INSTRUCTIONS_MAX_CHARS } from "../bots/plugin-bot";
 import type { BotRecordStore, SyncedBotFields } from "../bots/records";
 import { defaultBotTouched, untouchedDefaultBot } from "../bots/default-bot-refresh";
+import { computerNameIn, ConflictNotifier } from "./conflict-notices";
 import { RecordStream, type RecordSource } from "./record-stream";
 
 /** The stream's prefix on the sync methods, and its state file's name. */
@@ -112,6 +113,8 @@ export interface BotSyncDeps {
   /** Where the person hears of instructions a first meeting replaced. */
   notices?: { add(input: NoticeInput): unknown };
   scanEveryMs?: number;
+  /** How long a burst of clashes is gathered into one notice (kind `bot-sync-conflict`, said through `notices`; default 2 s). */
+  conflictBurstMs?: number;
   log?: (line: string) => void;
 }
 
@@ -228,6 +231,15 @@ export async function startBotSync(d: BotSyncDeps): Promise<BotSync> {
     const r = d.devices.get(device);
     return r?.computer ?? r?.name ?? "another computer";
   };
+  // A bot's first meeting that kept replaced instructions has already told the person (once, in its own notice); the
+  // clash that comes with that same version says nothing more. Marked when that notice is posted, forgotten once that
+  // version's apply has finished (or when the bot's next version starts to be applied).
+  let version = 0;
+  const told = new Map<string, number>();
+  const clashes = new ConflictNotifier({
+    kind: "bot-sync-conflict", computerName: (dev) => computerNameIn(d.devices, dev),
+    ...(d.notices ? { notices: d.notices } : {}), ...(d.conflictBurstMs !== undefined ? { debounceMs: d.conflictBurstMs } : {}),
+  });
   // A first meeting's copy, made before the replace. One that can't be made throws: the version is refused, nothing is
   // replaced, and the stream takes it again later.
   const keep = (id: string, text: string, writer: string): void => {
@@ -239,6 +251,7 @@ export async function startBotSync(d: BotSyncDeps): Promise<BotSync> {
       throw e;
     }
     if (!k.first) return;
+    told.set(id, ++version);
     const name = textOf(d.records.get(id)?.name ?? id);
     d.notices?.add({
       kind: "bot-instructions-kept",
@@ -246,7 +259,7 @@ export async function startBotSync(d: BotSyncDeps): Promise<BotSync> {
       where: { bot: id },
     });
   };
-  const source = botDefinitionSource(d, (id, a) => {
+  const plain = botDefinitionSource(d, (id, a) => {
     if (a.aside !== undefined && a.tell === true) {
       const name = textOf(d.records.get(id)?.name ?? id);
       d.notices?.add({
@@ -256,10 +269,25 @@ export async function startBotSync(d: BotSyncDeps): Promise<BotSync> {
       });
     }
   }, keep);
+  const source: RecordSource<SyncedBotFields> = { ...plain, apply: async (id, value, from) => {
+    told.delete(id);
+    try {
+      await plain.apply(id, value, from);
+    } finally {
+      // The stream says a clash of this very version right after the apply returns, before anything else runs; a mark
+      // still there after that belongs to a version with no clash, and must not swallow a later one.
+      const mine = told.get(id);
+      if (mine !== undefined) setTimeout(() => { if (told.get(id) === mine) told.delete(id); }, 0).unref?.();
+    }
+  } };
   const stream = await RecordStream.start<SyncedBotFields>({
     home: d.home, prefix: BOTS_PREFIX, fileName: BOTS_FILE, self: d.self, key: d.key, store: d.secrets, transport: d.transport, registry: d.devices, now: d.now,
     // At most `BOT_PUSH_ENTRIES` a push: at the 1 MiB value limit, a push stays inside the link's 16 MiB frame.
     source, scanEveryMs: d.scanEveryMs ?? BOTS_SCAN_MS, firstScanInBackground: true, limits: { valueBytes: BOT_VALUE_BYTES, pushEntries: BOT_PUSH_ENTRIES },
+    onConflict: (id, kept, dropped) => {
+      if (told.delete(id)) return;
+      clashes.add(textOf(d.records.get(id)?.name ?? id), kept, dropped, { bot: id });
+    },
     log: (line) => log(`bots sync: ${line}`),
   });
   // Each change of a record is looked at in the stream's queue (never awaited here: the store's listeners run inside a
@@ -287,6 +315,7 @@ export async function startBotSync(d: BotSyncDeps): Promise<BotSync> {
     stop: () => {
       offStore?.();
       offRecords();
+      clashes.stop();
       stream.close();
     },
   };

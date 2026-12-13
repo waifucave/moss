@@ -4584,6 +4584,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // `storage.synced.watch` and its layer's `plugin_store_changed` hear it; its own writes are told to the sync at once.
       stores: host.stores,
       onSettingsChanged: (fn) => { settingsChangeListeners.add(fn); return () => void settingsChangeListeners.delete(fn); },
+      notices: engineNotices,
       stream: {
         home: dirs.home, self: links.key.id, key: links.key, store: contractSecrets, transport: links.transport, registry: links.registry,
         now: () => links.clock.now(), scanEveryMs: 60_000, log: (line) => console.error(line),
@@ -4868,6 +4869,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           setOptedOut: (pluginId, device, out) => {
             if (pluginListSync === undefined) throw new ContractError("busy", "the plugin list isn't synced with your other computers yet");
             pluginListSync.list.setOptedOut(pluginId, device, out);
+          },
+          // Where the OK here came from when it was carried (`plugin.get`), and the update of a local plugin held back from
+          // another computer's version (`plugin.update`).
+          okFromOf: (pluginId) => pluginListSync?.list.okFromOf(pluginId),
+          heldLocal: () => pluginListSync?.list.heldLocal() ?? [],
+          updateHeld: (pluginId) => {
+            if (pluginListSync === undefined) throw new ContractError("busy", "the plugin list isn't synced with your other computers yet");
+            return pluginListSync.list.updateHeld(pluginId);
           },
         },
         computerNames: ownComputerNames,
@@ -6413,7 +6422,8 @@ export async function startDaemon(opts: Parameters<typeof startDaemonInner>[1] =
   // A test daemon (a test's own, in-process or spawned from source, by the variables it inherits): `Bun.secrets`
   // reaches only an isolated store, and throws for any other (auth/test-isolation.ts). A no-op outside a test.
   guardBunSecrets();
-  startLoopWatch();
+  // The watch ends with the daemon that started it (below: a failed start, and the end of its stop).
+  const stopWatch = startLoopWatch();
   // C-M1 (review B1): before anything is spawned, so every child stays the daemon's: Linux's subreaper, the
   // daemon's own job on Windows.
   const claimed = claimDaemonChildren();
@@ -6425,8 +6435,18 @@ export async function startDaemon(opts: Parameters<typeof startDaemonInner>[1] =
   let embedded: { shutdown(budgetMs?: number): Promise<void> } | undefined;
   // Until the socket serves, every read of the saved keys is a re-check: the boot never asks a locked keyring to unlock (`keyring-ask.ts`).
   const endBoot = markBoot();
-  try { return await startDaemonInner(host => { embedded = host; }, opts, endBoot); }
-  catch (error) { void embedded?.shutdown(EMBEDDED_SHUTDOWN_BUDGET_MS).catch(() => {}); throw error; }
+  try {
+    const daemon = await startDaemonInner(host => { embedded = host; }, opts, endBoot);
+    const stop = daemon.stop.bind(daemon);
+    daemon.stop = (o) => {
+      let done: void | Promise<void>;
+      try { done = stop(o); } catch (error) { stopWatch(); throw error; }
+      if (done === undefined) { stopWatch(); return; }
+      return done.finally(stopWatch);
+    };
+    return daemon;
+  }
+  catch (error) { stopWatch(); void embedded?.shutdown(EMBEDDED_SHUTDOWN_BUDGET_MS).catch(() => {}); throw error; }
   finally { endBoot(); }
 }
 
