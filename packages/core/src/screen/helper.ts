@@ -16,6 +16,8 @@ export interface HelperExit {
 export interface HelperIo {
   data(chunk: Uint8Array): void;
   exit(exit: HelperExit): void;
+  /** One line the helper wrote on its stderr (a helper started directly on Windows or Linux; the Mac's start drops it). */
+  stderr?(line: string): void;
 }
 
 export interface HelperProcess {
@@ -45,6 +47,8 @@ export interface HelperHandlers {
   closed(why: string): void;
   /** A handler above threw on a message: the message is lost, the wire goes on. */
   fault?(error: unknown): void;
+  /** A line for the daemon log: what the helper wrote on its stderr, and what its `ready` said beyond the wire's own fields. */
+  log?(line: string): void;
 }
 
 export class HelperError extends Error {
@@ -92,10 +96,14 @@ export class HelperClient {
     this.readyWait = this.wait((ev) => (ev.ev === "ready" ? { value: ev } : undefined), timeouts.readyMs, "the screen helper didn't start").then((ev) => {
       const said = (ev as { responsible?: unknown }).responsible;
       this.responsible = typeof said === "boolean" ? said : undefined;
+      // A field the engine doesn't act on (the encoder the helper offers, say) is logged, never refused.
+      const video = (ev as { video?: unknown }).video;
+      if (video !== undefined) this.handlers.log?.(`helper ready: video ${JSON.stringify(video).slice(0, 200)}`);
     });
     this.readyWait.catch(() => undefined);
     this.proc = spawn({
       data: (chunk) => this.onData(chunk),
+      stderr: (line) => this.handlers.log?.(`helper: ${line.slice(0, 300)}`),
       exit: (exit) => this.end(`the screen helper stopped${exit.code === null ? "" : ` (exit ${exit.code})`}${exit.signal !== undefined ? ` (${exit.signal})` : ""}`),
     });
   }

@@ -615,6 +615,7 @@ export class ScreenHost {
             video: (frame) => { if (this.helper === client) this.onVideo(frame); },
             event: (ev) => { if (this.helper === client) this.onEvent(ev); },
             closed: (why) => this.onHelperClosed(client, why),
+            log: (line) => this.opts.log?.(line),
             fault: (e) => this.opts.log?.(`helper: a handler threw: ${e instanceof Error ? e.message.slice(0, 200) : "an error"}`),
           },
           this.timeouts,

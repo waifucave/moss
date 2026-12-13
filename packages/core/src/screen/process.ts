@@ -56,7 +56,7 @@ export function directCommand(binary: string, platform: "win32" | "linux", env: 
 /** Starts the helper at `binary` as the engine's own child (Windows and Linux only; never on macOS). Throws when it can't start. */
 export function spawnHelperDirect(binary: string, io: HelperIo, platform: "win32" | "linux", env: Record<string, string>): HelperProcess {
   const c = directCommand(binary, platform, env);
-  return spawnProcess(c.argv, io, HELPER_KILL_AFTER_MS, { env: c.env, cwd: c.cwd, windowsHide: c.windowsHide });
+  return spawnProcess(c.argv, io, HELPER_KILL_AFTER_MS, { env: c.env, cwd: c.cwd, windowsHide: c.windowsHide, logStderr: true });
 }
 
 /** How long a helper told to stop (SIGTERM) has to exit before it is killed (SIGKILL): it may be letting go of what a viewer held
@@ -71,14 +71,35 @@ export function spawnHelperProcess(binary: string, io: HelperIo, launch: HelperL
 
 /** The process behind `spawnHelperProcess`, by its command line (tests start a stand-in): `kill()` sends SIGTERM and, if the
  *  process hasn't exited `killAfterMs` later, SIGKILL. `start` is the process's environment (empty by default) and folder. */
-export function spawnProcess(argv: string[], io: HelperIo, killAfterMs: number = HELPER_KILL_AFTER_MS, start: { env?: Record<string, string>; cwd?: string; windowsHide?: boolean } = {}): HelperProcess {
-  const proc = Bun.spawn(argv, { stdin: "pipe", stdout: "pipe", stderr: "ignore", env: start.env ?? {}, ...(start.cwd !== undefined ? { cwd: start.cwd } : {}), ...(start.windowsHide === true ? { windowsHide: true } : {}) });
+export function spawnProcess(argv: string[], io: HelperIo, killAfterMs: number = HELPER_KILL_AFTER_MS, start: { env?: Record<string, string>; cwd?: string; windowsHide?: boolean; logStderr?: boolean } = {}): HelperProcess {
+  const proc = Bun.spawn(argv, { stdin: "pipe", stdout: "pipe", stderr: start.logStderr === true ? "pipe" : "ignore", env: start.env ?? {}, ...(start.cwd !== undefined ? { cwd: start.cwd } : {}), ...(start.windowsHide === true ? { windowsHide: true } : {}) });
   let ended = false;
   const finish = (exit: HelperExit): void => {
     if (ended) return;
     ended = true;
     io.exit(exit);
   };
+  if (start.logStderr === true && io.stderr !== undefined) {
+    const say = io.stderr;
+    void (async () => {
+      let rest = "";
+      try {
+        for await (const chunk of proc.stderr as ReadableStream<Uint8Array>) {
+          rest += new TextDecoder().decode(chunk, { stream: true });
+          let nl: number;
+          while ((nl = rest.indexOf("\n")) >= 0) {
+            const line = rest.slice(0, nl).trim();
+            rest = rest.slice(nl + 1);
+            if (line !== "") say(line);
+          }
+          if (rest.length > 4096) rest = rest.slice(-4096);
+        }
+        if (rest.trim() !== "") say(rest.trim());
+      } catch {
+        // The pipe broke: the exit says the rest.
+      }
+    })();
+  }
   void (async () => {
     try {
       for await (const chunk of proc.stdout) io.data(chunk);

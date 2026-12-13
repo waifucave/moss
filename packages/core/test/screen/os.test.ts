@@ -86,6 +86,33 @@ describe("the direct start", () => {
   });
 });
 
+describe("what a directly started helper says on stderr", () => {
+  test("each line reaches the engine's log hook, and the output on stdout is still the wire's", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "moss-screen-stderr-"));
+    made.push(dir);
+    const file = join(dir, "moss-screen");
+    writeFileSync(file, '#!/bin/sh\nprintf "vaapi h264 offered\\nsecond line\\n" >&2\nprintf "out"\n');
+    chmodSync(file, 0o755);
+    let out = "";
+    const err: string[] = [];
+    let exited = false;
+    spawnHelperDirect(file, { data: (b) => { out += new TextDecoder().decode(b); }, stderr: (l) => err.push(l), exit: () => { exited = true; } }, "linux", { DISPLAY: ":0" });
+    await until(() => exited && err.length === 2, 3000);
+    expect(err).toEqual(["vaapi h264 offered", "second line"]);
+    expect(out).toBe("out");
+  });
+
+  test("the helper's ready may carry a video field: it is logged and nothing is refused", async () => {
+    const f = new FakeHelper();
+    const lines: string[] = [];
+    const h = new ScreenHost({ helper: { spawn: (io) => { const p = f.spawn(io); queueMicrotask(() => f.event({ ev: "ready", version: 1, pid: 1, video: { encoder: "vaapi", vaapiH264: true } })); return p; } }, transport: new FakeTransport(), log: (l) => lines.push(l), helperTimeouts: { readyMs: 300, displaysMs: 300, startMs: 300, stopMs: 300 } });
+    closers.push(() => h.close());
+    f.silent = true;
+    expect((await h.displays()).displays.map((d) => d.id)).toEqual([1, 2]);
+    expect(lines.some((l) => l.includes("helper ready: video") && l.includes("vaapi"))).toBe(true);
+  });
+});
+
 describe("the desktop session a Linux helper gets", () => {
   const MANAGER = [
     "DISPLAY=:1", "XAUTHORITY=/run/user/1000/gdm/Xauthority", "WAYLAND_DISPLAY=wayland-0", "XDG_RUNTIME_DIR=/run/user/1000",
