@@ -56,6 +56,21 @@ type Ev = { type?: unknown; seq?: unknown; text?: unknown; output?: unknown; isE
  *  session (a tool of a plugin that isn't contained asks first at the default level) is approved once by a press, as every row
  *  presses one with her tab open (`pressCard`).
  *  The last tool result of the turn, and the presses made. */
+/** Every front-seam write this row makes, with its time (ISO, to line up with the app's own lines). */
+const frontCalls: string[] = [];
+function setFront(s: SceneRowCtx, on: boolean): void {
+  if (s.setMainFront === undefined) return;
+  frontCalls.push(`${new Date().toISOString()} ${on ? "front" : "back"}`);
+  s.setMainFront(on);
+}
+/** Where the engine's router placed a card (`card.placement`, the app role's read-only list), in words. */
+async function placeOf(s: SceneRowCtx, id: string): Promise<string> {
+  const r = await s.c.request<{ placements: { card: string; place: { kind: string; program?: string; window?: string } }[] }>("card.placement", { ids: [id] }).catch((e: unknown) => ({ error: String(e) }));
+  if ("error" in r) return `unknown (card.placement: ${r.error.slice(0, 120)})`;
+  const p = r.placements.find((x) => x.card === id)?.place;
+  return p === undefined ? "nowhere listed" : `${p.kind}${p.program !== undefined ? ` ${p.program}` : ""}${p.window !== undefined ? ` window ${p.window}` : ""}`;
+}
+
 async function callTool(s: SceneRowCtx, tool: string, input: unknown, ms = 150_000): Promise<{ output: string; isError: boolean; cards: number; pressed: string[] }> {
   const text = `ACCEPTANCE-CALL ${tool} ${JSON.stringify(input)}`;
   const before = new Set((await s.c.request<{ cards: Card[] }>("card.list")).cards.map((c) => c.id));
@@ -69,7 +84,17 @@ async function callTool(s: SceneRowCtx, tool: string, input: unknown, ms = 150_0
       seen.add(card.id);
       if (!card.options.some((o) => o.kind === "approve" && o.remember !== "always")) s.fail(`${tool}'s turn raised a ${card.kind} card with no plain Approve`);
       // A press that failed ends the wait with its own reason (the turn would otherwise just run out of time).
-      try { pressed.push(await s.pressCard(card.id)); } catch (err) { failed = `${tool}'s ${card.kind} card couldn't be approved by a press: ${err instanceof Error ? err.message : String(err)}`; return []; }
+      // In front again right before the press (cards-step.ts does the same), and where the engine placed the card, said in the line.
+      setFront(s, true);
+      await sleep(500);
+      const place = await placeOf(s, card.id);
+      console.error(`acceptance: scene card ${card.id} placed ${place} at ${new Date().toISOString()}`);
+      try { pressed.push(`${await s.pressCard(card.id)} (placed ${place})`); } catch (err) {
+        // MOSS Code's own lines on its window's front state and on this card: where the app thought it was and what it did with it.
+        const said = (s.appLog?.() ?? "").split("\n").filter((l) => l.includes(card.id) || /test seam says the main window|window: .*front|focus/.test(l)).map((l) => l.trim().slice(0, 220)).slice(-10);
+        failed = `${tool}'s ${card.kind} card couldn't be approved by a press: ${err instanceof Error ? err.message : String(err)}; the engine placed it: ${place} before the press, ${await placeOf(s, card.id)} after; this row's front writes: ${frontCalls.join(", ") || "none"}; the app's lines: ${said.length > 0 ? said.join(" | ") : "none"}`;
+        return [];
+      }
     }
     const all = (await s.c.request<{ events: Ev[] }>("session.history", { id: s.session, limit: 500 })).events;
     return ownTurnEvents(all, sent.seq, text);
@@ -335,7 +360,7 @@ async function figureHalf(s: SceneRowCtx, k: FigureCtx): Promise<string> {
   // The window in front, as a person working in it has it, so scene_add_model's card is placed in the window (cards-step.ts does
   // the same; rows before this one may have left it "back").
   const frontFrom = s.appLog?.().length ?? 0;
-  s.setMainFront?.(true);
+  setFront(s, true);
   // The app reads its seam every 100 ms and logs the change; the card must not be raised before it did (run 49044018684's card came
   // first and was placed off the window). A seam already "front" logs nothing, so the wait is bounded.
   if (s.appLog !== undefined) {
