@@ -73,6 +73,9 @@ const VERDICT_REUSE_MAX = 256;
  *  the fence gave it, and the settings it was given under. */
 interface KeptVerdict { id: string; at: number; settings: string }
 
+/** Measured only: the classes of a call that found no kept verdict to reuse (`#missWhy`). */
+const MISS_CLASSES = ["missFirst", "missExpired", "missSettings", "missAt", "missElse", "missFence", "missFull"] as const;
+
 /** What `#openChecked` saw of the file it opened: its real path and its identity (`dev:ino`, read from the handle). */
 interface Opened { real?: string; id?: string }
 
@@ -343,12 +346,15 @@ export class LocalHolder implements Holder {
     // A change the fence tells of (its development folders, the plugin registry's records, a bot's workshop) ends every
     // kept verdict at once.
     // Not stopped: one holder lives as long as its engine and its fence.
-    opts.fence?.watch?.(() => { this.#fenceGen++; this.#verdicts.clear(); });
+    opts.fence?.watch?.(() => { this.#fenceGen++; this.#keptEnded("fence"); this.#verdicts.clear(); });
   }
 
   /** The fence verdicts kept for runs of writes and reads (`#keptVerdict`), by `#reuseKey`. */
   readonly #verdicts = new Map<string, KeptVerdict>();
   #fenceGen = 0;
+  /** Measured only (the mount trace seam or a test's `phases`): for a key whose kept verdict was ended by a clear, what
+   *  ended it (`#keptEnded`), so the next call's miss says why; never read to decide anything. */
+  readonly #endedBy = new Map<string, { why: string; paths?: readonly string[] }>();
 
   /** This computer's name in the tree. */
   /** The home folder `home/<name>/` is. */
@@ -501,7 +507,7 @@ export class LocalHolder implements Holder {
     } else {
       const r = await this.#resolve(path, call, { follow: true });
       laps?.lap("resolve");
-      const v = this.#fenceOrKept("read", r, call, laps);
+      const v = this.#fenceOrKept("read", r, call, laps, path);
       laps?.lap("fence");
       await this.#sessionRead(call, [r.real]);
       laps?.lap("session");
@@ -556,7 +562,7 @@ export class LocalHolder implements Holder {
 
   async write(path: string, data: TreeData, call: HolderCall & { executable?: boolean }): Promise<void> {
     this.#caller(call);
-    this.#namesChanged();
+    this.#namesChanged("write", call, [path]);
     const bytes = data.encoding === "utf8" ? new TextEncoder().encode(data.text) : Buffer.from(data.data, "base64");
     if (bytes.length > TREE_IO_MAX) throw new ContractError("invalid", `${path}: a write carries at most ${TREE_IO_MAX} bytes`);
     const r = await this.#resolve(path, call, { follow: true, create: true });
@@ -602,7 +608,7 @@ export class LocalHolder implements Holder {
     if (!Number.isSafeInteger(offset) || offset < 0) throw new ContractError("invalid", `${path}: not an offset`);
     const r = await this.#resolve(path, call, { follow: true });
     laps?.lap("resolve");
-    const v = this.#fenceOrKept("write", r, call, laps);
+    const v = this.#fenceOrKept("write", r, call, laps, path);
     laps?.lap("fence");
     await this.#sessionChange(call, "write", [r.real]);
     laps?.lap("session");
@@ -668,7 +674,7 @@ export class LocalHolder implements Holder {
 
   async create(path: string, call: HolderCall & { exclusive: boolean; executable?: boolean }): Promise<FileStat> {
     this.#caller(call);
-    this.#namesChanged();
+    this.#namesChanged("create", call, [path]);
     const r = await this.#resolve(path, call, { follow: false, create: true });
     this.#fenced({ op: "write", path: r.real }, call);
     await this.#sessionChange(call, "write", [r.real]);
@@ -693,7 +699,7 @@ export class LocalHolder implements Holder {
 
   async setattr(path: string, call: HolderCall & { size?: number; mtime?: number; atime?: number; executable?: boolean }): Promise<FileStat> {
     this.#caller(call);
-    this.#namesChanged();
+    this.#namesChanged("setattr", call, [path]);
     const r = await this.#resolve(path, call, { follow: false });
     this.#fenced({ op: "write", path: r.real }, call);
     await this.#sessionChange(call, "write", [r.real]);
@@ -749,7 +755,7 @@ export class LocalHolder implements Holder {
 
   async mkdir(path: string, call: HolderCall & { exact?: boolean }): Promise<void> {
     this.#caller(call);
-    this.#namesChanged();
+    this.#namesChanged("mkdir", call, [path]);
     const r = await this.#resolve(path, call, { follow: false, create: true });
     this.#fenced({ op: "write", path: r.real }, call);
     await this.#sessionChange(call, "write", [r.real]);
@@ -873,7 +879,7 @@ export class LocalHolder implements Holder {
 
   async remove(path: string, call: HolderCall & { recursive?: boolean; kind?: "file" | "dir" }): Promise<void> {
     this.#caller(call);
-    this.#namesChanged();
+    this.#namesChanged("remove", call, [path]);
     const r = await this.#resolve(path, call, { follow: false });
     this.#fenced({ op: "delete", path: r.real }, call);
     await this.#sessionChange(call, "delete", [r.real]);
@@ -907,7 +913,7 @@ export class LocalHolder implements Holder {
 
   async move(from: string, to: string, call: HolderCall & { replace?: boolean }): Promise<void> {
     this.#caller(call);
-    this.#namesChanged();
+    this.#namesChanged("move", call, [from, to]);
     const src = await this.#resolve(from, call, { follow: false });
     const dst = await this.#resolve(to, call, { follow: false, create: true });
     this.#fenced({ op: "move", path: src.real, to: dst.real }, call);
@@ -1024,7 +1030,7 @@ export class LocalHolder implements Holder {
 
   async symlink(path: string, target: string, call: HolderCall): Promise<void> {
     this.#caller(call);
-    this.#namesChanged();
+    this.#namesChanged("symlink", call, [path]);
     if (target === "" || target.includes("\0") || isAbsolute(target) || /^[A-Za-z]:/.test(target) || target.includes("\\")) {
       throw new ContractError("invalid", "a link's target is a relative path inside the tree");
     }
@@ -1553,7 +1559,7 @@ export class LocalHolder implements Holder {
    *    read, which is never judged); a refusal is never kept;
    *  - no change of a name through this holder since (`#namesChanged`: a move, removal, create, setattr, folder or link).
    *  The judge (`#judge`, a write grant's check) and the session's own check still run for every call. */
-  #fenceOrKept(op: "read" | "write", r: Resolved, call: HolderCall, laps?: Laps): { key?: string; settings?: string; kept?: KeptVerdict; at: number } {
+  #fenceOrKept(op: "read" | "write", r: Resolved, call: HolderCall, laps?: Laps, path?: string): { key?: string; settings?: string; kept?: KeptVerdict; at: number } {
     const key = this.#reuseKey(call, op, r.real);
     const settings = key === undefined ? undefined : this.#reuseSettings(call);
     if (settings === undefined) return this.#fenceNow(op, r, call, laps);
@@ -1563,6 +1569,13 @@ export class LocalHolder implements Holder {
     // Measured only: 1 for a call served from a kept verdict, 0 otherwise, so the summary's mean of it (printed in ms like
     // every phase) is the share of calls that reused one.
     laps?.phases.push(["kept", kept === undefined ? 0 : 1]);
+    if (laps !== undefined) {
+      // Measured only: why a call found no kept verdict, as one 0-or-1 phase per class on every call that may reuse one (a
+      // summary's mean is each class's share); under the trace seam, a miss's full reason as a line of its own.
+      const why = kept === undefined ? this.#missWhy(key!, held, settings, path) : undefined;
+      for (const c of MISS_CLASSES) laps.phases.push([c, why?.cls === c ? 1 : 0]);
+      if (why !== undefined && mountTraceOn) mountTrace(`holder verdict miss: ${op} ${why.detail}`);
+    }
     return { key: key!, settings, ...(kept === undefined ? {} : { kept }), at: performance.now() };
   }
 
@@ -1589,7 +1602,7 @@ export class LocalHolder implements Holder {
       at = performance.now();
     }
     if (v.key === undefined || v.settings === undefined || seen.id === undefined || seen.real !== r.real) return;
-    if (this.#verdicts.size >= VERDICT_REUSE_MAX) this.#verdicts.clear();
+    if (this.#verdicts.size >= VERDICT_REUSE_MAX) { this.#keptEnded("full"); this.#verdicts.clear(); }
     this.#verdicts.set(v.key, { id: seen.id, at, settings: v.settings });
   }
 
@@ -1610,9 +1623,45 @@ export class LocalHolder implements Holder {
     return JSON.stringify([this.#fenceGen, this.#o.level?.() ?? null, call.level ?? null, rules?.signature ?? null, rules?.unreadable ?? null, bots]);
   }
 
-  /** A name changed through this holder: no kept verdict outlives it. */
-  #namesChanged(): void {
+  /** A name changed through this holder: no kept verdict outlives it. `op`, `call` and `paths` are for the measurement
+   *  only (`#keptEnded`). */
+  #namesChanged(op: string, call: HolderCall, paths: readonly string[]): void {
+    if (this.#verdicts.size > 0 && (this.#o.phases !== undefined || mountTraceOn)) this.#keptEnded(`${op} by a ${call.as.kind}`, paths);
     this.#verdicts.clear();
+  }
+
+  /** Measured only: every kept verdict about to be cleared remembers what ended it (a holder call by a caller kind, with
+   *  the tree paths it changed; the fence's change signal; the map full), for the next call of its key (`#missWhy`). */
+  #keptEnded(why: string, paths?: readonly string[]): void {
+    if (this.#o.phases === undefined && !mountTraceOn) return;
+    if (this.#endedBy.size > VERDICT_REUSE_MAX * 4) this.#endedBy.clear();
+    for (const key of this.#verdicts.keys()) this.#endedBy.set(key, { why, ...(paths === undefined ? {} : { paths }) });
+  }
+
+  /** Measured only: why a call found no kept verdict to reuse: `missFirst` (none was kept for its key, or it was dropped
+   *  unmeasured), `missExpired` (older than VERDICT_REUSE_MS), `missSettings` (which part differs, in the detail), a
+   *  holder call's clear (`missAt` when a tree path it changed is at or above this call's path, `missElse` when elsewhere;
+   *  which call by which caller kind, in the detail), `missFence` (the fence's change signal) or `missFull`. */
+  #missWhy(key: string, held: KeptVerdict | undefined, settings: string, path: string | undefined): { cls: (typeof MISS_CLASSES)[number]; detail: string } {
+    if (held !== undefined) {
+      if (held.settings !== settings) {
+        const parts = ["fenceGen", "level", "callLevel", "rules", "unreadable", "bots"];
+        let a: unknown[] = [], b: unknown[] = [];
+        try { a = JSON.parse(held.settings) as unknown[]; b = JSON.parse(settings) as unknown[]; } catch { /* both are ours */ }
+        const i = parts.findIndex((_, j) => JSON.stringify(a[j]) !== JSON.stringify(b[j]));
+        return { cls: "missSettings", detail: `settings differ: ${parts[i] ?? "?"}` };
+      }
+      return { cls: "missExpired", detail: "expired" };
+    }
+    const ended = this.#endedBy.get(key);
+    if (ended === undefined) return { cls: "missFirst", detail: "first" };
+    this.#endedBy.delete(key);
+    if (ended.why === "fence") return { cls: "missFence", detail: "ended by the fence's change signal" };
+    if (ended.why === "full") return { cls: "missFull", detail: "ended as the kept verdicts were full" };
+    const norm = (p: string) => (this.os === "windows" ? p.toLowerCase() : p).replace(/\/+$/, "");
+    const mine = path === undefined ? undefined : norm(path);
+    const at = mine !== undefined && (ended.paths ?? []).some((c) => { const n = norm(c); return mine === n || mine.startsWith(`${n}/`); });
+    return { cls: at ? "missAt" : "missElse", detail: `ended by ${ended.why}, ${at ? "at or above this path" : "elsewhere"}` };
   }
 
   /** Every caller but the user on this computer and the core meets the fence; a peer always (review N2). */
