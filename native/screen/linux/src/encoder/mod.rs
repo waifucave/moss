@@ -31,7 +31,11 @@ pub fn ready_video() -> moss_screen_core::events::ReadyVideo {
     if let Ok(driver) = &va {
         eprintln!("moss-screen: VA-API H.264 encode offered by {driver}; not used in this version");
     }
-    moss_screen_core::events::ReadyVideo { encoder: if h264 { "openh264" } else { "stills" }.to_string(), vaapi_h264: va.is_ok() }
+    let note = (!h264).then(|| {
+        let os = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
+        distro::install_advice(&distro::openh264_package(&os)).chars().take(200).collect()
+    });
+    moss_screen_core::events::ReadyVideo { encoder: if h264 { "openh264" } else { "stills" }.to_string(), vaapi_h264: va.is_ok(), note }
 }
 
 pub struct EncodedFrame {

@@ -46,6 +46,9 @@ pub struct Ready {
 pub struct ReadyVideo {
     pub encoder: String,
     pub vaapi_h264: bool,
+    /// Plain text (at most 200 characters), set only when the helper will send stills for lack of an encoder: what to install.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 impl Ready {
@@ -249,11 +252,16 @@ mod tests {
         let without: Event = serde_json::from_value(json!({"ev": "ready", "version": 1, "pid": 1})).unwrap();
         assert_eq!(without, Ready::event(1));
         // `video` is additive: absent when None, and the field names are camelCase.
-        let v = Ready::event_video(5, ReadyVideo { encoder: "stills".into(), vaapi_h264: true });
+        let v = Ready::event_video(5, ReadyVideo { encoder: "stills".into(), vaapi_h264: true, note: None });
         assert_eq!(as_json(&v), json!({"ev": "ready", "version": 1, "pid": 5, "video": {"encoder": "stills", "vaapiH264": true}}));
         let back: Event = serde_json::from_value(as_json(&v)).unwrap();
         assert_eq!(back, v);
         assert!(as_json(&Ready::event(1)).get("video").is_none());
+        // `note` is absent when None and present when set.
+        assert!(as_json(&v)["video"].get("note").is_none());
+        let n = Ready::event_video(5, ReadyVideo { encoder: "stills".into(), vaapi_h264: false, note: Some("install libopenh264-7 for smooth video".into()) });
+        assert_eq!(as_json(&n)["video"]["note"], "install libopenh264-7 for smooth video");
+        assert_eq!(serde_json::from_value::<Event>(as_json(&n)).unwrap(), n);
     }
 
     #[test]

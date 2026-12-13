@@ -321,6 +321,12 @@ fn open_helper(rows: &mut Rows, bin: &str, encoder: &str) -> (Helper, Value) {
     rows.check("ready", ready["version"] == 1 && ready["pid"].as_u64().unwrap_or(0) > 0, format!("{ready}"));
     rows.row("ready_video", &ready["video"]);
     rows.check("ready_video_encoder", ready["video"]["encoder"] == encoder && ready["video"]["vaapiH264"].is_boolean(), format!("{}", ready["video"]));
+    let note = ready["video"]["note"].as_str().unwrap_or("");
+    if encoder == "stills" {
+        rows.check("ready_video_note", note == "install libopenh264-7 for smooth video", format!("{note:?}"));
+    } else {
+        rows.check("ready_video_no_note", ready["video"].get("note").is_none(), format!("{}", ready["video"]));
+    }
     rows.check("ready_has_no_responsible", ready.get("responsible").is_none(), format!("{ready}"));
     h.send(json!({"op": "displays"}));
     h.wait_for(Duration::from_secs(5), |h| h.event("displays").is_some());
