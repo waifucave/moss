@@ -11,7 +11,7 @@ import { AcpAgentBackend } from "../backend";
 import { bridgeMossParts } from "../bridge/handlers";
 import { bridgeCommand } from "../bridge/main";
 import { BridgeTokens } from "../bridge/tokens";
-import { AgentManager } from "../manager";
+import { AgentManager, type AgentRequest } from "../manager";
 import { FAKE_AGENT_PATH, fakeLaunch } from "../testing/harness";
 import { serveMoss } from "../testing/moss-endpoint";
 import { StallWatchdog } from "../watchdog";
@@ -83,7 +83,7 @@ describe("a coding agent's visual answers", () => {
 // A window's start on another computer: the open there carries the flag, under the same rule as a local start.
 const sectionOf = (w: World) => String(w.report("prompt")[0]?.["text"] ?? "");
 const startOnLaptop = (p: Pair, caller: Caller, visual: boolean) =>
-  p.a.manager.start({ caller, backend: "fake", root: "home/Laptop/project1", computer: "Laptop", title: "Fix it", prompt: "Fix it.", ...(visual ? { visual: true } : {}) });
+  p.a.manager.start({ caller: caller as unknown as AgentRequest["caller"], backend: "fake", root: "home/Laptop/project1", computer: "Laptop", title: "Fix it", prompt: "Fix it.", ...(visual ? { visual: true } : {}) });
 
 describe("a coding agent's visual answers on another computer", () => {
   test("a session the person starts from MOSS's window on another computer carries the section there; its record here keeps it", async () => {
