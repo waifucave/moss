@@ -57,6 +57,8 @@ export function stop(): void {
   accepting = undefined;
   frames = undefined;
   api = undefined;
+  // A picture's copy is let go with the host: none is left in the temp folder.
+  photo?.forget();
   photo = undefined;
 }
 

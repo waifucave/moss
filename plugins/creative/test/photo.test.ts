@@ -2,7 +2,7 @@
 // is downloaded, the file written back only in its own format, a read-only call never asking, and a file a panel holds never
 // touched. The program is a stand-in that edits the copy the way a real one would; one test starts a real process.
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakePiecedWrites } from "@waifucave/moss-plugin-sdk/ui/testing";
@@ -281,4 +281,22 @@ describe("the process the program runs in", () => {
       if (old === undefined) delete process.env.DISPLAY; else process.env.DISPLAY = old;
     }
   }, 20_000);
+});
+
+describe("no copy is left behind", () => {
+  test("a copy is let go with the host (stop), and a write that throws leaves no folder", async () => {
+    const root = temp();
+    const s = setup({ ready: true, tmpRoot: root, files: { "home/p.png": png(1) } });
+    await runTool(s.d, "PhotoOpen", { path: "home/p.png" });
+    expect(readdirSync(root).filter((n) => n.startsWith("photo-"))).toHaveLength(1);
+    s.photo.forget();
+    expect(readdirSync(root).filter((n) => n.startsWith("photo-"))).toEqual([]);
+    // The write of the copy fails: the made folder is removed and the failure is the answer.
+    const files = fakeFiles({ "home/p.png": png(1) });
+    const photo = new Photo({ files, downloads: fakeDownloads(true), confirm: async () => true, run: runner().run, tmpRoot: root, platform: "linux", writeFile: () => { throw new Error("disk full"); } });
+    const r = await runTool({ frames: new Frames(), files, downloads: { status: async () => ({ state: "absent", size: 1 }) }, photo }, "PhotoOpen", { path: "home/p.png" });
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toBe("disk full");
+    expect(readdirSync(root).filter((n) => n.startsWith("photo-"))).toEqual([]);
+  });
 });

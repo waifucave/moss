@@ -41,6 +41,8 @@ export interface PhotoDeps {
   /** The files a panel holds (any editor): a file one holds is never worked on here. */
   held?: () => readonly string[];
   run?: Runner;
+  /** How the copy's bytes are written (a test's seam: a write that throws). */
+  writeFile?: (path: string, bytes: Uint8Array) => void;
   /** Where the copies live (the plugin's own temp folder). */
   tmpRoot?: string;
   platform?: NodeJS.Platform;
@@ -231,7 +233,12 @@ export class Photo {
     mkdirSync(root, { recursive: true });
     const dir = mkdtempSync(join(root, "photo-"));
     const file = `doc.${e}`;
-    writeFileSync(join(dir, file), data);
+    try {
+      (this.d.writeFile ?? writeFileSync)(join(dir, file), data);
+    } catch (err) {
+      rmSync(dir, { recursive: true, force: true });
+      throw err;
+    }
     if (old !== undefined) this.forget();
     this.#copy = { dir, file, target: path, dirty: false };
     return `Opened ${baseName(path)} with PhotoCraft's command-line program (${programPath(this.#platform())}; no panel; the file is changed only by PhotoSave).`;
