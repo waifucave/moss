@@ -43,12 +43,12 @@ final class DeliveryTests: XCTestCase {
         XCTAssertEqual(t.mark(1)?.label, "Not delivered")
     }
 
-    func testTakenLeavesADroppedMarkAlone() {
+    func testTakenClearsAnyEarlierMarkWhenItsSeqIsNewer() {
         var t = DeliveryTracker()
         t.message(seq: 1, queued: false)
         _ = t.delivery([1], .notDelivered, why: "x", at: 2)
-        XCTAssertEqual(t.delivery([1], .taken, why: nil, at: 3), [])
-        XCTAssertEqual(t.mark(1)?.label, "Not delivered: x")
+        XCTAssertEqual(t.delivery([1], .taken, why: nil, at: 3), [MarkChange(seq: 1, mark: nil)])
+        XCTAssertNil(t.mark(1))
     }
 
     func testAChangeReadBeforeItsMessageAppliesWhenTheMessageComes() {
@@ -72,14 +72,36 @@ final class DeliveryTests: XCTestCase {
         XCTAssertEqual(u.message(seq: 8, queued: true)?.label, "Not delivered: newer")
     }
 
-    func testATurnStartOnlyLiftsAMark() {
+    func testATurnStartClearsAnyEarlierMarkButNeverPutsOneBack() {
         var t = DeliveryTracker()
         t.message(seq: 5, queued: false)
         XCTAssertEqual(t.turnStarted([5], at: 6), [])
         XCTAssertNil(t.mark(5))
         _ = t.delivery([5], .notDelivered, why: "x", at: 7)
-        XCTAssertEqual(t.turnStarted([5], at: 9), [])
-        XCTAssertEqual(t.mark(5)?.label, "Not delivered: x")
+        XCTAssertEqual(t.turnStarted([5], at: 9), [MarkChange(seq: 5, mark: nil)])
+        // An older change read later changes nothing.
+        _ = t.delivery([5], .waiting, why: nil, at: 8)
+        XCTAssertNil(t.mark(5))
+    }
+
+    func testAMessageReadAgainFromAnOlderPageKeepsWhatANewerEventSettled() {
+        // Queued at seq 5, then not delivered at seq 7 live; the message is read again from a page without seq 7.
+        var t = DeliveryTracker()
+        XCTAssertEqual(t.message(seq: 5, queued: true), .queued)
+        XCTAssertEqual(t.delivery([5], .notDelivered, why: "its turn failed", at: 7), [MarkChange(seq: 5, mark: .notDelivered(why: "its turn failed"))])
+        XCTAssertEqual(t.message(seq: 5, queued: true)?.label, "Not delivered: its turn failed")
+        XCTAssertEqual(t.mark(5)?.label, "Not delivered: its turn failed")
+        // Cleared by a newer event, it stays cleared when the message is read again.
+        _ = t.turnStarted([5], at: 9)
+        XCTAssertNil(t.message(seq: 5, queued: true))
+    }
+
+    func testTheStopWhyIsComparedTrimmed() {
+        var t = DeliveryTracker()
+        t.message(seq: 2, queued: true)
+        _ = t.delivery([2], .notDelivered, why: "  \(DeliveryWords.stoppedBeforeRunWhy)\n", at: 3)
+        XCTAssertEqual(t.mark(2)?.label, "Not run: you pressed Stop before it ran")
+        XCTAssertFalse(Delivery.notDelivered(why: " \(DeliveryWords.stoppedBeforeRunWhy) ").danger)
     }
 
     func testOnlyAFaultIsInDangerTone() {

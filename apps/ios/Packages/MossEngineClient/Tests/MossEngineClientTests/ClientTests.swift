@@ -337,6 +337,25 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(message("s1#7")?.text, "Interrupted", "an aborted turn is noted")
     }
 
+    /// A message read again from a page without the event that settled it keeps the mark that event gave it.
+    func testAMessageReadAgainFromAnOlderPageKeepsWhatALiveEventSettled() async throws {
+        let conn = FakeConnection()
+        conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
+        let queued = ChatMessage(id: "s1#5", role: .user, text: "later", at: 1, delivery: .queued)
+        conn.pages = [nil: LinkPage(session: "s1", items: [(3, .message(ChatMessage(id: "s1#3", role: .user, text: "first", at: 0))), (5, .message(queued))], hasMore: false)]
+        let (c, _) = client(conn)
+        let stream = await c.events()
+        _ = try await c.bots()
+        conn.push(.up)
+        conn.push(.sessionItem(session: "s1", seq: 5, item: .message(queued)))
+        conn.push(.sessionItem(session: "s1", seq: 7, item: .delivery(messages: [5], change: .notDelivered, why: "its turn failed")))
+        var it = stream.makeAsyncIterator()
+        while let e = await it.next() { if case .delivered = e { break } }
+        let page = try await c.conversation(bot: "alpha", before: nil, limit: 60)
+        XCTAssertNil(page.messages.first { $0.id == "s1#3" }?.delivery)
+        XCTAssertEqual(page.messages.first { $0.id == "s1#5" }?.delivery?.label, "Not delivered: its turn failed")
+    }
+
     /// An answer whose question is in a page not loaded: the client reads back for the question's words (once), so the
     /// answer's caption names it.
     func testAnAnswerNamesItsQuestionFromAnOlderPage() async throws {

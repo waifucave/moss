@@ -20,11 +20,17 @@ public enum Delivery: Hashable, Sendable {
     case queued
     case notDelivered(why: String?)
 
-    /// The words in danger tone ("Not delivered", "Not run"); `nil` for Queued.
+    /// The person's own Stop dropped it (the engine's `why`, trimmed, is `STOPPED_BEFORE_RUN_WHY`).
+    private var stopped: Bool {
+        if case .notDelivered(let why) = self { return why?.trimmingCharacters(in: .whitespacesAndNewlines) == DeliveryWords.stoppedBeforeRunWhy }
+        return false
+    }
+
+    /// The leading words: "Not delivered", or "Not run" for a Stop; `nil` for Queued. Only "Not delivered" is in danger tone (`danger`).
     public var word: String? {
         switch self {
         case .queued: return nil
-        case .notDelivered(let why): return why == DeliveryWords.stoppedBeforeRunWhy ? DeliveryWords.notRun : DeliveryWords.notDelivered
+        case .notDelivered: return stopped ? DeliveryWords.notRun : DeliveryWords.notDelivered
         }
     }
     /// What follows the word, after ": ".
@@ -32,13 +38,13 @@ public enum Delivery: Hashable, Sendable {
         switch self {
         case .queued: return nil
         case .notDelivered(let why):
-            if why == DeliveryWords.stoppedBeforeRunWhy { return DeliveryWords.stoppedBeforeRunText }
+            if stopped { return DeliveryWords.stoppedBeforeRunText }
             return why.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         }
     }
     /// Whether the words are in danger tone: a message dropped by a fault. One the person stopped ("Not run") is wholly muted.
     public var danger: Bool {
-        if case .notDelivered(let why) = self { return why != DeliveryWords.stoppedBeforeRunWhy }
+        if case .notDelivered = self { return !stopped }
         return false
     }
     /// The whole line, as it is read aloud.
@@ -61,65 +67,57 @@ public struct MarkChange: Hashable, Sendable {
 }
 
 /// The marks of one conversation's messages over the log's events, in the desktop's rules (`DeliveryLog`, `apps/moss/src/main/engine.ts`):
-/// a message that arrived `queued` is Queued; `taken` and a `turn_started` naming it lift a Queued mark (a turn's start only lifts:
-/// it never puts a mark back or says a message was dropped); `waiting` makes it Queued; `not_delivered` drops it with the engine's
-/// why. Messages are named by the seq of the event they were first shown as. The latest event by its own seq wins, whichever page of
-/// the log it was read with: a later-read older event never overrides a newer one. A change naming a message not shown yet is kept
-/// (bounded) and applies when it is: pages are read newest first.
+/// a message that arrived `queued` is Queued; `taken` and a `turn_started` naming it clear any earlier mark; `waiting` makes it Queued;
+/// `not_delivered` drops it with the engine's why. Messages are named by the seq of the event they were first shown as. What each event
+/// said is kept, by message, whether or not the message is shown: the latest event by its own seq wins, whichever page of the log it was
+/// read with, and a message read again from an older page never gets back a mark a newer event settled.
 public struct DeliveryTracker: Sendable {
-    private struct State: Sendable { var mark: Delivery?; var at: UInt64 }
-    /// What an event said: the mark it sets, or (`lift`) only that a Queued mark goes.
-    private struct Said: Sendable { var at: UInt64; var mark: Delivery?; var lift: Bool }
+    private struct Said: Sendable { var at: UInt64; var mark: Delivery? }
 
     private let cap: Int
-    private var marks: [UInt64: State] = [:]
-    private var markOrder: [UInt64] = []
-    private var early: [UInt64: Said] = [:]
-    private var earlyOrder: [UInt64] = []
+    /// Each shown message's mark as it arrived.
+    private var shown: [UInt64: Delivery?] = [:]
+    private var shownOrder: [UInt64] = []
+    private var said: [UInt64: Said] = [:]
+    private var saidOrder: [UInt64] = []
 
-    public init(cap: Int = 2000) { self.cap = cap }
+    public init(cap: Int = 4000) { self.cap = cap }
 
-    /// A message was shown: its mark now (a change read before it, else from how it arrived).
+    /// A message was shown (again): its mark now, from what the events said, else from how it arrived.
     @discardableResult
     public mutating func message(seq: UInt64, queued: Bool) -> Delivery? {
-        if marks.updateValue(State(mark: queued ? .queued : nil, at: seq), forKey: seq) == nil { markOrder.append(seq) }
-        if markOrder.count > cap { marks[markOrder.removeFirst()] = nil }
-        if let said = early.removeValue(forKey: seq) { earlyOrder.removeAll { $0 == seq }; _ = apply(seq, said) }
-        return marks[seq]?.mark
+        if shown.updateValue(queued ? .queued : nil, forKey: seq) == nil { shownOrder.append(seq) }
+        if shownOrder.count > cap { shown[shownOrder.removeFirst()] = nil }
+        return mark(seq)
     }
 
-    public func mark(_ seq: UInt64) -> Delivery? { marks[seq]?.mark }
+    public func mark(_ seq: UInt64) -> Delivery? {
+        if let s = said[seq] { return s.mark }
+        return shown[seq] ?? nil
+    }
 
-    /// A turn started (event `at`) with these messages: a Queued mark on each goes.
+    /// A turn started (event `at`) with these messages: no mark stays on them.
     public mutating func turnStarted(_ seqs: [UInt64], at: UInt64) -> [MarkChange] {
-        seqs.compactMap { (s: UInt64) -> MarkChange? in apply(s, Said(at: at, mark: nil, lift: true)) }
+        seqs.compactMap { (s: UInt64) -> MarkChange? in apply(s, at: at, mark: nil) }
     }
 
     public mutating func delivery(_ seqs: [UInt64], _ change: DeliveryChange, why: String?, at: UInt64) -> [MarkChange] {
         seqs.compactMap { (s: UInt64) -> MarkChange? in
             switch change {
-            case .taken: return apply(s, Said(at: at, mark: nil, lift: true))
-            case .waiting: return apply(s, Said(at: at, mark: .queued, lift: false))
+            case .taken: return apply(s, at: at, mark: nil)
+            case .waiting: return apply(s, at: at, mark: .queued)
             case .notDelivered:
-                let w = why.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
-                return apply(s, Said(at: at, mark: .notDelivered(why: w), lift: false))
+                let w = why.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
+                return apply(s, at: at, mark: .notDelivered(why: w))
             }
         }
     }
 
-    private mutating func apply(_ seq: UInt64, _ said: Said) -> MarkChange? {
-        guard let now = marks[seq] else {
-            // Not shown yet: keep the latest by seq.
-            if early[seq].map({ $0.at <= said.at }) ?? true {
-                if early.updateValue(said, forKey: seq) == nil { earlyOrder.append(seq) }
-                if earlyOrder.count > cap { early[earlyOrder.removeFirst()] = nil }
-            }
-            return nil
-        }
-        if said.at < now.at { return nil }
-        let next: Delivery? = said.lift ? (now.mark == .queued ? nil : now.mark) : said.mark
-        if said.lift && next == now.mark { return nil }
-        marks[seq] = State(mark: next, at: said.at)
-        return next == now.mark ? nil : MarkChange(seq: seq, mark: next)
+    private mutating func apply(_ seq: UInt64, at: UInt64, mark newMark: Delivery?) -> MarkChange? {
+        if let before = said[seq], before.at > at { return nil }
+        let was = mark(seq)
+        if said.updateValue(Said(at: at, mark: newMark), forKey: seq) == nil { saidOrder.append(seq) }
+        if saidOrder.count > cap { said[saidOrder.removeFirst()] = nil }
+        return shown[seq] != nil && newMark != was ? MarkChange(seq: seq, mark: newMark) : nil
     }
 }

@@ -133,6 +133,16 @@ object Typed {
     /** A user message's seq as the delivery events name it, and whether it arrived queued. `null`: not a user message. */
     fun queuedUser(i: SessionItem): Boolean? = (i.kind as? ItemKind.User)?.let { it.disposition is CDisposition.Queued }
 
+    /** An item's part in the delivery marks: a user message is noted as it arrived (read again, it keeps what newer events settled); a `turn_started` or `message_delivery` changes the marks. */
+    fun observe(i: SessionItem, t: DeliveryTracker): List<MarkChange> {
+        queuedUser(i)?.let { t.message(i.seq.toLong(), it); return emptyList() }
+        return deliveryChanges(i, t)
+    }
+
+    /** A person's own message with the mark the tracker holds for it now; any other message as it is. */
+    fun withMark(i: SessionItem, m: ChatMessage, t: DeliveryTracker): ChatMessage =
+        if (i.kind is ItemKind.User) m.copy(delivery = t.mark(i.seq.toLong())) else m
+
     /** What an item says about messages already shown (`turn_started`, `message_delivery`), applied to the session's marks. */
     fun deliveryChanges(i: SessionItem, t: DeliveryTracker): List<MarkChange> = when (val k = i.kind) {
         is ItemKind.TurnStarted -> t.turnStarted(k.messages.map { it.toLong() }, i.seq.toLong())

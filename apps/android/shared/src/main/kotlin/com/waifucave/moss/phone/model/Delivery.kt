@@ -24,23 +24,27 @@ sealed class Delivery {
     data object Queued : Delivery()
     data class NotDelivered(val why: String? = null) : Delivery()
 
-    /** The words in danger tone ("Not delivered", "Not run"); `null` for Queued. */
+    /** The person's own Stop dropped it (the engine's `why`, trimmed, is `STOPPED_BEFORE_RUN_WHY`). */
+    private val stopped: Boolean
+        get() = this is NotDelivered && why?.trim() == DeliveryWords.stoppedBeforeRunWhy
+
+    /** The leading words: "Not delivered", or "Not run" for a Stop; `null` for Queued. Only "Not delivered" is in danger tone ([danger]). */
     val word: String?
         get() = when (this) {
             Queued -> null
-            is NotDelivered -> if (why == DeliveryWords.stoppedBeforeRunWhy) DeliveryWords.notRun else DeliveryWords.notDelivered
+            is NotDelivered -> if (stopped) DeliveryWords.notRun else DeliveryWords.notDelivered
         }
 
     /** What follows the word, after ": ". */
     val detail: String?
         get() = when (this) {
             Queued -> null
-            is NotDelivered -> if (why == DeliveryWords.stoppedBeforeRunWhy) DeliveryWords.stoppedBeforeRunText else why?.takeIf { it.isNotBlank() }
+            is NotDelivered -> if (stopped) DeliveryWords.stoppedBeforeRunText else why?.takeIf { it.isNotBlank() }
         }
 
     /** Whether the words are in danger tone: a message dropped by a fault. One the person stopped ("Not run") is wholly muted. */
     val danger: Boolean
-        get() = this is NotDelivered && why != DeliveryWords.stoppedBeforeRunWhy
+        get() = this is NotDelivered && !stopped
 
     /** The whole line, as it is read aloud. */
     val label: String
@@ -58,54 +62,47 @@ data class MarkChange(val seq: Long, val mark: Delivery?)
 
 /**
  * The marks of one conversation's messages over the log's events, in the desktop's rules (`DeliveryLog`, `apps/moss/src/main/engine.ts`):
- * a message that arrived `queued` is Queued; `taken` and a `turn_started` naming it lift a Queued mark (a turn's start only lifts: it
- * never puts a mark back or says a message was dropped); `waiting` makes it Queued; `not_delivered` drops it with the engine's why.
- * Messages are named by the seq of the event they were first shown as. The latest event by its own seq wins, whichever page of the log
- * it was read with: a later-read older event never overrides a newer one. A change naming a message not shown yet is kept (bounded)
- * and applies when it is: pages are read newest first.
+ * a message that arrived `queued` is Queued; `taken` and a `turn_started` naming it clear any earlier mark; `waiting` makes it Queued;
+ * `not_delivered` drops it with the engine's why. Messages are named by the seq of the event they were first shown as. What each event
+ * said is kept, by message (`said`), whether or not the message is shown: the latest event by its own seq wins, whichever page of the log
+ * it was read with, and a message read again from an older page never gets back a mark a newer event settled.
  */
-class DeliveryTracker(private val cap: Int = 2000) {
-    private class State(val mark: Delivery?, val at: Long)
-    /** What an event said: the mark it sets, or (`lift`) only that a Queued mark goes. */
-    private class Said(val at: Long, val mark: Delivery?, val lift: Boolean)
+class DeliveryTracker(private val cap: Int = 4000) {
+    private class Said(val at: Long, val mark: Delivery?)
 
-    private val marks = LinkedHashMap<Long, State>()
-    private val early = LinkedHashMap<Long, Said>()
+    /** Each shown message's mark as it arrived. */
+    private val shown = LinkedHashMap<Long, Delivery?>()
+    private val said = LinkedHashMap<Long, Said>()
 
-    /** A message was shown: its mark now (a change read before it, else from how it arrived). */
+    /** A message was shown (again): its mark now, from what the events said, else from how it arrived. */
     fun message(seq: Long, queued: Boolean): Delivery? {
-        marks[seq] = State(if (queued) Delivery.Queued else null, seq)
-        trim(marks)
-        early.remove(seq)?.let { apply(seq, it) }
-        return marks[seq]?.mark
+        shown.remove(seq)
+        shown[seq] = if (queued) Delivery.Queued else null
+        trim(shown)
+        return mark(seq)
     }
 
-    fun mark(seq: Long): Delivery? = marks[seq]?.mark
+    fun mark(seq: Long): Delivery? = said[seq]?.mark ?: if (said.containsKey(seq)) null else shown[seq]
 
-    /** A turn started (event [at]) with these messages: a Queued mark on each goes. */
-    fun turnStarted(seqs: List<Long>, at: Long): List<MarkChange> = seqs.mapNotNull { apply(it, Said(at, null, lift = true)) }
+    /** A turn started (event [at]) with these messages: no mark stays on them. */
+    fun turnStarted(seqs: List<Long>, at: Long): List<MarkChange> = seqs.mapNotNull { apply(it, at, null) }
 
     fun delivery(seqs: List<Long>, change: DeliveryChange, why: String?, at: Long): List<MarkChange> = seqs.mapNotNull {
-        apply(it, when (change) {
-            DeliveryChange.taken -> Said(at, null, lift = true)
-            DeliveryChange.waiting -> Said(at, Delivery.Queued, lift = false)
-            DeliveryChange.notDelivered -> Said(at, Delivery.NotDelivered(why?.takeIf { w -> w.isNotBlank() }), lift = false)
+        apply(it, at, when (change) {
+            DeliveryChange.taken -> null
+            DeliveryChange.waiting -> Delivery.Queued
+            DeliveryChange.notDelivered -> Delivery.NotDelivered(why?.trim()?.takeIf { w -> w.isNotEmpty() })
         })
     }
 
-    private fun apply(seq: Long, said: Said): MarkChange? {
-        val now = marks[seq]
-        if (now == null) {
-            // Not shown yet: keep the latest by seq.
-            val kept = early[seq]
-            if (kept == null || kept.at <= said.at) { early[seq] = said; trim(early) }
-            return null
-        }
-        if (said.at < now.at) return null
-        val next = if (said.lift) (if (now.mark == Delivery.Queued) null else now.mark) else said.mark
-        if (said.lift && next == now.mark) return null
-        marks[seq] = State(next, said.at)
-        return if (next == now.mark) null else MarkChange(seq, next)
+    private fun apply(seq: Long, at: Long, mark: Delivery?): MarkChange? {
+        val before = said[seq]
+        if (before != null && before.at > at) return null
+        val was = mark(seq)
+        said.remove(seq)
+        said[seq] = Said(at, mark)
+        trim(said)
+        return if (shown.containsKey(seq) && mark != was) MarkChange(seq, mark) else null
     }
 
     private fun <V> trim(m: LinkedHashMap<Long, V>) {

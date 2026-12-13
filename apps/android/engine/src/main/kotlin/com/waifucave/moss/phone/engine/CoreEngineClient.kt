@@ -267,15 +267,12 @@ class CoreEngineClient(
     /** An item's part in the delivery marks: a user message is noted as it arrived; a `turn_started` or `message_delivery` changes the marks. */
     private fun observe(i: SessionItem): List<MarkChange> {
         val t = tracker(i.session)
-        synchronized(t) {
-            Typed.queuedUser(i)?.let { t.message(i.seq.toLong(), it); return emptyList() }
-            return Typed.deliveryChanges(i, t)
-        }
+        synchronized(t) { return Typed.observe(i, t) }
     }
 
     private fun message(i: SessionItem): ChatMessage? {
         var m = Typed.message(i, isBot(i.session), ::deviceName) ?: return null
-        if (i.kind is ItemKind.User) m = m.copy(delivery = tracker(i.session).let { t -> synchronized(t) { t.mark(i.seq.toLong()) } })
+        m = tracker(i.session).let { t -> synchronized(t) { Typed.withMark(i, m, t) } }
         synchronized(this) { seqAt.getOrPut(i.session) { TreeMap() }.merge(m.at, i.seq.toLong()) { a, b -> minOf(a, b) } }
         return m
     }
