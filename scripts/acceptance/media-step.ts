@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { deflateSync } from "node:zlib";
-import { callTurn, fail, layerDocs, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { callTurn, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
 
 export const MEDIA_OPEN_SAVE_STEP = "media: a .fcproj with a clip beside it (recorded by its relative name) opened from the Files panel's \"Open in Video\": the clip is loaded, not missing; a save with no change is the same project (only its name, which follows the file, and its id counter move; the clip still recorded by its relative name); the bot's one edit (MediaExecute) saved in place (MediaSave); the project reopened shows the edit and the clip file's sha256 is unchanged";
@@ -92,21 +92,22 @@ export const sniffKey = (format: string, extension: string): string => (extensio
 
 /** What a file's own beginning says it is, for the formats Video offers: "ok" when it is, else what was found. */
 export function sniff(format: string, b: Uint8Array): string {
-  const head = new TextDecoder().decode(b.subarray(0, 200));
-  const found = `found ${JSON.stringify(head.slice(0, 24))} / ${[...b.subarray(0, 8)].map((x) => x.toString(16).padStart(2, "0")).join(" ")}`;
+  const ascii = (at: number, n: number): string => String.fromCharCode(...b.subarray(at, at + n));
+  const head = ascii(0, 200);
+  const found = `found ${JSON.stringify(head.slice(0, 24).replace(/[^\x20-\x7e]/g, "."))} / ${[...b.subarray(0, 12)].map((x) => x.toString(16).padStart(2, "0")).join(" ")}`;
   switch (format) {
-    case "gif": return head.startsWith("GIF8") ? "ok" : found;
-    case "edl": return head.startsWith("TITLE:") ? "ok" : found;
+    case "gif": return ascii(0, 4) === "GIF8" ? "ok" : found;
+    case "edl": return ascii(0, 6) === "TITLE:" ? "ok" : found;
     case "otio": try { return JSON.stringify(JSON.parse(new TextDecoder().decode(b))).includes("OTIO_SCHEMA") ? "ok" : "JSON with no OTIO_SCHEMA"; } catch { return found; }
-    case "fcp7xml": return new TextDecoder().decode(b.subarray(0, 4000)).includes("<xmeml") ? "ok" : found;
+    case "fcp7xml": return ascii(0, 4000).includes("<xmeml") ? "ok" : found;
     case "aaf": return [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1].every((x, i) => b[i] === x) ? "ok" : found;
-    case "png": return b[0] === 0x89 && head.slice(1, 4) === "PNG" ? "ok" : found;
-    case "wav": return head.startsWith("RIFF") && head.slice(8, 12) === "WAVE" ? "ok" : found;
-    case "aiff": return head.startsWith("FORM") && (head.slice(8, 12) === "AIFF" || head.slice(8, 12) === "AIFC") ? "ok" : found;
-    case "m4a": return head.slice(4, 8) === "ftyp" ? "ok" : found;
-    case "mp3": return head.startsWith("ID3") || (b[0] === 0xff && ((b[1] ?? 0) & 0xe0) === 0xe0) ? "ok" : found;
-    case "flac": return head.startsWith("fLaC") ? "ok" : found;
-    case "mov": case "mp4": return head.slice(4, 8) === "ftyp" || head.includes("moov") || head.includes("mdat") || head.includes("wide") ? "ok" : found;
+    case "png": return b[0] === 0x89 && ascii(1, 3) === "PNG" ? "ok" : found;
+    case "wav": return ascii(0, 4) === "RIFF" && ascii(8, 4) === "WAVE" ? "ok" : found;
+    case "aiff": return ascii(0, 4) === "FORM" && (ascii(8, 4) === "AIFF" || ascii(8, 4) === "AIFC") ? "ok" : found;
+    case "m4a": return ascii(4, 4) === "ftyp" ? "ok" : found;
+    case "mp3": return ascii(0, 3) === "ID3" || (b[0] === 0xff && ((b[1] ?? 0) & 0xe0) === 0xe0) ? "ok" : found;
+    case "flac": return ascii(0, 4) === "fLaC" ? "ok" : found;
+    case "mov": case "mp4": return ascii(4, 4) === "ftyp" || head.includes("moov") || head.includes("mdat") || head.includes("wide") ? "ok" : found;
     case "mxf": return [0x06, 0x0e, 0x2b, 0x34].every((x, i) => b[i] === x) ? "ok" : found;
     default: return `no sniff for ${format}`;
   }
@@ -226,15 +227,9 @@ const nameIn = async (ctx: ExampleCtx, p: PanelSel): Promise<string> => (await i
 const dirtyDot = async (ctx: ExampleCtx, p: PanelSel): Promise<boolean> => inLayerHas(ctx, `${p.root} [data-media-dirty]`);
 
 async function togglePanel(ctx: ExampleCtx, p: PanelSel, ms: number): Promise<string> {
-  const onBar = `.cl-panel-toggles--own > button${p.button}`;
-  const found = await until(`the ${p.title} panel's button or the Other panels menu`, ms, async () => ((await inTreeHas(ctx, onBar)) ? "bar" : (await inTreeHas(ctx, "[data-own-menu]")) ? "menu" : undefined));
-  if (found === "bar") {
-    await pressInTree(ctx, `the ${p.title} panel's button`, onBar, undefined, 10_000);
-    return "bar";
-  }
-  await pressInTree(ctx, "the Other panels menu", "[data-own-menu]", undefined, 10_000);
-  await pressInTree(ctx, `${p.title} in the Other panels menu`, `[role=menuitemcheckbox]${p.button}`, undefined, 10_000);
-  return "menu";
+  // One way to open or close an added panel (the bar's button, a plugin's own menu, or Other panels), by its title.
+  const press = (await isOpen(ctx, p)) ? closeOwnPanel : openOwnPanel;
+  return press(ctx.cdp, p.title, ms);
 }
 
 async function openPanel(ctx: ExampleCtx, p: PanelSel): Promise<string> {
@@ -332,6 +327,16 @@ async function tool(ctx: ExampleCtx, name: string, input: Record<string, unknown
   return { text: r.result.text, images, isError: r.result.isError === true };
 }
 
+/** The JSON of a tool answer, or a plain failure when the row's capture cut it (it keeps 2000 characters): never a parse error on half a text. */
+function capJson<T>(r: { text: string }, what: string): T {
+  if (r.text.length >= 1990) fail(`${what}: the answer is ${r.text.length} characters, which the row's capture may have cut (it keeps 2000): ask for a shorter part`);
+  try {
+    return JSON.parse(r.text) as T;
+  } catch {
+    return fail(`${what} answered no JSON (${r.text.length} characters): ${r.text.slice(0, 160)}`);
+  }
+}
+
 const need = (): string => run.folder ?? fail(`needs the first row (${run.failed ?? "not run"})`);
 const guard = <T>(row: string, f: () => Promise<T>) => async (): Promise<T> => {
   try {
@@ -377,22 +382,14 @@ interface Inspected {
 }
 
 async function inspectProject(ctx: ExampleCtx): Promise<Inspected> {
-  const r = await tool(ctx, "MediaInspect", { what: "media" });
-  try {
-    return JSON.parse(r.text) as Inspected;
-  } catch {
-    return fail(`MediaInspect answered no JSON: ${r.text.slice(0, 200)}`);
-  }
+  const media = capJson<Inspected>(await tool(ctx, "MediaInspect", { what: "media" }), "MediaInspect media");
+  const beside = capJson<Inspected>(await tool(ctx, "MediaInspect", { what: "beside" }), "MediaInspect beside");
+  return { ...media, beside: beside.beside };
 }
 
 /** The video clips on the active sequence's tracks, as the editor lists them. */
 async function clipCount(ctx: ExampleCtx): Promise<number> {
-  const r = await tool(ctx, "MediaInspect", { what: "clips" });
-  try {
-    return (JSON.parse(r.text) as { videoItems: number }).videoItems;
-  } catch {
-    return fail(`MediaInspect (sequence) answered no JSON: ${r.text.slice(0, 200)}`);
-  }
+  return capJson<{ videoItems: number }>(await tool(ctx, "MediaInspect", { what: "clips" }), "MediaInspect clips").videoItems;
 }
 
 /** The paths of the media a saved project records, as its text holds them (every string under a `path` key). */
@@ -570,8 +567,7 @@ export async function mediaFenceStep(ctx: ExampleCtx): Promise<string> {
     out(`panel_missing_list=${items?.value ?? "none shown"}`);
     if (items === undefined || (items.value.match(/Import…/g) ?? []).length < 2) fail("the panel doesn't offer Import… for each missing clip");
     // What the host half read and refused.
-    const st = JSON.parse((await tool(ctx, "MediaStatus", {})).text) as { lastProjectMedia?: { project: string; read: string[]; refused: { recorded: string; why: string }[] } };
-    const log = st.lastProjectMedia;
+    const log = capJson<{ project: string; read: string[]; refused: { recorded: string; why: string }[] } | null>(await tool(ctx, "MediaStatus", { part: "lastProjectMedia" }), "MediaStatus lastProjectMedia") ?? undefined;
     out(`host_read=${JSON.stringify(log?.read ?? [])} host_refused=${JSON.stringify(log?.refused ?? [])}`);
     const inside = await treePath(ctx, CLIP_IN);
     if (log === undefined || log.read.length !== 1 || log.read[0] !== inside) return fail(`the host half read ${JSON.stringify(log?.read)}, not only ${inside}`);
@@ -588,31 +584,9 @@ export async function mediaExportStep(ctx: ExampleCtx): Promise<string> {
     await freshEditor(ctx);
     await tool(ctx, "MediaOpen", { path: await treePath(ctx, EDIT) });
     await named(ctx, VIDEO, EDIT);
-    const st = JSON.parse((await tool(ctx, "MediaStatus", {})).text) as { exports?: { offered?: { format: string; extension: string }[] } };
-    const offered = st.exports?.offered ?? [];
+    const offered = capJson<{ offered?: { format: string; extension: string }[] }>(await tool(ctx, "MediaStatus", { part: "exports" }), "MediaStatus exports").offered ?? [];
     out(`offered=${offered.map((o) => o.format).join(",")}`);
     if (offered.some((o) => /^(h264|h\.264|hevc|av1|mp4)$/i.test(o.format))) fail("an MP4 format is offered");
-    const lines: string[] = [];
-    for (const o of offered) {
-      const path = await treePath(ctx, `Export-${o.format}.${o.extension}`);
-      const r = await tool(ctx, "MediaExport", { format: o.format, path }, true);
-      const file = join(folder, `Export-${o.format}.${o.extension}`);
-      const bytes = existsSync(file) ? bytesOf(file).length : 0;
-      const seen = existsSync(file) ? sniff(sniffKey(o.format, o.extension), bytesOf(file)) : "no file";
-      out(`export format=${o.format} bytes=${bytes} sniff=${seen} text=${r.text.slice(0, 120)}`);
-      if (r.isError || bytes === 0) fail(`MediaExport ${o.format}: ${r.isError ? r.text.slice(0, 200) : "no file"}`);
-      if (seen !== "ok") fail(`the ${o.format} export isn't a ${o.format} file (${seen})`);
-      lines.push(`${o.format}=${bytes} sniff=ok`);
-    }
-    const want = "MP4 export isn't available in the panel yet; ProRes, DNxHR and the others are";
-    const refusals: string[] = [];
-    for (const f of ["h264", "hevc", "av1"]) {
-      const r = await tool(ctx, "MediaExport", { format: f, path: await treePath(ctx, `Export-${f}.mp4`) }, true);
-      if (!r.isError || !r.text.includes(want)) fail(`MediaExport ${f} wasn't refused in words a person understands (${r.text.slice(0, 200)})`);
-      if (existsSync(join(folder, `Export-${f}.mp4`))) fail(`a ${f} file was written`);
-      refusals.push(f);
-    }
-    out(`mp4_family_refused=${refusals.join(",")} said="${want}"`);
     // Is the panel's frame cross-origin isolated (the editor's H.264 encoder needs threads)? Seen from inside each frame of the plugin's layer.
     for (const d of await layerDocs(ctx.cdp, PLUGIN_ID)) {
       const info = await ctx.cdp.evaluate(d.session, "JSON.stringify({ href: location.href.slice(0, 120), crossOriginIsolated: self.crossOriginIsolated, sab: typeof SharedArrayBuffer, parentSame: window.parent === window, allowAttr: (window.frameElement && window.frameElement.getAttribute('allow')) || null, canvases: [...document.querySelectorAll('canvas')].map((c) => c.id) })").catch((e: unknown) => `error ${String(e).slice(0, 120)}`);
@@ -624,12 +598,35 @@ export async function mediaExportStep(ctx: ExampleCtx): Promise<string> {
     if (!mp4.isError) {
       const h = await tool(ctx, "MediaInspect", { what: "head", path: "/exports/try-h264.mp4" }, true);
       try {
-        const j = JSON.parse(h.text) as { size: number; hex: string; text: string };
+        const j = capJson<{ size: number; hex: string; text: string }>(h, "MediaInspect head");
         const bytes = new Uint8Array(j.hex.split(" ").map((x) => parseInt(x, 16)));
         mp4Head = ` size=${j.size} sniff=${sniff("m4a", bytes)} brand=${JSON.stringify(j.text.slice(8, 12))}`;
       } catch { mp4Head = ` head_unreadable=${h.text.slice(0, 100)}`; }
     }
     out(`try format=h264 ${mp4.isError ? `REFUSED ${mp4.text.slice(0, 240)}` : `EXPORTED${mp4Head}`}`);
+    const failures: string[] = [];
+    const lines: string[] = [];
+    for (const o of offered) {
+      const path = await treePath(ctx, `Export-${o.format}.${o.extension}`);
+      const r = await tool(ctx, "MediaExport", { format: o.format, path }, true);
+      const file = join(folder, `Export-${o.format}.${o.extension}`);
+      const bytes = existsSync(file) ? bytesOf(file).length : 0;
+      const seen = existsSync(file) ? sniff(sniffKey(o.format, o.extension), bytesOf(file)) : "no file";
+      out(`export format=${o.format} bytes=${bytes} sniff=${seen} text=${r.text.slice(0, 120)}`);
+      if (r.isError || bytes === 0) failures.push(`MediaExport ${o.format}: ${r.isError ? r.text.slice(0, 200) : "no file"}`);
+      else if (seen !== "ok") failures.push(`the ${o.format} export isn't a ${o.format} file (${seen})`);
+      else lines.push(`${o.format}=${bytes} sniff=ok`);
+    }
+    const want = "MP4 export isn't available in the panel yet; ProRes, DNxHR and the others are";
+    const refusals: string[] = [];
+    for (const f of ["h264", "hevc", "av1"]) {
+      const r = await tool(ctx, "MediaExport", { format: f, path: await treePath(ctx, `Export-${f}.mp4`) }, true);
+      if (!r.isError || !r.text.includes(want)) failures.push(`MediaExport ${f} wasn't refused in words a person understands (${r.text.slice(0, 200)})`);
+      else if (existsSync(join(folder, `Export-${f}.mp4`))) failures.push(`a ${f} file was written`);
+      else refusals.push(f);
+    }
+    if (failures.length > 0) fail(`${failures.length} export check(s) failed: ${failures.join(" | ")}`);
+    out(`mp4_family_refused=${refusals.join(",")} said="${want}"`);
     return `media ${osName()}: offered ${offered.map((o) => o.format).join(", ")}; each wrote a file (${lines.join(", ")}); H264, HEVC and AV1 refused: "${want}"`;
   })();
 }
@@ -670,8 +667,7 @@ export async function mediaDiscardStep(ctx: ExampleCtx): Promise<string> {
     const opened = await tool(ctx, "MediaOpen", { path: editPath });
     if (!opened.text.startsWith("Opened")) fail(`MediaOpen after the close: ${opened.text.slice(0, 200)}`);
     await named(ctx, VIDEO, EDIT);
-    const st = JSON.parse((await tool(ctx, "MediaStatus", {})).text) as { video?: { panels?: { unsaved?: boolean }[] } };
-    const unsaved = st.video?.panels?.[0]?.unsaved;
+    const unsaved = capJson<{ video?: { unsaved?: boolean }[] }>(await tool(ctx, "MediaStatus", { part: "panels" }), "MediaStatus panels").video?.[0]?.unsaved;
     const clips2 = await clipCount(ctx);
     out(`next_open unsaved=${unsaved} dot=${await dirtyDot(ctx, VIDEO)} clips=${clips2}`);
     if (unsaved !== false || (await dirtyDot(ctx, VIDEO))) fail("the next open isn't clean");

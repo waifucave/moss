@@ -26,6 +26,7 @@ describe("a project with its clip beside it", () => {
     expect(info.media[0]).toMatchObject({ name: "clip.png", status: "online" });
     expect(info.beside.loaded).toEqual([{ file: "home/S/work/clip.png", editorPath: "/files/clip.png" }]);
     expect(info.beside.missing).toEqual([]);
+    expect(JSON.parse((await w.tool("MediaInspect", { what: "beside" })).text)).toEqual({ beside: { loaded: info.beside.loaded, missing: [] } });
   });
 
   test("saved with no change, the project on disk is byte-identical", async () => {
@@ -72,7 +73,7 @@ describe("the short inspect modes", () => {
     expect(clips.videoItems).toBe(3);
     const media = JSON.parse((await w.tool("MediaInspect", { what: "media" })).text);
     expect(media.media[0]).toMatchObject({ name: "clip.png", status: "online" });
-    expect(media.beside.loaded).toHaveLength(1);
+    expect(JSON.parse((await w.tool("MediaInspect", { what: "beside" })).text).beside.loaded).toHaveLength(1);
     expect(media.project.path).toBe("/projects/Edit.fcproj");
     expect(JSON.parse((await w.tool("MediaInspect", { what: "exports" })).text)).toEqual([]);
   });
@@ -86,7 +87,7 @@ describe("the fence", () => {
     expect(r.text).toContain("1 media file(s) loaded");
     expect(r.text).toContain("2 missing");
     expect(r.text).toContain("use Import…");
-    const info = JSON.parse((await w.tool("MediaInspect", {})).text);
+    const info = { ...JSON.parse((await w.tool("MediaInspect", {})).text), ...JSON.parse((await w.tool("MediaInspect", { what: "beside" })).text) };
     expect(info.media.map((m: { name: string; status: string }) => `${m.name}=${m.status}`)).toEqual(["in.png=online", "up.png=missing", "abs.png=missing"]);
     expect(info.beside.missing.map((m: { why: string }) => m.why)).toEqual(["a path with .. is never read", "an absolute path is never read: only files in the project's own folder or below it"]);
     expect(w.fs.reads.filter((p) => p !== "home/S/work/F.fcproj")).toEqual(["home/S/work/in.png"]);

@@ -81,4 +81,17 @@ describe("the media unit's helpers", () => {
     expect(sniff("flac", enc("OggS"))).toContain("found");
     expect([sniffKey("prores", "mov"), sniffKey("mxf-op1a", "mxf"), sniffKey("aac", "m4a"), sniffKey("wav", "wav"), sniffKey("aiff", "aif")]).toEqual(["mov", "mxf", "m4a", "wav", "aiff"]);
   });
+
+  test("the heads CI printed for the audio exports pass their sniffs (raw bytes: a size field is not text)", () => {
+    const hex = (h: string) => new Uint8Array(h.split(" ").map((x) => parseInt(x, 16)));
+    expect(sniff("wav", hex("52 49 46 46 e4 a9 0e 00 57 41 56 45 66 6d 74 20"))).toBe("ok");
+    expect(sniff("aiff", hex("46 4f 52 4d 00 0e a9 ee 41 49 46 46 43 4f 4d 4d"))).toBe("ok");
+    expect(sniff("m4a", hex("00 00 00 24 66 74 79 70 69 73 6f 6d 00 00 02 00"))).toBe("ok");
+    expect(sniff("mp3", hex("ff fb e4 44 00 00 00 00 00 69 00 00 00 00 00 00"))).toBe("ok");
+    expect(sniff("flac", hex("66 4c 61 43 00 00 00 22 10 00 10 00 00 00 0e 00"))).toBe("ok");
+    expect(sniff("mov", hex("00 00 00 14 66 74 79 70 71 74 20 20 00 00 02 00"))).toBe("ok");
+    expect(sniff("mxf", hex("06 0e 2b 34 02 05 01 01 0d 01 02 01 01 02 04 00"))).toBe("ok");
+    expect(sniff("gif", hex("47 49 46 38 39 61 40 00 30 00 80 00 00 00 00 00"))).toBe("ok");
+    expect(sniff("wav", hex("52 49 46 58 e4 a9 0e 00 57 41 56 45"))).toContain("found");
+  });
 });

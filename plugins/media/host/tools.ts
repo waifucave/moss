@@ -38,10 +38,10 @@ const APP_PARAM = { type: "string", description: "The editor: video (filmcraft a
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length > 0 ? { required } : {}), additionalProperties: false });
 
 export const TOOLS: readonly ToolDef[] = [
-  { name: "MediaStatus", description: "Which Media editors (Video) are downloaded, which panels are open and showing, each one's open project and unsaved state, the exports offered, and which media files the last project open read or refused.", inputSchema: obj({}), annotations: { readOnlyHint: true } },
+  { name: "MediaStatus", description: "Which Media editors (Video) are downloaded, which panels are open and showing, each one's open project and unsaved state, the exports offered, and which media files the last project open read or refused.", inputSchema: obj({ part: { type: "string", enum: ["panels", "exports", "lastProjectMedia"], description: "Only this part of the answer: the open panels, the exports offered, or what the last project open read and refused." } }), annotations: { readOnlyHint: true } },
   { name: "MediaOpen", description: "Opens a .fcproj project in Video: the media it records are loaded only from files in the project's own folder or below it, by the names it records; any other stays missing. Or imports a video, audio or still file into the open project (the file is only read). If the panel isn't open, the file waits there and the answer says to ask the person to open it.", inputSchema: obj({ path: { type: "string", description: "The file's path." }, app: APP_PARAM, discard: { type: "boolean", description: "Replace a project with unsaved changes (they are lost)." } }, ["path"]) },
   { name: "MediaCommands", description: "The editor's commands (ids, titles and parameters), optionally only those matching `search`. Use them with MediaExecute.", inputSchema: obj({ app: APP_PARAM, search: { type: "string" } }), annotations: { readOnlyHint: true } },
-  { name: "MediaInspect", description: "The open project: `what: \"project\"` (the default: its name, path, unsaved state and tree) with its media's status (online or missing) and why each missing one is missing; `\"media\"` just the project's name, path and unsaved state with its media status; `\"sequence\"` the active sequence; `\"clips\"` how many items each track holds; `\"exports\"` the formats the editor lists (it lists more than this panel offers); `\"ui\"` the editor's interface state; `\"head\"` the first 32 bytes of one of them (`path`); `\"files\"` the files the editor holds (paths and sizes: what it was handed and what it exported). As JSON.", inputSchema: obj({ app: APP_PARAM, what: { type: "string", enum: ["project", "media", "sequence", "clips", "exports", "ui", "files"] } }), annotations: { readOnlyHint: true } },
+  { name: "MediaInspect", description: "The open project: `what: \"project\"` (the default: its name, path, unsaved state and tree) with its media's status (online or missing) and why each missing one is missing; `\"media\"` just the project's name, path and unsaved state with its media status; `\"beside\"` which media were loaded from beside the project and which are missing, and why; `\"sequence\"` the active sequence; `\"clips\"` how many items each track holds; `\"exports\"` the formats the editor lists (it lists more than this panel offers); `\"ui\"` the editor's interface state; `\"head\"` the first 32 bytes of one of them (`path`); `\"files\"` the files the editor holds (paths and sizes: what it was handed and what it exported). As JSON.", inputSchema: obj({ app: APP_PARAM, what: { type: "string", enum: ["project", "media", "beside", "sequence", "clips", "exports", "ui", "files"] } }), annotations: { readOnlyHint: true } },
   { name: "MediaExecute", description: "Runs one of the editor's commands (from MediaCommands) on the open project, with its parameters.", inputSchema: obj({ app: APP_PARAM, command: { type: "string" }, params: { type: "object" } }, ["command"]) },
   { name: "MediaSave", description: "Saves the open project. With no path: to its own .fcproj. With a path ending .fcproj: a copy there (the open project keeps its own file). A media file is never written.", inputSchema: obj({ app: APP_PARAM, path: { type: "string" } }) },
   { name: "MediaScreenshot", description: "A picture of the editor as it is drawn now.", inputSchema: obj({ app: APP_PARAM }), annotations: { readOnlyHint: true } },
@@ -117,7 +117,14 @@ export async function runTool(d: ToolDeps, name: string, raw: unknown): Promise<
   try {
     switch (name) {
       case "MediaStatus":
-        return text(json(await status(d)));
+      {
+        const all = (await status(d)) as Record<string, any>;
+        const part = args.part;
+        if (part === "exports") return text(json(all.exports));
+        if (part === "lastProjectMedia") return text(json(all.lastProjectMedia ?? null));
+        if (part === "panels") return text(json(Object.fromEntries(APPS.map((a) => [a.panel, all[a.panel]?.panels ?? []]))));
+        return text(json(all));
+      }
       case "MediaOpen":
         return text(await open(d, args));
       case "MediaCommands": {
@@ -129,7 +136,7 @@ export async function runTool(d: ToolDeps, name: string, raw: unknown): Promise<
       }
       case "MediaInspect": {
         const app = appOf(args);
-        const what = args.what === "ui" || args.what === "sequence" || args.what === "files" || args.what === "clips" || args.what === "exports" || args.what === "media" || args.what === "head" ? args.what : "project";
+        const what = args.what === "ui" || args.what === "sequence" || args.what === "files" || args.what === "clips" || args.what === "exports" || args.what === "media" || args.what === "beside" || args.what === "head" ? args.what : "project";
         return text(json(result(await relay(d, await readyFrame(d, app), { op: "call", method: "inspect", args: [what, args.path] }))));
       }
       case "MediaExecute": {
