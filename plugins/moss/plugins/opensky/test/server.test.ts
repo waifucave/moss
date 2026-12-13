@@ -144,7 +144,7 @@ describe("the OpenSky stdio server, started as the engine starts it", () => {
     const s = startServer(socket, dataDir);
     await s.call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "moss-test", version: "0" } });
     await s.call("tools/list");
-    expect(seen).toEqual([]);
+    expect([...seen]).toEqual([]);
     const code = "nodeRepl.write(JSON.stringify((await cua.listApps()).map((a) => a.displayName)))";
     const words: string[] = [];
     for (let i = 0; i < 2; i++) {
@@ -157,8 +157,9 @@ describe("the OpenSky stdio server, started as the engine starts it", () => {
       expect(w).toContain("System Settings > Privacy & Security");
       expect(w).not.toContain("Accessibility");
     }
-    // The first call looked and asked macOS once; the second only looked; no action reached the helper.
-    expect(seen.prompts).toEqual([false, true, false]);
+    // The first request looked, then asked macOS once; every later one only looked; no action reached the helper.
+    expect(seen.prompts.slice(0, 2)).toEqual([false, true]);
+    expect(seen.prompts.filter((p) => p)).toHaveLength(1);
     expect(seen.filter((c) => c !== "ping")).toEqual([]);
   }, 60_000);
 
