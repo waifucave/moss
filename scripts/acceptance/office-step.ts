@@ -300,8 +300,8 @@ const stateOf = (ctx: ExampleCtx, p: PanelSel) => inLayer<string>(ctx, `(documen
 /** Open: the panel's view is in the window (its button may be on the bar or in the "Other panels" menu). */
 const isOpen = (ctx: ExampleCtx, p: PanelSel) => inTreeHas(ctx, p.view);
 
-/** Presses a panel's toggle: its button on the bar, or, past the bar's three added panels, its item in the "Other panels"
- *  menu (opened first). Says which. */
+/** Opens or closes a panel through the shared helper: its button on the bar, or its item in Office's own menu or in "Other
+ *  panels" (opened first). Says which. */
 async function togglePanel(ctx: ExampleCtx, p: PanelSel, ms: number): Promise<string> {
   // One way to open or close an added panel (the bar's button, a plugin's own menu, or Other panels), by its title.
   const press = (await isOpen(ctx, p)) ? closeOwnPanel : openOwnPanel;
