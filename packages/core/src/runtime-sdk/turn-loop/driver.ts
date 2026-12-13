@@ -380,7 +380,7 @@ export interface BotDriverDeps {
   mounts?: SessionMounts;
   /** Writes through those live folders (lane XC's slice 3, `mount/writes.ts`): grants asked before a command that runs
    *  here, let go after it with the note on refused changes. Off until the runtime's per-command callback exists. */
-  mountWrites?: Pick<MountWrites, "before" | "after" | "dropSession">;
+  mountWrites?: Pick<MountWrites, "before" | "after" | "dropSession"> & Partial<Pick<MountWrites, "tasksNow">>;
   /** The folder tree (lane XC, `tree/route.ts`): a call on a tree path this computer holds runs on its real path; one
    *  on another computer's goes there. Without it every call is the runtime's own, as before. */
   tree?: TreeRouteDeps & {
@@ -1799,7 +1799,7 @@ export class BotSessionDriver implements SessionDriver {
     // Its write grants let go, and the changes through a live folder that were refused, said once.
     if (!remote && (name === "Bash" || name === "PowerShell") && this.#d.mountWrites !== undefined) {
       const command = (input.tool_input as { command?: unknown } | null)?.command;
-      const refused = typeof command === "string" ? await this.#d.mountWrites.after({ session: this.#ctx.sessionId, toolUseId: input.tool_use_id ?? toolUseId ?? "", command }) : undefined;
+      const refused = typeof command === "string" ? await this.#d.mountWrites.after({ session: this.#ctx.sessionId, toolUseId: input.tool_use_id ?? toolUseId ?? "", command, result: input.tool_response }) : undefined;
       if (refused !== undefined) once.push(refused);
     }
     const outside = this.#outsideNote(input.tool_use_id ?? toolUseId ?? "");
@@ -1867,7 +1867,7 @@ export class BotSessionDriver implements SessionDriver {
       if (!remote && (input.tool_name === "Bash" || input.tool_name === "PowerShell") && this.#d.mounts !== undefined) lines.push(...this.#d.mounts.notes(this.#ctx.sessionId));
       if (!remote && (input.tool_name === "Bash" || input.tool_name === "PowerShell") && this.#d.mountWrites !== undefined) {
         const command = (input.tool_input as { command?: unknown } | null)?.command;
-        const refused = typeof command === "string" ? await this.#d.mountWrites.after({ session: this.#ctx.sessionId, toolUseId: input.tool_use_id ?? toolUseId ?? "", command }) : undefined;
+        const refused = typeof command === "string" ? await this.#d.mountWrites.after({ session: this.#ctx.sessionId, toolUseId: input.tool_use_id ?? toolUseId ?? "", command, result: said }) : undefined;
         if (refused !== undefined) lines.push(refused);
       }
       const outside = this.#outsideNote(input.tool_use_id ?? toolUseId ?? "");
@@ -2519,6 +2519,7 @@ export class BotSessionDriver implements SessionDriver {
   #tasksChanged(inc: Incarnation): void {
     if (this.#inc !== undefined && this.#inc !== inc) return;
     try { this.#d.observe?.tasks?.(this.#ctx, inc.tasks.size); } catch { /* an observer never fails the session */ }
+    this.#d.mountWrites?.tasksNow?.(this.#ctx.sessionId, [...inc.tasks]);
   }
 
   /** While background tasks run, looks at the pause; once it says no, they are stopped (`#stopTasks`). */

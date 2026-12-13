@@ -38,6 +38,8 @@ export interface SessionCaller {
 interface Grantable {
   grant(folders: readonly string[], command: string, call: HolderCall): Promise<{ grants: { grant: string; folder: string; expiresAt: number }[] }>;
   ungrant(grant: string): Promise<void>;
+  /** `tree.renew` (a background job's grant): absent on a holder object that predates it. */
+  renew?(grant: string, call: HolderCall): Promise<{ expiresAt: number }>;
 }
 
 /** This computer's mount support, read before every command: the switch first, then (Linux) the launcher pair, (macOS)
@@ -117,7 +119,7 @@ export function mountWiring(o: MountWiringOptions): MountWiring {
       const h = r.holder as Partial<Grantable>;
       if (typeof h.grant !== "function" || typeof h.ungrant !== "function") throw new ContractError("unsupported", `${computer} can't settle write grants`);
       const out = await h.grant.call(r.holder, folders, command, r.call);
-      for (const g of out.grants) if (folders.includes(g.folder)) grantHolders.set(g.grant, { grant: h.grant.bind(r.holder), ungrant: h.ungrant.bind(r.holder) });
+      for (const g of out.grants) if (folders.includes(g.folder)) grantHolders.set(g.grant, { grant: h.grant.bind(r.holder), ungrant: h.ungrant.bind(r.holder), ...(typeof h.renew === "function" ? { renew: h.renew.bind(r.holder) } : {}) });
       return out;
     },
     ungrant: async (_computer, grant) => {
@@ -125,6 +127,14 @@ export function mountWiring(o: MountWiringOptions): MountWiring {
       grantHolders.delete(grant);
       await h?.ungrant(grant);
     },
+    // A background job's grant, renewed where it was settled, as the session's call (its caller and level now).
+    renew: async (session, computer, grant) => {
+      const h = grantHolders.get(grant);
+      if (h?.renew === undefined) throw new ContractError("not_found", `${computer} serves no \`tree.renew\``);
+      const r = o.tree.mountReach(`home/${computer}`, callOf(session));
+      return h.renew(grant, r.call);
+    },
+    tell: (session, line) => o.manager.tell(session, line),
     now: o.now ?? Date.now,
     ...(log === undefined ? {} : { log }),
   });
@@ -152,7 +162,7 @@ export function mountWiring(o: MountWiringOptions): MountWiring {
       os: o.os, support, runtime,
       deps: {
         os: o.os, mounts: o.manager, perCommand: { pair: now, support }, requests, writable, fds,
-        writes: { take: (s, id, c) => writes.take(s, id, c) },
+        writes: { take: (s, id, c) => writes.take(s, id, c), whenReleased: (s, id, c, fn) => writes.whenReleased(s, id, c, fn) },
         entryHomes: () => recordedHomeLiterals(o.mossHome),
         ...(o.link === undefined ? {} : { link: o.link }),
         ...(o.invalidators === undefined ? {} : { invalidators: o.invalidators }),
@@ -168,7 +178,7 @@ export function mountWiring(o: MountWiringOptions): MountWiring {
     if (m.state === undefined || m.holdWritable === undefined) return undefined;
     const s = support();
     if (!("scope" in s) || s.scope !== "session") return undefined;
-    return macCommandSandboxFor({ mounts: { state: (x) => m.state!(x), holdWritable: (x, c) => m.holdWritable!(x, c), tell: (x, l) => m.tell(x, l) }, writes: { take: (x, id, c) => writes.take(x, id, c) } }, session, base);
+    return macCommandSandboxFor({ mounts: { state: (x) => m.state!(x), holdWritable: (x, c) => m.holdWritable!(x, c), tell: (x, l) => m.tell(x, l) }, writes: { take: (x, id, c) => writes.take(x, id, c), whenReleased: (x, id, c, fn) => writes.whenReleased(x, id, c, fn) } }, session, base);
   };
   const takeGrants = (session: string, command: string) => writes.takeFor(session, command);
   const holds = (account: string, key: string | undefined) => { if (key === undefined) held.delete(account); else held.set(account, key); };
