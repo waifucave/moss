@@ -45,6 +45,10 @@ final class CommandApprovalTests: XCTestCase {
         XCTAssertEqual(CommandApproval(outcome: .allowed, command: "ls -la\nrm -rf x").commandLine, "ls -la")
         XCTAssertEqual(CommandApproval(outcome: .allowed, command: "  echo\u{1}hi\tthere \u{7f}").commandLine, "echo hi there")
         XCTAssertNil(CommandApproval(outcome: .allowed, command: "").commandLine)
+        // A run of control characters is one space, as on the desktop; a real space beside it stays.
+        XCTAssertEqual(CommandApproval(outcome: .allowed, command: "echo a\t\tb").commandLine, "echo a b")
+        XCTAssertEqual(CommandApproval(outcome: .allowed, command: "a\u{1}\t\u{7f}\rb").commandLine, "a b")
+        XCTAssertEqual(CommandApproval(outcome: .allowed, command: "a \t b").commandLine, "a   b")
         XCTAssertNil(CommandApproval(outcome: .allowed, command: " \u{1} ").commandLine)
         let exactly = String(repeating: "a", count: 120)
         XCTAssertEqual(CommandApproval(outcome: .allowed, command: exactly).commandLine, exactly)
@@ -75,7 +79,12 @@ final class CommandApprovalTests: XCTestCase {
         for _ in 0..<7 { url.deleteLastPathComponent() }  // …/apps/ios/Packages/MossPhoneKit/Tests/MossPhoneKitTests/<file>
         url.appendPathComponent("apps/moss/src/main/engine.ts")
         guard FileManager.default.fileExists(atPath: url.path) else { XCTFail("APPROVAL the desktop's engine.ts is missing at \(url.path)"); return }
-        let desktop = try String(contentsOf: url, encoding: .utf8)
+        let whole = try String(contentsOf: url, encoding: .utf8)
+        // Only approvalNote()'s own body: from its `export function` line to the closing brace at the line's start.
+        guard let start = whole.range(of: "export function approvalNote"), let end = whole.range(of: "\n}\n", range: start.upperBound..<whole.endIndex) else {
+            XCTFail("APPROVAL approvalNote() was not found in engine.ts"); return
+        }
+        let desktop = String(whole[start.lowerBound..<end.upperBound])
         XCTAssertEqual(CommandApproval.Words.all.count, 11)
         for template in CommandApproval.Words.all {
             let fragments = template.components(separatedBy: CharacterSet(charactersIn: "$")).enumerated().map { i, part -> String in

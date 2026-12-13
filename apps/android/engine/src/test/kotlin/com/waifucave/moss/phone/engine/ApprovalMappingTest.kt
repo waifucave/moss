@@ -36,6 +36,13 @@ class ApprovalMappingTest {
         assertEquals(Outcome.Other("exploded"), map(core(ApprovalOutcome.Other("exploded")))!!.approval?.outcome)
     }
 
+    @Test fun anExitCodeThatDoesNotFitReadsAsUnknown() {
+        val big = map(core(ApprovalOutcome.Finished, exit = Int.MAX_VALUE.toLong() + 1))!!
+        assertNull(big.approval?.exitCode)
+        assertEquals("The command you allowed finished with exit unknown.", big.approval?.sentence("Alpha"))
+        assertEquals(Int.MAX_VALUE, map(core(ApprovalOutcome.Finished, exit = Int.MAX_VALUE.toLong()))!!.approval?.exitCode)
+    }
+
     @Test fun aNoteWithoutApprovalMapsToNone() {
         val m = map(null)!!
         assertEquals(MessageRole.note, m.role)

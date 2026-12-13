@@ -122,7 +122,7 @@ object Typed {
             is COutcome.Lapsed -> CommandApproval.Outcome.Lapsed
             is COutcome.Other -> CommandApproval.Outcome.Other(o.value)
         },
-        exitCode = a.exitCode?.toInt(), stoppedBy = a.stoppedBy, command = a.command,
+        exitCode = a.exitCode?.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt(), stoppedBy = a.stoppedBy, command = a.command,
     )
 
     /** How an agent ended, as the core read it; an end it didn't know reads "ended", never "finished". */

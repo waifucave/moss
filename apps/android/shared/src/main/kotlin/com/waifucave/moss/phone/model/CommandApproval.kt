@@ -52,7 +52,8 @@ data class CommandApproval(
     val commandLine: String?
         get() {
             val first = command.substringBefore('\n')
-            val flat = first.map { if (it.code < 0x20 || it.code == 0x7f) ' ' else it }.joinToString("").trim()
+            // A run of control characters is one space, as on the desktop (`/[\u0000-\u001f\u007f]+/g`).
+            val flat = first.replace(Regex("[\\u0000-\\u001f\\u007f]+"), " ").trim()
             if (flat.isEmpty()) return null
             return if (flat.length > 120) flat.take(119) + "…" else flat
         }

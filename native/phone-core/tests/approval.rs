@@ -90,6 +90,10 @@ fn the_command_is_its_first_line_and_capped() {
     assert_eq!(approval_of(with("allowed", json!({"command": "ls -la\nrm -rf x"}))).unwrap().command, "ls -la");
     assert_eq!(approval_of(with("allowed", json!({"command": "  echo\u{1}hi\there\u{7f} "}))).unwrap().command, "echo hi here");
     assert_eq!(approval_of(with("allowed", json!({"command": ""}))).unwrap().command, "");
+    // A run of control characters is one space, as on the desktop; a real space beside it stays.
+    assert_eq!(approval_of(with("allowed", json!({"command": "echo a\t\tb"}))).unwrap().command, "echo a b");
+    assert_eq!(approval_of(with("allowed", json!({"command": "a\u{1}\t\u{7f}\rb"}))).unwrap().command, "a b");
+    assert_eq!(approval_of(with("allowed", json!({"command": "a \t b"}))).unwrap().command, "a   b");
     let exact = "a".repeat(200);
     assert_eq!(approval_of(with("allowed", json!({"command": exact.clone()}))).unwrap().command, exact);
     assert_eq!(approval_of(with("allowed", json!({"command": "b".repeat(300)}))).unwrap().command, "b".repeat(200));

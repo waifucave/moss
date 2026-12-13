@@ -64,8 +64,19 @@ public struct CommandApproval: Hashable, Sendable {
     /// `nil` when nothing is left.
     public var commandLine: String? {
         let first = command.split(separator: "\n", omittingEmptySubsequences: false).first.map(String.init) ?? ""
-        let flat = String(String.UnicodeScalarView(first.unicodeScalars.map { $0.value < 0x20 || $0.value == 0x7f ? " " : $0 }))
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        // A run of control characters is one space, as on the desktop (`/[\u0000-\u001f\u007f]+/g`).
+        var scalars = String.UnicodeScalarView()
+        var inRun = false
+        for u in first.unicodeScalars {
+            if u.value < 0x20 || u.value == 0x7f {
+                if !inRun { scalars.append(" ") }
+                inRun = true
+            } else {
+                scalars.append(u)
+                inRun = false
+            }
+        }
+        let flat = String(scalars).trimmingCharacters(in: .whitespacesAndNewlines)
         if flat.isEmpty { return nil }
         let units = Array(flat.utf16)
         return units.count > 120 ? String(decoding: units.prefix(119), as: UTF16.self) + "…" : flat

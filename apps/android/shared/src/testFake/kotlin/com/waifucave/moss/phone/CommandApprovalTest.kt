@@ -53,6 +53,10 @@ class CommandApprovalTest {
         assertEquals("ls -la", CommandApproval(Outcome.Allowed, command = "ls -la\nrm -rf x").commandLine)
         assertEquals("echo hi there", CommandApproval(Outcome.Allowed, command = "  echo\u0001hi\tthere \u007f").commandLine)
         assertNull(CommandApproval(Outcome.Allowed, command = "").commandLine)
+        // A run of control characters is one space, as on the desktop; a real space beside it stays.
+        assertEquals("echo a b", CommandApproval(Outcome.Allowed, command = "echo a\t\tb").commandLine)
+        assertEquals("a b", CommandApproval(Outcome.Allowed, command = "a\u0001\t\u007f\rb").commandLine)
+        assertEquals("a   b", CommandApproval(Outcome.Allowed, command = "a \t b").commandLine)
         assertNull(CommandApproval(Outcome.Allowed, command = " \u0001 ").commandLine)
         val exactly = "a".repeat(120)
         assertEquals(exactly, CommandApproval(Outcome.Allowed, command = exactly).commandLine)
@@ -83,7 +87,12 @@ class CommandApprovalTest {
         var dir: File? = File(System.getProperty("user.dir")!!).absoluteFile
         var file: File? = null
         while (dir != null && file == null) { File(dir, "apps/moss/src/main/engine.ts").takeIf { it.isFile }?.let { file = it }; dir = dir.parentFile }
-        val desktop = (file ?: error("APPROVAL engine.ts was not found above ${System.getProperty("user.dir")}")).readText()
+        val whole = (file ?: error("APPROVAL engine.ts was not found above ${System.getProperty("user.dir")}")).readText()
+        // Only approvalNote()'s own body: from its `export function` line to the closing brace at the line's start.
+        val from = whole.indexOf("export function approvalNote")
+        val to = if (from < 0) -1 else whole.indexOf("\n}\n", from)
+        assertTrue("APPROVAL approvalNote() was not found in engine.ts", from >= 0 && to > from)
+        val desktop = whole.substring(from, to + 3)
         assertEquals(11, CommandApproval.Words.all.size)
         for (template in CommandApproval.Words.all) {
             val fragments = template.split(Regex("""\$\{[A-Za-z]+\}""")).filter { it.isNotEmpty() }

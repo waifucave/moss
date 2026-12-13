@@ -456,7 +456,18 @@ fn command_approval(note: &Value) -> Option<CommandApproval> {
     let tool = raw_str(a, "tool").filter(|t| matches!(*t, "Bash" | "PowerShell"))?.to_string();
     // The first line, as the desktop reads it: a control character is a space, anything else the phone can't show is sealed.
     let first = raw_str(a, "command")?.split('\n').next().unwrap_or("");
-    let flat: String = first.chars().map(|c| if c < ' ' || c == '\u{7f}' { ' ' } else { c }).collect();
+    // A run of control characters is one space (the desktop's `/[\u0000-\u001f\u007f]+/g`).
+    let mut flat = String::with_capacity(first.len());
+    let mut in_run = false;
+    for c in first.chars() {
+        if c < ' ' || c == '\u{7f}' {
+            if !in_run { flat.push(' '); }
+            in_run = true;
+        } else {
+            flat.push(c);
+            in_run = false;
+        }
+    }
     let command = sealed_escape(&cap_units(&flat, 200), false).trim().to_string();
     let outcome = match raw_str(a, "outcome").filter(|o| !o.is_empty())? {
         "allowed" => ApprovalOutcome::Allowed,
