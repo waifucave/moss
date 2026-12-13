@@ -528,14 +528,8 @@ export function outsideSandboxInputError(tool: string, input: Record<string, unk
   return undefined;
 }
 
-/** The card's sentence for a command that leaves the sandbox: MOSS's own words, so a `text` field. */
+/** The card's sentence for a command that leaves the sandbox, the same on macOS, Windows and Linux (on each the command runs as the person): MOSS's own words, so a `text` field. */
 export const OUTSIDE_SANDBOX_SENTENCE = "It runs as you, with the network and everything your account can reach.";
-
-/** The same sentence on Windows, where what the user lets out is narrower and the card says so (lane WS,
- *  `fence/win-shell-tools.ts` rule E): the command still runs as MOSS's sandbox account, can write the home's ordinary
- *  folders and its temp folder, never MOSS's own settings and secrets nor a dot-folder, and reaches the network but
- *  the cloud metadata address (the escape account, srt-win patch 0003; the controller's ruling). */
-export const OUTSIDE_SANDBOX_SENTENCE_WINDOWS = "It reaches the network, and can write the folders in your home, but not MOSS's own settings or your dot-folders.";
 
 /** Added to that sentence when the person has read rules: outside the sandbox nothing holds a command to them. */
 export const OUTSIDE_SANDBOX_READ_RULES_SENTENCE = "Your read rules won't hold for it.";
@@ -943,7 +937,7 @@ export function botApprovalCheck(
       req.headlineByBot = OUTSIDE_SANDBOX_HEADLINE_WORDS;
       req.fields.command = { type: "code", code: shownCode(command), language: tool === "PowerShell" ? "powershell" : "sh" };
       const rulesHold = opts.readRulesHeld?.() === true;
-      req.fields.reason = { type: "text", text: `${process.platform === "win32" ? OUTSIDE_SANDBOX_SENTENCE_WINDOWS : OUTSIDE_SANDBOX_SENTENCE}${rulesHold ? ` ${OUTSIDE_SANDBOX_READ_RULES_SENTENCE}` : ""}` };
+      req.fields.reason = { type: "text", text: `${OUTSIDE_SANDBOX_SENTENCE}${rulesHold ? ` ${OUTSIDE_SANDBOX_READ_RULES_SENTENCE}` : ""}` };
       // The call's own time limit, when it carries one (validated above): one plain line MOSS builds, sealed like
       // the other card fields. When absent, no line. The bot's `description` is never shown as a fact: the bot wrote it.
       if (typeof input.timeout === "number") req.fields.detail = { type: "text", text: outsideSandboxTimeoutLine(input.timeout) };

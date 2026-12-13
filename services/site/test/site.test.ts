@@ -478,7 +478,7 @@ describe("the sandbox page's network sentence", () => {
     // MOSS's own fenced process: Seatbelt denies the network, bubblewrap takes a network namespace of its own.
     expect(src("fence", "macos-profile.ts")).toContain('lines.push("(deny network*)");');
     expect(src("fence", "linux-bwrap.ts")).toContain('"--unshare-net"');
-    // Windows: only the escape account is installed network-open; a pool account's filters permit loopback and nothing else (the page says
+    // Windows: setup installs only the escape account network-open (no command runs as it now); a pool account's filters permit loopback and nothing else (the page says
     // so, and says who can reach a bot's local port), and a pool account whose filters keep loopback closed isn't ready.
     const win = src("fence", "win-sandbox.ts");
     expect(win).toContain('...(o.networkOpen === true ? ["--network-open"] : [])');

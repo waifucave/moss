@@ -14,7 +14,7 @@ import {
 } from "../../src/fence/win-fenced";
 import { formatInstallMarker, poolStateFiles, type LeaseStore } from "../../src/fence/win-sandbox";
 import { parseInstallMarker } from "../../src/fence/win-sandbox";
-import { dropStandingStamps, expectStartDuties, forgetWindowsRootsAtStart, resetStartDuties, stopStandingStamps, aceNaming, daclEntries, healPoolAccount, leasePoolAccount, linkFreeUnder, poolJournalDir, startupGuarded } from "../../src/fence/win-fenced";
+import { personRunEnv, dropStandingStamps, expectStartDuties, forgetWindowsRootsAtStart, resetStartDuties, stopStandingStamps, aceNaming, daclEntries, healPoolAccount, leasePoolAccount, linkFreeUnder, poolJournalDir, startupGuarded } from "../../src/fence/win-fenced";
 import { ordinaryTopFolders } from "../../src/fence/sandbox-settings";
 import type { FencedRun, FencedSpawner } from "../../src/fence/spawn";
 
@@ -330,7 +330,7 @@ describe("the Windows leg refuses, whole, before anything runs", () => {
     expect((r as { reason: string }).reason).toContain("busy");
   });
 
-  test("the escape account: only an approved escape runs as it, and only it runs an approved escape", async () => {
+  test("an approved escape leases no account, with the escape account installed or not, and asks nothing of the sandbox's setup; every other command leases a pool account", async () => {
     const withEscape = formatInstallMarker({ version: 2, ownerSid: "S-1-5-21-1", members: [
       { principal: "moss-sb-aaaaaa-1", principalSid: "S-1-5-21-1001", sublayer: "x" }, { principal: "moss-sb-aaaaaa-e", principalSid: "S-1-5-21-1009", sublayer: "e", network: true },
     ] });
@@ -339,15 +339,33 @@ describe("the Windows leg refuses, whole, before anything runs", () => {
     const leased = async (network: boolean) => {
       const m = machine({ marker: withEscape, files: files() });
       await winFencedSpawner({ fence: m.fence, deps: m.deps, grantAhead: false }).run({ ...runOf(m.home), ...(network ? { network: true } : {}) });
-      return m.writes.map((w) => w.split(".used=")[0]);
+      return { writes: m.writes.map((w) => w.split(".used=")[0]), helpers: m.execs.length };
     };
-    expect(await leased(false)).toEqual(["moss-sb-aaaaaa-1"]);
-    expect(await leased(true)).toEqual(["moss-sb-aaaaaa-e"]);
-    // An install made before the escape account existed: the escape is refused, never run as a pool account.
-    const old = machine();
-    const r = await winFencedSpawner({ fence: old.fence, deps: old.deps, grantAhead: false }).run({ ...runOf(old.home), network: true });
-    expect(r).toMatchObject({ kind: "refused" });
-    expect((r as { reason: string }).reason).toContain("escape account");
+    expect((await leased(false)).writes).toEqual(["moss-sb-aaaaaa-1"]);
+    // The escape runs as the person: no account leased, and none of the sandbox's helpers (srt-win, reg) called.
+    expect(await leased(true)).toEqual({ writes: [], helpers: 0 });
+    // An install without the escape account, and no install at all: the escape is not refused for that.
+    for (const marker of [undefined, null]) {
+      const m = machine(marker === undefined ? {} : { marker });
+      const r = await winFencedSpawner({ fence: m.fence, deps: m.deps, grantAhead: false }).run({ ...runOf(m.home), network: true });
+      expect(r.kind === "refused" ? r.reason : "").not.toMatch(/escape account|set up|sandbox account/);
+      expect(m.writes).toEqual([]);
+      expect(m.execs).toEqual([]);
+    }
+  });
+
+  test("the environment of a command run as the person is theirs whole, with Git's folders added to the end of its Path only when missing", () => {
+    const git = "C:\\Program Files\\Git";
+    const env = personRunEnv({ Path: "C:\\Windows\\System32;C:\\tools", APPDATA: "C:\\Users\\p\\AppData\\Roaming", GONE: undefined }, git);
+    expect(env.APPDATA).toBe("C:\\Users\\p\\AppData\\Roaming");
+    expect("GONE" in env).toBe(false);
+    expect(env.Path).toBe(`C:\\Windows\\System32;C:\\tools;${git}\\cmd;${git}\\mingw64\\bin;${git}\\usr\\bin`);
+    expect("PATH" in env).toBe(false);
+    // Already there (any case, any trailing slash): nothing added twice.
+    const again = personRunEnv({ PATH: `c:\\program files\\git\\CMD\\;${git}\\mingw64\\bin;${git}\\usr\\bin` }, git);
+    expect(again.PATH).toBe(`c:\\program files\\git\\CMD\\;${git}\\mingw64\\bin;${git}\\usr\\bin`);
+    // No Git: as it is.
+    expect(personRunEnv({ Path: "C:\\x" }, null)).toEqual({ Path: "C:\\x" });
   });
 
   test("the profile read grant adds this home's exclusions to the ones in force, never replacing another home's", async () => {
@@ -419,7 +437,7 @@ describe("a bot's Bash and PowerShell on Windows (the core's tools)", () => {
     expect(s.denyWrite).toEqual(["C:\\h\\.moss\\settings.json", "C:\\h\\.moss"]);
     expect(s.denyRead).toEqual(["C:\\h\\.moss\\run"]);
     expect(escapedSandbox(SANDBOX, { userHome: "C:\\h", temp: "C:\\t", mossHome: "C:\\h\\.moss" }).filesystem!.denyRead).toEqual(["C:\\h\\.moss\\run"]);
-    // The approved escape asks for the escape account (the network); a command in the sandbox never does.
+    // The approved escape asks to run outside the sandbox (as the person); a command in the sandbox never does.
     expect(runs[0]!.network).toBe(true);
     await tools("bot", spawner).Bash!.run({ command: "echo hi" });
     expect(runs[1]!.network).toBeUndefined();
@@ -635,7 +653,7 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
   // The loopback mode a command is launched with: a pool account of a setup that gave the pool its local ports (marker `ports`) is
   // launched with `--allow-loopback`; a marker from before is not (its filters are closed and srt-win would refuse the flag); the
   // escape account never is.
-  test.skipIf(process.platform === "win32")("--allow-loopback only for a pool account of a setup with the local ports; never for the old shape or the escape account", async () => {
+  test.skipIf(process.platform === "win32")("--allow-loopback only for a pool account of a setup with the local ports; never for the old shape, and an approved escape never starts the launcher", async () => {
     const members = [
       { principal: "moss-sb-aaaaaa-1", principalSid: "S-1-5-21-1001", sublayer: "x" },
       { principal: "moss-sb-aaaaaa-e", principalSid: "S-1-5-21-1009", sublayer: "e", network: true },
@@ -648,8 +666,10 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
       const rec = recorder(mkdtempSync(join(tmpdir(), "ws6-rec-")));
       await winFencedSpawner({ fence: m.fence, deps: { ...m.deps, launcher: rec.launcher }, grantAhead: false }).run({ ...coding(cwd), ...(network ? { network: true } : {}) });
       const argv = rec.argv();
+      // An approved escape never goes through the launcher: it runs as the person, so no account's filter is in play.
+      if (network) { expect(argv).toBeNull(); return false; }
       expect(argv).not.toBeNull();
-      expect(argv![argv!.indexOf("--user") + 1]).toBe(network ? "moss-sb-aaaaaa-e" : "moss-sb-aaaaaa-1");
+      expect(argv![argv!.indexOf("--user") + 1]).toBe("moss-sb-aaaaaa-1");
       return argv!.includes("--allow-loopback");
     };
     expect(await launched(true, false)).toBe(true);
