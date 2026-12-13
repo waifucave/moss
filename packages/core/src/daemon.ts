@@ -5299,14 +5299,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // The folders given to a shell with no card at fully automatic: one notice per turn, and a lapse before the next command when the level goes down mid-turn.
         const shellGrantsWatch = shellGrantWatch({ grants, levelOf: levelOfSession, notice: (n) => void engineNotices.add(n) });
         const sandboxOf = (ctx: BotSessionContext) => {
-          return botSandboxSettings(fence.forCaller(ctx.caller).policy(), {
+          const grantedWrite = blocking("bot sandbox: outside-folder rechecks", () => grants.folders(ctx.sessionId, ctx.botId, levelOfSession(ctx)));
+          const pathFolders = blocking("bot sandbox: PATH and tool homes", () => hostShellHeldFolders(hostOs(), fence.home));
+          return blocking("bot sandbox: draw", () => botSandboxSettings(fence.forCaller(ctx.caller).policy(), {
             mossHome: fence.mossHome, userHome: fence.home, level: levelOfSession(ctx),
             ...(process.platform === "win32" ? { windows: true } : {}),
-            grantedWrite: grants.folders(ctx.sessionId, ctx.botId, levelOfSession(ctx)), ownFolders: [ctx.paths.scratch, ctx.paths.root],
+            grantedWrite, ownFolders: [ctx.paths.scratch, ctx.paths.root],
             // Windows: the person's PATH from the registry at this draw (lane PW), as the command's own PATH. macOS and
             // Linux: the person's PATH folders and tool homes as their shell last answered too (never a write root).
-            pathFolders: hostShellHeldFolders(hostOs(), fence.home),
-          });
+            pathFolders,
+          }));
         };
         // Windows (lane WS): a bot's Bash and PowerShell are the core's (fence/win-shell-tools.ts), run through the fence's
         // Windows leg and held to the same settings the runtime gets (`sandboxOf`, under the driver's floors), since the

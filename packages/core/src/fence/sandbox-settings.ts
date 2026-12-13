@@ -28,6 +28,7 @@ import { haveEntryRecords, isPlainFolder, recordedNames } from "../mount/entry-r
 import { deniedMossHomes, mountHomeDenies, mountHomePatterns } from "./mount-homes";
 import { defaultMossHomeSpellings } from "../mount/engine-records";
 import { renamedFromHomes } from "../other-installs";
+import { blocking, count } from "../loop-watch";
 import { createHash } from "node:crypto";
 import { closeSync, constants as fsConstants, lstatSync, mkdirSync, openSync, readdirSync, readlinkSync, realpathSync, rmdirSync, statSync, unlinkSync } from "node:fs";
 import { posix, win32 } from "node:path";
@@ -354,11 +355,11 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
   // keeps the whole home.
   const homeAt = (a: string) => fold(a) === fold(o.userHome);
   const levelWrite = (o.level === "automatic" ? policy.allowWrite
-    : wide ? policy.allowWrite.flatMap((a) => (homeAt(a) ? ordinaryTopFolders(o.userHome, { os, mossHome: o.mossHome, pathFolders: o.pathFolders ?? [], list: o.list }) : [a]))
+    : wide ? policy.allowWrite.flatMap((a) => (homeAt(a) ? blocking("bot sandbox: ordinary top folders", () => ordinaryTopFolders(o.userHome, { os, mossHome: o.mossHome, pathFolders: o.pathFolders ?? [], list: o.list })) : [a]))
     : policy.allowWrite.filter((a) => !homeAt(a))).filter(drawable);
   const granted = (o.grantedWrite ?? []).filter(drawable);
   const allowWrite = [...levelWrite, ...granted.filter((g) => !levelWrite.some((a) => fold(a) === fold(g)))];
-  const { network: _never, ...out } = sandboxSettingsOf({ ...policy, allowWrite }, o.mossHome, { ...(o.windows ? { windows: true } : {}), ...(o.fromRecords === undefined ? {} : { fromRecords: o.fromRecords }) });
+  const { network: _never, ...out } = blocking("bot sandbox: MOSS home settings", () => sandboxSettingsOf({ ...policy, allowWrite }, o.mossHome, { ...(o.windows ? { windows: true } : {}), ...(o.fromRecords === undefined ? {} : { fromRecords: o.fromRecords }) }));
   const own = (o.ownFolders ?? []).filter(drawable);
   const roots = [...new Set([...(out.filesystem?.allowWrite ?? []), ...granted, ...own])];
   // The secret places are never changed either (a Write or an Edit there is refused the same way), nor read.
@@ -369,7 +370,7 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
   // Every OTHER MOSS home on this account is held whole too (the other profile's, the homes MOSS was renamed from, the ones other engines recorded): a start-up
   // file or a plugin written there is loaded by that engine, outside this sandbox (`shellRunLaterDenies`' `.moss` is a name under a root, never a root itself).
   const otherMossHomes = [...new Set([...deniedMossHomes(o.mossHome), ...defaultMossHomeSpellings(o.userHome), ...renamedFromHomes(o.userHome)])].filter((h) => fold(h) !== fold(o.mossHome) && realOrSelf(h) !== realOrSelf(o.mossHome) && drawable(h));
-  const runLater = [...shellRunLaterDenies(roots.filter((r) => !realNonFolder(r)), { userHome: o.userHome, mossHome: o.mossHome, os, pathFolders: o.pathFolders ?? [], ownBudgetRoots: granted }), ...otherMossHomes, ...secrets];
+  const runLater = [...blocking("bot sandbox: run-later denies", () => shellRunLaterDenies(roots.filter((r) => !realNonFolder(r)), { userHome: o.userHome, mossHome: o.mossHome, os, pathFolders: o.pathFolders ?? [], ownBudgetRoots: granted })), ...otherMossHomes, ...secrets];
   // Fail closed: a root a deny would cover is left out (a deny wins inside the runtime, so it would write nothing
   // there anyway; leaving it out says so). None is, for the folders MOSS draws (sandbox-settings.test's invariant).
   // Windows (lane PW, run 46661513296's missing note): a root that IS one of the PATH folders stays in the list here, so
@@ -520,7 +521,7 @@ export function shellRunLaterDenies(roots: readonly string[], o: { userHome: str
   const pathFolders = [...o.pathFolders, ...FIXED_PATH_FOLDERS, ...FIXED_HOME_PATH_FOLDERS.map((f) => p.join(o.userHome, ...f.split("/")))];
   for (const f of pathFolders) if (!CONTROL.test(f) && roots.some((r) => isInsideOrSame(f, r, o.os) || isInsideOrSame(r, f, o.os))) out.push(f);
   out.push(...configNamed(roots, { userHome: o.userHome, mossHome: o.mossHome, os: o.os, ownBudgetRoots: o.ownBudgetRoots ?? [] }).filter((x) => !CONTROL.test(x)));
-  out.push(...heldLinkTargets(roots, names, { userHome: o.userHome, os: o.os, mossHome: o.mossHome }).filter((x) => !CONTROL.test(x)));
+  out.push(...blocking("bot sandbox: link chains", () => heldLinkTargets(roots, names, { userHome: o.userHome, os: o.os, mossHome: o.mossHome })).filter((x) => !CONTROL.test(x)));
   return [...new Set(out)];
 }
 
@@ -617,16 +618,18 @@ function configNamed(roots: readonly string[], o: { userHome: string; mossHome: 
   const own = new Set(o.ownBudgetRoots);
   const key = `${o.os}\0${o.userHome}\0${liveMounts.revision}\0${[...roots].sort().join("\0")}\0${[...own].sort().join("\0")}`;
   const now = Date.now();
-  if (scanCache !== undefined && scanCache.key === key && now - scanCache.at < SCAN_TTL_MS) return scanCache.places;
+  if (scanCache !== undefined && scanCache.key === key && now - scanCache.at < SCAN_TTL_MS) { count("bot sandbox: repository look kept"); return scanCache.places; }
   const budget = { left: SCAN_BUDGET };
   const places: string[] = [];
   let complete = true;
-  for (const root of roots) {
-    // A folder a person's decision or the level handed the shell (`ownBudgetRoots`: the granted folders) is looked through on a budget of its own: a huge home can't cut its look short.
-    const r = gitRunLaterPlaces(root, { home: o.userHome, mossHome: o.mossHome, os: o.os }, own.has(root) ? { left: SCAN_BUDGET } : budget);
-    places.push(...r.places);
-    if (!r.complete) complete = false;
-  }
+  blocking("bot sandbox: repository look", () => {
+    for (const root of roots) {
+      // A folder a person's decision or the level handed the shell (`ownBudgetRoots`: the granted folders) is looked through on a budget of its own: a huge home can't cut its look short.
+      const r = gitRunLaterPlaces(root, { home: o.userHome, mossHome: o.mossHome, os: o.os }, own.has(root) ? { left: SCAN_BUDGET } : budget);
+      places.push(...r.places);
+      if (!r.complete) complete = false;
+    }
+  });
   scanCache = { key, at: now, places: [...new Set(places)], complete };
   return scanCache.places;
 }
