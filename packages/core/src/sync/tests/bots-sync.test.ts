@@ -198,7 +198,11 @@ describe("a record bot's definition on the person's two computers", () => {
     await Bun.sleep(300); // a clash notice, if one were to come, comes within the burst window
     expect(w.studio.notices.map((n) => n.kind)).toEqual(["bot-instructions-kept"]);
     console.log(`[first meeting] one notice, not two: Studio's notice: ${w.studio.notices[0]!.text}`);
-    expect(w.studio.notices[0]!.text).toContain(`bots/${s.id}/${KEPT_DIR}/${kept}`);
+    const n0 = w.studio.notices[0]!;
+    expect(n0.text).toBe("Nova was also set up on another of your computers, and its instructions from there are used now. The instructions this computer had for Nova are kept in the file shown.");
+    expect(n0.text).not.toMatch(/Studio|Laptop|bots\//);
+    expect(n0.where).toMatchObject({ bot: s.id, computer: "Laptop" });
+    expect(n0.where!.file).toContain(`bots/${s.id}/${KEPT_DIR}/${kept}`);
     // The one that was kept keeps nothing.
     expect(existsSync(join(w.laptop.home, "bots", s.id, KEPT_DIR))).toBe(false);
     // The computer whose version stayed copies nothing; it says only which version was kept, once.
