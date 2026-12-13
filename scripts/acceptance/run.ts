@@ -5658,34 +5658,52 @@ async function computersRun(): Promise<void> {
       await bothAt("automatic");
       await toOwnFolder();
     };
-    const gave = (r: Seen | undefined): string => (r === undefined ? "no result" : `${r.isError ? "error" : "ok"}: ${JSON.stringify(r.text.slice(0, 300))}`);
-    await mstep(MOUNT_WRITE_FG_STEP, async () => {
+    /** What the bot got, the tail: the mount's own trace lines removed, the last 600 characters (a refusal's reason comes last). */
+    const tail = (text: string): string => text.split(/\r?\n/).filter((l) => !/^(moss-mount|mount) trace:/.test(l)).join("\n").slice(-600);
+    const gave = (r: Seen | undefined): string => (r === undefined ? "no result" : `${r.isError ? "error" : "ok"}: ${JSON.stringify(tail(r.text))}`);
+    /** One way of writing, two parts: (1) at fully automatic, no grant: the bot is told why or the write lands; (2) with the
+     *  grant given (the default level, the one card naming Beta answered yes): it works. Part 2 runs whatever part 1 said. */
+    const writeRow = async (kind: string, file: string, bytes: string, command: (f: string) => string, done: string, later: boolean): Promise<string> => {
       await writeSetup();
-      const r = await callOn("Bash", { command: "printf 'fg one\\n' > home/Beta/project/w-fg.txt && echo done-fg", description: "write a file in Beta's folder" });
-      if (r === undefined || r.isError || !r.text.includes("done-fg")) fail(`the command's write was refused or failed (${gave(r)})`);
-      if (diskOf("w-fg.txt") !== "fg one\n") fail(`the file isn't on Beta's disk as written (Beta's disk holds ${JSON.stringify(diskOf("w-fg.txt").slice(0, 60))}; the bot got ${gave(r)})`);
-      return "a foreground command's redirection into home/Beta/project made a new file; its bytes are on Beta's disk";
-    });
-    await mstep(MOUNT_WRITE_BG_STEP, async () => {
-      await writeSetup();
-      // Output and input closed, so the command can return while the job lives on; the job waits 8 s, then writes.
-      const r = await callOn("Bash", { command: "(sleep 8; printf 'bg one\\n' > home/Beta/project/w-bg.txt) >/dev/null 2>&1 </dev/null & echo started-bg", description: "start a job that writes later" });
-      const returned = Date.now();
-      if (r === undefined || r.isError || !r.text.includes("started-bg")) fail(`the command that starts the job failed (${gave(r)})`);
-      const early = existsSync(onBeta("w-bg.txt"));
-      await until("the background job's file on Beta's disk", 60_000, () => (existsSync(onBeta("w-bg.txt")) ? true : undefined), 500).catch(() => undefined);
-      const got = diskOf("w-bg.txt");
-      if (got !== "bg one\n") fail(`the job's write never reached Beta's disk (Beta's disk holds ${JSON.stringify(got.slice(0, 60))} 60 s after the command returned; the command's own result was ${gave(r)})`);
-      return `the command returned (${gave(r)}); ${early ? "the file was already on Beta's disk at that moment (the job was not outliving the command here)" : `${Math.round((Date.now() - returned) / 1000)} s after the return the job's file appeared on Beta's disk`}, bytes right`;
-    });
-    await mstep(MOUNT_WRITE_PROG_STEP, async () => {
-      await writeSetup();
-      const perl = "open(my $f, \">\", \"home/Beta/project/w-prog.txt\") or die \"open: $!\\n\"; print $f \"prog one\\n\"; close($f) or die \"close: $!\\n\"; print \"done-prog\\n\";";
-      const r = await callOn("Bash", { command: `/usr/bin/perl -e '${perl}'`, description: "a program writes a file in Beta's folder" });
-      if (r === undefined || r.isError || !r.text.includes("done-prog")) fail(`the program's write was refused or failed (${gave(r)})`);
-      if (diskOf("w-prog.txt") !== "prog one\n") fail(`the file isn't on Beta's disk as written (Beta's disk holds ${JSON.stringify(diskOf("w-prog.txt").slice(0, 60))}; the bot got ${gave(r)})`);
-      return "perl, a separate program, opened and wrote home/Beta/project/w-prog.txt itself; its bytes are on Beta's disk";
-    });
+      const lines: string[] = [];
+      const bad: string[] = [];
+      // Part 1.
+      const f1 = `${file}-auto.txt`;
+      try {
+        const r = await callOn("Bash", { command: command(f1), description: `${kind} at fully automatic` });
+        if (r === undefined) throw new StepFail("no result");
+        const told = (r.text.includes("couldn't judge this command") && r.text.includes("so it ran without access to")) || /\d+ changes? through the live folder (was|were) refused/.test(r.text);
+        let landed = diskOf(f1) === bytes;
+        if (later && !told && !landed) landed = await until("the job's file on Beta's disk", 40_000, () => (diskOf(f1) === bytes ? true : undefined), 500).then(() => true, () => false);
+        if (landed) lines.push(`part 1 (fully automatic): the write LANDED on Beta's disk (bot got ${gave(r)})`);
+        else if (told) lines.push(`part 1 (fully automatic): not written, the bot was told: ${gave(r)}`);
+        else { bad.push(`part 1 (fully automatic): not written and no MOSS sentence: ${gave(r)}`); }
+      } catch (e) { bad.push(`part 1 (fully automatic): ${why(e)}`); }
+      // Part 2.
+      const f2 = `${file}-grant.txt`;
+      try {
+        const m = await throughMount(command(f2), `${kind} with the grant given`);
+        const r = m.r;
+        if (r === undefined || r.isError || !r.text.includes(done)) throw new StepFail(`the command failed or was refused: ${gave(r)}`);
+        if (later && diskOf(f2) !== bytes) await until("the job's file on Beta's disk", 60_000, () => (diskOf(f2) === bytes ? true : undefined), 500).catch(() => undefined);
+        if (diskOf(f2) !== bytes) throw new StepFail(`not on Beta's disk as written (holds ${JSON.stringify(diskOf(f2).slice(0, 60))}; bot got ${gave(r)})`);
+        if (m.cards !== 1) throw new StepFail(`${m.cards} cards naming Beta, not one (file is ${diskOf(f2) === bytes ? "on" : "not on"} Beta's disk)`);
+        lines.push(`part 2 (grant given, ${m.cards} card naming Beta answered yes): works, bytes on Beta's disk (bot got ${gave(r)})`);
+      } catch (e) { bad.push(`part 2 (grant given): ${why(e)}`); }
+      await bothAt("automatic");
+      if (bad.length > 0) fail([...lines, ...bad].join(" || "));
+      return lines.join(" || ");
+    };
+    await mstep(MOUNT_WRITE_FG_STEP, () =>
+      writeRow("a foreground command's write", "w-fg", "fg one\n", (f) => `printf 'fg one\\n' > home/Beta/project/${f} && echo done-fg`, "done-fg", false));
+    // The job's output and input are closed so the command returns while it lives on; it waits 8 s, then writes.
+    await mstep(MOUNT_WRITE_BG_STEP, () =>
+      writeRow("a background job's write", "w-bg", "bg one\n", (f) => `(sleep 8; printf 'bg one\\n' > home/Beta/project/${f}) >/dev/null 2>&1 </dev/null & echo started-bg`, "started-bg", true));
+    await mstep(MOUNT_WRITE_PROG_STEP, () =>
+      writeRow("a program's write", "w-prog", "prog one\n", (f) => {
+        const perl = `open(my $f, ">", "home/Beta/project/${f}") or die "open: $!\\n"; print $f "prog one\\n"; close($f) or die "close: $!\\n"; print "done-prog\\n";`;
+        return `/usr/bin/perl -e '${perl}'`;
+      }, "done-prog", false));
     await mstep(MOUNT_WRITE_TOOLS_STEP, async () => {
       await writeSetup();
       const point = livePoint();
@@ -5696,9 +5714,9 @@ async function computersRun(): Promise<void> {
       const e = await toolAll("Edit", { file_path: file, old_string: "tools one", new_string: "tools two" });
       const onDisk2 = diskOf("w-tools.md");
       const bad = [
-        w.r === undefined || w.r.isError ? `Write: ${JSON.stringify((w.all || w.r?.text || "no result").slice(0, 300))}` : undefined,
+        w.r === undefined || w.r.isError ? `Write: ${JSON.stringify(tail(w.all || w.r?.text || "no result"))}` : undefined,
         onDisk1 !== "tools one\n" ? `after the Write Beta's disk holds ${JSON.stringify(onDisk1.slice(0, 60))}` : undefined,
-        e.r === undefined || e.r.isError ? `Edit: ${JSON.stringify((e.all || e.r?.text || "no result").slice(0, 300))}` : undefined,
+        e.r === undefined || e.r.isError ? `Edit: ${JSON.stringify(tail(e.all || e.r?.text || "no result"))}` : undefined,
         onDisk2 !== "tools two\n" ? `after the Edit Beta's disk holds ${JSON.stringify(onDisk2.slice(0, 60))}` : undefined,
       ].filter((x): x is string => x !== undefined);
       if (bad.length > 0) fail(bad.join("; "));
