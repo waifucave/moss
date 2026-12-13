@@ -97,14 +97,14 @@ export function OwnPanelToggles({ own, open, onToggle, recent = [], onUsed }: { 
           </button>
           {menu === "other" && (
             <div className="cl-panel-toggles__menu" role="menu" aria-label={S.otherPanels}>
-              {rest.map((p) => (p.panels.length === 1
-                ? items(p)
-                : (
-                  <div key={p.id} role="group" aria-label={p.name} className="cl-panel-toggles__group">
-                    <div className="cl-panel-toggles__group-name" aria-hidden="true">{p.name}</div>
-                    {items(p)}
-                  </div>
-                )))}
+              {/* The single-panel plugins' items first, ungrouped; then each several-panel plugin under its heading, so no item reads as one of a group's. */}
+              {rest.filter((p) => p.panels.length === 1).map(items)}
+              {rest.filter((p) => p.panels.length > 1).map((p) => (
+                <div key={p.id} role="group" aria-label={p.name} className="cl-panel-toggles__group">
+                  <div className="cl-panel-toggles__group-name" aria-hidden="true">{p.name}</div>
+                  {items(p)}
+                </div>
+              ))}
             </div>
           )}
         </div>

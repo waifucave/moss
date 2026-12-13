@@ -604,11 +604,12 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
 
   test("in Other panels a several-panel plugin's panels are grouped under its name; a single-panel plugin is one item", async () => {
     setOwnRoom(2 * 32);
-    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [added("p-x", "x", "Panel X"), added("p-y", "y", "Panel Y"), ...office()]);
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [added("p-x", "x", "Panel X", { order: 100 }), ...office().map((e) => ({ ...e, order: 200 + (e.order ?? 0) % 100 })), added("p-y", "y", "Panel Y", { order: 900 })]);
     expect(bar()).toEqual(["Panel X", "Other panels"]);
     fireEvent.click(screen.getByRole("button", { name: "Other panels" }));
     const group = document.querySelector('[role="group"][aria-label="Office"]')!;
     expect([...group.querySelectorAll('[role="menuitemcheckbox"]')].map((i) => i.textContent)).toEqual(["Documents", "Sheets", "Slides"]);
+    // The single-panel plugins' items first, ungrouped (Office is listed before Panel Y); then each several-panel plugin under its heading.
     expect(menuItems()).toEqual(["Panel Y", "Documents", "Sheets", "Slides"]);
     expect(document.querySelectorAll('[role="group"]').length).toBe(1);
   });
