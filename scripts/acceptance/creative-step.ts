@@ -205,12 +205,24 @@ async function closePanel(ctx: ExampleCtx, p: PanelSel): Promise<void> {
   }
 }
 
+/** A panel's state once its download status has answered: a new panel says `download-checking` until then (it draws the same
+ *  "Starting…" line as a start, never the button), so a read in that moment is "not yet known", not "absent". Bounded. */
+async function settledState(ctx: ExampleCtx, p: PanelSel, first: string): Promise<string> {
+  if (first !== "download-checking") return first;
+  return until(`the ${p.title} panel's download check`, 30_000, async () => {
+    const s = (await stateOf(ctx, p))?.value;
+    return s !== undefined && s !== "download-checking" ? s : undefined;
+  });
+}
+
 /** The editor of a panel fetched (on "Get the editor", if it isn't there) and started: how long it took. */
 async function editorUp(ctx: ExampleCtx, p: PanelSel): Promise<number> {
   // Two panels show at most (with the Files panel): the other editors' panels go.
   for (const other of [VECTOR, PDF, DESIGN]) if (other !== p && (await isOpen(ctx, other))) await closePanel(ctx, other);
-  const first = await openPanel(ctx, p);
-  out(`${p.key} panel_state_at_open=${first}`);
+  const opened = await openPanel(ctx, p);
+  out(`${p.key} panel_state_at_open=${opened}`);
+  const first = await settledState(ctx, p, opened);
+  if (first !== opened) out(`${p.key} panel_state_after_check=${first}`);
   if (first === "download-absent" || first === "download-failed") {
     await pressInLayer(ctx, "Get the editor", `${p.root} button.creative__primary`);
     out(`${p.key} pressed=Get the editor`);
@@ -304,7 +316,7 @@ async function selectInFiles(ctx: ExampleCtx, name: string): Promise<void> {
     if (await inTreeHas(ctx, "button.cl-panel-toggle[aria-label=Files][aria-pressed=true]")) return true;
     await pressInTree(ctx, "the Files toggle", "button.cl-panel-toggle[aria-label=Files][aria-pressed=false]", undefined, 5_000).catch(() => undefined);
     return undefined;
-  });
+  }, async () => `the bar's toggles: ${(await Promise.all((await treeDocs(ctx.cdp)).map((d) => ctx.cdp.evaluate(d.session, "[...document.querySelectorAll('.cl-panel-toggle, [role=menuitemcheckbox]')].map((b) => (b.getAttribute('aria-label') || (b.innerText || '').trim()) + '=' + (b.getAttribute('aria-pressed') ?? b.getAttribute('aria-checked')) + (b.closest('[role=menu]') ? '(in a menu)' : '')).join(',')").catch(() => "")))).filter(Boolean).join(" | ") || "none"}`);
   await pressInTree(ctx, `${name} in the Files tree`, "[role=treeitem]", name, 20_000);
 }
 

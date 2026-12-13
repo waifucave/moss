@@ -49,6 +49,32 @@ function api(app: CreativeApp, status: DownloadStatus, fetch?: () => Promise<{ b
 
 describe("each panel shows 'Get the editor' until its pinned zip is on disk", () => {
   for (const app of [vector, pdf]) {
+    test(`${app.title}: while the download's status is unanswered the panel says Starting, with no button; once it answers absent the button appears; ready starts the editor`, async () => {
+      const a = api(app, { state: "absent", size: app.size });
+      let answer!: (s: DownloadStatus) => void;
+      (a.downloads as { status: unknown }).status = () => new Promise<DownloadStatus>((r) => (answer = r));
+      const editor = new StubEditor(app);
+      const { container } = render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePanel app={app} editor={editor} /></TestLayer>);
+      await act(() => settle());
+      expect(screen.queryByRole("button", { name: "Get the editor" })).toBeNull();
+      expect(screen.getByText(`Starting ${app.title}…`)).toBeTruthy();
+      expect(container.querySelector("[data-creative-panel]")?.getAttribute("data-creative-state")).toBe("download-checking");
+      await act(async () => { answer({ state: "absent", size: app.size }); await settle(); });
+      expect(screen.getByRole("button", { name: "Get the editor" })).toBeTruthy();
+      expect(container.querySelector("[data-creative-panel]")?.getAttribute("data-creative-state")).toBe("download-absent");
+    });
+    test(`${app.title}: a download that is already there never shows the button: checking goes straight to starting`, async () => {
+      const a = api(app, { state: "absent", size: app.size });
+      let answer!: (s: DownloadStatus) => void;
+      (a.downloads as { status: unknown }).status = () => new Promise<DownloadStatus>((r) => (answer = r));
+      const editor = new StubEditor(app);
+      render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePanel app={app} editor={editor} /></TestLayer>);
+      await act(() => settle());
+      expect(screen.queryByRole("button", { name: "Get the editor" })).toBeNull();
+      await act(async () => { answer({ state: "ready", size: app.size, base: `/_x/creative/${app.id}/` }); await settle(); });
+      expect(screen.queryByRole("button", { name: "Get the editor" })).toBeNull();
+      expect(editor.started).toEqual([`/_x/creative/${app.id}/`]);
+    });
     test(`${app.title}: the card with its size, source and credit; the press fetches; the editor then starts from the download's base`, async () => {
       let finish!: (v: { base: string }) => void;
       const a = api(app, { state: "absent", size: app.size }, () => new Promise((r) => (finish = r)));
