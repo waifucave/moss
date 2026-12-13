@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { builderEnv, builderIdentity, buildOsFor, devSigningIdentity, main as buildMain, NOTARIZE_ENV, SIGN_ONLY_OUT, signOnlyOutputs, TEST_BUILD_OUT, testBuildArtifacts, isMachO, machOFiles, nativeIdentifier, packedMachO, parseReleaseBuildArgs, releaseBuilderArgs, signingInputs, MOSS_APP_REQUIREMENT, MOSS_APP_DEV_SIGNED_REQUIREMENT } from "./build";
 import { checkoutCommit, dirtyEntries, pluginBunArtifacts, pluginsArtifacts, writePluginsAssets, tarballFilesOf,
   channelsServed, checkCoreFeed, checkUpdateInfo, codesignArgs, coreArtifacts, CORE_TARGET, expectedArtifacts, FEED, feedFile, formatUpdateInfo, identityTeam, installers,
-  notarizeArgs, parseCodesignDisplay, parseUpdateInfo, refreshEntry, RESOURCE_BINARIES, sha512Base64, signatureProblems, codesignDevArgs, teamRequirement,
+  notarizeArgs, notarizeStep, notaryFailureLines, notaryLogArgs, NOTARY_WAIT, readNotaryLog, readNotarySubmit, electronNotaryFailure, firstJsonObject, parseCodesignDisplay, parseUpdateInfo, refreshEntry, RESOURCE_BINARIES, sha512Base64, signatureProblems, codesignDevArgs, teamRequirement,
   writeCoreAssets, writeServedCopies, authenticodeCommand, authenticodeProblems, buildCommitFile, parseEntitlementKeys, SIGN_ONLY_LABEL, signOnlyCommitProblem, testBuildCommitProblem, writeBuildCommit,
 } from "./lib";
 import { asarFiles, TEST_BUILD_LABEL, TEST_BUILD_SENTINEL } from "../test-build";
@@ -195,7 +195,83 @@ describe("macOS signing", () => {
     expect(codesignArgs("x/moss-core", "ID", core.identifier, core.entitlements, { restrict: core.restrict })).toEqual(
       ["codesign", "--force", "--sign", "ID", "--options", "runtime,restrict", "--timestamp", "--identifier", "com.waifucave.moss.core", "--entitlements", "scripts/moss-core.entitlements", "x/moss-core"]);
     expect(codesignArgs("x/moss-link", "ID", link.identifier, link.entitlements)).not.toContain("--entitlements");
-    expect(notarizeArgs("C.dmg", "moss-notary")).toEqual(["xcrun", "notarytool", "submit", "C.dmg", "--keychain-profile", "moss-notary", "--wait"]);
+    expect(notarizeArgs("C.dmg", "moss-notary")).toEqual(["xcrun", "notarytool", "submit", "C.dmg", "--keychain-profile", "moss-notary", "--wait", "--timeout", NOTARY_WAIT, "--output-format", "json"]);
+  });
+
+  // The notary's verdict is read from notarytool's JSON, never from its exit status alone (an Invalid answer can exit 0).
+  // Stubs only: nothing here reaches notarytool, Apple or a keychain.
+  const ID = "2efe2717-52ef-43a5-96dc-0797e4ca1041";
+  const REFUSED_LOG = `{
+  "logFormatVersion": 1,
+  "jobId": "${ID}",
+  "status": "Invalid",
+  "statusSummary": "Archive contains critical validation errors",
+  "issues": [
+    { "severity": "error", "code": null, "path": "MOSS-1.0.0.dmg/MOSS.app/Contents/Resources/plugins/moss/plugins/opensky/helper/OpenSky Helper.app/Contents/MacOS/opensky-helper", "message": "The signature does not include a secure timestamp.", "docUrl": null, "architecture": "arm64" },
+    { "severity": "error", "code": null, "path": "MOSS-1.0.0.dmg/MOSS.app/Contents/Resources/plugins/moss/plugins/opensky/helper/OpenSky Helper.app/Contents/MacOS/opensky-helper", "message": "The signature does not include a secure timestamp.", "docUrl": null, "architecture": "arm64" }
+  ],
+  "ticketContents": null
+}`;
+
+  test("notarytool's answer: accepted, refused, still queued at the wait's end, a dropped network, or a failure before any answer", () => {
+    expect(readNotarySubmit(0, `{"id":"${ID}","status":"Accepted","message":"Processing complete"}`)).toEqual({ kind: "accepted", id: ID });
+    // A line before the JSON (a warning) is read past; an Invalid answer is a refusal whatever the exit status.
+    expect(readNotarySubmit(0, `Conducting pre-submission checks…\n{"id":"${ID}","status":"Invalid","message":"Processing complete"}`)).toEqual({ kind: "refused", id: ID, status: "Invalid" });
+    expect(readNotarySubmit(1, `{"id":"${ID}","status":"Invalid","message":"Processing complete"}`)).toEqual({ kind: "refused", id: ID, status: "Invalid" });
+    expect(readNotarySubmit(0, `{"id":"${ID}","status":"In Progress","message":"Timeout reached"}`)).toEqual({ kind: "unfinished", id: ID, status: "In Progress" });
+    expect(readNotarySubmit(1, "Error: The operation couldn’t be completed. (NSURLErrorDomain error -1009.)")).toEqual({ kind: "network", detail: "Error: The operation couldn’t be completed. (NSURLErrorDomain error -1009.)" });
+    expect(readNotarySubmit(1, "Error: The network connection was lost.").kind).toBe("network");
+    expect(readNotarySubmit(1, "Error: HTTP status code: 403. A required agreement is missing or has expired.")).toEqual({ kind: "failed", detail: "Error: HTTP status code: 403. A required agreement is missing or has expired." });
+    // An Accepted answer with a failing exit is not taken as accepted.
+    expect(readNotarySubmit(1, `{"id":"${ID}","status":"Accepted"}`).kind).toBe("failed");
+  });
+
+  test("a refused submission: the build fetches its log and names each file the notary refused, once; the other verdicts are plain lines", () => {
+    const calls: string[][] = [];
+    const exec = (answer: string) => (cmd: readonly string[]) => {
+      calls.push([...cmd]);
+      return cmd[2] === "log" ? { status: 0, out: REFUSED_LOG } : { status: 0, out: answer };
+    };
+    const refused = notarizeStep("MOSS's dmg", "MOSS-1.0.0.dmg", "norma-notary", exec(`{"id":"${ID}","status":"Invalid","message":"Processing complete"}`));
+    expect(calls).toEqual([notarizeArgs("MOSS-1.0.0.dmg", "norma-notary"), notaryLogArgs(ID, "norma-notary")]);
+    expect(notaryLogArgs(ID, "norma-notary")).toEqual(["xcrun", "notarytool", "log", ID, "--keychain-profile", "norma-notary"]);
+    expect(refused).toEqual({ ok: false, lines: [
+      `notarize MOSS's dmg: the notary answered Invalid (submission ${ID}): Archive contains critical validation errors`,
+      "  error: MOSS-1.0.0.dmg/MOSS.app/Contents/Resources/plugins/moss/plugins/opensky/helper/OpenSky Helper.app/Contents/MacOS/opensky-helper: The signature does not include a secure timestamp.",
+    ] });
+    // Accepted: no log is fetched.
+    calls.length = 0;
+    expect(notarizeStep("MOSS's dmg", "MOSS-1.0.0.dmg", "norma-notary", exec(`{"id":"${ID}","status":"Accepted"}`))).toEqual({ ok: true, id: ID });
+    expect(calls).toHaveLength(1);
+    // A dropped network, no answer in time, a 403: a plain line each, and no log fetched.
+    calls.length = 0;
+    const net = notarizeStep("MOSS's dmg", "MOSS-1.0.0.dmg", "norma-notary", (cmd) => { calls.push([...cmd]); return { status: 1, out: "Error: The Internet connection appears to be offline." }; });
+    expect(net).toEqual({ ok: false, lines: ["notarize MOSS's dmg: the network dropped during the submission (Error: The Internet connection appears to be offline.): nothing was published; run it again once online"] });
+    expect(calls).toHaveLength(1);
+    expect(notarizeStep("x", "x.dmg", "p", exec(`{"id":"${ID}","status":"In Progress"}`))).toEqual({ ok: false, lines: [`notarize x: no answer within ${NOTARY_WAIT} (submission ${ID}, still In Progress): stopped here; Apple goes on with it, and a new run submits again`] });
+    const denied = notarizeStep("x", "x.dmg", "p", () => ({ status: 1, out: "Error: HTTP status code: 403. A required agreement is missing or has expired." }));
+    expect(denied.ok === false && denied.lines[0]).toContain("developer.apple.com/account");
+    // A log with no issue says so, and how to read it whole.
+    expect(notaryFailureLines("x", { kind: "refused", id: ID, status: "Invalid" }, readNotaryLog("{}"))[1]).toContain(`xcrun notarytool log ${ID}`);
+    expect(readNotaryLog("not json")).toEqual({ files: [] });
+  });
+
+  test("electron-builder's own submission of an app: its error, read from a try's stamped log, gives the same lines", () => {
+    const stamped = (text: string) => text.split("\n").map((l) => `12:34:56 ${l}`).join("\n");
+    const refusedLog = stamped(`  • notarizing       appPath=out/dist/mac-arm64/MOSS.app
+  ⨯ Failed to notarize via notarytool
+
+{"id":"${ID}","status":"Invalid","message":"Processing complete"}
+
+Diagnostics from notarytool log: ${REFUSED_LOG}  failedTask=build`);
+    expect(electronNotaryFailure(refusedLog)).toEqual([
+      `notarize an app: the notary answered Invalid (submission ${ID}): Archive contains critical validation errors`,
+      "  error: MOSS-1.0.0.dmg/MOSS.app/Contents/Resources/plugins/moss/plugins/opensky/helper/OpenSky Helper.app/Contents/MacOS/opensky-helper: The signature does not include a secure timestamp.",
+    ]);
+    const offline = stamped("  ⨯ Failed to notarize via notarytool.  Failed with unexpected result: \n\nError: The Internet connection appears to be offline.");
+    expect(electronNotaryFailure(offline)).toEqual(["notarize an app: the network dropped during the submission (Error: The Internet connection appears to be offline.): nothing was published; run it again once online"]);
+    expect(electronNotaryFailure(stamped("  ⨯ cannot find module x"))).toBeUndefined();
+    expect(firstJsonObject("a { b } {\"k\": \"}\"}")).toEqual({ k: "}" });
   });
 
   test("codesign's report is read, and a signature notarization would refuse is named", () => {

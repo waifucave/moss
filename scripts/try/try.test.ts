@@ -4,8 +4,10 @@
 // rules a try runs under; the table is tested on run.ts's own output.
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { notaryFailureFromLog } from "./notary-failure";
 import { formatTable, parseRunTable, shownStatus } from "./table";
 
 const DIR = import.meta.dir;
@@ -29,6 +31,8 @@ describe("scripts/try", () => {
     }
   });
 
+  // run.sh never calls the notary itself: a notarized try goes through release/build.ts (--notarize), and the notary's
+  // answer is read by notary-failure.ts.
   test("no machine's own paths, no lane's scratch, nothing published, never `open`", () => {
     for (const f of ["run.sh", "verify.sh", "watch.sh"]) {
       const text = read(f);
@@ -64,6 +68,80 @@ describe("scripts/try", () => {
     // Every copy is unregistered and the script reports that none stays registered.
     expect(run).toContain("lsregister");
     expect(run).toContain("none of the try's copies registered with Launch Services");
+  });
+
+  // --plan runs nothing: it prints the plan the same variables drive, and exits before the lock, the checks or a build.
+  const plan = (...args: string[]) => spawnSync("bash", [join(DIR, "run.sh"), "HEAD", join(tmpdir(), "moss-try-plan-never-made"), ...args, "--plan"], { encoding: "utf8", env: { PATH: process.env.PATH ?? "/usr/bin:/bin" } });
+
+  test("run.sh --plan: the default try is sign-only; --notarize is the release's own build with the norma-notary profile, out/dist and the full verify", () => {
+    const sign = plan();
+    expect([sign.status, sign.stdout.trim().split("\n")]).toEqual([0, [
+      "plan: real build: release/build.ts --sign --no-notarize (sign-only; notary profile: none)",
+      "plan: artifacts: apps/desktop/out/sign-only; build log: build-sign-only.log",
+      "plan: verify: scripts/try/verify.sh <copy> <checkout> --sign-only",
+      "plan: test twin: yes; runs: 3; cold start: 5; upgrade pair: none",
+    ]]);
+    const notarized = plan("--notarize");
+    expect([notarized.status, notarized.stdout.trim().split("\n")]).toEqual([0, [
+      "plan: real build: release/build.ts --sign (notarized; notary profile: norma-notary)",
+      "plan: artifacts: apps/desktop/out/dist; build log: build-notarized.log",
+      "plan: verify: scripts/try/verify.sh <copy> <checkout>",
+      "plan: test twin: yes; runs: 3; cold start: 5; upgrade pair: none",
+    ]]);
+    // The quick install's build can be notarized too; --twin-only has no real build to notarize.
+    expect(plan("--notarize", "--build-only").stdout).toContain("plan: test twin: no; runs: 0; cold start: 0; upgrade pair: none");
+    const twin = plan("--notarize", "--twin-only");
+    expect([twin.status, twin.stderr]).toEqual([2, expect.stringContaining("usage:")]);
+    expect(plan("--twin-only").stdout).toContain("plan: real build: none (--twin-only), no verify");
+  });
+
+  test("run.sh --notarize: the profile's name reaches the real build alone; a failed build prints the notary's answer and stops; out/dist is the try's only when it was empty", () => {
+    const run = read("run.sh");
+    expect(run).toContain('notary=("APPLE_KEYCHAIN_PROFILE=$BUILD_NOTARY")');
+    expect(run).toMatch(/die "the \$REAL_KIND build failed \(\$REAL_LOG\)"/);
+    expect(run).toContain('[ "$NOTARIZE" = true ] && scripts/pinned-bun scripts/try/notary-failure.ts "$OUT/$REAL_LOG"');
+    // The real build's arguments and verify's mode come from the plan's variables.
+    expect(run).toContain('build "$OUT/$REAL_LOG" "${REAL_ARGS[@]}"');
+    expect(run).toContain('"$WORK/real" "$ROOT" ${VERIFY_ARGS[@]+"${VERIFY_ARGS[@]}"}');
+    // The twin's build and the upgrade pair's never get the profile.
+    expect(run.indexOf('BUILD_NOTARY=""\n  SO=')).toBeGreaterThan(run.indexOf('timed "real build'));
+    expect(run.indexOf('BUILD_NOTARY=""\n  SO=')).toBeLessThan(run.indexOf('timed "twin build'));
+    // An unpublished release in out/dist is never built over, and only the try's own out/dist goes at the end.
+    expect(run).toContain("an unpublished release may sit there");
+    expect(run.indexOf("OWN_DIST=true")).toBeLessThan(run.indexOf("trap cleanup EXIT"));
+    expect(run).toContain('if [ "$OWN_DIST" = true ]; then rm -rf "$DESKTOP/out/dist" "$MOSSOUT/dist"; fi');
+  });
+
+  test("notary-failure.ts: the notary's answer from a failed build's log (electron-builder's app submission and the build's dmg lines), nothing for another failure", () => {
+    const id = "2efe2717-52ef-43a5-96dc-0797e4ca1041";
+    const log = [
+      "12:00:01   ⨯ Failed to notarize via notarytool",
+      "12:00:01 ",
+      `12:00:01 {"id":"${id}","status":"Invalid","message":"Processing complete"}`,
+      "12:00:01 ",
+      "12:00:01 Diagnostics from notarytool log: {",
+      `12:00:01   "jobId": "${id}", "status": "Invalid", "statusSummary": "Archive contains critical validation errors",`,
+      '12:00:01   "issues": [{ "severity": "error", "path": "MOSS Code.zip/MOSS Code.app/Contents/Resources/daemon/moss-core", "message": "The binary is not signed." }]',
+      "12:00:01 }",
+      "12:00:09 release/build: notary: notarize MOSS's dmg: the network dropped during the submission (Error: The network connection was lost.): nothing was published; run it again once online",
+    ].join("\n");
+    expect(notaryFailureFromLog(log)).toEqual([
+      `notarize an app: the notary answered Invalid (submission ${id}): Archive contains critical validation errors`,
+      "  error: MOSS Code.zip/MOSS Code.app/Contents/Resources/daemon/moss-core: The binary is not signed.",
+      "notarize MOSS's dmg: the network dropped during the submission (Error: The network connection was lost.): nothing was published; run it again once online",
+    ]);
+    // The script itself, on a file: the lines under one heading; nothing at all when the build failed for another reason.
+    const dir = mkdtempSync(join(tmpdir(), "moss-notary-log-"));
+    try {
+      writeFileSync(join(dir, "refused.log"), log);
+      writeFileSync(join(dir, "other.log"), "12:00:01 release/build: the identity scan found a hit\n");
+      const refused = spawnSync(process.execPath, [join(DIR, "notary-failure.ts"), join(dir, "refused.log")], { encoding: "utf8" });
+      expect([refused.status, refused.stdout.split("\n")[0], refused.stdout]).toEqual([0, "try: the notary's answer:", expect.stringContaining("  error: MOSS Code.zip/MOSS Code.app/Contents/Resources/daemon/moss-core")]);
+      const other = spawnSync(process.execPath, [join(DIR, "notary-failure.ts"), join(dir, "other.log")], { encoding: "utf8" });
+      expect([other.status, other.stdout]).toEqual([0, ""]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("run.sh: the upgrade pair, from the previous try's commit, on the twins under the watchdog", () => {
