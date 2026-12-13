@@ -43,6 +43,16 @@
 // stills for everyone watching, with a brief gap and a new config frame; a link that goes back to a direct path changes nothing
 // until the next `screen.watch` after the viewers have gone.
 //
+// ## The two macOS grants (`screen.permissions`, `screen.ask`)
+//
+// On macOS the helper is the program "MOSS Screen" (`MOSS Screen.app`, identifier `com.waifucave.moss.screen`; the dev profile's is
+// `MOSS Screen Dev.app`, `.dev`), and it alone holds Screen Recording (viewing) and Accessibility (control): the engine and the apps
+// hold neither, and the same grant serves both apps. `screen.permissions` reads them and never raises a macOS prompt. `screen.ask`
+// asks macOS for them (its own prompts) and is the person's own press in a window (Settings, "Allow…"); nothing else asks. Both are
+// the app's own calls on its own engine (role `app`, `userOnly`) and are not on the remote list. A phone learns of a missing grant
+// in the words of `screen.displays`' `reason` (Screen Recording), the control stream's `notice` line (Accessibility) and a session's
+// `ended` message (macOS asking again, about once a month, whether to keep allowing viewing: someone has to click Allow on that computer).
+//
 // ## `screen.control` (both ways, input and cursor)
 //
 // After `screen.watch` the viewer opens `link.openStream("screen.control", "control", { stream })` to the computer, for a
@@ -148,6 +158,9 @@ export type ScreenInput = z.infer<typeof ScreenInput>;
 export const ScreenControlEvent = z.discriminatedUnion("ev", [
   z.object({ ev: z.literal("cursor"), x: z.number().finite(), y: z.number().finite(), shapeId: utf16(128) }),
   z.object({ ev: z.literal("cursorShape"), shapeId: utf16(128), /** The picture, base64 PNG. */ png: z.string().max(2 * 1024 * 1024), hotspot: z.object({ x: z.number().finite(), y: z.number().finite() }) }),
+  /** One plain line for the person at the viewer: sent once, when input arrives and the computer can't act on it (control needs
+   *  Accessibility for MOSS Screen, which that computer hasn't allowed; viewing works without it). A viewer that doesn't read it skips the line. */
+  z.object({ ev: z.literal("notice"), text: utf16(256) }),
 ]);
 export type ScreenControlEvent = z.infer<typeof ScreenControlEvent>;
 
@@ -187,6 +200,29 @@ export const SCREEN_LINK_METHODS = {
     name: "screen.stop", owner: "L", roles: ["remote", "peer"], noSessions: true,
     params: z.object({ stream: utf16(128, 1) }), result: Ok,
     doc: "Ends the calling device's own screen session.",
+  }),
+} as const;
+
+/** What `screen.permissions` and `screen.ask` answer. Where this computer has no helper, `available` is false and the `reason` says why. */
+const ScreenPermissionsResult = z.object({
+  available: z.boolean(),
+  reason: utf16(256).optional(),
+  /** MOSS Screen may capture the screen. */
+  screenRecording: z.boolean(),
+  /** MOSS Screen may post input. */
+  accessibility: z.boolean(),
+});
+
+export const SCREEN_PERMISSION_METHODS = {
+  screenPermissions: defineMethod({
+    name: "screen.permissions", owner: "L", roles: ["app"], userOnly: true,
+    params: z.object({}), result: ScreenPermissionsResult,
+    doc: "What macOS has granted MOSS Screen (Screen Recording, Accessibility). Reads only: it never raises a macOS prompt.",
+  }),
+  screenAsk: defineMethod({
+    name: "screen.ask", owner: "L", roles: ["app"], userOnly: true, windowOnly: true, noSessions: true,
+    params: z.object({}), result: ScreenPermissionsResult,
+    doc: "The person pressed Allow…: asks macOS for Screen Recording and Accessibility for MOSS Screen (its own prompts), then answers as `screen.permissions` does. Nothing else asks.",
   }),
 } as const;
 
@@ -291,5 +327,5 @@ export const SCREEN_EVENTS = {
   }),
 } as const;
 
-/** The area's methods: the three another device calls on this computer, and the three the app calls on its own engine. */
-export const SCREEN_METHODS = { ...SCREEN_LINK_METHODS, ...SCREEN_REMOTE_METHODS, ...STREAM_DOOR_METHODS } as const;
+/** The area's methods: the three another device calls on this computer, the three the app calls on its own engine to watch another computer, the two it calls for the grants, and the stream doors. */
+export const SCREEN_METHODS = { ...SCREEN_LINK_METHODS, ...SCREEN_REMOTE_METHODS, ...SCREEN_PERMISSION_METHODS, ...STREAM_DOOR_METHODS } as const;

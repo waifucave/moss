@@ -5,7 +5,8 @@
 //
 //   bun packages/core/test/screen/real-helper.row.ts <path to moss-screen>
 import { ScreenHost } from "../../src/screen";
-import { spawnHelperProcess } from "../../src/screen/process";
+import { SCREEN_RECORDING_OFF } from "../../src/screen/permissions";
+import { spawnProcess } from "../../src/screen/process";
 import { encodeScreenAck } from "../../src/screen/ack";
 import { FakeTransport } from "./fakes";
 
@@ -35,16 +36,36 @@ const check = (name: string, ok: boolean): void => {
 const VIEWER = "v".repeat(32);
 const transport = new FakeTransport();
 const host = new ScreenHost({
-  helper: { spawn: (io) => spawnHelperProcess(binary, io) },
+  // The plain helper as a child of this process (the runner's own responsibility): the stand-in start. The app's own start, through
+  // the trampoline, is `app-helper.row.ts`.
+  helper: { spawn: (io) => spawnProcess([binary], io) },
   transport,
   tuning: { idleMs: 1000 },
   log: (line) => console.log(`[screen] ${runner} log ${line}`),
 });
 
 try {
+  // What the helper says is allowed (read only: nothing here ever asks). A runner whose helper may capture runs the rows below;
+  // one whose helper may not is refused in words, and the capture rows are left out: both are right, so neither fails the job.
+  const grants = await host.permissions();
+  row("engine_permissions_available", grants.available);
+  row("engine_screen_recording", grants.screenRecording);
+  row("engine_accessibility", grants.accessibility);
+  check("engine_permissions_answered", grants.available);
   const listed = await host.displays();
   row("engine_displays", listed.displays.length);
   if (listed.reason !== undefined) row("engine_displays_reason", listed.reason);
+  if (!grants.screenRecording) {
+    check("engine_displays_refused_in_words", listed.displays.length === 0 && listed.reason === SCREEN_RECORDING_OFF);
+    const refused = await host.watch({ device: VIEWER, display: 1 }).then(() => undefined, (e: unknown) => (e instanceof Error ? e.message : String(e)));
+    check("engine_watch_refused_in_words", refused === SCREEN_RECORDING_OFF);
+    check("engine_no_session_after_refusal", host.sessions().length === 0);
+    row("engine_capture_rows", "left out: this helper may not capture here");
+    host.close();
+    await sleep(300);
+    row("engine_result", failed ? "fail" : "pass");
+    process.exit(failed ? 1 : 0);
+  }
   check("engine_has_display", listed.displays.length > 0);
   const display = listed.displays.find((d) => d.main) ?? listed.displays[0];
   if (display === undefined) throw new Error("no display to watch");

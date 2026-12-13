@@ -26,6 +26,7 @@ import type { Link, LinkStream, LinkTransport } from "../contracts/link-transpor
 import { decodeStreamFrame, encodeStreamFrame } from "../browser/stream";
 import { ScreenAckReader } from "./ack";
 import { DEFAULT_HELPER_TIMEOUTS, HelperClient, type HelperTimeouts, type SpawnHelper } from "./helper";
+import { ACCESSIBILITY_OFF, PERMISSION_STOPPED, SCREEN_RECORDING_OFF, type ScreenGrants, type ScreenPermissionsAnswer } from "./permissions";
 import { FRAME_KIND, peekFrame, type FrameHead } from "./wire";
 
 export type ScreenErrorCode = "unavailable" | "no_display" | "busy" | "offline" | "failed" | "not_found" | "closed";
@@ -151,6 +152,8 @@ interface Control {
   buttons: Map<string, { x: number; y: number }>;
   keys: Map<number, string[] | undefined>;
   ignored: number;
+  /** The one line that says control needs Accessibility has been written to this stream. */
+  noticed: boolean;
 }
 
 interface Viewer {
@@ -248,6 +251,8 @@ export class ScreenHost {
   private readonly offWatch: () => void;
   private readonly offDevices: (() => void) | undefined;
   private helperErrors = 0;
+  /** The grants as the helper last said them (`undefined`: not asked yet, or a helper that doesn't report them). */
+  private grants: ScreenGrants | undefined;
 
   constructor(private readonly opts: ScreenHostOptions) {
     this.tuning = { ...DEFAULT_SCREEN_TUNING, ...opts.tuning };
@@ -275,12 +280,57 @@ export class ScreenHost {
     this.clearIdle();
     try {
       const helper = await this.ensureHelper();
+      // Screen Recording off: the list is empty, and says what to allow and where (a phone shows this reason as it is).
+      const grants = await this.readGrants(helper);
+      if (grants !== undefined && !grants.screenRecording) return { displays: [], reason: SCREEN_RECORDING_OFF };
       return { displays: await helper.displays() };
     } catch (e) {
       return { displays: [], reason: e instanceof Error ? e.message : "the screen helper didn't answer" };
     } finally {
       this.busy--;
       this.touch();
+    }
+  }
+
+  /** `screen.permissions`: what macOS has granted the helper (MOSS Screen). Reads only, never a prompt. */
+  permissions(): Promise<ScreenPermissionsAnswer> {
+    return this.grantsAnswer(false);
+  }
+
+  /** `screen.ask`: asks macOS for the grants (its own prompts) and answers as `permissions` does. Only for a person's own press. */
+  ask(): Promise<ScreenPermissionsAnswer> {
+    return this.grantsAnswer(true);
+  }
+
+  private async grantsAnswer(ask: boolean): Promise<ScreenPermissionsAnswer> {
+    const off = { screenRecording: false, accessibility: false };
+    const none = this.unavailable;
+    if (none !== undefined) return { available: false, reason: none, ...off };
+    this.busy++;
+    this.clearIdle();
+    try {
+      const helper = await this.ensureHelper();
+      if (!helper.knowsPermissions) return { available: false, reason: "this screen helper can't say what is allowed", ...off };
+      const grants = await (ask ? helper.ask() : helper.permissions());
+      if (this.helper === helper) this.grants = grants;
+      return { available: true, ...grants };
+    } catch (e) {
+      return { available: false, reason: e instanceof Error ? e.message : "the screen helper didn't answer", ...off };
+    } finally {
+      this.busy--;
+      this.touch();
+    }
+  }
+
+  /** The grants as `helper` says them now (kept for the control stream's Accessibility line); `undefined` for a helper that doesn't report them or doesn't answer. */
+  private async readGrants(helper: HelperClient): Promise<ScreenGrants | undefined> {
+    if (!helper.knowsPermissions) return undefined;
+    try {
+      const grants = await helper.permissions();
+      if (this.helper === helper) this.grants = grants;
+      return grants;
+    } catch {
+      return undefined;
     }
   }
 
@@ -316,7 +366,7 @@ export class ScreenHost {
     }
     const control: Control = {
       stream, backlog: 0, lines: new LineReader(SCREEN_CONTROL_LINE_MAX), offData: () => {}, offEnd: () => {},
-      buttons: new Map(), keys: new Map(), ignored: 0,
+      buttons: new Map(), keys: new Map(), ignored: 0, noticed: false,
     };
     v.control = control;
     control.offData = stream.onData((bytes) => this.onControlData(v, control, bytes));
@@ -375,6 +425,11 @@ export class ScreenHost {
     if (same !== undefined && same.live) return answerOf(same);
     const helper = await this.ensureHelper();
     this.clearIdle();
+    const grants = await this.readGrants(helper);
+    if (grants !== undefined && !grants.screenRecording) {
+      this.touch();
+      throw new ScreenError("unavailable", SCREEN_RECORDING_OFF);
+    }
     const display = (await helper.displays()).find((d) => d.id === a.display);
     if (display === undefined) {
       this.touch();
@@ -547,6 +602,7 @@ export class ScreenHost {
     // release goes first, in `detachControl`; and a helper whose engine died lets go of what it holds itself, as it exits (the helper's
     // own `shutdown`).
     this.helper = undefined;
+    this.grants = undefined;
     this.shapes.clear();
     this.lastCursor = undefined;
     const cap = this.capture;
@@ -558,6 +614,12 @@ export class ScreenHost {
       case "stopped": {
         // A stream the helper replaced (a restart we asked for) is not an end.
         if (ev.reason === "restarted") return;
+        // macOS ended the capture because the permission was declined or is pending: the viewers are told in words, as a failure.
+        if (ev.reason === "permission") {
+          const gone = this.capture;
+          if (gone !== undefined) this.failCapture(gone, PERMISSION_STOPPED, "failed");
+          return;
+        }
         // One we asked for has no capture any more; one with a capture is the helper's own.
         const cap = this.capture;
         if (cap !== undefined) this.failCapture(cap, `the screen capture stopped${typeof ev.reason === "string" ? ` (${ev.reason})` : ""}`, ev.reason === "failed" ? "failed" : "stopped");
@@ -892,6 +954,14 @@ export class ScreenHost {
     const cap = this.capture;
     const helper = this.helper;
     if (cap === undefined || helper === undefined || !cap.viewers.has(v)) return;
+    // Viewing works without Accessibility, control doesn't: input is answered once with one plain line, and dropped.
+    if (this.grants?.accessibility === false) {
+      if (!c.noticed) {
+        c.noticed = true;
+        this.writeLine(c, JSON.stringify({ ev: "notice", text: ACCESSIBILITY_OFF } satisfies ScreenControlEvent));
+      }
+      return;
+    }
     const d = cap.display;
     const gx = (x: number): number => d.x + Math.min(Math.max(x, 0), Math.max(0, d.width - 1));
     const gy = (y: number): number => d.y + Math.min(Math.max(y, 0), Math.max(0, d.height - 1));

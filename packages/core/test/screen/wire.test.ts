@@ -189,15 +189,16 @@ describe("the helper's client", () => {
 });
 
 describe("where the helper is", () => {
-  test("it is beside the engine's own executable, its links resolved first, and nowhere else", () => {
-    expect(bundledScreenBinary("/app/moss-core", "darwin", (p) => p)).toBe("/app/moss-screen");
-    expect(bundledScreenBinary("/usr/local/bin/moss", "darwin", () => "/Applications/MOSS Code.app/Contents/Resources/daemon/moss-core")).toBe("/Applications/MOSS Code.app/Contents/Resources/daemon/moss-screen");
+  test("it is the executable of its app beside the engine's own executable, its links resolved first, and nowhere else", () => {
+    expect(bundledScreenBinary({ execPath: "/app/moss-core", platform: "darwin", profile: "dist", realpath: (p) => p })).toBe("/app/MOSS Screen.app/Contents/MacOS/moss-screen");
+    expect(bundledScreenBinary({ execPath: "/app/moss-core", platform: "darwin", profile: "dev", realpath: (p) => p })).toBe("/app/MOSS Screen Dev.app/Contents/MacOS/moss-screen");
+    expect(bundledScreenBinary({ execPath: "/usr/local/bin/moss", platform: "darwin", profile: "dist", realpath: () => "/Users/u/.moss/bin/daemon/moss-core" })).toBe("/Users/u/.moss/bin/daemon/MOSS Screen.app/Contents/MacOS/moss-screen");
     expect(screenBinaryName("win32")).toBe("moss-screen.exe");
   });
 
   test("a Mac with the helper beside the engine has it; without it, Windows and Linux say why they have none", () => {
-    expect("spawn" in screenHelperFor({ platform: "darwin", execPath: "/app/moss-core", realpath: (p) => p, exists: () => true })).toBe(true);
-    const missing = screenHelperFor({ platform: "darwin", execPath: "/app/bun", realpath: (p) => p, exists: () => false });
+    expect("spawn" in screenHelperFor({ platform: "darwin", execPath: "/app/moss-core", profile: "dist", realpath: (p) => p, exists: () => true })).toBe(true);
+    const missing = screenHelperFor({ platform: "darwin", execPath: "/app/bun", profile: "dist", realpath: (p) => p, exists: () => false });
     expect(missing).toEqual({ unavailable: "the screen helper isn't installed with this program" });
     expect(screenHelperFor({ platform: "win32" })).toEqual({ unavailable: "screen control isn't on Windows yet" });
     expect(screenHelperFor({ platform: "linux" })).toEqual({ unavailable: "screen control isn't on Linux yet" });

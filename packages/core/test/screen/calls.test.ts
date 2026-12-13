@@ -204,9 +204,9 @@ describe("who may call", () => {
 });
 
 describe("the daemon's mount", () => {
-  test("serves the three calls and the control stream, and its close takes them away and ends the helper", async () => {
+  test("serves the three calls, the app's two for the grants and the control stream, and its close takes them away and ends the helper", async () => {
     const s = setup();
-    expect(Object.keys(s.mounted.handlers).sort()).toEqual(["screen.displays", "screen.stop", "screen.watch"]);
+    expect(Object.keys(s.mounted.handlers).sort()).toEqual(["screen.ask", "screen.displays", "screen.permissions", "screen.stop", "screen.watch"]);
     expect(s.transport.hasHandler("screen.control")).toBe(true);
     const conn = await s.phone();
     await s.server.handle(conn, "screen.watch", { display: 1 });
