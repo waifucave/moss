@@ -159,36 +159,40 @@ describe("the shell's session list when the window opens before the core answers
     LISTING.delayMs = () => 5;
     try { await run(); } finally { LISTING.delayMs = real; }
   };
-  test("a window whose first listing and watch fail starts on the start page, and a session opened from the sidebar afterwards gets the coding panels and a title that arrives later", async () => {
+  test("a window whose first listing fails and whose watch opens late starts on the start page, and a session opened from the sidebar afterwards gets the coding panels and a title that arrive through the late-opened watch and the listing after it", async () => {
     await fast(async () => {
       let lists = 0;
       let opens = 0;
-      const listeners: ((v: SessionView) => void)[] = [];
+      let open!: () => void;
+      const gate = new Promise<void>((r) => { open = r; });
+      let deliver: ((v: SessionView) => void) | undefined;
+      const code = s("code-new", { kind: "coding", root: "home/Studio/projects/x", startedAt: 9 });
       await mount({ route: { route: "start", params: {} } }, [], SESSIONS, undefined, {}, {}, {
-        list: async () => { if (++lists === 1) throw new Error("not connected yet"); return []; },
+        // The first listing fails; the second answers before the watch is open; the one after the open has the session.
+        list: async () => { ++lists; if (lists === 1) throw new Error("not connected yet"); return lists >= 3 ? [code] : []; },
         watch: (l: (v: SessionView) => void) => {
-          const n = ++opens;
-          // The first watch could not open: it is dead, nothing it was handed is ever called, and it ends at once; the reopened one
-          // stays and delivers.
-          listeners.push(n === 1 ? () => undefined : l);
-          return Object.assign(() => undefined, { opened: Promise.resolve(), ended: n === 1 ? Promise.resolve("could not open") : new Promise<string>(() => undefined) });
+          opens++;
+          // The watch could not open at first: nothing it was handed is called until it opens (the SDK opens it again by itself).
+          deliver = (v) => { if (opened) l(v); };
+          let opened = false;
+          return Object.assign(() => undefined, { opened: gate.then(() => { opened = true; }), ended: new Promise<string>(() => undefined) });
         },
       });
       await act(() => wait(80));
       expect(document.querySelector('[class*="cl-new-session"]')).not.toBeNull();
-      // A coding session is started, then opened the way the sidebar does.
-      const code = s("code-new", { kind: "coding", root: "home/Studio/projects/x", startedAt: 9 });
-      await act(async () => listeners[listeners.length - 1]!(code));
-      // The sidebar's "go code" names code-1; this session is reached by id, as the sidebar's row does.
+      expect(lists).toBe(2);
+      await act(async () => { deliver!(s("lost", { kind: "coding", root: "home/Studio/projects/y", startedAt: 8 })); });
+      open();
+      await act(() => wait(40));
+      // The open settled after a listing had answered: the list was read again, and now holds the session.
+      expect(opens).toBe(1);
+      expect(lists).toBe(3);
       fireEvent.click(screen.getByRole("button", { name: "go new" }));
       await act(() => settle(20));
       expect(toggles()).toEqual(expect.arrayContaining(["Terminal"]));
       expect(title()).toBe("Untitled session");
-      await act(async () => listeners[listeners.length - 1]!({ ...code, title: "Named later" }));
+      await act(async () => deliver!({ ...code, title: "Named later" }));
       expect(title()).toBe("Named later");
-      // How: the watch was opened again and the list read again after the reopen.
-      expect(opens).toBe(2);
-      expect(lists).toBeGreaterThanOrEqual(3);
     });
   });
 

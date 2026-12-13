@@ -19,14 +19,14 @@ export function useLoad<T>(load: (() => Promise<T>) | undefined, deps: readonly 
   return value;
 }
 
-/** How a failed listing, and a watch that ended or could not open, are asked again: the tries in all, the wait before each,
- *  and how long a watch must have stayed open for its failures to be counted afresh (a seam for the unit). */
-export const LISTING = { tries: 5, delayMs: (attempt: number): number => 1_000 * 2 ** attempt, stableMs: 60_000 };
+/** How a failed listing is asked again: the tries in all and the wait before each (a seam for the unit). */
+export const LISTING = { tries: 5, delayMs: (attempt: number): number => 1_000 * 2 ** attempt };
 
 /** A list read once, then kept current by a watch that hands over one changed item at a time. A listing that fails is asked
- *  again (the list stays `undefined`, loading, until one answers; after the last failure it is empty); a watch that ends or
- *  could not open is opened again and the list is read once more after each reopen. What the watch delivered wins over an
- *  older listing. */
+ *  again (the list stays `undefined`, loading, until one answers; after the last failure it is empty). A watch the core could
+ *  not open at first (its plugin's connection was not up yet) is opened again by the SDK, which hands the values after that to
+ *  the same listener; what happened before it opened was not delivered, so when its open settles after a listing has answered,
+ *  the list is read once more. What the watch delivered wins over an older listing. */
 export function useLiveList<T>(
   load: (() => Promise<T[]>) | undefined,
   watch: ((listener: (item: T) => void, onRemoved?: (id: string) => void) => () => void) | undefined,
@@ -45,10 +45,11 @@ export function useLiveList<T>(
     };
     const watched: T[] = [];
     const merge = (listed: T[]): T[] => [...listed.map((x) => watched.find((w) => same(w, x)) ?? x), ...watched.filter((w) => !listed.some((x) => same(x, w)))];
-    // `retry`: the first listing is asked again when it fails; one after a reopen is asked once.
+    // `retry`: the first listing is asked again when it fails; the one after a late open is asked once.
+    let answered = false;
     const list = (attempt: number, retry: boolean): void => {
       load?.().then(
-        (v) => live && setItems(merge(v)),
+        (v) => { if (live) { answered = true; setItems(merge(v)); } },
         () => {
           if (!live) return;
           if (retry && attempt + 1 < LISTING.tries) later(LISTING.delayMs(attempt), () => list(attempt + 1, true));
@@ -57,33 +58,20 @@ export function useLiveList<T>(
       );
     };
     list(0, true);
-    let stop: (() => void) | undefined;
-    let failures = 0;
-    const open = (): void => {
-      if (!watch) return;
-      const mine = watch(
-        (item) => {
-          const at = watched.findIndex((w) => same(w, item));
-          if (at >= 0) watched[at] = item; else watched.push(item);
-          setItems((list) => (list ? (list.some((x) => same(x, item)) ? list.map((x) => (same(x, item) ? item : x)) : [...list, item]) : list));
-        },
-        idOf === undefined ? undefined : (id) => {
-          for (let i = watched.length - 1; i >= 0; i--) if (idOf(watched[i]!) === id) watched.splice(i, 1);
-          setItems((list) => list?.filter((x) => idOf(x) !== id));
-        },
-      );
-      stop = mine;
-      // The core's watch carries `ended` (a test's plain function has none): it settles when the watch ends or could not open.
-      const ended = (mine as { ended?: Promise<string> }).ended;
-      const openedAt = Date.now();
-      void ended?.then(() => {
-        if (!live || stop !== mine) return;
-        if (Date.now() - openedAt >= LISTING.stableMs) failures = 0;
-        if (failures >= LISTING.tries) return;
-        later(LISTING.delayMs(failures++), () => { open(); list(0, false); });
-      });
-    };
-    open();
+    const stop = watch?.(
+      (item) => {
+        const at = watched.findIndex((w) => same(w, item));
+        if (at >= 0) watched[at] = item; else watched.push(item);
+        setItems((list) => (list ? (list.some((x) => same(x, item)) ? list.map((x) => (same(x, item) ? item : x)) : [...list, item]) : list));
+      },
+      idOf === undefined ? undefined : (id) => {
+        for (let i = watched.length - 1; i >= 0; i--) if (idOf(watched[i]!) === id) watched.splice(i, 1);
+        setItems((list) => list?.filter((x) => idOf(x) !== id));
+      },
+    );
+    // The core's watch carries `opened` (a test's plain function has none): it settles once the watch is open, which may be
+    // after a listing answered (the SDK opened it on a retry): list again then; before one answered, that listing is the read.
+    void (stop as { opened?: Promise<void> } | undefined)?.opened?.then(() => { if (live && answered) list(0, false); }, () => undefined);
     return () => {
       live = false;
       for (const t of timers) clearTimeout(t);

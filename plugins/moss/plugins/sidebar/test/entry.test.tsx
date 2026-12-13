@@ -220,26 +220,31 @@ describe("the sidebar lists its sessions again when the first listing fails", ()
     } finally { LISTING.delayMs = real; }
   });
 
-  test("a watch that could not open is opened again, and a title it delivers shows on the row", async () => {
+  test("a watch that opens late: the sessions are listed again when its open settles, and a title it delivers shows on the row", async () => {
     quiet();
     const real = LISTING.delayMs;
     LISTING.delayMs = () => 5;
     try {
-      let opens = 0;
       let lists = 0;
-      const listeners: ((v: SessionView) => void)[] = [];
+      let open!: () => void;
+      const gate = new Promise<void>((r) => { open = r; });
+      let opened = false;
+      let deliver: ((v: SessionView) => void) | undefined;
       await mount(undefined, {
         list: async () => { lists++; return SESSIONS; },
         watch: (l) => {
-          listeners.push(l);
-          return Object.assign(() => undefined, { opened: Promise.resolve(), ended: ++opens === 1 ? Promise.resolve("could not open") : new Promise<string>(() => undefined) });
+          // Nothing it is handed is called until it opens (the SDK opens it again by itself).
+          deliver = (v) => { if (opened) l(v); };
+          return Object.assign(() => undefined, { opened: gate.then(() => { opened = true; }), ended: new Promise<string>(() => undefined) });
         },
       });
-      await act(() => wait(60));
-      expect(opens).toBe(2);
+      await act(() => wait(20));
+      expect(lists).toBe(1);
+      open();
+      await act(() => wait(20));
       expect(lists).toBe(2);
-      await act(async () => listeners[listeners.length - 1]!(s("code-1", { kind: "coding", root: "home/Studio/projects/moss", title: "Named by the reopened watch" })));
-      expect(screen.getByText("Named by the reopened watch")).toBeTruthy();
+      await act(async () => deliver!(s("code-1", { kind: "coding", root: "home/Studio/projects/moss", title: "Named by the late watch" })));
+      expect(screen.getByText("Named by the late watch")).toBeTruthy();
     } finally { LISTING.delayMs = real; }
   });
 });

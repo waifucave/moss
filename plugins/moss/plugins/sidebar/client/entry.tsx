@@ -100,7 +100,7 @@ const folderName = (path: string) => path.split("/").filter(Boolean).pop() ?? pa
 const GLYPHS: Record<string, AppGlyph> = { archive: "archive", usage: "chart", browser: "globe", plugins: "grid" };
 
 /** How the sessions listing is asked again when it fails: its tries in all and the wait before each (a seam for the unit). */
-export const LISTING = { tries: 5, delayMs: (attempt: number): number => 1_000 * 2 ** attempt, stableMs: 60_000 };
+export const LISTING = { tries: 5, delayMs: (attempt: number): number => 1_000 * 2 ** attempt };
 
 export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const api = usePluginApi();
@@ -144,12 +144,13 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     // the next listing, and a listing never brings back one it does not hold.)
     const watched = new Map<string, SessionView>();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let answered = false;
     // A listing that fails (the engine busy at the window's first paint) is asked again, 5 tries in all, instead of leaving the list empty.
     const load = (attempt: number): void => {
       const asked = api.sessions?.list?.();
       if (asked === undefined) return;
       asked.then(
-        (listed) => { if (live) setSessions([...listed.map((x) => watched.get(x.id) ?? x), ...[...watched.values()].filter((w) => !listed.some((x) => x.id === w.id))]); },
+        (listed) => { if (live) { answered = true; setSessions([...listed.map((x) => watched.get(x.id) ?? x), ...[...watched.values()].filter((w) => !listed.some((x) => x.id === w.id))]); } },
         (err: unknown) => {
           console.warn(`sidebar: the sessions listing failed (attempt ${attempt + 1} of ${LISTING.tries}): ${err instanceof Error ? err.message : String(err)}`);
           if (live && attempt + 1 < LISTING.tries) timer = setTimeout(() => { if (live) load(attempt + 1); }, LISTING.delayMs(attempt));
@@ -158,37 +159,17 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     };
     load(0);
     // A session started outside the window (the CLI, another window, a bot's coding task) or changed anywhere shows
-    // without a remount (`sessions.watch`, code sessions only). A watch that ends or could not open (the core's watch carries
-    // `ended`) is opened again, after a wait, and the sessions are listed once more after each reopen.
-    let stop: (() => void) | undefined;
-    let failures = 0;
-    const reopenTimers = new Set<ReturnType<typeof setTimeout>>();
-    const openWatch = (): void => {
-      const mine = api.sessions?.watch?.((v: SessionView) => {
-        watched.set(v.id, v);
-        setSessions((list) => (list.some((x) => x.id === v.id) ? list.map((x) => (x.id === v.id ? v : x)) : [...list, v]));
-      });
-      stop = mine;
-      const openedAt = Date.now();
-      void (mine as { ended?: Promise<string> } | undefined)?.ended?.then(() => {
-        if (!live || stop !== mine) return;
-        if (Date.now() - openedAt >= LISTING.stableMs) failures = 0;
-        if (failures >= LISTING.tries) return;
-        const t = setTimeout(() => { reopenTimers.delete(t); if (live) { openWatch(); relist(); } }, LISTING.delayMs(failures++));
-        reopenTimers.add(t);
-      });
-    };
-    const relist = (): void => {
-      api.sessions?.list?.().then(
-        (listed) => { if (live) setSessions([...listed.map((x) => watched.get(x.id) ?? x), ...[...watched.values()].filter((w) => !listed.some((x) => x.id === w.id))]); },
-        () => undefined,
-      );
-    };
-    openWatch();
+    // without a remount (`sessions.watch`, code sessions only). A watch the core could not open at first (its plugin's connection
+    // was not up yet) is opened again by the SDK, which hands the values after that to this listener; what happened before it
+    // opened was not delivered, so when its open settles after a listing has answered, the sessions are listed once more.
+    const stop = api.sessions?.watch?.((v: SessionView) => {
+      watched.set(v.id, v);
+      setSessions((list) => (list.some((x) => x.id === v.id) ? list.map((x) => (x.id === v.id ? v : x)) : [...list, v]));
+    });
+    void (stop as { opened?: Promise<void> } | undefined)?.opened?.then(() => { if (live && answered) load(0); }, () => undefined);
     return () => {
       live = false;
       if (timer !== undefined) clearTimeout(timer);
-      for (const t of reopenTimers) clearTimeout(t);
       stop?.();
       stopComputers?.();
     };
