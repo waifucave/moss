@@ -132,6 +132,9 @@ interface ScreenConfig {
    *  button acts only on the person's own input, which the page itself can't make): the screen then shows what the real conversation
    *  does with the refusal the world gives. Named on the screen's holder as `data-press-choice`. */
   pressChoice?: string;
+  /** The name of a bar button that opens a menu (a plugin's, or Other panels): the picture-taker presses it with a real click before the shots, so the
+   *  screen shows the menu open (a menu is the person's to open; the page can't press anything itself). Named on the holder as `data-press-open`. */
+  pressOpen?: string;
 }
 
 const CODE_TAB = { route: "agent", params: { session: "session-panels" } };
@@ -160,7 +163,7 @@ function Screen({ config }: { config: ScreenConfig }) {
     return () => { if (timer !== undefined) clearTimeout(timer); if (press !== undefined) clearTimeout(press); };
   }, [config.pressSend]);
   return (
-    <div ref={holder} style={{ display: "contents" }} {...(config.pressChoice !== undefined ? { "data-press-choice": config.pressChoice } : {})}>
+    <div ref={holder} style={{ display: "contents" }} {...(config.pressChoice !== undefined ? { "data-press-choice": config.pressChoice } : {})} {...(config.pressOpen !== undefined ? { "data-press-open": config.pressOpen } : {})}>
       <TestLayer runtime={runtime}>
         <Spot name="app.root" props={{ translucent: true, start: config.start }} />
       </TestLayer>
@@ -286,6 +289,30 @@ const M2: { id: string; title: string; notes: string; config: ScreenConfig }[] =
   },
 ];
 
+// The panels plugins add, as the real plugins list them on a coding tab: ten panels from seven plugins (Office 3, Creative 2, five with one).
+const PanelStub: EntryComponent = () => <div style={{ padding: 16 }}>A plugin's panel</div>;
+const addedPanels = (pluginId: string, pluginName: string, panels: [key: string, title: string][]): NonNullable<WorldOptions["extra"]>[number] => ({
+  pluginId,
+  components: { PanelStub },
+  entries: panels.map(([key, title]) => ({ id: `panel-${key}`, key, spot: "panel", component: "PanelStub", pluginName, fields: { title }, when: { session: ["coding"] } })),
+});
+const OWN_PANEL_PLUGINS = [
+  addedPanels("office", "Office", [["documents", "Documents"], ["sheets", "Sheets"], ["slides", "Slides"]]),
+  addedPanels("creative", "Creative", [["vector", "Vector"], ["pdf", "PDF"]]),
+  addedPanels("mochi-maker", "Mochi Maker", [["mochi", "Mochi Maker"]]),
+  addedPanels("character", "Character", [["avatar", "Avatar"]]),
+  addedPanels("screen-view", "Screen View", [["screen", "Screen"]]),
+  addedPanels("scene", "Scene", [["scene", "3D"]]),
+  addedPanels("vscode", "MOSS Editor", [["editor", "MOSS Editor"]]),
+];
+const ownPanels = (pressOpen?: string): ScreenConfig => ({ start: { route: CODE_TAB, panels: [] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, extra: OWN_PANEL_PLUGINS }, ...(pressOpen !== undefined ? { pressOpen } : {}) });
+/** The title bar's buttons for added panels: narrow (some plugins in Other panels), wide (all fit), and the Office menu open. */
+const PANEL_BAR: { id: string; title: string; notes: string; width: number; height: number; config: ScreenConfig }[] = [
+  { id: "own-panels-900", title: "Plugins' panel buttons, a narrow window", notes: "A coding tab with ten added panels from seven plugins (Office 3, Creative 2, five with one): one button per plugin; those that don't fit the bar go into the Other panels button.", width: 900, height: 700, config: ownPanels() },
+  { id: "own-panels-1440", title: "Plugins' panel buttons, a wide window", notes: "The same ten panels in a wide window: every plugin has its button.", width: 1440, height: 900, config: ownPanels() },
+  { id: "own-panels-menu-1440", title: "Plugins' panel buttons, the Office menu open", notes: "A plugin with several panels opens a menu of them from its one button.", width: 1440, height: 900, config: ownPanels("Office") },
+];
+
 export const screenStories: Story[] = [
   ...SCREENS.flatMap((s) =>
     SIZES.map((size) => ({
@@ -299,6 +326,7 @@ export const screenStories: Story[] = [
     })),
   ),
   ...OWNER.map((s) => ({ id: `screen/${s.id}-1512`, title: `${s.title} (1512 × 950)`, notes: s.notes, width: 1512, height: 950, desktop: true, render: () => <Screen config={s.config} /> })),
+  ...PANEL_BAR.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, render: () => <Screen config={s.config} /> })),
   ...M2.map((s) => ({ id: `screen/${s.id}-1440`, title: `${s.title} (1440 × 900)`, notes: s.notes, width: 1440, height: 900, desktop: true, render: () => <Screen config={s.config} /> })),
 ];
 
