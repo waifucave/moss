@@ -108,6 +108,8 @@ describe("scripts/try", () => {
     expect(run.indexOf('BUILD_NOTARY=""\n  SO=')).toBeLessThan(run.indexOf('timed "twin build'));
     // An unpublished release in out/dist is never built over, and only the try's own out/dist goes at the end.
     expect(run).toContain("an unpublished release may sit there");
+    // Contents only: an empty or missing out/dist is no reason to refuse.
+    expect(run).toContain('find "$DESKTOP/out/dist" "$MOSSOUT/dist" -mindepth 1 -maxdepth 1');
     expect(run.indexOf("OWN_DIST=true")).toBeLessThan(run.indexOf("trap cleanup EXIT"));
     expect(run).toContain('if [ "$OWN_DIST" = true ]; then rm -rf "$DESKTOP/out/dist" "$MOSSOUT/dist"; fi');
   });

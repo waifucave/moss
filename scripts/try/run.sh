@@ -13,6 +13,8 @@
 #      before (the build empties it first, and an unpublished release may sit there) and is removed at the end. When the
 #      notary refuses a submission, the build stops and the try prints the files the notary's log names
 #      (scripts/try/notary-failure.ts); a dropped network or no answer in time is a plain line; the try stops there.
+#      The dmgs' submissions (release/build.ts) wait an hour at most; each app's own, electron-builder's, waits with no
+#      limit it lets us set: a queue that never answers is stopped by hand (Ctrl-C), and nothing has been published.
 #   2. its static checks (scripts/try/verify.sh --sign-only, on a copy; with --notarize the full checks: Gatekeeper's
 #      verdict and the staples) into <out>/verify.txt.
 #   3. the test twin: the same commit as `release/build.ts --test-build` (apps/desktop/out/test-build): both apps.
@@ -168,7 +170,8 @@ cleanup() {
 }
 OWN_DIST=false
 if [ "$NOTARIZE" = true ]; then
-  [ -z "$(ls -A "$DESKTOP/out/dist" "$MOSSOUT/dist" 2>/dev/null)" ] || die "apps/desktop/out/dist or apps/moss/out/dist isn't empty: a notarized try builds there and the build empties it first (an unpublished release may sit there)"
+  # Anything inside either (an empty or missing folder is nothing to keep; `find` lists contents only, never a header).
+  [ -z "$(find "$DESKTOP/out/dist" "$MOSSOUT/dist" -mindepth 1 -maxdepth 1 2>/dev/null | head -1)" ] || die "apps/desktop/out/dist or apps/moss/out/dist isn't empty: a notarized try builds there and the build empties it first (an unpublished release may sit there)"
   OWN_DIST=true
 fi
 trap cleanup EXIT
