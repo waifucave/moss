@@ -24,7 +24,15 @@ use std::time::{Duration, Instant};
 /// Said when Windows shows its secure desktop (the lock screen, a UAC prompt) or changes the display mode.
 pub const LOCKED_LINE: &str = "this computer is locked or showing a Windows security prompt; the view comes back when it closes";
 /// Said when there is no H.264 encoder and the screen goes as still pictures.
-pub const NO_H264_LINE: &str = "this computer has no H.264 video encoder (Windows N editions need Microsoft's Media Feature Pack), so the screen is sent as still pictures";
+pub const NO_H264_LINE: &str = "this Windows has no H.264 video encoder (an N edition without the Media Feature Pack); install the Media Feature Pack for smooth video";
+/// Said when an encoder exists but would not start.
+pub const ENCODER_FAILED_LINE: &str = "the H.264 video encoder could not start, so the screen is sent as still pictures";
+/// Said when a display change leaves the encoder unable to follow.
+pub const RESIZE_FAILED_LINE: &str = "the display changed size and the encoder could not follow it";
+
+/// Every sentence the helper sends as a notice or as the ready's video note. All are the helper's own fixed text, none longer
+/// than the engine accepts (200 characters).
+pub const FIXED_SENTENCES: [&str; 5] = [LOCKED_LINE, NO_H264_LINE, ENCODER_FAILED_LINE, RESIZE_FAILED_LINE, crate::injector::REFUSED];
 
 /// What the engine never passes: switches for the CI harness.
 #[derive(Debug, Clone, Copy, Default)]
@@ -61,6 +69,12 @@ impl Out {
         if let Some(b) = ev.to_wire() {
             self.bytes(&b);
         }
+    }
+
+    /// A line for the person (the `notice` event) and the same line in the log (an `error` event).
+    fn notice(&mut self, text: &str) {
+        self.event(&Notice::event(text));
+        self.event(&ErrorMessage::event(text));
     }
 
     fn error(&mut self, message: &str) {
@@ -111,6 +125,8 @@ struct Helper {
     injector: Injector<WinInput>,
     stream: Option<Stream>,
     refused_at: Option<Instant>,
+    /// The administrator-window line has been sent in this watch.
+    refused_said: bool,
 }
 
 impl Helper {
@@ -129,7 +145,10 @@ impl Helper {
                 let list = if self.opts.no_h264 { Vec::new() } else { encoder::list() };
                 self.out.event(&Event::Encoders(EncoderList::new(list)));
             }
-            Op::Start(start) => self.start(&start),
+            Op::Start(start) => {
+                self.refused_said = false;
+                self.start(&start)
+            }
             Op::Stop => {
                 self.stop(StopReason::Requested);
                 self.release_inputs();
@@ -160,7 +179,12 @@ impl Helper {
                 if let Err(why) = self.injector.handle(&input) {
                     // The same refusal over and over is said once every few seconds.
                     let quiet = self.refused_at.is_some_and(|t| t.elapsed() < Duration::from_secs(5));
-                    if !(quiet && why == crate::injector::REFUSED) {
+                    if why == crate::injector::REFUSED && !self.refused_said {
+                        // Once per watch the person is told; the log keeps the rest.
+                        self.refused_said = true;
+                        self.out.notice(&why);
+                        self.refused_at = Some(Instant::now());
+                    } else if !(quiet && why == crate::injector::REFUSED) {
                         self.out.error(&why);
                         self.refused_at = Some(Instant::now());
                     }
@@ -211,7 +235,7 @@ impl Helper {
         let mut hardware = false;
         if want_video {
             if self.opts.no_h264 {
-                self.out.error(NO_H264_LINE);
+                self.out.notice(NO_H264_LINE);
             } else {
                 match H264Encoder::open(out_size.0, out_size.1, fps, op.max_kbps, op.encoder_id.as_deref(), true) {
                     Ok(e) => {
@@ -219,8 +243,11 @@ impl Helper {
                         hardware = e.info().hardware;
                         video_mode = Some(Mode::Video(Box::new(e)));
                     }
-                    Err(OpenError::NoH264) => self.out.error(NO_H264_LINE),
-                    Err(OpenError::Failed(why)) => self.out.error(&format!("the H.264 encoder could not start ({why}), so the screen is sent as still pictures")),
+                    Err(OpenError::NoH264) => self.out.notice(NO_H264_LINE),
+                    Err(OpenError::Failed(why)) => {
+                        self.out.error(&why);
+                        self.out.notice(ENCODER_FAILED_LINE);
+                    }
                 }
             }
         }
@@ -336,7 +363,7 @@ impl Stream {
                 self.follow_size(out);
             }
             Step::Idle | Step::Restored => {}
-            Step::Lost => out.error(LOCKED_LINE),
+            Step::Lost => out.notice(LOCKED_LINE),
             Step::Failed(why) => return Err(why),
         }
         self.pointer(out);
@@ -371,7 +398,7 @@ impl Stream {
             let id = e.info().id.clone();
             match H264Encoder::open(want.0, want.1, self.fps, self.kbps_limit, Some(&id), true) {
                 Ok(n) => *e = Box::new(n),
-                Err(_) => out.error("the display changed size and the encoder could not follow it"),
+                Err(_) => out.notice(RESIZE_FAILED_LINE),
             }
         }
     }
@@ -533,9 +560,15 @@ pub fn run(opts: Options) -> i32 {
         injector: Injector::new(WinInput::new()),
         stream: None,
         refused_at: None,
+        refused_said: false,
     };
     // No `responsible`: Windows has no grants, and the engine reads a `ready` without it as "nothing to ask for".
-    h.out.event(&Ready::event(std::process::id()));
+    let video = if opts.no_h264 || !encoder::available() || encoder::list().is_empty() {
+        ReadyVideo { encoder: "stills".into(), vaapi_h264: false, note: Some(NO_H264_LINE.into()) }
+    } else {
+        ReadyVideo { encoder: "h264-mf".into(), vaapi_h264: false, note: None }
+    };
+    h.out.event(&Event::Ready(Ready { version: moss_screen_core::PROTOCOL_VERSION, pid: std::process::id(), responsible: None, video: Some(video) }));
     'run: loop {
         let first = if h.stream.is_some() {
             match rx.try_recv() {
@@ -574,4 +607,26 @@ pub fn run(opts: Options) -> i32 {
     h.release_inputs();
     h.stop(StopReason::Shutdown);
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_notice_sentence_is_fixed_and_short() {
+        for s in FIXED_SENTENCES {
+            assert!(!s.is_empty() && s.chars().count() <= 200, "{s}");
+            // Nothing that looks like a path, a window or a user.
+            assert!(!s.contains('\\') && !s.contains(":/") && !s.contains('"'), "{s}");
+        }
+    }
+
+    #[test]
+    fn a_notice_goes_out_as_a_notice_event() {
+        let e = Notice::event(LOCKED_LINE);
+        let j = serde_json::to_value(&e).unwrap();
+        assert_eq!(j["ev"], "notice");
+        assert_eq!(j["text"], LOCKED_LINE);
+    }
 }
