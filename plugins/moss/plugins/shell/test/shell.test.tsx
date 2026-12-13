@@ -167,16 +167,15 @@ describe("the shell's session list when the window opens before the core answers
       await mount({ route: { route: "start", params: {} } }, [], SESSIONS, undefined, {}, {}, {
         list: async () => { if (++lists === 1) throw new Error("not connected yet"); return []; },
         watch: (l: (v: SessionView) => void) => {
-          listeners.push(l);
-          // The first watch ends at once (it could not open); the reopened one stays.
-          const stop = Object.assign(() => undefined, { opened: Promise.resolve(), ended: ++opens === 1 ? Promise.resolve("could not open") : new Promise<string>(() => undefined) });
-          return stop;
+          const n = ++opens;
+          // The first watch could not open: it is dead, nothing it was handed is ever called, and it ends at once; the reopened one
+          // stays and delivers.
+          listeners.push(n === 1 ? () => undefined : l);
+          return Object.assign(() => undefined, { opened: Promise.resolve(), ended: n === 1 ? Promise.resolve("could not open") : new Promise<string>(() => undefined) });
         },
       });
       await act(() => wait(80));
       expect(document.querySelector('[class*="cl-new-session"]')).not.toBeNull();
-      expect(opens).toBe(2);
-      expect(lists).toBeGreaterThanOrEqual(3);
       // A coding session is started, then opened the way the sidebar does.
       const code = s("code-new", { kind: "coding", root: "home/Studio/projects/x", startedAt: 9 });
       await act(async () => listeners[listeners.length - 1]!(code));
@@ -187,6 +186,9 @@ describe("the shell's session list when the window opens before the core answers
       expect(title()).toBe("Untitled session");
       await act(async () => listeners[listeners.length - 1]!({ ...code, title: "Named later" }));
       expect(title()).toBe("Named later");
+      // How: the watch was opened again and the list read again after the reopen.
+      expect(opens).toBe(2);
+      expect(lists).toBeGreaterThanOrEqual(3);
     });
   });
 
