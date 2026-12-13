@@ -573,10 +573,7 @@ export class FilmEditor implements EditorLike {
       const at = `/exports/${file}`;
       const run = async (): Promise<unknown> => {
         if (kind.via === "command") return this.execute(kind.command!, { path: at }, SAVE_EVENT_MS);
-        const seq = (await this.execute("sequence.inspect", {}).catch(() => null)) as { settings?: { width?: unknown; height?: unknown } } | null;
-        const w = seq?.settings?.width;
-        const h = seq?.settings?.height;
-        const started = (await this.execute("file.exportMedia", { format: kind.id, path: at, range: "entire", ...(typeof w === "number" && typeof h === "number" ? { width: w, height: h } : {}) }, SAVE_EVENT_MS)) as { job?: unknown } | null;
+        const started = (await this.execute("file.exportMedia", { format: kind.id, path: at, range: "entire" }, SAVE_EVENT_MS)) as { job?: unknown } | null;
         // The export is a job: waited for through the editor's own job list.
         const job = typeof started?.job === "number" ? started.job : undefined;
         const until = Date.now() + EXPORT_MS;

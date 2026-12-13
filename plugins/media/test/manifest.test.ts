@@ -84,7 +84,7 @@ describe("the Media manifest", () => {
 
   test("the instructions say the three rules in plain words: no H.264, media read-only, media beside the project", () => {
     const text = readFileSync(join(ROOT, "host/instructions.md"), "utf8");
-    expect(text).toMatch(/H\.264 export isn't available/);
+    expect(text).toMatch(/MP4 export isn't available in the panel yet; ProRes, DNxHR and the others are/);
     expect(text).toMatch(/never writes (?:a|the) media file|media files are read-only/i);
     expect(text).toMatch(/project's own folder/);
   });

@@ -16,9 +16,9 @@ import { deflateSync } from "node:zlib";
 import { callTurn, fail, layerDocs, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
 
-export const MEDIA_OPEN_SAVE_STEP = "media: a .fcproj with a clip beside it (recorded by its relative name) opened from the Files panel's \"Open in Video\": the clip is loaded, not missing; the bot's one edit (MediaExecute) saved in place (MediaSave); the project reopened shows the edit and the clip file's sha256 is unchanged";
+export const MEDIA_OPEN_SAVE_STEP = "media: a .fcproj with a clip beside it (recorded by its relative name) opened from the Files panel's \"Open in Video\": the clip is loaded, not missing; a save with no change is the same project (only its name, which follows the file, and its id counter move; the clip still recorded by its relative name); the bot's one edit (MediaExecute) saved in place (MediaSave); the project reopened shows the edit and the clip file's sha256 is unchanged";
 export const MEDIA_FENCE_STEP = "media: a project recording one clip inside its folder and two outside (a .. path and an absolute path): the inside one loads, each outside one is reported missing with the Import… choice and its refusal text, and nothing outside the folder is read";
-export const MEDIA_EXPORT_STEP = "media: each offered export (MediaExport) produces a file with bytes (format=bytes printed), H.264 is not offered and is refused with the reason; every format the editor lists, and the interchange exports, is tried and printed with its byte count or its refusal";
+export const MEDIA_EXPORT_STEP = "media: each offered export (MediaExport: GIF, the .mov and MXF video, the audio formats, and the EDL, OTIO, FCP7 XML and AAF interchange files) produces a file with bytes whose own beginning is that format's (format=bytes sniff=ok printed); MP4 (H.264, HEVC, AV1) is not offered and is refused with \"MP4 export isn't available in the panel yet; ProRes, DNxHR and the others are\"";
 export const MEDIA_DISCARD_STEP = "media: an unsaved edit then discarded (a bot's MediaOpen with discard, and the panel closed with \"Close anyway\"): the .fcproj on disk is byte-identical both times, and the next open is clean";
 export const MEDIA_STEPS = [MEDIA_OPEN_SAVE_STEP, MEDIA_FENCE_STEP, MEDIA_EXPORT_STEP, MEDIA_DISCARD_STEP] as const;
 
@@ -87,6 +87,9 @@ export function smallPng(rgb: [number, number, number], w = 64, h = 48): Uint8Ar
   return out;
 }
 
+/** The sniff a format's file takes: by extension for the containers several formats share (.mov, .mxf), else by the format. */
+export const sniffKey = (format: string, extension: string): string => (extension === "mov" || extension === "mxf" || extension === "m4a" ? extension : format);
+
 /** What a file's own beginning says it is, for the formats Video offers: "ok" when it is, else what was found. */
 export function sniff(format: string, b: Uint8Array): string {
   const head = new TextDecoder().decode(b.subarray(0, 200));
@@ -98,6 +101,11 @@ export function sniff(format: string, b: Uint8Array): string {
     case "fcp7xml": return new TextDecoder().decode(b.subarray(0, 4000)).includes("<xmeml") ? "ok" : found;
     case "aaf": return [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1].every((x, i) => b[i] === x) ? "ok" : found;
     case "png": return b[0] === 0x89 && head.slice(1, 4) === "PNG" ? "ok" : found;
+    case "wav": return head.startsWith("RIFF") && head.slice(8, 12) === "WAVE" ? "ok" : found;
+    case "aiff": return head.startsWith("FORM") && (head.slice(8, 12) === "AIFF" || head.slice(8, 12) === "AIFC") ? "ok" : found;
+    case "m4a": return head.slice(4, 8) === "ftyp" ? "ok" : found;
+    case "mp3": return head.startsWith("ID3") || (b[0] === 0xff && ((b[1] ?? 0) & 0xe0) === 0xe0) ? "ok" : found;
+    case "flac": return head.startsWith("fLaC") ? "ok" : found;
     case "mov": case "mp4": return head.slice(4, 8) === "ftyp" || head.includes("moov") || head.includes("mdat") || head.includes("wide") ? "ok" : found;
     case "mxf": return [0x06, 0x0e, 0x2b, 0x34].every((x, i) => b[i] === x) ? "ok" : found;
     default: return `no sniff for ${format}`;
@@ -137,6 +145,26 @@ export function jsonDiff(a: unknown, b: unknown, max = 40): string[] {
   };
   walk(a, b, "");
   return found.length > max ? [...found.slice(0, max), `${found.length - max} more`] : found;
+}
+
+/** Two saved project texts compared by meaning: the editor writes a project's name after its file (`project.name`, `project.root.name`) and moves
+ *  its id counter (`project.next_id`) on a save, so exactly those three are set aside (and listed); everything else must be deep-equal. */
+export function compareProjects(before: string, after: string): { differences: string[]; ignored: string[]; afterNames: unknown[] } {
+  const FIELDS = ["project.name", "project.root.name", "project.next_id"] as const;
+  const a = JSON.parse(before) as Record<string, any>;
+  const b = JSON.parse(after) as Record<string, any>;
+  const get = (j: Record<string, any>, path: string): unknown => path.split(".").reduce<any>((x, k) => (x === undefined || x === null ? undefined : x[k]), j);
+  const ignored = FIELDS.filter((f) => JSON.stringify(get(a, f)) !== JSON.stringify(get(b, f))).map((f) => `${f}: ${JSON.stringify(get(a, f))} -> ${JSON.stringify(get(b, f))}`);
+  const strip = (j: Record<string, any>): Record<string, any> => {
+    const c = JSON.parse(JSON.stringify(j)) as Record<string, any>;
+    if (c.project !== undefined && c.project !== null) {
+      delete c.project.name;
+      delete c.project.next_id;
+      if (c.project.root !== undefined && c.project.root !== null) delete c.project.root.name;
+    }
+    return c;
+  };
+  return { differences: jsonDiff(strip(a), strip(b)), ignored, afterNames: [get(b, "project.name"), get(b, "project.root.name")] };
 }
 
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex").slice(0, 16);
@@ -457,29 +485,30 @@ export async function mediaOpenSaveStep(ctx: ExampleCtx): Promise<string> {
     out("dirty_after_open=false");
     const clips0 = await clipCount(ctx);
     const projectBefore = bytesOf(join(folder, EDIT));
-    // Nothing changed: a save writes the same project, byte for byte.
+    // Nothing changed: a save writes the same project. The editor writes the project's name after the file and moves its id counter, so
+    // those three fields are the only difference allowed; the rest (the timeline, the clips, their times, the settings) must be deep-equal.
     const same0 = await tool(ctx, "MediaSave", {}, true);
     const unchanged = bytesOf(join(folder, EDIT));
-    out(`no_change_save text=${same0.text.slice(0, 80)} sha_before=${sha(projectBefore)} sha_after=${sha(unchanged)} recorded_paths_before=${JSON.stringify(recordedPaths(new TextDecoder().decode(projectBefore)))} after=${JSON.stringify(recordedPaths(new TextDecoder().decode(unchanged)))}`);
+    const textBefore = new TextDecoder().decode(projectBefore), textAfter = new TextDecoder().decode(unchanged);
+    out(`no_change_save text=${same0.text.slice(0, 80)} sha_before=${sha(projectBefore)} sha_after=${sha(unchanged)} recorded_paths_before=${JSON.stringify(recordedPaths(textBefore))} after=${JSON.stringify(recordedPaths(textAfter))}`);
     if (same0.isError) fail(`MediaSave with no change: ${same0.text.slice(0, 200)}`);
     if (!same(projectBefore, unchanged)) {
-      const ta = new TextDecoder().decode(projectBefore), tb = new TextDecoder().decode(unchanged);
-      out(`no_change_diff ${describeDiff(ta, tb)}`);
-      let pa: unknown, pb: unknown, parsed = "";
-      try { pa = JSON.parse(ta); parsed += "before_parses=true "; } catch { parsed += "before_parses=false "; }
-      try { pb = JSON.parse(tb); parsed += "after_parses=true"; } catch { parsed += "after_parses=false"; }
-      out(`no_change_diff_parse ${parsed}`);
-      if (pa !== undefined && pb !== undefined) for (const l of jsonDiff(pa, pb)) out(`no_change_changed ${l}`);
+      out(`no_change_diff ${describeDiff(textBefore, textAfter)}`);
+      for (const l of jsonDiff(JSON.parse(textBefore), JSON.parse(textAfter))) out(`no_change_changed ${l}`);
     }
-    if (!same(projectBefore, unchanged)) fail("a save with no change wrote a different .fcproj (sha before and after are printed above)");
+    const cmp = compareProjects(textBefore, textAfter);
+    for (const l of cmp.ignored) out(`no_change_allowed ${l}`);
+    if (cmp.differences.length > 0) fail(`a save with no change changed the project beyond its name and id counter: ${cmp.differences.slice(0, 5).join("; ")}`);
+    if (cmp.afterNames.some((n) => n !== "Edit")) fail(`the saved project's names are ${JSON.stringify(cmp.afterNames)}, not "Edit" (the file's own name)`);
+    if (JSON.stringify(recordedPaths(textBefore)) !== JSON.stringify(recordedPaths(textAfter))) fail("the saved project records its media differently");
     const edit = await editProject(ctx);
     const clips1 = await clipCount(ctx);
     const savedAgain = await tool(ctx, "MediaSave", {});
     if (!savedAgain.text.startsWith("Saved")) fail(`MediaSave: ${savedAgain.text.slice(0, 200)}`);
     const projectAfter = bytesOf(join(folder, EDIT));
     const pathsAfter = recordedPaths(new TextDecoder().decode(projectAfter));
-    out(`project_before sha=${sha(projectBefore)} after sha=${sha(projectAfter)} recorded_paths_after=${JSON.stringify(pathsAfter)}`);
-    if (same(projectBefore, projectAfter)) fail("the .fcproj on disk didn't change after the edit and the save");
+    out(`project_before sha=${sha(unchanged)} after sha=${sha(projectAfter)} recorded_paths_after=${JSON.stringify(pathsAfter)}`);
+    if (same(unchanged, projectAfter)) fail("the .fcproj on disk didn't change after the edit and the save");
     if (!pathsAfter.includes(CLIP)) fail(`the project saved in place no longer records the clip by its name beside it (${JSON.stringify(pathsAfter)})`);
     if (await dirtyDot(ctx, VIDEO)) fail("the panel still shows unsaved changes after the save");
     // Reopened: the edit is there.
@@ -493,7 +522,7 @@ export async function mediaOpenSaveStep(ctx: ExampleCtx): Promise<string> {
     if (clipAgain?.status !== "online") fail(`the reopened project shows ${CLIP} ${clipAgain?.status ?? "absent"}`);
     if (clips2 !== clips1 || clips2 <= clips0) fail(`the reopened project doesn't show the edit (clips ${clips0} before, ${clips1} after the edit, ${clips2} reopened)`);
     if (!same(clipBefore, clipAfter)) fail(`${CLIP} on disk changed: media files are read-only`);
-    return `media ${osName()}: the editor fetched through the engine and started (ready in ${ms} ms); ${EDIT} built from ${CLIP} and saved with the clip recorded as "${CLIP}"; opened from Files with the clip loaded (online) and no unsaved dot; ${edit} then MediaSave in place said "${savedAgain.text.slice(0, 50)}" (${sha(projectBefore)} → ${sha(projectAfter)}); reopened it shows the edit (${clips0} → ${clips2} clips) and ${CLIP} is byte-identical (${sha(clipAfter)})`;
+    return `media ${osName()}: the editor fetched through the engine and started (ready in ${ms} ms); ${EDIT} built from ${CLIP} and saved with the clip recorded as "${CLIP}"; opened from Files with the clip loaded (online) and no unsaved dot; ${edit} then MediaSave in place said "${savedAgain.text.slice(0, 50)}" (${sha(unchanged)} → ${sha(projectAfter)}); reopened it shows the edit (${clips0} → ${clips2} clips) and ${CLIP} is byte-identical (${sha(clipAfter)})`;
   })();
 }
 
@@ -562,79 +591,30 @@ export async function mediaExportStep(ctx: ExampleCtx): Promise<string> {
     const st = JSON.parse((await tool(ctx, "MediaStatus", {})).text) as { exports?: { offered?: { format: string; extension: string }[] } };
     const offered = st.exports?.offered ?? [];
     out(`offered=${offered.map((o) => o.format).join(",")}`);
-    if (offered.some((o) => /^(h264|h\.264|mp4)$/i.test(o.format))) fail("H.264 is offered");
+    if (offered.some((o) => /^(h264|h\.264|hevc|av1|mp4)$/i.test(o.format))) fail("an MP4 format is offered");
     const lines: string[] = [];
     for (const o of offered) {
       const path = await treePath(ctx, `Export-${o.format}.${o.extension}`);
       const r = await tool(ctx, "MediaExport", { format: o.format, path }, true);
       const file = join(folder, `Export-${o.format}.${o.extension}`);
       const bytes = existsSync(file) ? bytesOf(file).length : 0;
-      const seen = existsSync(file) ? sniff(o.format, bytesOf(file)) : "no file";
+      const seen = existsSync(file) ? sniff(sniffKey(o.format, o.extension), bytesOf(file)) : "no file";
       out(`export format=${o.format} bytes=${bytes} sniff=${seen} text=${r.text.slice(0, 120)}`);
       if (r.isError || bytes === 0) fail(`MediaExport ${o.format}: ${r.isError ? r.text.slice(0, 200) : "no file"}`);
       if (seen !== "ok") fail(`the ${o.format} export isn't a ${o.format} file (${seen})`);
       lines.push(`${o.format}=${bytes} sniff=ok`);
     }
-    const h264 = await tool(ctx, "MediaExport", { format: "h264", path: await treePath(ctx, "Export-h264.mp4") }, true);
-    if (!h264.isError || !h264.text.includes("H.264 export isn't available")) fail(`MediaExport h264 wasn't refused with the reason (${h264.text.slice(0, 200)})`);
-    if (existsSync(join(folder, "Export-h264.mp4"))) fail("an H.264 file was written");
-    out(`h264_refused=${h264.text.slice(0, 160)}`);
-    await tryEveryFormat(ctx);
-    return `media ${osName()}: offered ${offered.map((o) => o.format).join(", ")}; each wrote a file (${lines.join(", ")}); H.264 refused: "${h264.text.slice(0, 80)}"`;
+    const want = "MP4 export isn't available in the panel yet; ProRes, DNxHR and the others are";
+    const refusals: string[] = [];
+    for (const f of ["h264", "hevc", "av1"]) {
+      const r = await tool(ctx, "MediaExport", { format: f, path: await treePath(ctx, `Export-${f}.mp4`) }, true);
+      if (!r.isError || !r.text.includes(want)) fail(`MediaExport ${f} wasn't refused in words a person understands (${r.text.slice(0, 200)})`);
+      if (existsSync(join(folder, `Export-${f}.mp4`))) fail(`a ${f} file was written`);
+      refusals.push(f);
+    }
+    out(`mp4_family_refused=${refusals.join(",")} said="${want}"`);
+    return `media ${osName()}: offered ${offered.map((o) => o.format).join(", ")}; each wrote a file (${lines.join(", ")}); H264, HEVC and AV1 refused: "${want}"`;
   })();
-}
-
-/** Every format the editor lists, and each interchange export, tried through the editor's own commands (nothing is written to disk): the
- *  byte count of the file the editor made, or its refusal. Printed only: what the offered list holds is decided from these lines. */
-async function tryEveryFormat(ctx: ExampleCtx): Promise<void> {
-  const listed = await tool(ctx, "MediaInspect", { what: "exports" }, true);
-  let formats: { id: string; extension: string; available?: boolean; imageSequence?: boolean }[] = [];
-  try {
-    formats = (JSON.parse(listed.text) as string[]).map((x) => {
-      const [id = "", extension = "", ...flags] = x.split(":");
-      return { id, extension, available: !flags.includes("unavailable"), imageSequence: flags.includes("sequence") };
-    });
-  } catch {
-    out(`export_formats_unreadable=${listed.text.slice(0, 200)}`);
-  }
-  out(`export_formats=${formats.map((f) => `${f.id}:${f.extension}${f.available === false ? ":unavailable" : ""}${f.imageSequence === true ? ":sequence" : ""}`).join(",")}`);
-  const sizeOf = async (path: string): Promise<number | undefined> => {
-    const f = await tool(ctx, "MediaInspect", { what: "files" }, true);
-    try {
-      return (JSON.parse(f.text) as { path: string; size: number }[]).find((x) => x.path === path)?.size;
-    } catch {
-      return undefined;
-    }
-  };
-  for (const f of formats) {
-    if (f.available === false) {
-      out(`try format=${f.id} NOT TRIED: the editor lists it as unavailable`);
-      continue;
-    }
-    if (f.imageSequence === true) {
-      out(`try format=${f.id} NOT TRIED: an image sequence writes many files`);
-      continue;
-    }
-    const at = `/exports/try-${f.id}.${f.extension}`;
-    const r = await tool(ctx, "MediaExecute", { command: "file.exportMedia", params: { format: f.id, path: at, range: "entire", wait: true } }, true);
-    const bytes = r.isError ? undefined : await sizeOf(at);
-    let seen = "";
-    if (bytes !== undefined) {
-      const h = await tool(ctx, "MediaInspect", { what: "head", path: at }, true);
-      try {
-        const j = JSON.parse(h.text) as { hex: string };
-        const b = new Uint8Array(j.hex.split(" ").map((x) => parseInt(x, 16)));
-        seen = ` sniff=${sniff(f.extension === "mov" ? "mov" : f.id === "png" ? "png" : f.extension, b)} head=${j.hex.slice(0, 47)}`;
-      } catch { seen = ` sniff=unreadable (${h.text.slice(0, 80)})`; }
-    }
-    out(`try format=${f.id} ${r.isError ? `REFUSED ${r.text.slice(0, 160)}` : `bytes=${bytes ?? "no file listed"}${seen}`}`);
-  }
-  for (const [name, command, ext] of [["edl", "file.exportEdl", "edl"], ["otio", "file.exportOtio", "otio"], ["fcp7xml", "file.exportFcp7Xml", "xml"], ["aaf", "file.exportAaf", "aaf"]] as const) {
-    const at = `/exports/try-${name}.${ext}`;
-    const r = await tool(ctx, "MediaExecute", { command, params: { path: at } }, true);
-    const bytes = r.isError ? undefined : await sizeOf(at);
-    out(`try format=${name} ${r.isError ? `REFUSED ${r.text.slice(0, 160)}` : `bytes=${bytes ?? "no file listed"} answer=${r.text.replace(/\s+/g, " ").slice(0, 100)}`}`);
-  }
 }
 
 /** Row 4: an unsaved edit discarded two ways; the file is unchanged and the next open is clean. */

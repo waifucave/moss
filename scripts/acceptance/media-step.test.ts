@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MEDIA_STEPS, describeDiff, jsonDiff, recordedPaths, smallPng, sniff } from "./media-step";
+import { MEDIA_STEPS, compareProjects, describeDiff, jsonDiff, sniffKey, recordedPaths, smallPng, sniff } from "./media-step";
 
 describe("the media unit's helpers", () => {
   test("four rows, each named for the plugin", () => {
@@ -51,5 +51,34 @@ describe("the media unit's helpers", () => {
     expect(sniff("mov", new Uint8Array([0, 0, 0, 20, 0x66, 0x74, 0x79, 0x70]))).toBe("ok");
     expect(sniff("mxf", new Uint8Array([0x06, 0x0e, 0x2b, 0x34]))).toBe("ok");
     expect(sniff("mov", new Uint8Array([1, 2, 3]))).toContain("found");
+  });
+
+  const P = (extra: Record<string, unknown> = {}, name = "Untitled", next = 6) => JSON.stringify({ format: "filmcraft.project", project: { name, next_id: next, root: { name, children: [] }, items: { "1": { path: "Clip.png" } }, ...extra } });
+
+  test("a save with no change: the name, the root name and the id counter alone may move", () => {
+    const r = compareProjects(P(), P({}, "Edit", 7));
+    expect(r.differences).toEqual([]);
+    expect(r.ignored).toEqual(['project.name: "Untitled" -> "Edit"', 'project.root.name: "Untitled" -> "Edit"', "project.next_id: 6 -> 7"]);
+    expect(r.afterNames).toEqual(["Edit", "Edit"]);
+  });
+
+  test("a clip, a time or a setting that changed is a difference, named", () => {
+    expect(compareProjects(P({ clips: 1 }), P({ clips: 2 }, "Edit", 7)).differences).toEqual(["project.clips: 1 -> 2"]);
+    expect(compareProjects(P({ settings: { fps: 25 } }), P({ settings: { fps: 30 } })).differences).toEqual(["project.settings.fps: 25 -> 30"]);
+    expect(compareProjects(P(), P({ items: { "1": { path: "/files/Clip.png" } } })).differences).toEqual(["project.items.1.path: \"Clip.png\" -> \"/files/Clip.png\""]);
+  });
+
+  test("the sniffs of the audio formats and the shared containers", () => {
+    const enc = (t: string) => new TextEncoder().encode(t);
+    expect(sniff("wav", enc("RIFF\0\0\0\0WAVEfmt "))).toBe("ok");
+    expect(sniff("aiff", enc("FORM\0\0\0\0AIFFCOMM"))).toBe("ok");
+    expect(sniff("aiff", enc("FORM\0\0\0\0AIFCCOMM"))).toBe("ok");
+    expect(sniff("m4a", new Uint8Array([0, 0, 0, 36, 0x66, 0x74, 0x79, 0x70]))).toBe("ok");
+    expect(sniff("mp3", enc("ID3\x04"))).toBe("ok");
+    expect(sniff("mp3", new Uint8Array([0xff, 0xfb, 0xe4, 0x44]))).toBe("ok");
+    expect(sniff("mp3", enc("RIFF"))).toContain("found");
+    expect(sniff("flac", enc("fLaC\0\0\0\x22"))).toBe("ok");
+    expect(sniff("flac", enc("OggS"))).toContain("found");
+    expect([sniffKey("prores", "mov"), sniffKey("mxf-op1a", "mxf"), sniffKey("aac", "m4a"), sniffKey("wav", "wav"), sniffKey("aiff", "aif")]).toEqual(["mov", "mxf", "m4a", "wav", "aiff"]);
   });
 });

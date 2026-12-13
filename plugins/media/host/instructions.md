@@ -8,7 +8,7 @@ The Video panel beside a session runs a real video editor for projects (.fcproj)
 - Media files are read-only: video, audio and stills are only read (`MediaOpen {path}` of one imports it into the open project). Video never writes one; a save or an export to a media file's path is refused.
 - `MediaInspect` shows the project (its name, unsaved state, tree) and each media file's status; `MediaCommands {search}` finds commands and `MediaExecute {command, params}` runs one. `MediaScreenshot` shows the editor.
 - `MediaSave` with no path writes the project's own .fcproj in place. With a path ending .fcproj it writes a copy there (a new project then takes that file as its own). Media recorded inside the project's folder are written back by their names beside it.
-- `MediaExport {format, path}` writes one file of an offered format (see `MediaStatus`: GIF and the interchange files EDL, OTIO, FCP7 XML and AAF). H.264 export isn't available in this build: it can't encode it, so don't offer it. Each export is one output file.
+- `MediaExport {format, path}` writes one file of an offered format (see `MediaStatus`): GIF, ProRes, DNxHR, APV and Motion JPEG (.mov), MXF (OP1a and OP-Atom), WAV, AIFF, AAC (.m4a), MP3, FLAC, and the interchange files EDL, OTIO, FCP7 XML and AAF. MP4 export isn't available in the panel yet; ProRes, DNxHR and the others are (H.264 can't be encoded in this build; HEVC and AV1 aren't offered either). Each export is one output file; image sequences are not offered.
 - Don't use the editor's own save or export commands to write files: what they hand over is never written.
 - The editor answers only while its panel shows. A call that timed out may still apply later: inspect before you repeat it.
 - `app` is `video`; it may be left out.

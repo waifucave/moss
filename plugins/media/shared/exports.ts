@@ -18,25 +18,43 @@ export interface ExportKind {
   sequence: boolean;
 }
 
-/** Offered: proven to produce bytes. */
+/** Offered: proven to produce a file with the right beginning on CI, on macOS and Linux (run 49044934105: gif 12639, prores 976660, dnxhr 2191060,
+ *  apv 998594, mjpeg 1016242, mxf-op1a 2212384, mxf-opatom 1242765, wav 961004, aiff 961014, aac 202940, mp3 201600, flac 899, edl 172, otio 8829,
+ *  fcp7xml 4636, aaf 32768 bytes). */
+const media = (id: string, label: string, ext: string): ExportKind => ({ id, label, ext, via: "media", proven: true, sequence: false });
+const command = (id: string, label: string, ext: string, cmd: string): ExportKind => ({ id, label, ext, via: "command", command: cmd, proven: true, sequence: false });
 export const EXPORTS: readonly ExportKind[] = [
-  { id: "gif", label: "GIF", ext: "gif", via: "media", proven: true, sequence: false },
-  // Interchange files, each made by the editor's own export command on CI (run 49013033562: edl 172, otio 8829, fcp7xml 4636, aaf 32768 bytes).
-  { id: "edl", label: "EDL", ext: "edl", via: "command", command: "file.exportEdl", proven: true, sequence: false },
-  { id: "otio", label: "OpenTimelineIO", ext: "otio", via: "command", command: "file.exportOtio", proven: true, sequence: false },
-  { id: "fcp7xml", label: "Final Cut Pro 7 XML", ext: "xml", via: "command", command: "file.exportFcp7Xml", proven: true, sequence: false },
-  { id: "aaf", label: "AAF", ext: "aaf", via: "command", command: "file.exportAaf", proven: true, sequence: false },
+  media("gif", "GIF", "gif"),
+  media("prores", "Apple ProRes", "mov"),
+  media("dnxhr", "Avid DNxHR", "mov"),
+  media("apv", "APV", "mov"),
+  media("mjpeg", "QuickTime (Motion JPEG)", "mov"),
+  media("mxf-op1a", "MXF (OP1a)", "mxf"),
+  media("mxf-opatom", "MXF (OP-Atom)", "mxf"),
+  media("wav", "WAV", "wav"),
+  media("aiff", "AIFF", "aif"),
+  media("aac", "AAC (M4A)", "m4a"),
+  media("mp3", "MP3", "mp3"),
+  media("flac", "FLAC", "flac"),
+  command("edl", "EDL", "edl", "file.exportEdl"),
+  command("otio", "OpenTimelineIO", "otio", "file.exportOtio"),
+  command("fcp7xml", "Final Cut Pro 7 XML", "xml", "file.exportFcp7Xml"),
+  command("aaf", "AAF", "aaf", "file.exportAaf"),
 ];
 
-/** Tried on CI and not offered (yet): H.264 fails in this build, the rest are printed by the unit until they are proven. */
+/** Not offered. H.264 fails in this build (no wasm threads: "cannot build the 1-thread pool"), HEVC and AV1 are listed unavailable by the editor,
+ *  and an image sequence writes many files (the ruling is one output file). */
 export const TRIED: readonly Omit<ExportKind, "proven">[] = [
   { id: "h264", label: "H.264", ext: "mp4", via: "media", sequence: false },
-  { id: "prores", label: "Apple ProRes", ext: "mov", via: "media", sequence: false },
-  { id: "dnxhr", label: "Avid DNxHR", ext: "mov", via: "media", sequence: false },
-  { id: "apv", label: "APV", ext: "mov", via: "media", sequence: false },
-  { id: "mjpeg", label: "QuickTime (Motion JPEG)", ext: "mov", via: "media", sequence: false },
-  { id: "png", label: "PNG", ext: "png", via: "media", sequence: false },
+  { id: "hevc", label: "H.265 (HEVC)", ext: "mp4", via: "media", sequence: false },
+  { id: "av1", label: "AV1", ext: "mp4", via: "media", sequence: false },
+  { id: "png", label: "PNG sequence", ext: "png", via: "media", sequence: true },
 ];
+
+/** What a person is told when the MP4 formats are asked for. */
+export const MP4_REFUSAL = "MP4 export isn't available in the panel yet; ProRes, DNxHR and the others are. (H.264 can't be encoded in this build.)";
+/** Whether a format asked for is one of the MP4 family, refused with MP4_REFUSAL. */
+export const isMp4Family = (name: string): boolean => /^(h\.?264|h\.?265|hevc|av1|avc|mp4)$/i.test(name.trim());
 
 export const exportNames = (): string[] => EXPORTS.map((e) => e.id);
 

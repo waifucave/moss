@@ -66,8 +66,8 @@ describe("the media tools", () => {
     const s = JSON.parse(textOf(await runTool(deps(frames), "MediaStatus", {})));
     expect(s.video.downloaded).toBe("ready");
     expect(s.video.panels).toEqual([{ session: "s1", editor: "ready", showing: true, file: "A.fcproj", savesTo: "home/S/A.fcproj", unsaved: true, mediaLoaded: ["home/S/clip.mov"] }]);
-    expect(s.exports.offered.map((e: { format: string }) => e.format)).toEqual(["gif", "edl", "otio", "fcp7xml", "aaf"]);
-    expect(s.exports.note).toContain("H.264");
+    expect(s.exports.offered.map((e: { format: string }) => e.format)).toEqual(["gif", "prores", "dnxhr", "apv", "mjpeg", "mxf-op1a", "mxf-opatom", "wav", "aiff", "aac", "mp3", "flac", "edl", "otio", "fcp7xml", "aaf"]);
+    expect(s.exports.note).toContain("MP4 export isn't available in the panel yet; ProRes, DNxHR and the others are");
   });
 
   test("no panel open, editor not downloaded, still starting, not showing: each said plainly", async () => {
@@ -186,10 +186,10 @@ describe("saving and exporting through MOSS's files", () => {
     const ok = await runTool(deps(frames, files), "MediaExport", { format: "gif", path: "home/S/cut.gif" });
     expect(textOf(ok)).toBe(`Exported GIF to home/S/cut.gif (${gif.length} bytes).`);
     expect(files.store.get("home/S/cut.gif")).toEqual(gif);
-    for (const f of ["h264", "H.264", "mp4"]) {
+    for (const f of ["h264", "H.264", "mp4", "hevc", "av1"]) {
       const r = await runTool(deps(frames, files), "MediaExport", { format: f, path: "home/S/cut.mp4" });
       expect(r.isError).toBe(true);
-      expect(textOf(r)).toContain("H.264 export isn't available in this build");
+      expect(textOf(r)).toContain("MP4 export isn't available in the panel yet; ProRes, DNxHR and the others are");
     }
     expect(textOf(await runTool(deps(frames, files), "MediaExport", { format: "wmv", path: "home/S/cut.wmv" }))).toContain("isn't an export offered here");
     expect(textOf(await runTool(deps(frames, files), "MediaExport", { format: "gif", path: "home/S/cut.mp4" }))).toContain("a GIF export is written to a .gif file");

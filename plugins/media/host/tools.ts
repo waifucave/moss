@@ -4,7 +4,7 @@
 // a save is a .fcproj, an export is one file of an offered format, and neither is written over a media file the panel loaded.
 import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
 import { APPS, appForFile, appNamed, baseName, extOf, kindOf, samePath, type MediaApp } from "../shared/apps";
-import { EXPORTS, exportKind, exportNames, wrongExtension } from "../shared/exports";
+import { EXPORTS, exportKind, exportNames, isMp4Family, MP4_REFUSAL, wrongExtension } from "../shared/exports";
 import { copyFormat } from "../shared/save";
 import type { SaveAnswer, ToPanel } from "../shared/wire";
 import { readWhole, writeDocument, type FileCalls } from "./files";
@@ -45,7 +45,7 @@ export const TOOLS: readonly ToolDef[] = [
   { name: "MediaExecute", description: "Runs one of the editor's commands (from MediaCommands) on the open project, with its parameters.", inputSchema: obj({ app: APP_PARAM, command: { type: "string" }, params: { type: "object" } }, ["command"]) },
   { name: "MediaSave", description: "Saves the open project. With no path: to its own .fcproj. With a path ending .fcproj: a copy there (the open project keeps its own file). A media file is never written.", inputSchema: obj({ app: APP_PARAM, path: { type: "string" } }) },
   { name: "MediaScreenshot", description: "A picture of the editor as it is drawn now.", inputSchema: obj({ app: APP_PARAM }), annotations: { readOnlyHint: true } },
-  { name: "MediaExport", description: `Exports the active sequence to one file of an offered format (${exportNames().join(", ")}) at \`path\`, which ends with the format's extension. H.264 isn't offered: this build can't encode it.`, inputSchema: obj({ app: APP_PARAM, format: { type: "string", enum: exportNames() }, path: { type: "string" } }, ["format", "path"]) },
+  { name: "MediaExport", description: `Exports the active sequence to one file of an offered format (${exportNames().join(", ")}) at \`path\`, which ends with the format's extension. MP4 (H.264, HEVC, AV1) isn't offered yet.`, inputSchema: obj({ app: APP_PARAM, format: { type: "string", enum: exportNames() }, path: { type: "string" } }, ["format", "path"]) },
 ];
 
 export const READ_ONLY_TOOLS = TOOLS.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name);
@@ -198,7 +198,7 @@ export async function status(d: ToolDeps): Promise<unknown> {
       ...(p !== undefined ? { waitingToOpen: p.path ?? p.name } : {}),
     };
   }
-  out.exports = { offered: EXPORTS.map((e) => ({ format: e.id, extension: e.ext })), note: "H.264 isn't offered: this build can't encode it." };
+  out.exports = { offered: EXPORTS.map((e) => ({ format: e.id, extension: e.ext })), note: MP4_REFUSAL };
   const log = d.frames.lastMediaLog();
   if (log !== undefined) out.lastProjectMedia = { project: log.project, read: log.read, refused: log.refused };
   return out;
@@ -272,7 +272,7 @@ async function exportTo(d: ToolDeps, args: Record<string, unknown>): Promise<str
   const app = appOf(args);
   const format = typeof args.format === "string" ? args.format : "";
   const kind = exportKind(format);
-  if (kind === undefined) return refuse(/^h\.?264$|^mp4$|^avc$/i.test(format.trim()) ? `H.264 export isn't available in this build (it can't encode it). Offered: ${exportNames().join(", ")}.` : `"${format.slice(0, 40)}" isn't an export offered here. Offered: ${exportNames().join(", ")}.`);
+  if (kind === undefined) return refuse(isMp4Family(format) ? `${MP4_REFUSAL} Offered: ${exportNames().join(", ")}.` : `"${format.slice(0, 40)}" isn't an export offered here. Offered: ${exportNames().join(", ")}.`);
   const path = typeof args.path === "string" && args.path !== "" ? args.path : refuse("MediaExport needs a path");
   const bad = wrongExtension(kind, path);
   if (bad !== undefined) return refuse(bad);

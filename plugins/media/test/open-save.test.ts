@@ -124,7 +124,7 @@ describe("exports and saved copies", () => {
     expect(edl.text).toContain("Exported EDL to home/S/work/cut.edl");
     expect(g.text).toContain("Exported GIF to home/S/work/cut.gif");
     expect(dec(w.fs.store.get("home/S/work/cut.gif"))).toBe("GIF89a-fake");
-    expect((await w.tool("MediaExport", { format: "h264", path: "home/S/work/cut.mp4" })).text).toContain("H.264 export isn't available");
+    expect((await w.tool("MediaExport", { format: "h264", path: "home/S/work/cut.mp4" })).text).toContain("MP4 export isn't available in the panel yet; ProRes, DNxHR and the others are");
     const c = await w.tool("MediaSave", { path: "home/S/work/New.fcproj" });
     expect(c.text).toContain("Saved New.fcproj");
     expect(dec(w.fs.store.get("home/S/work/New.fcproj"))).toContain("filmcraft.project");
