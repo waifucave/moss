@@ -94,6 +94,19 @@ describe("workshopAdds", () => {
     const withPrograms = await snap(host({ programs: true }), code("export const a = 1;\n"));
     expect(workshopAdds(withPrograms, await snap(host({ programs: true }), code("export const a = 3;\n")))).toBeUndefined();
   });
+
+  test("`programs: { picks: \"files\" }` is programs too: adding it asks, and changing between it and true asks (the OK card's line changes)", async () => {
+    const host = (over: Record<string, unknown> = {}) => manifest("tarot", { host: { entry: "host/index.ts", process: "own", ...over } });
+    const code = { "host/index.ts": "export const a = 1;\n", "package.json": "{\"type\":\"module\"}" };
+    const none = await snap(host(), code);
+    const files = await snap(host({ programs: { picks: "files" } }), code);
+    const fenced = await snap(host({ programs: true }), code);
+    expect(workshopAdds(none, files)).toBe("its host code now runs programs");
+    expect(workshopAdds(fenced, files)).toStartWith("its OK card now says:");
+    expect(workshopAdds(files, fenced)).toBeDefined();
+    expect(workshopAdds(files, await snap(host({ programs: { picks: "files" } }), { ...code, "host/index.ts": "export const a = 2;\n" }))).toBeUndefined();
+  });
+
 });
 
 describe("the workshop rule in the registry", () => {

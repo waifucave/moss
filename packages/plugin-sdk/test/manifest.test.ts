@@ -888,6 +888,24 @@ describe("a host of its own that runs programs (`host.programs`, the owner's vid
     const plain = validateManifest({ ...base, host: { entry: "host/index.ts", process: "own" } });
     expect([plain.hostPrograms, describeOk(plain).some((l) => l.startsWith("It runs programs"))]).toEqual([false, false]);
   });
+
+  test("`programs: { picks: \"files\" }`: the same host, its picks left out of the fence; its OK line says they reach it only through MOSS's files; nothing else is taken for it", () => {
+    const base = { ...min(), engines: { moss: "^1.0.0" } };
+    const files = validateManifest({ ...base, host: { entry: "host/index.ts", process: "own", programs: { picks: "files" } } });
+    expect([files.ok, files.hostPrograms, files.hostProgramsPicksViaFiles]).toEqual([true, true, true]);
+    expect(describeOk(files, { os: "macos", sandboxed: true })).toContain("It runs programs on this computer, limited to its own folders; the files you pick reach its host only through MOSS's files.");
+    expect(describeOk(files, { os: "linux", sandboxed: false })).toContain("It runs programs on this computer.");
+    // `true` is unchanged: no such flag, the picks line.
+    const fenced = validateManifest({ ...base, host: { entry: "host/index.ts", process: "own", programs: true } });
+    expect(fenced.hostProgramsPicksViaFiles).toBeUndefined();
+    // Still only with a process of its own, and only for a top-level plugin; no other object or value is a declaration.
+    expect(has(validateManifest({ ...base, host: { entry: "host/index.ts", programs: { picks: "files" } } }), "host_programs_own_process", "plugin")).toBe(true);
+    const child = validateManifest({ manifest: 1, name: "Cut", host: { entry: "host/index.ts", process: "own", programs: { picks: "files" } } }, { folderName: "cut", parent: { id: "tarot", namespace: "tarot" } });
+    expect([child.ok, has(child, "host_programs_top_only", "plugin")]).toEqual([false, true]);
+    for (const programs of [{ picks: "fence" }, { picks: "files", more: 1 }, {}, "files", null]) {
+      expect(validateManifest({ ...base, host: { entry: "host/index.ts", process: "own", programs } }).ok, JSON.stringify(programs)).toBe(false);
+    }
+  });
 });
 
 describe("the OK says a plugin puts a line on the island", () => {

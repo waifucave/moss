@@ -201,7 +201,7 @@ describe("what the skills say about programs, skill names and the bundle", () =>
     expect(daemonHost).toContain("write: [o.data, o.tmp], exec: \"plugin\", execs: [o.execBun], fork: false, network: o.network,");
     // The rule is the downloads API's too (`downloads.program`): one function, which the plugin host calls.
     const downloadsApi = readFileSync(join(ROOT, "packages/core/src/plugin-downloads/api.ts"), "utf8");
-    expect(downloadsApi).toContain("return host?.process === \"own\" && host.programs === true;");
+    expect(downloadsApi).toContain("return host?.process === \"own\" && hostProgramsDeclared(host.programs);");
     expect(daemonHost).toContain("const runsPrograms = (pluginId: string): boolean => hostRunsPrograms(o.registry.get(pluginId)?.manifest);");
     for (const key of ["host_programs_own_process", "host_programs_top_only"]) expect({ key, refused: validate.includes(`"${key}"`) }).toEqual({ key, refused: true });
     const line = /export const HOST_PROGRAMS_OK_LINE = "([^"]+)";/.exec(validate)?.[1];

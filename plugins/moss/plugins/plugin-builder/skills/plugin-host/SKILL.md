@@ -255,6 +255,12 @@ if ((await ffmpeg.exited) !== 0) throw new Error((await new Response(ffmpeg.stde
   user takes back replaces it after 5 seconds, running call or not. So have the user pick the input and the output
   before a job starts, and keep the project's state where a new process finds it (the synced store or the data
   folder), never in memory alone. The plugin's `stdio` servers follow picks the same way.
+- A host that edits documents the user picks, and must keep its process through a Save as or Open pick, declares
+  `"programs": { "picks": "files" }` instead of `true` (`"host": { "entry": "host/index.ts", "process": "own", "programs": { "picks": "files" } }`).
+  Its fence then holds none of the user's picks and a pick never replaces its process: it reads and writes the picked
+  files through `api.files.*` only, and runs its programs on copies in its own temp and data folders (never on a
+  picked path). Its OK card says "It runs programs on this computer, limited to its own folders; the files you pick
+  reach it only through MOSS's files."; changing a plugin between `{ "picks": "files" }` and `true` asks again (the card's line changes).
 - A program the computer lacks fails to start: check with `Bun.which("ffmpeg")` and tell the user what to install.
 
 Without `programs`, a program runs from the plugin's `stdio` MCP server or a hook's `command` instead (a bot's tool):

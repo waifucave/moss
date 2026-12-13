@@ -7,6 +7,8 @@
 //   ui.hello              what a panel calls before it opens its channel: it starts this half and waits until it accepts
 //   ui.open               the Files panel's preview press: reads the file and hands it to its editor's panel
 //   mcp.office            the bot's tools (tools.ts); their instructions are the manifest's (instructions.md)
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { acceptChannels, type Channel, type ChannelAcceptHandle, type HostPluginApi } from "@waifucave/moss-plugin-sdk";
 import type { McpServerTransport } from "@waifucave/moss-plugin-sdk";
 import { appById, appForFile, appForMediaType, baseName } from "../shared/apps";
@@ -14,6 +16,7 @@ import { CHANNEL, type ToHost, type WriteAnswer } from "../shared/wire";
 import { readWhole, writeDocument, writeInPlace, SaveGuards, type FileCalls } from "./files";
 import { Frames } from "./frames";
 import { serveMcp } from "./mcp";
+import { Headless } from "./headless";
 import { runTool, TOOLS } from "./tools";
 
 let api: HostPluginApi | undefined;
@@ -66,6 +69,7 @@ export function stop(): void {
   accepting = undefined;
   frames = undefined;
   api = undefined;
+  headless = undefined;
 }
 
 const ready = (): Frames => frames ?? (() => { throw new Error("the Office plugin isn't started"); })();
@@ -97,12 +101,17 @@ export const ui = {
   },
 };
 
+/** The tools without a panel: one per plugin process, so a document's copy outlives one tool call. */
+let headless: Headless | undefined;
+const headlessOf = (a: HostPluginApi): Headless =>
+  (headless ??= new Headless({ files: filesOf(a), guards, downloads: a.downloads, confirm: (text) => a.confirm(text), tmpRoot: join(tmpdir(), "office-headless") }));
+
 export const mcp = {
   office: (transport: McpServerTransport, a: HostPluginApi) =>
     serveMcp(transport, {
       name: "office",
       version: "1.0.0",
       tools: TOOLS,
-      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), guards, downloads: a.downloads }, name, args),
+      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), guards, downloads: a.downloads, headless: headlessOf(a) }, name, args),
     }),
 };

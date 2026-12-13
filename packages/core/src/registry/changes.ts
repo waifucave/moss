@@ -573,7 +573,7 @@ export function updateAddsTrigger(ok: OkSnapshot, now: OkSnapshot): string | und
 function hostProgramsOf(fp: PluginFingerprint): boolean {
   try {
     const host = (JSON.parse(fp.runs) as { host?: { programs?: unknown; process?: unknown } | null }).host;
-    return host?.programs === true;
+    return host?.programs === true || (typeof host?.programs === "object" && host.programs !== null);
   } catch {
     return true; // unreadable: read as running programs, so adding it never passes unasked
   }

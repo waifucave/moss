@@ -149,7 +149,7 @@ const OTHERS: readonly Unit[] = [
   // Measured at 520 s over rows 177 to 184 (run 48898670614, the second-open and picture rows failing early), and the row for a
   // second file over an edited one and the two for a panel opened again add to it: 650. The two rows of the save guard (a file
   // the editor can't keep refused in four editors' fixtures, and Save as) add about 60 s each, not yet measured: 770.
-  { id: "office", rows: OFFICE_STEPS, phase: "parallel", estimate: 770 },
+  { id: "office", rows: OFFICE_STEPS, phase: "parallel", estimate: 1000 },
   // The Creative plugin (creative-step.ts): its Vector and PDF panels, each editor downloaded by the engine on the runner.
   { id: "creative", rows: CREATIVE_STEPS, phase: "parallel", estimate: 900 },
   { id: "cold", rows: [COLD_START_STEP], phase: "serial", estimate: 16 },

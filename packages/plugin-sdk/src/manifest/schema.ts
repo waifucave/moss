@@ -565,8 +565,10 @@ export const ManifestSchema = z.strictObject({
     /** It runs programs (ffmpeg on a file the user picked, the owner's video-editor test): its process may start any
      *  program and fork, fenced as its `stdio` servers are (its own data folder and temp folder, the files the user
      *  picked for it, its tree's network proxy, nothing more of the user's). Only with `process: "own"`; the OK card
-     *  says so. */
-    programs: z.literal(true).optional(),
+     *  says so. `{ picks: "files" }` is the same with the person's picks left out of its fence: the files the user picks
+     *  reach it through `files.*` only, as they reach any host half, and a pick never starts its process again; its
+     *  programs work on copies in its own folders. */
+    programs: z.union([z.literal(true), z.strictObject({ picks: z.literal("files") })]).optional(),
     /** Programs and folders of the user's outside the plugin sandbox (P5; the owner, 2026-11-15: "Yes, named on the
      *  card"). `programs`: what its host half runs OUTSIDE the sandbox through `api.outside.run`, with the user's own
      *  access (their sign-ins, their Keychain, their files, their network), each a bare name found on the user's PATH or
