@@ -28,6 +28,7 @@ import type { Caller } from "@waifucave/moss-protocol";
 import type { HostServedAdapter, ModelProvidersOption } from "@waifucave/clover-agent-sdk";
 import { createHostModelAdapterServer, createShippedAdapters, hostServedProviderAdapter, MODEL_ADAPTER_INTERFACE_VERSION, ProviderRequestError, type HostModelAdapter, type ModelAdapterDescription, type ProviderAdapter } from "@waifucave/clover-provider-runtime";
 import { loadCatalog, type WinterCatalog } from "@waifucave/clover-provider-catalog";
+import { blocking } from "../../loop-watch";
 import type { Clock, TimerHandle } from "../../contracts/clock";
 import { isContractError, type Unsubscribe } from "../../contracts/common";
 import type { PluginHost } from "../../contracts/plugin-host";
@@ -321,7 +322,7 @@ export class ModelPlugins {
     // one's answers are dropped, and every caller gets the latest build's settled snapshot.
     let prepared: Prepared;
     try {
-      prepared = this.#prepare();
+      prepared = blocking("model plugins: build the catalog", () => this.#prepare());
     } catch (err) {
       return Promise.reject(err);
     }
@@ -329,7 +330,7 @@ export class ModelPlugins {
     const settled = new Promise<ModelPluginsSnapshot>((resolve, reject) => this.#waiters.push({ resolve, reject }));
     let interim: ModelPluginsSnapshot;
     try {
-      interim = this.#snapshotOf(prepared.set, new Map(prepared.known), [...this.#baseRefusals(prepared.set)], prepared.asked.filter(([, a]) => !prepared.known.has(a.adapterId)).map(([, a]) => a.pluginId));
+      interim = blocking("model plugins: snapshot", () => this.#snapshotOf(prepared.set, new Map(prepared.known), [...this.#baseRefusals(prepared.set)], prepared.asked.filter(([, a]) => !prepared.known.has(a.adapterId)).map(([, a]) => a.pluginId)));
     } catch (err) {
       this.#settle(gen, { err });
       return settled;
@@ -449,7 +450,7 @@ export class ModelPlugins {
     }
     this.#remember(remembered);
     for (const r of refused) this.#o.log?.(`model plugins: ${r.pluginId} (${r.provider}) left out: ${r.code}: ${r.message}`);
-    return this.#snapshotOf(set, served, refused, []);
+    return blocking("model plugins: snapshot", () => this.#snapshotOf(set, served, refused, []));
   }
 
   #snapshotOf(set: ModelPluginSet, served: Map<string, ServedModelAdapter>, refused: ModelPluginRefusalView[], describing: string[]): ModelPluginsSnapshot {
@@ -460,7 +461,7 @@ export class ModelPlugins {
     const merged = mergeWithCompiled(set, served, turnedOff);
     // Nothing is overridden while no model plugin is on and none was turned off (a test daemon's own store).
     const override = set.byProvider.size > 0 || loadCatalog().providers.some((p) => turnedOff(p.id));
-    const { path, sha256 } = this.#writeCatalog(merged);
+    const { path, sha256 } = blocking("model plugins: write the catalog", () => this.#writeCatalog(merged));
     return { set: { ...set, catalog: merged }, catalogPath: path, catalogSha256: sha256, served, refused, override, describing };
   }
 

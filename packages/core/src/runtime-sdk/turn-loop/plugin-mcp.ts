@@ -47,6 +47,7 @@ import type { Level, ToolAvailability } from "@waifucave/moss-protocol";
 import { toolOffMessage } from "../../approvals/tool-settings";
 import { scopeOf, servesBackend, servesScope, type PluginScope } from "./only-backends";
 import { LEVEL_META, descriptionAt, readDescriptionByLevel } from "./description-by-level";
+import { blocking } from "../../loop-watch";
 
 /** The MCP protocol version the core asks for (the host's servers speak it: the web plugin's `PROTOCOL_VERSIONS`). */
 export const PLUGIN_MCP_PROTOCOL_VERSION = "2025-06-18";
@@ -619,6 +620,11 @@ export class PluginMcp {
    *  Servers that went away or were refused are dropped at once, their channels closed; one that didn't answer is
    *  dropped when it fails. Resolves when every listing this call started (or joined) has ended. */
   refresh(): Promise<void> {
+    // The part before the first await (the listings start here, each bundled host with them) is named in the loop watch.
+    return blocking("plugin MCP: refresh", () => this.#refreshNow());
+  }
+
+  #refreshNow(): Promise<void> {
     if (this.#closed) return Promise.resolve();
     const { served, refused } = this.#keys();
     for (const { c, why } of refused) this.#o.log?.(`plugin MCP ${c.pluginId}/${this.#nameOf(c)}: refused, ${why}`);

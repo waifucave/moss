@@ -4,6 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FileSecretStore } from "../src/auth/secret-store";
 import { startDaemon, type RunningDaemon } from "../src/daemon";
+import { realpathSync, mkdirSync, writeFileSync } from "node:fs";
+import { FakeApprovalBroker } from "../src/contracts/fakes/approval-broker";
+import { FakeClock } from "../src/contracts/fakes/clock";
+import { MemorySecretStore } from "../src/contracts/fakes/secret-store";
+import { openPluginRegistry } from "../src/registry/open";
+import { PLUGIN_API_VERSION } from "@waifucave/moss-plugin-sdk";
 import { createLoopWatch, loopWatchRunning, observeNamedSteps, startLoopWatch } from "../src/loop-watch";
 import { writeJsonFile } from "../src/devices/json-file";
 import { syncFile } from "../src/sessions/durable-io";
@@ -44,7 +50,7 @@ describe("loop watch", () => {
     expect(said).toEqual(["[loop] step a held this engine's event loop for 6.0 s"]);
     k.c.t += 250;
     w.tick();
-    expect(said[1]).toBe("[loop] the event loop was blocked 6.0 s; this process used 0.5 s of CPU in the time; steps that ran in it: step a 6.0 s");
+    expect(said[1]).toBe("[loop] the event loop was blocked 6.0 s; this process used 0.5 s of CPU in the time; steps that ran in it: step a 6.0 s (0.5 s CPU)");
   });
 
   test("a gap with no named step says so, and a short gap says nothing", () => {
@@ -68,8 +74,97 @@ describe("loop watch", () => {
     w.blocking("quick", () => { k.c.t += 50; });
     k.c.t += 2_000;
     w.tick();
-    expect(said[1]).toContain("steps that ran in it: fails 1.5 s");
+    expect(said[1]).toContain("steps that ran in it: fails 1.5 s (0.0 s CPU)");
     expect(said[1]).not.toContain("quick");
+  });
+
+  test("an async span of 200 ms or more that overlaps a gap is listed under way, with its CPU; a shorter one is not", async () => {
+    const k = clock();
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+    w.tick();
+    await w.during("slow read", async () => { await Promise.resolve(); k.c.t += 3_000; k.c.cpu += 1_200; });
+    await w.during("quick read", async () => { await Promise.resolve(); k.c.t += 100; k.c.cpu += 90; });
+    // A span of a second or more says so itself when it ends.
+    expect(said).toEqual(["[loop] slow read was under way 3.0 s (1.2 s of CPU)"]);
+    k.c.t += 250;
+    w.tick();
+    expect(said[1]).toBe("[loop] the event loop was blocked 3.1 s; this process used 1.3 s of CPU in the time; no named step ran in it; under way in it: slow read 3.0 s (1.2 s CPU)");
+  });
+
+  test("a span still open when the tick comes is listed with what it has used so far; one outside the gap is not", async () => {
+    const k = clock();
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+    w.tick();
+    await w.during("before", async () => { k.c.t += 400; });
+    w.tick();
+    let release: () => void = () => {};
+    const open = w.during("long", () => new Promise<void>((r) => { release = r; }));
+    k.c.t += 2_000;
+    k.c.cpu += 700;
+    w.tick();
+    expect(said).toEqual(["[loop] the event loop was blocked 1.8 s; this process used 0.7 s of CPU in the time; no named step ran in it; under way in it: long 2.0 s (0.7 s CPU)"]);
+    release();
+    await open;
+  });
+
+  test("a sync step beside an async span: each in its own list", async () => {
+    const k = clock();
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+    w.tick();
+    await w.during("outer", async () => { w.blocking("inner", () => { k.c.t += 300; k.c.cpu += 250; }); k.c.t += 2_000; });
+    k.c.t += 250;
+    w.tick();
+    expect(said.at(-1)).toContain("steps that ran in it: inner 0.3 s (0.3 s CPU); under way in it: outer 2.3 s (0.3 s CPU)");
+  });
+
+  test("the start summary prints once, with the spans of 200 ms or more, or none", async () => {
+    const k = clock();
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+    w.blocking("quick", () => { k.c.t += 50; });
+    w.startSummary();
+    w.startSummary();
+    expect(said).toEqual(["[loop] the start's named steps of 200 ms or more: none"]);
+    const w2 = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+    w2.blocking("step a", () => { k.c.t += 400; k.c.cpu += 300; });
+    await w2.during("read b", async () => { k.c.t += 600; k.c.cpu += 100; });
+    w2.startSummary();
+    w2.startSummary();
+    expect(said.slice(1)).toEqual(["[loop] the start's named steps of 200 ms or more: step a 0.4 s (0.3 s CPU), read b 0.6 s (0.1 s CPU)"]);
+  });
+
+  test("the summary comes 60 s after the watch started when nothing asked for it, and only once", () => {
+    const k = clock();
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+    w.blocking("step a", () => { k.c.t += 300; });
+    for (let i = 0; i < 300; i++) { k.c.t += 250; w.tick(); }
+    expect(said).toEqual(["[loop] the start's named steps of 200 ms or more: step a 0.3 s (0.0 s CPU)"]);
+  });
+});
+
+describe("the start's wiring", () => {
+  test("opening a registry names its reads and its put in the engine's watch", async () => {
+    const names: string[] = [];
+    const stop = observeNamedSteps((n) => names.push(n));
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "moss-loopnames-")));
+    const dir = join(home, "plugins", "luna");
+    mkdirSync(join(dir, "host"), { recursive: true });
+    writeFileSync(join(dir, "host", "index.js"), "export const watch = async () => undefined;\n");
+    writeFileSync(join(dir, "moss.json"), JSON.stringify({ manifest: 1, id: "luna", name: "Luna", version: "1.0.0", engines: { moss: `^${PLUGIN_API_VERSION}` }, host: { entry: "host/index.js" } }));
+    const opened = await openPluginRegistry({ mossHome: home, os: "macos", broker: new FakeApprovalBroker({ clock: new FakeClock() }), secrets: new MemorySecretStore(), settleMs: 50, sandboxed: true });
+    try {
+      expect(names).toContain("registry: read luna");
+      expect(names).toContain("registry: hash luna");
+      expect(names).toContain("registry: put the plugins");
+    } finally {
+      opened.close();
+      stop();
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });
 
