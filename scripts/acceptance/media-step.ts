@@ -107,7 +107,7 @@ export function sniff(format: string, b: Uint8Array): string {
     case "m4a": return ascii(4, 4) === "ftyp" ? "ok" : found;
     case "mp3": return ascii(0, 3) === "ID3" || (b[0] === 0xff && ((b[1] ?? 0) & 0xe0) === 0xe0) ? "ok" : found;
     case "flac": return ascii(0, 4) === "fLaC" ? "ok" : found;
-    case "mov": case "mp4": return ascii(4, 4) === "ftyp" || head.includes("moov") || head.includes("mdat") || head.includes("wide") ? "ok" : found;
+    case "mov": case "mp4": return ascii(4, 4) === "ftyp" && /^[ -~]{4}$/.test(ascii(8, 4)) ? "ok" : found;
     case "mxf": return [0x06, 0x0e, 0x2b, 0x34].every((x, i) => b[i] === x) ? "ok" : found;
     default: return `no sniff for ${format}`;
   }

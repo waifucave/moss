@@ -269,3 +269,26 @@ describe("the media a project records: read only from beside it", () => {
     expect(s.lastProjectMedia).toEqual({ project: "home/S/work/A.fcproj", read: ["home/S/work/clip.mov"], refused: [{ recorded: "../up.mov", why: "a path with .. is never read" }] });
   });
 });
+
+describe("the tools' input schemas", () => {
+  /** A small check of an arguments object against a tool's schema: known keys only, enums and string types respected, required present. */
+  const accepts = (schema: Record<string, unknown>, args: Record<string, unknown>): boolean => {
+    const props = (schema.properties ?? {}) as Record<string, { type?: string; enum?: unknown[] }>;
+    for (const r of (schema.required as string[] | undefined) ?? []) if (!(r in args)) return false;
+    for (const [k, v] of Object.entries(args)) {
+      const p = props[k];
+      if (p === undefined) return schema.additionalProperties !== false;
+      if (p.type === "string" && typeof v !== "string") return false;
+      if (p.enum !== undefined && !p.enum.includes(v)) return false;
+    }
+    return true;
+  };
+
+  test("MediaInspect accepts what: head with a path, every mode it answers, and still refuses an unknown key", () => {
+    const schema = TOOLS.find((t) => t.name === "MediaInspect")!.inputSchema;
+    expect(accepts(schema, { what: "head", path: "/exports/x.gif" })).toBe(true);
+    for (const what of ["project", "media", "beside", "sequence", "clips", "exports", "ui", "files", "head"]) expect(accepts(schema, { what })).toBe(true);
+    expect(accepts(schema, { what: "head", file: "x" })).toBe(false);
+    expect(accepts(schema, { what: "nothing" })).toBe(false);
+  });
+});

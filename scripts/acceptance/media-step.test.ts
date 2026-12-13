@@ -94,4 +94,12 @@ describe("the media unit's helpers", () => {
     expect(sniff("gif", hex("47 49 46 38 39 61 40 00 30 00 80 00 00 00 00 00"))).toBe("ok");
     expect(sniff("wav", hex("52 49 46 58 e4 a9 0e 00 57 41 56 45"))).toContain("found");
   });
+
+  test("a .mov or .mp4 is an ftyp box at offset 4 with a brand at 8, nothing that merely contains moov or mdat", () => {
+    const enc = (t: string) => new TextEncoder().encode(t);
+    expect(sniff("mov", new Uint8Array([0, 0, 0, 20, 0x66, 0x74, 0x79, 0x70, 0x71, 0x74, 0x20, 0x20]))).toBe("ok");
+    expect(sniff("mov", enc("\0\0\0\x18moov....mdat"))).toContain("found");
+    expect(sniff("mov", enc("xxxxwidexxxxmoov"))).toContain("found");
+    expect(sniff("mov", new Uint8Array([0, 0, 0, 20, 0x66, 0x74, 0x79, 0x70]))).toContain("found");
+  });
 });
