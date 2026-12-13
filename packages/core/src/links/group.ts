@@ -296,7 +296,11 @@ export class GroupKeeper {
       throw err;
     }
     // The service took the key out of the old group with the join; a service that didn't takes its own removal.
-    await this.#leave(old, "moved", true);
+    if (!(await this.#leave(old, "moved", true))) {
+      // A group set here meanwhile (a pairing's merge) is kept: this move doesn't write over it.
+      this.#log(`moving into ${group}: another group was set here meanwhile and is kept`);
+      return;
+    }
     this.#o.registry.setGroup({ id: group, joinedAt: this.#o.clock.now(), ownKey: mine, members: { [peer]: { key: admit.by, since: this.#o.clock.now() } } });
     this.#o.onChanged?.();
     await this.#readQuiet();
@@ -317,7 +321,9 @@ export class GroupKeeper {
     }
   }
 
-  async #leave(old: GroupRecord, how: GroupLeaving, removeSelf: boolean): Promise<void> {
+  /** Leaves `old`: true when this computer's group record let it go (or holds none), false when a different group is
+   *  current (one set meanwhile, which is kept and which the caller doesn't write over). */
+  async #leave(old: GroupRecord, how: GroupLeaving, removeSelf: boolean): Promise<boolean> {
     await this.#o.beforeLeave?.(old.id).catch(() => undefined);
     const key = await this.#key(old);
     if (key && removeSelf) {
@@ -327,12 +333,17 @@ export class GroupKeeper {
         this.#log(`leaving ${old.id}: ${errText(err)}`);
       }
     }
-    if (this.#o.registry.group()?.id === old.id) {
-      await this.#o.store.delete(groupKeyRef(old.id));
-      // The key's removal waits on the disk while requests are served: a group set meanwhile (a pairing's merge) is kept,
-      // and only the group this leaves is let go, checked in the same step as the leave.
-      if (this.#o.registry.group()?.id === old.id) this.#o.registry.leaveGroup(how);
-    }
+    const now = this.#o.registry.group();
+    if (now === undefined) return true;
+    if (now.id !== old.id) return false;
+    await this.#o.store.delete(groupKeyRef(old.id));
+    // The key's removal waits on the disk while requests are served: a group set meanwhile (a pairing's merge) is kept,
+    // and only the group this leaves is let go, checked in the same step as the leave.
+    const after = this.#o.registry.group();
+    if (after === undefined) return true;
+    if (after.id !== old.id) return false;
+    this.#o.registry.leaveGroup(how);
+    return true;
   }
 
   /** The other linked computers hear of the change: the old group's follow, the new group's learn the key. */
@@ -382,7 +393,8 @@ export class GroupKeeper {
   /** Founds a new group in place of `old` (proposal 5; with an account, the account replaces the group, proposal 6),
    *  then shows a card naming each computer it would invite. */
   async #startOver(old: GroupRecord, how: "removed" | "left"): Promise<void> {
-    await this.#leave(old, how, how === "left");
+    // A group set while this one was left (a pairing's merge) is this computer's group now: no new one is founded.
+    if (!(await this.#leave(old, how, how === "left"))) return;
     if (await this.#o.signedIn()) return;
     const hs = this.#o.handshake;
     const key = generateEd25519();

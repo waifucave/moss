@@ -195,6 +195,8 @@ export interface PairingServiceOptions {
   /** This device moved from its group into the host's in a confirmed pairing (R18): the old group's record, for the
    *  group keeper to ask the old group's computers to follow, each by its own card. */
   onMerged?(old: GroupRecord, via: string): void;
+  /** A plain line for the daemon's log (the links' own `console.error` when left out). */
+  log?(line: string): void;
 }
 
 export class PairingService {
@@ -660,9 +662,10 @@ export class PairingService {
               // Kept below with its signatures: `retryRegistrations` sends it again.
             }
           }
-          // Removed while the service was asked, and the service did not take the join: nothing of it is kept. A join the
-          // service took is this device's group now, there and here; the removed device's key is still never bound (below).
-          if (!joined && this.#revokedNow(p)) await this.#endAsRevoked(p, joinWritten);
+          // Removed while the service was asked: nothing of the join is kept. A join the service took is undone there (this
+          // device takes itself out, as a moved key does below), the group's key written for it goes, no group is set
+          // here, and the old group's record stays as it was (its next read finds the service moved it out).
+          if (this.#revokedNow(p)) await this.#undoJoin(p, joined, mine, joinWritten);
           if (old && !joined) {
             // A merge the service didn't take: this device stays in its own group (it never leaves on a join that
             // isn't in), and the user can pair again.
@@ -681,8 +684,9 @@ export class PairingService {
             if (old) this.#o.onMerged?.(old, peer.record.id);
           }
           // The host's key is bound here only once the service took the join it admitted (I's review): otherwise the
-          // possession-proved `link.group.info` binds it later. Never for a device removed meanwhile.
-          if (this.#revokedNow(p)) await this.#endAsRevoked(p, []);
+          // possession-proved `link.group.info` binds it later. Never for a device removed meanwhile: the join is undone the
+          // same way (the old group was left already, and stays left).
+          if (this.#revokedNow(p)) await this.#undoJoin(p, joined, mine, joinWritten);
           if (joined) this.#o.registry.addGroupMember(peer.record.id, peerGroupKey);
         } else {
           if (this.#revokedNow(p)) await this.#endAsRevoked(p, []);
@@ -698,6 +702,19 @@ export class PairingService {
       setTimeout(() => this.#remove(p), 1000);
     })();
     return p.done;
+  }
+
+  /** Undoes a join made for a device removed meanwhile: a join the service took is left there (a failed leave is logged,
+   *  and the key still goes), a group record set for it here is let go (a pending join with it, which would be sent again),
+   *  and the pairing ends as revoked with the join's key removed. */
+  async #undoJoin(p: Pending, joined: boolean, mine: string, written: readonly SecretRef[]): Promise<never> {
+    if (joined) {
+      await this.#o.handshake!.removeGroupMember(p.group!, p.groupKey, mine).catch(() => {
+        (this.#o.log ?? ((l: string) => console.error(l)))("[pairing] leaving the group joined for a removed device didn't go through at the service; its key here is deleted");
+      });
+    }
+    if (this.#o.registry.group()?.id === p.group) this.#o.registry.leaveGroup("left");
+    return this.#endAsRevoked(p, written);
   }
 
   /** Whether the device this pairing adds was removed (revoked) since its add. Read in the same step as what it guards. */
