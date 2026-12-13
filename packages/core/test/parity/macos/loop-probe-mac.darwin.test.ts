@@ -1,6 +1,6 @@
 // The macOS loop rows' readers on text as `ps -M` and `sample` print it: a main thread's state and CPU, and the heaviest main-thread stack of a call graph.
 import { describe, expect, test } from "bun:test";
-import { heaviestMainStack, parsePsThreads, psSeconds } from "./loop-probe-mac";
+import { heaviestMainStack, parsePsThreads, psSeconds, topOfStack } from "./loop-probe-mac";
 
 const PS = `USER   PID   TT   %CPU STAT PRI     STIME     UTIME COMMAND
 runner 4242 s000    0.4 S    31T   0:00.31   0:01.52 bun daemon.ts
@@ -21,6 +21,14 @@ Call graph:
     + 1000 __psynch_cvwait  (in libsystem_kernel.dylib) + 8  [0x19c2a2222]
 
 Total number in stack (recursive counted multiple, when >=5):
+    1 main
+
+Sort by top of stack, same collapsed (when >= 5):
+        fsync  (in libsystem_kernel.dylib)        880
+        kevent  (in libsystem_kernel.dylib)        100
+        __psynch_cvwait  (in libsystem_kernel.dylib)        1000
+
+Binary Images:
 `;
 
 describe("the macOS readers", () => {
@@ -39,6 +47,9 @@ describe("the macOS readers", () => {
     expect(top?.threads).toBe(2);
     expect(top?.frames.map((f) => f.text.split(" ")[0])).toEqual(["start", "main", "uv_run", "fsync"]);
     expect(top?.frames.at(-1)?.count).toBe(880);
+  });
+  test("the functions on top of a stack are named with their counts", () => {
+    expect(topOfStack(SAMPLE)).toEqual(["880 fsync (in libsystem_kernel.dylib)", "100 kevent (in libsystem_kernel.dylib)", "1000 __psynch_cvwait (in libsystem_kernel.dylib)"]);
   });
   test("no call graph, no stack", () => {
     expect(heaviestMainStack("sample cannot examine process")).toBeUndefined();

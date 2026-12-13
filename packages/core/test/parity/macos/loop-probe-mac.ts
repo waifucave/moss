@@ -81,6 +81,20 @@ export function heaviestMainStack(sample: string): { thread: string; total: numb
   return { thread: main.head, total: main.total, frames, threads: blocks.length };
 }
 
+/** The heaviest functions by time on top of a stack, whole process (sample's "Sort by top of stack" section), as `name (in image)` with their counts. */
+export function topOfStack(sample: string, n = 8): string[] {
+  const at = sample.indexOf("Sort by top of stack");
+  if (at < 0) return [];
+  const out: string[] = [];
+  for (const line of sample.slice(at).split("\n").slice(1)) {
+    const m = /^\s+(\S.*?)\s{2,}(\d+)\s*$/.exec(line);
+    if (m === null) { if (out.length > 0) break; continue; }
+    out.push(`${m[2]} ${cleanFrame(m[1]!)}`);
+    if (out.length >= n) break;
+  }
+  return out;
+}
+
 /** `sample <pid> 1` of the engine, written to a file in the row's folder: plain `sample`, and `sudo -n sample` when plain is refused. */
 async function takeSample(pid: number, file: string): Promise<{ text: string; how: string }> {
   const attempts: [string, string[]][] = [["sample", ["sample", String(pid), "1", "-file", file]], ["sudo -n sample", ["sudo", "-n", "sample", String(pid), "1", "-file", file]]];
@@ -126,6 +140,8 @@ export function macReader(root: string): EngineReader {
       out.push(`main thread of ${pid}: state ${main.state}; ${(main.cpu - since.cpu).toFixed(2)} s of CPU on it in the last ${((Date.now() - since.at) / 1000).toFixed(1)} s (ps now: ${main.pcpu.toFixed(1)} %)`);
       out.push(main.state === "R" ? "it is CPU work on the JS thread (the main thread runs), not a wait" : "it is a wait on the JS thread (the main thread sleeps in a call), not CPU work");
       out.push(`other threads (${threads.length - 1}) by state: ${cut(Object.entries(threads.slice(1).reduce<Record<string, number>>((m, t) => ({ ...m, [t.state]: (m[t.state] ?? 0) + 1 }), {})).map(([k, v]) => `${k} x${v}`).join(", "), 200)}`);
+      const load = Bun.spawnSync(["sysctl", "-n", "vm.loadavg", "hw.ncpu"], { stdout: "pipe", stderr: "ignore" }).stdout.toString().trim().replace(/\s+/g, " ");
+      out.push(`the machine: load average and CPUs: ${load}`);
       const s = await takeSample(pid, join(root, `sample-${++n}.txt`));
       if (s.text === "") out.push(`sample of ${pid} gave no call graph: ${s.how}`);
       else {
@@ -134,6 +150,7 @@ export function macReader(root: string): EngineReader {
         else {
           out.push(`sample (${s.how}, 1 s): ${top.thread}, ${top.total} samples; heaviest stack from its top frame down (count name):`);
           for (const f of top.frames.slice(-14).reverse()) out.push(`    ${f.count} ${cut(f.text, 200)}`);
+          out.push(`  on top of a stack, all threads (samples, name): ${cut(topOfStack(s.text).join(" | "), 900)}`);
         }
       }
       const files = openFilesIn(pid, root);
