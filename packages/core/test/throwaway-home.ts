@@ -3,7 +3,7 @@
 //
 // 1. The home this process started with (`os.homedir()`, read here before anything changes HOME) is kept as the
 //    real home.
-// 2. Under a test (`underTest()`, src/auth/test-isolation.ts), HOME (and USERPROFILE on Windows) is pointed at a fresh
+// 2. Under a test (`underTest()`, src/auth/test-isolation.ts), HOME is pointed at a fresh
 //    folder in this process's temp root, before any other module reads it, and `os.homedir()` / `os.userInfo().homedir`
 //    answer it. From here on that folder is the home in every test, and in every child spawned with
 //    `env: { ...process.env, … }`.
@@ -11,6 +11,12 @@
 //    and the homes of the installs MOSS was renamed from): a call that still reaches one another way (`os.userInfo()` read earlier, a path written
 //    out, a variable copied before the switch) fails the test that made it, or the file for a call outside any test.
 //    `MOSS_TEST_REAL_HOME_GUARD=off` leaves the guard out (to measure what it costs); the throwaway home stays.
+//
+// Windows: not covered by M19; Windows test runs happen on CI's throwaway machines. There this file changes nothing (no
+// throwaway home, no guard), as before it existed, for two reasons: `SHGetKnownFolderPath` (the known folders, such as
+// Local AppData) reads the profile from the environment's USERPROFILE, so a redirected profile has no known folders; and
+// the redirected home sits inside %TEMP%, which the Windows fence grants as temp, so the fence's suites lose the home
+// they test.
 //
 // Known limits, as ./per-process-tmp.ts states for TMPDIR: `Bun.spawn`/`Bun.spawnSync` with NO `env` option hand the
 // child the environment the process STARTED with, so such a child keeps the real HOME; and the guard is in this
@@ -29,14 +35,19 @@ const require = createRequire(import.meta.url);
 /** The home this process started with, before the switch below. */
 export const realHomeAtStart: string = homedir();
 
-/** The throwaway home this process's tests see as `os.homedir()` (undefined when this process is not under a test). */
+/** Whether this system gets the throwaway home and the guard: macOS and Linux, not Windows (above). */
+export const throwawayHomeCovered: boolean = process.platform !== "win32";
+
+/** The throwaway home this process's tests see as `os.homedir()` (undefined when this process is not under a test, or on
+ *  Windows). */
 export let throwawayHome: string | undefined;
 
-if (underTest()) {
+if (!throwawayHomeCovered) {
+  // Windows: nothing here (see the head of this file).
+} else if (underTest()) {
   const home = mkdtempSync(join(realpathSync(tmpdir()), "moss-test-home-"));
   throwawayHome = home;
   process.env.HOME = home;
-  if (process.platform === "win32") process.env.USERPROFILE = home;
   // Bun's `os.homedir()` and `os.userInfo().homedir` follow HOME only as the process STARTED (measured on 1.4.4: a later
   // `process.env.HOME` write changes neither), so both are answered here: the CommonJS `os` object is changed in place and
   // `node:os` / `os` are mocked to it (what ESM imports see, as ./real-home-fs-guard.ts does for `fs`).
@@ -51,7 +62,7 @@ if (underTest()) {
   process.stderr.write("throwaway-home: this process is not marked as a test (NODE_ENV is not \"test\" and no test keychain variable is set), so HOME is left as it is; the real-home guard still runs\n");
 }
 
-export const realHomeFsGuardOn = process.env.MOSS_TEST_REAL_HOME_GUARD !== "off";
+export const realHomeFsGuardOn = throwawayHomeCovered && process.env.MOSS_TEST_REAL_HOME_GUARD !== "off";
 
 if (realHomeFsGuardOn) {
   installRealHomeFsGuard([realHomeAtStart]);
