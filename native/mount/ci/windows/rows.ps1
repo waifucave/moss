@@ -1943,6 +1943,9 @@ Section 'doors.authz' {
 # WinFsp removed and installed again (its driver service gets a new name): the check fails closed until setup runs again.
 Section 'doors.reinstall' {
   Fact 'doors.reinstall.setup' (Doors 'setup')
+  # What the setup left in its record (missing, unreadable or another `after` show here when a setup is cut off).
+  $recText = Get-Content "$doorPool\winfsp.json" -Raw -ErrorAction SilentlyContinue
+  Fact 'doors.reinstall.record' $(if ($null -eq $recText) { 'missing' } else { Brief $recText 1500 })
   Unload 'doors.reinstall.unload'
   $msi = Join-Path $env:RUNNER_TEMP "winfsp-$WinFspVersion.msi"
   $u = Start-Process msiexec.exe -ArgumentList @('/x', $msi, '/qn', '/norestart') -Wait -PassThru
@@ -2096,8 +2099,8 @@ Section 'doors.cutoff.repair' {
   $c1 = ClassB64 "$k.classBack"
   Expect 'doors.cutoff.repair: remove puts everything back' (($c1 -ceq $c0) -and ((SdShowNow) -ceq $sd0))
 }
-# MOSS's deny on WinFsp's class with no record at all (setup refuses it, remove has nothing to put back): what an
-# administrator can do by hand, the class value deleted as SYSTEM, after which setup and remove work.
+# MOSS's deny on WinFsp's class with the record gone: setup refuses it; the class value deleted as SYSTEM (one task, run
+# once), then setup works again and remove puts the class back as it was.
 Section 'doors.cutoff.byhand' {
   $k = 'doors.cutoff.byhand'
   $c0 = CutBase $k
@@ -2118,7 +2121,8 @@ Section 'doors.cutoff.byhand' {
   Fact "$k.record" (Brief (Get-Content "$doorPool\winfsp.json" -Raw -ErrorAction SilentlyContinue) 1500)
   Expect 'doors.cutoff: with MOSS''s deny on the class and no record, deleting the class value as SYSTEM lets setup run again' (($cGone -ceq 'absent') -and ("$($again.out)" -match '"ok":true') -and ((DoorRec).outcome -eq 'stamped'))
   Fact "$k.remove" (Doors 'remove')
-  Fact "$k.classEnd" (ClassB64 "$k.classBack")
+  $cEnd = ClassB64 "$k.classBack"
+  Expect 'doors.cutoff: remove after the by-hand deletion leaves the class as it was (no value)' ($cEnd -ceq 'absent')
 }
 # A WinFsp installed in a folder of its own and with no install record of its own (as a product that bundles WinFsp
 # might leave it): found by its driver service; before setup every command is refused; setup denies it; a load raced
