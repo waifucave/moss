@@ -256,7 +256,7 @@ export async function startBotSync(d: BotSyncDeps): Promise<BotSync> {
     d.notices?.add({
       kind: "bot-instructions-kept",
       text: `${name} was also set up on another of your computers, and its instructions from there are used now. The instructions this computer had for ${name} are kept in the file shown.`,
-      where: { bot: id, computer: nameOf(writer), file: k.path },
+      where: { bot: id, computer: nameOf(writer), file: join(d.home, k.path) },
     });
   };
   const plain = botDefinitionSource(d, (id, a) => {

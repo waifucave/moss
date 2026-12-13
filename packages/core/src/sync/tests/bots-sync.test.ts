@@ -202,7 +202,8 @@ describe("a record bot's definition on the person's two computers", () => {
     expect(n0.text).toBe("Nova was also set up on another of your computers, and its instructions from there are used now. The instructions this computer had for Nova are kept in the file shown.");
     expect(n0.text).not.toMatch(/Studio|Laptop|bots\//);
     expect(n0.where).toMatchObject({ bot: s.id, computer: "Laptop" });
-    expect(n0.where!.file).toContain(`bots/${s.id}/${KEPT_DIR}/${kept}`);
+    // The whole path on this computer, as the other notices' files are, so the person can find it.
+    expect(n0.where!.file).toBe(join(keptDir, kept!));
     // The one that was kept keeps nothing.
     expect(existsSync(join(w.laptop.home, "bots", s.id, KEPT_DIR))).toBe(false);
     // The computer whose version stayed copies nothing; it says only which version was kept, once.

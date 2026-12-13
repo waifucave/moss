@@ -1,6 +1,6 @@
 // Tells the person which version was kept when the same item was changed on two of his computers while they were apart
-// (lead L12, lane KS8). The record stream calls `onConflict(id, kept, dropped)`; the keys stream words its own notice
-// (`keys.ts`), and the settings, the plugin list and the bots go through here, in the same sentence shape:
+// (lead L12, lanes KS8 and KS12). The record stream calls `onConflict(id, kept, dropped)`; the keys, the settings, the
+// plugin list and the bots all go through here, in the same sentence shape:
 //   "Your <what> was changed on two of your computers at about the same time; the one from the computer shown is kept."
 // The kept computer's name is never in the sentence (the notice's `text` carries no name of a computer): it is
 // `where.computer`, which the apps draw after the sentence.
