@@ -33,7 +33,7 @@ async function run<T>(work: () => Promise<T> | T): Promise<T> {
 }
 
 /** The answer with its reason cut to the protocol's length. */
-function withReason(a: { available: boolean; reason?: string; screenRecording: boolean; accessibility: boolean }): { available: boolean; reason?: string; screenRecording: boolean; accessibility: boolean } {
+function withReason<T extends { reason?: string }>(a: T): T {
   return a.reason === undefined ? a : { ...a, reason: a.reason.slice(0, 256) };
 }
 

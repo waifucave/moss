@@ -218,6 +218,10 @@ const ScreenPermissionsResult = z.object({
   screenRecording: z.boolean(),
   /** MOSS Screen may post input. */
   accessibility: z.boolean(),
+  /** Said by a Windows or Linux computer, which has no macOS grants: the Settings row words itself by it. A Mac says neither. */
+  os: z.enum(["windows", "linux"]).optional(),
+  /** Linux: whether the desktop is X11 (nothing to allow) or Wayland (the desktop's own dialog). */
+  session: z.enum(["x11", "wayland"]).optional(),
 });
 
 export const SCREEN_PERMISSION_METHODS = {

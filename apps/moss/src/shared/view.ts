@@ -132,6 +132,10 @@ export interface ScreenGrantsRow {
   reason?: string;
   screenRecording: boolean;
   accessibility: boolean;
+  /** Said by a Windows or Linux computer, which has no macOS grants (a Mac says neither). */
+  os?: "windows" | "linux";
+  /** Linux: X11 (nothing to allow) or Wayland. */
+  session?: "x11" | "wayland";
 }
 
 export interface SetupRow {

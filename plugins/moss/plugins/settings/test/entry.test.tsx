@@ -35,7 +35,7 @@ let relaySetFails = false;
 let sandboxNow: Record<string, unknown> | undefined;
 const sandboxCalls: string[] = [];
 /** MOSS Screen's two macOS grants as the engine answers them (`screen.permissions`); undefined: an engine that has no answer. `screen.ask` gives `afterAsk`. */
-let screenNow: { available: boolean; reason?: string; screenRecording: boolean; accessibility: boolean } | undefined;
+let screenNow: { available: boolean; reason?: string; screenRecording: boolean; accessibility: boolean; os?: "windows" | "linux"; session?: "x11" | "wayland" } | undefined;
 let screenAfterAsk: typeof screenNow;
 const screenCalls: string[] = [];
 /** The account as `account.status` answers it, and what `account.signIn` does next (a refusal's sentence, or the page main opens). */
@@ -136,6 +136,26 @@ describe("settings on the runtime", () => {
     await mount({ section: "account" });
     expect(document.querySelector("[data-sandbox]")).toBeNull();
     sandboxCalls.length = 0;
+  });
+
+  test("the Screen row per OS: Windows, Linux X11 and Linux Wayland say one plain line each and have no grant button", async () => {
+    const cases: [typeof screenNow, string][] = [
+      [{ available: true, screenRecording: true, accessibility: true, os: "windows" }, "Nothing to allow on Windows. Administrator windows and Windows' own security screens can be watched but not controlled."],
+      [{ available: true, screenRecording: true, accessibility: true, os: "linux", session: "x11" }, "Nothing to allow: this desktop needs no permission."],
+      [{ available: false, reason: "this screen helper can't say what is allowed", screenRecording: false, accessibility: false, os: "linux", session: "wayland" }, "Watching a Wayland desktop isn't in this version yet."],
+    ];
+    for (const [now, line] of cases) {
+      screenNow = now;
+      await mount({ section: "devices" });
+      await act(() => settle());
+      const row = document.querySelector("[data-screen]") as HTMLElement;
+      expect(row.querySelector(".cl-settings__label")?.textContent).toBe("Screen viewing");
+      expect(row.querySelector("[data-screen-state]")?.textContent).toBe(line);
+      expect(row.textContent).not.toContain("macOS");
+      expect(row.querySelector("[data-screen-button]")).toBeNull();
+      cleanup();
+    }
+    screenCalls.length = 0;
   });
 
   test("the Screen row: what is allowed in a line; Allow… asks once, only on a press; nothing is drawn where the engine has no answer", async () => {

@@ -55,6 +55,22 @@ describe("MOSS's Screen card", () => {
     none.r.unmount();
   });
 
+  test("Windows, Linux X11 and Linux Wayland: the title stays, one plain line each, no macOS words, no button", async () => {
+    const cases: [ScreenGrantsRow, string][] = [
+      [{ available: true, screenRecording: true, accessibility: true, os: "windows" }, "Nothing to allow on Windows. Administrator windows and Windows' own security screens can be watched but not controlled."],
+      [{ available: true, screenRecording: true, accessibility: true, os: "linux", session: "x11" }, "Nothing to allow: this desktop needs no permission."],
+      [{ available: false, reason: "this screen helper can't say what is allowed", screenRecording: false, accessibility: false, os: "linux", session: "wayland" }, "Watching a Wayland desktop isn't in this version yet."],
+    ];
+    for (const [row, line] of cases) {
+      const c = await card(row);
+      expect(c.r.container.querySelector("h2")?.textContent).toBe("Screen viewing");
+      expect(c.r.container.querySelector("[data-screen-state]")?.textContent).toBe(line);
+      expect(c.r.container.textContent).not.toContain("macOS");
+      expect(c.r.container.querySelector("[data-screen-button]")).toBeNull();
+      c.r.unmount();
+    }
+  });
+
   test("an engine without the call shows nothing", async () => {
     const waiting = await card({ waiting: true });
     expect(waiting.r.container.querySelector("[data-settings=screen]")).toBeNull();

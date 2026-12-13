@@ -317,7 +317,15 @@ export class ScreenHost {
     return this.grantsAnswer(true);
   }
 
+  /** The answer, with the kind of computer (and, on Linux, which desktop path) added where it isn't a Mac: a Mac's answer is unchanged. */
   private async grantsAnswer(ask: boolean): Promise<ScreenPermissionsAnswer> {
+    const session: { type?: "x11" | "wayland" } = {};
+    const answer = await this.grantsAnswerOf(ask, session);
+    if (this.os === "macos") return answer;
+    return { ...answer, os: this.os, ...(session.type !== undefined ? { session: session.type } : {}) };
+  }
+
+  private async grantsAnswerOf(ask: boolean, seen: { type?: "x11" | "wayland" }): Promise<ScreenPermissionsAnswer> {
     const off = { screenRecording: false, accessibility: false };
     const none = this.unavailable;
     if (none !== undefined) return { available: false, reason: none, ...off };
@@ -328,6 +336,7 @@ export class ScreenHost {
     if (choice.os === "linux") {
       const session = await choice.desktop?.().catch(() => undefined);
       if (session === undefined) return { available: false, reason: NO_DESKTOP_SESSION, ...off };
+      seen.type = session.type;
       if (session.type === "x11") return { available: true, screenRecording: true, accessibility: true };
     }
     this.busy++;
