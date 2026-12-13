@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { parseIpcLine } from "../../apps/desktop/src/main/ui/ipc-stats";
 import type { Cdp } from "./cdp";
+import { closeOwnPanel, openOwnPanel } from "./example-steps";
 import type { MossClient } from "./client";
 import { BOT_PARTS_BOT, BOT_PARTS_CLIENT, BOT_PARTS_SETTINGS, BACKGROUND_IDS, FIELDS_IDS, MIC_IDS, OFFICE_ID, OFFICE_REFUSAL, writeBackground, writeBotParts, writeMicrophone, writeOfficePanels } from "./manifest-fields-step";
 import { ACTIVE_IDS, ACTIVE_NAMES, ACTIVE_POINT, ACTIVE_TITLE, activeWrong, writeActiveOne, type ActiveSeen } from "./active-one-step";
@@ -289,6 +290,19 @@ export async function failureShot(cdp: Cdp, n: number | string): Promise<string>
     kept.push(`failed-step-${n}.txt`);
   } catch { /* the window is gone */ }
   return kept.length === 0 ? "" : ` [kept: ${kept.join(", ")}]`;
+}
+
+const PANEL_TITLE = "Acceptance media panel";
+
+/** The frame chain as each document sees it: its url, whether it is cross-origin isolated, and every iframe it holds with the
+ *  `allow` it carries (a frame lacking `cross-origin-isolated` there is where a nested page loses isolation). */
+export async function frameChain(cdp: Cdp): Promise<string> {
+  const out: string[] = [];
+  for (const d of await cdp.documents()) {
+    const seen = await cdp.evaluate(d.session, "JSON.stringify({ isolated: self.crossOriginIsolated, frames: [...document.querySelectorAll('iframe')].map((f) => ({ src: (f.getAttribute('src') || '').slice(0, 60), allow: f.getAttribute('allow') || '', lacks: !/cross-origin-isolated/.test(f.getAttribute('allow') || '') })) })").catch(() => "unreadable");
+    out.push(`${d.url.slice(0, 60)} ${String(seen).slice(0, 500)}`);
+  }
+  return out.join(" || ");
 }
 
 export async function dumpFrames(cdp: Cdp): Promise<string> {
@@ -2137,6 +2151,22 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       // its own would take): the file's size and the real path's last part when the core keeps grants.
       const hostSaid = await until("its host half's answer about the token", 20_000, async () => ((await attr("host")) !== "" ? await attr("host") : undefined));
       if (kept && hostSaid !== `size ${size} file generated-testsrc.webm`) fail(`the host half's files.stat and files.path on the token said ${JSON.stringify(hostSaid)}, not size ${size} file generated-testsrc.webm`);
+      // Its panel, opened beside a coding session: the frame chain from the core's document to the panel's frame passes the
+      // permission down, so the panel is cross-origin isolated too and a worker answers on a SharedArrayBuffer.
+      const codeId = (await ensureCodingSession(ctx)) ?? fail("this run could not start a coding session for the panel");
+      await toCodingSession(cdp, codeId, (what, selector, text, ms) => clickIn(what, selector, text, ms));
+      await openOwnPanel(cdp, PANEL_TITLE, 30_000);
+      const panelAttr = async (name: string): Promise<string> => {
+        for (const d of await layerDocs()) {
+          const v = String(await cdp.evaluate(d.session, `document.querySelector('[data-acceptance-media="panel"]')?.getAttribute(${JSON.stringify(`data-${name}`)}) ?? ''`).catch(() => ""));
+          if (v !== "") return v;
+        }
+        return "";
+      };
+      const panelSab = await until("the panel's isolation reading", 30_000, async () => ((await panelAttr("sab")) !== "" ? await panelAttr("sab") : undefined), async () => `${await frameChain(cdp)}; ${await dumpFrames(cdp)}`);
+      const panelAtomics = await until("the panel's worker answer", 15_000, async () => ((await panelAttr("atomics")) !== "" ? await panelAttr("atomics") : undefined), async () => `the panel reads sab=${JSON.stringify(panelSab)}; ${await frameChain(cdp)}`);
+      if (panelSab !== "function/isolated=true" || panelAtomics !== "atomics=42") fail(`the panel read sab=${JSON.stringify(panelSab)} atomics=${JSON.stringify(panelAtomics)}, not function/isolated=true and atomics=42 (client.isolated in its manifest). The frame chain from the core document down (each document's crossOriginIsolated, and each iframe in it with its allow): ${await frameChain(cdp)}`);
+      await closeOwnPanel(cdp, PANEL_TITLE, 15_000).catch(() => undefined);
       // The Plugins page's "Files it may open" (the grants the pickers above made, listed on the detail with the real path, which the
       // user's own page may show) and Take back, pressed in the window: the files the plugin was given are listed, one is taken
       // back, and the list has one entry fewer. The window alone (`plugin.grant.*` is the app role's, not the packaged run's CLI's).
@@ -2153,7 +2183,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await clickIn("Take back on the video's grant", takeBack, undefined);
       await until("one grant fewer under Files it may open", 20_000, async () => ((await shownGrants()) === grantsBefore - 1 ? true : undefined), () => dumpFrames(cdp));
       const grantsSaid = `its Plugins page listed ${grantsBefore} grant(s) of the picked video under Files it may open (the real path, a token to the plugin) and Take back removed one (${grantsBefore - 1} left)`;
-      return `${id} (files) installed from its folder, OK'd on its card ${ok}; its page ran a WebAssembly module from its own folder (${wasm}) and a blob worker (${worker}); the open picker gave it ${opened} (a token, never a path); the media URL answered a range with ${range} and past the end ${past}; the <video> read ${video} from it; the layer is cross-origin isolated (${sab}); the folder picker gave it ${folder}; a dropped file gave it ${dropped}; the save picker gave it ${saved}; the core ${kept ? `kept the grants (plugin.grant.add answered); the host half read the file's size through files.stat and its real path through files.path on the token (${hostSaid})` : "keeps no grants yet (plugin.grant.add not served by this core): the host half's use of a token is not exercised (it said ${hostSaid})"}; ${grantsSaid}`;
+      return `${id} (files) installed from its folder, OK'd on its card ${ok}; its page ran a WebAssembly module from its own folder (${wasm}) and a blob worker (${worker}); the open picker gave it ${opened} (a token, never a path); the media URL answered a range with ${range} and past the end ${past}; the <video> read ${video} from it; the layer is cross-origin isolated (${sab}); its panel beside a session read ${panelSab} and ${panelAtomics} (a blob worker wrote a SharedArrayBuffer with Atomics); the folder picker gave it ${folder}; a dropped file gave it ${dropped}; the save picker gave it ${saved}; the core ${kept ? `kept the grants (plugin.grant.add answered); the host half read the file's size through files.stat and its real path through files.path on the token (${hostSaid})` : "keeps no grants yet (plugin.grant.add not served by this core): the host half's use of a token is not exercised (it said ${hostSaid})"}; ${grantsSaid}`;
     } finally {
       await rpc.request("plugin.remove", { id }).catch(() => undefined);
       rmSync(parent, { recursive: true, force: true });
