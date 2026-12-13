@@ -58,8 +58,8 @@ export function InstalledDemo({ query = "" }: { query?: string }) {
   );
 }
 
-export function DetailDemo({ id, status }: { id: string; status?: { tone: "info" | "danger"; text: string } }) {
-  const plugin = toDetail(installedDetail(id), { settings: INSTALLED_SETTINGS[id] ?? [], auth: [], log: id === "tarot-panel" ? INSTALLED_LOG : [] });
+export function DetailDemo({ id, status, okFrom }: { id: string; status?: { tone: "info" | "danger"; text: string }; okFrom?: string }) {
+  const plugin = { ...toDetail(installedDetail(id), { settings: INSTALLED_SETTINGS[id] ?? [], auth: [], log: id === "tarot-panel" ? INSTALLED_LOG : [] }), ...(okFrom !== undefined ? { okFrom } : {}) };
   return (
     <Page>
       <Detail plugin={plugin} onBack={noop} onSwitch={noop} onRestart={noop} onRemove={noop} onKey={noop} onSignIn={noop} onSignOut={noop} onSetting={noop} {...(status ? { status } : {})} />
@@ -91,6 +91,7 @@ export const pluginIndexStories: Story[] = [
   { id: "plugin-index/installed-search", title: "Installed plugins, searched", width: 900, height: 500, render: () => <InstalledDemo query="tar" /> },
   { id: "plugin-index/detail", title: "One plugin opened", notes: "Where it came from, what its OK lets it do, the tools it gives, its settings (a key only as saved, entered in the app's own key dialog) and its log.", width: 900, height: 1100, render: () => <DetailDemo id="tarot-panel" /> },
   { id: "plugin-index/detail-removing", title: "Removing one", notes: "Remove asks on a sealed card; the page says so.", width: 900, height: 700, render: () => <DetailDemo id="tarot-panel" status={{ tone: "info", text: "Answer the card to remove it." }} /> },
+  { id: "plugin-index/detail-okd-on", title: "OK'd on another computer", notes: "A plugin whose OK came from another of the person's computers: same files, so no card here; the page says where the OK came from.", width: 900, height: 1100, render: () => <DetailDemo id="tarot-panel" okFrom="Desk" /> },
   { id: "plugin-index/detail-invalid", title: "A plugin that can't load", notes: "Invalid, with the reason.", width: 900, height: 700, render: () => <DetailDemo id="story-mode" /> },
   { id: "plugin-index/detail-wrapped", title: "A wrapped MCP config", width: 900, height: 700, render: () => <DetailDemo id="mcp-linear" /> },
   { id: "plugin-index/all", title: "The plugin index", notes: "Everything the user's indexes hold: what's installed, what has a newer version, and one that says it's for adults.", width: 900, height: 900, render: () => <PluginIndexDemo /> },

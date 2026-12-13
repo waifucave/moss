@@ -1078,6 +1078,58 @@ describe("an update follows an OK carried for its new tree", () => {
     await waitFor("no more problems", () => b.sync.list.problems().length === 0);
   });
 
+  test("updating a held local plugin whose new files are in place but can't be read says the new files are in place", async () => {
+    const w = await world(["Laptop", "Desktop"]);
+    w.publish(INDEX, { index: 1, name: "Index", plugins: [] });
+    const [a, b] = [await w.open("Laptop"), await w.open("Desktop")];
+    await w.link(a, b);
+    await installHand(a, "hand", false);
+    await waitFor("hand on B", () => b.opened.registry.get("hand") !== undefined && b.opened.registry.okCards().length > 0);
+    const t2 = await editTree(a, "hand", "Shuffle twice.");
+    await waitFor("B holds T2 back", () => b.sync.list.problems().some((p) => p.id === "hand"));
+    // The copy goes in, then reading the folder fails.
+    const folders = b.opened.folders as { refresh: (dir: string) => Promise<unknown> };
+    folders.refresh = async () => { throw new Error("the folder couldn't be read"); };
+    let message = "";
+    let code = "";
+    try {
+      await b.m["plugin.update"]!({ id: "hand" }, APP);
+    } catch (err) {
+      message = (err as Error).message;
+      code = (err as { code?: string }).code ?? "";
+    }
+    delete (folders as { refresh?: unknown }).refresh;
+    console.log(`row: held local update, files in place but unreadable: ${code}: ${message}`);
+    expect(code).toBe("failed");
+    expect(message).toContain("the new files are already in place here, but reading them failed (the folder couldn't be read)");
+    expect(readFileSync(join(b.home, "plugins", "hand", "skills", "tarot", "SKILL.md"), "utf8")).toContain("Shuffle twice.");
+    expect(t2).toBeDefined();
+  });
+
+  test("an update that adds a part switched off elsewhere lands with that part off", async () => {
+    const { w, a, b, luna } = await twoWithLuna(tree("luna"), ["Laptop", "Desktop"]);
+    const t1 = await installOn(a, "luna");
+    await waitFor("B holds the OK", () => b.opened.registry.get("luna")?.okHash === t1);
+    const deck = { path: "plugins/deck/moss.json", data: JSON.stringify({ manifest: 1, name: "Deck", version: "1.0.0" }) };
+    const v2 = await onIndexAs(w, "luna", tree("luna", { version: "1.1.0" }, [deck]), "1.1.0");
+    w.publish(INDEX, { index: 1, name: "Index", plugins: [{ id: "luna", versions: [luna, v2] }] });
+    await b.opened.indexes!.refresh();
+    // While luna is OK'd at the new tree on B, its new part must already be off.
+    const onWhileOkd: string[] = [];
+    b.opened.registry.watch(() => {
+      const r = b.opened.registry.get("luna");
+      const d = b.opened.registry.get("luna/deck");
+      if (r?.okHash === v2.hash && d !== undefined && d.enabled !== false) onWhileOkd.push(d.state);
+    });
+    // The record of the update names the new part as switched off.
+    const rec = a.sync.list.read("luna")!;
+    b.sync.list.apply("luna", { ...rec, treeHash: v2.hash, version: "1.1.0", index: { url: INDEX, version: "1.1.0" }, ok: { ...rec.ok!, treeHash: v2.hash }, switches: { "luna/deck": false } }, { writer: a.d.id, via: a.d.id });
+    await waitFor("B on T2", () => b.opened.registry.get("luna")?.treeHash === v2.hash && b.opened.registry.get("luna")?.okHash === v2.hash);
+    await b.sync.list.settled("luna");
+    console.log(`row: update adding a part switched off elsewhere: B's luna/deck enabled=${b.opened.registry.get("luna/deck")?.enabled}, seen on while OK'd ${JSON.stringify(onWhileOkd)}`);
+    expect([b.opened.registry.get("luna/deck")?.enabled, onWhileOkd]).toEqual([false, []]);
+  });
+
   test("a plugin pinned on the desktop is not moved by a carried OK; the page says why", async () => {
     const { w, a, b, luna } = await twoWithLuna(tree("luna"), ["Laptop", "Desktop"]);
     const t1 = await installOn(a, "luna");
