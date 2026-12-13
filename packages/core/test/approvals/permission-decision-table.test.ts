@@ -333,7 +333,9 @@ describe("a bot's file tools: the check's answer for each place, at each level",
       // Only what this home decides: not another test's folders in the temp root, and on macOS not the `node_modules` held above
       // each folder of the temp root's path (a per-account folder whose name differs on each computer).
       const aboveTemp = (x: string) => host === "macos" && x.endsWith("/node_modules") && `${w.base}/`.startsWith(`${x.slice(0, -"node_modules".length)}`);
-      const mine = (x: string) => x.startsWith(w.base) || (!x.startsWith(realpathSync(tmpdir())) && !aboveTemp(x));
+      // The account's own home counts as this home's too: a test process's home is a throwaway folder in the temp root.
+      const ownHome = (x: string) => x === homedir() || x.startsWith(`${homedir()}/`);
+      const mine = (x: string) => x.startsWith(w.base) || ownHome(x) || (!x.startsWith(realpathSync(tmpdir())) && !aboveTemp(x));
       for (const level of LEVELS) {
         w.level = level;
         const fs = w.draw().filesystem ?? {};

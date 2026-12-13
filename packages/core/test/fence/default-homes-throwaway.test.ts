@@ -1,5 +1,5 @@
 // Tests use throwaway default homes: drawing a real fence and a bot's sandbox settings, with a temp home of the test's own,
-// reaches nothing in the real home's app folders (`.moss*`, `.clover*`, `.winter*`, `.claude*`), checked by the preload's
+// reaches nothing in the real home's app folders (`.moss*`, `.claude*`, the homes of the installs MOSS was renamed from), checked by the preload's
 // file-system guard (../real-home-fs-guard.ts). And the guard itself: what it refuses, and that a refusal is recorded.
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
@@ -9,6 +9,8 @@ import { join } from "node:path";
 import { MossFence } from "../../src/fence/fence";
 import { botSandboxSettings } from "../../src/fence/sandbox-settings";
 import { deniedMossHomes, mountHomeDenies } from "../../src/fence/mount-homes";
+import { LEGACY_HOME_DIR } from "../../src/legacy-names";
+import { OTHER_INSTALL_HOMES } from "../../src/other-installs";
 import { guardedHomes, guardHomes, RealHomeRefused, refusedClass, takeRefusals } from "../real-home-fs-guard";
 
 const guardOn = process.env.MOSS_TEST_REAL_HOME_GUARD !== "off";
@@ -22,8 +24,10 @@ describe("the preload's file-system guard", () => {
       guardHomes([...saved, fake]);
       expect(refusedClass(join(fake, ".moss"))).toBe(".moss");
       expect(refusedClass(join(fake, ".moss-dev", "scratch"))).toBe(".moss");
-      expect(refusedClass(join(fake, ".clover-dev"))).toBe(".clover");
-      expect(refusedClass(join(fake, ".winter"))).toBe(".winter");
+      // Each renamed-from install's home and its dev home, by the plain name (the legacy rollback homes are not a class).
+      for (const { dir } of OTHER_INSTALL_HOMES) {
+        expect([dir, refusedClass(join(fake, dir))]).toEqual([dir, dir.startsWith(LEGACY_HOME_DIR) ? undefined : dir.replace(/-dev$/, "")]);
+      }
       expect(refusedClass(join(fake, ".claude.json"))).toBe(".claude");
       expect(refusedClass(join(fake, "x", "..", ".claude"))).toBe(".claude");
       expect(refusedClass(new URL(`file://${join(fake, ".moss")}`))).toBe(".moss");

@@ -7,8 +7,8 @@
 //    folder in this process's temp root, before any other module reads it, and `os.homedir()` / `os.userInfo().homedir`
 //    answer it. From here on that folder is the home in every test, and in every child spawned with
 //    `env: { ...process.env, … }`.
-// 3. The file-system guard (./real-home-fs-guard.ts) watches the REAL home's app folders (`.moss*`, `.clover*`,
-//    `.winter*`, `.claude*`): a call that still reaches one another way (`os.userInfo()` read earlier, a path written
+// 3. The file-system guard (./real-home-fs-guard.ts) watches the REAL home's app folders (`.moss*`, `.claude*`
+//    and the homes of the installs MOSS was renamed from): a call that still reaches one another way (`os.userInfo()` read earlier, a path written
 //    out, a variable copied before the switch) fails the test that made it, or the file for a call outside any test.
 //    `MOSS_TEST_REAL_HOME_GUARD=off` leaves the guard out (to measure what it costs); the throwaway home stays.
 //

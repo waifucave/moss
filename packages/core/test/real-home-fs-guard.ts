@@ -1,5 +1,6 @@
 // The preload's file-system guard on the real home's app folders: in a test process, no file-system call reaches
-// `<home>/.moss*`, `<home>/.clover*`, `<home>/.winter*` or `<home>/.claude*` of the home this process started with
+// `<home>/.moss*`, `<home>/.claude*` or the home of an install MOSS was renamed from (`OTHER_INSTALL_HOMES`,
+// src/other-installs.ts, each name with any suffix) of the home this process started with
 // (`os.homedir()` before any test changes HOME), nor of the account's own home. Not even a stat or a realpath: a test
 // runs with a throwaway home (./throwaway-home.ts), so every home a test resolves is that one.
 //
@@ -18,15 +19,20 @@ import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { posix, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
+import { LEGACY_DEV_HOME_DIR, LEGACY_HOME_DIR } from "../src/legacy-names";
+import { OTHER_INSTALL_HOMES } from "../src/other-installs";
 
 const require = createRequire(import.meta.url);
 /** The runtime's own URL class, taken before a DOM preload (happy-dom) replaces the global. */
 const NodeURL = URL;
 type AnyFn = (...args: unknown[]) => unknown;
 
-/** The folder classes refused, by the first name under a guarded home. */
-const CLASSES = [".moss", ".clover", ".winter", ".claude"] as const;
-const CLASS_NAME = /\.(moss|clover|winter|claude)/i;
+/** The folder classes refused, by the first name under a guarded home: MOSS's, Claude's, and the homes of the installs
+ *  MOSS was renamed from (`OTHER_INSTALL_HOMES` but the legacy rollback homes), each by its plain name. */
+const LEGACY = new Set([LEGACY_HOME_DIR, LEGACY_DEV_HOME_DIR]);
+const CLASSES: readonly string[] = [".moss", ...new Set(OTHER_INSTALL_HOMES.filter((o) => !LEGACY.has(o.dir)).map((o) => o.dir.replace(/-dev$/, ""))), ".claude"];
+/** Any of the classes anywhere in a path: a path without one is passed at once. */
+const CLASS_NAME = new RegExp(CLASSES.map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "i");
 
 /** What a refused call throws (never ENOENT: a caller that reads "absent" from it would change behaviour unseen). */
 export class RealHomeRefused extends Error {
@@ -168,7 +174,7 @@ export function installRealHomeFsGuard(list: readonly string[] = [homedir()]): v
     fs[name] = w;
   }
   for (const [name, at] of Object.entries(PROMISES)) if (typeof promiseOriginals[name] === "function") fsp[name] = wrapAsync(`promises.${name}`, promiseOriginals[name] as AnyFn, at);
-  if (fs.promises !== fsp) for (const [name, at] of Object.entries(PROMISES)) if (typeof promiseOriginals[name] === "function") fs.promises[name] = fsp[name];
+  if (fs.promises !== fsp) for (const name of Object.keys(PROMISES)) if (typeof promiseOriginals[name] === "function") fs.promises[name] = fsp[name];
   const fsModule = () => ({ ...fs, default: fs });
   const fspModule = () => ({ ...fsp, default: fsp });
   void mock.module("node:fs", fsModule);
@@ -176,7 +182,7 @@ export function installRealHomeFsGuard(list: readonly string[] = [homedir()]): v
   void mock.module("node:fs/promises", fspModule);
   void mock.module("fs/promises", fspModule);
   if (typeof Bun !== "undefined") {
-    const b = Bun as unknown as Record<string, AnyFn>;
+    const b = globalThis.Bun as unknown as Record<string, AnyFn>;
     const file = b.file!.bind(Bun);
     const write = b.write!.bind(Bun);
     b.file = wrapSync("Bun.file", file, FIRST);
