@@ -17,14 +17,24 @@ waitfor() { # path, seconds
   for _ in $(seq 1 $(($2 * 10))); do [ -e "$1" ] && return 0; sleep 0.1; done
   return 1
 }
-tails() { for n in pipewire wireplumber sway xdpw portal; do echo "--- $n.log (last lines)"; tail -n 25 "$base/$n.log" 2>/dev/null | cut -c1-200; done; }
+diag() {
+  echo '--- wayland globals'
+  wayland-info 2>/dev/null | grep -E 'interface' | grep -E 'screencopy|image_copy|image_capture|wl_shm|dmabuf|wl_output' | cut -c1-120
+  echo '--- outputs'
+  swaymsg -s "$sock" -t get_outputs 2>/dev/null | grep -E '"name"|"active"|"dpms"|"power"|"width"|"height"|"make"' | head -12
+  echo "--- XDG_CURRENT_DESKTOP=$XDG_CURRENT_DESKTOP"
+  ls "$XDG_CONFIG_HOME/xdg-desktop-portal-wlr" "$XDG_CONFIG_HOME/xdg-desktop-portal" 2>&1 | head
+  echo '--- sway log (screencopy, shm, errors)'
+  grep -iE 'screencopy|shm|copy|ERROR' "$base/sway.log" | grep -v 'Found config' | sort | uniq -c | head -15 | cut -c1-200
+}
+tails() { for n in pipewire wireplumber xdpw portal; do echo "--- $n.log (last lines)"; tail -n 60 "$base/$n.log" 2>/dev/null | cut -c1-200; done; }
 
 start pipewire pipewire
 waitfor "$XDG_RUNTIME_DIR/pipewire-0" 10 && row pipewire_up true || row pipewire_up false
 start wireplumber wireplumber
 
 export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman
-start sway sway -c "$base/config/sway/config"
+start sway sway -d -c "$base/config/sway/config"
 if waitfor "$XDG_RUNTIME_DIR/wayland-1" 15; then
   export WAYLAND_DISPLAY=wayland-1
   row sway_headless true
@@ -55,7 +65,7 @@ sleep 3
 
 xdpw=/usr/libexec/xdg-desktop-portal-wlr
 [ -x "$xdpw" ] || xdpw="$(dpkg -L xdg-desktop-portal-wlr | grep -E 'xdg-desktop-portal-wlr$' | grep -v share | head -1)"
-start xdpw "$xdpw" -l DEBUG -c "$base/xdpw.conf"
+start xdpw "$xdpw" -l TRACE -c "$base/xdpw.conf"
 sleep 1
 portal=/usr/libexec/xdg-desktop-portal
 [ -x "$portal" ] || portal="$(dpkg -L xdg-desktop-portal | grep -E 'bin/xdg-desktop-portal$|libexec/xdg-desktop-portal$' | head -1)"
@@ -63,5 +73,7 @@ start portal "$portal" -r -v
 swaymsg -s "$sock" output HEADLESS-1 enable >/dev/null 2>&1; swaymsg -s "$sock" output HEADLESS-1 dpms on >/dev/null 2>&1
 sleep 3
 
+diag
 timeout 120 python3 "$here/portal_probe.py" || row portal_screencast "false (can't run: client exited $?)"
+diag
 tails

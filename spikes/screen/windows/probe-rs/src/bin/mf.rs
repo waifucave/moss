@@ -208,7 +208,7 @@ struct Encoded {
 unsafe fn encode() -> R<Encoded> {
     let enc: IMFTransform =
         CoCreateInstance(&CLSID_MSH264EncoderMFT, None, CLSCTX_INPROC_SERVER).map_err(|e| e2s("CoCreateInstance encoder", e))?;
-    let bitrate = 2_000_000u32;
+    let bitrate = 8_000_000u32;
     enc.SetOutputType(0, &video_type(MFVideoFormat_H264, Some(bitrate))?, 0)
         .map_err(|e| e2s("SetOutputType h264", e))?;
     let api: ICodecAPI = enc.cast().map_err(|e| e2s("ICodecAPI", e))?;
@@ -239,7 +239,7 @@ unsafe fn encode() -> R<Encoded> {
             keyframe_ok = set_codec(&api, &CODECAPI_AVEncVideoForceKeyFrame, VARIANT::from(1u32)).is_ok();
         }
         if i == 80 {
-            bitrate_ok = set_codec(&api, &CODECAPI_AVEncCommonMeanBitRate, VARIANT::from(500_000u32)).is_ok();
+            bitrate_ok = set_codec(&api, &CODECAPI_AVEncCommonMeanBitRate, VARIANT::from(2_000_000u32)).is_ok();
         }
         let t0 = Instant::now();
         enc.ProcessInput(0, &s, 0).map_err(|e| e2s(&format!("ProcessInput {}", i), e))?;
@@ -322,7 +322,7 @@ unsafe fn encode() -> R<Encoded> {
             .collect();
         if v.is_empty() { 0 } else { v.iter().sum::<usize>() / v.len() }
     };
-    let (before, after) = (avg(30, 60), avg(100, 120));
+    let (before, after) = (avg(30, 60), avg(90, 120));
     row("mf_bytes_per_frame_before", before);
     row("mf_bytes_per_frame_after", after);
     if bitrate_ok && after > 0 && after * 10 < before * 8 {

@@ -13,7 +13,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 sudo apt-get update -qq >/dev/null 2>&1
 if sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq sway xdg-desktop-portal xdg-desktop-portal-wlr \
     pipewire wireplumber dbus-daemon python3-gi gir1.2-glib-2.0 \
-    gstreamer1.0-pipewire gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good >/dev/null 2>&1; then
+    wayland-utils gstreamer1.0-pipewire gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good >/dev/null 2>&1; then
   row wayland_apt true
 else
   row portal_screencast "false (can't run: apt install failed)"
@@ -30,5 +30,7 @@ export XDG_SESSION_TYPE=wayland
 export SCREEN_BASE="$base"
 printf '[preferred]\ndefault=wlr\n' > "$base/config/xdg-desktop-portal/portals.conf"
 printf 'output HEADLESS-1 resolution 1280x720\nset $mod Mod4\n' > "$base/config/sway/config"
+mkdir -p "$base/config/xdg-desktop-portal-wlr"
+printf '[screencast]\nchooser_type=none\noutput_name=HEADLESS-1\nmax_fps=30\n' > "$base/config/xdg-desktop-portal-wlr/config"
 printf '[screencast]\nchooser_type=none\noutput_name=HEADLESS-1\nmax_fps=30\n' > "$base/xdpw.conf"
 exec dbus-run-session -- bash "$here/wayland-session.sh"
