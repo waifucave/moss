@@ -8,9 +8,13 @@ import { randomBytes } from "node:crypto";
 import { loadCatalog } from "@waifucave/clover-provider-catalog";
 import { catalogPointDecl } from "../../../../plugin-sdk/src/catalogs/index";
 import { pluginFromFolder, removeTemps, tempDir } from "../../../src/bots/tests/fixtures";
-import { FakeClock } from "../../../src/contracts/fakes/clock";
+import { FakeClock, advanceAndSettle } from "../../../src/contracts/fakes/clock";
 import { FakePluginHost } from "../../../src/contracts/fakes/plugin-host";
 import { FakePluginRegistry, type FakePluginInput } from "../../../src/contracts/fakes/plugin-registry";
+import { MemorySecretStore } from "../../../src/contracts/fakes/secret-store";
+import type { HostModule } from "../../../src/contracts/sdk-types";
+import { modelPluginApiHandlers, secretStoreCredentials } from "../../../src/runtime-sdk/model-plugins/plugin-api";
+import { serveApiHandlers } from "./api-handlers-host";
 import { envelopeMac, fileRegistryStore } from "../../../src/registry/state";
 import { BUNDLED_CHILDREN_DIR, modelPluginId } from "../../../src/runtime-sdk/model-plugins/bundled";
 import { KEPT_CATALOG_FILE, KEPT_CATALOG_TAG, readKeptCatalog } from "../../../src/runtime-sdk/model-plugins/kept-catalog";
@@ -193,7 +197,8 @@ describe("across starts: the kept build", () => {
     ["one plugin's tree hash", (r) => r.put({ ...thirdPartyOf(r, "acme-models"), treeHash: hash("2") }), {}],
     ["an added plugin", (r) => r.put(thirdParty("zeta-models", "zeta")), {}],
     ["a removed plugin", (r) => r.remove("acme-models"), {}],
-    ["a changed source (and with it the trust)", (r) => r.put({ ...thirdPartyOf(r, "acme-models"), source: "index" }), {}],
+    ["a third party's source", (r) => r.put({ ...thirdPartyOf(r, "acme-models"), source: "index" }), {}],
+    ["a bundled child's source, and with it its trust", (r) => r.put({ ...thirdPartyOf(r, modelPluginId("groq")), source: "local" }), {}],
     ["the SDK catalog's identity", () => undefined, { sdkCatalogIdentity: "another-sdk-catalog" }],
     ["this engine's version", () => undefined, { engineVersion: "0.0.0-another" }],
   ];
@@ -351,4 +356,76 @@ test("the byte-identity table: cold, kept, change, kept, remove, add; every step
     expect(c.setRefused.map((x) => x.code).sort()).toEqual(removed ? ["rows-invalid"] : ["catalog-unreadable", "rows-invalid"]);
     expect(c.adapters.find(([p]) => p === "google")?.[1].handler).toBe("adapter");
   }
+});
+
+describe("the kept build with the code adapters served", () => {
+  const GOOGLE = "winter.google-generate-content";
+  const GOOGLE_PLUGIN = modelPluginId("google");
+
+  /** One start with google's code adapter served through the plugin host; settled (its describe answered). */
+  async function servedStart(registry: FakePluginRegistry, home: string, key?: Uint8Array): Promise<Run> {
+    const clock = new FakeClock();
+    const host = new FakePluginHost({ clock });
+    const record = registry.get(GOOGLE_PLUGIN)!;
+    host.define(record.id, (await import(join(record.folder, record.manifest!.host!.entry))) as HostModule, { source: "bundled", runtime: "bun" });
+    serveApiHandlers(host, registry).addApiHandlers(modelPluginApiHandlers({ registry, ...secretStoreCredentials(new MemorySecretStore()) }));
+    const reads = { n: 0 };
+    const logs: string[] = [];
+    const plugins = new ModelPlugins({
+      registry, host, home, clock,
+      readFile: (p) => { reads.n++; return readFileSync(p, "utf8"); },
+      log: (line) => logs.push(line),
+      ...(key !== undefined ? { keptCatalogKey: key } : {}),
+    });
+    const done = plugins.refresh();
+    await advanceAndSettle(clock, 1_000, 500);
+    const snap = await done;
+    await plugins.keptWritten();
+    plugins.stop();
+    return { plugins, snap, reads, logs };
+  }
+
+  test("a restart on the kept build serves the code adapter as a cold build does, with no catalog read", async () => {
+    const keep = new Set(["moss", modelPluginId("groq"), GOOGLE_PLUGIN]);
+    const registry = new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [...bundled.filter((i) => keep.has(i.id)), thirdParty("acme-models", "acme")] });
+    const home = tempDir("moss-kept-served-");
+    const first = await servedStart(registry, home, KEY);
+    expect(first.snap.served.has(GOOGLE)).toBe(true);
+    expect(first.plugins.buildStats.keptWrites).toBe(1);
+    const second = await servedStart(registry, home, KEY);
+    expect(second.plugins.buildStats).toMatchObject({ kept: 1, read: 0 });
+    expect(second.reads.n).toBe(0);
+    expect(second.snap.served.get(GOOGLE)).toMatchObject({ pluginId: GOOGLE_PLUGIN, provider: "google", handler: "adapter" });
+    const c = await servedStart(registry, tempDir("moss-kept-served-cold-"));
+    expect(view(second.snap)).toEqual(view(c.snap));
+  });
+});
+
+test("a child with no tree hash of its own is kept on its top plugin's; the top's change is a miss", async () => {
+  const keep = new Set(["moss", modelPluginId("groq")]);
+  const plugins = bundled.filter((i) => keep.has(i.id)).map((i) => (i.id === "moss" ? { ...i, treeHash: hash("a") } : i));
+  // The fake's children carry their top's hash; this registry's child record carries none of its own.
+  class NoChildHash extends FakePluginRegistry {
+    override get(id: string) {
+      const r = super.get(id);
+      if (r === undefined || id === "moss") return r;
+      const { treeHash: _drop, ...rest } = r;
+      return rest as typeof r;
+    }
+  }
+  const registry = new NoChildHash({ catalog: catalogPointDecl, plugins });
+  expect(registry.get(modelPluginId("groq"))!.treeHash).toBeUndefined();
+  expect(registry.get("moss")!.treeHash).toBe(hash("a"));
+  const home = tempDir("moss-kept-top-");
+  const first = await start(registry, home, { key: KEY });
+  first.plugins.stop();
+  expect(first.plugins.buildStats).toMatchObject({ read: 1, keptWrites: 1 });
+  const hit = await start(registry, home, { key: KEY });
+  hit.plugins.stop();
+  expect([hit.plugins.buildStats.kept, hit.reads.n]).toEqual([1, 0]);
+  registry.put({ ...plugins.find((i) => i.id === "moss")!, treeHash: hash("b") });
+  const miss = await start(registry, home, { key: KEY });
+  miss.plugins.stop();
+  expect(miss.plugins.buildStats).toMatchObject({ kept: 0, read: 1 });
+  expect(view(miss.snap)).toEqual(await cold(registry));
 });
