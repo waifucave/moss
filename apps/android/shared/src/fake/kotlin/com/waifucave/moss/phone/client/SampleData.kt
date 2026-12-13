@@ -67,6 +67,63 @@ object SampleData {
         "- Checks passed\n  - lint\n  - tests\n- Build folder cleared\n\n1. Review the notes\n2. Tell me if it looks wrong\n\n" +
         "> One approval is still waiting.\n\n```sh\nmoss deploy --channel stable --notes ./release-notes.md --verbose\n```"
 
+    // Replies with interface (scenario visualReply): the desktop gallery's programs (plugins/moss/plugins/conversation/gallery/fixtures.ts).
+
+    val visualTrip = """
+        root = Card([header, table, chart, choose])
+        header = CardHeader("Three weekends in May", "Forecast and prices for two")
+        table = Table(["Weekend", "Sun", "Rain", "Price"], [["May 3", "6 h", "10%", 420], ["May 10", "4 h", "35%", 380], ["May 17", "7 h", "5%", 455]])
+        chart = BarChart(["May 3", "May 10", "May 17"], [Series("Sun (h)", [6, 4, 7]), Series("Rain (%)", [10, 35, 5])], "Sun and rain")
+        choose = Buttons([Button("Book May 3"), Button("Book May 17"), Button("Show more dates")])
+    """.trimIndent()
+    val visualForm = """
+        root = Card([title, form])
+        title = CardHeader("Your booking")
+        form = Form("booking", [name, guests, room, extras, nights], Buttons([Button("Book", null, "primary")]))
+        name = FormControl("Name", Input("name", "Your name"))
+        guests = FormControl("Guests", Select("guests", [Option("1", "One"), Option("2", "Two"), Option("3", "Three")], "How many?"))
+        room = FormControl("Room", RadioGroup("room", [Option("sea", "Sea view"), Option("garden", "Garden")]))
+        extras = FormControl("Extras", CheckBoxGroup("extras", [Option("bfast", "Breakfast"), Option("park", "Parking")]))
+        nights = FormControl("Nights", Slider("nights", 1, 7, 1))
+    """.trimIndent()
+    val visualTip = """
+        ${'$'}bill = 84
+        ${'$'}tip = 15
+        root = Card([bill, tip, total, trend])
+        bill = FormControl("Bill", Input("bill", "0", "number", ${'$'}bill))
+        tip = FormControl("Tip %", Slider("tip", 0, 30, 1, ${'$'}tip))
+        total = Stat("Each of two pays", @Round(${'$'}bill * (1 + ${'$'}tip / 100) / 2, 2))
+        trend = LineChart(["Mon", "Tue", "Wed", "Thu", "Fri"], [Series("Lunch", [12, 14, 11, 16, 15]), Series("Dinner", [28, 31, 25, 36, 40])], "This week")
+    """.trimIndent()
+    val visualFallback = """
+        root = Card([map])
+        map = CoastMap("Brittany", 12)
+    """.trimIndent()
+    val visualChoice = """
+        root = Card([header, days, choose, form])
+        header = CardHeader("Three weekends in May", "Forecast and prices for two")
+        days = List([ListItem("May 3", "6 h sun, 10% rain"), ListItem("May 10", "4 h sun, 35% rain"), ListItem("May 17", "7 h sun, 5% rain")])
+        choose = Buttons([Button("Book May 3"), Button("Book May 17"), Button("Docs", @OpenUrl("https://example.com/coast"))])
+        form = Form("booking", [name, guests, room], Buttons([Button("Book", null, "primary")]))
+        name = FormControl("Name", Input("name", "Your name"))
+        guests = FormControl("Guests", Select("guests", [Option("1", "One"), Option("2", "Two")], "How many?"))
+        room = FormControl("Room", RadioGroup("room", [Option("sea", "Sea view"), Option("garden", "Garden")]))
+    """.trimIndent()
+
+    private fun fenced(program: String) = "```openui-lang\n$program\n```"
+
+    /** A conversation whose replies draw interface; `role` is the replies' (a bot's or a coding agent's). */
+    fun visualConversation(role: MessageRole): List<ChatMessage> = listOf(
+        ChatMessage("v1", MessageRole.user, "Which weekend in May is best for the coast? Then help me book it.", ago(900)),
+        ChatMessage("v2", role, "Here are the three May weekends side by side:\n\n${fenced(visualTrip)}\n\nMay 17 has the most sun and the least rain. When you've picked, fill this in:\n\n${fenced(visualForm)}", ago(880)),
+        ChatMessage("v3", MessageRole.user, "And split the dinner bill?", ago(700)),
+        ChatMessage("v4", role, "Move the tip and it adds up as you go:\n\n${fenced(visualTip)}", ago(690)),
+        ChatMessage("v5", MessageRole.user, "Show me a map of the coast.", ago(500)),
+        ChatMessage("v6", role, "I can't draw a map here, so here is the program as written:\n\n${fenced(visualFallback)}\n\nThe towns, north to south: Saint-Malo, Dinard, Erquy.", ago(490)),
+        ChatMessage("v7", MessageRole.user, "Which one should I book?", ago(120)),
+        ChatMessage("v8", role, "Pick a weekend, or fill in the booking:\n\n${fenced(visualChoice)}", ago(110)),
+    )
+
     fun conversation(bot: String): List<ChatMessage> = when (bot) {
         "alpha" -> listOf(
             ChatMessage("m1", MessageRole.user, "Can you ship the docs fix tonight?", ago(3900)),

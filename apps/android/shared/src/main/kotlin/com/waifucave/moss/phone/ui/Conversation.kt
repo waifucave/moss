@@ -41,6 +41,10 @@ import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.CardNote
 import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.ConversationModel
+import com.waifucave.moss.phone.ui.openui.LocalReplyInterface
+import com.waifucave.moss.phone.ui.openui.ReplyInterface
+import com.waifucave.moss.phone.ui.openui.VisualBlock
+import com.waifucave.moss.phone.ui.openui.VisualLibrary
 import kotlinx.coroutines.launch
 
 /** For pictures: what the composer starts with (real runs pass none). */
@@ -65,7 +69,7 @@ private sealed class Item {
  * conversation and a coding session alike; the header is the bot's face and name, or the session's title, agent and mark.
  */
 @Composable
-fun ConversationScreen(model: ConversationModel, cards: CardsModel, onBack: () -> Unit, preset: ComposerPreset = ComposerPreset(), startsAtTop: Boolean = false) {
+fun ConversationScreen(model: ConversationModel, cards: CardsModel, onBack: () -> Unit, preset: ComposerPreset = ComposerPreset(), startsAtTop: Boolean = false, scrollTo: String? = null) {
     val c = MossTheme.colors
     val now = nowMs()
     val scope = rememberCoroutineScope()
@@ -108,6 +112,10 @@ fun ConversationScreen(model: ConversationModel, cards: CardsModel, onBack: () -
         lastPlaces = cardPlaces
     }
     LaunchedEffect(rows.size) {
+        if (scrollTo != null) {
+            val at = rows.indexOfFirst { it is Item.Msg && it.m.id == scrollTo }
+            if (at >= 0) { list.scrollToItem(at + (if (model.hasEarlier) 1 else 0)); return@LaunchedEffect }
+        }
         if (startsAtTop || rows.isEmpty()) return@LaunchedEffect
         val liveCardShown = list.layoutInfo.visibleItemsInfo.any { info ->
             (info.key as? String)?.removePrefix("c-")?.takeIf { (info.key as String).startsWith("c-") }
@@ -116,6 +124,12 @@ fun ConversationScreen(model: ConversationModel, cards: CardsModel, onBack: () -
         if (!liveCardShown) list.scrollToItem(rows.size - 1 + (if (model.hasEarlier) 1 else 0))
     }
 
+    val newestReply = model.messages.lastOrNull { it.role == MessageRole.bot || it.role == MessageRole.agent }?.id
+    val reply = remember(model, newestReply, model.isRunning, model.canPress) {
+        ReplyInterface(model.blocks, newestReply, model.isRunning, model.canPress) { text -> model.sendPress(text) }
+    }
+    DisposableEffect(model) { onDispose { model.blocks.close() } }
+    CompositionLocalProvider(LocalReplyInterface provides reply) {
     Column(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
         ConversationHeader(model, onBack)
         // The composer is measured first and its height handed to the list, the fade and the picker in the same pass
@@ -203,6 +217,7 @@ fun ConversationScreen(model: ConversationModel, cards: CardsModel, onBack: () -
             },
         )
     }
+    }
 }
 
 @Composable
@@ -248,15 +263,38 @@ private fun MessageRow(message: ChatMessage, speaker: String, modifier: Modifier
                 modifier = Modifier.background(c.userBubble, shape).padding(horizontal = 14.dp, vertical = 9.dp))
             message.device?.let { Text("from $it", style = MossType.small, color = c.secondary, modifier = Modifier.padding(top = 2.dp)) }
         }
-        MessageRole.bot, MessageRole.agent -> Column(modifier.fillMaxWidth().padding(end = 64.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (message.text.isNotEmpty()) {
-                Column(Modifier.background(c.botBubble, shape).padding(horizontal = 14.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    // An agent's report names the agent and how it ended ("Codex finished") above its words; TalkBack reads it once, with them.
-                    message.title?.let { Text(it, style = MossType.small, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.clearAndSetSemantics {}) }
-                    MarkdownText(message.text, speaker = message.title ?: speaker)
-                }
+        MessageRole.bot, MessageRole.agent -> {
+            val reply = LocalReplyInterface.current
+            // A reply's interface blocks sit outside the bubble, each in its own slot; the prose around them stays in it.
+            val segments = remember(message.text, reply != null) {
+                if (reply == null) listOf(MarkdownParser.Segment.Prose(message.text)) else MarkdownParser.segments(message.text)
             }
-            message.file?.let { FileCard(it) }
+            Column(modifier.fillMaxWidth().padding(end = if (segments.any { it is MarkdownParser.Segment.Visual }) 16.dp else 64.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                var named = false
+                segments.forEachIndexed { n, segment ->
+                    when (segment) {
+                        is MarkdownParser.Segment.Prose -> if (segment.text.isNotBlank()) {
+                            val first = !named
+                            named = true
+                            Column(Modifier.background(c.botBubble, shape).padding(horizontal = 14.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                // An agent's report names the agent and how it ended ("Codex finished") above its words; TalkBack reads it once, with them.
+                                if (first) message.title?.let { Text(it, style = MossType.small, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.clearAndSetSemantics {}) }
+                                MarkdownText(segment.text, speaker = message.title ?: speaker)
+                            }
+                        }
+                        is MarkdownParser.Segment.Visual -> {
+                            val key = message.id + "#" + n
+                            VisualBlock(
+                                code = segment.code, key = key,
+                                live = reply!!.running && reply.newestReplyId == message.id,
+                                canSend = reply.canPress, send = reply.send, blocks = reply.blocks,
+                                fallback = { MarkdownBlockView(MdBlock.Code(VisualLibrary.FENCE_TAG, segment.code)) },
+                            )
+                        }
+                    }
+                }
+                message.file?.let { FileCard(it) }
+            }
         }
         MessageRole.note -> Text(message.text, style = MossType.footnote, color = c.secondary,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = modifier.fillMaxWidth().padding(vertical = 4.dp))

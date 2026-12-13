@@ -153,7 +153,8 @@ jobs:
           hooks=(FakeEngineClient phone/client/SampleData FakeLaunch FakeComposer sendFails cardStates tallQuestion botLimit providerConsent midTurn
                  "Can you also look at the invoice?" "Quarterly report.pdf" "Site backup.zip" "moss-pair:sample"
                  Marlow Sorrel Tansy Briar Juniper
-                 "Fix the flaky pairing test" "Move the settings page to the new form" "Rebuild the landing page header" "Trim the install script")
+                 "Fix the flaky pairing test" "Move the settings page to the new form" "Rebuild the landing page header" "Trim the install script"
+                 visualReply "Three weekends in May" "Each of two pays" CoastMap)
           bad=0
           # Every hook is in every fake APK (so the search is known to find each one) and in no real APK.
           check() { # check <apk> <want: present|absent>

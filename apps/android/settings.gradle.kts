@@ -20,8 +20,12 @@ pluginManagement {
         // failed dependency verification. With Kotlin built into AGP 9, what is still resolved is the Compose compiler
         // plugin's marker and the Kotlin Gradle plugin AGP runs, both group org.jetbrains.kotlin*. The Portal stays last for
         // the plugins only it serves.
+        // The KSP plugin's marker is Central's too (its group is the same trap), so the Portal never serves it either.
         gradlePluginPortal {
-            content { excludeGroupByRegex("org\\.jetbrains\\.kotlin(\\..*)?") }
+            content {
+                excludeGroupByRegex("org\\.jetbrains\\.kotlin(\\..*)?")
+                excludeGroup("com.google.devtools.ksp")
+            }
         }
     }
 }

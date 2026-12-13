@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.roborazzi)
+    alias(libs.plugins.ksp)
 }
 
 android {
@@ -35,6 +36,12 @@ android {
             all {
                 it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
                 it.maxHeapSize = "3g"
+                // The job's log is the evidence: each test's line, and what it prints.
+                it.testLogging {
+                    events("passed", "failed", "skipped")
+                    showStandardStreams = true
+                    exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                }
             }
         }
     }
@@ -64,6 +71,11 @@ dependencies {
     api(libs.compose.foundation)
     api(libs.compose.material3)
     implementation(libs.compose.icons.extended)
+    // A bot's interactive reply (OpenUI Lang) drawn natively: the renderer, and the processor that turns the annotated
+    // components into the handles the library lists (the Kotlin compiler's own jar runs with it, at the build's Kotlin).
+    implementation(libs.openui.compose)
+    ksp(libs.openui.ksp)
+    ksp(libs.kotlin.compiler.embeddable)
     api(libs.kotlinx.coroutines.android)
     // The pairing screen's camera and QR reader (PairingScanner.kt).
     implementation(libs.androidx.camera.core)

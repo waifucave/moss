@@ -1,5 +1,7 @@
 package com.waifucave.moss.phone.ui
 
+import com.waifucave.moss.phone.ui.openui.VisualLibrary
+import com.waifucave.moss.phone.ui.openui.VisualLinks
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -58,26 +60,81 @@ data class MdInline(
 object MarkdownParser {
     private val ALLOWED = setOf("http", "https", "mailto")
 
-    /** The target if its scheme is http, https or mailto (in any letter case), else `null`. The scheme comes back in lower
-     *  case, the one form the system opens for every app. */
-    fun safeLink(target: String): String? {
-        val t = target.trim()
-        val scheme = t.substringBefore(':', "").lowercase()
-        if (!t.contains(':') || scheme !in ALLOWED || t.any { it.isWhitespace() || it.isISOControl() }) return null
-        val rest = t.substring(scheme.length + 1)
-        // http and https need `//` and a host; mailto needs an address.
-        // A backslash in a web address is read as `/` by browsers, so the host it names can't be told: not a link.
-        val ok = if (scheme == "mailto") rest.isNotEmpty() else rest.length > 2 && rest.startsWith("//") && rest[2] != '/' && !t.contains('\\')
-        return if (ok) scheme + t.substring(scheme.length) else null
-    }
+    /** The target if the one link rule (VisualLinks, the desktop's `safeLink`) lets it open, else `null`. The scheme comes back
+     *  in lower case, the one form the system opens for every app. */
+    fun safeLink(target: String): String? = VisualLinks.safe(target)
 
-    /** Where a link goes, for the note beside it: a web link's host (any `user@` before it left out), a mailto's address. */
+    /** Where a link goes, for the note beside it: a web link's host (a port other than the scheme's own after it, any `user@`
+     *  before it left out), a mailto's address. */
     fun hostOf(link: String): String {
+        VisualLinks.targetOf(link)?.let { return it }
         val scheme = link.substringBefore(':').lowercase()
         val rest = link.substring(scheme.length + 1)
         if (scheme == "mailto") return rest.substringBefore('?')
         val authority = rest.removePrefix("//").takeWhile { it != '/' && it != '\\' && it != '?' && it != '#' }
         return authority.substringAfterLast('@').lowercase()
+    }
+
+    /** A reply cut where a top-level `openui-lang` fence sits: the prose around it and each interface block's source. */
+    sealed interface Segment {
+        data class Prose(val text: String) : Segment
+        data class Visual(val code: String) : Segment
+    }
+
+    /**
+     * The reply as prose and interface blocks, in order (the desktop's `splitBlocks`). Only a fence of the language
+     * `openui-lang` that opens at the top level is a block: one inside another fence, a list item or a quote stays what
+     * the Markdown makes of it, a code block. A fence that never closes is prose. One linear pass.
+     */
+    fun segments(text: String): List<Segment> {
+        if (!text.contains(VisualLibrary.FENCE_TAG)) return listOf(Segment.Prose(text))
+        val lines = text.replace("\r\n", "\n").replace('\r', '\n').split('\n')
+        val out = ArrayList<Segment>()
+        val prose = ArrayList<String>()
+        fun flush() {
+            if (prose.isNotEmpty()) { out.add(Segment.Prose(prose.joinToString("\n"))); prose.clear() }
+        }
+        var other: Fence? = null
+        var listIndent = 0
+        var i = 0
+        while (i < lines.size) {
+            val line = lines[i]
+            val open = other
+            if (open != null) {
+                prose.add(line)
+                val t = line.trim()
+                if (t.length >= open.mark.length && t.all { it == open.mark[0] }) other = null
+                i++
+                continue
+            }
+            if (line.isNotBlank()) {
+                val m = marker(line)
+                if (m != null) listIndent = m.contentIndent
+                else if (indentOf(line) < listIndent) listIndent = 0
+            }
+            val fence = fenceOf(line)
+            val top = fence != null && listIndent == 0 && marker(line) == null
+            if (fence != null && top && fence.lang == VisualLibrary.FENCE_TAG) {
+                var close = -1
+                var j = i + 1
+                while (j < lines.size) {
+                    val t = lines[j].trim()
+                    if (t.length >= fence.mark.length && t.all { it == fence.mark[0] }) { close = j; break }
+                    j++
+                }
+                if (close > 0) {
+                    flush()
+                    out.add(Segment.Visual(lines.subList(i + 1, close).joinToString("\n")))
+                    i = close + 1
+                    continue
+                }
+            }
+            if (fence != null) other = fence
+            prose.add(line)
+            i++
+        }
+        flush()
+        return out
     }
 
     /** Past this many characters a reply is drawn as plain text. */
@@ -514,7 +571,7 @@ fun MarkdownText(text: String, modifier: Modifier = Modifier, speaker: String? =
 }
 
 @Composable
-private fun MarkdownBlockView(block: MdBlock) {
+internal fun MarkdownBlockView(block: MdBlock) {
     val c = MossTheme.colors
     when (block) {
         is MdBlock.Paragraph -> Text(markdownText(block.inlines), style = MossType.body.copy(color = c.text))
