@@ -82,7 +82,6 @@
       "sha256": "1ea07afe59fc0e750f3d6bc529fce1834fe36f7985e214e160e84cbe6300b5eb",
       "size": 216408913,
       "unpack": "zip",
-      "root": "photocraft-0.24.6-windows-x64-portable",
       "title": "PhotoCraft 0.24.6 command-line program (Windows x64)",
       "platform": "windows-x64"
     }

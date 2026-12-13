@@ -8,6 +8,7 @@ import { APPS, PHOTO, PHOTO_SIZES } from "../shared/apps";
 import { READ_ONLY_TOOLS, TOOLS } from "../host/tools";
 import * as client from "../client/index";
 import * as host from "../host/index";
+import { programPath } from "../host/photo";
 
 const ROOT = join(import.meta.dir, "..");
 const raw = readFileSync(join(ROOT, "moss.json"), "utf8");
@@ -86,18 +87,22 @@ describe("the Creative manifest", () => {
       "darwin-arm64": ["zip", `photocraft-cli-${v}-macos-universal.zip`, `photocraft-cli-${v}-macos-universal`, "5550efeeae6c8998746de67816a5ad5d350a0ac9db20456f6da773810fbf530a"],
       "linux-x64": ["tar.gz", `photocraft-${v}-linux-x86_64.tar.gz`, `photocraft-${v}-linux-x86_64`, "b4fe2594df1481a3c24348ecfaab2611e8594f757373b70975f5802635a27859"],
       "linux-arm64": ["tar.gz", `photocraft-${v}-linux-aarch64.tar.gz`, `photocraft-${v}-linux-aarch64`, "329099cdee20a8bb7938d80e80cf1d19c0b70be1ba359d653aaeb598bad44e7f"],
-      "windows-x64": ["zip", `photocraft-${v}-windows-x64-portable.zip`, `photocraft-${v}-windows-x64-portable`, "1ea07afe59fc0e750f3d6bc529fce1834fe36f7985e214e160e84cbe6300b5eb"],
+      "windows-x64": ["zip", `photocraft-${v}-windows-x64-portable.zip`, "", "1ea07afe59fc0e750f3d6bc529fce1834fe36f7985e214e160e84cbe6300b5eb"],
     };
     for (const [plat, [unpack, asset, root, sha]] of Object.entries(want)) {
       const d = all[`photocraft-cli-${plat}`]!;
       expect(d, plat).toBeDefined();
       expect(d.url).toBe(`https://github.com/storytold/photocraft/releases/download/v${v}/${asset}`);
-      expect([d.unpack, d.root, d.platform, d.sha256]).toEqual([unpack, root, plat, sha]);
+      // The Windows portable zip holds its files at the archive's root (packaging/windows/package.ps1: Compress-Archive -Path <folder>\\*): no `root`.
+      expect([d.unpack, d.root ?? "", d.platform, d.sha256]).toEqual([unpack, root, plat, sha]);
       expect(d.size).toBeLessThanOrEqual(256 * 1024 * 1024);
       expect(PHOTO_SIZES[`photocraft-cli-${plat}`]).toBe(d.size);
     }
     expect(Object.keys(all).filter((n) => n.includes("-cli-")).sort()).toEqual(Object.keys(PHOTO_SIZES).sort());
     expect(all["photocraft-cli-windows-x64"]!.size).toBe(216408913);
+    // The Windows layout: photocraft-cli.exe at the zip's own root (no top folder), which is where the program path says it is.
+    expect(Object.hasOwn(all["photocraft-cli-windows-x64"]!, "root")).toBe(false);
+    expect(programPath("win32")).toBe("photocraft-cli.exe");
   });
 
   test("its host runs in a process of its own that may run programs with the person's picks left to files.* (a Save as pick never replaces the process)", () => {
