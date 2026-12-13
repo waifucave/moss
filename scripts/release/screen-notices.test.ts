@@ -49,6 +49,9 @@ describe("the lock and the crates", () => {
     expect(spdxText("MIT OR Apache-2.0", ["A"])).toContain("Copyright (c) A");
     expect(spdxText("Apache-2.0", ["A"])).toContain("Apache License");
     expect(spdxText("GPL-3.0", ["A"])).toBeUndefined();
+    expect(spdxText("MIT OR BSD-3-Clause", ["A"])).toBeUndefined();
+    expect(spdxText("(MIT OR Apache-2.0) AND Unicode-3.0", ["A"])).toBeUndefined();
+    expect(spdxText("MIT AND Apache-2.0", ["A"])).toContain("Apache License");
     expect(spdxText("MIT", [])).toBeUndefined();
   });
 
@@ -72,6 +75,15 @@ describe("the notices file", () => {
     expect(text).toContain("Copyright (c) A. Person <a@example.org>, B. Person");
     expect(text).not.toContain("fn main");
     expect(text).not.toContain(w.root);
+  });
+
+  test("a crate with no file and a licence the maker has no text of fails loudly, with no placeholder", () => {
+    const w = world();
+    put(join(w.registry, "index.crates.io-x", "odd-1.0.0", "Cargo.toml"), `[package]\nname = "odd"\nlicense = "BSD-3-Clause"\nauthors = ["X"]\n`);
+    writeFileSync(w.lock, readFileSync(w.lock, "utf8") + "\n" + pkg("odd", "1.0.0"));
+    const { text, problems } = buildNotices(w);
+    expect(problems.join("\n")).toContain("odd 1.0.0 ships no licence file");
+    expect(text).not.toContain("odd 1.0.0: ");
   });
 
   test("the same bytes on every run", () => {

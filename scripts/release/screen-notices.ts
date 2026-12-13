@@ -65,19 +65,22 @@ export function authorsField(manifest: string): string[] {
   return [...m[1]!.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((x) => x[1]!.replace(/\\(.)/g, "$1"));
 }
 
-/** The standard text for a crate with no licence file: the first licence of its expression the maker has the text of (a choice such as
- *  `MIT OR Apache-2.0` is taken as the MIT terms), with the crate's authors as the copyright line. Undefined when it has none of them. */
+/** The standard text for a crate with no licence file, with the crate's authors as the copyright line. Every licence id of the expression
+ *  must have a text here (a missing one is `undefined`, a problem the maker reports and fails on, never a placeholder). Where the crate
+ *  offers a choice (`OR`) the first licence named is used; where it asks for all of them (`AND`) every text is printed. */
 export function spdxText(expression: string | undefined, authors: string[]): string | undefined {
-  const ids = (expression ?? "").split(/[\s()/]+|\bOR\b|\bAND\b|\bWITH\b/).map((s) => s.trim()).filter((s) => s !== "" && s !== "OR" && s !== "AND");
   const holder = authors.length > 0 ? authors.join(", ") : undefined;
-  if (holder === undefined) return undefined;
-  for (const id of ids) {
-    if (id === "MIT") return `MIT License\n\nCopyright (c) ${holder}\n\n${MIT_BODY}`;
-    if (id === "ISC") return `ISC License\n\nCopyright (c) ${holder}\n\n${ISC_BODY}`;
-    if (id === "0BSD") return `BSD Zero Clause License\n\nCopyright (c) ${holder}\n\n${ZERO_BSD_BODY}`;
-    if (id === "Apache-2.0") return `Copyright ${holder}\n\n${APACHE_2_0}`;
-  }
-  return undefined;
+  if (holder === undefined || expression === undefined) return undefined;
+  const ids = expression.replace(/[()]/g, " ").split(/\s+/).filter((t) => t !== "" && t !== "OR" && t !== "AND" && t !== "WITH");
+  if (ids.length === 0) return undefined;
+  const texts: Record<string, string | undefined> = {
+    "MIT": `MIT License\n\nCopyright (c) ${holder}\n\n${MIT_BODY}`,
+    "ISC": `ISC License\n\nCopyright (c) ${holder}\n\n${ISC_BODY}`,
+    "0BSD": `BSD Zero Clause License\n\nCopyright (c) ${holder}\n\n${ZERO_BSD_BODY}`,
+    "Apache-2.0": `Copyright ${holder}\n\n${APACHE_2_0}`,
+  };
+  if (ids.some((id) => texts[id] === undefined)) return undefined;
+  return (/\bAND\b/.test(expression) ? ids : ids.slice(0, 1)).map((id) => texts[id]!).join("\n\n");
 }
 
 function crateDir(registry: string, c: Crate): string | undefined {
@@ -105,7 +108,7 @@ export function buildNotices(i: { lock: string; registry: string }): { text: str
     const field = licenceField(manifest);
     const authors = authorsField(manifest);
     const standard = spdxText(field, authors);
-    if (standard === undefined) { problems.push(`${id} ships no licence file and its licence (${field ?? "none named"}) with its authors (${authors.length}) give no standard text`); continue; }
+    if (standard === undefined) { problems.push(`${id} ships no licence file, and its licence (${field ?? "none named"}) has an id without a standard text in screen-notices-spdx.ts, or it names no authors`); continue; }
     texts.add(id, standard);
     bare.push(`${id}: ${field ?? ""}; authors: ${authors.join(", ")}`);
   }
