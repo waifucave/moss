@@ -9,6 +9,7 @@ import {
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { MAX_SNAPSHOT_BYTES } from "../shared/contract";
+import { FIT_MARGIN, frameBox } from "./frame";
 import type { SceneGraph } from "./graph";
 
 export type Mode = "translate" | "rotate" | "scale";
@@ -210,15 +211,9 @@ export class SceneView {
   /** Frames the whole scene (or one node's object) from where the camera looks now. */
   fit(object: Object3D = this.graph.root): void {
     const box = new Box3().setFromObject(object, true);
-    const target = new Vector3(0, 0.5, 0);
-    let radius = 2.5;
-    if (!box.isEmpty()) {
-      box.getCenter(target);
-      radius = Math.max(box.getSize(new Vector3()).length() / 2, 0.05);
-    }
     const toCamera = this.camera.position.clone().sub(this.orbit.target);
     if (toCamera.lengthSq() < 1e-8) toCamera.set(1, 0.7, 1.2);
-    const distance = (radius / Math.sin((this.camera.fov * Math.PI) / 360)) * 1.15;
+    const { target, distance } = frameBox(box, toCamera, this.camera.fov, this.camera.aspect, FIT_MARGIN);
     this.camera.position.copy(target).add(toCamera.normalize().multiplyScalar(distance));
     this.camera.near = Math.max(distance / 1000, 0.001);
     this.camera.far = distance * 100 + 100;
