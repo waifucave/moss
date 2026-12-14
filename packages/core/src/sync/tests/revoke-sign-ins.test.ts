@@ -453,6 +453,8 @@ describe("the removed computer removes the sign-in copies another computer wrote
     expect(laptop.logs.some((l) => l.includes("rt-dummy"))).toBe(false);
     // The log names the kind, never the record's id (an MCP sign-in's id carries its account).
     expect(laptop.logs.some((l) => l.includes(MCP_HEX))).toBe(false);
+    // The notice is made after the plugin's and the keys' removals too.
+    await waitFor(() => removedNotice(laptop).length === 1);
     expect(removedNotice(laptop)[0]!.text).not.toContain("Codex");
   });
 });
