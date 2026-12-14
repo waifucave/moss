@@ -18,6 +18,7 @@ export { lspCapability, type LspCapabilityDeps } from "./lsp";
 export { externalCapability, type ExternalCapabilityDeps, type ExternalToolSource } from "./external";
 
 import type { McpSdkServerConfigWithInstance } from "@waifucave/clover-agent-sdk";
+import { sandboxAvailable } from "../agent/sandbox";
 import { CORE_BRAND } from "../runtime-sdk/brand";
 import { browserCapability, type BrowserCapabilityDeps } from "./browser";
 import { computerCapability, type ComputerCapabilityDeps } from "./computer";
@@ -55,6 +56,8 @@ export interface CapabilityDeps {
    * call fails safe with the tool's own "computer use is not available in this session".)
    */
   computerUseEnabled(): boolean;
+  /** Whether this computer can run computer use at all (default `sandboxAvailable`, the check the automation worker makes). */
+  computerUseAvailable?(): boolean;
   /**
    * ComputerV2 (2026-10-08): the script-based computer tool's deps. Built INSTEAD of the old `computer` server
    * whenever computer use is on — the old one only when `legacyComputer()` answers true (the A/B switch,
@@ -106,7 +109,9 @@ export function buildCapabilitiesFor(
   // The computer server is the ONLY conditional one, and the condition is LIVE — see `computerUseEnabled`
   // above. ComputerV2 (2026-10-08): exactly ONE of `computer`/`computer_v2` is built, never both — `computer_v2`
   // unless `computerUse.legacyComputer` picks the old tool for an A/B.
-  if (deps.computerUseEnabled()) {
+  // Offered only where its worker can start: the automation worker and the legacy tool's helper both need the macOS sandbox
+  // (`computer-use/worker-host.ts`), so Windows and Linux are offered neither (`deps.computerUseAvailable` is the tests' seam).
+  if (deps.computerUseEnabled() && (deps.computerUseAvailable ?? sandboxAvailable)()) {
     if (deps.legacyComputer?.() === true) servers.push(computerCapability(session, deps.computer));
     else servers.push(computerV2Capability(session, deps.computerV2 ?? {}));
   }

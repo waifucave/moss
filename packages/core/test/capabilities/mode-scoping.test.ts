@@ -30,6 +30,7 @@ function deps(): CapabilityDeps {
     sessions: { models: [], sessions: { store: { list: () => [], lastEventTs: () => 0, transcriptPath: () => "" } } as never },
     computer: { computerUse: () => undefined },
     computerUseEnabled: () => true,
+    computerUseAvailable: () => true,
     browser: { browser: { tabs: () => ({ tabs: [], activeTabId: undefined }) as never, openTab: () => "t", ...panel } },
     office: { office: { ...panel, dirsOf: () => [] as never } },
     lsp: { lsp: () => undefined },
