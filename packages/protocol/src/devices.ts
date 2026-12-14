@@ -246,7 +246,7 @@ export const DEVICES_METHODS = {
   deviceRevoke: defineMethod({
     name: "device.revoke", owner: "H", roles: ["app", "cli", "remote"], userOnly: true, change: "sensitive",
     params: z.object({ id: DeviceId }), result: ChangeResult,
-    doc: "Revokes a device: its links are cut at once and a guided rotation of synced keys starts (§8.1).",
+    doc: "Revokes a device: its links are cut at once, and the person is told which keys and sign-ins that computer held (§8.1).",
   }),
   devicePairBegin: defineMethod({
     name: "device.pair.begin", owner: "H", roles: ["app", "cli"], userOnly: true,

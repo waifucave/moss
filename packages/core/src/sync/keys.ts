@@ -34,7 +34,7 @@ import type { SecretStore } from "../contracts/secret-store";
 import type { NoticeInput } from "../engine-notices/store";
 import { ConflictNotifier } from "./conflict-notices";
 import type { KeyFrom, KeyItemId, KeyOrigins, KeyRenewsOn } from "./key-origin";
-import { isApiKeyMaterial, isProviderKeySlot, keyItemDisplayName, keyItemKind, keyItemOf, keyRecordId, namedKeyNames, signInRecordIdOf, type KeyItemDeps } from "./key-items";
+import { heldNames, isApiKeyMaterial, isProviderKeySlot, keyItemDisplayName, keyItemKind, keyItemOf, keyRecordId, namedKeyNames, rotationItemOf, sentenceWithNames, signInRecordIdOf, type KeyItemDeps } from "./key-items";
 import { RecordStream, type RecordFrom, type RecordLimits, type RecordMeta, type RecordSource } from "./record-stream";
 
 /** How often the synced items are looked at again (and missing versions pulled). */
@@ -234,6 +234,15 @@ export interface KeySyncOptions {
   isPluginSignIn?(pluginId: string, name: string): boolean;
   /** A plugin's display name, for notices. */
   pluginName?(pluginId: string): string | undefined;
+  /** The configured name of the MCP server a sign-in account (`mcp-oauth:<id>`) belongs to, for notices. */
+  mcpName?(account: string): string | undefined;
+  /** Tells `fn` of each computer the person revokes HERE (the revoke door; `DeviceLinks.onRevokedHere`). */
+  onRevokedHere?(fn: (device: string) => void): Unsubscribe;
+  /** The registry's rotation records (`FileDeviceRegistry.rotations`): what each revoked device held, by owner and name. */
+  rotations?(): { device: string; startedAt: number; items: { owner: string; name: string }[] }[];
+  /** This computer was revoked: the sign-in sync forgets and closes its stream, then removes every sign-in another
+   *  computer wrote here (`SignInSync.revokedBy`), and gives the ones removed. Called once, from `revokedBy`. */
+  signInsRevoked?(): Promise<KeyItemId[]>;
   notices?: { add(n: NoticeInput): unknown };
   /** The sign-in stream's records and refresher, for `origins` (lane KS2). */
   signIns?: OriginSource;
@@ -256,6 +265,8 @@ export class KeySync {
   #timer: ReturnType<typeof setInterval> | undefined;
   #revoked = false;
   #closed = false;
+  /** The revocations this run already told the person of (device and when it was revoked). */
+  readonly #told = new Set<string>();
   readonly #clashes: ConflictNotifier;
 
   private constructor(o: KeySyncOptions, stream: RecordStream<string>, source: KeySource) {
@@ -334,6 +345,8 @@ export class KeySync {
       this.#source.noteSynced(id, c.deleted || c.meta.synced);
       if (this.#source.accepts(id)) void this.stream.changed(id);
     }));
+    // A computer the person removes here: what it held copies of is told once.
+    if (o.onRevokedHere) this.#offs.push(o.onRevokedHere((device) => this.heldByRevoked(device)));
     // Told it was revoked: as a link to the computer that revoked it closes, or found on the next look.
     this.#offs.push(o.transport.watch((v) => {
       if (!v.up) this.#checkRevoked(v.peer);
@@ -346,6 +359,43 @@ export class KeySync {
       }, every);
       (this.#timer as { unref?: () => void }).unref?.();
     }
+  }
+
+  /** The person revoked the computer `device` HERE: one notice says which keys and sign-ins it held copies of, from the
+   *  rotation list the registry just recorded for it (no store is read, so a locked store still names them). Names only;
+   *  the computer is in `where`, never in the sentence. None for a device that isn't a computer (a phone holds no keys),
+   *  for an empty list, and none a second time for the same revocation. */
+  heldByRevoked(device: string): void {
+    const o = this.#o;
+    const d = o.registry.get(device);
+    if (!d || !d.runsCore || !(d.kind === "desktop" || d.kind === "server" || d.kind === "cloud")) return;
+    const records = (o.rotations?.() ?? []).filter((r) => r.device === device);
+    const rec = records.sort((a, b) => b.startedAt - a.startedAt)[0];
+    if (!rec) return;
+    const told = `${device}:${rec.startedAt}`;
+    if (this.#told.has(told)) return;
+    this.#told.add(told);
+    const items = rec.items.map((i) => rotationItemOf(i)).filter((i): i is KeyItemId => i !== undefined);
+    const { names } = heldNames(items, this.#names());
+    if (names.length === 0) return;
+    o.notices?.add({
+      kind: "keys-held-revoked",
+      text: sentenceWithNames(
+        "You removed a computer from your devices. It held copies of these keys and sign-ins: ",
+        names,
+        ". If that computer is no longer yours, change these keys and sign out of these sign-ins at their providers.",
+      ),
+      where: { computer: this.#treeName(device) },
+    });
+  }
+
+  #names(): Parameters<typeof heldNames>[1] {
+    const o = this.#o;
+    return {
+      ...(o.isPluginSignIn ? { isPluginSignIn: (p: string, n: string) => o.isPluginSignIn!(p, n) } : {}),
+      ...(o.pluginName ? { pluginName: (id: string) => o.pluginName!(id) } : {}),
+      ...(o.mcpName ? { mcpName: (a: string) => o.mcpName!(a) } : {}),
+    };
   }
 
   #checkRevoked(peer: string): void {
@@ -365,9 +415,17 @@ export class KeySync {
       gone.push(id);
     }
     // Its records go first, so the removals below make no versions of this computer's for others to take; then the
-    // stream stops.
+    // stream stops. The sign-in stream does the same, then removes its own copies (the ones another computer wrote).
     await this.stream.forget(gone);
     this.stream.close();
+    let signIns: KeyItemId[] = [];
+    if (this.#o.signInsRevoked) {
+      try {
+        signIns = await this.#o.signInsRevoked();
+      } catch (e) {
+        this.#log(`removing the sign-ins after the revocation failed (${errCode(e)})`);
+      }
+    }
     const removed: KeyItemId[] = [];
     for (const id of gone) {
       const item = keyItemOf(id);
@@ -379,16 +437,20 @@ export class KeySync {
         this.#log(`removing ${id} after the revocation failed (${errCode(e)})`);
       }
     }
-    if (removed.length > 0) {
+    if (removed.length > 0 || signIns.length > 0) {
       const by = this.#treeName(peer);
-      const names = removed.map((i) => keyItemDisplayName(i, this.#o.pluginName));
+      const { names, signIns: nSignIns } = heldNames([...removed, ...signIns], this.#names());
+      // Names of the keys alone keep the sentence as it was; with sign-ins among them it says so.
       this.#o.notices?.add({
         kind: "keys-removed-revoked",
-        text: `This computer was removed from your devices on another of your computers, so the keys it had from your other computers were removed here: ${names.join(", ")}.`,
+        text: sentenceWithNames(
+          `This computer was removed from your devices on another of your computers, so the ${nSignIns > 0 ? "keys and sign-ins" : "keys"} it had from your other computers were removed here: `,
+          names, ".",
+        ),
         where: { computer: by },
       });
     }
-    return removed;
+    return [...removed, ...signIns];
   }
 
   #conflict(id: string, kept: string, dropped: string): void {

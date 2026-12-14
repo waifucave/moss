@@ -446,6 +446,21 @@ describe("only the user's computers take part", () => {
     const sent = l.sent.find((s) => s.method === "sync.push")?.params as { entries: RecordEntry[] };
     expect(sent.entries[0]!.vv).toEqual({ [l.id("Laptop")]: 1, [l.self]: 1 });
   });
+
+  test("writers names every computer that wrote a version this one has seen, whoever wrote the last, also after forget and a restart", async () => {
+    const l = await lone([{ name: "Laptop", kind: "desktop" }]);
+    expect(l.stream.writers("k:a")).toEqual([]);
+    const theirs = l.signed("Laptop", "k:a", DUMMY[0]!);
+    await l.push("Laptop", [theirs]);
+    expect(l.stream.writers("k:a")).toEqual([l.id("Laptop")]);
+    await l.set("k:a", DUMMY[1]!);
+    expect(l.stream.meta("k:a")?.by).toBe(l.self);
+    expect(l.stream.writers("k:a")).toEqual([l.id("Laptop"), l.self].sort());
+    await l.stream.forget(["k:a"]);
+    expect(l.stream.writers("k:a")).toEqual([l.id("Laptop"), l.self].sort());
+    await l.restart();
+    expect(l.stream.writers("k:a")).toEqual([l.id("Laptop"), l.self].sort());
+  });
 });
 
 // ---- helpers ----

@@ -154,6 +154,82 @@ export function keyItemDisplayName(item: KeyItemId, pluginName?: (pluginId: stri
   return provider !== undefined ? `${provider} API key` : item.name;
 }
 
+/** The item a rotation list's `{ owner, name }` names (`core` is the named store, `plugin:<id>` a plugin's own secret). */
+export function rotationItemOf(r: { owner: string; name: string }): KeyItemId | undefined {
+  if (!SECRET_NAME_RE.test(r.name)) return undefined;
+  if (r.owner === "core") return { store: "named", name: r.name };
+  if (!r.owner.startsWith("plugin:")) return undefined;
+  const pluginId = r.owner.slice(7);
+  return isAnyPluginId(pluginId) ? { store: "plugin", pluginId, name: r.name } : undefined;
+}
+
+/** What names a synced item in a sentence for the person. */
+export interface HeldNameDeps extends KeyItemDeps {
+  /** A plugin's display name. */
+  pluginName?(pluginId: string): string | undefined;
+  /** The configured name of the MCP server a sign-in account (`mcp-oauth:<id>`) belongs to. */
+  mcpName?(account: string): string | undefined;
+}
+
+/** The longest a sign-in's name is allowed to be in a sentence (a server's or plugin's name comes from outside). Key names are
+ *  printed whole, as they always were: the sentence's own fit (`sentenceWithNames`) covers their length. */
+const NAME_MAX = 40;
+const short = (s: string): string => {
+  const chars = [...s.replace(/\s+/g, " ").trim()];
+  return chars.length > NAME_MAX ? `${chars.slice(0, NAME_MAX - 1).join("").trimEnd()}…` : chars.join("");
+};
+
+/** The names of the keys and sign-ins in `items`, each once, for a sentence: display names only, never a value, never an
+ *  account or device id. Keys read as `keyItemDisplayName` gives them; a sign-in reads "Codex sign-in", "xAI sign-in",
+ *  "<plugin> sign-in", "<server> MCP sign-in", and the MCP sign-ins whose server isn't known here are counted in plain words
+ *  ("an MCP sign-in", "2 MCP sign-ins"). One MCP sign-in is one name however many of its items are listed. */
+export function heldNames(items: readonly KeyItemId[], deps: HeldNameDeps = {}): { names: string[]; keys: number; signIns: number } {
+  const keys = new Set<string>();
+  const named = new Set<string>();
+  const plugins = new Set<string>();
+  const mcpKnown = new Set<string>();
+  const mcpUnknown = new Set<string>();
+  const kindDeps: KeyItemDeps = deps.isPluginSignIn ? { isPluginSignIn: (p, n) => deps.isPluginSignIn!(p, n) } : {};
+  for (const item of items) {
+    const kind = keyItemKind(item, kindDeps);
+    if (kind === "key") {
+      keys.add(keyItemDisplayName(item, deps.pluginName));
+    } else if (kind === "sign-in") {
+      if (item.store === "plugin") {
+        plugins.add(`${short(deps.pluginName?.(item.pluginId) ?? item.pluginId)} sign-in`);
+      } else if (item.name === CODEX_SIGN_IN_NAME) {
+        named.add("Codex sign-in");
+      } else if (item.name === XAI_SIGN_IN_NAME) {
+        named.add("xAI sign-in");
+      } else if (isMcpSignInName(item.name)) {
+        const account = `mcp-oauth:${item.name.slice(item.name.indexOf(":") + 1)}`;
+        const server = deps.mcpName?.(account);
+        if (server !== undefined && server.trim() !== "") mcpKnown.add(`${short(server)} MCP sign-in`);
+        else mcpUnknown.add(account);
+      }
+    }
+  }
+  const unknown = mcpUnknown.size;
+  const signIns = [...named, ...plugins, ...mcpKnown, ...(unknown === 0 ? [] : [unknown === 1 ? "an MCP sign-in" : `${unknown} MCP sign-ins`])];
+  return { names: [...keys, ...signIns], keys: keys.size, signIns: named.size + plugins.size + mcpKnown.size + unknown };
+}
+
+/** `head`, the names (as many as fit, the rest as "and N more") and `tail`, within `max` characters (counted as the
+ *  notice store counts them): the last words are never the part that is cut. */
+export function sentenceWithNames(head: string, names: readonly string[], tail: string, max = 400): string {
+  const count = (s: string): number => [...s].length;
+  const build = (shown: number): string => {
+    const more = names.length - shown;
+    const list = more === 0 ? names.join(", ") : shown === 0 ? `${more} in all` : `${names.slice(0, shown).join(", ")}, and ${more} more`;
+    return `${head}${list}${tail}`;
+  };
+  for (let shown = names.length; shown > 0; shown--) {
+    const s = build(shown);
+    if (count(s) <= max) return s;
+  }
+  return build(0);
+}
+
 /** A revocation's rotation list (§8.1): every synced item this computer holds, keys and sign-ins, by owner and name
  *  only. `moreNamed`: named sign-ins the named store can't list (the MCP sign-ins the sign-in stream knows). */
 export async function rotationItems(o: {

@@ -2709,8 +2709,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const codexGrant = oauthMaterialGrant({ store: credentialStoreOverSecretStore(secrets), tokenUrl: CODEX.tokenUrl, clientId: CODEX.clientId });
   /** The sign-in records of the MCP servers configured for the person and his plugins (http/sse): what the sign-in sync
    *  looks at besides what it already holds. */
-  const signInMcpIds = (): string[] => {
-    const out = new Set<string>();
+  const signInMcpServers = (): Map<string, string> => {
+    const out = new Map<string, string>();
     const servers: Record<string, unknown>[] = [];
     try {
       servers.push(sdkUserMcpServers(mossHome) as Record<string, unknown>);
@@ -2719,16 +2719,18 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       servers.push(pluginMcpServersFor(pluginStore.list().filter((p) => !p.disabled).map((p) => p.installPath)) as Record<string, unknown>);
     } catch { /* none readable now */ }
     for (const set of servers) {
-      for (const cfg of Object.values(set)) {
+      for (const [name, cfg] of Object.entries(set)) {
         const c = cfg as { type?: unknown; url?: unknown };
         if ((c.type !== "http" && c.type !== "sse") || typeof c.url !== "string") continue;
         try {
-          out.add(`named:${mcpOAuthTokenAccount(c.url)}`);
+          const id = `named:${mcpOAuthTokenAccount(c.url)}`;
+          if (!out.has(id)) out.set(id, name);
         } catch { /* not a URL a sign-in is keyed by */ }
       }
     }
-    return [...out];
+    return out;
   };
+  const signInMcpIds = (): string[] => [...signInMcpServers().keys()];
   // Per provider account, its renewal: the sessions' credential broker and the model plugins' keys share them.
   const credentialRefreshers: Readonly<Record<string, ProviderRefresher>> = {
     // Only the computer that renews the sign-in posts its grant; any other one asks it over the link (lead L12). The
@@ -5982,11 +5984,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // Its first full look runs in the background: the plugins and the bot side don't wait on it.
         home: dirs.home, contract: contractSecrets, named: secrets, notices: engineNotices, firstScanInBackground: true,
         ...(signIns !== undefined
-          ? { signIns: signIns.stream, renewsOn: { renewsOn: (item) => signIns.renewsOn(item), watch: (fn) => signIns.watch(fn) }, moreSignIns: () => signInMcpIds().map((id) => id.slice("named:".length)) }
+          ? { signIns: signIns.stream, renewsOn: { renewsOn: (item) => signIns.renewsOn(item), watch: (fn) => signIns.watch(fn) }, moreSignIns: () => signInMcpIds().map((id) => id.slice("named:".length)), moreHeld: () => signIns.heldItems(), signInsRevoked: () => signIns.revokedBy() }
           // Without the sign-in sync, the recorded roles: another computer's sign-ins wait for it.
           : { renewsOn: { renewsOn: (item) => signInGate.renewsOn(item, (d) => links.registry.get(d)?.computer ?? links.registry.get(d)?.name ?? d), watch: () => () => {} } }),
         isPluginSignIn: (pluginId, name) => pluginSignIns?.(pluginId, name) ?? true,
         pluginName: (id) => { const n = partsRegistry?.registry.get(id)?.name; return typeof n === "string" ? n : undefined; },
+        mcpName: (account) => signInMcpServers().get(`named:${account}`),
         log: (line) => console.error(line),
       });
       keyOrigins.changed();
