@@ -74,6 +74,19 @@ async function runHome(args: string[], cwd: string, home: string, extra: Record<
   return { status, stdout, stderr };
 }
 
+/** Like `runHome`, but nothing in the env can allow a download or reach a server: CI, MOSS_BUN_RELEASES, MOSS_BUN_DOWNLOAD,
+ *  MOSS_BUN_CACHE and XDG_CACHE_HOME are deleted unless `extra` sets them, and every proxy variable points at a port nothing
+ *  listens on, so a script that did fetch would fail at once instead of reaching the network. */
+async function runOffline(args: string[], cwd: string, home: string, extra: Record<string, string> = {}): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  const env: Record<string, string | undefined> = { ...process.env, HOME: home, ...extra };
+  for (const k of ["CI", "MOSS_BUN_RELEASES", "MOSS_BUN_DOWNLOAD", "MOSS_BUN_CACHE", "XDG_CACHE_HOME"]) if (!(k in extra)) delete env[k];
+  for (const k of ["ALL_PROXY", "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"]) env[k] = "http://127.0.0.1:9";
+  for (const k of ["NO_PROXY", "no_proxy"]) delete env[k];
+  const proc = Bun.spawn([PINNED_BUN, ...args], { cwd, env: env as Record<string, string>, stdout: "pipe", stderr: "pipe" });
+  const [stdout, stderr, status] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+  return { status, stdout, stderr };
+}
+
 /** The account's home from the passwd entry (the shell's `~name` goes through getpwnam). Not `os.userInfo().homedir`:
  *  under Bun that follows $HOME, which a throwaway-HOME run sets. */
 const accountHome = (): string => {
@@ -86,6 +99,9 @@ const cacheUnder = (home: string): string => join(home, process.platform === "li
 const throwawayHome = (): string => mkdtempSync(join(tmpdir(), "moss-pinned-bun-home-"));
 /** The refusal, with the account's own cache folder (the passwd entry, never $HOME) in it. */
 const refusal = (): string => `pinned-bun: HOME is a throwaway folder and MOSS_BUN_CACHE is not set: set MOSS_BUN_CACHE to your existing cache folder (${cacheUnder(accountHome())}), or MOSS_BUN_DOWNLOAD=1 to download on purpose\n`;
+/** The refusal for a MOSS_BUN_CACHE that does not hold the version, with the account's own cache folder in it. */
+const cacheRefusal = (named: string): string => `pinned-bun: MOSS_BUN_CACHE (${named}) does not hold Bun ${VERSION}: set MOSS_BUN_CACHE to your existing cache folder (${cacheUnder(accountHome())}), or MOSS_BUN_DOWNLOAD=1 to download on purpose\n`;
+const emptyCache = (): string => mkdtempSync(join(tmpdir(), "moss-pinned-bun-cache-"));
 const zipRequests = (): number => requests.filter((p) => p.endsWith(".zip")).length;
 
 describe.if(posix)("scripts/pinned-bun", () => {
@@ -206,7 +222,7 @@ describe.if(posix)("scripts/pinned-bun", () => {
   test("a throwaway HOME with no MOSS_BUN_CACHE and the version not cached is refused with one line, before any request", async () => {
     serve(zips(VERSION));
     const home = throwawayHome();
-    const r = await runHome(["--dir"], checkout(), home);
+    const r = await runOffline(["--dir"], checkout(), home);
     expect(r.status).not.toBe(0);
     expect(r.stderr).toBe(refusal());
     expect(requests).toEqual([]);
@@ -225,14 +241,59 @@ describe.if(posix)("scripts/pinned-bun", () => {
     expect(zipRequests()).toBe(1);
   });
 
-  test("a throwaway HOME with MOSS_BUN_CACHE set fetches as before", async () => {
+  test("a MOSS_BUN_CACHE naming an empty folder is refused with one line, before any request", async () => {
     serve(zips(VERSION));
-    const cache = mkdtempSync(join(tmpdir(), "moss-pinned-bun-cache-"));
-    const r = await runHome(["--dir"], checkout(), throwawayHome(), { MOSS_BUN_CACHE: cache });
+    const cache = emptyCache();
+    const r = await runOffline(["--dir"], checkout(), throwawayHome(), { MOSS_BUN_CACHE: cache });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toBe(cacheRefusal(cache));
+    expect(requests).toEqual([]);
+    expect(readdirSync(cache)).toEqual([]);
+  });
+
+  test("a MOSS_BUN_CACHE naming a folder that does not exist is refused, and the folder is not made", async () => {
+    serve(zips(VERSION));
+    const missing = join(emptyCache(), "typo");
+    for (const home of [throwawayHome(), accountHome()]) {
+      const r = await runOffline(["--dir"], checkout(), home, { MOSS_BUN_CACHE: missing });
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toBe(cacheRefusal(missing));
+      expect(existsSync(missing)).toBe(false);
+    }
+    expect(requests).toEqual([]);
+  });
+
+  test("MOSS_BUN_DOWNLOAD=1 downloads from a local MOSS_BUN_RELEASES into an empty MOSS_BUN_CACHE", async () => {
+    serve(zips(VERSION));
+    const cache = emptyCache();
+    const r = await runHome(["--dir"], checkout(), throwawayHome(), { MOSS_BUN_CACHE: cache, MOSS_BUN_DOWNLOAD: "1" });
     expect(r.status).toBe(0);
     expect(r.stderr).toContain(`fetching Bun ${VERSION}`);
     expect(existsSync(join(cache, VERSION, "bun"))).toBe(true);
     expect(zipRequests()).toBe(1);
+  });
+
+  test("a set MOSS_BUN_CACHE that holds the version runs it, with no download", async () => {
+    serve(zips(VERSION));
+    const cwd = checkout();
+    const cache = emptyCache();
+    expect((await run(["--dir"], cwd, cache)).status).toBe(0);
+    expect(zipRequests()).toBe(1);
+    const r = await runOffline(["--dir"], cwd, throwawayHome(), { MOSS_BUN_CACHE: cache });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe(`${join(cache, VERSION)}\n`);
+    expect(zipRequests()).toBe(1);
+  });
+
+  test("CI set goes to the download, into the MOSS_BUN_CACHE it was given", async () => {
+    serve(zips(VERSION));
+    const cache = emptyCache();
+    const r = await runOffline(["--dir"], checkout(), throwawayHome(), { MOSS_BUN_CACHE: cache, CI: "true" });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain(`fetching Bun ${VERSION} (`);
+    expect(r.stderr).toContain(`) into ${join(cache, VERSION)}`);
+    expect(r.stderr).toContain("could not download");
+    expect(requests).toEqual([]);
   });
 
   test("a throwaway HOME with MOSS_BUN_DOWNLOAD=1 fetches into that HOME's cache", async () => {
@@ -252,7 +313,7 @@ describe.if(posix)("scripts/pinned-bun", () => {
     expect((await run(["--dir"], cwd, cacheUnder(home))).status).toBe(0);
     const bin = join(cacheUnder(home), VERSION, "bun");
     writeFileSync(bin, `#!/bin/sh\necho ${VERSION}\n`, { mode: 0o755 });
-    const r = await runHome(["x"], cwd, home);
+    const r = await runOffline(["x"], cwd, home);
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("not the pinned");
     expect(r.stderr.endsWith(refusal())).toBe(true);
@@ -260,10 +321,10 @@ describe.if(posix)("scripts/pinned-bun", () => {
     expect(zipRequests()).toBe(1);
   });
 
-  // Linux only: this row uses the account's real home as HOME, so the cache must land in a temp folder (XDG_CACHE_HOME,
+  // Linux only: these rows use the account's real home as HOME, so the cache must land in a temp folder (XDG_CACHE_HOME,
   // which Linux honours); on macOS the cache would be the real ~/Library/Caches/moss-bun, which no test may write.
-  // CI's `scripts · linux` runs it.
-  test.if(process.platform === "linux")("HOME is the account's own home: a missing version is fetched as before", async () => {
+  // CI's `scripts · linux` runs them.
+  test.if(process.platform === "linux")("HOME is the account's own home and MOSS_BUN_RELEASES is set: a missing version is fetched", async () => {
     serve(zips(VERSION));
     const xdg = mkdtempSync(join(tmpdir(), "moss-pinned-bun-xdg-"));
     const r = await runHome(["--dir"], checkout(), accountHome(), { XDG_CACHE_HOME: xdg });
@@ -271,5 +332,24 @@ describe.if(posix)("scripts/pinned-bun", () => {
     expect(r.stderr).toContain(`fetching Bun ${VERSION}`);
     expect(existsSync(join(xdg, "moss-bun", VERSION, "bun"))).toBe(true);
     expect(zipRequests()).toBe(1);
+  });
+
+  test.if(process.platform === "linux")("HOME is the account's own home with a cold default cache: it goes to the download", async () => {
+    serve(zips(VERSION));
+    const xdg = mkdtempSync(join(tmpdir(), "moss-pinned-bun-xdg-"));
+    const r = await runOffline(["--dir"], checkout(), accountHome(), { XDG_CACHE_HOME: xdg });
+    expect(r.stderr).toContain(`fetching Bun ${VERSION} (`);
+    expect(r.stderr).toContain(`) into ${join(xdg, "moss-bun", VERSION)}`);
+    expect(r.stderr).toContain("could not download");
+    expect(requests).toEqual([]);
+  });
+
+  test.if(process.platform === "linux")("HOME is the account's own home and MOSS_BUN_CACHE names that default cache: it goes to the download too", async () => {
+    serve(zips(VERSION));
+    const xdg = mkdtempSync(join(tmpdir(), "moss-pinned-bun-xdg-"));
+    const r = await runOffline(["--dir"], checkout(), accountHome(), { XDG_CACHE_HOME: xdg, MOSS_BUN_CACHE: join(xdg, "moss-bun") });
+    expect(r.stderr).toContain(`fetching Bun ${VERSION} (`);
+    expect(r.stderr).toContain("could not download");
+    expect(requests).toEqual([]);
   });
 });
