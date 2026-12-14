@@ -332,7 +332,7 @@
       }
     },
     "device.revoke": {
-      "doc": "Revokes a device: its links are cut at once and a guided rotation of synced keys starts (§8.1).",
+      "doc": "Revokes a device: its links are cut at once, and the person is told which keys and sign-ins that computer held (§8.1).",
       "owner": "H",
       "direction": "to-daemon",
       "roles": [

@@ -4,7 +4,7 @@
 // Every installation has its own Ed25519 key in the OS secret store. With a waifucave account, signing in is enough to
 // add a device (the account is the root of trust); without one, devices pair by code or QR plus the 4-word check.
 // Adding or revoking a device is a sensitive change: a sealed card, unless the user does it in their own terminal.
-// Revoking a device cuts its links at once and starts a guided rotation of the keys already synced to it.
+// Revoking a device cuts its links at once; the person is told which keys and sign-ins it held.
 //
 // The registry is also where signatures are checked: `verify` checks a device's link key, and `verifyAnswer` its app's
 // answer key, and both refuse a revoked device.
