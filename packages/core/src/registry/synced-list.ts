@@ -157,6 +157,9 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
   /** Plugins whose update waits for a computer that is off (`PeerOffline`), by the computers it waits for. */
   readonly #waiting = new Map<string, Set<string>>();
   #offs: (() => void)[] = [];
+  /** Set while the first meeting with the other computers is awaited (`start`'s `first`): this computer's own reading of
+   *  its plugins writes no record until it ends, so nothing it holds goes out ahead of what the others hold. */
+  #awaitingFirst = false;
 
   constructor(o: SyncedPluginListOptions) {
     this.#o = o;
@@ -164,8 +167,13 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
   }
 
   /** Starts reading local changes into the list (`stream.changed` for each). At start, a plugin that was in place here
-   *  and whose folder is gone was removed while MOSS was stopped: its delete is sent. */
-  start(stream: RecordChanges): void {
+   *  and whose folder is gone was removed while MOSS was stopped: its delete is sent.
+   *
+   *  Given `first` (the caller gives it for a list with no entry at all, its file lost or restored from older), a promise
+   *  that settles when the other computers' records have been taken or the wait for them ended: this computer's plugins
+   *  are read into the list only then, so a record or a removal the others hold is never overwritten by a fresh one made
+   *  here. `start` never waits: it returns at once with the promise of that reading. Without `first` it reads at once. */
+  start(stream: RecordChanges, first?: Promise<unknown>): Promise<void> {
     this.#stream = stream;
     for (const [id, e] of Object.entries(this.#file.plugins)) {
       if (e.here !== true || e.value.source === "bundled" || this.#o.registry.get(id) !== undefined) continue;
@@ -173,9 +181,19 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
       this.#forget(id);
     }
     this.#offs.push(this.#o.registry.watchRecords(() => this.refreshLocal()));
+    if (first !== undefined) {
+      this.#awaitingFirst = true;
+      return first.then(() => undefined, () => undefined).then(() => {
+        // Stopped meanwhile: nothing is read. What arrived in the meantime was queued by `apply` itself.
+        if (this.#stream !== stream) return;
+        this.#awaitingFirst = false;
+        this.refreshLocal();
+      });
+    }
     this.refreshLocal();
     // What arrived before and isn't in place yet (an install cut short by a stop) is tried again.
     for (const id of Object.keys(this.#file.plugins)) if (this.#file.plugins[id]!.here !== true) void this.#queue(id, () => this.#reconcile(id));
+    return Promise.resolve();
   }
 
   stop(): void {
@@ -303,6 +321,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
 
   /** Reads this computer's plugins into the list: a record whose value changed here is written and sent. */
   refreshLocal(): void {
+    if (this.#awaitingFirst) return;
     const recs = this.#o.registry.list();
     const tops = recs.filter((r) => r.parent === undefined);
     let next = Math.max(-1, ...Object.values(this.#file.plugins).map((e) => e.value.rank)) + 1;
