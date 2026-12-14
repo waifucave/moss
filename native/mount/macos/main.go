@@ -296,6 +296,7 @@ func run() int {
 	if err != nil {
 		return fail("the engine's socket: %v", err)
 	}
+	widenBuffers(conn)
 	result, reader, err := helloOn(conn, token, helperDeadline)
 	token = ""
 	if err != nil {
@@ -491,4 +492,42 @@ func servedLine() string {
 		parts = append(parts, fmt.Sprintf("%s %d x %d ms", p, n, nfs.CallNanos[p].Load()/n/int64(time.Millisecond)))
 	}
 	return strings.Join(parts, ", ")
+}
+
+// linkBuffer: the helper's send and receive buffers on its link to the engine. A Mac's local socket starts at 8 KiB
+// (net.local.stream.sendspace), and a stream's sender may queue only its own send buffer's worth in the receiver: a
+// 1 MiB write (1.4 MB of base64 on the line) then crossed in about 171 pieces, each a wakeup of the engine. Bytes and
+// their order are the socket's as before; only how much may wait in it at once changes.
+const linkBuffer = 4 << 20
+
+func widenBuffers(c net.Conn) {
+	u, ok := c.(*net.UnixConn)
+	if !ok {
+		return
+	}
+	snd0, rcv0 := socketBuffers(u)
+	_ = u.SetWriteBuffer(linkBuffer)
+	_ = u.SetReadBuffer(linkBuffer)
+	if traceOn {
+		snd1, rcv1 := socketBuffers(u)
+		traceLine("socket sndbuf %d rcvbuf %d then sndbuf %d rcvbuf %d", snd0, rcv0, snd1, rcv1)
+	}
+}
+
+// socketBuffers reads SO_SNDBUF and SO_RCVBUF (sizes only; -1 when unread).
+func socketBuffers(u *net.UnixConn) (snd, rcv int) {
+	snd, rcv = -1, -1
+	rc, err := u.SyscallConn()
+	if err != nil {
+		return
+	}
+	_ = rc.Control(func(fd uintptr) {
+		if v, err := syscall.GetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_SNDBUF); err == nil {
+			snd = v
+		}
+		if v, err := syscall.GetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_RCVBUF); err == nil {
+			rcv = v
+		}
+	})
+	return
 }

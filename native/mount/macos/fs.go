@@ -7,6 +7,7 @@ package main
 // whole listing for the entry lifetime, because go-nfs asks for the listing again for every READDIRPLUS page.
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -1186,17 +1187,13 @@ func (h *file) ReadAt(b []byte, off int64) (int, error) {
 		if n > 1<<20 {
 			n = 1 << 20
 		}
-		var r struct {
-			Data string `json:"data"`
-			EOF  bool   `json:"eof"`
-			Attr *mattr `json:"attr"`
-		}
+		var r readAnswer
 		since := h.fs.epochNow()
 		if err := h.fs.l.call("mount.read", map[string]any{"path": h.p, "offset": off + int64(done), "length": n}, &r); err != nil {
 			return done, pathErr("read", h.name, err)
 		}
 		d0 := time.Now()
-		d, err := base64.StdEncoding.DecodeString(r.Data)
+		d, err := r.bytes()
 		if err != nil {
 			return done, pathErr("read", h.name, syscall.EIO)
 		}
@@ -1231,12 +1228,8 @@ func (h *file) WriteAt(b []byte, off int64) (int, error) {
 			Attr *mattr `json:"attr"`
 		}
 		since := h.fs.epochNow()
-		e0 := time.Now()
-		data := base64.StdEncoding.EncodeToString(b[done:end])
-		if traceOn {
-			traceLine("writeData encode %dus bytes %d", time.Since(e0).Microseconds(), end-done)
-		}
-		err := h.fs.l.call("mount.write", map[string]any{"path": h.p, "offset": off + int64(done), "data": data}, &r)
+		// The data is base64-encoded straight into the request's line (`writeParams`), the same line as before.
+		err := h.fs.l.call("mount.write", &writeParams{path: h.p, offset: off + int64(done), data: b[done:end]}, &r)
 		if err == nil && r.Attr != nil {
 			h.fs.wrote(h.p, *r.Attr, since)
 		} else {
@@ -1276,3 +1269,49 @@ func (h *file) Close() error              { return nil }
 func (h *file) Lock() error               { return nil }
 func (h *file) Unlock() error             { return nil }
 func (h *file) Truncate(size int64) error { return h.fs.truncate(h.p, size) }
+
+// readAnswer: a mount.read's answer. Its data, as the engine writes it first (`{"data":"<base64>",…}`), is taken from
+// the line as it is and decoded once; the rest is read by encoding/json. Any other spelling (or data that isn't plain
+// base64) is read whole by encoding/json, as before: the same answer either way.
+type readAnswer struct {
+	Data string `json:"data"`
+	EOF  bool   `json:"eof"`
+	Attr *mattr `json:"attr"`
+	raw  []byte // the data's base64 as it came, when read from the line
+}
+
+var dataKey = []byte(`{"data":"`)
+
+func (r *readAnswer) fromResult(result []byte) bool {
+	if bytes.HasPrefix(result, dataKey) {
+		end := bytes.IndexByte(result[len(dataKey):], '"')
+		if end >= 0 {
+			raw := result[len(dataKey) : len(dataKey)+end]
+			after := result[len(dataKey)+end+1:]
+			if bytes.IndexAny(raw, "\\\r") < 0 && len(after) > 0 && (after[0] == ',' || after[0] == '}') {
+				rest := append([]byte{'{'}, bytes.TrimPrefix(after, []byte{','})...)
+				var tail struct {
+					Data *json.RawMessage `json:"data"` // a second "data" (encoding/json keeps the last): the old way
+					EOF  bool             `json:"eof"`
+					Attr *mattr           `json:"attr"`
+				}
+				if json.Unmarshal(rest, &tail) == nil && tail.Data == nil {
+					*r = readAnswer{EOF: tail.EOF, Attr: tail.Attr, raw: raw}
+					return true
+				}
+			}
+		}
+	}
+	*r = readAnswer{}
+	return json.Unmarshal(result, r) == nil
+}
+
+// bytes is the data decoded.
+func (r *readAnswer) bytes() ([]byte, error) {
+	if r.raw == nil {
+		return base64.StdEncoding.DecodeString(r.Data)
+	}
+	d := make([]byte, base64.StdEncoding.DecodedLen(len(r.raw)))
+	n, err := base64.StdEncoding.Decode(d, r.raw)
+	return d[:n], err
+}

@@ -5053,6 +5053,8 @@ async function computersRun(): Promise<void> {
       const hashCmd = (f: string) => (mac ? `shasum -a 256 < ${f}` : `cat ${f} | sha256sum`);
       const writeCmd = (n: number, f: string) => (mac ? `head -c ${n} /dev/zero | tr '\\0' b > ${f}` : `head -c ${n} /dev/zero | tr '\\0' b | dd of=${f} bs=1M iflag=fullblock status=none`);
       const cmdMs = mac ? 600_000 : 300_000;
+      // A Mac: the helper's link socket buffers, as each mount set them (its trace; sizes only), printed once per mount.
+      if (mac) for (const l of readLog(alpha.log).split("\n").map((x) => /helper socket (sndbuf \d+ rcvbuf \d+ then sndbuf \d+ rcvbuf \d+)/.exec(x)?.[1]).filter((x) => x !== undefined)) console.error(`acceptance: the large-file row: the helper's link socket buffers (bytes): ${l}`);
       // Where one case's time went (the speed question; printed, never judged), from the engines' own trace lines:
       // Alpha's engine per live-folder request (read to answer), Beta's per holder call (its slot wait, its answer), each
       // between `from` and `to` (ms since the epoch), per method: count, mean and largest; and Alpha's most in flight.
@@ -5198,7 +5200,9 @@ async function computersRun(): Promise<void> {
             const call = sl + mk + wr2 + wt + un;
             const data = kind === "read" ? helperUs(al, /^helper readData decode (\d+)us/, a, b) : helperUs(al, /^helper writeData encode (\d+)us/, a, b);
             const parse = helperUs(al, /^helper link answer parse (\d+)us/, a, b);
-            return `the kernel's NFS ${kind === "read" ? "Read" : "Write"} at the helper ${f1(W)} over ${nfsOf.length} = its wait for a slot ${f1(W - H)} + handled ${f1(H)} [the link call ${f1(call)} over ${lk.length} (its slot ${f1(sl)}, its line made ${f1(mk)}, written ${f1(wr2)}, the wait for its answer ${f1(wt)}, the answer unmarshalled ${f1(un)}), the data ${kind === "read" ? "decoded" : "encoded"} ${f1(data)}, the rest of the handler ${f1(H - call - (Number.isFinite(data) ? data : 0))}] | helper to engine and back ${f1(minusOf(wt, whole))} (the wait for its answer minus the engine's whole ${f1(whole)}; the answer's line parsed in it ${f1(parse)})`;
+            // How many socket reads a read's answer took to arrive (the helper's count; a write's line is counted on the engine).
+            const reads = mean(al.flatMap((l) => { const m = /^helper link answer parse \d+us bytes (\d+) reads (\d+)/.exec(l.text); return m === null || l.t < a || l.t > b ? [] : [Number(m[2])]; }));
+            return `the kernel's NFS ${kind === "read" ? "Read" : "Write"} at the helper ${f1(W)} over ${nfsOf.length} = its wait for a slot ${f1(W - H)} + handled ${f1(H)} [the link call ${f1(call)} over ${lk.length} (its slot ${f1(sl)}, its line made ${f1(mk)}, written ${f1(wr2)}, the wait for its answer ${f1(wt)}, the answer unmarshalled ${f1(un)}), ${kind === "read" ? `the data decoded ${f1(data)}` : Number.isFinite(data) ? `the data encoded ${f1(data)}` : "the data's encoding now inside its line made"}, the rest of the handler ${f1(H - call - (Number.isFinite(data) ? data : 0))}] | helper to engine and back ${f1(minusOf(wt, whole))} (the wait for its answer minus the engine's whole ${f1(whole)}; the answer's line parsed in it ${f1(parse)}${kind === "read" && Number.isFinite(reads) ? `, arrived in ${f1(reads)} socket reads` : ""})`;
           }
           if (Number.isFinite(linuxHelper)) return `helper to engine and back ${f1(minusOf(linuxHelper, whole))} (the helper's own wait for its request ${f1(linuxHelper)} minus the engine's whole ${f1(whole)})`;
           return "the helper: not traced";
@@ -5234,6 +5238,7 @@ async function computersRun(): Promise<void> {
         const betaFrom = beta === undefined ? 0 : readLog(beta.log).length;
         const t0 = Date.now();
         let tRead = t0, tWrite = t0;
+        let localWrite: string | undefined;
         // What each command's split needs (`commandSplit`): the run's own steps before it, the call's ends, the fake model's
         // asks during it, and the write's card.
         const timing: { read?: CommandTimes; write?: CommandTimes } = {};
@@ -5246,6 +5251,13 @@ async function computersRun(): Promise<void> {
           rd = await callOn("Bash", { command: `{ TIMEFORMAT='%R s'; echo "read:"; time (${hashCmd(`home/Beta/project/${big}`)}) 2>&1; } 2>&1`, description: "read a large file through home/Beta", timeout: cmdMs }, cmdMs + 100_000).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
           tRead = Date.now();
           timing.read = { start: t0, call: c0, called: tRead, asks: fake!.requests.slice(asked0) };
+          // 100 MiB at 0 ms: the same producer writing the same bytes into a local file in the bot's own folder, timed
+          // before the write through home/Beta (printed beside it, never judged): are the gaps between Writes the producer's?
+          if (ms === 0 && mib === 100) {
+            const local = `local-${ms}-${mib}.bin`;
+            const lr = await callOn("Bash", { command: `{ TIMEFORMAT='%R s real %U s user %S s sys'; echo "local:"; time (${writeCmd(mib * MIB, local)}) 2>&1; rm -f ${local}; } 2>&1`, description: "write a large local file", timeout: cmdMs }, cmdMs + 100_000).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
+            localWrite = /local:\s*([\d.]+ s real [\d.]+ s user [\d.]+ s sys)/.exec(lr?.text ?? "")?.[1] ?? (lr?.isError !== false ? "the command failed" : "not timed");
+          }
           tWrite = Date.now();
           await bothAt(DEFAULT_LEVEL);
           await mossInFront();
@@ -5281,6 +5293,7 @@ async function computersRun(): Promise<void> {
             for (const l of commandSplit(what === "THE READ" ? "read" : "write", t, out?.text ?? "", al, bl)) console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, ${what}: ${l}`);
           }
           // The helper's procedures over the case (a Mac; its own trace), as the counts line printed them before.
+          if (localWrite !== undefined) console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, the producer alone: into a local file in the bot's own folder ${localWrite}; the same into home/Beta ${/write:\s*([\d.]+ s)/.exec(wr?.text ?? "")?.[1] ?? "not timed"}`);
           if (mac) console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, the helper's procedures in this case alone (read and write): ${helperProcs(al, t0, tEnd)}`);
         }
         const onDisk = existsSync(onBeta(back)) ? readFileSync(onBeta(back)) : undefined;
