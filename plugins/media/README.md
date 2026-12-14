@@ -7,7 +7,7 @@ Video runs FilmCraft by the ArtCraft team (MIT or Apache-2.0), downloaded unmodi
 Both panels:
 
 - The editor is downloaded once, when the person presses "Get the editor" in the panel (the manifest's `downloads`, pinned by URL, size and SHA-256; the engine fetches and checks it). A panel's first state is "Checking…" until it has asked the engine whether the editor is there.
-- A project opens from the Files panel ("Open in Video" or "Open in Motion"), from Open…, or by a bot (`MediaOpen`), and saves through MOSS's files: never the browser's picker or a download. A project is saved in place.
+- A project opens from the Files panel ("Open in Video" or "Open in Motion"), from Open…, or by a bot (`MediaOpen`), and saves through MOSS's files: never the browser's picker or a download. A project is saved in place; the one exception is a Motion project that records footage (below).
 - Media files (video, audio, stills) are read-only: neither panel ever writes one.
 - Bots use the `media` tools (`host/instructions.md`): MediaStatus, MediaOpen, MediaCommands, MediaInspect, MediaExecute, MediaSave, MediaScreenshot, MediaExport. Each takes `app` (`video` or `motion`), which may be left out while only one of the panels is open; every answer names its panel.
 - Exports offer only the formats that produced a file on CI. H.264 export isn't available in either editor: the upstream web builds have no wasm threads. HEVC and AV1 aren't offered either, and an image sequence is never offered (each export writes one file).

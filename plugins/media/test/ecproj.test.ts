@@ -29,4 +29,21 @@ describe("a project that records footage", () => {
     expect(recordsFootage(enc({ nothing: 1 }))).toBe(true);
     expect(recordsFootage(enc("[]"))).toBe(true);
   });
+
+  test("an item whose kind can't be read as the editor's own form counts as footage: none, no type, or another shape", () => {
+    expect(recordsFootage(enc({ items: { "1": { id: 1, name: "x" } } }))).toBe(true);
+    expect(recordsFootage(enc({ items: { "1": { kind: {} } } }))).toBe(true);
+    expect(recordsFootage(enc({ items: { "1": { kind: { path: "a.mov" } } } }))).toBe(true);
+    expect(recordsFootage(enc({ items: { "1": { kind: { Footage: { path: "a.mov" } } } } }))).toBe(true);
+    expect(recordsFootage(enc({ items: { "1": { kind: { type: 3 } } } }))).toBe(true);
+    expect(recordsFootage(enc({ items: { "1": { kind: null } } }))).toBe(true);
+    // One unreadable item among readable ones is enough.
+    expect(recordsFootage(enc({ items: { "1": { kind: { type: "Comp" } }, "2": { name: "odd" } } }))).toBe(true);
+  });
+
+  test("the editor's own non-footage kinds (a blank project's, and the kinds a built project holds) are still footage-free", () => {
+    for (const type of ["Folder", "Comp", "Solid"]) expect(recordsFootage(enc({ items: { "1": { id: 1, name: "n", label: "Aqua", comment: "", parent: null, kind: { type } } } }))).toBe(false);
+    expect(recordsFootage(enc({ items: { "1": { kind: { type: "Folder" } }, "2": { kind: { type: "Comp" } }, "3": { kind: { type: "Solid" } } } }))).toBe(false);
+    expect(recordsFootage(enc({ savedBy: "0.26.0", schema: 2, settings: {}, items: {}, next_id: 1 }))).toBe(false);
+  });
 });

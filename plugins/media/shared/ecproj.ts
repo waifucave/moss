@@ -22,7 +22,9 @@ export function recordsFootage(bytes: Uint8Array): boolean {
     if (it === null || typeof it !== "object") continue;
     const item = it as { kind?: unknown; proxy?: unknown };
     const kind = item.kind !== null && typeof item.kind === "object" ? (item.kind as { type?: unknown }).type : item.kind;
-    if (typeof kind === "string" && kind.toLowerCase() === "footage") return true;
+    // The editor's own form is `kind: { type: "Folder" | "Comp" | "Solid" | "Footage", … }`. An item whose kind can't be read that way (none, no
+    // type, or another shape such as `{ Footage: {…} }`) can't be shown not to be footage: a project the parser doesn't fully understand is never saved in place.
+    if (typeof kind !== "string" || kind.toLowerCase() === "footage") return true;
     if (item.proxy !== undefined && item.proxy !== null) return true;
   }
   return false;
