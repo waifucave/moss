@@ -338,6 +338,8 @@ async function treePath(ctx: ExampleCtx, name: string): Promise<string> {
 async function tool(ctx: ExampleCtx, name: string, input: Record<string, unknown>, allowError = false): Promise<{ text: string; images: number; isError: boolean }> {
   const session = run.session ?? fail("no coding session");
   const seen = ctx.requests().length;
+  // With two editors a call names its own (Video's rows send no app; Motion's send `motion`).
+  input = { app: "video", ...input };
   const r = await callTurn(ctx, session, name, input);
   const images = ctx.requests().slice(seen).map((q) => q.toolResult?.images ?? 0).reduce((a, b) => Math.max(a, b), 0);
   out(`${name} ${JSON.stringify(input).slice(0, 120)} isError=${r.result.isError} images=${images} cards=${r.cards.length} text=${r.result.text.slice(0, 300)}`);
@@ -602,8 +604,10 @@ export async function mediaExportStep(ctx: ExampleCtx): Promise<string> {
     await freshEditor(ctx);
     await tool(ctx, "MediaOpen", { path: await treePath(ctx, EDIT) });
     await named(ctx, VIDEO, EDIT);
-    const offered = capJson<{ offered?: { format: string; extension: string }[] }>(await tool(ctx, "MediaStatus", { part: "exports" }), "MediaStatus exports").offered ?? [];
+    const offered = capJson<{ offered?: { format: string; extension: string }[] }>(await tool(ctx, "MediaStatus", { part: "exports", app: "video" }), "MediaStatus exports").offered ?? [];
     out(`offered=${offered.map((o) => o.format).join(",")}`);
+    // An empty list would let every check below pass with nothing tried.
+    if (offered.length < 16 || !offered.some((o) => o.format === "gif")) fail(`Video offers ${offered.length} exports (${offered.map((o) => o.format).join(", ")}), not its sixteen`);
     if (offered.some((o) => /^(h264|h\.264|hevc|av1|mp4)$/i.test(o.format))) fail("an MP4 format is offered");
     // Is the panel's frame cross-origin isolated (the editor's H.264 encoder needs threads)? Seen from inside each frame of the plugin's layer.
     for (const d of await layerDocs(ctx.cdp, PLUGIN_ID)) {
@@ -792,9 +796,14 @@ export async function mediaMotionOpenStep(ctx: ExampleCtx): Promise<string> {
     out(`motion_panels=${JSON.stringify(status).slice(0, 300)}`);
     const first = capJson<{ restored?: boolean | null; project?: { dirty?: boolean; items?: number } }>(await motionTool(ctx, "MediaInspect", {}), "MediaInspect");
     out(`motion_start restored=${first.restored} blank_project_items=${first.project?.items} dirty=${first.project?.dirty}`);
-    if (first.restored === true) fail("the editor restored an earlier session (the blank-project flag didn't take)");
+    // A blank project, not the demo (which holds dozens of items).
+    if ((first.project?.items ?? 99) > 5) fail(`the editor started on a project with ${first.project?.items} items, not a blank one (the blank-project flag didn't take)`);
     await motionProjects(ctx);
     await freshMotion(ctx);
+    // A second start in the same origin, after a session was worked in: nothing of it is restored.
+    const second = capJson<{ restored?: boolean | null; project?: { dirty?: boolean; items?: number } }>(await motionTool(ctx, "MediaInspect", {}), "MediaInspect");
+    out(`motion_second_start restored=${second.restored} items=${second.project?.items} dirty=${second.project?.dirty}`);
+    if (second.restored === true || (second.project?.items ?? 99) > 5 || second.project?.dirty === true) fail(`the second start brought an earlier session back (restored=${second.restored}, items=${second.project?.items}, dirty=${second.project?.dirty})`);
     const said = await openFromFiles(ctx, M_INTRO, MOTION);
     if (await dirtyDot(ctx, MOTION)) fail("the panel shows unsaved changes just after opening");
     const inspected = capJson<{ project?: { path?: string; dirty?: boolean; items?: number; byType?: Record<string, number> } }>(await motionTool(ctx, "MediaInspect", {}), "MediaInspect");
@@ -821,7 +830,7 @@ export async function mediaMotionOpenStep(ctx: ExampleCtx): Promise<string> {
     if (same(unchanged, after)) fail(`${M_INTRO} on disk didn't change after the edit and the save`);
     if (!new TextDecoder().decode(after).includes("Edited")) fail(`${M_INTRO} on disk doesn't hold the edit`);
     if (await dirtyDot(ctx, MOTION)) fail("the panel still shows unsaved changes after the save");
-    return `media ${osName()}: Motion fetched through the engine and started (ready in ${ms} ms, no ready event, restored=${first.restored}); ${M_INTRO} built by the bot (no footage) opened from Files; a save with no change in place: equal_bytes=${cmp.equalBytes}, same by meaning (set aside only ${cmp.ignored.length === 0 ? "nothing that differed" : cmp.ignored.join(", ")}); the bot's edit then MediaSave in place said "${saved.text.slice(0, 60)}" (${sha(unchanged)} → ${sha(after)})`;
+    return `media ${osName()}: Motion fetched through the engine and started (ready in ${ms} ms, no ready event, blank project, a second start restored=${second.restored}); ${M_INTRO} built by the bot (no footage) opened from Files; a save with no change in place: equal_bytes=${cmp.equalBytes}, same by meaning (set aside only ${cmp.ignored.length === 0 ? "nothing that differed" : cmp.ignored.join(", ")}); the bot's edit then MediaSave in place said "${saved.text.slice(0, 60)}" (${sha(unchanged)} → ${sha(after)})`;
   })();
 }
 
@@ -888,7 +897,7 @@ export async function mediaMotionRenderStep(ctx: ExampleCtx): Promise<string> {
     if (!opened.text.startsWith("Opened")) fail(`MediaOpen: ${opened.text.slice(0, 200)}`);
     await named(ctx, MOTION, M_INTRO);
     await printFrames(ctx);
-    const offered = capJson<{ offered?: { format: string; extension: string }[] }>(await motionTool(ctx, "MediaStatus", { part: "exports" }), "MediaStatus exports").offered ?? [];
+    const offered = capJson<{ offered?: { format: string; extension: string }[] }>(await motionTool(ctx, "MediaStatus", { part: "exports", app: "motion" }), "MediaStatus exports").offered ?? [];
     out(`motion_offered=${offered.map((o) => o.format).join(",")}`);
     if (offered.map((o) => o.format).join(",") !== "gif,webm") fail(`Motion offers ${offered.map((o) => o.format).join(", ")}, not gif and webm`);
     const failures: string[] = [];
@@ -896,7 +905,8 @@ export async function mediaMotionRenderStep(ctx: ExampleCtx): Promise<string> {
     for (const o of offered) {
       const name = `Render-${o.format}.${o.extension}`;
       const t0 = Date.now();
-      const r = await motionTool(ctx, "MediaExport", { format: o.format, path: await treePath(ctx, name), resolution: "quarter" }, true);
+      // The render's default size (the composition's own: the comp is small, so this is quick).
+      const r = await motionTool(ctx, "MediaExport", { format: o.format, path: await treePath(ctx, name) }, true);
       const file = join(folder, name);
       const bytes = existsSync(file) ? bytesOf(file).length : 0;
       const seen = existsSync(file) ? sniff(sniffKey(o.format, o.extension), bytesOf(file)) : "no file";
