@@ -17,6 +17,12 @@ use x11rb::protocol::xproto::*;
 use x11rb::protocol::Event;
 use x11rb::rust_connection::RustConnection;
 
+// The long run (`long` mode, the screen-long workflow): its numbers and its stream are in native/screen/long.
+#[path = "../../../long/stats.rs"]
+mod long_stats;
+#[path = "../../../long/linux.rs"]
+mod long_run;
+
 enum Msg {
     Ev(Value),
     Video(wire::ParsedFrame),
@@ -266,6 +272,7 @@ fn main() {
         "h264" => h264(&mut rows, &args[1]),
         "stills" => stills(&mut rows, &args[1]),
         "session" => session(&mut rows, &args[1]),
+        "long" => long_run::run(&mut rows, &args[1]),
         other => {
             eprintln!("unknown mode {other}");
             std::process::exit(2);
