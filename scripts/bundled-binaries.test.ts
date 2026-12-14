@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { deflateRawSync } from "node:zlib";
@@ -83,10 +84,12 @@ describe("the package gate", () => {
 });
 
 describe("plain Bun's zip", () => {
+  // Rows that reach the fetcher say so in their env: a download on purpose.
+  const downloads = { MOSS_BUN_DOWNLOAD: "1" };
   test("a download that doesn't match the pinned SHA-256 is refused and never cached", async () => {
     const cache = mkdtempSync(join(tmpdir(), "moss-bun-cache-"));
     try {
-      await expect(pluginBunZip("linux-x64", async () => new TextEncoder().encode("not bun"), cache)).rejects.toThrow("nothing staged");
+      await expect(pluginBunZip("linux-x64", async () => new TextEncoder().encode("not bun"), cache, downloads)).rejects.toThrow("nothing staged");
       expect(() => readFileSync(join(cache, PLUGIN_BUN.version, "zips", "bun-linux-x64.zip"))).toThrow();
     } finally {
       rmSync(cache, { recursive: true, force: true });
@@ -102,10 +105,29 @@ describe("plain Bun's zip", () => {
       const zip = join(cache, PLUGIN_BUN.version, "zips", `${pinned.asset}.zip`);
       await Bun.write(zip, bytes);
       let fetched = 0;
-      await expect(pluginBunZip("linux-x64", async () => { fetched++; return bytes; }, cache)).rejects.toThrow(createHash("sha256").update(bytes).digest("hex"));
+      await expect(pluginBunZip("linux-x64", async () => { fetched++; return bytes; }, cache, downloads)).rejects.toThrow(createHash("sha256").update(bytes).digest("hex"));
       expect(fetched).toBe(1);
     } finally {
       rmSync(cache, { recursive: true, force: true });
+    }
+  });
+  test("a cache miss with a throwaway HOME and MOSS_BUN_CACHE naming an empty folder is refused, naming the existing cache folder, and nothing is fetched", async () => {
+    if (process.platform === "win32") return; // Windows is not asked: the rule is for the Unix cache folders
+    const cache = mkdtempSync(join(tmpdir(), "moss-bun-cache-"));
+    const home = mkdtempSync(join(tmpdir(), "moss-bun-home-"));
+    try {
+      // The passwd home, as the shell's `~name` reads it (not os.userInfo(), which follows $HOME under Bun).
+      const account = spawnSync("sh", ["-c", 'eval "echo ~$(id -un)"'], { encoding: "utf8", env: { ...process.env, HOME: "/nonexistent" } }).stdout.trim();
+      let fetched = 0;
+      const env = { HOME: home, MOSS_BUN_CACHE: cache };
+      await expect(pluginBunZip("linux-x64", async () => { fetched++; return new Uint8Array(); }, cache, env)).rejects.toThrow(
+        `MOSS_BUN_CACHE (${cache}) does not hold the plugin Bun ${PLUGIN_BUN.version} zip (bun-linux-x64.zip): set MOSS_BUN_CACHE to your existing cache folder (${account}/${process.platform === "linux" ? ".cache" : "Library/Caches"}/moss-bun), or MOSS_BUN_DOWNLOAD=1 to download on purpose`,
+      );
+      expect(fetched).toBe(0);
+      expect(existsSync(join(cache, PLUGIN_BUN.version))).toBe(false);
+    } finally {
+      rmSync(cache, { recursive: true, force: true });
+      rmSync(home, { recursive: true, force: true });
     }
   });
 });

@@ -14,6 +14,22 @@ import { HOST_BUNDLE_ENTRIES, HOST_BUNDLE_FILES } from "../../core/src/plugin-ho
 import { CLIENT_BUILDER_BUNDLE_FILE, CLIENT_BUILDER_ENTRY } from "../../core/src/registry/client-builds";
 
 const CLI_DIR = join(import.meta.dir, "..");
+
+/** Removes a folder, trying again a bounded number of times when the system still holds it (Windows keeps the folder of a
+ *  binary that has just exited for a moment). Any other error, or the last try's, is thrown. */
+function removeFolder(path: string): void {
+  const HELD = ["EBUSY", "EPERM", "EACCES", "ENOTEMPTY"];
+  const TRIES = 10;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      rmSync(path, { recursive: true, force: true });
+      return;
+    } catch (e) {
+      if (attempt >= TRIES || !HELD.includes((e as NodeJS.ErrnoException).code ?? "")) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+    }
+  }
+}
 const manifest = JSON.parse(readFileSync(join(CLI_DIR, "package.json"), "utf8")) as { scripts: Record<string, string> };
 const WORKER_FILE = join(CLI_DIR, "src", basename(COMPILED_EMBEDDED_WORKER_ENTRY));
 /** The Worker graph's real source, bundled ALONE into the gitignored bundle the worker file imports. */
@@ -172,7 +188,7 @@ describe("compile:core carries the embedded Worker entry (WS-23)", () => {
       const load = run([join(out, basename(COMPILED_EMBEDDED_WORKER_ENTRY).replace(/\.ts$/, ".js"))]);
       expect([load.code, load.stderr.trim()]).toEqual([0, ""]);
     } finally {
-      rmSync(out, { recursive: true, force: true });
+      removeFolder(out);
     }
   }, 120_000);
 });
@@ -208,8 +224,8 @@ describe("compile:core carries the skills it seeds (the managed copy of computer
       expect(seeded).toBe(readFileSync(join(CORE_DIR, "skills", "computer-use", "SKILL.md"), "utf8"));
       expect(seeded.startsWith("---\nname: computer-use\n")).toBe(true);
     } finally {
-      rmSync(out, { recursive: true, force: true });
-      rmSync(elsewhere, { recursive: true, force: true });
+      removeFolder(out);
+      removeFolder(elsewhere);
     }
   }, 150_000);
 });
