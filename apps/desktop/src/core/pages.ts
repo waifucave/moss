@@ -185,17 +185,23 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
     const next = button(t("welcome.next"), () => modelStep(), { class: "moss-page__primary", "data-moss-welcome": "next" });
     next.disabled = true;
     page.actions.append(skipButton(), next);
+    // The newest read wins: an older one (started before a sign-in finished elsewhere) that answers late draws nothing.
+    let newestDraw = 0;
     const draw = async () => {
+      const mine = ++newestDraw;
       let providers: ProviderView[];
+      let state: SetupView | undefined;
       try {
-        [providers, setup] = await Promise.all([
+        [providers, state] = await Promise.all([
           call("welcome.providers").then((r) => (r as { providers: ProviderView[] }).providers),
           (call("welcome.setup") as Promise<SetupView>).catch(() => undefined),
         ]);
       } catch (err) {
-        list.replaceChildren(el("p", {}, t("welcome.failed", { error: message(err) })));
+        if (mine === newestDraw) list.replaceChildren(el("p", {}, t("welcome.failed", { error: message(err) })));
         return;
       }
+      if (mine !== newestDraw) return;
+      setup = state;
       if (providers.length === 0) {
         list.replaceChildren(el("p", {}, t("welcome.none")));
         return;

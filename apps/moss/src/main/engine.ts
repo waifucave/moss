@@ -25,6 +25,9 @@ import type {
   BotEdit, BotRecordRow, BotRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
 } from "../shared/view";
 
+/** The pauses before the tries that follow a setup read which got no answer in time (a read already waited 10 s): four more tries. */
+export const SETUP_REREAD_WAITS: readonly number[] = [2_000, 5_000, 10_000, 30_000];
+
 export interface EngineClient {
   request<T = unknown>(method: string, params?: unknown, timeoutMs?: number): Promise<T>;
 }
@@ -353,8 +356,11 @@ export class MossEngine {
   private reading = new Map<string, Promise<boolean>>();
   /** The one re-reading loop of the current connection; a new connection replaces it and the old one ends at its next wake. */
   private rereadToken: object | undefined;
+  /** The tries of the setup read after a change (`setupAgain`): the newest change's token, and its pause between tries. */
+  private setupToken: object | undefined;
+  private setupTimer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(private readonly sealed: SealedFrames, private readonly log: (line: string) => void = () => {}, private readonly rereadWaits: readonly number[] = [500, 1_000, 2_000, 5_000, 10_000, 30_000]) {}
+  constructor(private readonly sealed: SealedFrames, private readonly log: (line: string) => void = () => {}, private readonly rereadWaits: readonly number[] = [500, 1_000, 2_000, 5_000, 10_000, 30_000], private readonly setupWaits: readonly number[] = SETUP_REREAD_WAITS) {}
 
   // ---------------------------------------------------------------------------------------------
   // The view
@@ -501,6 +507,7 @@ export class MossEngine {
     if (kind !== "connected") {
       const had = this.client !== undefined;
       this.client = undefined;
+      this.stopSetupTries();
       if (had) for (const l of [...this.connectionLostListeners]) l();
     }
     this.changed();
@@ -566,6 +573,7 @@ export class MossEngine {
     this.heardActivity.clear();
     this.reading.clear();
     this.rereadToken = undefined;
+    this.stopSetupTries();
     await client.request("events.subscribe", { areas: MOSS_EVENT_AREAS }, 10_000).catch((err: unknown) => this.log(`engine: events.subscribe failed (${err instanceof Error ? err.message.slice(0, 120) : "error"})`));
     if (reopen !== undefined) {
       // The engine replays what came after `since` as events on this connection: what was missed while away is drawn once (the window
@@ -855,11 +863,11 @@ export class MossEngine {
         // A plugin on, off or changed may change who fills the voice point or which command holds the key, and which
         // providers the setup counts.
         void this.loadTalk();
-        void this.loadSetup().then(() => this.changed());
+        this.setupAgain();
         return;
       case "plugin_auth_changed":
         // A key or a sign-in added or removed, here or in MOSS Code: the setup may be done, or need a model again.
-        void this.loadSetup().then(() => this.changed());
+        this.setupAgain();
         // Settings' key rows read again (as for a device), once after a quiet moment: a catch-up of synced keys sends one
         // of these per sign-in, and a row's "Added on <Computer>" appears without reopening Settings.
         if (this.authReadTimer !== undefined) clearTimeout(this.authReadTimer);
@@ -1465,12 +1473,55 @@ export class MossEngine {
 
   /** Reads the home's setup (`setup.state`); an engine that doesn't serve it leaves the guide closed. */
   private async loadSetup(): Promise<boolean> {
+    return (await this.readSetup()) === "read";
+  }
+
+  /** One `setup.state` read, and how it ended: `read` (kept), `lost` (no answer in time, or the connection dropped: worth asking
+   *  again), `refused` (the engine answered with an error: an older engine, a refused call: not asked again) or `stale` (a newer
+   *  read was asked, or the connection changed: that one owns the answer). The client's own codes tell the first two apart
+   *  (`CLIENT_ERR.TIMEOUT`, `CLIENT_ERR.CLOSED` in client.ts). */
+  private async readSetup(): Promise<"read" | "lost" | "refused" | "stale"> {
     const mine = ++this.seq.setup;
-    const r = await this.ask<SetupRow>("setup.state");
-    if (r === undefined || mine !== this.seq.setup) return false;
+    const client = this.client;
+    if (client === undefined) return "stale";
+    let r: SetupRow | undefined;
+    try {
+      r = await client.request<SetupRow>("setup.state", {}, 10_000);
+    } catch (err) {
+      if (client !== this.client || mine !== this.seq.setup) return "stale";
+      return err instanceof RpcCallError && err.code !== CLIENT_ERR.TIMEOUT && err.code !== CLIENT_ERR.CLOSED ? "refused" : "lost";
+    }
+    if (client !== this.client || mine !== this.seq.setup) return "stale";
+    if (r === undefined) return "refused";
     this.setupNow = r;
     this.listed.setup = true;
-    return true;
+    return "read";
+  }
+
+  /** The setup read after a change the engine told of (a key, a sign-in, a plugin): when it got no answer in time it is asked
+   *  again after each pause of `setupWaits`, and the window is told each time it lands. A refusal is asked once. A newer change
+   *  starts afresh; a new connection or a lost one ends the tries. */
+  private setupAgain(): void {
+    const token = {};
+    this.stopSetupTries();
+    this.setupToken = token;
+    const client = this.client;
+    const run = async (attempt: number): Promise<void> => {
+      const how = await this.readSetup();
+      if (this.setupToken !== token || this.client !== client) return;
+      if (how === "lost" && attempt < this.setupWaits.length) {
+        this.setupTimer = setTimeout(() => { this.setupTimer = undefined; void run(attempt + 1); }, this.setupWaits[attempt]);
+        (this.setupTimer as { unref?: () => void }).unref?.();
+        return;
+      }
+      this.changed();
+    };
+    void run(0);
+  }
+
+  private stopSetupTries(): void {
+    this.setupToken = undefined;
+    if (this.setupTimer !== undefined) { clearTimeout(this.setupTimer); this.setupTimer = undefined; }
   }
 
   async setup(): Promise<SetupRow | { waiting: true }> {
@@ -1522,6 +1573,7 @@ export class MossEngine {
     if (client === undefined) return { ok: false, why: "MOSS isn't connected to its engine." };
     try {
       const r = await client.request<{ setup: SetupRow }>("models.setDefault", { model }, 10_000);
+      this.seq.setup++;
       this.setupNow = r.setup;
       this.changed();
       return { ok: true, setup: r.setup };
@@ -1534,6 +1586,7 @@ export class MossEngine {
   async skipSetup(): Promise<boolean> {
     const r = await this.read<SetupRow>("models", "setup.dismiss", { dismissed: true });
     if (r === undefined) return false;
+    this.seq.setup++;
     this.setupNow = r;
     this.changed();
     return true;
