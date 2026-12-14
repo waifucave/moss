@@ -47,3 +47,8 @@ export function frameBox(box: Box3, toCamera: Vector3, fovDeg: number, aspect: n
   // Never so close that a corner is at or behind the camera.
   return { target, distance: Math.max(distance, nearest + 0.05) };
 }
+
+/** Frames the points themselves (a flat x, y, z list: the object's vertices as they are now) instead of their box. */
+export function framePoints(points: ArrayLike<number>, toCamera: Vector3, fovDeg: number, aspect: number, margin: number): Framing {
+  return frameBox(new Box3().setFromArray(Array.from(points)), toCamera, fovDeg, aspect, margin);
+}

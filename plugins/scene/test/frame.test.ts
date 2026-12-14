@@ -2,7 +2,7 @@
 // says and project the box's corners, so they check what a person sees, not the function's own algebra.
 import { describe, expect, test } from "bun:test";
 import { Box3, PerspectiveCamera, Vector3 } from "three";
-import { DEFAULT_RADIUS, FIT_MARGIN, frameBox } from "../client/frame";
+import { DEFAULT_RADIUS, FIT_MARGIN, frameBox, framePoints } from "../client/frame";
 
 const FOV = 50;
 
@@ -79,5 +79,31 @@ describe("Fit to view's framing", () => {
     const f = frameBox(new Box3(), front, FOV, 2, FIT_MARGIN);
     expect(f.target.toArray()).toEqual([0, 0.5, 0]);
     expect(f.distance).toBeCloseTo((DEFAULT_RADIUS / Math.sin((FOV * Math.PI) / 360)) * 1.15, 9);
+  });
+
+  test("a standing figure's own points, seen from the default elevated direction (1, 0.7, 1.2) in a wide view (2.5 : 1), fill at least 85 % of the view's height with no point outside", () => {
+    const dir = new Vector3(1, 0.7, 1.2);
+    const parts: [number, number, number, number, number, number][] = [
+      [-0.2, 0, -0.08, -0.04, 0.85, 0.08], [0.04, 0, -0.08, 0.2, 0.85, 0.08], // legs
+      [-0.2, 0.85, -0.1, 0.2, 1.4, 0.1], // body
+      [-0.34, 0.8, -0.05, -0.2, 1.4, 0.05], [0.2, 0.8, -0.05, 0.34, 1.4, 0.05], // arms down
+      [-0.1, 1.4, -0.1, 0.1, 1.7, 0.1], // head
+    ];
+    const pts: number[] = [];
+    for (const [x0, y0, z0, x1, y1, z1] of parts) for (const x of [x0, x1]) for (const y of [y0, y1]) for (const z of [z0, z1]) pts.push(x, y, z);
+    const { target, distance } = framePoints(pts, dir, FOV, 2.5, FIT_MARGIN);
+    const camera = new PerspectiveCamera(FOV, 2.5, 0.01, 10_000);
+    camera.position.copy(target).add(dir.clone().normalize().multiplyScalar(distance));
+    camera.lookAt(target);
+    camera.updateMatrixWorld(true);
+    const xs: number[] = [], ys: number[] = [];
+    for (let i = 0; i < pts.length; i += 3) {
+      const p = new Vector3(pts[i], pts[i + 1], pts[i + 2]).project(camera);
+      xs.push(p.x);
+      ys.push(p.y);
+    }
+    expect(worst(xs)).toBeLessThanOrEqual(1);
+    expect(worst(ys)).toBeLessThanOrEqual(1);
+    expect(span(ys)).toBeGreaterThanOrEqual(0.85);
   });
 });
