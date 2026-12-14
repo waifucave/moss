@@ -41,8 +41,8 @@ describe("the binaries beside the core", () => {
     for (const s of engineSidecars("darwin")) expect(signed.find((b) => b.file === s.file)?.identifier as string | undefined).toBe(s.identifier.dist);
     // The dev identifiers are the dist ones with `.dev`, which the dev daemon signs its own copies under.
     for (const s of engineSidecars("darwin")) expect(s.identifier.dev).toBe(`${s.identifier.dist}.dev`);
-    // Windows and Linux ship the plugin Bun and the link sidecar, not the holder.
-    expect(engineSidecars("linux").map((s) => s.file)).toEqual(["moss-plugin-bun", "moss-link"]);
+    // Windows and Linux ship the plugin Bun and the link sidecar, not the holder; Linux also lists the optional screen helper.
+    expect(engineSidecars("linux").map((s) => s.file)).toEqual(["moss-plugin-bun", "moss-link", "moss-screen"]);
     expect(engineSidecars("win32").map((s) => s.file)).toEqual(["moss-plugin-bun.exe", "moss-link.exe", "moss-conpty.exe", "srt-win.exe", "moss-mount.exe", WINFSP_PIN.file]);
   });
 

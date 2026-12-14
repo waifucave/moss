@@ -86,6 +86,17 @@ fi
 [ "$rc" = 0 ] && ok "$kind: both packages install (${code##*/}, ${moss##*/})" || { bad "$kind: the install failed (exit $rc)"; exit 1; }
 check "MOSS Code's app and MOSS's app are installed" '[ -x /opt/moss-code/moss-code ] && [ -x /opt/moss/moss-app ]'
 
+# ---- the screen helper, installed (x64 packages carry it; the arm64 ones do not yet)
+if [ "$(uname -m)" = x86_64 ]; then
+  for app in moss-code moss; do
+    d="/opt/$app/resources/daemon"
+    check "$app: moss-screen is installed, executable and root's, with its notices beside it" '[ -x "$d/moss-screen" ] && [ "$(stat -c %U "$d/moss-screen")" = root ] && [ -f "$d/moss-screen-THIRD-PARTY-NOTICES.txt" ]'
+    echo "installer-smoke: [screen] installed $d/moss-screen: $(stat -c '%a %U %G' "$d/moss-screen" 2>&1), notices $(stat -c '%a %U %G' "$d/moss-screen-THIRD-PARTY-NOTICES.txt" 2>&1)"
+  done
+else
+  echo "installer-smoke: [screen] not asked for on $(uname -m): the arm64 packages carry no screen helper yet"
+fi
+
 # ---- the throwaway HOME and MOSS_HOME
 H="$(mktemp -d)"; chmod 755 "$H"; [ "$(id -u)" = 0 ] && chown smoke "$H"
 export_env=(HOME="$H" MOSS_HOME="$H/.moss" MOSS_NO_AUTOLAUNCH=1 DISPLAY=:99 XDG_RUNTIME_DIR="$H/run")

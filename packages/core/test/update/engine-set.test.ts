@@ -39,6 +39,8 @@ const place = (home: string, dir: string, copy: { release: string; build?: strin
 const read = (p: string): string => readFileSync(p, "utf8");
 /** The list's FILE entries (a folder entry has no content to read as one: the folder rows below read it). */
 const fileSpecs = (platform: NodeJS.Platform): SidecarSpec[] => engineSidecars(platform).filter((s) => s.folder !== true);
+/** Linux's placed set: the engine, each sidecar and the tree's one file (the explicit file-name list in the first row, "the set a copy places", is what pins the count). */
+const LINUX_SET_SIZE = fileSpecs("linux").length + 2;
 /** Every file of the placed set, by name, as `[name, content]`: the engine, each sidecar and the tree's one file. */
 const setOf = (home: string, platform: NodeJS.Platform = "linux"): [string, string][] => [
   ["moss-core", read(engineBinaryPath(home, platform))],
@@ -54,7 +56,7 @@ describe("the set a copy places", () => {
     for (const platform of ["linux", "darwin", "win32"] as const) {
       const home = homeOf();
       place(home, bundle("1.0.0", "a", platform), { release: "1.0.0", build: "20261120100000" }, platform);
-      expect(engineSidecars(platform).map((s) => s.file)).toEqual(platform === "darwin" ? ["moss-plugin-bun", "moss-link", "moss-process-holder", "moss-mount", "MOSS Screen.app"] : platform === "win32" ? ["moss-plugin-bun.exe", "moss-link.exe", "moss-conpty.exe", "srt-win.exe", "moss-mount.exe", WINFSP_PIN.file] : ["moss-plugin-bun", "moss-link"]);
+      expect(engineSidecars(platform).map((s) => s.file)).toEqual(platform === "darwin" ? ["moss-plugin-bun", "moss-link", "moss-process-holder", "moss-mount", "MOSS Screen.app"] : platform === "win32" ? ["moss-plugin-bun.exe", "moss-link.exe", "moss-conpty.exe", "srt-win.exe", "moss-mount.exe", WINFSP_PIN.file] : ["moss-plugin-bun", "moss-link", "moss-screen"]);
       expect(tagsOf(home, platform)).toEqual(Array(fileSpecs(platform).length + 2).fill("a"));
       for (const p of [engineBinaryPath(home, platform), ...engineSidecarPaths(home, platform).filter((p) => !p.endsWith(".app"))]) expect(lstatSync(p).mode & 0o111).not.toBe(0);
       expect(readEngineMarker(home)).toMatchObject({ release: "1.0.0", build: "20261120100000" });
@@ -76,7 +78,7 @@ describe("the set a copy places", () => {
     const home = homeOf();
     place(home, bundle("1.0.0", "a"), { release: "1.0.0", build: "1" });
     place(home, bundle("1.0.1", "b"), { release: "1.0.1", build: "1" });
-    expect(tagsOf(home)).toEqual(["b", "b", "b", "b"]);
+    expect(tagsOf(home)).toEqual(Array(LINUX_SET_SIZE).fill("b"));
     for (const f of ["moss-core", "moss-plugin-bun", "moss-link"]) expect(read(join(home, "bin", "daemon", `${f}.old`))).toContain(f === "moss-core" ? "# a" : " a");
     expect(read(join(home, "bin", "plugins.old", "x", "a.txt"))).toBe("a");
     expect(readEngineMarker(home)).toMatchObject({ release: "1.0.1" });
@@ -235,12 +237,12 @@ describe("a copy that can't be placed whole leaves the old set running", () => {
     mkdirSync(join(home, "bin", `engine.json.${process.pid}.tmp`));
     expect(() => place(home, bundle("1.1.0", "new"), { release: "1.1.0", build: "2" })).toThrow();
     expect(before(home)).toEqual(was);
-    expect(tagsOf(home)).toEqual(["old", "old", "old", "old"]);
+    expect(tagsOf(home)).toEqual(Array(LINUX_SET_SIZE).fill("old"));
     expect(leftovers(home)).toEqual([]);
     rmSync(join(home, "bin", `engine.json.${process.pid}.tmp`), { recursive: true });
     // And the next install, with the obstacle gone, places the set.
     place(home, bundle("1.1.0", "new"), { release: "1.1.0", build: "2" });
-    expect(tagsOf(home)).toEqual(["new", "new", "new", "new"]);
+    expect(tagsOf(home)).toEqual(Array(LINUX_SET_SIZE).fill("new"));
   });
 
   test("a first install that fails leaves nothing under bin/daemon", () => {
@@ -371,11 +373,11 @@ describe("which copy replaces which", () => {
     const t = installing();
     expect((await t.install("0.124.0", "20261120100000", "first")).installed).toBe(true);
     expect((await t.install("0.124.0", "20261120100000", "equal")).installed).toBe(false);
-    expect(tagsOf(t.home)).toEqual(["first", "first", "first", "first"]);
+    expect(tagsOf(t.home)).toEqual(Array(LINUX_SET_SIZE).fill("first"));
     expect((await t.install("0.124.0", "20261120110000", "second")).installed).toBe(true);
-    expect(tagsOf(t.home)).toEqual(["second", "second", "second", "second"]);
+    expect(tagsOf(t.home)).toEqual(Array(LINUX_SET_SIZE).fill("second"));
     expect((await t.install("0.124.0", "20261120090000", "older")).installed).toBe(false);
-    expect(tagsOf(t.home)).toEqual(["second", "second", "second", "second"]);
+    expect(tagsOf(t.home)).toEqual(Array(LINUX_SET_SIZE).fill("second"));
     expect(readEngineMarker(t.home)).toMatchObject({ release: "0.124.0", build: "20261120110000" });
   });
 
@@ -385,7 +387,7 @@ describe("which copy replaces which", () => {
     expect(readEngineMarker(t.home)?.build).toBeUndefined();
     expect((await t.install("0.124.0", undefined, "unstamped-again")).installed).toBe(false);
     expect((await t.install("0.124.0", "20261120100000", "stamped")).installed).toBe(true);
-    expect(tagsOf(t.home)).toEqual(["stamped", "stamped", "stamped", "stamped"]);
+    expect(tagsOf(t.home)).toEqual(Array(LINUX_SET_SIZE).fill("stamped"));
   });
 
   test("repair: the same release and build with a sidecar gone, or failing its check, is placed again; whole, it isn't", async () => {
@@ -396,7 +398,7 @@ describe("which copy replaces which", () => {
       rmSync(join(t.home, "bin", "daemon", gone));
       const r = await t.install("0.124.0", "20261120100000", "x");
       expect(r.installed).toBe(true);
-      expect(tagsOf(t.home)).toEqual(["x", "x", "x", "x"]);
+      expect(tagsOf(t.home)).toEqual(Array(LINUX_SET_SIZE).fill("x"));
     }
     // The engine itself gone, with the marker standing.
     rmSync(engineBinaryPath(t.home));
@@ -453,7 +455,7 @@ describe("which copy replaces which", () => {
         expect(r.installed).toBe(newer);
         if (newer) best = c;
         // Whole after every step: all files of the one copy, none of another's.
-        expect(tagsOf(t.home)).toEqual(Array(4).fill(best!.tag));
+        expect(tagsOf(t.home)).toEqual(Array(LINUX_SET_SIZE).fill(best!.tag));
         expect(readEngineMarker(t.home)).toMatchObject({ release: best!.release, ...(best!.build ? { build: best!.build } : {}) });
       }
     }
@@ -803,5 +805,32 @@ describe("MOSS Screen.app in the engine's own list", () => {
     place(bare, bundle("1.0.0", "a", "darwin"), { release: "1.0.0" }, "darwin");
     expect(existsSync(realIn(bare))).toBe(false);
     expect(installedSetProblem(bare, policy({ platform: "darwin" }))).toBeUndefined();
+  });
+});
+
+describe("the Linux screen helper, moss-screen, beside the engine", () => {
+  test("on Linux the engine's sidecars include the optional screen helper, moss-screen", () => {
+    expect(engineSidecars("linux")).toContainEqual({ file: "moss-screen", identifier: SCREEN_IDENTIFIER, optional: true });
+    // Not on Windows; macOS keeps its app folder and no plain file of that name.
+    expect(engineSidecars("win32").some((s) => s.file.startsWith("moss-screen"))).toBe(false);
+    expect(engineSidecars("darwin").some((s) => s.file === "moss-screen")).toBe(false);
+    expect(engineSidecars("darwin").find((s) => s.file === SCREEN_APP_FILE)?.folder).toBe(true);
+  });
+
+  test("an engine copy on Linux carries moss-screen when the bundle has it, and is good without it", () => {
+    const home = homeOf();
+    place(home, bundle("1.0.0", "a", "linux"), { release: "1.0.0" });
+    expect(read(join(dirname(engineBinaryPath(home, "linux")), "moss-screen"))).toContain(" a");
+    const bare = homeOf();
+    place(bare, bundle("1.0.0", "b", "linux", ["moss-screen"]), { release: "1.0.0" });
+    expect(existsSync(join(dirname(engineBinaryPath(bare, "linux")), "moss-screen"))).toBe(false);
+    expect(existsSync(engineBinaryPath(bare, "linux"))).toBe(true);
+  });
+
+  test("a newer bundle without it drops the one an earlier copy placed", () => {
+    const home = homeOf();
+    place(home, bundle("1.0.0", "old", "linux"), { release: "1.0.0" });
+    place(home, bundle("1.1.0", "new", "linux", ["moss-screen"]), { release: "1.1.0" });
+    expect(existsSync(join(dirname(engineBinaryPath(home, "linux")), "moss-screen"))).toBe(false);
   });
 });

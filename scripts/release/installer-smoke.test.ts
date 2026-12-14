@@ -34,6 +34,15 @@ describe("the installer smoke scripts (scripts/release/installer-smoke-*.{ts,sh}
     }
   });
 
+  test("the Linux script checks the installed screen helper on x64 (root's, executable, its notices beside it) and says arm64 isn't asked for", () => {
+    const text = readFileSync(join(root, "scripts", "release", "installer-smoke-linux.sh"), "utf8");
+    expect(text).toContain("[screen] installed");
+    expect(text).toContain("resources/daemon");
+    expect(text).toContain("moss-screen-THIRD-PARTY-NOTICES.txt");
+    expect(text).toMatch(/uname -m.*x86_64/);
+    expect(text).toContain("[screen] not asked for");
+  });
+
   test("the Windows script is refused off a hosted runner", () => {
     const r = runWith([process.execPath, join(root, "scripts", "release", "installer-smoke-win.ts"), "--dir", "/nonexistent"], {});
     expect(r.status).toBe(2);

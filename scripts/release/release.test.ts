@@ -2,6 +2,7 @@
 // the release build's and the owner's publish step's plans, and the release workflow's limits (no secrets, nothing
 // published). Nothing here signs, builds or publishes.
 import { PLUGIN_BUN, SCREEN_APP_FILE } from "../bundled-binaries";
+import { SCREEN_LINUX_FILE, SCREEN_LINUX_NOTICES_FILE } from "../build-packages";
 import { MOSS_TEAM_ID } from "../../packages/core/src/auth/app-token-acl";
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -140,7 +141,8 @@ describe("the feed and the channels", () => {
     expect(ent).toContain("com.apple.security.cs.allow-jit");
     expect(ent).not.toContain("disable-library-validation");
     // The binaries are listed by name; the screen app is a folder, packed as `<name>/**/*` (a pattern with a dot in it is not widened to a folder's contents by itself).
-    const filter: string[] = builder.extraResources[0].filter.filter((f: string) => !f.endsWith(".exe") && !f.endsWith(".msi"));
+    // Linux-only: the X11 screen helper and its notices, never in a macOS app.
+    const filter: string[] = builder.extraResources[0].filter.filter((f: string) => !f.endsWith(".exe") && !f.endsWith(".msi") && f !== SCREEN_LINUX_FILE && f !== SCREEN_LINUX_NOTICES_FILE);
     expect<string[]>(RESOURCE_BINARIES.filter((b) => !isFolderBinary(b.file)).map((b) => b.file)).toEqual(filter.filter((f) => !f.startsWith(SCREEN_APP_FILE)));
     for (const f of filter.filter((f) => f.startsWith(SCREEN_APP_FILE))) expect(f).toBe(`${SCREEN_APP_FILE}/**/*`);
     // Each its own identifier; only the core's is the core's.
