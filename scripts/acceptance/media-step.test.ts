@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { MEDIA_STEPS, compareEcproj, compareProjects, describeDiff, jsonDiff, sniffKey, recordedPaths, smallPng, sniff } from "./media-step";
+import { MEDIA_STEPS, SAVE_GUARD_SENTENCE, compareEcproj, footageItems, compareProjects, describeDiff, jsonDiff, sniffKey, recordedPaths, smallPng, sniff } from "./media-step";
 
 describe("the media unit's helpers", () => {
-  test("seven rows, each named for the plugin, four for Video and three for Motion", () => {
-    expect(MEDIA_STEPS).toHaveLength(7);
+  test("eight rows, each named for the plugin, four for Video and four for Motion", () => {
+    expect(MEDIA_STEPS).toHaveLength(8);
     expect(MEDIA_STEPS.slice(4).every((s) => /Motion/.test(s))).toBe(true);
     for (const s of MEDIA_STEPS) expect(s).toStartWith("media: ");
   });
@@ -128,5 +128,12 @@ describe("the media unit's helpers", () => {
   test("an item, a name or a setting that changed is a difference, named", () => {
     const r = compareEcproj(E({ "1": COMP }), E({ "1": { ...COMP, name: "Renamed" }, "2": FOOT(false) }, { next_id: 6 }));
     expect(r.differences).toEqual(["items.1.name: \"Comp\" -> \"Renamed\"", "items.2: (absent) -> {\"id\":2,\"name\":\"Clip.png\",\"kind\":{\"type\":\"Footage\",\"path\":\"Clip.png\"}}", "next_id: 5 -> 6"]);
+  });
+
+  test("the save guard's sentence is the one the row looks for, and a project's footage is read from its item list", () => {
+    expect(SAVE_GUARD_SENTENCE).toBe("This project records footage, and Motion can't relink footage, so it is never saved over its own file; use Save as to write a copy at another path.");
+    const t = JSON.stringify({ items: { "1": { name: "Comp", kind: { type: "Comp" } }, "2": { name: "Clip.png", kind: { type: "Footage", missing: true } } } });
+    expect(footageItems(t)).toEqual([{ name: "Clip.png", missing: true }]);
+    expect(footageItems("{}")).toEqual([]);
   });
 });

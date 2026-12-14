@@ -17,6 +17,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { callTurn, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { recordsFootage } from "../../plugins/media/shared/ecproj";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
 
 export const MEDIA_OPEN_SAVE_STEP = "media: a .fcproj with a clip beside it (recorded by its relative name) opened from the Files panel's \"Open in Video\": the clip is loaded, not missing; a save with no change is the same project (only its name, which follows the file, and its id counter move; the clip still recorded by its relative name); the bot's one edit (MediaExecute) saved in place (MediaSave); the project reopened shows the edit and the clip file's sha256 is unchanged";
@@ -24,9 +25,10 @@ export const MEDIA_FENCE_STEP = "media: a project recording one clip inside its 
 export const MEDIA_EXPORT_STEP = "media: each offered export (MediaExport: GIF, the .mov and MXF video, the audio formats, and the EDL, OTIO, FCP7 XML and AAF interchange files) produces a file with bytes whose own beginning is that format's (format=bytes sniff=ok printed); MP4 (H.264, HEVC, AV1) is not offered and is refused with \"MP4 export isn't available in the panel yet; ProRes, DNxHR and the others are\"";
 export const MEDIA_DISCARD_STEP = "media: an unsaved edit then discarded (a bot's MediaOpen with discard, and the panel closed with \"Close anyway\"): the .fcproj on disk is byte-identical both times, and the next open is clean";
 export const MEDIA_MOTION_OPEN_STEP = "media: the Motion panel's \"Get the editor\" pressed: the engine fetches the pinned editor and it starts (the poll: no ready event); a project with no footage opened from the Files panel's \"Open in Motion\"; a save with no change in place is the same project (compared by meaning, ignoring only the footage \"missing\" flags and the open composition tabs, and printing whether the bytes are equal); a bot's edit (MediaExecute) saved in place and the .ecproj changed";
+export const MEDIA_MOTION_GUARD_STEP = "media: the save guard: a Motion project that records footage (a still imported by the bot and saved as a copy, then opened again from Files, where the footage is missing): MediaSave with no path and MediaSave to its own path are each refused with \"This project records footage, and Motion can't relink footage, so it is never saved over its own file; use Save as to write a copy at another path.\" and the .ecproj on disk is byte-identical; a Save as to another path is written and still records the footage";
 export const MEDIA_MOTION_RENDER_STEP = "media: each render Motion offers (GIF and WebM) written through MOSS's files to a new path and sniffed by its own beginning (GIF8, 1A 45 DF A3); a PNG sequence not offered; MP4 (H.264, HEVC, AV1) refused with \"MP4 export isn't available in the panel yet; GIF and WebM are\" and no file written; the frame's isolation printed";
 export const MEDIA_MOTION_DISCARD_STEP = "media: opening B over an edited A in Motion refused (\"A.ecproj has unsaved changes. Save it first, or pass discard: true\"), the .ecproj on disk unchanged, then opened with discard: true: B is shown and clean";
-export const MEDIA_STEPS = [MEDIA_OPEN_SAVE_STEP, MEDIA_FENCE_STEP, MEDIA_EXPORT_STEP, MEDIA_DISCARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_MOTION_DISCARD_STEP] as const;
+export const MEDIA_STEPS = [MEDIA_OPEN_SAVE_STEP, MEDIA_FENCE_STEP, MEDIA_EXPORT_STEP, MEDIA_DISCARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_MOTION_DISCARD_STEP] as const;
 
 export const PLUGIN_ID = "media";
 export const SKIPPED_OFF_GITHUB = "media: runs on GitHub's runners only (the engine downloads the editor)";
@@ -696,6 +698,8 @@ export async function mediaDiscardStep(ctx: ExampleCtx): Promise<string> {
 
 const M_INTRO = "Intro.ecproj";
 const M_OTHER = "Other.ecproj";
+const M_FOOT = "Footage.ecproj";
+const M_FOOT_COPY = "Footage-copy.ecproj";
 /** A small, short composition: its renders take seconds, not minutes. */
 const M_COMP = { width: 160, height: 90, frameRate: 10, duration: 1 };
 
@@ -818,6 +822,57 @@ export async function mediaMotionOpenStep(ctx: ExampleCtx): Promise<string> {
     if (!new TextDecoder().decode(after).includes("Edited")) fail(`${M_INTRO} on disk doesn't hold the edit`);
     if (await dirtyDot(ctx, MOTION)) fail("the panel still shows unsaved changes after the save");
     return `media ${osName()}: Motion fetched through the engine and started (ready in ${ms} ms, no ready event, restored=${first.restored}); ${M_INTRO} built by the bot (no footage) opened from Files; a save with no change in place: equal_bytes=${cmp.equalBytes}, same by meaning (set aside only ${cmp.ignored.length === 0 ? "nothing that differed" : cmp.ignored.join(", ")}); the bot's edit then MediaSave in place said "${saved.text.slice(0, 60)}" (${sha(unchanged)} → ${sha(after)})`;
+  })();
+}
+
+/** The sentence the person and the bot are told when a project that records footage is saved over its own file. */
+export const SAVE_GUARD_SENTENCE = "This project records footage, and Motion can't relink footage, so it is never saved over its own file; use Save as to write a copy at another path.";
+
+/** The footage items a saved .ecproj holds, by name and flag, from its own item list (printed as evidence). */
+export function footageItems(text: string): { name: string; missing: unknown }[] {
+  const items = (JSON.parse(text) as { items?: Record<string, { name?: string; kind?: { type?: string; missing?: unknown } }> }).items ?? {};
+  return Object.values(items).filter((i) => i.kind?.type === "Footage").map((i) => ({ name: String(i.name), missing: i.kind?.missing }));
+}
+
+/** Row 2 (Motion): the save guard (red-first: this row is committed before the guard). */
+export async function mediaMotionGuardStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("motion-guard", async () => {
+    await motionTab(ctx);
+    const folder = need();
+    await freshMotion(ctx);
+    // The project: a still imported into the blank project by the bot (only read), saved as a copy: a project that records footage.
+    const imp = await motionTool(ctx, "MediaOpen", { path: await treePath(ctx, CLIP) });
+    if (!/^Imported/.test(imp.text)) fail(`MediaOpen of ${CLIP}: ${imp.text.slice(0, 200)}`);
+    const own = await treePath(ctx, M_FOOT);
+    const made = await motionTool(ctx, "MediaSave", { path: own });
+    if (!made.text.startsWith("Saved")) fail(`MediaSave of ${M_FOOT}: ${made.text.slice(0, 200)}`);
+    const fileText = new TextDecoder().decode(bytesOf(join(folder, M_FOOT)));
+    out(`motion_footage_project footage_items=${JSON.stringify(footageItems(fileText))} records_footage=${recordsFootage(bytesOf(join(folder, M_FOOT)))}`);
+    if (!recordsFootage(bytesOf(join(folder, M_FOOT)))) fail(`${M_FOOT} doesn't record the still as footage (the editor's file has ${JSON.stringify(footageItems(fileText))})`);
+    // Opened again from Files: the footage is missing (never relinked), and a save in place is refused.
+    await freshMotion(ctx);
+    await openFromFiles(ctx, M_FOOT, MOTION);
+    const rows = capJson<{ media?: { name: string; status: string }[] }>(await motionTool(ctx, "MediaInspect", { what: "media" }), "MediaInspect media").media ?? [];
+    out(`motion_footage_opened media=${JSON.stringify(rows).slice(0, 300)}`);
+    const before = bytesOf(join(folder, M_FOOT));
+    out(`motion_footage_before sha=${sha(before)} bytes=${before.length}`);
+    for (const [label, input] of [["no path", {}], ["its own path", { path: own }]] as const) {
+      const r = await motionTool(ctx, "MediaSave", input, true);
+      out(`motion_guard ${label} isError=${r.isError} text=${r.text.slice(0, 220)}`);
+      if (!r.isError || !r.text.includes(SAVE_GUARD_SENTENCE)) fail(`MediaSave with ${label} wasn't refused with the sentence (${r.text.slice(0, 220)})`);
+      if (!same(before, bytesOf(join(folder, M_FOOT)))) fail(`${M_FOOT} on disk changed though MediaSave with ${label} was refused`);
+    }
+    const note = (await inLayer<string>(ctx, "(document.querySelector('[data-media-panel=effectcraft] [data-media-note]') || {}).textContent || ''"))?.value ?? "";
+    out(`motion_guard panel_note=${note.slice(0, 200)}`);
+    // A Save as to another path is written, and records the footage; the original is untouched.
+    const copy = await motionTool(ctx, "MediaSave", { path: await treePath(ctx, M_FOOT_COPY) });
+    if (!copy.text.startsWith("Saved")) fail(`MediaSave as ${M_FOOT_COPY}: ${copy.text.slice(0, 200)}`);
+    const copied = bytesOf(join(folder, M_FOOT_COPY));
+    out(`motion_save_as bytes=${copied.length} records_footage=${recordsFootage(copied)} original_sha=${sha(bytesOf(join(folder, M_FOOT)))}`);
+    if (!recordsFootage(copied)) fail(`${M_FOOT_COPY} doesn't record the footage`);
+    if (!same(before, bytesOf(join(folder, M_FOOT)))) fail(`${M_FOOT} changed when its copy was written`);
+    return `media ${osName()}: ${M_FOOT} (records ${footageItems(fileText).map((f) => f.name).join(", ")}) opened from Files with its footage ${rows.map((r) => r.status).join("/") || "missing"}; MediaSave with no path and to its own path each refused with "${SAVE_GUARD_SENTENCE}" and the file byte-identical (${sha(before)}); Save as ${M_FOOT_COPY} written (${copied.length} bytes, records the footage)`;
   })();
 }
 
