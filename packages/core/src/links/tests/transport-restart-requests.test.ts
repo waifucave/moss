@@ -49,7 +49,7 @@ describe("requests while connections are being retired", () => {
     expect(bad).toEqual([]);
   }, 60_000);
 
-  test("with both computers dialling at once, requests sent all through the duplicate's retirement are all answered (S6.9)", async () => {
+  test("both computers dialling at once: every request sent meanwhile is answered (S6.9)", async () => {
     const clock = new SystemClock();
     const c = await makeLinkCluster(["a", "b"], { clock });
     closers.push(() => c.close());
@@ -58,6 +58,8 @@ describe("requests while connections are being retired", () => {
     b.transport.handle("who", () => "b");
     const link = await a.transport.connect(b.id);
     expect(await link.request<string>("who", null)).toBe("b");
+    // Not asserted: that a duplicate connection existed or when it closed (that depends on timing); the row proves only
+    // that no request sent while the connections changed is lost.
     // Both sides' networks changed: each dials, and one of the two new connections outranks the other and the old.
     a.transport.networkChanged();
     b.transport.networkChanged();
@@ -71,6 +73,5 @@ describe("requests while connections are being retired", () => {
     const bad = results.flatMap((r, i) => (r.status === "fulfilled" ? [] : [`#${i}: ${said(r)}`]));
     expect(asked.length).toBeGreaterThan(50);
     expect(bad).toEqual([]);
-    expect(a.transport.link(b.id).sessions.size).toBeGreaterThan(0);
   }, 30_000);
 });

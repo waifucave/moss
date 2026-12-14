@@ -383,7 +383,7 @@ describe.skipIf(!built)("link sidecar (iroh on loopback)", () => {
     expect(toHex(wire.publicKey)).toBe(toHex(a.key.publicKey));
     // The link comes back by itself (the transport re-dials), to the same device under the same key.
     await at("S6.1 the link reads up again", waitFor(() => link.view().up, 15_000));
-    expect(await at(`S6.1 the request after the link read up again (view ${JSON.stringify(link.view())})`, link.request<string>("who", null))).toBe("laptop");
+    expect(await at(() => `S6.1 the request after the link read up again (view ${JSON.stringify(link.view())})`, link.request<string>("who", null))).toBe("laptop");
     // The daemon read the net report again: the new sidecar is on another port.
     await at("S6.1 the net report names the new port", waitFor(() => a.localAddresses().direct.join() !== before, 5000));
     // And the other side links back to it.
@@ -550,11 +550,11 @@ async function restartPair() {
 }
 
 /** Says which step a rejection or a timeout belongs to (the row's own words in front of the cause). */
-async function at<T>(step: string, p: Promise<T>): Promise<T> {
+async function at<T>(step: string | (() => string), p: Promise<T>): Promise<T> {
   try {
     return await p;
   } catch (e) {
-    throw new Error(`${step}: ${e instanceof Error ? e.message : String(e)}${isContractError(e) ? ` (${JSON.stringify(e.detail ?? {})})` : ""}`);
+    throw new Error(`${typeof step === "function" ? step() : step}: ${e instanceof Error ? e.message : String(e)}${isContractError(e) ? ` (${JSON.stringify(e.detail ?? {})})` : ""}`);
   }
 }
 
