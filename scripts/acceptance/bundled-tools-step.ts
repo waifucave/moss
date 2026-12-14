@@ -6,8 +6,15 @@
 // is named here (HONEST), so no other error passes.
 //
 // The tools come from the plugins' own sources (their names) and every bundled manifest's `mcpServers` (so a server
-// added to a bundled plugin without a line here fails the step). A plugin carrying lane B's mark (`availability`
-// `not-yet`, read from its manifest) offers no server: none of its tools may reach the bot, and it isn't called. The web tools reach only the run's fake search backend
+// added to a bundled plugin without a line here fails the step). A plugin the registry doesn't run in this run offers no
+// server: none of its tools may reach the bot, and it isn't called. That is a plugin carrying lane B's mark
+// (`availability` `not-yet`), one whose `platforms` leave out this computer (`platformsOff`, as the registry reads it),
+// and one that names a helper app its folder doesn't hold (the registry's validation refuses it: a source run stages the
+// source folder, which builds no helper app, so the plugin is invalid there). Which folder is judged is the one the engine
+// under test loads: a packaged run's copy of the bundle's plugins (`<run>/pkg/Resources/plugins`, `packagedCore()` in run.ts)
+// for the plugins it holds, the source folder for the rest. A server whose process starts a helper app at its first call
+// (it names `${helperSocket}`) is checked to be offered and NEVER called: the call would start the helper app, and macOS's
+// permission prompts, on the machine running the try. The web tools reach only the run's fake search backend
 // and its loopback outside world (fake-exa.ts); with no such seam they aren't called, and the step says so.
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
@@ -22,6 +29,9 @@ import { TOOLS as BUILDER_TOOLS, TOOL_NEW } from "../../plugins/moss/plugins/plu
 import { TOOLS as CREATIVE_TOOLS } from "../../plugins/creative/host/tools";
 import { TOOLS as OFFICE_TOOLS } from "../../plugins/office/host/tools";
 import { TOOLS as MEDIA_TOOLS } from "../../plugins/media/host/tools";
+import { bridgeShortName } from "../../packages/core/src/agents/plugin-reach";
+import { platformsOff } from "../../packages/core/src/contracts/plugin-registry-rules";
+import { thisPlatform } from "../../packages/core/src/registry/core";
 import { callTurn, type ExampleCtx } from "./example-steps";
 import { FAKE_PUBLIC_SITE } from "./fake-exa";
 
@@ -42,6 +52,9 @@ const SERVERS: Record<string, readonly string[]> = {
   "office/office": OFFICE_TOOLS.map((t) => t.name),
   "creative/creative": CREATIVE_TOOLS.map((t) => t.name),
   "media/media": MEDIA_TOOLS.map((t) => t.name),
+  // Named so its tools are checked: never offered where its plugin isn't run, and offered but never called where it is (a
+  // call would start its helper app; see `bundledServers` and `startsHelper`). It gets no entry in INPUTS.
+  "moss/opensky/opensky": ["js", "js_reset"],
 };
 const WEB: ReadonlySet<string> = new Set(WEB_TOOLS.map((t) => t.name));
 /** Servers only a bot is offered: not called in a code session. */
@@ -176,29 +189,91 @@ function serverShapes(ctx: ExampleCtx): string {
   return out.slice(-6).join(" | ");
 }
 
-/** Every bundled manifest's MCP servers, as `<plugin>/<server>`, each with whether its plugin carries lane B's mark
- *  (`availability.status: "not-yet"`: listed on the Plugins page, never started, no server offered). */
-function bundledServers(): { key: string; marked: boolean }[] {
-  const out: { key: string; marked: boolean }[] = [];
-  const visit = (folder: string, id: string) => {
+/** One bundled MCP server, as `<plugin>/<server>`: why its plugin runs no server in this run (`notOffered`, undefined when it
+ *  does), and whether the engine takes a helper lease at its first call (`startsHelper`), so a call to it is never made
+ *  here. That is the engine's own test (stdio-mcp.ts `pluginStdioPrepare`, which asks `guard.helper(pluginId)`, that is
+ *  `helperOwnerOf` in registry/plugin-helper.ts): a stdio server of a plugin that brings a helper app (`helper.bin` for
+ *  darwin-arm64, a top-level plugin's or a child of MOSS's own tree), or that uses another plugin's (`helper.of`, while
+ *  that owner lists it in `helper.clients`); or a server that names `${helperSocket}` or `${helperData}`. */
+export interface BundledServer { key: string; notOffered?: string; startsHelper?: true }
+
+/** Every bundled manifest's MCP servers, each with why its plugin runs no server in this run, or undefined when it does: it
+ *  carries lane B's mark (`availability.status: "not-yet"`: listed on the Plugins page, never started), its `platforms`
+ *  leave out this computer (the registry's `platformsOff`, over its own manifest, else its top plugin's), or it names a
+ *  helper app its folder doesn't hold (invalid, as the registry's tree validation finds it). The folders read are the
+ *  engine's: `roots.bundle` (a packaged run's copy of the bundle's plugins) for each top plugin it holds, else
+ *  `roots.source` (the repository's `plugins/`). */
+export function bundledServers(platform: string = thisPlatform(), roots: { source?: string; bundle?: string } = {}): BundledServer[] {
+  type Entry = { type?: unknown; command?: unknown; args?: unknown; env?: unknown };
+  type M = { availability?: { status?: string }; platforms?: unknown; helper?: { bin?: Record<string, unknown>; clients?: unknown; of?: unknown }; contributes?: { mcpServers?: Record<string, Entry> } };
+  const source = roots.source ?? PLUGINS;
+  const names = (v: unknown): boolean => /\$\{helper(Socket|Data)\}/.test(JSON.stringify(v ?? null));
+  // Every plugin first, by its id (`moss/opensky`), so a client finds its owner's manifest.
+  const plugins = new Map<string, { folder: string; m: M; top: M | undefined }>();
+  const visit = (folder: string, id: string, top: M | undefined) => {
     const file = join(folder, "moss.json");
     if (!existsSync(file)) return;
-    const m = JSON.parse(readFileSync(file, "utf8")) as { availability?: { status?: string }; contributes?: { mcpServers?: Record<string, unknown> } };
-    for (const server of Object.keys(m.contributes?.mcpServers ?? {})) out.push({ key: `${id}/${server}`, marked: m.availability?.status === "not-yet" });
+    const m = JSON.parse(readFileSync(file, "utf8")) as M;
+    plugins.set(id, { folder, m, top });
     const children = join(folder, "plugins");
-    if (existsSync(children)) for (const d of readdirSync(children)) visit(join(children, d), `${id}/${d}`);
+    if (existsSync(children)) for (const d of readdirSync(children)) visit(join(children, d), `${id}/${d}`, top ?? m);
   };
-  for (const d of readdirSync(PLUGINS)) visit(join(PLUGINS, d), basename(d));
+  const tops = new Set([...readdirSync(source), ...(roots.bundle !== undefined && existsSync(roots.bundle) ? readdirSync(roots.bundle) : [])]);
+  for (const d of tops) visit(roots.bundle !== undefined && existsSync(join(roots.bundle, d, "moss.json")) ? join(roots.bundle, d) : join(source, d), basename(d), undefined);
+  // `helperBinOf`: the helper app of a top-level plugin or a child of MOSS's own tree.
+  const ownsHelper = (id: string): boolean => {
+    const parent = id.includes("/") ? id.slice(0, id.lastIndexOf("/")) : undefined;
+    if (parent !== undefined && parent !== "moss") return false;
+    return typeof plugins.get(id)?.m.helper?.bin?.["darwin-arm64"] === "string";
+  };
+  // `helperOwnerOf`: its own helper, or the one of the owner `helper.of` names while that owner lists it in `helper.clients`.
+  const hasHelper = (id: string): boolean => {
+    if (ownsHelper(id)) return true;
+    const of = plugins.get(id)?.m.helper?.of;
+    if (typeof of !== "string" || of === id || !ownsHelper(of)) return false;
+    const clients = plugins.get(of)?.m.helper?.clients;
+    return Array.isArray(clients) && clients.includes(id);
+  };
+  const out: BundledServer[] = [];
+  for (const [id, { folder, m, top }] of plugins) {
+    const missingApp = Object.values(m.helper?.bin ?? {}).find((bin) => typeof bin === "string" && !existsSync(join(folder, bin)));
+    const why = m.availability?.status === "not-yet" ? "not available yet"
+      : platformsOff({ manifest: m as never }, top === undefined ? undefined : { manifest: top as never }, platform) !== undefined ? `not for this computer (${platform})`
+      : missingApp !== undefined ? `its helper app ${String(missingApp)} isn't built in this run`
+      : undefined;
+    for (const [server, entry] of Object.entries(m.contributes?.mcpServers ?? {})) {
+      const starts = (entry.type === "stdio" && hasHelper(id)) || names([entry.command, entry.args, entry.env]);
+      out.push({ key: `${id}/${server}`, ...(why === undefined ? {} : { notOffered: why }), ...(starts ? { startsHelper: true as const } : {}) });
+    }
+  }
   return out.sort((a, b) => (a.key < b.key ? -1 : 1));
 }
 
-/** The smoke, on a bot session that has every bundled tool (Alpha's: her stage's, and the moss tree's for every bot).
+/** Whether `name`, a tool as a session is offered it, is `tool` of `server`: `mcp__<server>__<tool>` as a bot has it, or
+ *  `…__<server>__<tool>` through an agent session's bridge (`<server>__<tool>`), or the bridge's short form for a name
+ *  past its length cap (`bridgeShortName`, agents/plugin-reach.ts: tried for every digit count it may take). A tool of
+ *  another server that happens to share the tool's name is not it. */
+export function serverToolNamed(name: string, server: string, tool: string): boolean {
+  if (name === `mcp__${server}__${tool}` || name.endsWith(`__${server}__${tool}`)) return true;
+  for (let digits = 6; digits <= 16; digits += 2) if (name.endsWith(`__${bridgeShortName(server, tool, digits)}`)) return true;
+  return false;
+}
+
+const serverOf = (key: string): string => key.slice(key.lastIndexOf("/") + 1);
+
+/** The smoke, on the code session the run's window opens on (run.ts `uiRowRunners`): every bundled tool but Alpha's stage's,
+ *  which is a bot's own (BOTS_ONLY).
  *  `web` says whether the run's fake search backend is there (or why not). */
 export async function bundledToolsStep(ctx: ExampleCtx, session: string, web: true | string): Promise<string> {
-  const all = bundledServers();
-  // A marked plugin offers no server: its tools must not reach the bot. Every other bundled server is called.
-  const marked = all.filter((s) => s.marked).map((s) => s.key);
-  const servers = all.filter((s) => !s.marked).map((s) => s.key);
+  // A packaged run's engine loads the plugins of the bundle's copy (`packagedCore()` puts them at <run>/pkg/Resources/plugins).
+  const bundle = join(ctx.root, "pkg", "Resources", "plugins");
+  const all = bundledServers(thisPlatform(), existsSync(bundle) ? { bundle } : {});
+  // A plugin that isn't run offers no server: its tools must not reach the bot. Every other bundled server is called, but
+  // one that starts a helper app at its first call: that call would start the app, and macOS's permission prompts, on this
+  // machine. Its tools are checked to be offered, and no call is made.
+  const marked = all.filter((s) => s.notOffered !== undefined).map((s) => s.key);
+  const servers = all.filter((s) => s.notOffered === undefined).map((s) => s.key);
+  const helperStarting = new Set(all.filter((s) => s.notOffered === undefined && s.startsHelper === true).map((s) => s.key));
   const unknown = servers.filter((s) => SERVERS[s] === undefined);
   if (unknown.length > 0) fail(`a bundled plugin's MCP server this step doesn't call: ${unknown.join(", ")} (add its tools to SERVERS and a harmless call each to INPUTS)`);
   const gone = Object.keys(SERVERS).filter((s) => !servers.includes(s) && !marked.includes(s));
@@ -206,13 +281,14 @@ export async function bundledToolsStep(ctx: ExampleCtx, session: string, web: tr
   // Alpha's stage server is her own (scope bots, lane MC2's until her figure is a pack): MOSS Code's run calls every other
   // bundled tool in its code session, and her stage's are proved where she has a tab.
   const botsOnly = servers.filter((s) => BOTS_ONLY.has(s));
-  const tools = servers.filter((s) => !BOTS_ONLY.has(s)).flatMap((s) => SERVERS[s] ?? []);
-  const unoffered = marked.flatMap((s) => SERVERS[s] ?? []);
+  const tools = servers.filter((s) => !BOTS_ONLY.has(s) && !helperStarting.has(s)).flatMap((s) => SERVERS[s] ?? []);
+  const unoffered = marked.flatMap((s) => (SERVERS[s] ?? []).map((tool) => ({ server: serverOf(s), tool })));
   const noInput = tools.filter((t) => INPUTS[t] === undefined);
   if (noInput.length > 0) fail(`no harmless call for ${noInput.join(", ")} (add one to INPUTS)`);
 
   const lines: string[] = [];
   const problems: string[] = [];
+  const from = ctx.requests().length;
   for (const tool of tools) {
     if (WEB.has(tool) && web !== true) {
       lines.push(`${tool} not called (${web})`);
@@ -229,11 +305,22 @@ export async function bundledToolsStep(ctx: ExampleCtx, session: string, web: tr
     else if (r.result.isError && !(HONEST[tool]?.test(text) ?? false)) problems.push(`${r.called} failed: ${text.slice(0, 300)}`);
     else lines.push(`${r.called} ${r.result.isError ? "refused honestly" : "answered"} (${text.slice(0, 80)}${text.length > 80 ? "…" : ""})${cards}`);
   }
-  // What the session was offered, from the turns this step ran: no marked plugin's tool among them.
+  // What the session was offered, from the turns this step ran: no tool of a plugin that isn't run among them, by the
+  // server-qualified name, so another server's tool of the same name can't trip it.
   const offered = new Set(ctx.requests().flatMap((r) => r.tools));
-  const leaked = [...offered].filter((name) => unoffered.some((t) => name === t || name.endsWith(`__${t}`)));
+  const leaked = [...offered].filter((name) => unoffered.some((u) => serverToolNamed(name, u.server, u.tool)));
   if (leaked.length > 0) problems.push(`a plugin listed as not available offered ${leaked.join(", ")}`);
+  // A server that starts a helper app: its tools are offered as the engine offers them (declared in a request this step's
+  // turns sent, deferred or not), and none is called.
+  const declared = new Set(ctx.requests().slice(from).flatMap((r) => [...r.tools, ...(((r.body as { tools?: { name: string }[] } | undefined)?.tools) ?? []).map((t) => t.name)]));
+  const notCalled: string[] = [];
+  for (const key of helperStarting) {
+    for (const tool of SERVERS[key] ?? []) {
+      if ([...declared].some((name) => serverToolNamed(name, serverOf(key), tool))) notCalled.push(`${serverOf(key)}__${tool}`);
+      else problems.push(`${key}'s ${tool} was not offered to the session (its plugin runs here: its helper app is built); it is never called, a call starts the helper app`);
+    }
+  }
   if (problems.length > 0) problems.push(`the bridge servers in the requests this step sent: ${serverShapes(ctx)}`);
   if (problems.length > 0) fail(`${problems.join(" | ")}${lines.length > 0 ? ` (the rest: ${lines.join("; ")})` : ""}`);
-  return `${tools.length} bundled tools from ${servers.filter((x) => !BOTS_ONLY.has(x)).join(", ")}${botsOnly.length > 0 ? ` (not called here, a bot's own: ${botsOnly.join(", ")})` : ""}: ${lines.join("; ")}${marked.length > 0 ? `; not offered (listed as not available): ${marked.join(", ")}` : ""}`;
+  return `${tools.length} bundled tools from ${servers.filter((x) => !BOTS_ONLY.has(x) && !helperStarting.has(x)).join(", ")}${botsOnly.length > 0 ? ` (not called here, a bot's own: ${botsOnly.join(", ")})` : ""}: ${lines.join("; ")}${helperStarting.size > 0 ? `; offered, not called here (a call starts its helper app): ${notCalled.join(", ")}` : ""}${marked.length > 0 ? `; not offered (not run here): ${all.filter((x) => x.notOffered !== undefined).map((x) => `${x.key} (${x.notOffered})`).join(", ")}` : ""}`;
 }

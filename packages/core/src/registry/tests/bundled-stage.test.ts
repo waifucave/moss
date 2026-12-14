@@ -109,7 +109,7 @@ describe("a bundled plugin runs only verified bytes", () => {
 });
 
 describe("the dev stage from the repository's plugins/", () => {
-  test("every bundled plugin loads, and each one with Bun host code starts through the plugin host", async () => {
+  test("the staged bundled plugins load (OpenSky only needs its release-built helper app), the parked ones stay off, and each one with Bun host code starts through the plugin host", async () => {
     const home = mkdtempSync(join(tmpdir(), "moss-b2-devstage-"));
     const built = await buildDevBundledPlugins({ sources: REPO_PLUGINS, ids: ["alpha", "moss"], mossHome: home });
     expect(built.built).toEqual(["alpha", "moss"]);
@@ -130,7 +130,7 @@ describe("the dev stage from the repository's plugins/", () => {
       const notYet = (p: { manifest?: unknown }) => (p.manifest as { availability?: { status?: string } } | undefined)?.availability?.status === "not-yet";
       expect(all.filter(notYet).map((p) => `${p.id}: ${p.state} (${p.reason ?? ""})`)).toEqual(
         [
-          "moss/companion-ios", "moss/companion-web", "moss/opensky", "moss/provider-gcp",
+          "moss/companion-ios", "moss/companion-web", "moss/provider-gcp",
           "moss/provider-hetzner", "moss/push", "moss/relay-cloudflare",
         ].map((id) => `${id}: off (${notYetReason(all.find((p) => p.id === id)?.manifest)})`),
       );
@@ -147,7 +147,10 @@ describe("the dev stage from the repository's plugins/", () => {
       const notLoaded = all.filter((p) => !["running", "waiting"].includes(p.state) && !(p.state === "off" && p.manifest?.enabledByDefault === false) && !notYet(p))
         .map((p) => `${p.id}: ${p.state}${p.reason ? ` (${p.reason})` : ""}`);
       expect(all.find((p) => p.id === "alpha/extras")?.state).toBe("off");
-      expect(notLoaded).toEqual([]);
+      // OpenSky is on by default; its helper app is a release build product (moss.build.json). A stage from the source
+      // folder that has none lists it invalid for that one reason; one made where the app was built loads it like the rest.
+      const helperBuilt = existsSync(join(REPO_PLUGINS, "moss", "plugins", "opensky", "helper", "OpenSky Helper.app"));
+      expect(notLoaded).toEqual(helperBuilt ? [] : ["moss/opensky: invalid (\"helper/OpenSky Helper.app\" doesn't exist)"]);
       // Not one of them starts.
       for (const p of all.filter(notYet)) {
         expect([p.id, await ph.host.ensureStarted(p.id).then(() => "started", () => "not started")]).toEqual([p.id, "not started"]);

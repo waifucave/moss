@@ -1,4 +1,4 @@
-// moss.json (spec §5.9): a child of MOSS's own tree, not available yet, that brings OpenSky Helper.app as its helper
+// moss.json (spec §5.9): a child of MOSS's own tree, on by default, that brings OpenSky Helper.app as its helper
 // (§5.2) and one stdio MCP server, OpenSky in MOSS mode, which reaches the helper only at `${helperSocket}`.
 import { describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -24,10 +24,9 @@ describe("moss.json", () => {
     expect(report.class).toBe("code");
   });
 
-  test("not available yet, with its reason and a note in plain words", () => {
-    expect(manifest.availability.status).toBe("not-yet");
-    expect(manifest.availability.reason).toBe("opensky-not-ready");
-    expect(manifest.availability.note.en.length).toBeGreaterThan(0);
+  test("on by default: it is not marked not-available and does not turn itself off", () => {
+    expect(manifest.availability).toBeUndefined();
+    expect(manifest.enabledByDefault).toBeUndefined();
   });
 
   test("its helper is OpenSky Helper.app in its own folder, asking for Accessibility and Screen Recording", () => {
