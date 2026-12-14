@@ -1,14 +1,16 @@
 // Every test process gets a throwaway home, and the real one is guarded. Imported by every package's test preload,
 // first or right after ./per-process-tmp (which it imports itself, so the home lands in this process's temp root).
 //
-// 1. The home this process started with (`os.homedir()`, read here before anything changes HOME) is kept as the
-//    real home.
+// 1. The home this process started with (`os.homedir()`, read here before anything changes HOME) is kept as `realHomeAtStart`.
 // 2. Under a test (`underTest()`, src/auth/test-isolation.ts), HOME is pointed at a fresh
 //    folder in this process's temp root, before any other module reads it, and `os.homedir()` / `os.userInfo().homedir`
 //    answer it. From here on that folder is the home in every test, and in every child spawned with
 //    `env: { ...process.env, … }`.
 // 3. The file-system guard (./real-home-fs-guard.ts) watches the REAL home's app folders (`.moss*`, `.claude*`
-//    and the homes of the installs MOSS was renamed from): a call that still reaches one another way (`os.userInfo()` read earlier, a path written
+//    and the homes of the installs MOSS was renamed from). Its homes (`homesToGuard`): the ACCOUNT's home from the password
+//    database, always, whenever it is known; and the home the process started with when that is the account's home (or when the
+//    account's is unknown). A run that STARTED with HOME already a throwaway folder (a lane, Beta) started in a home somebody had
+//    redirected: that folder is not guarded, and looking into it is as free as into any folder. A call that still reaches one another way (`os.userInfo()` read earlier, a path written
 //    out, a variable copied before the switch) fails the test that made it, or the file for a call outside any test.
 //    `MOSS_TEST_REAL_HOME_GUARD=off` leaves the guard out (to measure what it costs); the throwaway home stays.
 //
@@ -28,7 +30,8 @@ import { join } from "node:path";
 import { afterAll, afterEach, mock } from "bun:test";
 import { createRequire } from "node:module";
 import { underTest } from "../src/auth/test-isolation";
-import { describeRefusals, guardedHomes, guardHomes, guardStillWrapped, installRealHomeFsGuard, takeRefusals } from "./real-home-fs-guard";
+import { accountHomeFolders } from "../src/fence/real-home-guard";
+import { describeRefusals, homesToGuard, guardStillWrapped, installRealHomeFsGuard, takeRefusals } from "./real-home-fs-guard";
 
 const require = createRequire(import.meta.url);
 
@@ -65,7 +68,7 @@ if (!throwawayHomeCovered) {
 export const realHomeFsGuardOn = throwawayHomeCovered && process.env.MOSS_TEST_REAL_HOME_GUARD !== "off";
 
 if (realHomeFsGuardOn) {
-  installRealHomeFsGuard([realHomeAtStart]);
+  installRealHomeFsGuard(homesToGuard(realHomeAtStart, accountHomeFolders()));
   // A refused call fails the test that made it, or the file for one made outside a test, even where the caller swallowed the refusal.
   // And the guard must still be in place at each file's end (a later mock of `node:fs` would drop it).
   try {
@@ -80,9 +83,4 @@ if (realHomeFsGuardOn) {
       if (!guardStillWrapped({ statSync: esm.statSync, realpathSync: esm.realpathSync })) throw new Error("the real-home file-system guard is no longer in place: something in this file mocked node:fs over it");
     });
   } catch { /* loaded outside the test runner (a compiled fixture child): no hooks */ }
-}
-
-/** Guards these homes too (core adds the account's home from the password database). */
-export function guardRealHomesToo(more: readonly string[]): void {
-  if (realHomeFsGuardOn) guardHomes([...guardedHomes(), ...more]);
 }
