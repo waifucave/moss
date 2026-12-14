@@ -361,8 +361,8 @@ export function checkPluginBun(o: { path: string; folder: string; core: string; 
  *  elsewhere its SHA-256 (`sha256:<hex>`). Undefined when the signature doesn't verify. */
 export function pluginBunDigest(path: string, platform: NodeJS.Platform = process.platform): string | undefined {
   if (platform !== "darwin") return `sha256:${sha256File(path)}`;
-  if (spawnSync("/usr/bin/codesign", ["--verify", "--strict", path], { stdio: "ignore" }).status !== 0) return undefined;
-  const shown = spawnSync("/usr/bin/codesign", ["-dvvv", path], { encoding: "utf8" });
+  if (blocking("codesign verify (child process)", () => spawnSync("/usr/bin/codesign", ["--verify", "--strict", path], { stdio: "ignore" })).status !== 0) return undefined;
+  const shown = blocking("codesign details (child process)", () => spawnSync("/usr/bin/codesign", ["-dvvv", path], { encoding: "utf8" }));
   const m = /^CDHash=([0-9a-f]{40,64})$/m.exec(`${shown.stdout ?? ""}\n${shown.stderr ?? ""}`);
   return m === null ? undefined : `cdhash:${m[1]}`;
 }
@@ -373,7 +373,7 @@ function sha256File(path: string): string {
 
 /** macOS: whether the signature verifies (`--strict`) and meets `requirement`. */
 function codesignSatisfies(path: string, requirement: string): boolean {
-  return spawnSync("/usr/bin/codesign", ["--verify", "--strict", `-R=${requirement}`, path], { stdio: "ignore" }).status === 0;
+  return blocking("codesign requirement check (child process)", () => spawnSync("/usr/bin/codesign", ["--verify", "--strict", `-R=${requirement}`, path], { stdio: "ignore" })).status === 0;
 }
 
 /** Whether a command asks for Bun (`bun`, or a path to one): the manifest chooses Bun or not, never which Bun. */

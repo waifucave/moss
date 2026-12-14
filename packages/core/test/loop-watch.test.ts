@@ -13,6 +13,7 @@ import { PLUGIN_API_VERSION } from "@waifucave/moss-plugin-sdk";
 import { createLoopWatch, loopWatchRunning, observeNamedSteps, startLoopWatch } from "../src/loop-watch";
 import { writeJsonFile } from "../src/devices/json-file";
 import { syncFile } from "../src/sessions/durable-io";
+import { processStartSecondsViaPs } from "../src/auth/credential-migration-lock";
 
 const clock = () => {
   const c = { t: 1_000_000, cpu: 0 };
@@ -36,6 +37,13 @@ describe("loop watch", () => {
     expect(names).toContain("file flush to disk");
   });
 
+
+  test("a process-list child is named in the [loop] line", () => {
+    const names: string[] = [];
+    const stop = observeNamedSteps((n) => names.push(n));
+    try { processStartSecondsViaPs(process.pid); } finally { stop(); }
+    expect(names).toContain("process start time (child process)");
+  });
 
   test("a gap over a second names the steps that ran in it, with the CPU used", () => {
     const k = clock();

@@ -40,6 +40,7 @@ import { BUNDLED_ROOT_PLUGIN } from "@waifucave/moss-protocol";
 import { RUNNING_STATES, type PluginRecord, type PluginRegistry } from "../contracts/plugin-registry";
 import { processImage } from "../platform/caller-probe";
 import { RestartTracker } from "./restarts";
+import { blocking } from "../loop-watch";
 
 /** The folder under the home's run folder that holds every plugin's helper folder. */
 export const HELPER_FOLDER = "plugin-helpers";
@@ -227,7 +228,7 @@ export const realHelperWorld: HelperWorld = {
   instances: (appReal) => {
     let listed: string;
     try {
-      listed = execFileSync("/bin/ps", ["-axo", "pid="], { encoding: "utf8", timeout: 5_000, maxBuffer: 4_000_000 });
+      listed = blocking("process list (child process)", () => execFileSync("/bin/ps", ["-axo", "pid="], { encoding: "utf8", timeout: 5_000, maxBuffer: 4_000_000 }));
     } catch {
       return [];
     }

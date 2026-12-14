@@ -6,6 +6,7 @@ import { mossSharedRoots, ensurePluginRunFiles, isBunCommand, pluginBunLaunch, p
 import { fencedSpawn, pluginFenceAvailable, realOrResolved, toolFence } from "../registry/plugin-fence";
 import { checkRunFiles } from "../plugin-host/run-file";
 import type { NewSessionEvent } from "@waifucave/moss-protocol";
+import { blocking } from "../loop-watch";
 
 /**
  * PluginSupervisor — process lifecycle for Tier-2 (`platform`) plugins (design spec §3, plan
@@ -120,7 +121,7 @@ function defaultSignal(pid: number, signal: NodeJS.Signals): void {
  *  a `null` result rather than assume liveness implies identity. */
 function defaultProcessStartedAt(pid: number): string | null {
   try {
-    const result = Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)]);
+    const result = blocking("process start time (child process)", () => Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)]));
     if (result.exitCode !== 0) return null;
     const out = result.stdout.toString().trim();
     return out.length > 0 ? out : null;

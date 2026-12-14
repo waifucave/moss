@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { HELPER_CRASH_LIMIT, HELPER_CRASH_WINDOW_MS, HELPER_RESTART_DELAYS_MS } from "../../registry/plugin-helper";
 import type { RestartRules } from "../../registry/restarts";
 import { spawnPlan } from "../../agents/process/spawn-plan";
+import { blocking } from "../../loop-watch";
 
 /** How many of a program's last output lines are kept for the log. */
 export const SERVER_RING_LINES = 40;
@@ -66,7 +67,7 @@ export function spawnChild(argv: readonly string[], o: { cwd: string; env: Recor
       // A `.cmd` plan's process is `cmd.exe`: ending it alone leaves the program under it running, so its whole tree
       // is ended first (`taskkill /T /F`), then the process itself as everywhere else. Every other program is signalled as before.
       if (plan.verbatim && child.pid > 0) {
-        try { Bun.spawnSync([join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), "/PID", String(child.pid), "/T", "/F"], { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true, timeout: 10_000 }); } catch { /* the kill below is the fallback */ }
+        try { blocking("taskkill (child process)", () => Bun.spawnSync([join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), "/PID", String(child.pid), "/T", "/F"], { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true, timeout: 10_000 })); } catch { /* the kill below is the fallback */ }
       }
       child.kill(signal);
     },

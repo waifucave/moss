@@ -41,6 +41,7 @@ import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contract
 import type { AgentManager, AgentPauseGate, PeerHostedAgent, RemoteAgentEntry } from "./manager";
 import { checkActFence, fenceParam, type ActFence } from "../tree/fencing";
 import { OUTBOX_OFFLINE_WINDOW_MS } from "../links/outbox";
+import { blocking } from "../loop-watch";
 
 
 // -------------------------------------------------------------------------------------------------
@@ -1501,7 +1502,7 @@ function writeAtomic(path: string, text: string): void {
     const buf = Buffer.from(text, "utf8");
     let off = 0;
     while (off < buf.length) off += writeSync(fd, buf, off, buf.length - off);
-    fsyncSync(fd);
+    blocking("remote record flush", () => fsyncSync(fd));
   } finally {
     closeSync(fd);
   }
@@ -1509,7 +1510,7 @@ function writeAtomic(path: string, text: string): void {
   if (process.platform !== "win32") {
     const dir = openSync(join(path, ".."), constants.O_RDONLY);
     try {
-      fsyncSync(dir);
+      blocking("remote record folder flush", () => fsyncSync(dir));
     } finally {
       closeSync(dir);
     }

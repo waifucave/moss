@@ -13,6 +13,7 @@ import { AgentJob } from "../platform/win-job";
 import { noteSpawned } from "../auth/moss-caller";
 import { findGitBash, type GitBashSources } from "./git-bash";
 import type { Caller, Os } from "@waifucave/moss-protocol";
+import { blocking } from "../loop-watch";
 
 export interface FencedRun {
   /** A shell command line, run by the platform's shell: `/bin/sh -c` on macOS and Linux; on Windows Git Bash
@@ -148,7 +149,7 @@ export type DescendantEnd = { readonly kind: "holder"; readonly holder: string }
 /** One look at this computer's processes: pid, parent pid and start time (`ps`'s `lstart`). */
 function processTable(): Map<number, { ppid: number; start: string }> {
   const out = new Map<number, { ppid: number; start: string }>();
-  const r = Bun.spawnSync(["/bin/ps", "-A", "-o", "pid=,ppid=,lstart="], { stdout: "pipe", stderr: "ignore" });
+  const r = blocking("process table (child process)", () => Bun.spawnSync(["/bin/ps", "-A", "-o", "pid=,ppid=,lstart="], { stdout: "pipe", stderr: "ignore" }));
   for (const line of new TextDecoder().decode(r.stdout).split("\n")) {
     const m = /^\s*(\d+)\s+(\d+)\s+(.+?)\s*$/.exec(line);
     if (m) out.set(Number(m[1]), { ppid: Number(m[2]), start: m[3]! });

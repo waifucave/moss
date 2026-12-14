@@ -18,6 +18,7 @@ import { dlopen, FFIType, ptr } from "bun:ffi";
 import { spawnSync } from "node:child_process";
 import { linkSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { blocking } from "../loop-watch";
 
 export function credentialMigrationLockPath(home: string): string {
   return join(home, "run", "credential-migration.lock");
@@ -76,7 +77,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 
 /** The fallback: `ps -o lstart=` pinned to the C locale and UTC, parsed to epoch seconds. */
 export function processStartSecondsViaPs(pid: number): number | undefined {
-  const r = spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 2_000, env: { ...process.env, LC_ALL: "C", TZ: "UTC" } });
+  const r = blocking("process start time (child process)", () => spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 2_000, env: { ...process.env, LC_ALL: "C", TZ: "UTC" } }));
   const m = /^\w{3}\s+(\w{3})\s+(\d{1,2})\s+(\d{2}):(\d{2}):(\d{2})\s+(\d{4})$/.exec((r.stdout ?? "").trim());
   if (r.status !== 0 || m === null) return undefined;
   const month = MONTHS.indexOf(m[1]!);
