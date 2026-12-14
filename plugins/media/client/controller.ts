@@ -13,7 +13,7 @@ import type { Channel, FileGrant, PluginApi } from "@waifucave/moss-plugin-sdk";
 import { baseName, OPEN_MAX, type MediaApp } from "../shared/apps";
 import { classifyMedia, findRecorded } from "../shared/fence";
 import { exportKindOf } from "../shared/exports";
-import { looksLike, planSave, relocateMedia, targetName, type LoadedMedia, type Target } from "../shared/save";
+import { guardPlan, looksLike, planSave, relocateMedia, targetName, type LoadedMedia, type Target } from "../shared/save";
 import { CHANNEL, WHO_EVENT, type OpenAnswer, type PanelState, type SaveAnswer, type ToPanel } from "../shared/wire";
 import { glueLoaderOf, type EditorLike } from "./editor";
 
@@ -69,6 +69,8 @@ export class PanelController {
   /** The project changed elsewhere than its own file: unsaved until a Save of it, an open or an adopt. */
   #stale = false;
   #sheet?: (yes: boolean) => void;
+  /** Whether the project was opened with footage in its item list (a project that records footage is never saved in place: see guardPlan). */
+  #openedFootage = false;
   /** The files loaded for the open project: the editor's virtual path and the tree path they were read from. */
   #loaded: LoadedMedia[] = [];
   readonly #undo: (() => void)[] = [];
@@ -296,6 +298,7 @@ export class PanelController {
       return r;
     }
     this.#openedAt = (this.#o.now ?? Date.now)();
+    this.#openedFootage = this.#o.app.saveGuard?.recordsFootage(bytes) === true;
     this.#stale = false;
     this.#loaded = [];
     this.#update({ name, dirty: this.#o.editor.dirty, missing: [], note: { text: `Opened ${name}.` }, ...(target !== undefined ? { target } : { target: undefined }) });
@@ -502,6 +505,16 @@ export class PanelController {
       this.#update({ busy: "Saving…" });
       const r = await this.#o.editor.save();
       if (!looksLike(plan.format, r.bytes)) throw new Error(`the editor's file isn't a .${plan.format} file, so nothing was written`);
+      // A project that records footage is never written over its own file: the editor's own save took it as clean, what isn't on disk stays unsaved.
+      const guarded = guardPlan(a, plan, r.bytes, this.#openedFootage);
+      if (guarded.action === "save-as") {
+        if (wasDirty) {
+          this.#stale = true;
+          this.#fromEditor();
+        }
+        this.#update({ note: { text: guarded.reason, error: true } });
+        return fromPress ? { saveAs: guarded.suggestedName } : { saved: false, reason: guarded.reason };
+      }
       // The project the plan was made for must still be the open one: nothing else may have moved the name or the target.
       if (this.view.name !== planned.name || this.view.target !== planned.target) throw new Error("The editor is showing a different project than the one this would save over: nothing was written.");
       // The clips loaded from beside the project are written back by the strings the project recorded for them (and nothing else changes).
@@ -554,6 +567,8 @@ export class PanelController {
       const target: Target = { kind: "grant", token: g.token, name: g.name, writable: true };
       await this.#write(target, relocateMedia(r.bytes, this.#loaded).bytes);
       this.#stale = false;
+      // The copy's own bytes are what a later save of it is judged by.
+      this.#openedFootage = false;
       await this.#o.editor.saved(g.name);
       await this.#o.editor.bindActive();
       this.#fromEditor();

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { APPS } from "../shared/apps";
-import { looksLike, planSave, relocateMedia, targetName } from "../shared/save";
+import { guardPlan, looksLike, planSave, relocateMedia, targetName } from "../shared/save";
+import { SAVE_GUARD_SENTENCE } from "../shared/ecproj";
 
 const film = APPS[0]!;
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -114,5 +115,35 @@ describe("Motion's projects (.ecproj)", () => {
     expect(looksLike("gif", enc("<html>nope"))).toBe(false);
     expect(looksLike("webm", new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x9f]))).toBe(true);
     expect(looksLike("webm", enc("GIF89a-bytes"))).toBe(false);
+  });
+});
+
+describe("the save guard in the plan", () => {
+  const motion = APPS.find((a) => a.id === "effectcraft")!;
+  const write = planSave(motion, { name: "Intro.ecproj", target: { kind: "path", path: "home/mac/work/Intro.ecproj" } });
+  const withFootage = enc('{"schema":2,"items":{"1":{"kind":{"type":"Comp"}},"2":{"kind":{"type":"Footage","missing":false}}}}');
+  const without = enc('{"schema":2,"items":{"1":{"kind":{"type":"Comp"}}}}');
+
+  test("a save in place of bytes that record footage becomes a Save as, with the one sentence", () => {
+    expect(guardPlan(motion, write, withFootage)).toEqual({ action: "save-as", suggestedName: "Intro.ecproj", reason: SAVE_GUARD_SENTENCE, guarded: true });
+  });
+
+  test("a project opened with footage is guarded whatever the bytes about to be written hold; one with none is written", () => {
+    expect(guardPlan(motion, write, without, true).action).toBe("save-as");
+    expect(guardPlan(motion, write, without)).toEqual(write);
+  });
+
+  test("a plan that is already a Save as stays as it is, and Video has no guard", () => {
+    const asNew = planSave(motion, { name: "" });
+    expect(guardPlan(motion, asNew, withFootage)).toEqual(asNew);
+    const film = APPS.find((a) => a.id === "filmcraft")!;
+    const w = planSave(film, { name: "E.fcproj", target: { kind: "path", path: "home/E.fcproj" } });
+    expect(guardPlan(film, w, withFootage, true)).toEqual(w);
+    expect(film.saveGuard).toBeUndefined();
+  });
+
+  test("the sentence is plain: one sentence naming what happened and what to do", () => {
+    expect(SAVE_GUARD_SENTENCE).toBe("This project records footage, and Motion can't relink footage, so it is never saved over its own file; use Save as to write a copy at another path.");
+    expect(SAVE_GUARD_SENTENCE.match(/\./g)).toHaveLength(1);
   });
 });

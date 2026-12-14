@@ -3,6 +3,9 @@
 // `path` and a `missing` flag) and may carry a `proxy` that is footage too. The flag the editor keeps on a footage item (`missing`) is
 // never read here: it changes when a project is opened without its files, and a project that records footage still records it.
 
+/** What the person and the bot are told when a project that records footage is saved over its own file: one plain sentence, the same to both. */
+export const SAVE_GUARD_SENTENCE = "This project records footage, and Motion can't relink footage, so it is never saved over its own file; use Save as to write a copy at another path.";
+
 /** Whether the project's own item list holds footage: any item whose kind is `Footage`, or that has a proxy. A text that can't be read as a
  *  project (not JSON, no item list) is taken as recording footage, since it can't be shown not to. */
 export function recordsFootage(bytes: Uint8Array): boolean {

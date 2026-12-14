@@ -3,6 +3,8 @@
 // more entry here with its own `id` and `panel`: everything else (the frames, the tools, the channel) is keyed by `AppId`. The
 // panels' titles are plain words; the editors' own names appear only in the credit line and the notices.
 
+import { recordsFootage, SAVE_GUARD_SENTENCE } from "./ecproj";
+
 export type AppId = "filmcraft" | "effectcraft";
 export type PanelKey = "video" | "motion";
 
@@ -37,6 +39,9 @@ export interface MediaApp {
   /** Whether a project's media that the editor reports missing are read from beside the project and linked (Video does; Motion's editor
    *  never relinks footage in its browser build, so a project that records footage opens with it missing). */
   relinks: boolean;
+  /** A project the editor can't keep whole when it is opened again is never saved in place: judged from the bytes (the project's own item list),
+   *  and said in one sentence. Only Motion has one (its footage is never relinked). */
+  saveGuard?: { recordsFootage(bytes: Uint8Array): boolean; sentence: string };
 }
 
 /** Video, audio and stills the Files panel shows no preview of (a still it previews already has its stock preview, which stays). */
@@ -62,6 +67,7 @@ export const APPS: readonly MediaApp[] = [
     imports: [...VIDEO_IMPORTS, ...STOCK_PREVIEWED_IMPORTS],
     untitled: "Untitled",
     relinks: false,
+    saveGuard: { recordsFootage, sentence: SAVE_GUARD_SENTENCE },
   },
 ];
 
