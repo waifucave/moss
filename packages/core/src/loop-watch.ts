@@ -7,7 +7,8 @@
 // A step with an `await` in it is a `during` span: other work ran in its awaits, so a gap lists it apart ("under way in
 // it"), with the wall time and the CPU it used. Every start also prints one summary line of the start's named steps.
 // Every step also adds to a tally by name, whatever its length (how many times, the wall time, the CPU, the longest), and `count`
-// adds plain events; one line of the totals is said when the engine's watch stops.
+// adds plain events; one line of the totals is said when the engine's watch stops, and again every 30 s from the watch's own
+// 250 ms tick while something was tallied (a Windows engine is ended without its stop running, so its log had no totals line).
 // One line per gap, in the engine's log: "[loop] the event loop was blocked 6.3 s ...". A step of one second or more also
 // says so itself when it ends, so a named step shows even where no timer runs (a worker).
 
@@ -19,6 +20,14 @@ const SUMMARY_AFTER_MS = 60_000;
 /** The names the tallies keep and the entries the totals line says: the names are fixed strings, never paths. */
 const TALLY_NAMES_MAX = 400;
 const TOTALS_SAID = 40;
+/** The totals line is also said from the tick this often, when a step or a count was tallied since the last one: an engine
+ *  that is ended hard (Windows has no signal to run its stop on) still leaves its tallies in its log, at most this late. */
+const TOTALS_EVERY_MS = 30_000;
+/** Interval lines said per start, so a long-lived engine's log stays bounded (the stop's line is not counted). */
+const TOTALS_LINES_MAX = 120;
+/** The names the line always carries whatever their rank (the bot sandbox's draw, a turn or a Windows command started): fixed strings, bounded. */
+const ALWAYS_SAID = /^bot (sandbox|turn started|command started)/;
+const ALWAYS_SAID_MAX = 60;
 
 interface Span { name: string; from: number; to: number; cpu: number; async: boolean }
 interface Tally { n: number; wall: number; cpu: number; max: number }
@@ -35,6 +44,8 @@ export interface LoopWatchOptions {
   say?(line: string): void;
   /** Called with the name of each step as it starts; a test's recorder. */
   started?(name: string): void;
+  /** Called with the name of each plain count as it is added; a test's recorder. */
+  counted?(name: string): void;
 }
 
 export interface LoopWatch {
@@ -44,7 +55,7 @@ export interface LoopWatch {
   during<T>(name: string, fn: () => Promise<T>): Promise<T>;
   /** Adds `n` to the tally of a plain event (a folder read, a turn started), by a fixed name. */
   count(name: string, n?: number): void;
-  /** Says the totals of every named step and count since the last time, in one line, and starts the tallies again (the engine's watch at its stop). */
+  /** Says the totals of every named step and count since the last time, in one line, and starts the tallies again (the engine's watch at its stop; the tick says it too every 30 s while something was tallied). */
   stopSummary(): void;
   /** Says the start's named steps of 200 ms or more, once (the first call; later calls and the 60 s tick say nothing more). */
   startSummary(): void;
@@ -78,19 +89,34 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
     if (wall > t.max) t.max = wall;
   };
   const count = (name: string, n = 1): void => {
+    o.counted?.(name);
     const was = counts.get(name);
     if (was === undefined && counts.size >= TALLY_NAMES_MAX) return;
     counts.set(name, (was ?? 0) + n);
   };
-  const stopSummary = (): void => {
+  let lastTotalsAt = now();
+  let totalsLines = 0;
+  /** The line of the tallies since the last one, then the tallies start again. `since` words an interval line. */
+  const sayTotals = (since?: string): void => {
     if (tallies.size === 0 && counts.size === 0) return;
     const fine = (ms: number): string => `${(Math.max(0, ms) / 1000).toFixed(2)} s`;
-    const steps = [...tallies].sort((a, b) => b[1].wall - a[1].wall).slice(0, TOTALS_SAID)
-      .map(([name, t]) => `${name} ×${t.n} (${fine(t.wall)}, max ${fine(t.max)}, ${fine(t.cpu)} CPU)`);
-    const plain = [...counts].sort((a, b) => b[1] - a[1]).slice(0, TOTALS_SAID).map(([name, n]) => `${name} ×${n}`);
+    // The biggest TOTALS_SAID of each, and the draw's own names whatever their rank (so the cut never hides them).
+    const pick = <V>(all: Map<string, V>, big: (v: V) => number): [string, V][] => {
+      const ranked = [...all].sort((a, b) => big(b[1]) - big(a[1]));
+      const top = ranked.slice(0, TOTALS_SAID);
+      const kept = new Set(top.map(([name]) => name));
+      const always = ranked.filter(([name]) => ALWAYS_SAID.test(name) && !kept.has(name)).slice(0, ALWAYS_SAID_MAX);
+      return [...top, ...always].sort((a, b) => big(b[1]) - big(a[1]));
+    };
+    const steps = pick(tallies, (t) => t.wall).map(([name, t]) => `${name} ×${t.n} (${fine(t.wall)}, max ${fine(t.max)}, ${fine(t.cpu)} CPU)`);
+    const plain = pick(counts, (n) => n).map(([name, n]) => `${name} ×${n}`);
     tallies = new Map();
     counts = new Map();
-    say(`[loop] named step totals: ${steps.length === 0 ? "none" : steps.join(", ")}; counts: ${plain.length === 0 ? "none" : plain.join(", ")}`);
+    say(`[loop] named step totals${since === undefined ? "" : ` ${since}`}: ${steps.length === 0 ? "none" : steps.join(", ")}; counts: ${plain.length === 0 ? "none" : plain.join(", ")}`);
+  };
+  const stopSummary = (): void => {
+    sayTotals();
+    lastTotalsAt = now();
   };
   let summarised = false;
   let lastAt = now();
@@ -166,12 +192,22 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
       }
       lastAt = at;
       lastCpu = total;
+      if (at - lastTotalsAt >= TOTALS_EVERY_MS) {
+        const window = at - lastTotalsAt;
+        lastTotalsAt = at;
+        if (totalsLines < TOTALS_LINES_MAX && (tallies.size > 0 || counts.size > 0)) {
+          totalsLines++;
+          sayTotals(`since the last totals line (${seconds(window)})`);
+        }
+      }
       if (!summarised && at - startedAt >= SUMMARY_AFTER_MS) startSummary();
     },
     reset() {
       lastAt = now();
       lastCpu = cpu();
       startedAt = lastAt;
+      lastTotalsAt = lastAt;
+      totalsLines = 0;
       summarised = false;
       begun = [];
     },
@@ -179,16 +215,23 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
 }
 
 const listeners = new Set<(name: string) => void>();
+const countListeners = new Set<(name: string) => void>();
 const shared = createLoopWatch({
   // Fractions of a millisecond, so a step of a few microseconds adds up in its tally.
   now: () => performance.timeOrigin + performance.now(),
   started: (name) => { for (const l of listeners) l(name); },
+  counted: (name) => { for (const l of countListeners) l(name); },
 });
 
 /** Test only: calls `listener` with the name of every step the engine's own watch sees start; returns the stop. */
 export function observeNamedSteps(listener: (name: string) => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
+}
+/** Test only: calls `listener` with the name of every plain count the engine's own watch sees added; returns the stop. */
+export function observeCounts(listener: (name: string) => void): () => void {
+  countListeners.add(listener);
+  return () => { countListeners.delete(listener); };
 }
 let timer: ReturnType<typeof setInterval> | undefined;
 

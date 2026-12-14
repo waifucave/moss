@@ -148,9 +148,11 @@ function settingsOfPolicy(policy: SandboxPolicy, home: string, o: SandboxSetting
   // by entry is drawn from its records (one `lstat` per record, none per entry on the disk): a bot that makes a few hundred
   // thousand entries changes nothing in another session's settings or the time to draw them.
   const fromRecords = !o.windows && haveEntryRecords() && (o.fromRecords ?? (o.list === undefined && process.platform === "linux"));
-  const list = fromRecords ? recordedList(home, o.list ?? realList) : (o.list ?? realList);
-  const plain = o.plain ?? realPlain;
-  const file = o.file ?? realNonFolder;
+  // The default readers of the disk, each named by what it reads (a leaf inside "MOSS home settings": how many, how long); a test's own are left as given.
+  const listed = (dir: string): readonly string[] => blocking("bot sandbox: folder listed", () => realList(dir));
+  const list = fromRecords ? recordedList(home, o.list ?? listed) : (o.list ?? listed);
+  const plain = o.plain ?? ((path: string) => blocking("bot sandbox: entry checked plain", () => realPlain(path)));
+  const file = o.file ?? ((path: string) => blocking("bot sandbox: entry checked as file", () => realNonFolder(path)));
   // Linux only: its runtime opens each write root to bind it (bubblewrap), and refuses the whole command over one it can't open.
   // macOS draws Seatbelt rules by path and opens nothing (a home's `~/.Trash` without Full Disk Access stays a root there), and
   // Windows has its own leg.
@@ -367,21 +369,24 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
   const own = (o.ownFolders ?? []).filter(drawable);
   const roots = [...new Set([...(out.filesystem?.allowWrite ?? []), ...granted, ...own])];
   // The secret places are never changed either (a Write or an Edit there is refused the same way), nor read.
-  const secrets = [...secretReadPlaces(os, o.userHome).map((p) => p.path),
+  // (A secret place with a condition reads its file: NuGet's config.)
+  const secrets = blocking("bot sandbox: secret places", () => [...secretReadPlaces(os, o.userHome).map((p) => p.path),
     // NuGet's lowercase user-config spellings, a file of their own on Linux only (contracts/fence.ts).
-    ...(os === "linux" ? NUGET_LOWERCASE_SPELLINGS.map((rel) => posix.join(o.userHome, ...rel.split("/"))) : [])];
+    ...(os === "linux" ? NUGET_LOWERCASE_SPELLINGS.map((rel) => posix.join(o.userHome, ...rel.split("/"))) : [])]);
   // What's held under each root, under the folders only (a root that is a file holds nothing: `realNonFolder`).
   // Every OTHER MOSS home on this account is held whole too (the other profile's, the homes MOSS was renamed from, the ones other engines recorded): a start-up
   // file or a plugin written there is loaded by that engine, outside this sandbox (`shellRunLaterDenies`' `.moss` is a name under a root, never a root itself).
-  const otherMossHomes = [...new Set([...deniedMossHomes(o.mossHome), ...defaultMossHomeSpellings(o.userHome), ...renamedFromHomes(o.userHome)])].filter((h) => fold(h) !== fold(o.mossHome) && realOrSelf(h) !== realOrSelf(o.mossHome) && drawable(h));
-  const runLater = [...blocking("bot sandbox: run-later denies", () => shellRunLaterDenies(roots.filter((r) => !realNonFolder(r)), { userHome: o.userHome, mossHome: o.mossHome, os, pathFolders: o.pathFolders ?? [], ownBudgetRoots: granted })), ...otherMossHomes, ...secrets];
+  const otherMossHomes = blocking("bot sandbox: other MOSS homes", () => [...new Set([...deniedMossHomes(o.mossHome), ...defaultMossHomeSpellings(o.userHome), ...renamedFromHomes(o.userHome)])].filter((h) => fold(h) !== fold(o.mossHome) && realOrSelf(h) !== realOrSelf(o.mossHome) && drawable(h)));
+  const runLater = [...blocking("bot sandbox: run-later denies", () => shellRunLaterDenies(roots.filter((r) => !blocking("bot sandbox: entry checked as file", () => realNonFolder(r))), { userHome: o.userHome, mossHome: o.mossHome, os, pathFolders: o.pathFolders ?? [], ownBudgetRoots: granted })), ...otherMossHomes, ...secrets];
   // Fail closed: a root a deny would cover is left out (a deny wins inside the runtime, so it would write nothing
   // there anyway; leaving it out says so). None is, for the folders MOSS draws (sandbox-settings.test's invariant).
   // Windows (lane PW, run 46661513296's missing note): a root that IS one of the PATH folders stays in the list here, so
   // the Windows leg drops it itself (`windowsRoots`' `onPath`) and tells the command why (`onPathNote`); its deny stays.
   const coverDenies = o.windows ? runLater.filter((d) => !(o.pathFolders ?? []).some((f) => fold(f) === fold(d))) : runLater;
-  const coveredBy = denyMatcher(coverDenies, os); // `rootCovered`, the denies compiled once for every root
-  const covered = (out.filesystem?.allowWrite ?? []).filter((r) => !coveredBy(r) && !holdsFolded(r, o.mossHome, os));
+  const covered = blocking("bot sandbox: roots against denies", () => {
+    const coveredBy = denyMatcher(coverDenies, os); // `rootCovered`, the denies compiled once for every root
+    return (out.filesystem?.allowWrite ?? []).filter((r) => !coveredBy(r) && !holdsFolded(r, o.mossHome, os));
+  });
   // Linux: every root is handed; the agent runtime (0.0.90) drops, for that command, the ones its walk can't finish,
   // largest first, and says so (the owner's ruling, 2026-11-27: the whole home stays the shell's reach at fully
   // automatic, the largest may drop per command, the bot is told: driver.ts `droppedRootsNote`).
@@ -398,7 +403,7 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
 
 /** A path's real spelling, or itself where it can't be read (a home reached through a link: macOS's /var → /private/var). */
 function realOrSelf(p: string): string {
-  try { return realpathSync.native(p); } catch { return p; }
+  return blocking("bot sandbox: path resolved", () => { try { return realpathSync.native(p); } catch { return p; } });
 }
 
 /** Control characters: never in a drawn root or a granted folder. */
@@ -516,14 +521,18 @@ export function shellRunLaterDenies(roots: readonly string[], o: { userHome: str
   if (top !== undefined) {
     for (const n of names) out.push(`${sep}**${sep}${n.split("/").map((seg) => anyCase(seg, o.os)).join(sep)}`);
   }
-  for (const root of roots) {
-    if (top === undefined) for (const n of names) out.push(`${root}${sep}**${sep}${n.split("/").map((seg) => anyCase(seg, o.os)).join(sep)}`);
-    // A project's `.moss`, whole under each root. No root holds the MOSS home (the home is written out around it,
-    // and RequestAccess never grants a folder that holds it); one that did would be left out (`botSandboxSettings`).
-    if (!isInsideOrSame(o.mossHome, root, o.os)) out.push(`${root}${sep}**${sep}${anyCase(".moss", o.os)}`);
-  }
+  blocking("bot sandbox: run-later names", () => {
+    for (const root of roots) {
+      if (top === undefined) for (const n of names) out.push(`${root}${sep}**${sep}${n.split("/").map((seg) => anyCase(seg, o.os)).join(sep)}`);
+      // A project's `.moss`, whole under each root. No root holds the MOSS home (the home is written out around it,
+      // and RequestAccess never grants a folder that holds it); one that did would be left out (`botSandboxSettings`).
+      if (!isInsideOrSame(o.mossHome, root, o.os)) out.push(`${root}${sep}**${sep}${anyCase(".moss", o.os)}`);
+    }
+  });
   const pathFolders = [...o.pathFolders, ...FIXED_PATH_FOLDERS, ...FIXED_HOME_PATH_FOLDERS.map((f) => p.join(o.userHome, ...f.split("/")))];
-  for (const f of pathFolders) if (!CONTROL.test(f) && roots.some((r) => isInsideOrSame(f, r, o.os) || isInsideOrSame(r, f, o.os))) out.push(f);
+  blocking("bot sandbox: PATH folders against roots", () => {
+    for (const f of pathFolders) if (!CONTROL.test(f) && roots.some((r) => isInsideOrSame(f, r, o.os) || isInsideOrSame(r, f, o.os))) out.push(f);
+  });
   out.push(...configNamed(roots, { userHome: o.userHome, mossHome: o.mossHome, os: o.os, ownBudgetRoots: o.ownBudgetRoots ?? [] }).filter((x) => !CONTROL.test(x)));
   out.push(...blocking("bot sandbox: link chains", () => heldLinkTargets(roots, names, { userHome: o.userHome, os: o.os, mossHome: o.mossHome })).filter((x) => !CONTROL.test(x)));
   return [...new Set(out)];
@@ -556,7 +565,7 @@ export function heldLinkTargets(roots: readonly string[], names: readonly string
   realpath?: (p: string) => string | undefined;
 }): string[] {
   const p = o.os === "windows" ? win32 : posix;
-  const lstat = o.lstat ?? ((x: string) => { try { return lstatSync(x); } catch { return undefined; } });
+  const lstat = o.lstat ?? ((x: string) => { count("bot sandbox: link lookups"); try { return lstatSync(x); } catch { return undefined; } });
   const readlink = o.readlink ?? ((x: string) => { try { return readlinkSync(x); } catch { return undefined; } });
   const realpath = o.realpath ?? ((x: string) => { try { return realpathSync.native(x); } catch { return undefined; } });
   const plain = names.filter((n) => !/[*?[\]{}]/.test(n) && !n.includes("/") && !n.includes("\\"));
