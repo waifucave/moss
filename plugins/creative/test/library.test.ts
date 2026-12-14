@@ -482,6 +482,22 @@ describe("holds, late reloads, a no, and two writers", () => {
     expect(guard.has(GUARD_KEY)).toBe(false);
   });
 
+  test("one failed read of the editor's active library after a restore that took does not hold the backup: it is read again", async () => {
+    const dir = tmpDir();
+    keepIn(dir);
+    await new BackupStore(dir).hold(true);
+    const t = Date.now();
+    const after = new FakeLight({ photos: [{ id: 1, fileName: "kept.jpg" }], created: false });
+    after.library = `library-restored-${t + 5}`;
+    after.failReads = 1;
+    const w = await libraryWorld({ dir, light: after, guard: new Map([[GUARD_KEY, flagOf("1", t)]]), debounceMs: 20 });
+    expect(await w.store.held()).toBe(false);
+    expect(w.ctl.view.library.restore).toBe("none");
+    after.changed();
+    await sleep(250);
+    expect(w.ctl.view.library.backup).toBe("saved");
+  });
+
   test("a flag left by an older open, with no restore behind it, lifts nothing; a restored library from before the restore began proves nothing", async () => {
     const dir = tmpDir();
     keepIn(dir);

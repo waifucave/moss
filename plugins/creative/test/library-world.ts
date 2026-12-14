@@ -123,7 +123,12 @@ export class FakeLight implements LightLike {
     return fakeZip(this.list, this.backupSize);
   }
   async isNew(): Promise<boolean> { return this.created; }
-  async activeLibrary(): Promise<string> { return this.library; }
+  /** Reads of the active library that fail before one answers. */
+  failReads = 0;
+  async activeLibrary(): Promise<string> {
+    if (this.failReads-- > 0) throw new Error("the editor didn't answer");
+    return this.library;
+  }
   async restore(bytes: Uint8Array, o: { answerConfirm: boolean }): Promise<void> {
     this.log.push("restore");
     this.restores.push({ bytes, answerConfirm: o.answerConfirm });
@@ -178,7 +183,7 @@ export async function libraryWorld(o: { dir?: string; light?: FakeLight; files?:
     streams: streams.frame(),
     files: fakeSdkFiles({ stat: (async (t: string) => (o.existing?.has(t) ? { path: t, type: "file", size: 5, modifiedAt: 0, executable: false } : null)) as never, pickSave: async () => (picks.save ?? { cancelled: true }) as never, pickOpen: async () => (picks.open ?? { cancelled: true }) as never, url: (t) => `https://files.invalid/${t}` }),
   });
-  const ctl = new LibraryController({ api, editor: light, session: "s1", reconnectMs: 5, debounceMs: o.debounceMs ?? 40, reloadWaitMs: o.reloadWaitMs ?? 30, guard: { getItem: (k) => guard.get(k) ?? null, setItem: (k, v) => void guard.set(k, v), removeItem: (k) => void guard.delete(k) } });
+  const ctl = new LibraryController({ api, editor: light, session: "s1", reconnectMs: 5, debounceMs: o.debounceMs ?? 40, reloadWaitMs: o.reloadWaitMs ?? 30, readAgainMs: 5, guard: { getItem: (k) => guard.get(k) ?? null, setItem: (k, v) => void guard.set(k, v), removeItem: (k) => void guard.delete(k) } });
   live.push(ctl);
   const confirms: string[] = [];
   const answer = { confirm: true };

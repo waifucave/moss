@@ -47,6 +47,8 @@ export interface LibraryOptions {
   guard?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   /** How long a restore at open waits for the editor's reload before it says it didn't come (tests shorten it). */
   reloadWaitMs?: number;
+  /** The pause before the editor's active library is read a second time after a failed read (tests shorten it). */
+  readAgainMs?: number;
   now?: () => number;
 }
 
@@ -305,7 +307,16 @@ export class LibraryController {
       guard?.removeItem(GUARD_KEY);
       // "The restore took" is proved, never assumed from a library that isn't new: the editor's active library must be a restored one
       // (`library-restored-<ms>`) made at or after the moment the restore began.
-      const proved = flag !== undefined && restoredSince(await this.#o.editor.activeLibrary().catch(() => undefined), flag.at);
+      let proved = false;
+      if (flag !== undefined) {
+        // One failed read must not decide it: the active library is read once more after a short pause.
+        let active = await this.#o.editor.activeLibrary().catch(() => undefined);
+        if (active === undefined) {
+          await new Promise((r) => setTimeout(r, this.#o.readAgainMs ?? 1_000));
+          active = await this.#o.editor.activeLibrary().catch(() => undefined);
+        }
+        proved = restoredSince(active, flag.at);
+      }
       if (flag !== undefined && flag.kind !== "manual" && !proved) {
         throw new Error(fresh ? "the editor still made a new library after the restore" : "the restore did not take: the editor's library is not the restored one");
       } else if (!proved && fresh && backup !== undefined) {
