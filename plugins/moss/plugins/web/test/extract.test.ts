@@ -626,7 +626,8 @@ describe("download jobs: one per address and options, in the background", () => 
     const { t } = tools({ info: PLAN, ...HOLD });
     const r1 = await t.call("WebFetch", { url: YT }, plain);
     expect(r1.isError).toBeUndefined();
-    expect(textOf(r1)).toMatch(/^Download started: [\d.]+ (bytes|KB) of 4\.9 KB \(\d+%\)/);
+    // Either honest first answer: a progress line had arrived inside the quick wait, or (a slow runner) none had yet and only the bytes so far (none) are said.
+    expect(textOf(r1)).toMatch(/^Download started: (0 bytes so far\.|[\d.]+ (bytes|KB) of 4\.9 KB \(\d+%\))/);
     expect(textOf(r1)).toContain(AGAIN);
     expect(links(r1)).toHaveLength(0);
     await until("the partial file to reach 1000 bytes", partIs(1000));
