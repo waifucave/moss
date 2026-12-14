@@ -42,6 +42,16 @@ describe("the acceptance unit's verdict", () => {
     expect(judge({ exit: 0, table: TABLE, progress: "acceptance: step 1: PASS\n", logs: [] }).problems).toEqual(['the run never said "sealed presses refused as covered or unchecked: 0"']);
   });
 
+  test("a run that ended without a table says its code or signal and its last lines", () => {
+    const end = { code: 1, signal: null, last: ["acceptance: step 174: PASS: x", "fixture: last"] };
+    const v = judge({ exit: 1, table: "", progress: OK_PROGRESS, logs: [], end });
+    expect(v.ending).toEqual(["the unit's own run exited with code 1 with no rows table; its last 2 line(s):", "  acceptance: step 174: PASS: x", "  fixture: last"]);
+    expect(judge({ exit: 1, table: "", progress: OK_PROGRESS, logs: [], end: { ...end, code: null, signal: "SIGTERM" } }).ending![0]).toContain("ended by signal SIGTERM");
+    // With rows in the table, or a clean end, nothing is added.
+    expect(judge({ exit: 1, table: TABLE, progress: OK_PROGRESS, logs: [], end }).ending).toBeUndefined();
+    expect(judge({ exit: 0, table: "", progress: OK_PROGRESS, logs: [], end: { ...end, code: 0 } }).ending).toBeUndefined();
+  });
+
   test("presses refused as covered or unchecked fail it, with the run's own count", () => {
     const progress = "acceptance: FAIL: 3 of the run's own presses on a sealed button were refused as covered or unchecked, e.g. x\n";
     const v = judge({ exit: 1, table: TABLE, progress, logs: [] });
