@@ -24,6 +24,8 @@ import { bundledManifest, bundledPluginsDir, loadBundledManifest, type BundledMa
 import { buildDevBundledPlugins, devBundledSource, stageBundledPlugins, stagedBotChoice, stagedBundledDir, stagedManifest } from "./registry/bundled-stage";
 import { budgetRootOf, SeenUrls } from "./approvals/seen-urls";
 import { botSandboxSettings, runLaterByName, sweepRemoteReads } from "./fence/sandbox-settings";
+import { KeptDraws, windowsDrawKey } from "./fence/win-kept-draw";
+import type { SandboxPolicy } from "./contracts/fence";
 import { runtimeSocketSettings } from "./fence/runtime-sockets";
 import { botPaths } from "./bots/paths";
 import { botShellWriteRoots, grantsCover, hostShellHeldFolders } from "./agents/bot-child";
@@ -5302,10 +5304,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const levelOfSession = (ctx: BotSessionContext) => ctx.level ?? node?.registry.get(ctx.computer)?.level;
         // The folders given to a shell with no card at fully automatic: one notice per turn, and a lapse before the next command when the level goes down mid-turn.
         const shellGrantsWatch = shellGrantWatch({ grants, levelOf: levelOfSession, notice: (n) => void engineNotices.add(n) });
-        const sandboxOf = (ctx: BotSessionContext) => {
-          const grantedWrite = blocking("bot sandbox: outside-folder rechecks", () => grants.folders(ctx.sessionId, ctx.botId, levelOfSession(ctx)));
-          const pathFolders = blocking("bot sandbox: PATH and tool homes", () => hostShellHeldFolders(hostOs(), fence.home));
-          return blocking("bot sandbox: draw", () => botSandboxSettings(blocking("bot sandbox: fence policy", () => fence.forCaller(ctx.caller).policy()), {
+        const sandboxOf = (ctx: BotSessionContext, read?: { policy: SandboxPolicy; grantedWrite: readonly string[]; pathFolders: readonly string[] }) => {
+          const grantedWrite = read?.grantedWrite ?? blocking("bot sandbox: outside-folder rechecks", () => grants.folders(ctx.sessionId, ctx.botId, levelOfSession(ctx)));
+          const pathFolders = read?.pathFolders ?? blocking("bot sandbox: PATH and tool homes", () => hostShellHeldFolders(hostOs(), fence.home));
+          return blocking("bot sandbox: draw", () => botSandboxSettings(read?.policy ?? blocking("bot sandbox: fence policy", () => fence.forCaller(ctx.caller).policy()), {
             mossHome: fence.mossHome, userHome: fence.home, level: levelOfSession(ctx),
             ...(process.platform === "win32" ? { windows: true } : {}),
             grantedWrite, ownFolders: [ctx.paths.scratch, ctx.paths.root],
@@ -5319,12 +5321,28 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // runtime has no Windows sandbox. Elsewhere none: the runtime's own Bash runs under Seatbelt or bubblewrap.
         const winSpawner = process.platform === "win32" ? fencedSpawner({ fence }) : undefined;
         const winFileFence = botFileFence(fence, mossHome, hostOs(), fence.home);
+        const winKeptDraws = new KeptDraws();
         const winShellTools = (ctx: BotSessionContext) => winSpawner === undefined ? [] : windowsShellTools({
           spawner: winSpawner, caller: ctx.caller, kind: ctx.kind, cwd: () => ctx.paths.scratch,
+          // The session's last draw is kept while what it was drawn from is unchanged (fence/win-kept-draw.ts); each part of the
+          // draw has its own step name, and the loop watch's counts say how often it was reused and why it was drawn again.
           sandbox: () => {
-            const ff = winFileFence(ctx);
-            const floored = botSandbox(withBotKeyReads(withSecretReads(sandboxOf(ctx), ff), ff), { ...(ff.userHome === undefined ? {} : { userHome: ff.userHome }), ...(ff.os === undefined ? {} : { os: ff.os }) });
-            return floored;
+            const level = levelOfSession(ctx);
+            const grantedWrite = blocking("bot sandbox: outside-folder rechecks", () => grants.folders(ctx.sessionId, ctx.botId, level));
+            const pathFolders = blocking("bot sandbox: PATH and tool homes", () => hostShellHeldFolders(hostOs(), fence.home));
+            const policy = blocking("bot sandbox: fence policy", () => fence.forCaller(ctx.caller).policy());
+            const ownFolders = [ctx.paths.scratch, ctx.paths.root];
+            const key = blocking("bot sandbox: Windows command: kept draw key", () => windowsDrawKey({
+              sessionId: ctx.sessionId, botId: ctx.botId, kind: ctx.kind, caller: ctx.caller, level, policy, grantedWrite, pathFolders, ownFolders,
+              mossHome: fence.mossHome, userHome: fence.home, os: hostOs(),
+            }));
+            return winKeptDraws.get(ctx.sessionId, key, () => {
+              const ff = blocking("bot sandbox: Windows command: file fence", () => winFileFence(ctx));
+              const drawn = sandboxOf(ctx, { policy, grantedWrite, pathFolders });
+              const secrets = blocking("bot sandbox: Windows command: secret places added", () => withSecretReads(drawn, ff));
+              const keys = blocking("bot sandbox: Windows command: key places added", () => withBotKeyReads(secrets, ff));
+              return blocking("bot sandbox: Windows command: floors", () => botSandbox(keys, { ...(ff.userHome === undefined ? {} : { userHome: ff.userHome }), ...(ff.os === undefined ? {} : { os: ff.os }) }));
+            });
           },
           userHome: fence.home, temp: fence.temp, mossHome,
           // Rule B: the level a background command starts under, so lowering it ends the command (below, after the parts).
