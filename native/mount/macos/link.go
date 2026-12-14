@@ -7,10 +7,13 @@ package main
 
 import (
 	"bufio"
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -142,11 +145,26 @@ func (l *link) read(r *bufio.Reader) {
 		if err != nil {
 			return
 		}
-		var m message
 		p0 := time.Time{}
 		if traceOn && len(raw) >= traceAnswerMin {
 			p0 = time.Now()
 		}
+		// An answer as the engine writes it (`{"jsonrpc":"2.0","id":N,"result":…}`): its result handed on as it is, not
+		// scanned twice (the caller's unmarshal reads it, and checks it whole); anything else is parsed here as before.
+		if id, result, ok := plainAnswer(raw); ok {
+			if !p0.IsZero() {
+				traceLine("link answer parse %dus bytes %d", time.Since(p0).Microseconds(), len(raw))
+			}
+			l.pmu.Lock()
+			ch := l.pending[id]
+			delete(l.pending, id)
+			l.pmu.Unlock()
+			if ch != nil {
+				ch <- answer{result: result}
+			}
+			continue
+		}
+		var m message
 		if json.Unmarshal(raw, &m) != nil {
 			continue
 		}
@@ -215,17 +233,20 @@ func (l *link) call(method string, params any, out any) error {
 	l.pmu.Lock()
 	l.pending[id] = ch
 	l.pmu.Unlock()
-	p, err := json.Marshal(params)
-	if err != nil {
+	var p []byte
+	var err error
+	if w, ok := params.(*writeParams); ok {
+		p = w.json()
+	} else if p, err = json.Marshal(params); err != nil {
 		return syscall.EINVAL
 	}
-	line, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": json.RawMessage(p)})
+	line := requestLine(id, method, p)
 	if traceOn {
-		tr.made, tr.size = time.Now(), len(line)+1
+		tr.made, tr.size = time.Now(), len(line)
 	}
 	l.wmu.Lock()
 	_ = l.c.SetWriteDeadline(until)
-	_, werr := l.c.Write(append(line, '\n'))
+	_, werr := l.c.Write(line)
 	l.wmu.Unlock()
 	if werr != nil {
 		// Part of a line may have gone: the link can't frame anything after it; it ends, and the mount with it.
@@ -243,10 +264,17 @@ func (l *link) call(method string, params any, out any) error {
 		if a.err != nil {
 			return a.err
 		}
-		if out != nil {
+		if f, ok := out.(plainResult); ok {
+			if !f.fromResult(a.result) {
+				return syscall.EIO
+			}
+		} else if out != nil {
 			if json.Unmarshal(a.result, out) != nil {
 				return syscall.EIO
 			}
+		} else if !json.Valid(a.result) {
+			// An answer handed on unscanned (`plainAnswer`) is still checked whole, as the reader's parse checked it.
+			return syscall.EIO
 		}
 		return nil
 	case <-time.After(time.Until(until)):
@@ -255,4 +283,78 @@ func (l *link) call(method string, params any, out any) error {
 		l.pmu.Unlock()
 		return syscall.EIO
 	}
+}
+
+// ---- the wire's own spelling, without JSON's scanning of a megabyte that needs none (base64 has nothing to escape).
+// Each line is byte for byte the line encoding/json made for the same message (a test holds it): no protocol change.
+
+// requestLine is `{"id":N,"jsonrpc":"2.0","method":M,"params":P}` and its newline, as json.Marshal of that map with
+// `params` a json.RawMessage writes it (its keys in order; P already compact, as json.Marshal made it).
+func requestLine(id uint64, method string, params []byte) []byte {
+	m, _ := json.Marshal(method)
+	line := make([]byte, 0, len(params)+len(m)+48)
+	line = append(line, `{"id":`...)
+	line = strconv.AppendUint(line, id, 10)
+	line = append(line, `,"jsonrpc":"2.0","method":`...)
+	line = append(line, m...)
+	line = append(line, `,"params":`...)
+	line = append(line, params...)
+	line = append(line, '}', '\n')
+	return line
+}
+
+// writeParams: a mount.write's params, written as json.Marshal writes `{"data":…,"offset":…,"path":…}` (a map's keys
+// in order), the data base64-encoded straight into the line.
+type writeParams struct {
+	path   string
+	offset int64
+	data   []byte
+}
+
+func (w *writeParams) json() []byte {
+	p, _ := json.Marshal(w.path)
+	out := make([]byte, 0, base64.StdEncoding.EncodedLen(len(w.data))+len(p)+48)
+	out = append(out, `{"data":"`...)
+	n := len(out)
+	out = out[:n+base64.StdEncoding.EncodedLen(len(w.data))]
+	base64.StdEncoding.Encode(out[n:], w.data)
+	out = append(out, `","offset":`...)
+	out = strconv.AppendInt(out, w.offset, 10)
+	out = append(out, `,"path":`...)
+	out = append(out, p...)
+	return append(out, '}')
+}
+
+var answerHead = []byte(`{"jsonrpc":"2.0","id":`)
+var resultKey = []byte(`,"result":`)
+
+// plainAnswer reads an answer as the engine writes it (JSON.stringify of `{jsonrpc, id, result}`): its id and its
+// result as they are. Anything else (an error, a note, another spelling) is not one: the reader parses it as before.
+func plainAnswer(raw []byte) (uint64, json.RawMessage, bool) {
+	if !bytes.HasPrefix(raw, answerHead) || len(raw) < len(answerHead)+len(resultKey)+3 || raw[len(raw)-1] != '}' {
+		return 0, nil, false
+	}
+	i := len(answerHead)
+	j := i
+	for j < len(raw) && raw[j] >= '0' && raw[j] <= '9' {
+		j++
+	}
+	if j == i || j-i > 19 || !bytes.HasPrefix(raw[j:], resultKey) {
+		return 0, nil, false
+	}
+	id, err := strconv.ParseUint(string(raw[i:j]), 10, 64)
+	if err != nil {
+		return 0, nil, false
+	}
+	result := raw[j+len(resultKey) : len(raw)-1]
+	if len(result) == 0 || result[0] != '{' {
+		// Only an object is handed on as it is (a null or a bare value goes the old way, read as it always was).
+		return 0, nil, false
+	}
+	return id, json.RawMessage(result), true
+}
+
+// plainResult: a call's answer that reads its own result (a read's piece), checking it whole as json.Unmarshal would.
+type plainResult interface {
+	fromResult(result []byte) bool
 }

@@ -130,7 +130,9 @@ func statsCallBegin() time.Time {
 func statsCallEnd(method string, params any, start time.Time) {
 	now := time.Now()
 	p := ""
-	if m, ok := params.(map[string]any); ok {
+	if w, ok := params.(*writeParams); ok {
+		p = "/" + w.path
+	} else if m, ok := params.(map[string]any); ok {
 		if s, ok := m["path"].(string); ok {
 			p = "/" + s
 		} else if s, ok := m["from"].(string); ok {
