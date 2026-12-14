@@ -202,6 +202,18 @@ impl Screen {
         self.conn.flush().unwrap();
     }
 
+    /// Changes the screen the way a desktop does: a large block of solid colour with a smaller one of another colour inside it,
+    /// both taking the next colour of a short palette.
+    fn repaint(&mut self, step: usize) {
+        const PALETTE: [u32; 6] = [0x2d6a4f, 0xf4a261, 0x264653, 0xe9c46a, 0xe76f51, 0x8ecae6];
+        for (i, (x, y, w, hh)) in [(160i16, 120i16, 960u16, 540u16), (400, 260, 480, 260)].into_iter().enumerate() {
+            let colour = PALETTE[(step + i * 3) % PALETTE.len()];
+            self.conn.change_gc(self.gc, &ChangeGCAux::new().foreground(colour)).unwrap();
+            self.conn.poly_fill_rectangle(self.root, self.gc, &[Rectangle { x, y, width: w, height: hh }]).unwrap();
+        }
+        self.conn.flush().unwrap();
+    }
+
     fn churn(&mut self, h: &mut Helper, d: Duration, patches: usize) {
         let end = Instant::now() + d;
         while Instant::now() < end {
@@ -471,6 +483,8 @@ fn h264(rows: &mut Rows, bin: &str) {
     rows.row("stats", &stats);
     rows.check("stats_max_kbps_400", stats["maxKbps"] == 400 && stats["sent"].as_u64().unwrap_or(0) > 0, format!("{stats}"));
 
+    low_rate_ordinary_content(rows, &mut screen, &mut h);
+
     input_rows(rows, &screen, &mut h);
 
     // Held at the stop, let go by it.
@@ -496,6 +510,74 @@ fn h264(rows: &mut Rows, bin: &str) {
     h.send(json!({"op": "shutdown"}));
     let exited = wait_exit(&mut h, Duration::from_secs(4));
     rows.check("exit_on_shutdown", exited, "the helper did not exit");
+
+    held_across_shutdown(rows, bin, &screen);
+}
+
+/// Ordinary content at the low rate: the screen is repainted 5 times a second with solid blocks of colour (what a desktop's
+/// windows, menus and text changing do), at 400 kbps, acknowledged as a viewer does. After 3 s to settle from the noise above, the
+/// stream is read for 8 one-second slots and every slot must carry at least 3 frames: with 5 changes a second, 3 is more than half
+/// of them, so the stream can lose one to the pacer or to timing at a slot's edge and still be steady, while a stream that only
+/// trickles (one frame a second, or none) fails. The frames and bytes of every slot are printed.
+fn low_rate_ordinary_content(rows: &mut Rows, screen: &mut Screen, h: &mut Helper) {
+    const CHANGES_PER_SECOND: u32 = 5;
+    const SLOTS: usize = 8;
+    const MIN_FRAMES_PER_SLOT: usize = 3;
+    let mut step = 0usize;
+    let mut run = |h: &mut Helper, screen: &mut Screen, d: Duration| {
+        let end = Instant::now() + d;
+        let mut next = Instant::now();
+        while Instant::now() < end {
+            if Instant::now() >= next {
+                screen.repaint(step);
+                step += 1;
+                next += Duration::from_millis(1000 / u64::from(CHANGES_PER_SECOND));
+            }
+            h.pump(Duration::from_millis(10));
+        }
+    };
+    run(h, screen, Duration::from_secs(3));
+    let mut per_slot: Vec<(usize, usize)> = Vec::new();
+    for _ in 0..SLOTS {
+        let (f0, b0) = (h.frame_count(), h.frame_bytes());
+        run(h, screen, Duration::from_secs(1));
+        per_slot.push((h.frame_count() - f0, h.frame_bytes() - b0));
+    }
+    let frames: Vec<usize> = per_slot.iter().map(|s| s.0).collect();
+    let total_frames: usize = frames.iter().sum();
+    let total_bytes: usize = per_slot.iter().map(|s| s.1).sum();
+    rows.row("ordinary_frames_per_second_at_400kbps", format!("{frames:?}"));
+    rows.row("ordinary_bytes_per_second_at_400kbps", format!("{:?}", per_slot.iter().map(|s| s.1).collect::<Vec<_>>()));
+    rows.row("ordinary_frames_in_8s_at_400kbps", total_frames);
+    rows.row("ordinary_kbps_at_400kbps", total_bytes * 8 / 1000 / SLOTS);
+    let min = frames.iter().copied().min().unwrap_or(0);
+    rows.check(
+        "low_rate_ordinary_content_is_steady",
+        frames.len() == SLOTS && min >= MIN_FRAMES_PER_SLOT,
+        format!("frames in each second {frames:?}; every second needs at least {MIN_FRAMES_PER_SLOT} with {CHANGES_PER_SECOND} changes a second"),
+    );
+}
+
+/// A key held when `shutdown` arrives (not `stop`) is let go of before the helper exits: a second helper is started, watches,
+/// holds key 38, is told to shut down, and the X server is asked what is down.
+fn held_across_shutdown(rows: &mut Rows, bin: &str, screen: &Screen) {
+    let mut h = Helper::spawn(bin, &x11_env());
+    h.wait_for(Duration::from_secs(5), |h| h.event("ready").is_some());
+    rows.check("shutdown_run_ready", h.event("ready").is_some(), "no ready");
+    h.send(json!({"op": "start", "display": 0, "maxKbps": 2000, "fps": 30, "window": 4, "maxWidth": 1280}));
+    h.wait_for(Duration::from_secs(10), |h| h.event("started").is_some());
+    rows.check("shutdown_run_started", h.event("started").is_some(), "no started");
+    h.send(json!({"op": "input", "kind": "keyDown", "code": 0, "flags": []}));
+    h.send(json!({"op": "input", "kind": "move", "x": 300, "y": 200}));
+    h.send(json!({"op": "input", "kind": "down", "button": "left", "x": 300, "y": 200, "clicks": 1}));
+    h.pump(Duration::from_millis(400));
+    let held = held_state(screen);
+    rows.check("held_before_shutdown", held == (true, true), format!("key38={} button1={}", held.0, held.1));
+    h.send(json!({"op": "shutdown"}));
+    let exited = wait_exit(&mut h, Duration::from_secs(4));
+    rows.check("shutdown_run_exit", exited, "the helper did not exit");
+    let held = held_state(screen);
+    rows.check("nothing_held_after_shutdown", held == (false, false), format!("key38={} button1={}", held.0, held.1));
 }
 
 /// (key 38 down, button 1 down), as the X server sees them.
