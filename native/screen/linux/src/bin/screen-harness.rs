@@ -824,10 +824,18 @@ fn stale_picture(rows: &mut Rows, bin: &str, screen: &mut Screen) {
     h.wait_for(Duration::from_secs(10), |h| h.event("started").is_some() && h.config().is_some() && h.frame_count() >= 1);
     h.pump(Duration::from_millis(1500));
     let busy_before = busy(&mut h);
-    let n = h.frame_count();
-    screen.churn_once(4);
-    h.wait_for(Duration::from_secs(3), |h| h.frame_count() > n);
-    let noise_bytes = h.frames.iter().rev().find(|f| f.kind == KIND_FRAME).map_or(0, |f| f.payload.len());
+    // Noise over about half the screen, until a frame of at least 200 KB has gone out (as in the noise phase): its debt is what the white
+    // change meets.
+    let mut noise_bytes = 0;
+    for _ in 0..4 {
+        let n = h.frame_count();
+        screen.churn_once(60);
+        h.wait_for(Duration::from_secs(4), |h| h.frame_count() > n);
+        noise_bytes = h.frames.iter().rev().find(|f| f.kind == KIND_FRAME).map_or(0, |f| f.payload.len());
+        if noise_bytes >= 200_000 {
+            break;
+        }
+    }
     // The change under test: the whole screen white, then nothing.
     screen.conn.change_gc(screen.gc, &ChangeGCAux::new().foreground(0xffffff)).unwrap();
     screen.conn.poly_fill_rectangle(screen.root, screen.gc, &[Rectangle { x: 0, y: 0, width: 1920, height: 1080 }]).unwrap();
@@ -845,7 +853,11 @@ fn stale_picture(rows: &mut Rows, bin: &str, screen: &mut Screen) {
         (mean, g.iter().copied().max().unwrap_or(0) - g.iter().copied().min().unwrap_or(0))
     });
     rows.row("stale_picture_last_decoded_luma", format!("mean={mean:.1} spread={spread}"));
-    rows.check("stale_picture_last_decoded_is_the_last_screen", last.is_some() && mean > 200.0 && spread < 24, format!("mean luma {mean:.1}, spread {spread}"));
+    rows.check(
+        "stale_picture_last_decoded_is_the_last_screen",
+        skips >= 1 && last.is_some() && mean > 200.0 && spread < 24,
+        format!("encoder skips {skips} (the change must have been skipped at least once), mean luma {mean:.1}, spread {spread}"),
+    );
     h.send(json!({"op": "shutdown"}));
     wait_exit(&mut h, Duration::from_secs(4));
 }
