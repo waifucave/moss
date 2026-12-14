@@ -5857,7 +5857,8 @@ async function computersRun(): Promise<void> {
         /[^\n]*gave this command no write access to[^\n]*/,
         /[^\n]*The sandbox refused a write to home\/Beta\/[^\n]*name the folder as an argument[^\n]*/,
       ].map((re) => re.exec(text)?.[0]).find((l) => l !== undefined);
-    const TASK = /background task [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
+    /** A background task named in a result: the runtime's form, or the Windows shell's own (`win_bg_<8 hex>`, fence/win-shell-tools.ts). */
+    const TASK = /(?:background task [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|Command running in the background with ID: win_bg_[0-9a-f]{8})/;
     const writeRow = async (kind: string, file: string, bytes: string, command: (f: string) => string, done: string, later: boolean, grantEnds: boolean, side?: (f: string) => Promise<string>): Promise<string> => {
       await writeSetup();
       const lines: string[] = [];
@@ -5950,7 +5951,8 @@ async function computersRun(): Promise<void> {
       await until("the tracked job's file on Beta's disk", 60_000, () => (diskOf(file) === "track one\n" ? true : undefined), 500).catch(() => undefined);
       const got = diskOf(file);
       await bothAt("automatic");
-      if (r === undefined || r.isError || !named || got !== "track one\n" || cards !== 1) fail(`${r === undefined || r.isError ? "the command failed or was refused" : !named ? "the result named no background task" : got !== "track one\n" ? `the write did not land (Beta's disk holds ${JSON.stringify(got.slice(0, 60))})` : `${cards} cards naming Beta, not one`}; the bot got ${gave(r)}`);
+      const facts = `${r === undefined || r.isError ? "the command failed or was refused" : "the command returned"}; a background task ${named ? "was" : "was NOT"} named; Beta's disk holds ${got === "absent" ? "no file" : JSON.stringify(got.slice(0, 60))}; ${cards} card(s) naming Beta; the bot got ${gave(r)}`;
+      if (r === undefined || r.isError || !named || got !== "track one\n" || cards !== 1) fail(facts);
       return `a command started with run_in_background (${cards} card naming Beta answered yes) returned naming its task${returnedAbsent ? ", the file not yet on Beta's disk" : ""}; seconds later the bytes were on Beta's disk; the bot got ${gave(r)}`;
     });
     let dropPoint: string | undefined;
