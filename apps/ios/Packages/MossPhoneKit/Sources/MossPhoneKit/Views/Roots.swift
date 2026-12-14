@@ -3,7 +3,7 @@ import SwiftUI
 /// What the process was asked to show, for pictures and tests of the apps (`-screen`, `-scenario`). Real runs pass none.
 /// The launch arguments are read in a Debug build only: a Release build ignores every one of them, so there is no debugging door in it.
 public struct AppLaunch {
-    public enum Screen: String { case home, conversation, cards, pairScan, pairWords, sessions, session, settings, newSession }
+    public enum Screen: String { case home, conversation, cards, pairScan, pairWords, sessions, session, settings, newSession, notices }
     public var screen: Screen = .home
     #if DEBUG
     public var scenario: FakeEngineClient.Scenario = .idle
@@ -42,6 +42,7 @@ public struct AppLaunch {
             case "approvals": l.scenario = .approvals
             case "delivery": l.scenario = .delivery
             case "screenShare": l.scenario = .screenShare
+            case "notices": l.scenario = .notices
             default: break
             }
         }
@@ -112,6 +113,8 @@ enum Fake {
 public struct MossRoot: View {
     @State private var client: any EngineClient
     @State private var bots: BotsListModel
+    @State private var notices: NoticesModel
+    @State private var showNotices: Bool
     @State private var cards: CardsModel
     @State private var pairing: PairingModel
     @State private var settings: SettingsModel
@@ -143,6 +146,8 @@ public struct MossRoot: View {
         let c: any EngineClient = real ? (engine ?? NoEngineClient()) : Fake.client(launch)
         _client = State(initialValue: c)
         _bots = State(initialValue: BotsListModel(client: c, store: real ? DefaultsPinStore() : MemoryPinStore(Fake.pinned)))
+        _notices = State(initialValue: NoticesModel(client: c))
+        _showNotices = State(initialValue: launch.screen == .notices)
         let nb = NewBotModel(client: c)
         #if DEBUG
         if launch.newBotTry { nb.name = "Hazel"; Task { await nb.load(); _ = await nb.create() } }
@@ -164,13 +169,15 @@ public struct MossRoot: View {
             if let paired {
                 NavigationStack(path: $path) {
                     BotsScreen(model: bots, cards: cards, computer: paired.name, onSettings: { showSettings = true }, onBell: { showCards = true },
-                               onNew: { showNewBot = true }, onOpen: { path.append($0) })
+                               onNew: { showNewBot = true }, onOpen: { path.append($0) },
+                               notices: notices, onNotices: { showNotices = true })
                         .navigationDestination(for: Bot.self) { bot in
                             BotConversationView(bot: bot, client: client, cards: cards, autoSend: launch.sendsOnOpen)
                         }
                 }
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
-                .environment(\.cardsCovered, showSettings || showCards || showNewBot)
+                .environment(\.cardsCovered, showSettings || showCards || showNewBot || showNotices)
+                .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
                 .sheet(isPresented: $showSettings) {
                     SettingsScreen(model: settings, appName: "MOSS", onUnpaired: { showSettings = false; self.paired = nil; pairing.retry() }, onDone: { showSettings = false })
                 }
@@ -196,7 +203,7 @@ public struct MossRoot: View {
         .environment(\.composerPreset, launch.composer)
         .task {
             if real { paired = await client.pairedComputer; checked = true }
-            await cards.load(); cards.start()
+            await cards.load(); cards.start(); notices.start()
         }
         .task(id: launch.screen) {
             #if DEBUG
@@ -210,6 +217,8 @@ public struct MossRoot: View {
 public struct MossCodeRoot: View {
     @State private var client: any EngineClient
     @State private var sessions: SessionsListModel
+    @State private var notices: NoticesModel
+    @State private var showNotices: Bool
     @State private var cards: CardsModel
     @State private var pairing: PairingModel
     @State private var settings: SettingsModel
@@ -239,6 +248,8 @@ public struct MossCodeRoot: View {
         let c: any EngineClient = real ? (engine ?? NoEngineClient()) : Fake.client(launch)
         _client = State(initialValue: c)
         _sessions = State(initialValue: SessionsListModel(client: c))
+        _notices = State(initialValue: NoticesModel(client: c))
+        _showNotices = State(initialValue: launch.screen == .notices)
         _cards = State(initialValue: real ? CardsModel(client: c, app: .code) : CardsModel(client: c, app: .code, now: { Fake.now }))
         _pairing = State(initialValue: PairingModel(client: c))
         let st = SettingsModel(client: c, version: SettingsModel.bundleVersion()); st.confirmingUnpair = launch.confirmUnpair
@@ -256,13 +267,15 @@ public struct MossCodeRoot: View {
         Group {
             if let paired {
                 NavigationStack(path: $path) {
-                    SessionsScreen(model: sessions, cards: cards, computer: paired.name, onSettings: { showSettings = true }, onBell: { showCards = true }, onNew: { showNew = true })
+                    SessionsScreen(model: sessions, cards: cards, computer: paired.name, onSettings: { showSettings = true }, onBell: { showCards = true }, onNew: { showNew = true },
+                                   notices: notices, onNotices: { showNotices = true })
                         .navigationDestination(for: SessionRow.self) { s in
                             SessionConversationView(session: s, client: client, cards: cards, autoSend: launch.sendsOnOpen)
                         }
                 }
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
-                .environment(\.cardsCovered, showCards || showSettings || showNew)
+                .environment(\.cardsCovered, showCards || showSettings || showNew || showNotices)
+                .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
                 .sheet(isPresented: $showCards) {
                     NeedsYouSheet(cards: cards, who: { c in c.session.flatMap { id in (real ? sessions.sessions : Fake.sessions).first { $0.id == id }?.title } ?? "A session" }, onDone: { showCards = false })
                 }
@@ -291,7 +304,7 @@ public struct MossCodeRoot: View {
         .environment(\.composerPreset, launch.composer)
         .task {
             if real { paired = await client.pairedComputer; checked = true }
-            await cards.load(); cards.start()
+            await cards.load(); cards.start(); notices.start()
         }
         .task(id: launch.screen) {
             #if DEBUG

@@ -211,6 +211,11 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         return LinkPage(session: "s1", items: [(3, .message(ChatMessage(id: "s1#3", role: .agent, text: "Hi", at: 1))), (4, .turnEnded)], hasMore: true)
     }
     func markRead(bot: String, at: Int64) async throws {}
+    var noticeList: [EngineNotice] = []
+    var noticeCalls: [String] = []
+    func notices() async throws -> [EngineNotice] { noticeList }
+    func noticesSeen(id: String?) async throws { lock.withLock { noticeCalls.append("seen:\(id ?? "all")") } }
+    func noticesDismiss(id: String?) async throws { lock.withLock { noticeCalls.append("dismiss:\(id ?? "all")") } }
     func createBot(name: String, model: String?) async throws -> Bot {
         creates += 1
         if createTimesOut { throw LinkError.timeout("no answer") }
@@ -336,6 +341,28 @@ final class ClientTests: XCTestCase {
         XCTAssertTrue(seen.contains(.delivered(subject: "s1", id: "s1#5", mark: .notDelivered(why: DeliveryWords.stoppedBeforeRunWhy))))
         XCTAssertEqual(Delivery.notDelivered(why: DeliveryWords.stoppedBeforeRunWhy).label, "Not run: you pressed Stop before it ran")
         XCTAssertEqual(message("s1#7")?.text, "Interrupted", "an aborted turn is noted")
+    }
+
+    /// The engine's notices: the list is read through the link, a `notice_changed` arrives as an event, and seen and dismiss go through.
+    func testNoticesAreListedChangedAndDismissed() async throws {
+        let conn = FakeConnection()
+        conn.noticeList = [EngineNotice(id: "n-1", text: "Two relays are on.", at: 5)]
+        let (c, _) = client(conn)
+        let stream = await c.events()
+        let listed = try await c.notices()
+        XCTAssertEqual(listed.map(\.id), ["n-1"])
+        conn.push(.up)
+        conn.push(.noticeChanged([EngineNotice(id: "n-2", text: "Said twice.", at: 9, count: 2)], gone: false))
+        conn.push(.noticeChanged([EngineNotice(id: "n-1", text: "Two relays are on.", at: 5)], gone: true))
+        var seen: [EngineEvent] = []
+        var it = stream.makeAsyncIterator()
+        func gone() -> Bool { seen.contains { if case .noticesChanged(_, let g) = $0 { return g }; return false } }
+        while !gone(), let e = await it.next() { seen.append(e) }
+        XCTAssertTrue(seen.contains(.noticesChanged([EngineNotice(id: "n-2", text: "Said twice.", at: 9, count: 2)], gone: false)))
+        XCTAssertTrue(seen.contains(.noticesChanged([EngineNotice(id: "n-1", text: "Two relays are on.", at: 5)], gone: true)))
+        try await c.noticesSeen(id: nil)
+        try await c.noticesDismiss(id: "n-2")
+        XCTAssertEqual(conn.noticeCalls, ["seen:all", "dismiss:n-2"])
     }
 
     /// A message read again from a page without the event that settled it keeps the mark that event gave it.

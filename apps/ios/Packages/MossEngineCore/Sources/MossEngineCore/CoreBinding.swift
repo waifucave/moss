@@ -168,6 +168,9 @@ enum Records {
         case .other: return .other
         }
     }
+    static func notice(_ n: MossPhoneCore.Notice) -> MossPhoneKit.EngineNotice {
+        MossPhoneKit.EngineNotice(id: n.id, text: n.text, names: n.names, more: n.more.map { Int(clamping: $0) }, first: n.first, at: n.at, count: Int(clamping: n.count), seen: n.seen)
+    }
     static func page(_ p: MossPhoneCore.MessagePage) -> LinkPage { LinkPage(session: p.session, items: p.items.map { ($0.seq, item($0)) }, hasMore: p.hasMore) }
     static func approval(_ a: MossPhoneCore.CommandApproval) -> MossPhoneKit.CommandApproval {
         let outcome: MossPhoneKit.CommandApproval.Outcome
@@ -265,6 +268,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         case .sessionChanged(let session): return .sessionChanged(Records.session(session))
         case .sessionRemoved(let id): return .sessionRemoved(id: id)
         case .sessionEvent(let item): return .sessionItem(session: item.session, seq: item.seq, item: Records.item(item))
+        case .noticeChanged(let notices, let gone): return .noticeChanged(notices.map(Records.notice), gone: gone)
         case .tamperedCard: return .tamperedCard
         case .messageDropped: return .messageDropped
         case .notification(let method, let json): return .notification(method: method, paramsJSON: json)
@@ -303,6 +307,9 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         try await mapped { Records.page(try await c.conversation(bot: bot, before: beforeSeq, limit: limit)) }
     }
     func markRead(bot: String, at: Int64) async throws { try await mapped { try await c.markRead(bot: bot, at: at) } }
+    func notices() async throws -> [MossPhoneKit.EngineNotice] { try await mapped { try await c.notices().notices.map(Records.notice) } }
+    func noticesSeen(id: String?) async throws { try await mapped { _ = try await c.noticesSeen(id: id) } }
+    func noticesDismiss(id: String?) async throws { try await mapped { _ = try await c.noticesDismiss(id: id) } }
     func createBot(name: String, model: String?) async throws -> MossPhoneKit.Bot { try await mapped { Records.bot(try await c.createBot(name: name, model: model)) } }
     func sessions() async throws -> [MossPhoneKit.SessionRow] { try await mapped { try await c.sessions().map(Records.session) } }
     func history(session: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage {

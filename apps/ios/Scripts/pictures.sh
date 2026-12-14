@@ -82,6 +82,9 @@ for AP in light dark; do
   shoot $AP moss $MOSS approvals -screen conversation -scenario approvals
   # A message waiting for the next turn ("Queued"), one dropped ("Not delivered: why"), one the person's Stop dropped ("Not run").
   shoot $AP moss $MOSS delivery -screen conversation -scenario delivery
+  # The engine's notices: the row at the top of the list, and the From MOSS list.
+  shoot $AP moss $MOSS notices-row -scenario notices
+  shoot $AP moss $MOSS notices -screen notices -scenario notices
   # MOSS Code
   shoot $AP code $CODE sessions -screen sessions
   shoot $AP code $CODE sessions-unreachable -screen sessions -scenario unreachable
@@ -101,6 +104,8 @@ for AP in light dark; do
   shoot $AP code $CODE visual-reply -screen session -scenario visualReply
   shoot $AP code $CODE visual-trip -screen session -scenario visualReply -scrollTo v2
   shoot $AP code $CODE delivery -screen session -scenario delivery -open c2
+  shoot $AP code $CODE notices-row -screen sessions -scenario notices
+  shoot $AP code $CODE notices -screen notices -scenario notices
 done
 
 # Print every PNG in the log, in the format decode-pictures.py reads.

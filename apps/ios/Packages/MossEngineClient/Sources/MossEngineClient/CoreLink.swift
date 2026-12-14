@@ -89,6 +89,8 @@ public enum LinkEvent: Sendable {
     case sessionChanged(SessionRow)
     case sessionRemoved(id: String)
     case sessionItem(session: String, seq: UInt64, item: LinkItem)
+    /// The engine's notices changed (`notice_changed`): each as it is now, or (`gone`) removed.
+    case noticeChanged([EngineNotice], gone: Bool)
     /// A card whose hash didn't match: not shown, never signed.
     case tamperedCard
     /// A message larger than the phone takes was dropped.
@@ -180,6 +182,10 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func watchTab(id: String, maxKbps: Int?) async throws -> TabWatching
     /// `screen.displays`: the computer's displays this phone may watch and drive, and why the list is empty when it is.
     func screenDisplays() async throws -> ComputerDisplays
+    /// `notices.list`, `notices.seen` and `notices.dismiss` (an nil id is every notice).
+    func notices() async throws -> [EngineNotice]
+    func noticesSeen(id: String?) async throws
+    func noticesDismiss(id: String?) async throws
     /// `screen.watch`: starts watching a display and opens its control stream; the core's `ScreenWatch`, in the screens' terms.
     func watchScreen(display: UInt32, maxKbps: Int?) async throws -> ScreenWatching
 
@@ -192,6 +198,10 @@ public extension ConnectionLink {
     /// A link without screens reads as an engine that doesn't offer them.
     func screenDisplays() async throws -> ComputerDisplays { throw ScreenNotOffered() }
     func watchScreen(display: UInt32, maxKbps: Int?) async throws -> ScreenWatching { throw ScreenNotOffered() }
+    /// A link that doesn't know the notices has none.
+    func notices() async throws -> [EngineNotice] { [] }
+    func noticesSeen(id: String?) async throws {}
+    func noticesDismiss(id: String?) async throws {}
 }
 
 /// The phone core (`PhoneCore`), made over the host's store.
