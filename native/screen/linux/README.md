@@ -8,7 +8,7 @@ cargo clippy --locked --manifest-path native/screen/linux/Cargo.toml --all-targe
 cargo build --locked --release --manifest-path native/screen/linux/Cargo.toml --bins
 ```
 
-`.github/workflows/spike-screen.yml` runs the job "screen helper · ubuntu-24.04": the tests, clippy, a check of the libopenh264 layouts against the real header, the notices check, and `screen-harness` (this crate's second binary, CI only) driving `moss-screen` as a child with pipes on an Xvfb, printing `[screen] ubuntu-24.04 <row>=<value>` rows.
+The helper is built and proven on x86_64 and arm64 Linux. `.github/workflows/spike-screen.yml` runs the job "screen helper" on `ubuntu-24.04` and `ubuntu-24.04-arm`: the tests, clippy, a check of the libopenh264 layouts against the real header, the notices check, and `screen-harness` (this crate's second binary, CI only) driving `moss-screen` as a child with pipes on an Xvfb, printing `[screen] <runner> <row>=<value>` rows.
 
 ## Behaviour
 

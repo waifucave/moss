@@ -273,11 +273,15 @@ jobs:
   # drives it. The packages installed here are for this job only; the helper itself loads libopenh264 from the system if there is
   # one and ships none.
   screen-helper-linux:
-    name: screen helper · ubuntu-24.04
-    runs-on: ubuntu-24.04
+    name: screen helper · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
     env:
-      SCREEN_RUNNER: ubuntu-24.04
+      SCREEN_RUNNER: ${{ matrix.os }}
     defaults:
       run:
         shell: bash
@@ -359,6 +363,7 @@ jobs:
             printf("abi CAMERA_VIDEO_REAL_TIME=%d\n", (int)CAMERA_VIDEO_REAL_TIME);
             printf("abi SCREEN_CONTENT_REAL_TIME=%d\n", (int)SCREEN_CONTENT_REAL_TIME);
             printf("abi RC_BITRATE_MODE=%d\n", (int)RC_BITRATE_MODE);
+            printf("abi RC_TIMESTAMP_MODE=%d\n", (int)RC_TIMESTAMP_MODE);
             printf("abi videoFormatI420=%d\n", (int)videoFormatI420);
             printf("abi videoFrameTypeIDR=%d\n", (int)videoFrameTypeIDR);
             printf("abi videoFrameTypeSkip=%d\n", (int)videoFrameTypeSkip);
@@ -442,6 +447,38 @@ jobs:
             fi
             grep -qF "This software is based in part on the work of the Independent JPEG Group." "$out" && echo "[screen] $SCREEN_RUNNER notices_${name}_ijg_line=true" || { echo "[screen] $SCREEN_RUNNER notices_${name}_ijg_line=false"; rc=1; }
           done
+          exit $rc
+      # The Linux helper is also built for aarch64. The maker reads the whole lock (every platform), so its output does not depend on the
+      # target; this step shows it. A fresh cargo home is fetched for the aarch64 target with --locked (it fails if the lock would have to
+      # change), the crate sets of the two Linux targets are compared, and the notices made from that registry are compared with the committed file.
+      - name: the notices for the aarch64 Linux target against the committed file
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          dir=native/screen/linux
+          out="$RUNNER_TEMP/notices-linux-arm64.txt"
+          export CARGO_HOME="$RUNNER_TEMP/cargo-arm64"
+          rc=0
+          tree() { ( cd "$dir" && cargo tree --locked --target "$1" -e normal,build,dev --prefix none --format '{p}' | sort -u ); }
+          tree x86_64-unknown-linux-gnu > "$RUNNER_TEMP/crates-x86_64.txt"
+          tree aarch64-unknown-linux-gnu > "$RUNNER_TEMP/crates-arm64.txt"
+          echo "[screen] $SCREEN_RUNNER linux_crates_x86_64=$(wc -l < "$RUNNER_TEMP/crates-x86_64.txt") linux_crates_arm64=$(wc -l < "$RUNNER_TEMP/crates-arm64.txt")"
+          if diff "$RUNNER_TEMP/crates-x86_64.txt" "$RUNNER_TEMP/crates-arm64.txt"; then
+            echo "[screen] $SCREEN_RUNNER linux_crate_set_arm64_same_as_x86_64=true"
+          else
+            echo "[screen] $SCREEN_RUNNER linux_crate_set_arm64_same_as_x86_64=false (the diff is above: x86_64 on the left)"; rc=1
+          fi
+          ( cd "$dir" && cargo fetch --locked --target aarch64-unknown-linux-gnu ) || { echo "[screen] $SCREEN_RUNNER notices_linux_arm64_fetch_locked=false"; exit 1; }
+          echo "[screen] $SCREEN_RUNNER notices_linux_arm64_fetch_locked=true"
+          # the maker names every crate of the lock, so the rest of the lock is unpacked too
+          ( cd "$dir" && cargo fetch --locked )
+          bun scripts/release/screen-notices.ts --lock "$dir/Cargo.lock" --registry "$CARGO_HOME/registry/src" --out "$out" || { echo "[screen] $SCREEN_RUNNER notices_linux_arm64_made=false"; rc=1; }
+          if diff -u "$dir/THIRD-PARTY-NOTICES.txt" "$out" | head -40; [ "${PIPESTATUS[0]}" = 0 ]; then
+            echo "[screen] $SCREEN_RUNNER notices_linux_arm64_same_as_committed=true"
+          else
+            echo "[screen] $SCREEN_RUNNER notices_linux_arm64_same_as_committed=false (the diff is above)"; rc=1
+          fi
           exit $rc
       - name: the maker's tests
         if: ${{ !cancelled() }}

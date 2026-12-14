@@ -202,6 +202,18 @@ impl Screen {
         self.conn.flush().unwrap();
     }
 
+    /// Changes the screen the way a desktop does: a large block of solid colour with a smaller one of another colour inside it,
+    /// both taking the next colour of a short palette.
+    fn repaint(&mut self, step: usize) {
+        const PALETTE: [u32; 6] = [0x2d6a4f, 0xf4a261, 0x264653, 0xe9c46a, 0xe76f51, 0x8ecae6];
+        for (i, (x, y, w, hh)) in [(160i16, 120i16, 960u16, 540u16), (400, 260, 480, 260)].into_iter().enumerate() {
+            let colour = PALETTE[(step + i * 3) % PALETTE.len()];
+            self.conn.change_gc(self.gc, &ChangeGCAux::new().foreground(colour)).unwrap();
+            self.conn.poly_fill_rectangle(self.root, self.gc, &[Rectangle { x, y, width: w, height: hh }]).unwrap();
+        }
+        self.conn.flush().unwrap();
+    }
+
     fn churn(&mut self, h: &mut Helper, d: Duration, patches: usize) {
         let end = Instant::now() + d;
         while Instant::now() < end {
@@ -471,6 +483,8 @@ fn h264(rows: &mut Rows, bin: &str) {
     rows.row("stats", &stats);
     rows.check("stats_max_kbps_400", stats["maxKbps"] == 400 && stats["sent"].as_u64().unwrap_or(0) > 0, format!("{stats}"));
 
+    low_rate_ordinary_content(rows, &mut screen, &mut h);
+
     input_rows(rows, &screen, &mut h);
 
     // Held at the stop, let go by it.
@@ -496,6 +510,121 @@ fn h264(rows: &mut Rows, bin: &str) {
     h.send(json!({"op": "shutdown"}));
     let exited = wait_exit(&mut h, Duration::from_secs(4));
     rows.check("exit_on_shutdown", exited, "the helper did not exit");
+
+    held_across_shutdown(rows, bin, &screen);
+    low_rate_fresh(rows, bin, &mut screen);
+    stale_picture(rows, bin, &mut screen);
+}
+
+/// Repaints the screen with solid colour blocks 5 times a second while the helper's messages are read (what a desktop's windows,
+/// menus and text changing do).
+struct Painter {
+    step: usize,
+    next: Instant,
+}
+
+impl Painter {
+    fn new() -> Painter {
+        Painter { step: 0, next: Instant::now() }
+    }
+
+    fn run(&mut self, h: &mut Helper, screen: &mut Screen, d: Duration) {
+        let end = Instant::now() + d;
+        while Instant::now() < end {
+            if Instant::now() >= self.next {
+                screen.repaint(self.step);
+                self.step += 1;
+                self.next += Duration::from_millis(200);
+            }
+            h.pump(Duration::from_millis(10));
+        }
+    }
+}
+
+/// Ordinary content at the low rate, 400 kbps, acknowledged as a viewer does. A strict budget makes a large frame cost silence (a 228 KB
+/// frame is 4.5 s of 400 kbps), so the stream is judged from the helper's own frame timestamps in two parts:
+///   1. no dry spell is longer than the debt: from the last frame before the content phase to the end, the silence after every frame is
+///      at most the time that frame's bytes need at the budget plus 1 s. The first one (the wait for the first picture of the new content)
+///      and the longest one are printed with their frame's size;
+///   2. once the first frame's own debt is paid, 8 one-second slots each carry at least 3 frames: with 5 changes a second, more than half
+///      of them, so a frame lost to the pacer or to timing at a slot's edge is allowed and a trickle is not.
+fn ordinary_steady(rows: &mut Rows, h: &mut Helper, screen: &mut Screen, prefix: &str, check: &str, kbps: u64) {
+    const SLOTS: usize = 8;
+    const MIN_FRAMES_PER_SLOT: usize = 3;
+    let debt_s = |bytes: usize| bytes as f64 * 8.0 / (kbps as f64 * 1000.0);
+    let n0 = h.frames.len();
+    let mut painter = Painter::new();
+    let give_up = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < give_up && !h.frames[n0..].iter().any(|f| f.kind == KIND_FRAME) {
+        painter.run(h, screen, Duration::from_millis(100));
+    }
+    let Some(first_idx) = h.frames[n0..].iter().position(|f| f.kind == KIND_FRAME).map(|i| n0 + i) else {
+        rows.row(&format!("{prefix}_dry_after_frame_s"), "never (no frame in 30 s)");
+        rows.check(check, false, "no frame came in 30 s of changing content");
+        return;
+    };
+    let first_bytes = h.frames[first_idx].payload.len();
+    // The first frame's debt, then the 8 slots, then a little for the last frame to arrive.
+    painter.run(h, screen, Duration::from_secs_f64(debt_s(first_bytes) + SLOTS as f64 + 0.5));
+    let all: Vec<(i64, usize)> = {
+        let before = h.frames[..first_idx].iter().rev().find(|f| f.kind == KIND_FRAME);
+        before.into_iter().chain(h.frames[first_idx..].iter().filter(|f| f.kind == KIND_FRAME)).map(|f| (f.timestamp_us, f.payload.len())).collect()
+    };
+    let has_before = first_idx > 0 && h.frames[..first_idx].iter().any(|f| f.kind == KIND_FRAME);
+    // (silence after the frame in seconds, the frame's bytes, what the budget allows)
+    let gaps: Vec<(f64, usize, f64)> = all.windows(2).map(|w| ((w[1].0 - w[0].0) as f64 / 1e6, w[0].1, debt_s(w[0].1) + 1.0)).collect();
+    if has_before {
+        let (g, n, allowed) = gaps[0];
+        rows.row(&format!("{prefix}_dry_after_frame_s"), format!("{g:.2}"));
+        rows.row(&format!("{prefix}_dry_after_frame_bytes"), n);
+        rows.row(&format!("{prefix}_dry_allowed_s"), format!("{allowed:.2}"));
+    }
+    let longest = gaps.iter().copied().fold((0.0, 0usize, 0.0), |m, g| if g.0 > m.0 { g } else { m });
+    rows.row(&format!("{prefix}_longest_dry_s"), format!("{:.2} after a {} byte frame (the budget allows {:.2} s)", longest.0, longest.1, longest.2));
+    let over: Vec<String> = gaps.iter().filter(|g| g.0 > g.2).map(|g| format!("{:.2} s after {} bytes (allows {:.2} s)", g.0, g.1, g.2)).collect();
+    rows.check(&format!("{prefix}_dry_spells_within_the_debt"), over.is_empty(), format!("{over:?}"));
+    let start = h.frames[first_idx].timestamp_us + (debt_s(first_bytes) * 1e6) as i64;
+    let mut per_slot = [(0usize, 0usize); SLOTS];
+    for f in h.frames[first_idx..].iter().filter(|f| f.kind == KIND_FRAME) {
+        let at = f.timestamp_us - start;
+        if at >= 0 && ((at / 1_000_000) as usize) < SLOTS {
+            let slot = (at / 1_000_000) as usize;
+            per_slot[slot].0 += 1;
+            per_slot[slot].1 += f.payload.len();
+        }
+    }
+    let frames: Vec<usize> = per_slot.iter().map(|s| s.0).collect();
+    rows.row(&format!("{prefix}_frames_per_second_at_{kbps}kbps"), format!("{frames:?}"));
+    rows.row(&format!("{prefix}_bytes_per_second_at_{kbps}kbps"), format!("{:?}", per_slot.iter().map(|s| s.1).collect::<Vec<_>>()));
+    let min = frames.iter().copied().min().unwrap_or(0);
+    rows.check(check, min >= MIN_FRAMES_PER_SLOT, format!("frames in each second after the first frame's debt {frames:?}; every second needs at least {MIN_FRAMES_PER_SLOT} with 5 changes a second"));
+}
+
+/// The phase right after the noise above, on the same helper.
+fn low_rate_ordinary_content(rows: &mut Rows, screen: &mut Screen, h: &mut Helper) {
+    ordinary_steady(rows, h, screen, "ordinary", "low_rate_ordinary_content_is_steady", 400);
+}
+
+/// A key held when `shutdown` arrives (not `stop`) is let go of before the helper exits: a second helper is started, watches,
+/// holds key 38, is told to shut down, and the X server is asked what is down.
+fn held_across_shutdown(rows: &mut Rows, bin: &str, screen: &Screen) {
+    let mut h = Helper::spawn(bin, &x11_env());
+    h.wait_for(Duration::from_secs(5), |h| h.event("ready").is_some());
+    rows.check("shutdown_run_ready", h.event("ready").is_some(), "no ready");
+    h.send(json!({"op": "start", "display": 0, "maxKbps": 2000, "fps": 30, "window": 4, "maxWidth": 1280}));
+    h.wait_for(Duration::from_secs(10), |h| h.event("started").is_some());
+    rows.check("shutdown_run_started", h.event("started").is_some(), "no started");
+    h.send(json!({"op": "input", "kind": "keyDown", "code": 0, "flags": []}));
+    h.send(json!({"op": "input", "kind": "move", "x": 300, "y": 200}));
+    h.send(json!({"op": "input", "kind": "down", "button": "left", "x": 300, "y": 200, "clicks": 1}));
+    h.pump(Duration::from_millis(400));
+    let held = held_state(screen);
+    rows.check("held_before_shutdown", held == (true, true), format!("key38={} button1={}", held.0, held.1));
+    h.send(json!({"op": "shutdown"}));
+    let exited = wait_exit(&mut h, Duration::from_secs(4));
+    rows.check("shutdown_run_exit", exited, "the helper did not exit");
+    let held = held_state(screen);
+    rows.check("nothing_held_after_shutdown", held == (false, false), format!("key38={} button1={}", held.0, held.1));
 }
 
 /// (key 38 down, button 1 down), as the X server sees them.
@@ -649,4 +778,86 @@ fn stills(rows: &mut Rows, bin: &str) {
     h.send(json!({"op": "shutdown"}));
     let exited = wait_exit(&mut h, Duration::from_secs(4));
     rows.check("stills_exit_on_shutdown", exited, "the helper did not exit");
+}
+
+/// The same judgement on a helper that starts at 400 kbps with no noise before it.
+fn low_rate_fresh(rows: &mut Rows, bin: &str, screen: &mut Screen) {
+    let mut h = Helper::spawn(bin, &x11_env());
+    h.wait_for(Duration::from_secs(5), |h| h.event("ready").is_some());
+    h.send(json!({"op": "start", "display": 0, "maxKbps": 400, "fps": 30, "window": 4, "maxWidth": 1280}));
+    h.wait_for(Duration::from_secs(10), |h| h.event("started").is_some() && h.config().is_some() && h.frame_count() >= 1);
+    rows.check("fresh_run_started", h.event("started").is_some() && h.frame_count() >= 1, "no started or no first picture");
+    ordinary_steady(rows, &mut h, screen, "ordinary_fresh", "low_rate_ordinary_content_fresh_is_steady", 400);
+    h.send(json!({"op": "shutdown"}));
+    wait_exit(&mut h, Duration::from_secs(4));
+}
+
+/// The last decoded picture of a stream, as luma (ffmpeg decodes every frame; the last one is kept).
+fn decode_last_luma(frames: &[Vec<u8>], w: usize, h: usize) -> Option<Vec<u8>> {
+    let dir = std::env::temp_dir().join(format!("moss-screen-harness-stale-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let (file, raw) = (dir.join("all.h264"), dir.join("all.gray"));
+    std::fs::write(&file, frames.concat()).ok()?;
+    let ok = Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "h264", "-i"]).arg(&file).args(["-f", "rawvideo", "-pix_fmt", "gray"]).arg(&raw).status().map(|s| s.success()).unwrap_or(false);
+    let gray = std::fs::read(&raw).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dir);
+    (ok && gray.len() >= w * h && gray.len().is_multiple_of(w * h)).then(|| gray[gray.len() - w * h..].to_vec())
+}
+
+/// One change and then nothing: the viewer's last picture must be the last screen within 2 s after the debt of the frame before it is
+/// paid, also when that change met an encoder that was still paying it off (and skipped it). The screen is black, a helper starts at 400 kbps, a little noise is drawn and, as soon as
+/// its frame has gone out, the whole screen is filled white and left alone. The decoded last picture must be white (uniform and bright),
+/// not the dark one before it. The encoder's skip count (`busy` in the stats) is printed: the row means most when it is above 0.
+fn stale_picture(rows: &mut Rows, bin: &str, screen: &mut Screen) {
+    let busy = |h: &mut Helper| -> u64 {
+        h.events.retain(|e| e["ev"] != "stats");
+        h.send(json!({"op": "stats"}));
+        h.wait_for(Duration::from_secs(2), |h| h.events.iter().any(|e| e["ev"] == "stats"));
+        h.events.iter().rev().find(|e| e["ev"] == "stats").and_then(|e| e["busy"].as_u64()).unwrap_or(0)
+    };
+    screen.conn.change_window_attributes(screen.root, &ChangeWindowAttributesAux::new().background_pixel(0)).unwrap();
+    screen.conn.clear_area(false, screen.root, 0, 0, 0, 0).unwrap();
+    screen.conn.flush().unwrap();
+    let mut h = Helper::spawn(bin, &x11_env());
+    h.wait_for(Duration::from_secs(5), |h| h.event("ready").is_some());
+    h.send(json!({"op": "start", "display": 0, "maxKbps": 400, "fps": 30, "window": 4, "maxWidth": 1280}));
+    h.wait_for(Duration::from_secs(10), |h| h.event("started").is_some() && h.config().is_some() && h.frame_count() >= 1);
+    h.pump(Duration::from_millis(1500));
+    let busy_before = busy(&mut h);
+    // Noise over about half the screen, until a frame of at least 200 KB has gone out (as in the noise phase): its debt is what the white
+    // change meets.
+    let mut noise_bytes = 0;
+    for _ in 0..4 {
+        let n = h.frame_count();
+        screen.churn_once(60);
+        h.wait_for(Duration::from_secs(4), |h| h.frame_count() > n);
+        noise_bytes = h.frames.iter().rev().find(|f| f.kind == KIND_FRAME).map_or(0, |f| f.payload.len());
+        if noise_bytes >= 200_000 {
+            break;
+        }
+    }
+    // The change under test: the whole screen white, then nothing.
+    screen.conn.change_gc(screen.gc, &ChangeGCAux::new().foreground(0xffffff)).unwrap();
+    screen.conn.poly_fill_rectangle(screen.root, screen.gc, &[Rectangle { x: 0, y: 0, width: 1920, height: 1080 }]).unwrap();
+    screen.conn.flush().unwrap();
+    // 2 s after the noise frame's own debt (at the budget) is paid.
+    h.pump(Duration::from_secs_f64(noise_bytes as f64 * 8.0 / 400_000.0 + 2.0));
+    rows.row("stale_picture_noise_frame_bytes", noise_bytes);
+    let busy_after = busy(&mut h);
+    let skips = busy_after.saturating_sub(busy_before);
+    rows.row("stale_picture_encoder_skips", skips);
+    let payloads: Vec<Vec<u8>> = h.frames.iter().filter(|f| f.kind == KIND_FRAME).map(|f| f.payload.clone()).collect();
+    let last = decode_last_luma(&payloads, 1280, 720);
+    let (mean, spread) = last.as_ref().map_or((0.0, 255), |g| {
+        let mean = g.iter().map(|&b| u64::from(b)).sum::<u64>() as f64 / g.len() as f64;
+        (mean, g.iter().copied().max().unwrap_or(0) - g.iter().copied().min().unwrap_or(0))
+    });
+    rows.row("stale_picture_last_decoded_luma", format!("mean={mean:.1} spread={spread}"));
+    rows.check(
+        "stale_picture_last_decoded_is_the_last_screen",
+        skips >= 1 && last.is_some() && mean > 200.0 && spread < 24,
+        format!("encoder skips {skips} (the change must have been skipped at least once), mean luma {mean:.1}, spread {spread}"),
+    );
+    h.send(json!({"op": "shutdown"}));
+    wait_exit(&mut h, Duration::from_secs(4));
 }

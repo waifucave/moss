@@ -12,6 +12,10 @@ const NAMES: [&str; 4] = ["libopenh264.so.7", "libopenh264.so.8", "libopenh264.s
 pub const USAGE_CAMERA_VIDEO_REAL_TIME: i32 = 0;
 pub const USAGE_SCREEN_CONTENT_REAL_TIME: i32 = 1;
 pub const RC_BITRATE_MODE: i32 = 1;
+/// The rate control is paced by the pictures' timestamps (real time), not by the number of calls: a screen that changes a few times a
+/// second pays off the debt of a large frame in seconds, where RC_BITRATE_MODE would skip for as many calls as the debt needs at the
+/// configured frame rate.
+pub const RC_TIMESTAMP_MODE: i32 = 3;
 pub const VIDEO_FORMAT_I420: i32 = 23;
 pub const FRAME_TYPE_IDR: i32 = 1;
 pub const FRAME_TYPE_SKIP: i32 = 4;
@@ -160,7 +164,7 @@ pub fn open(width: u32, height: u32, kbps: u32, fps: u32) -> Result<Box<dyn H264
             width: width as i32,
             height: height as i32,
             bitrate: (kbps as i32).saturating_mul(1000),
-            rc_mode: RC_BITRATE_MODE,
+            rc_mode: RC_TIMESTAMP_MODE,
             max_frame_rate: fps.max(1) as f32,
         };
         last = unsafe { ((**enc).initialize)(enc, &p) };
@@ -272,6 +276,7 @@ mod tests {
         println!("abi CAMERA_VIDEO_REAL_TIME={USAGE_CAMERA_VIDEO_REAL_TIME}");
         println!("abi SCREEN_CONTENT_REAL_TIME={USAGE_SCREEN_CONTENT_REAL_TIME}");
         println!("abi RC_BITRATE_MODE={RC_BITRATE_MODE}");
+        println!("abi RC_TIMESTAMP_MODE={RC_TIMESTAMP_MODE}");
         println!("abi videoFormatI420={VIDEO_FORMAT_I420}");
         println!("abi videoFrameTypeIDR={FRAME_TYPE_IDR}");
         println!("abi videoFrameTypeSkip={FRAME_TYPE_SKIP}");
