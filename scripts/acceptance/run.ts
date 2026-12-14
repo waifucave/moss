@@ -163,7 +163,7 @@ import { DISTRUST, answerKeyFileFor, keepStateProblem, oldHalfRow, readState, se
 import { FAKE_ARTICLE_TEXT, FAKE_HIT_PATH, FAKE_PRIVATE_ADDRESS, FAKE_PRIVATE_SITE, FAKE_PUBLIC_SITE, FAKE_SEARCH_HIT, serveOutsideWorld, type OutsideWorld } from "./fake-exa";
 import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
 import { KeyHandover, sessionLockPid } from "./key-handover";
-import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP } from "./mount-step";
+import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP, MOUNT_WRITE_FG_STEP, MOUNT_WRITE_BG_STEP, MOUNT_WRITE_PROG_STEP, MOUNT_WRITE_TOOLS_STEP } from "./mount-step";
 import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_BOTH_RESTART_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_FOLDER_FORGET_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_LAST_STEPS, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
 import { CODE_ADAPTER_STEP, codeAdapterWrong, GEMINI_MODEL, GEMINI_REPLY, GOOGLE_PLUGIN, OAUTH_MODEL, OAUTH_PLUGIN, OAUTH_REPLY, OAUTH_SIGN_IN_STEP, OPENAI_REPLY, OPENAI_WIRE_PROVIDERS, openAiWireWrong, THIRD_PARTY_KEY, THIRD_PARTY_MODEL, THIRD_PARTY_MODEL_STEP, THIRD_PARTY_PLUGIN, THIRD_PARTY_REPLY } from "./code-adapter-step";
 import { placeModelsFixture, startFakeModels, type FakeModels } from "./fake-models";
@@ -5651,6 +5651,97 @@ async function computersRun(): Promise<void> {
       const all = fake!.requests.slice(from).flatMap((q) => [q.toolResult?.text, ...(q.toolResults ?? []).map((t) => t.text), q.afterResults]).filter((t): t is string => t !== undefined && t !== "").join("\n");
       return { r, all };
     };
+    // Lane MR1: each way a bot writes into the live folder, at fully automatic, Beta online. A row passes with what it saw and
+    // fails with the text the bot got; the bytes are read on Beta's disk (onBeta), never through the live folder.
+    const diskOf = (name: string): string => (existsSync(onBeta(name)) ? readFileSync(onBeta(name), "utf8") : "absent");
+    const writeSetup = async (): Promise<void> => {
+      await betaRunning();
+      await bothAt("automatic");
+      await toOwnFolder();
+    };
+    /** What the bot got, the tail: the mount's own trace lines removed, the last 600 characters (a refusal's reason comes last). */
+    const tail = (text: string): string => {
+      const t = text.split(/\r?\n/).filter((l) => !/^(moss-mount|mount) trace:/.test(l)).join("\n");
+      // The head 300 and the tail 400 (a refusal's reason comes last; Linux's result is a long list of sandbox paths between them).
+      return t.length <= 700 ? t : `${t.slice(0, 300)} … ${t.slice(-400)}`;
+    };
+    const gave = (r: Seen | undefined): string => (r === undefined ? "no result" : `${r.isError ? "error" : "ok"}: ${JSON.stringify(tail(r.text))}`);
+    /** One way of writing, two parts. Part 1 (fully automatic, no grant) only PRINTS what the bot got: it never fails the row (a known
+     *  product gap, lane MR2). Part 2 (the default level, the one card naming Beta answered yes) is asserted when `assertGrant`, else printed
+     *  too. Part 2 runs whatever part 1 said. */
+    const writeRow = async (kind: string, file: string, bytes: string, command: (f: string) => string, done: string, later: boolean, assertGrant: boolean, side?: (f: string, first: boolean) => Promise<string>): Promise<string> => {
+      await writeSetup();
+      const lines: string[] = [];
+      let broke: string | undefined;
+      // Part 1.
+      const f1 = `${file}-auto.txt`;
+      try {
+        const r = await callOn("Bash", { command: command(f1), description: `${kind} at fully automatic` });
+        if (r === undefined) throw new StepFail("no result");
+        const told = (r.text.includes("couldn't judge this command") && r.text.includes("so it ran without access to")) || /\d+ changes? through the live folder (was|were) refused/.test(r.text);
+        let landed = diskOf(f1) === bytes;
+        if (later && !told && !landed) landed = await until("the job's file on Beta's disk", 40_000, () => (diskOf(f1) === bytes ? true : undefined), 500).then(() => true, () => false);
+        const x = side === undefined ? "" : await side(f1, true);
+        if (landed) lines.push(`part 1 (fully automatic, Beta's reviewer can't judge): the write LANDED on Beta's disk; the bot got ${gave(r)}${x}`);
+        else if (told) lines.push(`part 1 (fully automatic, Beta's reviewer can't judge): not written; the bot got: ${gave(r)}${x}`);
+        else lines.push(`KNOWN GAP (MR2): part 1 (fully automatic, Beta's reviewer can't judge): not written, and the bot got no MOSS sentence: ${gave(r)}${x}`);
+      } catch (e) { lines.push(`part 1 (fully automatic): the call itself failed: ${why(e)}`); }
+      // Part 2.
+      const f2 = `${file}-grant.txt`;
+      let x2 = "";
+      try {
+        const m = await throughMount(command(f2), `${kind} with the grant given`);
+        const r = m.r;
+        if (later && diskOf(f2) !== bytes) await until("the job's file on Beta's disk", 60_000, () => (diskOf(f2) === bytes ? true : undefined), 500).catch(() => undefined);
+        x2 = side === undefined ? "" : await side(f2, false);
+        const got = diskOf(f2);
+        if (r !== undefined && !r.isError && r.text.includes(done) && got === bytes && m.cards === 1) lines.push(`part 2 (grant given, ${m.cards} card naming Beta answered yes): works, bytes on Beta's disk; the bot got ${gave(r)}${x2}`);
+        else {
+          const why2 = `${r === undefined || r.isError || !r.text.includes(done) ? "the command failed or was refused" : got !== bytes ? `the write did not land (Beta's disk holds ${JSON.stringify(got.slice(0, 60))})` : `${m.cards} cards naming Beta, not one`}; the bot got ${gave(r)}${x2}`;
+          if (assertGrant) broke = `part 2 (grant given): ${why2}`;
+          else lines.push(`KNOWN GAP (MR2): ${kind} with the grant given: ${why2}`);
+        }
+      } catch (e) { broke = `part 2 (grant given): ${why(e)}${x2}`; }
+      await bothAt("automatic");
+      if (broke !== undefined) fail([...lines, broke].join(" || "));
+      return lines.join(" || ");
+    };
+    await mstep(MOUNT_WRITE_FG_STEP, () =>
+      writeRow("a foreground command's write", "w-fg", "fg one\n", (f) => `printf 'fg one\\n' > home/Beta/project/${f} && echo done-fg`, "done-fg", false, true));
+    // The job's output and input are closed so the command returns while it lives on; it waits 8 s, then writes.
+    await mstep(MOUNT_WRITE_BG_STEP, () =>
+      writeRow("a background job's write", "w-bg", "bg one\n", (f) => `(sleep 8; printf 'bg one\\n' > home/Beta/project/${f}) >/dev/null 2>${f.replace(/\.txt$/, ".err")} </dev/null & echo started-bg`, "started-bg", true, false, async (f, first) => {
+        // The job's stderr, read from Alpha's own folder (the bot's scratch, where its shell stands) whether the row passes or fails.
+        if (first) await new Promise((r) => setTimeout(r, 10_000));
+        const own = ownFolder();
+        const file = own === undefined ? undefined : join(own, f.replace(/\.txt$/, ".err"));
+        const got = file === undefined || !existsSync(file) ? "no stderr file" : readFileSync(file, "utf8").trim() === "" ? "empty" : tail(readFileSync(file, "utf8"));
+        return ` [the job's stderr: ${JSON.stringify(got)}]`;
+      }));
+    await mstep(MOUNT_WRITE_PROG_STEP, () =>
+      writeRow("a program's write", "w-prog", "prog one\n", (f) => {
+        // The path is an argument (its own word in the command, as a command names a live folder's path), and perl opens and writes it itself.
+        const perl = `open(my $f, ">", $ARGV[0]) or die "open: $!\\n"; print $f "prog one\\n"; close($f) or die "close: $!\\n"; print "done-prog\\n";`;
+        return `/usr/bin/perl -e '${perl}' home/Beta/project/${f}`;
+      }, "done-prog", false, true));
+    await mstep(MOUNT_WRITE_TOOLS_STEP, async () => {
+      await writeSetup();
+      const point = livePoint();
+      if (point === undefined) fail("no home/Beta folder in the bot's scratch on Alpha");
+      const file = join(point!, "project", "w-tools.md");
+      const w = await toolAll("Write", { file_path: file, content: "tools one\n" });
+      const onDisk1 = diskOf("w-tools.md");
+      const e = await toolAll("Edit", { file_path: file, old_string: "tools one", new_string: "tools two" });
+      const onDisk2 = diskOf("w-tools.md");
+      const bad = [
+        w.r === undefined || w.r.isError ? `Write: ${JSON.stringify(tail(w.all || w.r?.text || "no result"))}` : undefined,
+        onDisk1 !== "tools one\n" ? `after the Write Beta's disk holds ${JSON.stringify(onDisk1.slice(0, 60))}` : undefined,
+        e.r === undefined || e.r.isError ? `Edit: ${JSON.stringify(tail(e.all || e.r?.text || "no result"))}` : undefined,
+        onDisk2 !== "tools two\n" ? `after the Edit Beta's disk holds ${JSON.stringify(onDisk2.slice(0, 60))}` : undefined,
+      ].filter((x): x is string => x !== undefined);
+      if (bad.length > 0) fail(bad.join("; "));
+      return "Write made home/Beta/project/w-tools.md and Edit changed it, each by the live folder's own path; both are on Beta's disk";
+    });
     let dropPoint: string | undefined;
     await mstep(MOUNT_DROP_STEP, async () => {
       await betaRunning();

@@ -5,7 +5,7 @@ import { CANVAS_STEPS } from "./canvas-step";
 import { MCP_APPS_STEPS } from "./mcp-apps-step";
 import { CANVAS_APP_STEPS } from "./canvas-app-step";
 import { COMPUTERS_LAST_STEPS, COMPUTERS_STEPS } from "./computers-step";
-import { MOUNT_STEPS } from "./mount-step";
+import { MOUNT_BASE_STEPS, MOUNT_WRITES_STEPS } from "./mount-step";
 import { UI_STEPS } from "./ui-steps";
 import { EXAMPLE_NOTES_STEP, EXAMPLE_WEATHER_STEP } from "./example-steps";
 import { BUNDLED_TOOLS_STEP } from "./bundled-tools-step";
@@ -164,7 +164,7 @@ export const FULL_STEPS = [
   // Lane XC's rows: two engines over the real link, a bot on one working on the other's files (the `computers` unit, computers-step.ts).
   ...COMPUTERS_STEPS,
   // Lanes MNL and MNM: the other computer's folder mounted in the bot's environment (the same unit, mount-step.ts).
-  ...MOUNT_STEPS,
+  ...MOUNT_BASE_STEPS,
   // The unit's last rows, which restart both engines (computers-step.ts), after the mount rows so none of theirs changes its number.
   ...COMPUTERS_LAST_STEPS,
   // The Office plugin (office-step.ts; the `office` unit): its Sheets panel, a save from the Files preview, an export, a bot's tool call.
@@ -176,6 +176,8 @@ export const FULL_STEPS = [
   // The Creative plugin (creative-step.ts; the `creative` unit): the Vector, PDF and Design panels.
   ...CREATIVE_STEPS,
   COLD_START_STEP,
+  // Lane MR1's live-folder write rows (the `computers` unit, mount-step.ts): here so no row before them changes its number.
+  ...MOUNT_WRITES_STEPS,
   IDLE_STEP,
 ] as const;
 
