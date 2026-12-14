@@ -672,6 +672,7 @@ jobs:
           workspaces: |
             native/link -> target
             native/mount -> target
+            native/screen/linux -> target
 
       - name: rpmbuild, for the rpm
         run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends rpm
@@ -730,6 +731,12 @@ jobs:
             test "$(cat $root/resources/daemon/install.json)" = '{"kind":"package"}'
             # The mount launcher: root's, 0755, and its AppArmor entry names exactly that path.
             test "$(stat -c '%a %U %G' $root/resources/daemon/moss-mount)" = "755 root root"
+            # The screen helper (x64 packages only, for now): root's, 0755, with its notices a plain 0644 file beside it.
+            if [ "${{ matrix.arch }}" = x64 ]; then
+              test "$(stat -c '%a %U %G' $root/resources/daemon/moss-screen)" = "755 root root"
+              test "$(stat -c '%a %U %G' $root/resources/daemon/moss-screen-THIRD-PARTY-NOTICES.txt)" = "644 root root"
+              echo "[screen] installed $root/resources/daemon/moss-screen: $(stat -c '%a %U %G' $root/resources/daemon/moss-screen), notices $(stat -c '%a %U %G' $root/resources/daemon/moss-screen-THIRD-PARTY-NOTICES.txt)"
+            fi
             # Every folder up its real path root's and writable by no one else (the runtime's requireRootOwnedStages).
             bash native/mount/ci/root-path.sh $root/resources/daemon/moss-mount || { echo "::error::the launcher's path is not root's alone"; exit 1; }
           done
@@ -907,6 +914,7 @@ jobs:
             dnf install -y -q /pkg/moss-code-'"$version"'.'"$rpmarch"'.rpm /pkg/moss-'"$version"'.'"$rpmarch"'.rpm
             test -x /opt/moss-code/moss-code && test -x /opt/moss/moss-app && test -x /opt/moss/resources/host/moss-host
             for root in /opt/moss-code /opt/moss; do test "$(stat -c "%a %U %G" $root/resources/daemon/moss-mount)" = "755 root root"; done
+            if [ "'"$rpmarch"'" = x86_64 ]; then for root in /opt/moss-code /opt/moss; do test "$(stat -c "%a %U %G" $root/resources/daemon/moss-screen)" = "755 root root"; test "$(stat -c "%a %U %G" $root/resources/daemon/moss-screen-THIRD-PARTY-NOTICES.txt)" = "644 root root"; echo "[screen] fedora installed $root/resources/daemon/moss-screen 755 root root, notices 644 root root"; done; fi
             for root in /opt/moss-code /opt/moss; do d=$(dirname "$(readlink -f $root/resources/daemon/moss-mount)"); while :; do s=$(stat -c "%U %a" "$d"); echo "mount path: $d $s"; { [ "${s%% *}" = root ] && [ $(( 0${s##* } & 022 )) = 0 ]; } || { echo "$d is not root alone: $s"; exit 1; }; [ "$d" = / ] && break; d=$(dirname "$d"); done; done
             for root in /opt/moss-code /opt/moss; do $root/resources/daemon/moss-mount --bwrap-paths | grep -qx /usr/bin/bwrap; done
             bash /rel/host-identity-check.sh rpm-host /opt/moss-code/moss-code /opt/moss/resources/host/moss-host

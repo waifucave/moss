@@ -47,6 +47,9 @@ extraResources:
       - moss-plugin-bun.exe
       - moss-process-holder
       - moss-mount
+      # Linux x64: the screen helper (native/screen/linux, X11) and its third-party notices, beside the daemon.
+      - moss-screen
+      - moss-screen-THIRD-PARTY-NOTICES.txt
       # macOS: the screen helper's app, a folder (a pattern with a dot in it is not widened to a folder's contents by itself).
       - "MOSS Screen.app/**/*"
       # Windows: the cross-computer mount helper, and WinFsp's own installer, unmodified (sandbox setup installs it;
