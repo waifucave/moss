@@ -154,7 +154,7 @@ export function refusalDoors(): Door[] {
   return out;
 }
 
-interface Run { marker: boolean; timedOut: boolean; stdout: string; stderr: string; code: number | null; error?: string }
+export interface Run { marker: boolean; timedOut: boolean; stdout: string; stderr: string; code: number | null; error?: string }
 
 function runBinary(file: string, args: string[], cwd: string, env: Record<string, string>, mark: string, timeoutMs = 10_000): Promise<Run> {
   return new Promise((resolve) => {
@@ -173,6 +173,9 @@ function runBinary(file: string, args: string[], cwd: string, env: Record<string
     });
   });
 }
+
+export function judgeSweepRun(_label: string, _r: Run, _nonce: string): { failure?: string; slow?: true } { throw new Error("not written yet"); }
+export async function retrySlowProbes(_slow: { label: string; again: () => Promise<Run> }[], _nonce: string): Promise<{ failures: string[]; lines: string[] }> { throw new Error("not written yet"); }
 
 function baseEnv(dir: string, mark: string): Record<string, string> {
   // No HOME: macOS refuses one that isn't the account's own (and takes the account's home from the password database
