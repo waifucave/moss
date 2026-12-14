@@ -97,8 +97,9 @@ export interface PoolMember {
 
 /** The escape account, beside the pool (the controller's ruling: an approved escape gets the network, as the spec and
  *  the Mac give it): `moss-sb-<6hex>-e`, installed `--network-open` (srt-win patch 0003: its filter blocks only the
- *  cloud metadata address). Only a command the person approved to leave the sandbox runs as it (`FencedRun.network`);
- *  every other control of the sandbox is the same as the pool's. */
+ *  cloud metadata address). Nothing runs as it now: a command the person approved to leave the sandbox runs as the person,
+ *  not as this account. Its setup step is still here; taking it out is for a later change. Every other control of the
+ *  sandbox is the same as the pool's. */
 export function escapeMember(ownerSid: string): PoolMember {
   const principal = poolPrincipalName(ownerSid, "e");
   return { principal, sublayer: poolSublayerGuid(ownerSid, principal), network: true };

@@ -666,8 +666,9 @@ export interface WinFencedDeps {
   /** How long, and how often, an account's remade generation is watched for after its reset was asked (its stamps come off when it appears). */
   resetWatchMs?: number;
   resetPollMs?: number;
-  /** Writes an existing file whole and flushes it to disk (the pool's `.used` record, the reap requests), off the event loop; false when it can't (nothing is then promised). */
-  writeFile(path: string, text: string): Promise<boolean>;
+  /** Writes an existing file whole, off the event loop; false when it can't (nothing is then promised). With `flush` it is also flushed to disk before it returns (the pool's
+   *  `.used` record); without, it is not (the reap requests: the reap task reads one right after it is written, and the engine's start writes a fresh request for every account). */
+  writeFile(path: string, text: string, flush: boolean): Promise<boolean>;
   /** How long a command waits for a free, reset principal before it is refused, and how often it looks. */
   readonly leaseTimeoutMs?: number;
   readonly leasePollMs?: number;
@@ -745,11 +746,11 @@ export function windowsDeps(mossHome: string, o: { ownerSid: string | null; prog
     },
     readFile: (p) => { try { return readFileSync(p, "utf8"); } catch { return null; } },
     // `r+`: the file must already be there (setup made it; the owner can't make one in that folder).
-    // The write and the flush to disk (FlushFileBuffers, 0.2-1.8 s on a busy machine) run on the runtime's work pool: the event loop is never held for them.
-    writeFile: async (p, text) => {
+    // The write and the flush to disk (FlushFileBuffers, 0.2-1.8 s on a busy machine; only when `flush`) run on the runtime's work pool: the event loop is never held for them.
+    writeFile: async (p, text, flush) => {
       let handle: Awaited<ReturnType<typeof openAsync>> | null = null;
       let ok = false;
-      try { handle = await openAsync(p, "r+"); await handle.truncate(0); await handle.write(text, 0); await handle.sync(); ok = true; } catch { /* false below */ }
+      try { handle = await openAsync(p, "r+"); await handle.truncate(0); await handle.write(text, 0); if (flush) await handle.sync(); ok = true; } catch { /* false below */ }
       try { await handle?.close(); } catch { ok = false; }
       return ok;
     },
@@ -2991,7 +2992,7 @@ export async function leasePoolAccount(deps: WinFencedDeps, leases: LeaseStore, 
       // The record is written and flushed (off the event loop) while the member's lock is held; the lease is handed out only after the flush is done.
       const flushAt = Date.now();
       let marked = false;
-      if (isFreshGeneration(gen, deps.readFile(files.used))) { try { marked = await deps.writeFile(files.used, gen!.trim()); } catch { marked = false; } }
+      if (isFreshGeneration(gen, deps.readFile(files.used))) { try { marked = await deps.writeFile(files.used, gen!.trim(), true); } catch { marked = false; } }
       if (marked) {
         const flushMs = Date.now() - flushAt;
         let released = false;
