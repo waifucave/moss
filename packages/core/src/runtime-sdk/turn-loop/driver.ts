@@ -83,7 +83,7 @@ import { TreeRouter, bashFailed, elsewhereHint, treeBashFailed, type TreeRoute, 
 import type { TreeToolResult, TreeTools } from "../../tree/tools";
 import { mintHereJudge, type HereJudge, type HereJudgeOp } from "../../tree/here-judge";
 import type { ShellGrantWatch } from "../../approvals/shell-grant-watch";
-import { blocking, count } from "../../loop-watch";
+import { blocking, count, during } from "../../loop-watch";
 
 /** The runtime's built-in tools a bot's session is offered (spec §6.7). The runtime's own `SendMessage`, `ListAgents`,
  *  `TaskStop` and `Agent` are not: the core's take those names. Nor are `Skill` and `ToolSearch` (retired for
@@ -1942,7 +1942,7 @@ export class BotSessionDriver implements SessionDriver {
     // The tasks the state says run were the last runtime's: they went with it (an engine that stopped or crashed, a reopen).
     this.#tasksCutOff();
     const state = this.#readState();
-    const resume = await this.#hasTranscript(state.backendSessionId);
+    const resume = await during("bot runtime: transcript check", () => this.#hasTranscript(state.backendSessionId));
     const all = this.#mcpServers();
     const refused = new Set<string>();
     const merged = mergedServers(all, (r, holder) => {
@@ -2038,7 +2038,7 @@ export class BotSessionDriver implements SessionDriver {
     // routine have their own ids, `sessions/ids.ts`), joined by an outer stage before each command's bubblewrap. `lease` is this open's hold on
     // it (taken now: the numbers go into the options now): it goes to the runtime this open starts (below), whose process exit gives it back, or is
     // given back by `#ensureOpen` when this open settles with no runtime process. None made leaves the settings as they are.
-    const joined = lease === undefined ? undefined : await this.#d.localNetwork?.open(ctx.sessionId, lease);
+    const joined = lease === undefined ? undefined : await during("bot runtime: network namespace", async () => this.#d.localNetwork?.open(ctx.sessionId, lease));
     // `stop()` may have run while the namespace was being made (it finds no runtime yet): no runtime opens after the stop. This releases nothing: the
     // lease is given back by `#ensureOpen` when this open settles.
     if (this.#stopped) throw new Error("the session was stopped while its runtime was starting");
@@ -2096,11 +2096,11 @@ export class BotSessionDriver implements SessionDriver {
       };
     }
     // Through the guarded fill (`fillProvider`): the provider sets the model's own keys and nothing else.
-    if (testProvider === undefined && this.#d.provider !== undefined) await fillProvider({ provider: (m, o) => this.#d.provider!(m, o, ctx) }, options);
+    if (testProvider === undefined && this.#d.provider !== undefined) await during("bot runtime: provider fill", () => fillProvider({ provider: (m, o) => this.#d.provider!(m, o, ctx) }, options));
     // `stop()` may have run during the wait above (it finds no runtime yet): no runtime starts after it. The namespace is still held (it is let
     // go only after this open has settled), and nothing was started on it.
     if (this.#stopped) throw new Error("the session was stopped while its runtime was starting");
-    const q = (this.#d.query ?? sdkQuery)({ prompt: queue, options });
+    const q = blocking("bot runtime: query start", () => (this.#d.query ?? sdkQuery)({ prompt: queue, options }));
     this.#generation += 1;
     let claimed = 0;
     const projector = createProjector({
@@ -2421,11 +2421,23 @@ export class BotSessionDriver implements SessionDriver {
       }
     }
     if (open && !this.#rebuild && !coldCache && !sandboxChanged && !personChanged && !modelChanged && !serversChanged && !catalogChanged && !instructionsChanged) return this.#inc!;
-    if (sandboxChanged) this.#log(`bot driver ${this.#ctx.sessionId}: reopening: sandbox changed (${sandboxChangeSummary(this.#builtSandboxJson, settings)})`);
-    if (personChanged) this.#log(`bot driver ${this.#ctx.sessionId}: reopening: the person's read rules changed`);
-    if (modelChanged) this.#log(`bot driver ${this.#ctx.sessionId}: reopening: model changed`);
-    if (catalogChanged) this.#log(`bot driver ${this.#ctx.sessionId}: reopening: its provider ${this.#builtCatalog?.provider} changed in the model plugins`);
-    if (instructionsChanged) this.#log(`bot driver ${this.#ctx.sessionId}: reopening: its instructions changed`);
+    // How many reopens a turn pays for, and why (the engine's totals line): one count each, fixed names, never a path or a key.
+    const first = !open && this.#generation === 0;
+    count(first ? "bot runtime opened" : "bot runtime reopened");
+    if (!open) {
+      // A first open is no reopen; a runtime that was open before and is not now (stopped, released, ended) says so.
+      if (first) this.#log(`bot driver ${this.#ctx.sessionId}: opening`);
+      else { count("bot runtime reopen: it was not running"); this.#log(`bot driver ${this.#ctx.sessionId}: reopening: its runtime was not running`); }
+    } else {
+      if (this.#rebuild) { count("bot runtime reopen: rebuilt after a compaction"); this.#log(`bot driver ${this.#ctx.sessionId}: reopening: rebuilt after a compaction`); }
+      if (coldCache) { count("bot runtime reopen: the cache is cold"); this.#log(`bot driver ${this.#ctx.sessionId}: reopening: the cache is cold`); }
+    }
+    if (sandboxChanged) { count("bot runtime reopen: sandbox changed"); this.#log(`bot driver ${this.#ctx.sessionId}: reopening: sandbox changed (${sandboxChangeSummary(this.#builtSandboxJson, settings)})`); }
+    if (personChanged) { count("bot runtime reopen: read rules changed"); this.#log(`bot driver ${this.#ctx.sessionId}: reopening: the person's read rules changed`); }
+    if (modelChanged) { count("bot runtime reopen: model changed"); this.#log(`bot driver ${this.#ctx.sessionId}: reopening: model changed`); }
+    if (serversChanged) count("bot runtime reopen: MCP servers changed");
+    if (catalogChanged) { count("bot runtime reopen: provider changed"); this.#log(`bot driver ${this.#ctx.sessionId}: reopening: its provider ${this.#builtCatalog?.provider} changed in the model plugins`); }
+    if (instructionsChanged) { count("bot runtime reopen: instructions changed"); this.#log(`bot driver ${this.#ctx.sessionId}: reopening: its instructions changed`); }
     // A rebuild resumes the transcript under the new prompt; the old runtime ends first (one engine per transcript).
     if (this.#inc !== undefined) await this.#closeIncarnation(this.#inc, "reopen");
     // The hold on the session's network namespace is taken when the namespace is opened, and given back by the runtime it was made for, when its
@@ -2499,15 +2511,15 @@ export class BotSessionDriver implements SessionDriver {
     // What was pushed and not taken is cleared first: a closed queue's waiting pushes would still run, after the host had
     // them back.
     const t = this.#turn;
-    if (t !== undefined && t.inc === inc) await this.#clearPushes(inc, t);
+    if (t !== undefined && t.inc === inc) await during("bot runtime: close, clear pushes", () => this.#clearPushes(inc, t));
     if (!inc.queue.closed) inc.queue.close();
     const grace = this.#d.stopGraceMs ?? 10_000;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([inc.pump, new Promise<void>((r) => { timer = setTimeout(r, grace); })]);
+    await during("bot runtime: close, wait for its loop", () => Promise.race([inc.pump, new Promise<void>((r) => { timer = setTimeout(r, grace); })]));
     if (timer !== undefined) clearTimeout(timer);
     if (!inc.closed) {
       inc.abort.abort();
-      await Promise.race([inc.pump, new Promise<void>((r) => setTimeout(r, 1_000))]);
+      await during("bot runtime: close, abort leg", () => Promise.race([inc.pump, new Promise<void>((r) => setTimeout(r, 1_000))]));
     }
     if (this.#inc === inc) this.#inc = undefined;
     // Its runtime is gone, and its background tasks with it.
