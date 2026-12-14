@@ -5,7 +5,7 @@ import { appendFile, mkdir, readFile, rename, rm, stat, writeFile, open } from "
 import { join } from "node:path";
 import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
 import { baseName, extOf } from "../shared/apps";
-import { BACKUP_FILE, BACKUP_META, exportExists, exportFormat, isAddable, LIBRARY, looksLikeExport, magicOf, NOTICE_FILE, RAW_NOTE, type BackupInfo } from "../shared/library";
+import { BACKUP_FILE, BACKUP_META, exportExists, HELD_FILE, exportFormat, isAddable, LIBRARY, looksLikeExport, magicOf, NOTICE_FILE, RAW_NOTE, type BackupInfo } from "../shared/library";
 import type { PanelState, ToPanel } from "../shared/wire";
 import { readWhole, writeDocument, type FileCalls } from "./files";
 import type { Frame, Frames } from "./frames";
@@ -23,8 +23,23 @@ export class BackupStore {
     return this.dir;
   }
 
+  /** Whether a failed restore holds the kept backup (it survives a close of the panel and a restart of the app). */
+  async held(): Promise<boolean> {
+    if (this.dir === undefined) return false;
+    return (await stat(join(this.dir, HELD_FILE)).catch(() => null)) !== null;
+  }
+
+  async hold(on: boolean): Promise<void> {
+    const dir = this.#need();
+    if (on) {
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, HELD_FILE), JSON.stringify({ since: this.now() }));
+    } else await rm(join(dir, HELD_FILE), { force: true });
+  }
+
   async begin(total: number, photos?: number): Promise<void> {
     const dir = this.#need();
+    if (await this.held()) throw new Error("the kept backup is held until the library is restored again: nothing is written over it");
     if (!Number.isSafeInteger(total) || total < 1) throw new Error("the backup is empty");
     await mkdir(dir, { recursive: true });
     const tmp = join(dir, `${BACKUP_FILE}.part`);
@@ -74,12 +89,13 @@ export class BackupStore {
   }
 
   /** The kept backup: its size is the file's own, its time and photo count the record's. */
-  async info(): Promise<(BackupInfo & { exists: true }) | { exists: false }> {
-    if (this.dir === undefined) return { exists: false };
+  async info(): Promise<(BackupInfo & { exists: true; held: boolean }) | { exists: false; held: boolean }> {
+    if (this.dir === undefined) return { exists: false, held: false };
+    const held = await this.held();
     const st = await stat(join(this.dir, BACKUP_FILE)).catch(() => null);
-    if (st === null || !st.isFile() || st.size === 0) return { exists: false };
+    if (st === null || !st.isFile() || st.size === 0) return { exists: false, held };
     const meta = JSON.parse(await readFile(join(this.dir, BACKUP_META), "utf8").catch(() => "{}")) as Partial<BackupInfo>;
-    return { exists: true, bytes: st.size, at: typeof meta.at === "number" ? meta.at : Math.round(st.mtimeMs), ...(typeof meta.photos === "number" ? { photos: meta.photos } : {}) };
+    return { exists: true, held, bytes: st.size, at: typeof meta.at === "number" ? meta.at : Math.round(st.mtimeMs), ...(typeof meta.photos === "number" ? { photos: meta.photos } : {}) };
   }
 
   async read(offset: number, length: number): Promise<Uint8Array> {
@@ -122,6 +138,9 @@ export async function serveLibrary(store: BackupStore, m: { op?: unknown } & Rec
       return { msg: { ok: true }, bytes: await store.read(Number(m.offset), Math.min(Number(m.length), 16 * 1024 * 1024)) };
     case "backup-info":
       return { msg: await store.info() };
+    case "backup-hold":
+      await store.hold(m.on === true);
+      return { msg: { ok: true } };
     case "notice":
       if (m.mark === true) {
         await store.markNotice();
@@ -184,7 +203,7 @@ const when = (at: number): string => new Date(at).toISOString().replace(/\.\d+Z$
 /** The library's state in a few short lines. */
 export async function libraryStatus(d: LibraryDeps): Promise<string> {
   const downloaded = await d.downloads.status(LIBRARY.id).then((s) => s.state, (e) => `unknown (${message(e)})`);
-  const disk = await d.store.info().catch(() => ({ exists: false as const }));
+  const disk = await d.store.info().catch(() => ({ exists: false as const, held: false }));
   const lines = [`${LIBRARY.title}: ${LIBRARY.editor} ${LIBRARY.version}, editor ${downloaded === "ready" ? "downloaded" : downloaded === "absent" ? "not downloaded yet" : downloaded}`];
   const frames = d.frames.list(LIBRARY.id);
   if (frames.length === 0) lines.push("panel: not open");

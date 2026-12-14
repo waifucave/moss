@@ -195,7 +195,7 @@ export class LibraryController {
           return;
         }
         this.#channel = ch;
-        ch.on((msg, bytes, reply) => void this.#serve(msg as ToPanel, bytes, reply));
+        ch.on((msg, bytes, reply) => this.#serve(msg as ToPanel, bytes, reply));
         ch.onClose(() => {
           if (this.#channel === ch) this.#channel = undefined;
           if (!this.#disposed) setTimeout(() => void this.#connect(), this.#o.reconnectMs ?? 2000);
@@ -229,11 +229,23 @@ export class LibraryController {
 
   // ---- the backup: read at open, written after a change ----
 
-  async #info(): Promise<BackupInfo | undefined> {
+  async #info(): Promise<{ held: boolean; backup?: BackupInfo }> {
     const ch = this.#channel;
-    if (ch === undefined) return undefined;
-    const r = (await ch.request({ op: "backup-info" })).msg as { exists?: unknown; bytes?: unknown; at?: unknown; photos?: unknown } | null;
-    return r?.exists === true && typeof r.bytes === "number" ? { bytes: r.bytes, at: typeof r.at === "number" ? r.at : 0, ...(typeof r.photos === "number" ? { photos: r.photos } : {}) } : undefined;
+    if (ch === undefined) return { held: false };
+    const r = (await ch.request({ op: "backup-info" })).msg as { exists?: unknown; held?: unknown; bytes?: unknown; at?: unknown; photos?: unknown } | null;
+    const held = r?.held === true;
+    return r?.exists === true && typeof r.bytes === "number" ? { held, backup: { bytes: r.bytes, at: typeof r.at === "number" ? r.at : 0, ...(typeof r.photos === "number" ? { photos: r.photos } : {}) } } : { held };
+  }
+
+  /** The hold on the kept backup (kept by the host half, so it outlasts this panel and this run of the app). */
+  async #hold(on: boolean): Promise<void> {
+    await this.#channel?.request({ op: "backup-hold", on }).catch(() => undefined);
+  }
+
+  /** The editor answers only while its document shows: a frame opened hidden waits for it. */
+  async #visible(): Promise<void> {
+    const doc = this.#o.doc ?? (typeof document === "undefined" ? undefined : document);
+    while (doc?.hidden === true && !this.#disposed) await new Promise((r) => setTimeout(r, 250));
   }
 
   async #waitChannel(ms = 20_000): Promise<Channel> {
@@ -267,29 +279,38 @@ export class LibraryController {
     const guard = this.#o.guard ?? (typeof sessionStorage === "undefined" ? undefined : sessionStorage);
     try {
       await this.#waitChannel();
-      const info = await this.#info();
-      if (info !== undefined) this.#lib({ backup: "saved", backupBytes: info.bytes, backupAt: info.at });
-      const fresh = info !== undefined && (await this.#o.editor.isNew());
-      if (guard?.getItem(GUARD_KEY) !== null && guard?.getItem(GUARD_KEY) !== undefined) {
-        // This document is the one after a restore at open: it is the person's library when the editor didn't just make it.
-        guard.removeItem(GUARD_KEY);
-        if (fresh) throw new Error("the editor still made a new library after the restore");
-      } else if (fresh && info !== undefined) {
+      await this.#visible();
+      const { held, backup } = await this.#info();
+      if (backup !== undefined) this.#lib({ backup: held ? "held" : "saved", backupBytes: backup.bytes, backupAt: backup.at });
+      const fresh = backup !== undefined && (await this.#o.editor.isNew());
+      const flag = guard?.getItem(GUARD_KEY) ?? null;
+      guard?.removeItem(GUARD_KEY);
+      if (flag === "1" && fresh) {
+        // The document after a restore at open: the editor still made a new library, so the restore did not take (and none is tried again).
+        throw new Error("the editor still made a new library after the restore");
+      } else if (fresh && backup !== undefined && flag !== "1") {
+        // A library the editor just made, with a backup kept: it is brought back, whether or not an earlier try failed (a held backup is retried).
         this.#lib({ restore: "running" });
         this.#update({ busy: "Bringing your library back…" });
-        const bytes = await this.#readBackup(info.bytes);
+        const bytes = await this.#readBackup(backup.bytes);
         if (magicOf(bytes) !== "zip") throw new Error("the kept backup isn't a zip file");
         guard?.setItem(GUARD_KEY, "1");
         await this.#o.editor.restore(bytes, { answerConfirm: true });
         // The editor reloads this frame; nothing goes on from here but the wait.
         await new Promise((r) => setTimeout(r, this.#o.reloadWaitMs ?? 30_000));
         throw new Error("the editor did not reload after the restore");
+      } else if (held && !(flag === "1" || flag === "manual")) {
+        // An earlier restore failed and this library is not the backed-up one: the hold stays until a restore is confirmed.
+        throw new Error("an earlier restore did not work, and this library is not the one that was backed up");
       }
+      // The library is the person's (or there is nothing to bring back): the hold, if any, ends here, and changes are backed up again.
+      if (held) await this.#hold(false);
       this.#mayWrite = true;
-      this.#lib({ restore: "none" });
+      this.#lib({ restore: "none", ...(held ? { backup: "saved" as const } : {}) });
     } catch (e) {
       guard?.removeItem(GUARD_KEY);
       const why = restoreFailed(message(e));
+      await this.#hold(true);
       this.#lib({ restore: "failed", restoreError: why, backup: this.view.library.backup === "none" ? "none" : "held" });
       this.#update({ note: { text: `${why} ${HELD_NOTE}`, error: true } });
     } finally {
@@ -362,7 +383,8 @@ export class LibraryController {
   async #serve(m: ToPanel, bytes: Uint8Array | undefined, reply: ((msg: unknown, bytes?: Uint8Array) => Promise<void>) & { fail?(t: string): Promise<void> } | undefined): Promise<void> {
     if (reply === undefined) return;
     const e = this.#o.editor;
-    try {
+    // An error thrown here is the channel's to answer: the tool is told it in plain words, not left to time out.
+    {
       switch (m.op) {
         case "lib-add": {
           if (bytes === undefined) throw new Error("no photo came with the add");
@@ -392,19 +414,20 @@ export class LibraryController {
         default:
           return;
       }
-    } catch (err) {
-      await (reply.fail ?? ((t: string) => reply({ error: t })))(message(err));
     }
   }
 
   /** A restore the person asked for or a bot's (after its card): the same editor restore; the frame reloads after it. */
   async #restoreFrom(bytes: Uint8Array, answerConfirm: boolean): Promise<void> {
     this.#lib({ restore: "running" });
+    const guard = this.#o.guard ?? (typeof sessionStorage === "undefined" ? undefined : sessionStorage);
     try {
+      // Whether the restore really happened is for the document after the reload to say (the person may answer no to the editor's own
+      // question): this flag only tells it a restore was tried.
+      guard?.setItem(GUARD_KEY, "manual");
       await this.#o.editor.restore(bytes, { answerConfirm });
-      // The restored library is the person's: its changes are backed up again from here on (the page reloads first).
-      this.#mayWrite = true;
     } catch (e) {
+      guard?.removeItem(GUARD_KEY);
       this.#lib({ restore: "failed", restoreError: restoreFailed(message(e)) });
       throw e;
     }

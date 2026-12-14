@@ -1198,7 +1198,9 @@ export async function creativeLibraryRestartStep(ctx: ExampleCtx): Promise<strin
       const t = await libStatus(ctx);
       return /backed up: yes, \d+ bytes/.test(t) && !/backup: being written/.test(t) ? t : undefined;
     });
-    await sleep(8_000);
+    // Closed, so no write can follow (a closed panel has no timer); the file read now is the one kept through the restart.
+    await closePanel(ctx, PHOTOS);
+    await sleep(2_000);
     const before = bytesOf(backupFile(ctx));
     if (magic(before) !== "zip") fail(`the kept backup starts ${Array.from(before.subarray(0, 4)).join(",")}`);
     out(`library before_restart backup_bytes=${before.length} sha=${sha(before)}`);
@@ -1228,6 +1230,9 @@ export async function creativeLibraryBrokenStep(ctx: ExampleCtx): Promise<string
     const session = run.session ?? fail("no coding session");
     const restart = ctx.restartApp ?? fail("this run's app can't be restarted");
     const junk = new TextEncoder().encode("this is not a zip file, only some text");
+    // The panel from the row before is closed first: no write of its own can replace the file before the app is quit.
+    await closePanel(ctx, PHOTOS);
+    await sleep(2_000);
     writeFileSync(backupFile(ctx), junk);
     await restart();
     await toCodingSession(ctx.cdp, session, (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms));

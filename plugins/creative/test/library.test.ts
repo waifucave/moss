@@ -8,10 +8,11 @@ import { StandIns } from "../client/light";
 import { GUARD_KEY } from "../client/library";
 import { BackupStore } from "../host/library";
 import { BACKUP_FILE, BACKUP_META, BACKUP_PIECE, exportExists, exportFormat, isAddable, LIBRARY, LIBRARY_NOTICE, looksLikeExport, magicOf } from "../shared/library";
-import { FakeLight, fakeZip, libraryWorld, live, padZip, sleep, tmpDir } from "./library-world";
+import { cleanTmp, FakeLight, fakeZip, libraryWorld, live, padZip, sleep, tmpDir } from "./library-world";
 
 afterEach(() => {
   for (const c of live.splice(0)) c.dispose();
+  cleanTmp();
 });
 
 const enc = new TextEncoder();
@@ -55,7 +56,7 @@ describe("the backup store keeps one whole file", () => {
     expect(existsSync(join(dir, BACKUP_FILE))).toBe(false);
     expect(await store.end()).toEqual({ bytes: 25, at: 1234, photos: 1 });
     expect(Array.from(readFileSync(join(dir, BACKUP_FILE)))).toEqual(Array.from(whole));
-    expect(await store.info()).toEqual({ exists: true, bytes: 25, at: 1234, photos: 1 });
+    expect(await store.info()).toEqual({ exists: true, held: false, bytes: 25, at: 1234, photos: 1 });
     expect(await store.read(10, 5)).toEqual(whole.subarray(10, 15));
     expect(existsSync(join(dir, `${BACKUP_FILE}.part`))).toBe(false);
   });
@@ -84,7 +85,7 @@ describe("the backup store keeps one whole file", () => {
 
   test("with no data folder it says so, and the sentence is marked once", async () => {
     await expect(new BackupStore(undefined).begin(10)).rejects.toThrow("no data folder");
-    expect(await new BackupStore(undefined).info()).toEqual({ exists: false });
+    expect(await new BackupStore(undefined).info()).toEqual({ exists: false, held: false });
     const store = new BackupStore(tmpDir());
     expect(await store.noticeSeen()).toBe(false);
     await store.markNotice();
@@ -333,6 +334,97 @@ describe("a restore at open", () => {
   });
 });
 
+describe("a failed restore holds the kept backup, durably", () => {
+  const keep = (dir: string) => {
+    mkdirSync(dir, { recursive: true });
+    const bytes = fakeZip([{ id: 1, fileName: "kept.jpg" }], 80);
+    writeFileSync(join(dir, BACKUP_FILE), bytes);
+    return bytes;
+  };
+
+  test("the store refuses a write while it is held and writes again when the hold ends", async () => {
+    const dir = tmpDir();
+    const store = new BackupStore(dir);
+    await store.hold(true);
+    await expect(store.begin(20)).rejects.toThrow("held until the library is restored again");
+    expect((await store.info()).held).toBe(true);
+    await store.hold(false);
+    await store.begin(20);
+    await store.piece(0, padZip(20));
+    expect((await store.end()).bytes).toBe(20);
+  });
+
+  test("after a failed restore the panel closed and opened again (the editor's library now exists) writes nothing over the kept file", async () => {
+    const dir = tmpDir();
+    const bytes = keep(dir);
+    const first = new FakeLight({ created: true });
+    first.failRestore = "that isn't a LightCraft backup";
+    const w1 = await libraryWorld({ dir, light: first, debounceMs: 20 });
+    expect(w1.ctl.view.library.restore).toBe("failed");
+    expect(await w1.store.held()).toBe(true);
+    w1.ctl.dispose();
+    // The same app run, the panel opened again: the editor's library exists (it is the sample-only one), so no restore is tried.
+    const second = new FakeLight({ created: false });
+    const w2 = await libraryWorld({ dir, light: second, debounceMs: 20 });
+    expect(second.restores).toHaveLength(0);
+    expect(w2.ctl.view.library.restore).toBe("failed");
+    expect(w2.ctl.view.library.backup).toBe("held");
+    second.changed();
+    await sleep(250);
+    expect(second.backups).toBe(0);
+    expect(Array.from(readFileSync(join(dir, BACKUP_FILE)))).toEqual(Array.from(bytes));
+    expect((await w2.tool("LibraryStatus", {})).text).toContain("restore: FAILED");
+    // The host half refuses the write too, whatever a panel asks.
+    await expect(w2.store.begin(10)).rejects.toThrow("held");
+  });
+
+  test("a library that is new again (the app was restarted) tries the restore again, and the document after a restore that took ends the hold", async () => {
+    const dir = tmpDir();
+    keep(dir);
+    const bad = new FakeLight({ created: true });
+    bad.failRestore = "no";
+    const w1 = await libraryWorld({ dir, light: bad });
+    w1.ctl.dispose();
+    const retry = new FakeLight({ created: true });
+    const w2 = await libraryWorld({ dir, light: retry });
+    expect(retry.restores).toHaveLength(1);
+    w2.ctl.dispose();
+    // The document the reload made: not new, the flag set by the restore at open.
+    const after = new FakeLight({ photos: [{ id: 1, fileName: "kept.jpg" }], created: false });
+    const w3 = await libraryWorld({ dir, light: after, guard: new Map([[GUARD_KEY, "1"]]), debounceMs: 20 });
+    expect(await w3.store.held()).toBe(false);
+    expect(w3.ctl.view.library.restore).toBe("none");
+    after.changed();
+    await sleep(250);
+    expect(w3.ctl.view.library.backup).toBe("saved");
+  });
+
+  test("the person's Restore… answered no starts nothing and lifts no hold; the real confirm() is the person's", async () => {
+    const dir = tmpDir();
+    keep(dir);
+    const light = new FakeLight({ created: true });
+    light.failRestore = "no";
+    const w = await libraryWorld({ dir, light, debounceMs: 20 });
+    expect(await w.store.held()).toBe(true);
+    light.failRestore = "the editor did not start the restore (its question was answered no)";
+    w.picks.open = { grants: [{ token: "t", name: "mine.zip", kind: "file", access: "read" }] };
+    const real = globalThis.fetch;
+    (globalThis as { fetch: unknown }).fetch = async () => new Response(fakeZip([{ id: 1, fileName: "x.jpg" }], 20) as unknown as BodyInit);
+    try {
+      await w.ctl.restorePicked();
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(light.restores.at(-1)!.answerConfirm).toBe(false);
+    expect(w.ctl.view.note).toMatchObject({ error: true });
+    expect(w.ctl.view.note?.text).toContain("answered no");
+    expect(await w.store.held()).toBe(true);
+    light.changed();
+    await sleep(250);
+    expect(light.backups).toBe(0);
+  });
+});
+
 describe("the bot's tools", () => {
   test("the read-only ones answer honestly with no panel or no editor, and start nothing", async () => {
     const none = await libraryWorld({ downloaded: false, waitReady: false });
@@ -406,6 +498,13 @@ describe("the bot's tools", () => {
     w.fs.store.set("home/me/junk.zip", enc.encode("not a zip"));
     expect((await w.tool("LibraryRestore", { path: "home/me/junk.zip" })).text).toContain("isn't a backup zip");
     expect(w.confirms).toHaveLength(2);
+  });
+
+  test("an error the editor raises reaches the tool as plain text, not a timeout", async () => {
+    const w = await libraryWorld({ light: new FakeLight({ created: false }) });
+    const r = await w.tool("LibraryInspect", { id: 999 });
+    expect(r.error).toBe(true);
+    expect(r.text).toContain("no such photo 999");
   });
 
   test("the editor's own backup and restore commands are not run by LibraryExecute", async () => {

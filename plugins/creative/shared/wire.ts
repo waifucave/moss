@@ -55,6 +55,8 @@ export type ToHost =
   | { op: "backup-end" }
   | { op: "backup-read"; offset: number; length: number }
   | { op: "backup-info" }
+  /** A restore at open failed (`on`) or the restored library is confirmed (off): no backup is written over the kept one while it is on. */
+  | { op: "backup-hold"; on: boolean }
   /** Whether the once-only sentence was shown before; `mark` records that it is being shown now. */
   | { op: "notice"; mark?: boolean };
 

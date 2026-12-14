@@ -2,7 +2,7 @@
 // host half (frames, backup store, tools) joined by a fake channel, and a disk.
 import { acceptChannels } from "@waifucave/moss-plugin-sdk";
 import { fakeApi, fakeFiles as fakeSdkFiles, fakeStreams } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LibraryController } from "../client/library";
@@ -17,7 +17,16 @@ import { disk } from "./world";
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-export const tmpDir = (): string => mkdtempSync(join(tmpdir(), "photo-library-test-"));
+const made: string[] = [];
+export const tmpDir = (): string => {
+  const d = mkdtempSync(join(tmpdir(), "photo-library-test-"));
+  made.push(d);
+  return d;
+};
+/** Removes the folders this run of the tests made (each by its own exact path). */
+export const cleanTmp = (): void => {
+  for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true });
+};
 
 /** A backup the fake writes: a zip's first bytes then the photos as JSON, padded to `size`. */
 export const fakeZip = (photos: PhotoRow[], size = 0): Uint8Array => {

@@ -10,9 +10,12 @@ import { servePanel } from "../host/index";
 import { Frames } from "../host/frames";
 import { LIBRARY, LIBRARY_NOTICE } from "../shared/library";
 import { disk } from "./world";
-import { FakeLight, tmpDir } from "./library-world";
+import { cleanTmp, FakeLight, tmpDir } from "./library-world";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  cleanTmp();
+});
 
 function api(status: DownloadStatus, store: BackupStore, o: { fetch?: () => Promise<{ base: string }>; calls?: { name: string; args: unknown }[] } = {}) {
   const streams = fakeStreams();

@@ -79,6 +79,8 @@ export const looksLikeExport = (ext: string, b: Uint8Array): boolean => b.length
 export const BACKUP_FILE = "library-backup.zip";
 export const BACKUP_META = "library-backup.json";
 export const NOTICE_FILE = "library-notice.json";
+/** Present while a restore at open has failed: no backup is written over the kept one until the library is brought back. */
+export const HELD_FILE = "library-held.json";
 /** The pieces a backup travels in between the panel and the host half (a channel message holds more; a piece keeps one small). */
 export const BACKUP_PIECE = 4 * 1024 * 1024;
 /** The quiet time after the last change before the backup is written. */

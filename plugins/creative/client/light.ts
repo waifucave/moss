@@ -423,6 +423,7 @@ export class LightEditor implements LightLike {
 
   async restore(bytes: Uint8Array, o: { answerConfirm: boolean }): Promise<void> {
     const s = this.o.standIns ?? standInsFor(this.#win);
+    const picked = s.used.pick;
     s.arm(bytes, o);
     try {
       await this.command("file.restoreLibrary", {}, 20_000);
@@ -430,6 +431,8 @@ export class LightEditor implements LightLike {
       s.disarm();
       throw e;
     }
+    // Both stand-ins let go with no file handed over: the editor's question was answered no (the person's own press), so nothing started.
+    if (!s.armed && s.used.pick === picked) throw new Error("the editor did not start the restore (its question was answered no)");
   }
 }
 
