@@ -170,9 +170,14 @@ function Providers(props: { setup: SetupRow | undefined; onNext: () => void; onS
   // The engine's setup state read with the rows: it asks the local servers (on demand), so one that answers is added.
   const [setup, setSetup] = useState<SetupRow | undefined>(props.setup);
   useEffect(() => setSetup(props.setup), [props.setup]);
+  // The newest `load` wins: an answer of an older call (one that started before a sign-in finished) never writes over the
+  // rows and setup of a newer one, and a guide that is gone writes nothing (its cleanup counts as the newest call).
+  const newest = useRef(0);
+  useEffect(() => () => { newest.current++; }, []);
   const load = (): void => {
-    void bridge().setupProviders().then((r) => setRows("waiting" in r ? "waiting" : r));
-    void bridge().setup().then((s) => { if (!("waiting" in s)) setSetup(s); });
+    const mine = ++newest.current;
+    void bridge().setupProviders().then((r) => { if (mine === newest.current) setRows("waiting" in r ? "waiting" : r); });
+    void bridge().setup().then((s) => { if (mine === newest.current && !("waiting" in s)) setSetup(s); });
   };
   useEffect(load, []);
   // A key or a sign-in finished elsewhere (the browser, MOSS Code): read the rows again.

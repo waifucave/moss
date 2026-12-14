@@ -12,6 +12,7 @@ import type { ModelListing, PluginAuthView, PluginSummary, PointView, SetupState
 import { SAFE_MODE_PLUGINS } from "./ui/model";
 import type { KeyTarget } from "./ui/tree-calls";
 import { textIn } from "./ui/strings";
+import { CLIENT_ERR, RpcCallError } from "./protocol/client";
 
 export interface PageClient {
   request<T = unknown>(method: string, params?: unknown, timeoutMs?: number): Promise<T>;
@@ -47,7 +48,11 @@ export async function listProviders(client: PageClient, lang: string): Promise<P
   for (const id of ids) {
     const [detail, auth] = await Promise.all([
       client.request<{ plugin: { name: unknown; manifest: Record<string, unknown> } }>("plugin.get", { id }),
-      client.request<{ auth: PluginAuthView[]; local?: { running: boolean; models: number } }>("plugin.auth.list", { id }).catch(() => ({ auth: [] as PluginAuthView[] })),
+      client.request<{ auth: PluginAuthView[]; local?: { running: boolean; models: number } }>("plugin.auth.list", { id }).catch((err: unknown) => {
+        // No answer in time, or the connection dropped: not "no sign-ins" (that would count wrong), so the read fails and is asked again.
+        if (err instanceof RpcCallError && (err.code === CLIENT_ERR.TIMEOUT || err.code === CLIENT_ERR.CLOSED)) throw err;
+        return { auth: [] as PluginAuthView[] };
+      }),
     ]);
     const entries = ((detail.plugin.manifest.contributes as { models?: ModelEntry[] } | undefined)?.models ?? []) as ModelEntry[];
     const first = entries[0];
@@ -260,7 +265,14 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
   const id = typeof p.id === "string" && ID_RE.test(p.id) ? p.id : undefined;
   switch (name as PageCall) {
     case "welcome.providers":
-      return { providers: await listProviders(client, deps.lang()) };
+      try {
+        return { providers: await listProviders(client, deps.lang()) };
+      } catch (err) {
+        // No answer in time, or the connection dropped: a marked result (a thrown error loses its code on the way to the page),
+        // so the page asks again. An engine's own error answer is thrown as it always was, and the page doesn't ask again.
+        if (err instanceof RpcCallError && (err.code === CLIENT_ERR.TIMEOUT || err.code === CLIENT_ERR.CLOSED)) return { lost: true, error: scrub(err).message };
+        throw err;
+      }
     case "welcome.openTerms": {
       if (id === undefined) throw new Error("which provider?");
       const provider = (await listProviders(client, deps.lang())).find((x) => x.id === id);
