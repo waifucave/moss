@@ -524,6 +524,41 @@ describe("safe mode and the registry", () => {
     expect(s.rt.resolve(shell.shellFrame, shell.info.mount, "sidebar").items).toEqual([]);
   });
 
+  // A panel a plugin adds after the window loaded (a plugin installed late): the shell's `panel` / `*` list must have it without a remount.
+  const lateOffice = () => readUiPlugins([{ pluginId: "office", name: "Office", treeHash: `sha256:${"5".repeat(64)}`, layer: "office", assetBase: tmpdir(), clientEntry: "c.js", ui: [{ spot: "panel", id: "sheets", key: "sheets", component: "Sheets", title: "Sheets" }], themes: [], locales: [], bots: "all" }] as never, { office: { enabledAt: 3, source: "installed" } });
+  const officeRefs = (s: ReturnType<typeof setup>, frame: FrameRef, mount: string, kind: string) => s.rt.entries(frame, mount, "panel", "*", "alpha", kind).filter((e) => e.pluginId === "office").map((e) => e.ref);
+
+  test("a plugin added late: the respot goes out after the tables hold its entries, so a read at that moment lists its panel", () => {
+    const s = setup();
+    const shell = mountShell(s);
+    expect(officeRefs(s, shell.shellFrame, shell.info.mount, "bot")).toEqual([]);
+    const atRespot: string[][] = [];
+    const push = s.sent.push.bind(s.sent);
+    s.sent.push = (...items) => {
+      for (const x of items) if (x.m.type === "respot" && x.to === `${shell.shellFrame.processId}:${shell.shellFrame.routingId}`) atRespot.push(officeRefs(s, shell.shellFrame, shell.info.mount, "bot"));
+      return push(...items);
+    };
+    s.rt.setRegistry([...s.rt.registry, ...lateOffice()]);
+    expect(atRespot).toEqual([["office#sheets"]]);
+    expect(officeRefs(s, shell.shellFrame, shell.info.mount, "code")).toEqual(["office#sheets"]);
+  });
+
+  test("a part whose frame attaches after the registry changed still resolves against the tables as they are now", () => {
+    const s = setup();
+    const view = s.rt.resolve(s.rootFrame, s.root.mount, "app.root");
+    const item = view.items[0]!;
+    if (item.kind !== "frame") throw new Error("the shell is not a frame");
+    const token = new URL(item.url).searchParams.get("mount")!;
+    // The registry changes while the shell's document has not been served yet: no frame to tell.
+    s.sent.length = 0;
+    s.rt.setRegistry([...s.rt.registry, ...lateOffice()]);
+    expect(s.sent.some((x) => x.m.type === "respot" && x.to !== `${s.rootFrame.processId}:${s.rootFrame.routingId}`)).toBe(false);
+    expect(s.rt.serveDocument("moss", token)).toBeDefined();
+    const shellFrame = frame(item.url, s.rootFrame);
+    const info = s.rt.describe(shellFrame, WIN, token);
+    expect(officeRefs(s, shellFrame, info.mount, "bot")).toEqual(["office#sheets"]);
+  });
+
   test("the moss layer says what kind of session a part shows, for `when.session`", () => {
     const s = setup();
     // F's code-only panels say so with `when.session` (lane B's catalog).
