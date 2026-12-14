@@ -9,9 +9,6 @@ name: screen-long
 # The harnesses and their numbers: native/screen/long, native/screen/macos/Sources/ScreenHarness/LongRun.swift.
 
 on:
-  # The push trigger is for the lane that measures (no other branch matches); the dispatch is for running it by hand from main.
-  push:
-    branches: ['lane/l9-sl-*']
   workflow_dispatch:
     inputs:
       minutes:
