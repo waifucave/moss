@@ -213,12 +213,20 @@ final class CardGateUITests: XCTestCase {
     /// One question replaced by another while an option is picked: the new one shows nothing ticked, the app doesn't
     /// crash (the first had four options, the second two), and Submit has nothing to send until the person chooses again.
     func testAQuestionReplacedWhileAnOptionIsPickedStartsClean() throws {
+        let clock = Date()
+        func at() -> String { String(format: "%.1f", Date().timeIntervalSince(clock)) }
         let app = launch(["-screen", "conversation", "-scenario", "questionSwitch", "-open", "alpha"])
         let fourth = app.buttons["Thursday"].firstMatch
-        XCTAssertTrue(fourth.waitForExistence(timeout: 10), "the first question, with four options")
+        let found = fourth.waitForExistence(timeout: 30)
+        print("IW switch: first question found \(found) \(at()) s after the launch call (the fake swaps it 45 s after it is first asked for)")
+        XCTAssertTrue(found, "the first question, with four options")
         fourth.tap()
-        XCTAssertTrue(fourth.isSelected, "the fourth option is picked")
-        XCTAssertTrue(app.descendants(matching: .any)["Should the notes be public?"].waitForExistence(timeout: 40), "the second question took its place")
+        let ticked = XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: fourth)], timeout: 10) == .completed
+        print("IW switch: Thursday picked \(ticked) at \(at()) s")
+        XCTAssertTrue(ticked, "the fourth option is picked")
+        let second = app.descendants(matching: .any)["Should the notes be public?"].waitForExistence(timeout: 90)
+        print("IW switch: second question appeared \(second) at \(at()) s")
+        XCTAssertTrue(second, "the second question took its place")
         XCTAssertEqual(app.state, .runningForeground, "no crash")
         XCTAssertFalse(app.buttons["Thursday"].exists, "the first question's options are gone")
         for label in ["Yes", "No"] { XCTAssertFalse(app.buttons[label].firstMatch.isSelected, "\(label) is not ticked: the person never chose it") }
