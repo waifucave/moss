@@ -1,7 +1,7 @@
 // The Windows leg of the fenced spawner, its pure half and its refusals, on every OS (lane WS). The real launches run
 // in win-fenced.e2e.test.ts on windows-latest.
 import { ace, sd, GROUP, EVERYONE } from "./dcom-fixtures";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, win32 } from "node:path";
@@ -1284,6 +1284,46 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(r.kind).not.toBe("refused");
     expect(JSON.stringify(r)).not.toContain("commands can't read your home folder yet");
     expect(g.calls.grants).toBe(4);
+    rmSync(g.dir, { recursive: true, force: true });
+  }, 30_000);
+  // The profile grant's log lines ("[win-fence] profile grant: ..."): console.error is read while `run` goes.
+  const grantLines = async <T,>(run: () => Promise<T>): Promise<{ out: T; lines: string[] }> => {
+    const spy = spyOn(console, "error").mockImplementation(() => {});
+    try { const out = await run(); return { out, lines: spy.mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith("[win-fence] profile grant:")) }; } finally { spy.mockRestore(); }
+  };
+  test.skipIf(process.platform === "win32")("a refused grant logs its reason, exit and the holder srt-win names", async () => {
+    const g = grantMachine({ status: () => ({ state: "none" }), grant: () => ({ code: 24, stderr: "srt-win: error: sandboxed commands are running (process 9532)" }), extra: { profileHeldWaitMs: 20, profileHeldRetryMs: 10_000, pathExists: () => true } });
+    const { lines } = await grantLines(() => g.go());
+    const line = lines.find((l) => l.includes("refused"));
+    expect(line).toContain("first grant for this engine and home");
+    expect(line).toContain("srt-win exit 24");
+    expect(line).toContain("exit 24)");
+    expect(line).toContain("are running (process 9532)");
+    expect(line!.length).toBeLessThan(600);
+    rmSync(g.dir, { recursive: true, force: true });
+  }, 30_000);
+  test.skipIf(process.platform === "win32")("a grant made after the background retry logs it once", async () => {
+    let otherRunning = true;
+    let made = false;
+    const g = grantMachine({ status: () => ({ state: "none" }), grant: () => { if (otherRunning) return 24; made = true; return 0; }, extra: { profileHeldWaitMs: 20, profileHeldRetryMs: 10_000, pathExists: () => true } });
+    const { lines } = await grantLines(async () => {
+      await g.go();
+      otherRunning = false;
+      for (let i = 0; i < 500 && !made; i++) await Bun.sleep(10);
+      await Bun.sleep(50);
+    });
+    expect(made).toBe(true);
+    expect(lines.filter((l) => l.includes("background retry: made after")).length).toBe(1);
+    rmSync(g.dir, { recursive: true, force: true });
+  }, 30_000);
+  test.skipIf(process.platform === "win32")("an adopted current grant logs that no grant was tried", async () => {
+    const seen: { fence?: ReturnType<typeof machine>["fence"] } = {};
+    const g = grantMachine({ status: () => ({ state: "current", exclusions: profileExcludeCandidates(seen.fence!) }), grant: () => 24, extra: { pathExists: () => true } });
+    seen.fence = g.m.fence;
+    const { lines } = await grantLines(() => g.go());
+    expect(g.calls.grants).toBe(0);
+    expect(lines.filter((l) => l.includes("adopted a current recorded grant")).length).toBe(1);
+    expect(lines.filter((l) => l.includes("no grant tried")).length).toBe(1);
     rmSync(g.dir, { recursive: true, force: true });
   }, 30_000);
   test.skipIf(process.platform === "win32")("a MOSS home on another drive than the profile: an exclusion outside the profile is left out and the grant is made", async () => {
