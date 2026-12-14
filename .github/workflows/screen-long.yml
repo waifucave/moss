@@ -5,6 +5,7 @@ name: screen-long
 # `[screen] <runner> long_<metric>_m<N>=<value>`: frames per second, click latency p50 and p95, the helper's memory and CPU, the bytes queued. At the end:
 # the one-second slots with no frame, and the rows long_latency_m30_within_1_5x_of_m1, long_memory_m30_within_1_5x_of_m10 and long_no_second_with_0_frames.
 # The rows are information: a false one is a result, printed, and the job goes on. A job is red only when its harness could not run. Nothing is uploaded.
+# The timeouts allow up to 150 minutes of stream.
 # The harnesses and their numbers: native/screen/long, native/screen/macos/Sources/ScreenHarness/LongRun.swift.
 
 on:
@@ -29,7 +30,7 @@ jobs:
   macos:
     name: long stream · macos-15
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 190
     env:
       SCREEN_RUNNER: macos-15
       SCREEN_LONG_MINUTES: ${{ inputs.minutes || '30' }}
@@ -41,13 +42,13 @@ jobs:
         timeout-minutes: 10
         run: swift build -c release --package-path native/screen/macos
       - name: the long stream through the helper as a child (the rows are informational)
-        timeout-minutes: 45
+        timeout-minutes: 170
         run: native/screen/macos/.build/release/screen-harness long
 
   windows:
     name: long stream · windows-2025
     runs-on: windows-2025
-    timeout-minutes: 75
+    timeout-minutes: 190
     defaults:
       run:
         shell: bash
@@ -66,14 +67,14 @@ jobs:
         timeout-minutes: 20
         run: cargo build --locked --release --manifest-path "$WIN_HELPER/Cargo.toml" --bins
       - name: the long stream through moss-screen.exe as a child (the rows are informational)
-        timeout-minutes: 45
+        timeout-minutes: 170
         run: |
           "$WIN_HELPER/target/release/screen-harness.exe" long
 
   linux:
     name: long stream · ubuntu-24.04
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 190
     defaults:
       run:
         shell: bash
@@ -99,7 +100,7 @@ jobs:
         timeout-minutes: 20
         run: cargo build --locked --release --bins
       - name: the long stream on an Xvfb, the helper as a child (the rows are informational)
-        timeout-minutes: 45
+        timeout-minutes: 170
         run: |
           bin="$PWD/target/release"
           Xvfb :99 -screen 0 1920x1080x24 >/dev/null 2>&1 &

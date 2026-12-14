@@ -33,6 +33,53 @@ enum LongRun {
         return (rssKB / 1024, secs)
     }
 
+    static let detailGroup = DispatchGroup()
+
+    /// Every 10 minutes: the helper's physical footprint and its memory regions from `vmmap -summary <pid>` (our own child; nothing
+    /// beyond what vmmap is allowed to read). Run on a thread of its own so the one-second slots are not held up. If vmmap cannot read
+    /// the process the row says so.
+    static func memDetail(_ minute: Int, _ pid: Int32) {
+        detailGroup.enter()
+        Thread {
+            defer { LongRun.detailGroup.leave() }
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/vmmap")
+            p.arguments = ["-summary", "\(pid)"]
+            let out = Pipe(), err = Pipe()
+            p.standardOutput = out
+            p.standardError = err
+            do { try p.run() } catch { Harness.row("long_mem_detail", "unavailable (vmmap did not start: \(error))"); return }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 60) { if p.isRunning { p.terminate() } }
+            let data = out.fileHandleForReading.readDataToEndOfFile()
+            let edata = err.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            let text = String(data: data, encoding: .utf8) ?? ""
+            let etext = String(data: edata, encoding: .utf8) ?? ""
+            if p.terminationStatus != 0 || text.isEmpty {
+                let why = (etext.isEmpty ? text : etext).split(separator: "\n").first.map(String.init) ?? "no output"
+                Harness.row("long_mem_detail", "unavailable (vmmap exit \(p.terminationStatus): \(why))")
+                return
+            }
+            var footprint = "?"
+            var picked: [String] = []
+            for raw in text.split(separator: "\n") {
+                let line = String(raw)
+                if line.contains("Physical footprint:") { footprint = line.split(separator: ":", maxSplits: 1).last.map { $0.trimmingCharacters(in: .whitespaces) } ?? "?" }
+                // A region row: a name, then virtual, resident, dirty and swapped sizes.
+                guard let r = line.range(of: #"^(\S.*?)\s{2,}(\S+)\s+(\S+)\s+(\S+)\s+(\S+)"#, options: .regularExpression) else { continue }
+                let cols = String(line[r]).split(omittingEmptySubsequences: true, whereSeparator: { $0 == " " }).map(String.init)
+                guard cols.count >= 5, cols[cols.count - 4].first?.isNumber == true else { continue }
+                Harness.row("long_vmmap_m\(minute)", line.trimmingCharacters(in: .whitespaces))
+                let name = line.trimmingCharacters(in: .whitespaces)
+                for key in ["MALLOC", "IOSurface", "CoreMedia", "VideoToolbox", "IOKit", "TOTAL"] where name.hasPrefix(key) {
+                    picked.append("\(cols[0...(cols.count - 5)].joined(separator: " ")) resident=\(cols[cols.count - 3]) dirty=\(cols[cols.count - 2]) swapped=\(cols[cols.count - 1])")
+                    break
+                }
+            }
+            Harness.row("long_mem_detail_m\(minute)", "footprint=\(footprint) | " + (picked.isEmpty ? "no MALLOC/IOSurface/CoreMedia/VideoToolbox/IOKit region listed" : picked.joined(separator: "; ")))
+        }.start()
+    }
+
     static func unread(_ fd: Int32) -> Int {
         var n: Int32 = 0
         // FIONREAD on Darwin (_IOR('f', 127, int)).
@@ -176,14 +223,15 @@ enum LongRun {
         row("long_seconds_measured", "\(slots.count)")
         row("long_zero_frame_seconds", "\(zero)")
         row("long_no_second_with_0_frames", "\(zero == 0) (\(zero) of \(slots.count) one-second slots had 0 frames)")
-        if let a = m[1], let b = m[30] {
+        if minutes > 1, let a = m[1], let b = m[minutes] {
             let ok = a.p50.isFinite && b.p50.isFinite && a.p95.isFinite && b.p95.isFinite && b.p50 <= a.p50 * 1.5 && b.p95 <= a.p95 * 1.5
-            row("long_latency_m30_within_1_5x_of_m1", "\(ok) (p50 m1=\(Stats.fmt(a.p50)) m30=\(Stats.fmt(b.p50)) ratio=\(String(format: "%.2f", b.p50 / a.p50)); p95 m1=\(Stats.fmt(a.p95)) m30=\(Stats.fmt(b.p95)) ratio=\(String(format: "%.2f", b.p95 / a.p95)); ms)")
-        } else { row("long_latency_m30_within_1_5x_of_m1", "not evaluated (the run was \(minutes) minutes)") }
-        if let a = m[10], let b = m[30] {
+            row("long_latency_m\(minutes)_within_1_5x_of_m1", "\(ok) (p50 m1=\(Stats.fmt(a.p50)) m\(minutes)=\(Stats.fmt(b.p50)) ratio=\(String(format: "%.2f", b.p50 / a.p50)); p95 m1=\(Stats.fmt(a.p95)) m\(minutes)=\(Stats.fmt(b.p95)) ratio=\(String(format: "%.2f", b.p95 / a.p95)); ms)")
+        } else { row("long_latency_m\(minutes)_within_1_5x_of_m1", "not evaluated (the run was \(minutes) minutes)") }
+        if minutes > 10, let a = m[10], let b = m[minutes] {
             let ok = a.rss > 0 && b.rss > 0 && b.rss <= a.rss * 1.5
-            row("long_memory_m30_within_1_5x_of_m10", "\(ok) (rss m10=\(Stats.fmt(a.rss)) m30=\(Stats.fmt(b.rss)) MB, ratio=\(String(format: "%.2f", b.rss / a.rss)))")
-        } else { row("long_memory_m30_within_1_5x_of_m10", "not evaluated (the run was \(minutes) minutes)") }
+            row("long_memory_m\(minutes)_within_1_5x_of_m10", "\(ok) (rss m10=\(Stats.fmt(a.rss)) m\(minutes)=\(Stats.fmt(b.rss)) MB, ratio=\(String(format: "%.2f", b.rss / a.rss)))")
+        } else { row("long_memory_m\(minutes)_within_1_5x_of_m10", "not evaluated (the run was \(minutes) minutes)") }
+        _ = detailGroup.wait(timeout: .now() + 90)
         row("long_clicks_sent", "\(clicks)")
         row("long_keys_received", "\(seen)/\(sent)")
         v.lock.lock()
@@ -217,6 +265,10 @@ enum LongRun {
         let rss = proc?.rssMB ?? 0
         acc.lock.lock(); acc.minutesDone[minute] = (p50, p95, rss); acc.lock.unlock()
         row("long_trend_m\(minute)", "fps=\(Stats.fmt(fps)) click_p50_ms=\(Stats.fmt(p50)) click_p95_ms=\(Stats.fmt(p95)) clicks_seen=\(seen.count) missed=\(inMin.count - seen.count) rss_mb=\(Stats.fmt(rss)) cpu_pct=\(Stats.fmt(cpuPct)) queued_bytes_max=\(qMax) queued_bytes_end=\(qEnd) in_flight_max=\(fl) dropped_total=\(dropped)")
+        if minute % 10 == 0 {
+            row("long_mem_m\(minute)", "rss_mb=\(Stats.fmt(rss))")
+            memDetail(minute, pid)
+        }
         if [1, 10, 20, 30].contains(minute) || minute == minutes {
             row("long_fps_m\(minute)", String(format: "%.2f", fps))
             row("long_click_p50_ms_m\(minute)", Stats.fmt(p50))

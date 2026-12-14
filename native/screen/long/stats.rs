@@ -125,6 +125,9 @@ impl Long {
                 m.fps, m.p50, m.p95, m.clicks_seen, m.clicks_missed, m.rss_mb, m.cpu_pct, m.queued_max, m.queued_end, m.outstanding_max, m.dropped
             ),
         );
+        if minute % 10 == 0 {
+            self.row(&format!("long_mem_m{minute}"), format!("rss_mb={:.1}", m.rss_mb));
+        }
         if matches!(minute, 1 | 10 | 20 | 30) || minute == self.minutes {
             self.row(&format!("long_fps_m{minute}"), format!("{:.2}", m.fps));
             self.row(&format!("long_click_p50_ms_m{minute}"), format!("{:.1}", m.p50));
@@ -150,20 +153,21 @@ impl Long {
         self.row("long_seconds_measured", self.slots.len());
         self.row("long_zero_frame_seconds", zero);
         self.row("long_no_second_with_0_frames", format!("{} ({} of {} one-second slots had 0 frames)", zero == 0, zero, self.slots.len()));
-        match (self.at(1), self.at(30)) {
-            (Some(a), Some(b)) => {
+        let end = self.minutes;
+        match (self.at(1), self.at(end)) {
+            (Some(a), Some(b)) if end > 1 => {
                 let (r50, r95) = (b.p50 / a.p50, b.p95 / a.p95);
                 let ok = a.p50.is_finite() && b.p50.is_finite() && a.p95.is_finite() && b.p95.is_finite() && b.p50 <= a.p50 * 1.5 && b.p95 <= a.p95 * 1.5;
-                self.row("long_latency_m30_within_1_5x_of_m1", format!("{ok} (p50 m1={:.1} m30={:.1} ratio={:.2}; p95 m1={:.1} m30={:.1} ratio={:.2}; ms)", a.p50, b.p50, r50, a.p95, b.p95, r95));
+                self.row(&format!("long_latency_m{end}_within_1_5x_of_m1"), format!("{ok} (p50 m1={:.1} m{end}={:.1} ratio={:.2}; p95 m1={:.1} m{end}={:.1} ratio={:.2}; ms)", a.p50, b.p50, r50, a.p95, b.p95, r95));
             }
-            _ => self.row("long_latency_m30_within_1_5x_of_m1", format!("not evaluated (the run was {} minutes)", self.minutes)),
+            _ => self.row(&format!("long_latency_m{end}_within_1_5x_of_m1"), format!("not evaluated (the run was {} minutes)", self.minutes)),
         }
-        match (self.at(10), self.at(30)) {
-            (Some(a), Some(b)) => {
+        match (self.at(10), self.at(end)) {
+            (Some(a), Some(b)) if end > 10 => {
                 let ok = a.rss_mb > 0.0 && b.rss_mb > 0.0 && b.rss_mb <= a.rss_mb * 1.5;
-                self.row("long_memory_m30_within_1_5x_of_m10", format!("{ok} (rss m10={:.1} m30={:.1} MB, ratio={:.2})", a.rss_mb, b.rss_mb, b.rss_mb / a.rss_mb));
+                self.row(&format!("long_memory_m{end}_within_1_5x_of_m10"), format!("{ok} (rss m10={:.1} m{end}={:.1} MB, ratio={:.2})", a.rss_mb, b.rss_mb, b.rss_mb / a.rss_mb));
             }
-            _ => self.row("long_memory_m30_within_1_5x_of_m10", format!("not evaluated (the run was {} minutes)", self.minutes)),
+            _ => self.row(&format!("long_memory_m{end}_within_1_5x_of_m10"), format!("not evaluated (the run was {} minutes)", self.minutes)),
         }
     }
 }
