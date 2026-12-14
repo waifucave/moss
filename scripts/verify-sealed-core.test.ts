@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { doors, dyldDoor, envNamesIn, hostedRunner, refusalDoors, unprovableVerdict } from "./verify-sealed-core";
+import { doors, dyldDoor, envNamesIn, hostedRunner, judgeSweepRun, refusalDoors, retrySlowProbes, unprovableVerdict, type Run } from "./verify-sealed-core";
 import { TLS_TRUST_ENV } from "../packages/core/src/build-kind";
 import { SEALED_ENV_NAMES } from "./seal-bun-doors";
 
@@ -81,5 +81,66 @@ describe("verify:sealed-core", () => {
     expect(required.problems[0]).toContain("--require-proof");
     expect(unprovableVerdict(u, { hosted: false, requireProof: false }).problems).toHaveLength(1);
     expect(unprovableVerdict([], { hosted: false, requireProof: true })).toEqual({ problems: [], notices: [] });
+  });
+
+  describe("the env sweep: a probe that ran out of time is tried once more, alone", () => {
+    const nonce = "N0NCE";
+    const run = (o: Partial<Run>): Run => ({ marker: false, timedOut: false, stdout: "fetch-probe: ok\n", stderr: "", code: 0, ...o });
+    const slowRun = run({ timedOut: true, stdout: "", code: null });
+    /** The pool's verdicts for the given results; the retry function hands out `again` in order and counts its calls. */
+    async function sweep(first: Run[], again: Run[]) {
+      let calls = 0;
+      const failures: string[] = [];
+      const slow: { label: string; again: () => Promise<Run> }[] = [];
+      first.forEach((r, i) => {
+        const label = `BUN_PROBE_${i}=1`;
+        const v = judgeSweepRun(label, r, nonce);
+        if (v.failure !== undefined) failures.push(v.failure);
+        if (v.slow) slow.push({ label, again: async () => again[calls++]! });
+      });
+      const settled = await retrySlowProbes(slow, nonce);
+      return { failures: [...failures, ...settled.failures], lines: settled.lines, calls: () => calls };
+    }
+
+    test("a probe that ran out of time once and closed alone is not a failure, and is printed as retried", async () => {
+      const r = await sweep([slowRun, run({})], [run({})]);
+      expect(r.failures).toEqual([]);
+      expect(r.calls()).toBe(1);
+      expect(r.lines).toEqual([
+        "verify:sealed-core: sweep: 1 probe(s) ran out of time in the pool and were tried again alone: 1 closed, 0 did not exit",
+        "verify:sealed-core: sweep: tried again alone BUN_PROBE_0=1: first try ran out of time, second try closed",
+      ]);
+    });
+
+    test("a probe that ran out of time twice is 'did not exit'", async () => {
+      const r = await sweep([slowRun], [slowRun]);
+      expect(r.failures).toEqual(["BUN_PROBE_0=1: did not exit"]);
+      expect(r.lines[0]).toContain("1 probe(s) ran out of time in the pool and were tried again alone: 0 closed, 1 did not exit");
+      expect(r.lines[1]).toContain("first try ran out of time, second try ran out of time");
+    });
+
+    test("a marker, a nonce in the output or a probe that did not stay itself fails at once and is never retried", async () => {
+      const bad = [
+        run({ marker: true }),
+        run({ stdout: `fetch-probe: ${nonce}\n` }),
+        run({ code: 1, stdout: "something else\n" }),
+        run({ marker: true, timedOut: true, stdout: "", code: null }),
+        run({ timedOut: true, stdout: `fetch-probe: ${nonce}\n`, code: null }),
+      ];
+      const r = await sweep(bad, []);
+      expect(r.calls()).toBe(0);
+      expect(r.lines).toEqual([]);
+      expect(r.failures).toHaveLength(5);
+      expect(r.failures[0]).toBe("BUN_PROBE_0=1: FOREIGN CODE RAN");
+      expect(r.failures[1]).toBe("BUN_PROBE_1=1: the key showed");
+      expect(r.failures[2]).toContain("did not stay itself (exit 1");
+      expect(r.failures[3]).toBe("BUN_PROBE_3=1: FOREIGN CODE RAN");
+    });
+
+    test("a retried probe whose second try shows the marker fails as FOREIGN CODE RAN", async () => {
+      const r = await sweep([slowRun], [run({ marker: true })]);
+      expect(r.failures).toEqual(["BUN_PROBE_0=1: FOREIGN CODE RAN"]);
+      expect(r.lines[0]).toContain("0 closed, 0 did not exit");
+    });
   });
 });
