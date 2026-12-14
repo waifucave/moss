@@ -12,9 +12,9 @@
 //     starts: `yt-dlp --version` prints the pinned release, `deno --version` the pinned one, `ffmpeg -version` and
 //     `ffprobe -version` run;
 //   - the size each helper's folder adds to the tree;
-//   - macOS: deno keeps its publisher's signature, so its `codesign -dvvv` is printed and held to what notarization asks
-//     (a Developer ID Application authority, a timestamp, the hardened runtime, the declared team) with `codesign
-//     --verify --strict`; every other Mach-O is signed again on a COPY of the tree, ad hoc, as the release signs the
+//   - macOS: deno keeps its publisher's signature, so it is held to what notarization asks (a Developer ID Application
+//     authority, a timestamp, the hardened runtime, the declared team) with `codesign --verify --strict` (no dump is printed:
+//     the packaged apps' line below is what the log shows); every other Mach-O is signed again on a COPY of the tree, ad hoc, as the release signs the
 //     tree (plugin-signing.ts's signPluginTree: the hardened runtime, each file's own identifier and the entitlements
 //     moss.build.json declares: yt-dlp's single file unpacks PyInstaller's own libraries into the temp folder at start, so
 //     it carries disable-library-validation), and must carry the runtime flag, exactly its declared entitlements and pass
@@ -23,10 +23,17 @@
 //     home), and yt-dlp's start cost is measured (median of five `--version` runs, with and without the fence). The fence
 //     rows build a real fence: CI only, never on a developer's Mac.
 //   The CI builds are unsigned, so this is the only place the signing of these files is exercised before a release.
+//
+//   bun scripts/release/helper-programs-check.ts --packaged <a packaged .app> [<another .app> ...]     (macOS, after the build)
+//
+// prints one line per packaged app and nothing else of deno's signature: `packaged <app name>: deno team=<id> verify-strict=<bool>
+// version-exit0=<bool>`, and fails when the team is not the one moss.build.json declares or either value is false: MOSS's own
+// packaging and signing pass must have left the nested publisher-signed deno alone (electron-builder.yml's signIgnore and
+// build.ts's publisherSigned filter are what leave it alone). It reads the packaged app, never a copy.
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { helperPaths, type Programs } from "../../plugins/moss/plugins/web/src/extract/programs";
 import { walkTree } from "./bundled-plugins";
 import { machOFiles, nativeIdentifier } from "./build";
@@ -81,19 +88,14 @@ export function folderBytes(dir: string): number {
 const mib = (n: number): string => `${(n / 1048576).toFixed(1)} MiB`;
 const display = (run: Run, path: string): string => run(["codesign", "-dvvv", path]).out;
 
-/** The signing lines a person reads in `codesign -dvvv`'s report. */
-const signingLines = (out: string): string[] => out.split("\n").filter((l) => /^(Authority|Timestamp|TeamIdentifier|Identifier|CodeDirectory|Signature)/.test(l)).map((l) => `    ${l.trim()}`);
-
 /** macOS: deno as its publisher signed it, held to what notarization asks of it. */
 export function denoProblems(treeRoot: string, run: Run, team: string | undefined, log: (line: string) => void): string[] {
   const deno = join(treeRoot, "bin", "deno", "deno");
   const shown = display(run, deno);
-  log(`codesign -dvvv bin/deno/deno:\n${signingLines(shown).join("\n")}`);
   const problems: string[] = [];
   if (team === undefined) problems.push("moss.build.json declares no publisher signature for bin/deno/deno");
   else problems.push(...publisherDisplayProblems("bin/deno/deno", shown, team));
   const strict = run(["codesign", "--verify", "--strict", "--verbose=2", deno]);
-  log(`codesign --verify --strict bin/deno/deno -> exit ${strict.status}`);
   if (strict.status !== 0) problems.push(`codesign --verify --strict refuses bin/deno/deno: ${strict.out.trim().slice(0, 300)}`);
   return problems;
 }
@@ -203,12 +205,42 @@ export async function webPluginFence(tree: string): Promise<{ run: (cmd: readonl
   return { run: (cmd) => ({ cmd: fencedCommand(cmd, fence), env }), done: () => rmSync(root, { recursive: true, force: true }) };
 }
 
+/** One packaged macOS app's deno, as MOSS's packaging left it: its team, whether `codesign --verify --strict` passes, whether `deno --version` exits 0. */
+export function packagedDeno(appPath: string, run: Run, team: string | undefined): { line: string; problems: string[] } {
+  const appName = basename(appPath).replace(/\.app$/, "");
+  const deno = join(appPath, "Contents", "Resources", "plugins", "moss", "bin", "deno", "deno");
+  if (!existsSync(deno)) return { line: `packaged ${appName}: deno is not in the app`, problems: [`${appName}.app carries no bin/deno/deno`] };
+  const seen = parseCodesignDisplay(display(run, deno)).teamId;
+  const strict = run(["codesign", "--verify", "--strict", deno]).status === 0;
+  const version = run([deno, "--version"]).status === 0;
+  const problems: string[] = [];
+  if (team === undefined) problems.push("moss.build.json declares no publisher signature for bin/deno/deno");
+  else if (seen !== team) problems.push(`${appName}.app's bin/deno/deno is signed by team ${seen ?? "(none)"}, not ${team}`);
+  if (!strict) problems.push(`codesign --verify --strict refuses ${appName}.app's bin/deno/deno`);
+  if (!version) problems.push(`${appName}.app's bin/deno/deno --version did not exit 0`);
+  return { line: `packaged ${appName}: deno team=${seen ?? "none"} verify-strict=${strict} version-exit0=${version}`, problems };
+}
+
 const run: Run = (cmd, env) => {
   const r = spawnSync(cmd[0]!, cmd.slice(1), { encoding: "utf8", timeout: 120_000, maxBuffer: 16 * 1024 * 1024, ...(env !== undefined ? { env } : {}) });
   return { status: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
 };
 
+function packagedMain(apps: string[]): number {
+  if (process.platform !== "darwin") { console.error("helper-check: --packaged is for macOS apps"); return 2; }
+  const repoRoot = resolve(import.meta.dir, "..", "..");
+  const team = declaredExecutables(join(repoRoot, "plugins"), "darwin-arm64").find((e) => e.file === "moss/bin/deno/deno")?.publisher;
+  let failed = 0;
+  for (const app of apps) {
+    const r = packagedDeno(resolve(app), run, team);
+    console.log(r.line);
+    for (const problem of r.problems) { console.error(`helper-check: FAIL: ${problem}`); failed++; }
+  }
+  return failed === 0 && apps.length > 0 ? 0 : 1;
+}
+
 async function main(argv: string[]): Promise<number> {
+  if (argv[0] === "--packaged") return packagedMain(argv.slice(1));
   if (argv.length !== 1) { console.error("usage: bun scripts/release/helper-programs-check.ts <the built app's plugins folder>"); return 2; }
   const repoRoot = resolve(import.meta.dir, "..", "..");
   const pluginsDir = resolve(argv[0]!);

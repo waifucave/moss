@@ -1095,6 +1095,16 @@ jobs:
           if [ "$RUNNER_OS" = macOS ]; then plugins="apps/desktop/out/dist/mac-arm64/MOSS Code.app/Contents/Resources/plugins"; else plugins=apps/desktop/out/dist/win-unpacked/resources/plugins; fi
           bun scripts/release/helper-programs-check.ts "$plugins"
 
+      # macOS: the deno inside each PACKAGED app is still the publisher's: its team id, `codesign --verify --strict` and `deno --version`
+      # (run from inside the app), one line per app and nothing else of its signature. The build is unsigned (no identity; the packager
+      # signs nothing, and electron-builder.yml's signIgnore leaves plugins/ alone anyway), so no signing pass has run on these apps
+      # when this step reads them; the release pass with the owner's identity is not run on CI. MOSS.app is moved beside MOSS Code.app
+      # by the build (scripts/release/two-apps.ts).
+      - name: The deno in each packaged macOS app is still its publisher's, signed and started (macOS)
+        if: matrix.os == 'mac'
+        shell: bash
+        run: bun scripts/release/helper-programs-check.ts --packaged "apps/desktop/out/dist/mac-arm64/MOSS Code.app" "apps/desktop/out/dist/mac-arm64/MOSS.app"
+
       # Windows: the terminal's pseudo-console helper (native/conpty) sits beside the engine in both apps, as the link sidecar does.
       - name: moss-conpty.exe is beside the engine in both apps (Windows)
         if: runner.os == 'Windows'

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { declaredFor } from "./plugin-staging";
-import { composeTree, denoProblems, folderBytes, median, pendingExecutables, pendingFetches, pinnedVersions, startCost, startedProblems, versionProblems, type Run } from "./helper-programs-check";
+import { composeTree, denoProblems, folderBytes, median, packagedDeno, pendingExecutables, pendingFetches, pinnedVersions, startCost, startedProblems, versionProblems, type Run } from "./helper-programs-check";
 import { helperPaths } from "../../plugins/moss/plugins/web/src/extract/programs";
 
 // MOSS's tree top only: the child plugins' own build files (opensky's runtime) are not the helpers'.
@@ -102,16 +102,46 @@ describe("deno as its publisher signed it", () => {
   const shown = (team: string) => ["Identifier=deno", "CodeDirectory v=20500 size=1 flags=0x10000(runtime) hashes=1+7 location=embedded", "Authority=Developer ID Application: Example (PUBL123456)", "Timestamp=Dec 1, 2026 at 10:00:00", `TeamIdentifier=${team}`].join("\n");
   const run = (team: string, strict = 0): Run => (cmd) => (cmd[1] === "-dvvv" ? { status: 0, out: shown(team) } : { status: strict, out: strict === 0 ? "valid on disk" : "invalid" });
 
-  test("the declared team, a Developer ID, a timestamp, the runtime and --verify --strict pass; the display is logged", () => {
+  test("the declared team, a Developer ID, a timestamp, the runtime and --verify --strict pass, and no dump is printed", () => {
     const lines: string[] = [];
     expect(denoProblems("/t/moss", run("PUBL123456"), "PUBL123456", (l) => lines.push(l))).toEqual([]);
-    expect(lines.join("\n")).toContain("TeamIdentifier=PUBL123456");
+    expect(lines).toEqual([]);
   });
 
   test("another team, a refused seal, and no declaration are each named", () => {
     expect(denoProblems("/t/moss", run("OTHER12345"), "PUBL123456", () => {})).toEqual(["bin/deno/deno is signed by team OTHER12345, not PUBL123456"]);
     expect(denoProblems("/t/moss", run("PUBL123456", 1), "PUBL123456", () => {}).length).toBe(1);
     expect(denoProblems("/t/moss", run("PUBL123456"), undefined, () => {})).toEqual(["moss.build.json declares no publisher signature for bin/deno/deno"]);
+  });
+});
+
+describe("deno in a packaged macOS app", () => {
+  const app = () => {
+    const root = mkdtempSync(join(tmpdir(), "moss-packaged-"));
+    const dir = join(root, "MOSS Code.app", "Contents", "Resources", "plugins", "moss", "bin", "deno");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "deno"), "x");
+    return { root, path: join(root, "MOSS Code.app") };
+  };
+  const fake = (team: string, strict = 0, version = 0): Run => (cmd) =>
+    cmd[1] === "-dvvv" ? { status: 0, out: `Identifier=deno\nTeamIdentifier=${team}\n` } : cmd[1] === "--verify" ? { status: strict, out: "" } : { status: version, out: "deno 2.9.9" };
+
+  test("the line names the app, the team and the two booleans, and nothing else", () => {
+    const a = app();
+    try {
+      expect(packagedDeno(a.path, fake("PUBL123456"), "PUBL123456")).toEqual({ line: "packaged MOSS Code: deno team=PUBL123456 verify-strict=true version-exit0=true", problems: [] });
+    } finally { rmSync(a.root, { recursive: true, force: true }); }
+  });
+
+  test("another team, a refused seal, a version that fails, no declaration and no deno are each a problem", () => {
+    const a = app();
+    try {
+      expect(packagedDeno(a.path, fake("OTHER12345"), "PUBL123456").problems).toEqual(["MOSS Code.app's bin/deno/deno is signed by team OTHER12345, not PUBL123456"]);
+      expect(packagedDeno(a.path, fake("PUBL123456", 1), "PUBL123456")).toEqual({ line: "packaged MOSS Code: deno team=PUBL123456 verify-strict=false version-exit0=true", problems: ["codesign --verify --strict refuses MOSS Code.app's bin/deno/deno"] });
+      expect(packagedDeno(a.path, fake("PUBL123456", 0, 1), "PUBL123456").problems).toEqual(["MOSS Code.app's bin/deno/deno --version did not exit 0"]);
+      expect(packagedDeno(a.path, fake("PUBL123456"), undefined).problems).toEqual(["moss.build.json declares no publisher signature for bin/deno/deno"]);
+      expect(packagedDeno(join(a.root, "Other.app"), fake("PUBL123456"), "PUBL123456").problems).toEqual(["Other.app carries no bin/deno/deno"]);
+    } finally { rmSync(a.root, { recursive: true, force: true }); }
   });
 });
 
