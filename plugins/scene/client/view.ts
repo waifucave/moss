@@ -4,7 +4,7 @@
 // panel knows about the scene is in the graph (graph.ts), which this view only looks at.
 import {
   AmbientLight, Box3, BoxHelper, Color, DirectionalLight, GridHelper, HemisphereLight, Object3D, PerspectiveCamera, Raycaster, Scene,
-  MOUSE, SRGBColorSpace, TOUCH, Vector2, Vector3, WebGLRenderer,
+  MOUSE, SRGBColorSpace, TOUCH, Vector2, WebGLRenderer,
 } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
@@ -270,7 +270,11 @@ export class SceneView {
     this.renderer.setClearColor(new Color(0xf2f2f2), 1);
     this.renderer.setPixelRatio(1);
     try {
-      if (focus !== undefined) this.fit(focus);
+      // The picture's own shape, so the fit frames what the picture will show (not the panel's).
+      if (focus !== undefined) {
+        this.camera.aspect = w / h;
+        this.fit(focus);
+      }
       for (;;) {
         this.renderer.setSize(w, h, false);
         this.camera.aspect = w / h;

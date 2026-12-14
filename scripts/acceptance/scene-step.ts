@@ -324,6 +324,9 @@ const pct = (v: number) => `${(v * 100).toFixed(2)}%`;
  *  over a patch at least this tall; the pose moves at least this share. */
 export const MIN_FIGURE_SHARE = 0.005;
 export const MIN_FIGURE_HEIGHT = 0.15;
+/** After Fit to view on the selected figure, the patch hiding it changes is at least this share of the view's height (the figure's
+ *  box fills 1 / 1.1 of it; the old fit left 0.5955 in run 49067862379's 618x220 view). */
+export const MIN_FIGURE_FRAMED = 0.75;
 export const MIN_POSE_SHARE = 0.001;
 
 async function figureHalf(s: SceneRowCtx, k: FigureCtx): Promise<string> {
@@ -412,6 +415,7 @@ async function figureHalf(s: SceneRowCtx, k: FigureCtx): Promise<string> {
   s.keep("scene-figure-hidden.png", none);
   const posedFile = s.keep("scene-figure-posed.png", posedNow);
   if (drawn.share < MIN_FIGURE_SHARE || drawn.h < MIN_FIGURE_HEIGHT) s.fail(`the figure isn't drawn: hiding it hardly changed the canvas (${figureMeasured}; captures ${restShot}, logs/scene-figure-hidden.png)`);
+  if (drawn.h < MIN_FIGURE_FRAMED) s.fail(`Fit to view left the selected figure small: hiding it changed a patch only ${pct(drawn.h)} of the view's height, under ${pct(MIN_FIGURE_FRAMED)} (${figureMeasured}; captures ${restShot})`);
   if (moved.share < MIN_POSE_SHARE) s.fail(`scene_pose didn't change the picture (${figureMeasured}; captures ${restShot}, ${posedFile})`);
   const bar = await poseBar();
   // The Pose bar takes room above the view; framed again on the selected figure for the picture.
