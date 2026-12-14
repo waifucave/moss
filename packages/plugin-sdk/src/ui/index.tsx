@@ -467,7 +467,15 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
   // A panel's `when.session` (and what a conversation's spots need to read: a code session is read with `sessions.read`) is the kind of session the shell shows it for: the `moss` layer says so in the props it gives the spot (the main process heeds it from that layer only).
   const propKind = name === "panel" || name === "conversation" || name === "session.corner" ? (props as { sessionKind?: unknown } | undefined)?.sessionKind : undefined;
   const session = hints.session ?? (typeof propKind === "string" ? propKind : undefined);
+  /** The newest ask's number (an older answer never writes over a newer one: it would show places the core let go, or none), and the
+   *  wait for another try after a failed ask (the schedule of the calls above), taken back with the next ask and when the part goes. */
+  const latest = useRef(0);
+  const tries = useRef(0);
+  const again = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const resolve = useCallback(() => {
+    if (again.current !== undefined) clearTimeout(again.current);
+    again.current = undefined;
+    const mine = ++latest.current;
     const h = { instance, ...(session !== undefined ? { session } : {}), ...(entry !== undefined ? { entry } : {}), ...(forBot !== undefined ? { bot: forBot } : {}) };
     void r.bridge.resolve(part.mount, name, spotKey, h)
       .then((v) => {
@@ -476,15 +484,32 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
           if (v.items.length > 0) r.bridge.release(v.items.map((i) => i.mount));
           return;
         }
+        // An older ask: the newer one's answer has the places now (the core kept the newer's and let the rest go).
+        if (mine !== latest.current) return;
+        tries.current = 0;
         answered.current = v.items.map((i) => i.mount);
         setView((old) => (sameView(old, v) ? old : v));
-      }, () => { if (mounted.current) setView(undefined); });
+      }, (err: unknown) => {
+        if (!mounted.current || mine !== latest.current) return;
+        setView(undefined);
+        // Asked while the document was loading again (not bound yet): asked again; any other refusal stays as it was.
+        if (tries.current < RETRY_TRIES && entriesNotReady(err)) again.current = setTimeout(resolve, retryWaitMs(tries.current++));
+      });
   }, [r, part.mount, name, spotKey, session, entry, forBot, instance]);
   useEffect(() => {
+    tries.current = 0;
     resolve();
-    return onLayerMessage((m) => {
-      if (m.type === "respot") resolve();
+    const off = onLayerMessage((m) => {
+      if (m.type === "respot") {
+        tries.current = 0;
+        resolve();
+      }
     });
+    return () => {
+      off();
+      if (again.current !== undefined) clearTimeout(again.current);
+      again.current = undefined;
+    };
   }, [resolve]);
   // Parts no longer shown are released, with everything under them.
   const shown = useRef<string[]>([]);

@@ -3,7 +3,7 @@
 // main process; the retry timers are held so no row waits a real second.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, describe, expect, test } from "bun:test";
-import type { LayerBridge, LayerMessage, SpotEntryView } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import type { LayerBridge, LayerMessage, SpotEntryView, SpotView } from "@waifucave/moss-plugin-sdk/ui/bridge";
 
 GlobalRegistrator.register({ settings: { navigation: { disableChildFrameNavigation: true } } });
 process.env.RTL_SKIP_AUTO_CLEANUP = "true";
@@ -25,7 +25,12 @@ const SCHEDULE = [1000, 2000, 4000, 8000, 16000, 30000];
 type Read = { args: unknown[]; resolve: (e: readonly SpotEntryView[]) => void; reject: (e: Error) => void };
 const reads: Read[] = [];
 const listeners = new Set<(m: LayerMessage) => void>();
-const bridge = new Proxy({ token: "t", onMessage: (l: (m: LayerMessage) => void) => { listeners.add(l); return () => listeners.delete(l); },
+type Resolve = { resolve: (v: SpotView) => void; reject: (e: Error) => void };
+const resolves: Resolve[] = [];
+const released: string[][] = [];
+const bridge = new Proxy({ token: "t",
+  resolve: () => new Promise<SpotView>((resolve, reject) => resolves.push({ resolve, reject })),
+  release: (mounts: string[]) => { released.push([...mounts]); }, onMessage: (l: (m: LayerMessage) => void) => { listeners.add(l); return () => listeners.delete(l); },
   entries: (...args: unknown[]) => new Promise<readonly SpotEntryView[]>((resolve, reject) => reads.push({ args, resolve, reject })) } as Record<string, unknown>, {
   get: (t, k: string) => (k in t ? t[k] : () => undefined),
 }) as unknown as LayerBridge;
@@ -38,8 +43,9 @@ const Probe = () => {
   seen.loaded = list.loaded;
   return h("p", null, "probe");
 };
-ui.configureLayer({ bridge, modules: { "late-plugin": { Probe } }, sleepAfterMs: 30 });
-const info = (mount: string) => ({ mount, pluginId: "late-plugin", entryId: "page", component: "Probe", spot: "main", props: {}, tokens: {}, context: CTX, css: [] });
+const SpotProbe = () => h(ui.Spot, { name: "panel", spotKey: "sheets" });
+ui.configureLayer({ bridge, modules: { "late-plugin": { Probe, SpotProbe } }, sleepAfterMs: 30 });
+const info = (mount: string, component = "Probe") => ({ mount, pluginId: "late-plugin", entryId: "page", component, spot: "main", props: {}, tokens: {}, context: CTX, css: [] });
 
 function heldTimers() {
   const real = globalThis.setTimeout;
@@ -245,6 +251,52 @@ describe("a spot's list after a late contribution", () => {
       }
       expect(t.pending()).toBe(0);
       expect(seen).toEqual({ refs: [], loaded: true });
+      view.unmount();
+    } finally { t.restore(); }
+  });
+});
+
+describe("a <Spot>'s places after a late contribution", () => {
+  const frameView = (mount: string): SpotView => ({ spot: "panel", key: "sheets", shape: "keyed", hidden: false, conflict: false, items: [{ kind: "frame", mount, ref: "office#sheets", pluginId: "office", entryId: "sheets", layer: "office", url: `moss-plugin://office/?mount=${mount}` }] } as unknown as SpotView);
+  const emptyView = { spot: "panel", key: "sheets", shape: "keyed", hidden: false, conflict: false, items: [] } as unknown as SpotView;
+  const begun = (mount: string) => { cleanup(); resolves.length = 0; released.length = 0; return render(h(ui.LayerRoot, { info: info(mount, "SpotProbe") })); };
+  const settleAll = (fn: () => void) => act(async () => { fn(); await Promise.resolve(); });
+
+  test("an older answer that lands after a newer one does not write over it, and does not let the newer one's place go", async () => {
+    const view = begun("m-spot-order");
+    await settle();
+    await respot();
+    expect(resolves.length).toBe(2);
+    await settleAll(() => resolves[1]!.resolve(frameView("mp1")));
+    await settleAll(() => resolves[0]!.resolve(emptyView));
+    expect(document.querySelector('[data-moss-entry="office#sheets"]')).not.toBeNull();
+    expect(released.flat()).not.toContain("mp1");
+    view.unmount();
+  });
+
+  test("a resolve that failed while the document was loading again is asked again, and the place shows", async () => {
+    const t = heldTimers();
+    try {
+      const view = begun("m-spot-retry");
+      await settle();
+      await act(async () => { resolves[0]!.reject(new Error(UNBOUND)); await Promise.resolve(); });
+      expect(t.pending()).toBe(1);
+      await t.fire();
+      expect(resolves.length).toBe(2);
+      await settleAll(() => resolves[1]!.resolve(frameView("mp2")));
+      expect(document.querySelector('[data-moss-entry="office#sheets"]')).not.toBeNull();
+      view.unmount();
+    } finally { t.restore(); }
+  });
+
+  test("a clear refusal of a resolve is not asked again", async () => {
+    const t = heldTimers();
+    try {
+      const view = begun("m-spot-refused");
+      await settle();
+      await act(async () => { resolves[0]!.reject(new Error("that spot is refused for this plugin")); await Promise.resolve(); });
+      expect(t.pending()).toBe(0);
+      expect(resolves.length).toBe(1);
       view.unmount();
     } finally { t.restore(); }
   });
