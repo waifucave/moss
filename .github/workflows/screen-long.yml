@@ -8,6 +8,9 @@ name: screen-long
 # The harnesses and their numbers: native/screen/long, native/screen/macos/Sources/ScreenHarness/LongRun.swift.
 
 on:
+  # The push trigger is for the lane that measures (no other branch matches); the dispatch is for running it by hand from main.
+  push:
+    branches: ['lane/l9-sl-*']
   workflow_dispatch:
     inputs:
       minutes:
@@ -32,6 +35,8 @@ jobs:
       SCREEN_LONG_MINUTES: ${{ inputs.minutes || '30' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: head
+        run: echo "[screen] $SCREEN_RUNNER head=$(git rev-parse HEAD)"
       - name: build
         timeout-minutes: 10
         run: swift build -c release --package-path native/screen/macos
@@ -52,6 +57,8 @@ jobs:
       WIN_HELPER: native/screen/windows
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: head
+        run: echo "[screen] $SCREEN_RUNNER head=$(git rev-parse HEAD)"
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is the one ci.yml's RUST_TOOLCHAIN names
         with:
           toolchain: 1.99.1
@@ -76,6 +83,8 @@ jobs:
       SCREEN_LONG_MINUTES: ${{ inputs.minutes || '30' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: head
+        run: echo "[screen] $SCREEN_RUNNER head=$(git rev-parse HEAD)"
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is the one ci.yml's RUST_TOOLCHAIN names
         with:
           toolchain: 1.99.1
