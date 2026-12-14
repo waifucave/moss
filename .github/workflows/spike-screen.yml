@@ -11,6 +11,7 @@ on:
     paths:
       - spikes/screen/**
       - native/screen/**
+      - scripts/release/screen-notices*
       - packages/core/src/screen/**
       - packages/core/test/screen/**
       - packages/core/src/registry/plugin-fence.ts
@@ -306,7 +307,9 @@ jobs:
           L=--locked
           cargo build $L --release --bins
           ls -l target/release/moss-screen target/release/screen-harness
-          echo "[screen] $SCREEN_RUNNER binary_links_x11=$(ldd target/release/moss-screen | grep -ciE 'libX11|libxcb' || true)"
+          x11links=$(ldd target/release/moss-screen | grep -ciE 'libX11|libxcb' || true)
+          echo "[screen] $SCREEN_RUNNER binary_links_x11=$x11links"
+          [ "$x11links" = 0 ] || { echo "::error::moss-screen links libX11 or libxcb"; exit 1; }
           echo "[screen] $SCREEN_RUNNER binary_links=$(ldd target/release/moss-screen | awk '{print $1}' | tr '\n' ' ')"
       - name: libopenh264's layout and enums against the real header
         if: ${{ !cancelled() }}

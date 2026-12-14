@@ -421,7 +421,7 @@ fn h264(rows: &mut Rows, bin: &str) {
     rows.row("still_screen_frames_in_2.5s", still);
     rows.check("still_screen_costs_nothing", still == 0, format!("{still} frames"));
     let cursor_seen = h.event("cursor").is_some() && h.event("cursorShape").is_some();
-    rows.check("cursor_events_not_in_the_picture", cursor_seen, "no cursor or cursorShape event");
+    rows.check("cursor_events_seen", cursor_seen, "no cursor or cursorShape event");
     if let Some(c) = h.event("cursorShape") {
         rows.row("cursor_shape", format!("hotspot={} png_bytes={}", c["hotspot"], c["png"].as_str().map_or(0, str::len)));
     }
@@ -447,14 +447,24 @@ fn h264(rows: &mut Rows, bin: &str) {
     let high = h.frame_bytes() - b0;
     rows.row("bytes_at_4000kbps_in_2s", high);
     rows.row("frames_at_4000kbps_in_2s", h.frame_count() - f0);
+    // The churn is incompressible noise: at 400 kbps libopenh264's rate control skips frames (its Ok(None), counted as `busy`) until
+    // its budget recovers, so the low rate is measured over 6 s and must still send frames (a stalled stream fails), and the two are
+    // compared as rates (bytes per second).
+    let high_frames = h.frame_count() - f0;
     h.send(json!({"op": "bitrate", "kbps": 400}));
     screen.churn(&mut h, Duration::from_secs(3), 6);
     let (b1, f1) = (h.frame_bytes(), h.frame_count());
-    screen.churn(&mut h, Duration::from_secs(2), 6);
+    screen.churn(&mut h, Duration::from_secs(6), 6);
     let low = h.frame_bytes() - b1;
-    rows.row("bytes_at_400kbps_in_2s", low);
-    rows.row("frames_at_400kbps_in_2s", h.frame_count() - f1);
-    rows.check("set_max_lowers_the_bytes", high > 0 && low * 10 < high * 6, format!("{low} bytes at 400 against {high} at 4000"));
+    let low_frames = h.frame_count() - f1;
+    rows.row("bytes_at_400kbps_in_6s", low);
+    rows.row("frames_at_400kbps_in_6s", low_frames);
+    let (high_rate, low_rate) = (high / 2, low / 6);
+    rows.check(
+        "set_max_lowers_the_bytes",
+        high > 0 && high_frames > 0 && low > 0 && low_frames > 0 && low_rate * 10 < high_rate * 6,
+        format!("{low_rate} bytes/s ({low_frames} frames) at 400 against {high_rate} bytes/s ({high_frames} frames) at 4000"),
+    );
     h.send(json!({"op": "stats"}));
     h.pump(Duration::from_millis(300));
     let stats = h.events.iter().rev().find(|e| e["ev"] == "stats").cloned().unwrap_or(Value::Null);

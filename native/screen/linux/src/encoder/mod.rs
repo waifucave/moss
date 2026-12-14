@@ -20,7 +20,7 @@ pub fn stills_line(os_release: &str, vaapi_offered: bool) -> String {
     let pkg = distro::openh264_package(os_release);
     let mut line = format!("this computer has no H.264 encoder, so the screen is sent as still pictures at half size; {}", distro::install_advice(&pkg));
     if vaapi_offered {
-        line.push_str(" (the graphics driver can encode H.264, but this version doesn't use it yet)");
+        line.push_str(" (VA-API could encode, not used yet)");
     }
     line
 }

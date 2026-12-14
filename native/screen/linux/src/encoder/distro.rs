@@ -93,6 +93,12 @@ mod tests {
             let note = install_advice(&openh264_package(s));
             assert!(note.chars().count() <= 200, "{note}");
             assert!(allowed.contains(&note.as_str()), "{note}");
+            // The stills error line (a fixed sentence too) is held to the same limit, with and without VA-API.
+            for va in [false, true] {
+                let line = super::super::stills_line(s, va);
+                assert!(line.encode_utf16().count() <= 200, "{} units: {line}", line.encode_utf16().count());
+                assert!(line.contains(&note), "{line}");
+            }
         }
     }
 

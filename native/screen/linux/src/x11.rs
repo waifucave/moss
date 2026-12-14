@@ -9,7 +9,10 @@ use x11rb::rust_connection::RustConnection;
 
 /// Connects to the display the engine handed this process.
 pub fn connect() -> Result<(RustConnection, usize), String> {
-    x11rb::connect(None).map_err(|e| format!("{}: {e}", crate::session::NO_DESKTOP_LINE))
+    x11rb::connect(None).map_err(|e| {
+        eprintln!("moss-screen: connecting to the display failed: {e}");
+        crate::session::NO_DESKTOP_LINE.to_string()
+    })
 }
 
 /// One monitor in global points (X pixels), top-left origin.
