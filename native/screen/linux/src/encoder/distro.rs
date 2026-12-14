@@ -107,7 +107,7 @@ mod tests {
         let l = super::super::stills_line("ID=ubuntu\nVERSION_ID=\"24.04\"", true);
         assert!(l.contains("no H.264 encoder") && l.contains("still pictures at half size"));
         assert!(l.contains("install libopenh264-7 for smooth video"));
-        assert!(l.contains("graphics driver can encode H.264"));
-        assert!(!super::super::stills_line("", false).contains("graphics driver"));
+        assert!(l.contains("VA-API could encode, not used yet"));
+        assert!(!super::super::stills_line("", false).contains("VA-API"));
     }
 }
