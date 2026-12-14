@@ -397,6 +397,17 @@ describe("a tab's pictures follow the panel's size", () => {
     expect(s.got.map((g) => g.width)).toEqual([620, 100]);
   });
 
+  test("a fitting picture dropped by the rate limit does not discard the held one", () => {
+    const s = stream();
+    expect(s.send(100, 80)).toBe("taken");
+    expect(s.send(900, 900)).toBe("held");
+    expect(s.send(100, 80)).toBe("dropped");
+    s.advance(100);
+    s.setViewport({ width: 900, height: 900 });
+    s.frames.viewportChanged("t1");
+    expect(s.got.map((g) => g.width)).toEqual([100, 900]);
+  });
+
   test("a held picture whose size the viewport never reaches is not delivered", () => {
     const s = stream();
     expect(s.send(618, 730)).toBe("held");
@@ -458,7 +469,9 @@ describe("a tab's pictures follow the panel's size", () => {
     s.setViewport({ width: 618, height: 730 });
     s.frames.reown();
     expect(s.logs.at(-1)).toContain("(618x730)");
+    s.frames.viewportChanged("t1");
     expect(s.got).toEqual([]);
+    expect(s.frames.latest("t1")).toBeUndefined();
   });
 });
 

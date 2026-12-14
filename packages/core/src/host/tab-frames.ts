@@ -13,7 +13,9 @@
 //   it is larger than the picture limits. A stream's size follows the tab's viewport, up and down (at most the picture
 //   limits): a picture larger than the viewport is held, one per stream and the newest, and goes to the readers once the
 //   viewport has reached its size (told with `viewportChanged`, or seen at the next picture, `subscribe` or `latest`); it
-//   is dropped only when a newer picture arrives or the stream ends, never on a clock. Frames over `PICTURE_MAX_FPS` per stream are dropped, never queued; a reader with a lower `maxFps` skips frames to keep to it.
+//   is dropped only when a newer picture arrives or the stream ends, never on a clock.
+// * Frames over `PICTURE_MAX_FPS` per stream are dropped, never queued; a reader with a lower `maxFps` skips frames to
+//   keep to it.
 // * The stream runs while anyone subscribes: started on the first reader (`app.tab.command` `stream` with `codecs:
 //   ["jpeg"]`), stopped after the last, and ended for everyone when the owner's connection goes.
 import { randomUUID } from "node:crypto";
@@ -160,16 +162,17 @@ export class EngineTabFrames implements TabFrames {
     if (format === undefined || format !== frame.format) return "refused";
     const size = imageDimensions(bytes);
     if (size === undefined || size.width !== frame.width || size.height !== frame.height) return "refused";
-    if (size.width > PICTURE_MAX_WIDTH || size.height > PICTURE_MAX_HEIGHT) { this.#log(`[host] a tab's picture refused: ${size.width}x${size.height} over its stream's ${s.width}x${s.height}`); return "refused"; }
+    if (size.width > PICTURE_MAX_WIDTH || size.height > PICTURE_MAX_HEIGHT) { this.#log(`[host] a tab's picture refused: ${size.width}x${size.height} over the picture limits ${PICTURE_MAX_WIDTH}x${PICTURE_MAX_HEIGHT}`); return "refused"; }
     this.#follow(s);
     if (size.width > s.width || size.height > s.height) {
       // The panel's size may not have reached the record yet: this picture waits for it (the newest only).
       this.#hold(s, { format, width: size.width, height: size.height, data: frame.data, at: frame.at });
       return "held";
     }
-    this.#unhold(s);
     const now = this.#now();
+    // A picture the rate limit drops leaves a waiting one where it is.
     if (now - s.lastAccepted < 1000 / PICTURE_MAX_FPS) return "dropped";
+    this.#unhold(s);
     this.#give(s, { format, width: size.width, height: size.height, data: frame.data, at: frame.at }, now);
     return "taken";
   }
