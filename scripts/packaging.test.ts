@@ -10,6 +10,7 @@ import { AUTOSTART_SUBCOMMAND, INSTALLER_HOOKS, LAUNCHD_LABEL, autostartArgs } f
 import { BWRAP_ATTACH } from "../packages/core/src/fence/linux-userns-hint";
 import { linkBinaryName } from "../packages/core/src/links/sidecar-binary";
 import { AFTER_INSTALL_MARK, checkPackage, electronBuilderArgs, executablesOf, goProblem, LINK_BUILD, LINK_OUTPUT, MOUNT_BUILD, MOUNT_MAC_BUILD, MOUNT_OUTPUT, mountMacEnv, packageArchNames, packagedCoreProblems, parseBuildPackagesArgs, parseListing, REQUIRED_FILES, requiredFiles } from "./build-packages";
+import * as buildPackages from "./build-packages";
 import { caskFrom } from "./release-lib";
 import { windowsInstallFolder } from "./release/install-check";
 import { BUNDLED_PLUGIN_IDS, BUNDLED_PLUGINS_DIR, STAGED_PLUGINS } from "./release/bundled-plugins";
@@ -389,7 +390,7 @@ describe("the Linux packages (electron-builder.yml and packaging/linux)", () => 
   });
 
   test("the daemon and its link sidecar go in every package's resources, side by side, from where build-packages.ts stages them", () => {
-    const daemon = ["moss-core", "moss-core.exe", "moss-link", "moss-link.exe", "moss-conpty.exe", "moss-win-launch.exe", "srt-win.exe", "moss-plugin-bun", "moss-plugin-bun.exe", "moss-process-holder", "moss-mount", "MOSS Screen.app/**/*", "moss-mount.exe", "winfsp-2.2.26323.msi"];
+    const daemon = ["moss-core", "moss-core.exe", "moss-link", "moss-link.exe", "moss-conpty.exe", "moss-win-launch.exe", "srt-win.exe", "moss-plugin-bun", "moss-plugin-bun.exe", "moss-process-holder", "moss-mount", "moss-screen", "moss-screen-THIRD-PARTY-NOTICES.txt", "MOSS Screen.app/**/*", "moss-mount.exe", "winfsp-2.2.26323.msi"];
     expect(builder.extraResources[0]).toEqual({ from: "out/daemon", to: "daemon", filter: daemon });
     expect(mossBuilder.extraResources[0]).toEqual({ from: "../desktop/out/daemon", to: "daemon", filter: daemon });
     // Beside the daemon, where the core looks for it (packages/core/src/links/sidecar-binary.ts).
@@ -876,5 +877,85 @@ describe("the macOS mount helper's build (native/mount/macos)", () => {
   test("built as committed: go.sum read-only, the installed toolchain only, cgo on, no local paths", () => {
     expect([...MOUNT_MAC_BUILD]).toEqual(["go", "build", "-mod=readonly", "-trimpath", "-o", "moss-mount", "."]);
     expect(mountMacEnv({ PATH: "/p" })).toEqual({ PATH: "/p", CGO_ENABLED: "1", GOTOOLCHAIN: "local", GOFLAGS: "-mod=readonly" });
+  });
+});
+
+describe("the Linux screen helper, moss-screen, in the Linux packages (x64; arm64 follows)", () => {
+  const code = "/opt/moss-code";
+  const exe = (path: string, mode = "-rwxr-xr-x") => `${mode} root/root 100 2026-11-05 12:00 .${path}`;
+  const plain = (path: string, mode = "-rw-r--r--") => `${mode} root/root 100 2026-11-05 12:00 .${path}`;
+  const scripts = `CLI='${AFTER_INSTALL_MARK}'\napparmor_parser --replace x`;
+  const base = (app: "code" | "moss") => requiredFiles(app).map((f) => (executablesOf(app).includes(f) ? exe(f) : plain(f)));
+  const screen = (app: "code" | "moss") => { const root = app === "code" ? code : "/opt/moss"; return [exe(`${root}/resources/daemon/moss-screen`), plain(`${root}/resources/daemon/moss-screen-THIRD-PARTY-NOTICES.txt`)]; };
+  const check = (listing: string[], app: "code" | "moss", arch?: "x64" | "arm64") => (buildPackages.checkPackage as (...a: unknown[]) => string[])("deb", listing.join("\n"), scripts.replace(code, app === "code" ? code : "/opt/moss"), app, arch);
+
+  test("a Linux x64 package must hold resources/daemon/moss-screen, rwxr-xr-x and root's, and its notices; an arm64 package is good without it", () => {
+    for (const app of ["code", "moss"] as const) {
+      const missing = [`deb: /opt/${app === "code" ? "moss-code" : "moss"}/resources/daemon/moss-screen is missing`, `deb: /opt/${app === "code" ? "moss-code" : "moss"}/resources/daemon/moss-screen-THIRD-PARTY-NOTICES.txt is missing`];
+      expect(check([...base(app), ...screen(app)], app, "x64"), `${app} x64 with it`).toEqual([]);
+      expect(check(base(app), app, "x64"), `${app} x64 without it`).toEqual(missing);
+      expect(check(base(app), app, "arm64"), `${app} arm64 without it`).toEqual([]);
+      expect(check(base(app), app), `${app} no architecture named`).toEqual([]);
+    }
+  });
+
+  test("its mode is the daemon's rule: rwxr-xr-x and root's; the notices are a plain rw-r--r-- file", () => {
+    const [bin, notes] = screen("code");
+    const path = `${code}/resources/daemon/moss-screen`;
+    expect(check([...base("code"), bin!.replace("-rwxr-xr-x", "-rwxrwxr-x"), notes!], "code", "x64")).toEqual([`deb: ${path} is -rwxrwxr-x root/root, not -rwxr-xr-x root/root`]);
+    expect(check([...base("code"), bin!.replace("-rwxr-xr-x root/root", "-rwxr-xr-x builder/builder"), notes!], "code", "x64")).toEqual([`deb: ${path} is -rwxr-xr-x builder/builder, not -rwxr-xr-x root/root`]);
+    expect(check([...base("code"), bin!, notes!.replace("-rw-r--r-- root/root", "-rwxr-xr-x root/root")], "code", "x64")).toEqual([`deb: ${path}-THIRD-PARTY-NOTICES.txt is -rwxr-xr-x root/root, not -rw-r--r-- root/root`] );
+  });
+
+  test("no libopenh264 or libva file is in a package (the system's own are opened at run time)", () => {
+    const all = [...base("code"), ...screen("code")];
+    expect(check(all, "code", "x64")).toEqual([]);
+    for (const lib of ["libopenh264.so.7", "libopenh264.so", "libva.so.2", "libva-drm.so.2", "libva-x11.so.2"]) {
+      expect(check([...all, plain(`${code}/resources/daemon/${lib}`)], "code", "x64"), lib).toEqual([`deb: ${code}/resources/daemon/${lib} is a library the system provides (libopenh264, libva): a package never carries it`]);
+    }
+    // A name that only begins alike is not one of them.
+    expect(check([...all, plain(`${code}/libvulkan.so.1`), plain(`${code}/libvpx.so.9`)], "code", "x64")).toEqual([]);
+  });
+
+  test("the Linux build runs cargo for moss-screen with the path remaps and places it beside the daemon", async () => {
+    expect(buildPackages.SCREEN_LINUX_BUILD.join(" ")).toBe("cargo build --release --locked --manifest-path native/screen/linux/Cargo.toml --bin moss-screen");
+    expect(buildPackages.SCREEN_LINUX_OUTPUT).toBe("native/screen/linux/target/release/moss-screen");
+    const lines: string[] = [];
+    const log = console.log;
+    console.log = (...a: unknown[]) => { lines.push(a.join(" ")); };
+    try {
+      expect(await buildPackages.main(["--dry-run", "--arch", "x64"], ROOT)).toBe(0);
+      const x64 = lines.splice(0);
+      expect(x64.some((l) => l.includes("the screen helper") && l.includes(buildPackages.SCREEN_LINUX_BUILD.join(" ")))).toBe(true);
+      expect(await buildPackages.main(["--dry-run", "--arch", "arm64"], ROOT)).toBe(0);
+      expect(lines.some((l) => l.includes("moss-screen"))).toBe(false);
+    } finally { console.log = log; }
+    // The same privacy scrub as the other Rust builds: the checkout, the home and the cargo home are remapped (the build sets it process-wide).
+    const env = buildPackages.linkBuildEnv({ HOME: "/home/runner" }, "/work/moss", "linux");
+    expect(env.CARGO_ENCODED_RUSTFLAGS).toContain("--remap-path-prefix=/work/moss=/moss");
+    expect(env.CARGO_ENCODED_RUSTFLAGS).toContain("--remap-path-prefix=/home/runner=/home");
+    // Beside the daemon: x64 stages the helper 0755 and its notices 0644 under their package names; arm64 stages neither.
+    expect(buildPackages.stagedScreenFiles("x64")).toEqual([
+      { from: "native/screen/linux/target/release/moss-screen", to: "moss-screen", mode: 0o755 },
+      { from: "native/screen/linux/THIRD-PARTY-NOTICES.txt", to: "moss-screen-THIRD-PARTY-NOTICES.txt", mode: 0o644 },
+    ]);
+    expect(buildPackages.stagedScreenFiles("arm64")).toEqual([]);
+  });
+
+  test("the unpacked tree both the AppImage and the packages are made from is checked the same way", () => {
+    const fs = (files: Record<string, number>) => ({ exists: (p: string) => p in files, modeOf: (p: string) => files[p]! });
+    const dir = "/out/linux-unpacked/resources/daemon";
+    const good = { [`${dir}/moss-screen`]: 0o755, [`${dir}/moss-screen-THIRD-PARTY-NOTICES.txt`]: 0o644 };
+    expect(buildPackages.unpackedScreenProblems("/out/linux-unpacked/resources", "x64", fs(good))).toEqual([]);
+    expect(buildPackages.unpackedScreenProblems("/out/linux-unpacked/resources", "x64", fs({}))).toEqual([`${dir}/moss-screen is missing`, `${dir}/moss-screen-THIRD-PARTY-NOTICES.txt is missing`]);
+    expect(buildPackages.unpackedScreenProblems("/out/linux-unpacked/resources", "x64", fs({ ...good, [`${dir}/moss-screen`]: 0o644 }))).toEqual([`${dir}/moss-screen is 644, not 755`]);
+    expect(buildPackages.unpackedScreenProblems("/out/linux-arm64-unpacked/resources", "arm64", fs({}))).toEqual([]);
+  });
+
+  test("both apps' daemon filters carry the helper and its notices by name (the pin above holds the whole list)", () => {
+    for (const b of [builder, Bun.YAML.parse(read("apps/moss/electron-builder.yml")) as Record<string, any>]) {
+      expect(b.extraResources[0].filter).toContain("moss-screen");
+      expect(b.extraResources[0].filter).toContain("moss-screen-THIRD-PARTY-NOTICES.txt");
+    }
   });
 });
