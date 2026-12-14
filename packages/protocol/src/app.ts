@@ -441,19 +441,19 @@ export const APP_METHODS = {
     doc: "Closes one desktop notification, or every one the notifier showed.",
   }),
   noticesList: defineMethod({
-    name: "notices.list", owner: "E", roles: ["app"], userOnly: true, windowOnly: true,
+    name: "notices.list", owner: "E", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     params: Empty, result: z.object({ notices: z.array(EngineNotice).max(NOTICES_MAX), unseen: z.number().int().nonnegative() }),
-    doc: "The engine's notices for the person, newest first. The person's window only: never a plugin, a bot, a phone or another computer.",
+    doc: "The engine's notices for the person, newest first. The person's own window and paired phone only: never a plugin, a bot, the web companion or another computer.",
   }),
   noticesSeen: defineMethod({
-    name: "notices.seen", owner: "E", roles: ["app"], userOnly: true, windowOnly: true,
+    name: "notices.seen", owner: "E", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     params: z.object({ id: utf16(64, 1).optional() }), result: z.object({ changed: z.number().int().nonnegative() }),
-    doc: "Marks one notice seen, or every notice when `id` is left out. A seen notice stays in the list.",
+    doc: "Marks one notice seen, or every notice when `id` is left out. A seen notice stays in the list. The person's own window and paired phone only (seen is the engine's one list, shared by both).",
   }),
   noticesDismiss: defineMethod({
-    name: "notices.dismiss", owner: "E", roles: ["app"], userOnly: true, windowOnly: true,
+    name: "notices.dismiss", owner: "E", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     params: z.object({ id: utf16(64, 1).optional() }), result: z.object({ changed: z.number().int().nonnegative() }),
-    doc: "Removes one notice, or every notice when `id` is left out. The same thing said again later is a new notice.",
+    doc: "Removes one notice, or every notice when `id` is left out. The same thing said again later is a new notice. The person's own window and paired phone only (the list is the engine's one list, shared by both).",
   }),
   updateStatus: defineMethod({
     name: "update.status", owner: "M", roles: ["app", "cli"],
@@ -491,8 +491,8 @@ export const APP_EVENTS = {
     doc: "An update was found or is ready to install.",
   }),
   noticeChanged: defineEvent({
-    type: "notice_changed", owner: "E", roles: ["app"], schema: NoticeChangedEvent,
+    type: "notice_changed", owner: "E", roles: ["app", "remote"], schema: NoticeChangedEvent,
     fixture: { type: "notice_changed", ts: 1781270000000, gone: false, notices: [{ id: "n-1", kind: "two-relays", text: "Two relays are on, so MOSS keeps no mail for your computers that are off. Turn one off.", first: 1781270000000, at: 1781270000000, count: 1, seen: false }] },
-    doc: "Notices were added or changed (`gone: false`, each with its fields now) or removed (`gone: true`: the dismissed ones as they were). For the person's apps only.",
+    doc: "Notices were added or changed (`gone: false`, each with its fields now) or removed (`gone: true`: the dismissed ones as they were). For the person's own window and paired phone only.",
   }),
 } as const;

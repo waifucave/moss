@@ -2693,11 +2693,12 @@
       }
     },
     "notices.list": {
-      "doc": "The engine's notices for the person, newest first. The person's window only: never a plugin, a bot, a phone or another computer.",
+      "doc": "The engine's notices for the person, newest first. The person's own window and paired phone only: never a plugin, a bot, the web companion or another computer.",
       "owner": "E",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "windowOnly": true,
@@ -2804,11 +2805,12 @@
       }
     },
     "notices.seen": {
-      "doc": "Marks one notice seen, or every notice when `id` is left out. A seen notice stays in the list.",
+      "doc": "Marks one notice seen, or every notice when `id` is left out. A seen notice stays in the list. The person's own window and paired phone only (seen is the engine's one list, shared by both).",
       "owner": "E",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "windowOnly": true,
@@ -2840,11 +2842,12 @@
       }
     },
     "notices.dismiss": {
-      "doc": "Removes one notice, or every notice when `id` is left out. The same thing said again later is a new notice.",
+      "doc": "Removes one notice, or every notice when `id` is left out. The same thing said again later is a new notice. The person's own window and paired phone only (the list is the engine's one list, shared by both).",
       "owner": "E",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "windowOnly": true,
@@ -3204,11 +3207,12 @@
       }
     },
     "notice_changed": {
-      "doc": "Notices were added or changed (`gone: false`, each with its fields now) or removed (`gone: true`: the dismissed ones as they were). For the person's apps only.",
+      "doc": "Notices were added or changed (`gone: false`, each with its fields now) or removed (`gone: true`: the dismissed ones as they were). For the person's own window and paired phone only.",
       "owner": "E",
       "scope": "core",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
