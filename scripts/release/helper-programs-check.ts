@@ -239,9 +239,18 @@ function packagedMain(apps: string[]): number {
   return failed === 0 && apps.length > 0 ? 0 : 1;
 }
 
+/** The fetching mode (a plugins folder as the argument) downloads yt-dlp from GitHub into a copy, so it runs on a CI runner only. */
+export function fetchModeRefusal(env: Record<string, string | undefined>): string | undefined {
+  return env.GITHUB_ACTIONS === undefined || env.GITHUB_ACTIONS === ""
+    ? "refused: this mode downloads yt-dlp from its pins into a copy of the tree, so it runs on a CI runner only (GITHUB_ACTIONS is not set); --packaged fetches nothing and runs anywhere"
+    : undefined;
+}
+
 async function main(argv: string[]): Promise<number> {
   if (argv[0] === "--packaged") return packagedMain(argv.slice(1));
-  if (argv.length !== 1) { console.error("usage: bun scripts/release/helper-programs-check.ts <the built app's plugins folder>"); return 2; }
+  if (argv.length !== 1) { console.error("usage: bun scripts/release/helper-programs-check.ts <the built app's plugins folder>  |  --packaged <a packaged .app>..."); return 2; }
+  const refusal = fetchModeRefusal(process.env);
+  if (refusal !== undefined) { console.error(`helper-check: ${refusal}`); return 2; }
   const repoRoot = resolve(import.meta.dir, "..", "..");
   const pluginsDir = resolve(argv[0]!);
   const treeRoot = join(pluginsDir, "moss");
@@ -267,7 +276,13 @@ async function main(argv: string[]): Promise<number> {
   }
   say(`size of what the installer carries under bin/: ${total} bytes (${mib(total)}) unpacked`);
   // The copy: the built tree's bin/ and yt-dlp fetched into it from the pending pins.
-  const copy = await composeTree(treeRoot, pending);
+  let copy: Awaited<ReturnType<typeof composeTree>>;
+  try {
+    copy = await composeTree(treeRoot, pending);
+  } catch (e) {
+    console.error(`helper-check: FAIL: yt-dlp could not be fetched from its pins into the copy: ${e instanceof Error ? e.message : String(e)}`);
+    return 1;
+  }
   try {
     const ytBytes = folderBytes(join(copy.tree, "bin", "yt-dlp"));
     say(`yt-dlp fetched from its pins into a copy of the built tree: ${ytBytes} bytes (${mib(ytBytes)}) unpacked; it would add that to the installer if staged`);

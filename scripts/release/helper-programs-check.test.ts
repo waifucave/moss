@@ -1,11 +1,12 @@
 // The helper-programs check of a built tree (scripts/release/helper-programs-check.ts), on fakes: no program is started.
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { declaredFor } from "./plugin-staging";
-import { composeTree, denoProblems, folderBytes, median, packagedDeno, pendingExecutables, pendingFetches, pinnedVersions, startCost, startedProblems, versionProblems, type Run } from "./helper-programs-check";
+import { composeTree, denoProblems, fetchModeRefusal, folderBytes, median, packagedDeno, pendingExecutables, pendingFetches, pinnedVersions, startCost, startedProblems, versionProblems, type Run } from "./helper-programs-check";
 import { helperPaths } from "../../plugins/moss/plugins/web/src/extract/programs";
 
 // MOSS's tree top only: the child plugins' own build files (opensky's runtime) are not the helpers'.
@@ -113,6 +114,15 @@ describe("deno as its publisher signed it", () => {
     expect(denoProblems("/t/moss", run("PUBL123456", 1), "PUBL123456", () => {}).length).toBe(1);
     expect(denoProblems("/t/moss", run("PUBL123456"), undefined, () => {})).toEqual(["moss.build.json declares no publisher signature for bin/deno/deno"]);
   });
+});
+
+test("the fetching mode is refused off a CI runner, and --packaged is not", () => {
+  expect(fetchModeRefusal({})).toContain("CI runner only");
+  expect(fetchModeRefusal({ GITHUB_ACTIONS: "" })).toContain("GITHUB_ACTIONS is not set");
+  expect(fetchModeRefusal({ GITHUB_ACTIONS: "true" })).toBeUndefined();
+  const run = (...args: string[]) => spawnSync(process.execPath, [join(import.meta.dir, "helper-programs-check.ts"), ...args], { encoding: "utf8", env: { PATH: process.env.PATH ?? "" } });
+  const r = run("/nonexistent/plugins");
+  expect([r.status, r.stderr]).toEqual([2, expect.stringContaining("helper-check: refused:")]);
 });
 
 describe("deno in a packaged macOS app", () => {
