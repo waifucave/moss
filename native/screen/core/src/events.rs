@@ -34,16 +34,36 @@ pub struct Ready {
     /// `ready` without it as a helper that does not answer `permissions` or `ask`. A helper that answers them sends it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub responsible: Option<bool>,
+    /// What video this helper can make (the Linux helper sends it; the macOS helper does not, so it is absent from its JSON).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video: Option<ReadyVideo>,
+}
+
+/// `ready`'s `video`: the encoder a watch will use (`openh264`, or `stills` when the system has no H.264 encoder) and whether a
+/// VA-API driver offers H.264 encode (named, not used).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadyVideo {
+    pub encoder: String,
+    pub vaapi_h264: bool,
+    /// Plain text (at most 200 characters), set only when the helper will send stills for lack of an encoder: what to install.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 impl Ready {
+    /// A `ready` without `responsible` and with `video`.
+    pub fn event_video(pid: u32, video: ReadyVideo) -> Event {
+        Event::Ready(Ready { version: crate::PROTOCOL_VERSION, pid, responsible: None, video: Some(video) })
+    }
+
     /// A `ready` without `responsible`.
     pub fn event(pid: u32) -> Event {
-        Event::Ready(Ready { version: crate::PROTOCOL_VERSION, pid, responsible: None })
+        Event::Ready(Ready { version: crate::PROTOCOL_VERSION, pid, responsible: None, video: None })
     }
 
     pub fn event_responsible(pid: u32, responsible: bool) -> Event {
-        Event::Ready(Ready { version: crate::PROTOCOL_VERSION, pid, responsible: Some(responsible) })
+        Event::Ready(Ready { version: crate::PROTOCOL_VERSION, pid, responsible: Some(responsible), video: None })
     }
 }
 
@@ -231,6 +251,17 @@ mod tests {
         assert_eq!(with, Ready::event_responsible(1, true));
         let without: Event = serde_json::from_value(json!({"ev": "ready", "version": 1, "pid": 1})).unwrap();
         assert_eq!(without, Ready::event(1));
+        // `video` is additive: absent when None, and the field names are camelCase.
+        let v = Ready::event_video(5, ReadyVideo { encoder: "stills".into(), vaapi_h264: true, note: None });
+        assert_eq!(as_json(&v), json!({"ev": "ready", "version": 1, "pid": 5, "video": {"encoder": "stills", "vaapiH264": true}}));
+        let back: Event = serde_json::from_value(as_json(&v)).unwrap();
+        assert_eq!(back, v);
+        assert!(as_json(&Ready::event(1)).get("video").is_none());
+        // `note` is absent when None and present when set.
+        assert!(as_json(&v)["video"].get("note").is_none());
+        let n = Ready::event_video(5, ReadyVideo { encoder: "stills".into(), vaapi_h264: false, note: Some("install libopenh264-7 for smooth video".into()) });
+        assert_eq!(as_json(&n)["video"]["note"], "install libopenh264-7 for smooth video");
+        assert_eq!(serde_json::from_value::<Event>(as_json(&n)).unwrap(), n);
     }
 
     #[test]

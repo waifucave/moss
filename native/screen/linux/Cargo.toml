@@ -1,0 +1,31 @@
+[package]
+name = "moss-screen"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "The Linux X11 screen helper: capture, input and H.264 (or stills) for the engine's screen viewing"
+
+[lib]
+name = "moss_screen"
+path = "src/lib.rs"
+
+[[bin]]
+name = "moss-screen"
+path = "src/main.rs"
+
+# Runs only on a CI runner: drives moss-screen as a child on an Xvfb and prints rows.
+[[bin]]
+name = "screen-harness"
+path = "src/bin/screen-harness.rs"
+
+# X11 is spoken over the protocol with x11rb's pure Rust connection: no libX11 and no libxcb link. libopenh264 and libva
+# are only dlopened from the system.
+[dependencies]
+moss-screen-core = { path = "../core" }
+x11rb = { version = "0.13", features = ["shm", "damage", "xfixes", "xtest", "randr"] }
+libc = "0.2"
+serde_json = "1"
+
+[profile.release]
+opt-level = 2

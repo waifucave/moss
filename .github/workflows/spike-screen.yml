@@ -11,6 +11,7 @@ on:
     paths:
       - spikes/screen/**
       - native/screen/**
+      - scripts/release/screen-notices*
       - packages/core/src/screen/**
       - packages/core/test/screen/**
       - packages/core/src/registry/plugin-fence.ts
@@ -246,6 +247,184 @@ jobs:
         if: always()
         timeout-minutes: 10
         run: bash spikes/screen/linux/wayland.sh
+
+  # The Linux X11 screen helper (native/screen/linux): its tests, clippy, and the helper driven as a child on an Xvfb the way the engine
+  # drives it. The packages installed here are for this job only; the helper itself loads libopenh264 from the system if there is
+  # one and ships none.
+  screen-helper-linux:
+    name: screen helper · ubuntu-24.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      SCREEN_RUNNER: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+        working-directory: native/screen/linux
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is the one ci.yml's RUST_TOOLCHAIN names
+        with:
+          toolchain: 1.99.1
+          components: clippy
+      - name: system packages (this job only)
+        timeout-minutes: 6
+        run: |
+          sudo apt-get update -qq >/dev/null 2>&1
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb ffmpeg libopenh264-7 libopenh264-dev >/dev/null
+          echo "[screen] $SCREEN_RUNNER libopenh264_package=$(dpkg-query -W -f='${Package} ${Version}' libopenh264-7)"
+      - name: the lock file
+        timeout-minutes: 5
+        run: |
+          if [ -f Cargo.lock ]; then
+            echo "[screen] $SCREEN_RUNNER lockfile_committed=true"
+          else
+            echo "[screen] $SCREEN_RUNNER lockfile_committed=false"
+            exit 1
+          fi
+      - name: the dependency tree and its licences
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: |
+          L=--locked
+          cargo tree $L -e normal --prefix none --format '{p} {l}' | sort -u
+      - name: tests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: |
+          L=--locked
+          cargo test $L --no-fail-fast
+      - name: clippy
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: |
+          L=--locked
+          cargo clippy $L --all-targets -- -D warnings
+      - name: build
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: |
+          L=--locked
+          cargo build $L --release --bins
+          ls -l target/release/moss-screen target/release/screen-harness
+          x11links=$(ldd target/release/moss-screen | grep -ciE 'libX11|libxcb' || true)
+          echo "[screen] $SCREEN_RUNNER binary_links_x11=$x11links"
+          [ "$x11links" = 0 ] || { echo "::error::moss-screen links libX11 or libxcb"; exit 1; }
+          echo "[screen] $SCREEN_RUNNER binary_links=$(ldd target/release/moss-screen | awk '{print $1}' | tr '\n' ' ')"
+      - name: libopenh264's layout and enums against the real header
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: |
+          L=--locked
+          cat > "$RUNNER_TEMP/abi.c" <<'EOC'
+          #include <stdio.h>
+          #include <stddef.h>
+          #include <wels/codec_api.h>
+          int main(void) {
+            printf("abi sizeof_SEncParamBase=%zu\n", sizeof(SEncParamBase));
+            printf("abi sizeof_SSourcePicture=%zu\n", sizeof(SSourcePicture));
+            printf("abi off_SSourcePicture_pData=%zu\n", offsetof(SSourcePicture, pData));
+            printf("abi off_SSourcePicture_iPicWidth=%zu\n", offsetof(SSourcePicture, iPicWidth));
+            printf("abi off_SSourcePicture_uiTimeStamp=%zu\n", offsetof(SSourcePicture, uiTimeStamp));
+            printf("abi sizeof_SLayerBSInfo=%zu\n", sizeof(SLayerBSInfo));
+            printf("abi off_SLayerBSInfo_iNalCount=%zu\n", offsetof(SLayerBSInfo, iNalCount));
+            printf("abi off_SLayerBSInfo_pNalLengthInByte=%zu\n", offsetof(SLayerBSInfo, pNalLengthInByte));
+            printf("abi off_SLayerBSInfo_pBsBuf=%zu\n", offsetof(SLayerBSInfo, pBsBuf));
+            printf("abi sizeof_SFrameBSInfo=%zu\n", sizeof(SFrameBSInfo));
+            printf("abi off_SFrameBSInfo_eFrameType=%zu\n", offsetof(SFrameBSInfo, eFrameType));
+            printf("abi sizeof_SBitrateInfo=%zu\n", sizeof(SBitrateInfo));
+            printf("abi vtbl_slots=%zu\n", sizeof(struct ISVCEncoderVtbl) / sizeof(void *));
+            printf("abi CAMERA_VIDEO_REAL_TIME=%d\n", (int)CAMERA_VIDEO_REAL_TIME);
+            printf("abi SCREEN_CONTENT_REAL_TIME=%d\n", (int)SCREEN_CONTENT_REAL_TIME);
+            printf("abi RC_BITRATE_MODE=%d\n", (int)RC_BITRATE_MODE);
+            printf("abi videoFormatI420=%d\n", (int)videoFormatI420);
+            printf("abi videoFrameTypeIDR=%d\n", (int)videoFrameTypeIDR);
+            printf("abi videoFrameTypeSkip=%d\n", (int)videoFrameTypeSkip);
+            printf("abi ENCODER_OPTION_BITRATE=%d\n", (int)ENCODER_OPTION_BITRATE);
+            printf("abi ENCODER_OPTION_MAX_BITRATE=%d\n", (int)ENCODER_OPTION_MAX_BITRATE);
+            printf("abi SPATIAL_LAYER_ALL=%d\n", (int)SPATIAL_LAYER_ALL);
+            printf("abi MAX_LAYER_NUM_OF_FRAME=%d\n", (int)MAX_LAYER_NUM_OF_FRAME);
+            return 0;
+          }
+          EOC
+          gcc -o "$RUNNER_TEMP/abi" "$RUNNER_TEMP/abi.c"
+          "$RUNNER_TEMP/abi" | sort > "$RUNNER_TEMP/abi-c.txt"
+          cargo test $L --lib abi_report -- --nocapture | grep -o 'abi [A-Za-z0-9_]*=[0-9]*' | sort > "$RUNNER_TEMP/abi-rust.txt"
+          if diff "$RUNNER_TEMP/abi-c.txt" "$RUNNER_TEMP/abi-rust.txt"; then
+            echo "[screen] $SCREEN_RUNNER openh264_abi_matches_header=true"
+          else
+            echo "[screen] $SCREEN_RUNNER openh264_abi_matches_header=false (see the diff above: C on the left, Rust on the right)"
+            exit 1
+          fi
+      - name: the helper as the engine drives it, on Xvfb (libopenh264 present, then removed)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: |
+          bin="$PWD/target/release"
+          fail=0
+          Xvfb :99 -screen 0 1920x1080x24 >/dev/null 2>&1 &
+          xvfb=$!
+          sleep 2
+          if ! kill -0 "$xvfb" 2>/dev/null; then echo "[screen] $SCREEN_RUNNER xvfb=false (did not start)"; exit 1; fi
+          export DISPLAY=:99
+          echo "::group::session refusals (no display)"
+          env -u DISPLAY timeout 120 "$bin/screen-harness" "$bin/moss-screen" session || fail=1
+          echo "::endgroup::"
+          echo "::group::H.264 through libopenh264"
+          timeout 300 "$bin/screen-harness" "$bin/moss-screen" h264 || fail=1
+          echo "::endgroup::"
+          echo "::group::libopenh264 removed: stills"
+          sudo DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq libopenh264-7 libopenh264-dev >/dev/null 2>&1
+          echo "[screen] $SCREEN_RUNNER libopenh264_removed=$([ -z "$(ldconfig -p | grep openh264)" ] && echo true || echo false)"
+          timeout 200 "$bin/screen-harness" "$bin/moss-screen" stills || fail=1
+          echo "::endgroup::"
+          kill "$xvfb" 2>/dev/null
+          exit $fail
+
+  # The third-party notices of the screen helpers, made from each helper's Cargo.lock and the crates' own licence files by
+  # scripts/release/screen-notices.ts, and compared with the committed THIRD-PARTY-NOTICES.txt. The generated file is printed in the log
+  # (gzip, base64, between two markers) so it is committed from the log; nothing is uploaded. Windows joins once its Cargo.lock exists.
+  screen-notices:
+    name: screen notices · ubuntu-24.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      SCREEN_RUNNER: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is the one ci.yml's RUST_TOOLCHAIN names
+        with:
+          toolchain: 1.99.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: the notices of each helper against the committed file
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          rc=0
+          for spec in "linux:native/screen/linux:" "windows:native/screen/windows:x86_64-pc-windows-msvc"; do
+            name="${spec%%:*}"; rest="${spec#*:}"; dir="${rest%%:*}"; target="${rest#*:}"
+            if [ ! -f "$dir/Cargo.lock" ]; then echo "[screen] $SCREEN_RUNNER notices_$name=skipped (no Cargo.lock yet)"; continue; fi
+            ( cd "$dir" && cargo fetch --locked ${target:+--target "$target"} )
+            out="$RUNNER_TEMP/notices-$name.txt"
+            bun scripts/release/screen-notices.ts --lock "$dir/Cargo.lock" --registry "$HOME/.cargo/registry/src" --out "$out" || { echo "[screen] $SCREEN_RUNNER notices_${name}_made=false"; rc=1; }
+            echo "[screen] $SCREEN_RUNNER notices_${name}_sha256=$(sha256sum "$out" | cut -d' ' -f1) bytes=$(wc -c < "$out")"
+            echo "-----BEGIN NOTICES $name-----"
+            gzip -9 -n < "$out" | base64 | fold -w 200
+            echo "-----END NOTICES $name-----"
+            if [ -f "$dir/THIRD-PARTY-NOTICES.txt" ] && diff -u "$dir/THIRD-PARTY-NOTICES.txt" "$out" | head -40; [ "${PIPESTATUS[0]}" = 0 ]; then
+              echo "[screen] $SCREEN_RUNNER notices_${name}_matches_committed=true"
+            else
+              echo "[screen] $SCREEN_RUNNER notices_${name}_matches_committed=false (the diff is above)"; rc=1
+            fi
+            grep -qF "This software is based in part on the work of the Independent JPEG Group." "$out" && echo "[screen] $SCREEN_RUNNER notices_${name}_ijg_line=true" || { echo "[screen] $SCREEN_RUNNER notices_${name}_ijg_line=false"; rc=1; }
+          done
+          exit $rc
+      - name: the maker's tests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: bun --config=scripts/release/screen-notices.bunfig.toml test ./scripts/release/screen-notices.test.ts
 
   screen-core:
     # The shared Rust core of the Windows and Linux screen helpers (native/screen/core): its tests (the macOS ScreenCore's Swift
