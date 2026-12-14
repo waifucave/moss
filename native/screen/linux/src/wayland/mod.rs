@@ -75,6 +75,7 @@ impl Wayland {
             return;
         }
         let asking = self.asking.clone();
+        let held = token.is_some();
         let spawned = std::thread::Builder::new().name("moss-screen-ask".into()).spawn(move || {
             let cancel = AtomicBool::new(false);
             let answer = match Portal::connect() {
@@ -110,7 +111,7 @@ impl Wayland {
         });
         if spawned.is_err() {
             self.asking.store(false, Ordering::SeqCst);
-            out::event(&Permissions::event(token.is_some(), false));
+            out::event(&Permissions::event(held, false));
         }
     }
 
