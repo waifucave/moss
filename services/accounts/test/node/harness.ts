@@ -112,6 +112,10 @@ export function removeEmptyStateFolders(dir: string): void {
 /** The route the rows use, `GET /v1/devices` without a sign-in: the Worker's own code answers it 401 "unauthorized". */
 const readyRoute = "/v1/devices";
 const readyLimitMs = 60_000;
+// Each probe spends one token of the address rate limit (120 per minute) that the rows share, so the wait is paced
+// 300 ms, 600 ms, 1.2 s, then 3 s, and makes at most 20 probes in all.
+const readyPauses = [300, 600, 1_200];
+const readyMaxProbes = 20;
 
 /**
  * The Worker counts as ready once the route the rows use answers as the Worker itself answers it, twice in a row with
@@ -122,7 +126,9 @@ async function routeReady(origin: string): Promise<void> {
   const started = Date.now();
   let inARow = 0;
   let last = "no answer";
-  while (Date.now() - started < readyLimitMs) {
+  let probes = 0;
+  while (Date.now() - started < readyLimitMs && probes < readyMaxProbes) {
+    probes++;
     try {
       const response = await fetch(`${origin}${readyRoute}`, { signal: AbortSignal.timeout(5_000) });
       const body = await response.text();
@@ -139,9 +145,9 @@ async function routeReady(origin: string): Promise<void> {
       inARow = 0;
       last = err instanceof Error ? err.message : String(err);
     }
-    await Bun.sleep(300);
+    await Bun.sleep(readyPauses[probes - 1] ?? 3_000);
   }
-  throw new Error(`${readyRoute} did not answer as the Worker does, twice in a row, within ${readyLimitMs} ms (last: ${last})`);
+  throw new Error(`${readyRoute} did not answer as the Worker does, twice in a row, within ${readyLimitMs} ms or ${readyMaxProbes} probes (last: ${last})`);
 }
 
 function deferred<T>() {
