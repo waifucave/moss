@@ -96,9 +96,12 @@ export function installExitLine(o: InstallOptions = {}): void {
   const line = (text: string): void => writeSyncAll(2, `${prefix}: ${text}\n`);
   let fatal = false;
   const onFatal = (what: string) => (reason: unknown): void => {
-    if (fatal) { line(`FAIL: a second ${what} while ending: ${errorText(reason)}`); process.exit(fatalCode); }
+    // A second failure while the cleanup runs only writes its line: the cleanup's own end or the cap ends the run.
+    if (fatal) { line(`FAIL: a second ${what} while ending, in ${whereWords()}: ${errorText(reason)}`); return; }
     fatal = true;
     written = true;
+    // Whatever ends the run from here on ends it non-zero.
+    process.exitCode = fatalCode;
     line(`FAIL: ${what} in ${whereWords()}: ${errorText(reason)}`);
     let ended = false;
     const end = (): void => { if (!ended) { ended = true; process.exit(fatalCode); } };

@@ -192,7 +192,7 @@ function finish(text: string, ok: boolean, out: string): never {
   // The verdict leaves before the process ends: a pipe still draining at process.exit dropped the last lines of a run's output on Windows.
   noteWritten();
   writeSyncAll(1, `\n${text}\n`);
-  process.exit(ok ? 0 : 1);
+  process.exit(ok ? Number(process.exitCode ?? 0) : 1);
 }
 
 /** The number the run counts as its exit: its code, or 128 for a signal (1 when it said neither). */

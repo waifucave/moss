@@ -8995,4 +8995,4 @@ if (slow.length > 0) tableLines.push(`slowest: ${slow.map((r) => `${r.n} (${r.se
 for (const line of shardSummary) tableLines.push(line);
 await writeOut(`${tableLines.join("\n")}\n`);
 noteWritten();
-process.exit(code !== 0 ? code : bad > 0 ? 1 : 0);
+process.exit(code !== 0 ? code : bad > 0 ? 1 : Number(process.exitCode ?? 0));

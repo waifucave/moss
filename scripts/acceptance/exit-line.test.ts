@@ -43,6 +43,18 @@ describe("a run that ends early says what ended it and in which step", () => {
     expect(r.err).toBe("fixture: working\n");
   });
 
+  test("a second failure during the cleanup prints its line and the cleanup still finishes", async () => {
+    const r = await runFixture("twice");
+    expect(r.code).toBe(2);
+    const first = r.err.indexOf("unhandled rejection in step 178");
+    const second = r.err.indexOf("a second unhandled rejection while ending");
+    const done = r.err.indexOf("fixture: cleanup finished");
+    expect(first).toBeGreaterThanOrEqual(0);
+    expect(second).toBeGreaterThan(first);
+    expect(done).toBeGreaterThan(second);
+    expect(r.err).toContain("Error: second failure");
+  });
+
   test("a run that already printed its failure prints no second summary", async () => {
     const r = await runFixture("reported");
     expect(r.code).toBe(1);
@@ -55,7 +67,7 @@ describe("the owner's side of a unit's own run", () => {
     const r = await runFixture("loud");
     expect(r.code).toBe(3);
     expect(r.last).toHaveLength(40);
-    expect(r.last.at(-1)).toContain("ended with code 3");
+    expect(r.last.some((l) => l.includes("ended with code 3"))).toBe(true);
     const said = describeEnd({ code: r.code, signal: r.signal, last: r.last });
     expect(said[0]).toBe("the unit's own run exited with code 3 with no rows table; its last 40 line(s):");
     expect(said.some((l) => l === "  line 50")).toBe(true);
