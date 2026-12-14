@@ -115,6 +115,12 @@ const DEFAULTS = {
 type ResolvedLinkOptions = Required<Omit<LinkTransportOptions, "relayLabel" | "epoch" | "epochScope" | "onPeerEpoch" | "onPeerPath" | "log">> & Pick<LinkTransportOptions, "relayLabel" | "epoch" | "epochScope" | "onPeerEpoch" | "onPeerPath" | "log">;
 
 const PRIORITY_OF: Record<number, LinkPriority> = { 3: "control", 2: "tokens", 1: "screenshots", 0: "files" };
+/** Measured only (the mount trace seam): the live folder's calls whose time on the link is split, by the tag of their
+ *  `split <tag>:` line on the asking side (OUT) and on the holder's (IN). A write keeps FW1's tags. */
+const TRACED_OUT: ReadonlyMap<string, string> = new Map([["tree.writeAt", "linkOut"], ["tree.read", "linkOutRead"], ["tree.stat", "linkOutStat"]]);
+const TRACED_IN: ReadonlyMap<string, string> = new Map([["tree.writeAt", "linkIn"], ["tree.read", "linkInRead"], ["tree.stat", "linkInStat"]]);
+/** The smallest answer whose decode on the asking side is traced (a live folder's read of a large piece). */
+const TRACED_ANSWER_MIN = 256 * 1024;
 
 /** How far a peer's connection sequence may run ahead of the last this side saw: enough for any real run of
  *  re-dials, never a jump that would wrap the ranking. */
@@ -496,8 +502,10 @@ class PeerLink implements Link {
   request<R = unknown>(method: string, params: unknown, opts: LinkRequestOptions = {}): Promise<R> {
     if (opts.signal?.aborted) return Promise.reject(new ContractError("cancelled", "the request was cancelled"));
     let payload: Uint8Array;
-    // Measured only (the mount trace seam), for a live folder's write: the params' encoding, the wait for a connection, the call whole.
-    const t0 = mountTraceOn && method === "tree.writeAt" ? performance.now() : undefined;
+    // Measured only (the mount trace seam), for a live folder's write, read and stat: the params' encoding, the wait for a
+    // connection, the call whole (a read's answer, its megabyte, comes back inside the call).
+    const tag = mountTraceOn ? TRACED_OUT.get(method) : undefined;
+    const t0 = tag !== undefined ? performance.now() : undefined;
     try {
       payload = encode(params);
     } catch (err) {
@@ -514,7 +522,7 @@ class PeerLink implements Link {
       if (t0 === undefined) return s.request<R>(method, payload, opts);
       const t2 = performance.now();
       return s.request<R>(method, payload, opts).then((r) => {
-        mountTrace(`split linkOut: encode ${(t1 - t0).toFixed(3)}, ready ${(t2 - t1).toFixed(3)}, request ${(performance.now() - t2).toFixed(3)}, bytes ${payload.byteLength}`);
+        mountTrace(`split ${tag}: encode ${(t1 - t0).toFixed(3)}, ready ${(t2 - t1).toFixed(3)}, request ${(performance.now() - t2).toFixed(3)}, bytes ${payload.byteLength}`);
         return r;
       });
     });
@@ -1195,6 +1203,8 @@ class Session {
         }
         // Measured only (the mount trace seam): a live folder's write decoded on the holder's side.
         if (mountTraceOn && Array.isArray(msg) && msg[0] === "q" && msg[2] === "tree.writeAt") mountTrace(`split linkIn: decode ${(performance.now() - d0).toFixed(3)}, frames ${frames.length}, bytes ${f.byteLength}`);
+        // Measured only: a large answer decoded on the asking side (a live folder's read: its data comes back in the answer).
+        if (mountTraceOn && Array.isArray(msg) && msg[0] === "r" && f.byteLength >= TRACED_ANSWER_MIN) mountTrace(`split linkBackRead: decode ${(performance.now() - d0).toFixed(3)}, bytes ${f.byteLength}`);
         if (kind === undefined) {
           if (Array.isArray(msg) && msg[0] === "L") {
             kind = "lane";
@@ -1294,7 +1304,7 @@ class Session {
     try {
       let ok = true;
       let value: unknown;
-      const t0 = mountTraceOn && method === "tree.writeAt" ? performance.now() : undefined;
+      const t0 = mountTraceOn && TRACED_IN.has(method) ? performance.now() : undefined;
       try {
         value = await this.#t.serve(method, params, this.#link.peer);
       } catch (err) {
@@ -1305,7 +1315,7 @@ class Session {
       const t1 = t0 === undefined ? 0 : performance.now();
       await this.#reply(lane, id, ok, value).catch(() => undefined);
       // Measured only: the holder's handler whole, and the answer encoded, framed and taken by the lane.
-      if (t0 !== undefined) mountTrace(`split linkIn: serve ${(t1 - t0).toFixed(3)}, reply ${(performance.now() - t1).toFixed(3)}`);
+      if (t0 !== undefined) mountTrace(`split ${TRACED_IN.get(method)}: serve ${(t1 - t0).toFixed(3)}, reply ${(performance.now() - t1).toFixed(3)}`);
     } finally {
       this.#serving--;
       this.#closeWhenIdle();

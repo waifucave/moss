@@ -31,6 +31,7 @@ import type { Readable, Writable } from "node:stream";
 import { MOUNT_DEADLINE } from "@waifucave/moss-protocol";
 import { openChannel } from "./channel";
 import { MountLink, type MountRequests } from "./link";
+import { mountTrace, mountTraceOn } from "./trace";
 import { isMossNfs, mountTable, volumeOf, type MountEntry } from "./macos-mounts";
 import type { MountHandle, MountStarter } from "./manager";
 
@@ -230,7 +231,8 @@ export class HelperStarter implements MountStarter {
     if ("why" in channel) throw new Error(channel.why);
     const spawn = this.o.spawn ?? spawnHelper;
     try {
-      child = spawn([helper, "--socket", channel.path, "--mount", s.point, "--expect", s.expect, "--ready-fd", "3"]);
+      // The test trace seam only (`MOSS_TEST_MOUNT_TRACE=1` in a test build): the helper's own per-call lines, as Windows' helper's.
+      child = spawn([helper, "--socket", channel.path, "--mount", s.point, "--expect", s.expect, "--ready-fd", "3", ...(mountTraceOn ? ["--trace"] : [])]);
     } catch {
       channel.close();
       throw new Error("the mount helper could not start");
@@ -238,7 +240,10 @@ export class HelperStarter implements MountStarter {
     child.giveToken(`${token}\n`);
     const c = child;
     // Where the mount's time goes, from the helper itself (its NFS procedures served, counts and mean times).
-    c.onLine?.((line) => { if (line.startsWith("moss-mount: served: ")) this.o.log?.(`mount: ${s.computer} ${line.slice("moss-mount: ".length).slice(0, 600)}`); });
+    c.onLine?.((line) => {
+      if (line.startsWith("moss-mount: served: ")) this.o.log?.(`mount: ${s.computer} ${line.slice("moss-mount: ".length).slice(0, 600)}`);
+      else if (mountTraceOn && line.startsWith("moss-mount trace: ")) mountTrace(`helper ${line.slice("moss-mount trace: ".length).slice(0, 2000)}`);
+    });
     // The scratch folder's and `home`'s identities: what `--unmount` walks to (the point itself is the mount).
     const above = s.expect.split(",").slice(0, 2).join(",");
     /** Our entry on the point now, if the table shows exactly ours (its source names this mount's id). */

@@ -5075,12 +5075,147 @@ async function computersRun(): Promise<void> {
         }
         return `Alpha's engine per request (most in flight ${inflight}): ${[...eng].map(([m, xs]) => `${m} ${stat(xs)}`).join("; ") || "none"} | Beta's holder per call: ${[...ans].map(([m, xs]) => `${m} ${stat(xs)} (its slot after ${stat(slot.get(m) ?? [])})`).join("; ") || "none"}`;
       };
-      // The helper's own counts (a line every 30 s while they change), as numbers per procedure: count and total ms.
-      const servedNow = (): Map<string, [number, number]> => {
-        const last = readLog(alpha.log).split("\n").filter((l) => l.includes(" served: ")).pop() ?? "";
-        const out = new Map<string, [number, number]>();
-        for (const m of last.matchAll(/(\w+) (\d+) x (\d+) ms/g)) out.set(m[1]!, [Number(m[2]), Number(m[2]) * Number(m[3])]);
+      /** One command's own times, as the run saw them: its steps before the call (from `start`), the call's ends, the fake
+       *  model's asks during the call, the card(s) answered and, for the write, the run's step after (`end`). */
+      type CommandTimes = { start: number; call: number; called: number; end?: number; asks: { at?: number; toolResult?: unknown; lastUserText: string }[]; cards?: { issued?: number; seen: number; answered: number }[] };
+      type TraceLine = { t: number; text: string };
+      type Iv = [number, number];
+      const traceLines = (log: string, from: number): TraceLine[] => readLog(log).slice(from).split("\n").flatMap((l) => { const m = /mount trace: (\d+) (.*)$/.exec(l); return m === null ? [] : [{ t: Number(m[1]), text: m[2]! }]; });
+      const union = (xs: Iv[]): Iv[] => {
+        const out: Iv[] = [];
+        for (const [x, y] of [...xs].sort((p, q) => p[0] - q[0])) { const l = out[out.length - 1]; if (l !== undefined && x <= l[1]) l[1] = Math.max(l[1], y); else out.push([x, y]); }
         return out;
+      };
+      const clip = (xs: Iv[], a: number, b: number): Iv[] => xs.map(([x, y]) => [Math.max(x, a), Math.min(y, b)] as Iv).filter(([x, y]) => y > x);
+      const len = (xs: Iv[]) => union(xs).reduce((acc, [x, y]) => acc + y - x, 0);
+      const minus = (xs: Iv[], ys: Iv[]): Iv[] => union(ys).reduce((out, [a, b]) => out.flatMap(([x, y]): Iv[] => (b <= x || a >= y ? [[x, y]] : [...(a > x ? [[x, a] as Iv] : []), ...(b < y ? [[b, y] as Iv] : [])])), union(xs));
+      const mean = (xs: number[]) => (xs.length === 0 ? NaN : xs.reduce((a, b) => a + b, 0) / xs.length);
+      const f1 = (x: number | undefined) => (x === undefined || !Number.isFinite(x) ? "?" : x.toFixed(1));
+      /** Each name's mean over the `split <tag>:` lines in [a, b] (the engines' and FW1's), and how many lines. */
+      const splitMeans = (lines: TraceLine[], tag: string, a: number, b: number): { n: number; m: Map<string, number> } => {
+        const at = new Map<string, number[]>();
+        let n = 0;
+        for (const l of lines) {
+          if (l.t < a || l.t > b) continue;
+          const m = new RegExp(`^(?:helper )?split ${tag}: (.*)$`).exec(l.text);
+          if (m === null) continue;
+          n++;
+          for (const [, name, v] of m[1]!.matchAll(/(\w+) ([\d.]+)/g)) at.set(name!, [...(at.get(name!) ?? []), Number(v)]);
+        }
+        return { n, m: new Map([...at].map(([k, xs]) => [k, mean(xs)])) };
+      };
+      /** The holder's phases for `op` in [a, b]: each phase's mean, the largest first (counts and flags left out). */
+      const phaseMeans = (lines: TraceLine[], op: string, a: number, b: number): string => {
+        const at = new Map<string, number[]>();
+        for (const l of lines) {
+          if (l.t < a || l.t > b) continue;
+          const m = new RegExp(`^holder ${op} phases: \\d+ bytes in [\\d.]+ ms: (.*) ms$`).exec(l.text);
+          if (m === null) continue;
+          for (const [, name, v] of m[1]!.matchAll(/(\w+) ([\d.]+)/g)) at.set(name!, [...(at.get(name!) ?? []), Number(v)]);
+        }
+        const kept = [...at].map(([k, xs]) => [k, mean(xs)] as const).filter(([k, v]) => v >= 0.1 && k !== "beside" && k !== "kept" && !k.startsWith("miss")).sort((p, q) => q[1] - p[1]).slice(0, 10);
+        return kept.length === 0 ? "none" : kept.map(([k, v]) => `${k} ${f1(v)}`).join(", ");
+      };
+      /** Alpha's engine's live-folder requests (`engine #id <method> answered after N ms`) as intervals, by method. */
+      const engineIvs = (lines: TraceLine[]): { method: string; iv: Iv }[] => lines.flatMap((l) => { const m = /^engine #\S+ (mount\.\w+) answered after (\d+) ms/.exec(l.text); return m === null ? [] : [{ method: m[1]!, iv: [l.t - Number(m[2]), l.t] as Iv }]; });
+      /** Beta's holder calls (`holder tree.<x>: … slot after S ms, answered after N ms`) as intervals, with their slot waits. */
+      const holderIvs = (lines: TraceLine[]): { method: string; iv: Iv; slot: number }[] => lines.flatMap((l) => { const m = /^holder (tree\.\w+): delay \d+ ms, slot after (\d+) ms, (?:answered|refused) after (\d+) ms/.exec(l.text); return m === null ? [] : [{ method: m[1]!, iv: [l.t - Number(m[3]), l.t] as Iv, slot: Number(m[2]) }]; });
+      /** The Mac helper's own lines (its `--trace`, forwarded by the engine): each NFS procedure (its end, whole and handled
+       *  times) and each mount-link call (its slot wait, its line made and written, the wait for its answer, the unmarshal). */
+      const helperNfs = (lines: TraceLine[], a: number, b: number) => lines.flatMap((l) => { const m = /^helper nfs (\w+) end (\d+) whole (\d+)us handled (\d+)us/.exec(l.text); if (m === null) return []; const end = Number(m[2]), whole = Number(m[3]) / 1000; return end - whole >= a && end <= b ? [{ proc: m[1]!, iv: [end - whole, end] as Iv, whole, handled: Number(m[4]) / 1000 }] : []; });
+      const helperLink = (lines: TraceLine[], method: string, a: number, b: number) => lines.flatMap((l) => { const m = /^helper link (mount\.\w+) end (\d+) slot (\d+)us marshal (\d+)us write (\d+)us wait (\d+)us unmarshal (\d+)us/.exec(l.text); if (m === null || m[1] !== method || Number(m[2]) < a || Number(m[2]) > b) return []; const [slot, made, sent, wait, un] = [3, 4, 5, 6, 7].map((k) => Number(m[k]) / 1000); return [{ slot: slot!, made: made!, sent: sent!, wait: wait!, un: un! }]; });
+      const helperUs = (lines: TraceLine[], re: RegExp, a: number, b: number) => mean(lines.flatMap((l) => { const m = re.exec(l.text); return m === null || l.t < a || l.t > b ? [] : [Number(m[1]) / 1000]; }));
+      /** The helper's procedures in [a, b] (its own trace): count, mean whole and mean handled; and its overlap (the kernel's view). */
+      const helperProcs = (lines: TraceLine[], a: number, b: number): string => {
+        const ps = helperNfs(lines, a, b);
+        if (ps.length === 0) return "not traced";
+        const by = new Map<string, { whole: number[]; handled: number[] }>();
+        for (const p2 of ps) { const x = by.get(p2.proc) ?? { whole: [], handled: [] }; x.whole.push(p2.whole); x.handled.push(p2.handled); by.set(p2.proc, x); }
+        const ivs = ps.map((p2) => p2.iv);
+        const busy = len(ivs);
+        let most = 0;
+        for (const [x] of ivs) most = Math.max(most, ivs.filter(([p2, q]) => p2 <= x && q > x).length);
+        return `${[...by].map(([k, v]) => `${k} ${v.whole.length} x whole ${f1(mean(v.whole))} ms, handled ${f1(mean(v.handled))} ms`).join("; ")}; at least one in flight ${Math.round(busy)} ms, mean in flight ${(ivs.reduce((acc, [x, y]) => acc + y - x, 0) / (busy || 1)).toFixed(2)}, most ${most}`;
+      };
+      /** Where one command's wall time went, in named parts that add up to it (the rest named `unaccounted`), and where one
+       *  mean 1 MiB piece's time went hop by hop: the kernel's client to the helper and back (a Mac: the helper's own NFS
+       *  procedure time, from its counts; Linux: its trace in the command's output, minus the engine's), the engine, the
+       *  link to Beta and back, and Beta's holder (its slot and its phases). Printed only; never judged. */
+      const commandSplit = (kind: "read" | "write", t: CommandTimes, text: string, al: TraceLine[], bl: TraceLine[]): string[] => {
+        const wallEnd = t.end ?? t.called;
+        const wall = wallEnd - t.start;
+        const ask = t.asks.find((q) => q.toolResult === undefined && q.at !== undefined && q.lastUserText.startsWith("ACCEPTANCE-CALL"));
+        const back = ask === undefined ? undefined : t.asks.find((q) => q.toolResult !== undefined && q.at !== undefined && q.at >= ask.at!);
+        const others = t.asks.length - (ask === undefined ? 0 : 1) - (back === undefined ? 0 : 1);
+        const parts: [string, number][] = [["the run's steps before the call (levels, MOSS in front)", t.call - t.start]];
+        let detail = "";
+        const method = kind === "read" ? "mount.read" : "mount.write";
+        let first: number | undefined, last: number | undefined;
+        if (ask !== undefined && back !== undefined) {
+          const a = ask.at!, b = back.at!;
+          const eng = engineIvs(al).map((e) => e.iv).filter(([x, y]) => x >= a && y <= b);
+          const hold = holderIvs(bl).map((h) => h.iv);
+          first = eng.length === 0 ? undefined : Math.min(...eng.map(([x]) => x));
+          last = eng.length === 0 ? undefined : Math.max(...eng.map(([, y]) => y));
+          parts.push(["the message to the model's ask", a - t.call]);
+          if (first !== undefined && last !== undefined) {
+            const cards = (t.cards ?? []).map((c) => [c.issued ?? c.seen, c.answered] as Iv);
+            const card = len(clip(cards, a, first));
+            const betaBefore = len(minus(clip(hold, a, first), cards));
+            parts.push([`before the first file request [the card ${card}, Beta's calls ${betaBefore} (the grant and the hook's looks), here ${first - a - card - betaBefore} (the hooks, the sandbox, the command's start)]`, first - a]);
+            const busy = len(eng);
+            const inFlight = eng.reduce((acc, [x, y]) => acc + y - x, 0) / (busy || 1);
+            let most = 0;
+            for (const [x] of eng) most = Math.max(most, eng.filter(([p, q]) => p <= x && q > x).length);
+            parts.push([`the file requests [at the engine: at least one in flight ${busy}, none in flight ${last - first - busy}; ${eng.length} requests, mean in flight ${inFlight.toFixed(2)}, most ${most}; at the helper (the kernel's calls): ${helperProcs(al, a, b)}]`, last - first]);
+            const betaAfter = len(clip(hold, last, b));
+            parts.push([`after the last answer [Beta's calls ${betaAfter} (the grant let go), here ${b - last - betaAfter} (the command's end, the sandbox, the hooks, the result)]`, b - last]);
+          } else parts.push(["the tool call (no file request seen)", b - a]);
+          parts.push(["the model's answer and the turn's end (the run's 500 ms poll in it)", t.called - b]);
+        }
+        if (t.end !== undefined) parts.push(["the run's step after (levels back)", t.end - t.called]);
+        const named = parts.reduce((acc, [, v]) => acc + v, 0);
+        const shell = new RegExp(`${kind}:[\\s\\S]*?(\\d+[.,]\\d+) (?:s\\b|total)`).exec(text)?.[1];
+        detail = `; the shell's own time of the command ${shell === undefined ? "not printed" : `${Math.round(Number(shell.replace(",", ".")) * 1000)} ms`}; other model asks during the call ${others}`;
+        const line1 = `split (wall ms): ${wall} = ${parts.map(([n, v]) => `${n} ${Math.round(v)}`).join(" + ")} + unaccounted ${Math.round(wall - named)}${detail}`;
+        // The hop split, over the command's own file requests.
+        const a = ask?.at ?? t.call, b = back?.at ?? t.called;
+        const engOf = engineIvs(al).filter((e) => e.method === method && e.iv[0] >= a && e.iv[1] <= b);
+        const answered = mean(engOf.map((e) => e.iv[1] - e.iv[0]));
+        const sp = (tag: string) => splitMeans([...al, ...bl], tag, a, b);
+        const g = (x: { m: Map<string, number> }, k: string) => x.m.get(k);
+        const sum = (...xs: (number | undefined)[]) => (xs.some((x) => x === undefined) ? undefined : xs.reduce((acc: number, x) => acc + x!, 0));
+        const minusOf = (x: number | undefined, ...ys: (number | undefined)[]) => { const s2 = sum(...ys); return x === undefined || s2 === undefined ? undefined : x - s2; };
+        // The helper: a Mac's from its own trace (the kernel's NFS call whole, its slot, the link call's parts, the data's
+        // decode or encode); Linux's from its trace in the command's output (its own wait on the engine only).
+        const nfsOf = helperNfs(al, a, b).filter((x) => x.proc === (kind === "read" ? "Read" : "Write"));
+        const lk = helperLink(al, method, a, b);
+        const linuxHelper = mean([...text.matchAll(new RegExp(`moss-mount trace: #\\S+ ${method.replace(".", "\\.")} asked \\S+ answered after (\\d+) ms`, "g"))].map((m) => Number(m[1])));
+        const helperHop = (whole: number | undefined): string => {
+          if (nfsOf.length > 0) {
+            const W = mean(nfsOf.map((x) => x.whole)), H = mean(nfsOf.map((x) => x.handled));
+            const sl = mean(lk.map((x) => x.slot)), mk = mean(lk.map((x) => x.made)), wr2 = mean(lk.map((x) => x.sent)), wt = mean(lk.map((x) => x.wait)), un = mean(lk.map((x) => x.un));
+            const call = sl + mk + wr2 + wt + un;
+            const data = kind === "read" ? helperUs(al, /^helper readData decode (\d+)us/, a, b) : helperUs(al, /^helper writeData encode (\d+)us/, a, b);
+            const parse = helperUs(al, /^helper link answer parse (\d+)us/, a, b);
+            return `the kernel's NFS ${kind === "read" ? "Read" : "Write"} at the helper ${f1(W)} over ${nfsOf.length} = its wait for a slot ${f1(W - H)} + handled ${f1(H)} [the link call ${f1(call)} over ${lk.length} (its slot ${f1(sl)}, its line made ${f1(mk)}, written ${f1(wr2)}, the wait for its answer ${f1(wt)}, the answer unmarshalled ${f1(un)}), the data ${kind === "read" ? "decoded" : "encoded"} ${f1(data)}, the rest of the handler ${f1(H - call - (Number.isFinite(data) ? data : 0))}] | helper to engine and back ${f1(minusOf(wt, whole))} (the wait for its answer minus the engine's whole ${f1(whole)}; the answer's line parsed in it ${f1(parse)})`;
+          }
+          if (Number.isFinite(linuxHelper)) return `helper to engine and back ${f1(minusOf(linuxHelper, whole))} (the helper's own wait for its request ${f1(linuxHelper)} minus the engine's whole ${f1(whole)})`;
+          return "the helper: not traced";
+        };
+        const hb = holderIvs(bl).filter((h) => h.method === (kind === "read" ? "tree.read" : "tree.writeAt") && h.iv[0] >= a && h.iv[1] <= b);
+        const svc = mean(hb.map((h) => h.iv[1] - h.iv[0])), slot = mean(hb.map((h) => h.slot));
+        if (kind === "read") {
+          const e = sp("engineRead"), c = sp("engineReadCalls"), o = sp("linkOutRead"), i = sp("linkInRead"), d = sp("linkBackRead"), os = sp("linkOutStat"), is = sp("linkInStat");
+          const lineIn = sum(g(e, "assemble"), g(e, "push"), g(e, "parse"), g(e, "schema"));
+          const whole = sum(lineIn, g(e, "handle"), g(e, "reply"));
+          const stats = holderIvs(bl).filter((h) => h.method === "tree.stat" && h.iv[0] >= a && h.iv[1] <= b);
+          return [line1, `1 MiB read by hop (mean ms over ${e.n} pieces; the engine's answered-after ${f1(answered)}): ${helperHop(whole)} | the engine ${f1(whole)}: its line in ${f1(lineIn)}, the two holder calls side by side ${f1(g(c, "both"))} (tree.read alone ${f1(g(c, "read"))}, tree.stat alone ${f1(g(c, "stat"))}), the answer's data ${f1(g(c, "data"))}, the answer made and sent ${f1(g(e, "reply"))}, unaccounted ${f1(minusOf(g(e, "handle"), g(c, "both"), g(c, "data")))} | tree.read on the link: Alpha's call ${f1(g(o, "request"))} = to Beta and back ${f1(minusOf(g(o, "request"), g(i, "serve"), g(i, "reply")))} + Beta's serve ${f1(g(i, "serve"))} + Beta's answer made and sent ${f1(g(i, "reply"))}; its decode here ${f1(g(d, "decode"))} (inside the to-and-back) | Beta's tree.read: ${f1(svc)} (its slot ${f1(slot)}), phases ${phaseMeans(bl, "read", a, b)} | tree.stat beside it (${stats.length}): Alpha's call ${f1(g(os, "request"))} = to Beta and back ${f1(minusOf(g(os, "request"), g(is, "serve"), g(is, "reply")))} + Beta's serve ${f1(g(is, "serve"))} + answer ${f1(g(is, "reply"))}; Beta's phases ${phaseMeans(bl, "stat", a, b)}`];
+        }
+        const e = sp("engineWrite"), o = sp("linkOut"), i = sp("linkIn");
+        const lineIn = sum(g(e, "assemble"), g(e, "push"), g(e, "parse"), g(e, "schema"));
+        const whole = sum(lineIn, g(e, "handle"), g(e, "reply"));
+        return [line1, `1 MiB write by hop (mean ms over ${hb.length} pieces; the engine's answered-after ${f1(answered)}): ${helperHop(whole)} | the engine ${f1(whole)}: its line in ${f1(lineIn)} (assemble ${f1(g(e, "assemble"))} over ${f1(g(e, "chunks"))} chunks, parse ${f1(g(e, "parse"))}, schema ${f1(g(e, "schema"))}), the grant ${f1(g(e, "grant"))}, the holder call ${f1(g(e, "holderCall"))}, the answer made and sent ${f1(g(e, "reply"))}, unaccounted ${f1(minusOf(g(e, "handle"), g(e, "grant"), g(e, "holderCall")))} | tree.writeAt on the link: Alpha's call ${f1(g(o, "request"))} (its encode ${f1(g(o, "encode"))}, the connection ${f1(g(o, "ready"))}, framed ${f1(g(o, "frame"))}, the lane's write ${f1(g(o, "laneWrite"))}) = to Beta and back ${f1(minusOf(g(o, "request"), g(i, "serve"), g(i, "reply")))} (Beta's decode ${f1(g(i, "decode"))} in it) + Beta's serve ${f1(g(i, "serve"))} + Beta's answer ${f1(g(i, "reply"))} | Beta's tree.writeAt: ${f1(svc)} (its slot ${f1(slot)}; schema ${f1(g(i, "schema"))}, handler ${f1(g(i, "handler"))}), phases ${phaseMeans(bl, "writeAt", a, b)}`];
       };
       // Each case: Beta's delay before each tree call, and the file's size. The bot's command reads Beta's file whole (its
       // sha256 against the file's own) and writes one of the same size back in 1 MiB writes (its bytes on Beta's disk
@@ -5097,36 +5232,56 @@ async function computersRun(): Promise<void> {
         if (ms > 0) writeFileSync(betaSlowFile, String(ms));
         const alphaFrom = readLog(alpha.log).length;
         const betaFrom = beta === undefined ? 0 : readLog(beta.log).length;
-        // A Mac's 100 MiB case: the helper's count just before (its line comes every 30 s), for its own share of the time.
-        const helperCase = mac && mib === 100 && ms === 0;
-        if (helperCase) await sleep(32_000);
-        const servedBefore = helperCase ? servedNow() : undefined;
         const t0 = Date.now();
-        let tRead = t0;
+        let tRead = t0, tWrite = t0;
+        // What each command's split needs (`commandSplit`): the run's own steps before it, the call's ends, the fake model's
+        // asks during it, and the write's card.
+        const timing: { read?: CommandTimes; write?: CommandTimes } = {};
         // The read at fully automatic; the write at ask-risky, its card (the write grant on Beta) answered yes.
         let r: Seen | undefined;
+        let rd: Seen | undefined, wr: Seen | undefined;
         try {
           await bothAt("automatic");
-          const rd = await callOn("Bash", { command: `{ TIMEFORMAT='%R s'; echo "read:"; time (${hashCmd(`home/Beta/project/${big}`)}) 2>&1; } 2>&1`, description: "read a large file through home/Beta", timeout: cmdMs }, cmdMs + 100_000).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
+          const c0 = Date.now(), asked0 = fake!.requests.length;
+          rd = await callOn("Bash", { command: `{ TIMEFORMAT='%R s'; echo "read:"; time (${hashCmd(`home/Beta/project/${big}`)}) 2>&1; } 2>&1`, description: "read a large file through home/Beta", timeout: cmdMs }, cmdMs + 100_000).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
           tRead = Date.now();
+          timing.read = { start: t0, call: c0, called: tRead, asks: fake!.requests.slice(asked0) };
+          tWrite = Date.now();
           await bothAt(DEFAULT_LEVEL);
           await mossInFront();
           const a = carded("approve");
-          const wr = await callOn("Bash", { command: `true && { TIMEFORMAT='%R s'; echo "write:"; time (${writeCmd(mib * MIB, `home/Beta/project/${back}`)}; echo "exit $?") 2>&1; } 2>&1`, description: "write a large file through home/Beta", timeout: cmdMs }, cmdMs + 100_000, a.answer).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
+          const cardTimes: { issued?: number; seen: number; answered: number }[] = [];
+          const answer = async (card: Card) => {
+            const seenAt = Date.now();
+            const said = await a.answer(card);
+            const issued = (card as Card & { issuedAt?: unknown }).issuedAt;
+            cardTimes.push({ ...(typeof issued === "number" ? { issued } : {}), seen: seenAt, answered: Date.now() });
+            return said;
+          };
+          const c1 = Date.now(), asked1 = fake!.requests.length;
+          wr = await callOn("Bash", { command: `true && { TIMEFORMAT='%R s'; echo "write:"; time (${writeCmd(mib * MIB, `home/Beta/project/${back}`)}; echo "exit $?") 2>&1; } 2>&1`, description: "write a large file through home/Beta", timeout: cmdMs }, cmdMs + 100_000, answer).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
+          timing.write = { start: tWrite, call: c1, called: Date.now(), asks: fake!.requests.slice(asked1), cards: cardTimes };
           r = { isError: (rd?.isError ?? true) || (wr?.isError ?? true), text: `${rd?.text ?? "(no read result)"}\n${wr?.text ?? "(no write result)"}` } as Seen;
         } finally {
           rmSync(betaSlowFile, { force: true });
           await bothAt("automatic");
         }
-        const took = Date.now() - t0;
+        const tEnd = Date.now();
+        if (timing.write !== undefined) timing.write.end = tEnd;
+        const took = (tRead - t0) + (tEnd - tWrite);
         console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, read and write in ${(took / 1000).toFixed(1)} s`);
         console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, THE READ (${((tRead - t0) / 1000).toFixed(1)} s): ${traceSummary(t0, tRead, alphaFrom, betaFrom)}`);
-        console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, THE WRITE (${((t0 + took - tRead) / 1000).toFixed(1)} s): ${traceSummary(tRead, t0 + took, alphaFrom, betaFrom)}`);
-        if (helperCase && servedBefore !== undefined) {
-          await sleep(32_000);
-          const after = servedNow();
-          const delta = [...after].map(([p, [n, tot]]) => [p, n - (servedBefore.get(p)?.[0] ?? 0), tot - (servedBefore.get(p)?.[1] ?? 0)] as const).filter(([, n]) => n > 0);
-          console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, the helper's procedures in this case alone (read and write): ${delta.map(([p, n, tot]) => `${p} ${n} x ${Math.round(tot / n)} ms`).join(", ") || "none"}`);
+        console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, THE WRITE (${((tEnd - tWrite) / 1000).toFixed(1)} s): ${traceSummary(tWrite, tEnd, alphaFrom, betaFrom)}`);
+        // Where each command's seconds went and where one mean 1 MiB piece's milliseconds went, hop by hop (the 0 ms cases;
+        // printed, never judged).
+        if (ms === 0) {
+          const al = traceLines(alpha.log, alphaFrom), bl = beta === undefined ? [] : traceLines(beta.log, betaFrom);
+          for (const [what, t, out] of [["THE READ", timing.read, rd], ["THE WRITE", timing.write, wr]] as const) {
+            if (t === undefined) continue;
+            for (const l of commandSplit(what === "THE READ" ? "read" : "write", t, out?.text ?? "", al, bl)) console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, ${what}: ${l}`);
+          }
+          // The helper's procedures over the case (a Mac; its own trace), as the counts line printed them before.
+          if (mac) console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, the helper's procedures in this case alone (read and write): ${helperProcs(al, t0, tEnd)}`);
         }
         const onDisk = existsSync(onBeta(back)) ? readFileSync(onBeta(back)) : undefined;
         const bad = [

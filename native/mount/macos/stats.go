@@ -21,6 +21,16 @@ import (
 
 var statsOn = os.Getenv("MOSS_MOUNT_STATS") == "1"
 
+// traceOn (`--trace`, which the engine passes only under its test trace seam; never in production): one line per NFS
+// procedure, per mount-link call and per piece's data decoded or encoded, while the helper lives, so CI's large-file row
+// can split each command's time by hop. Durations, sizes, counts and procedure or method names only: never a path or
+// data. The engine forwards them into its log as `mount trace: … helper …`.
+var traceOn bool
+
+func traceLine(format string, a ...any) {
+	fmt.Fprintf(os.Stderr, "moss-mount trace: "+format+"\n", a...)
+}
+
 // statsTraceMax: the most timeline lines kept (calls and slow NFS procedures together).
 const statsTraceMax = 1500
 
@@ -51,9 +61,9 @@ type statsState struct {
 
 var st statsState
 
-// statsStart: the timeline's zero (the mount is ready), and the NFS server's hook.
+// statsStart: the timeline's zero (the mount is ready), and the NFS server's hook (for the stats, the trace or both).
 func statsStart() {
-	if !statsOn {
+	if !statsOn && !traceOn {
 		return
 	}
 	st.mu.Lock()
@@ -61,6 +71,14 @@ func statsStart() {
 	st.mu.Unlock()
 	nfs.Served = func(proc uint32, start time.Time, d, whole time.Duration) {
 		if proc > uint32(nfs.NFSProcedureCommit) {
+			return
+		}
+		if traceOn {
+			// Its end (ms since the epoch), its whole time from the request read to the reply handed on (a slot's wait
+			// included), and its handling alone.
+			traceLine("nfs %s end %d whole %dus handled %dus", nfs.NFSProcedure(proc).String(), time.Now().UnixMilli(), whole.Microseconds(), d.Microseconds())
+		}
+		if !statsOn {
 			return
 		}
 		st.mu.Lock()

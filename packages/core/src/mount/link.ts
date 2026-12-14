@@ -93,7 +93,7 @@ export class MountLink {
         // A notification or a reply: the helper sends neither. Ignored, never answered.
         continue;
       }
-      if (mountTraceOn && msg.method === "mount.write") {
+      if (mountTraceOn && (msg.method === "mount.write" || msg.method === "mount.read")) {
         this.#got = { assemble: r0 - (this.#lineFrom ?? r0), chunks: this.#lineChunks, push: p0 - r0, parse: performance.now() - p0 };
       }
       this.#request(id, msg.method, msg.params);
@@ -157,7 +157,7 @@ export class MountLink {
     const s0 = mountTraceOn ? performance.now() : 0;
     const parsed = spec.params.safeParse(params);
     if (!parsed.success) return this.#refuse(id, "EINVAL", `${method}: params don't fit the contract`);
-    const got = mountTraceOn && method === "mount.write" ? { ...(this.#got ?? { assemble: 0, chunks: 0, push: 0, parse: 0 }), schema: performance.now() - s0 } : undefined;
+    const got = mountTraceOn && (method === "mount.write" || method === "mount.read") ? { ...(this.#got ?? { assemble: 0, chunks: 0, push: 0, parse: 0 }), schema: performance.now() - s0 } : undefined;
     this.#got = undefined;
     // The hello announced `inflight`: past it a request is refused at once (a helper that keeps under it never sees this).
     if (this.#inflight.size >= MOUNT_INFLIGHT) return this.#refuse(id, "EAGAIN", `${method}: more than ${MOUNT_INFLIGHT} requests in flight`);
@@ -187,12 +187,13 @@ export class MountLink {
       this.#inflight.delete(abort);
       if (mountTraceOn) mountTrace(`engine #${id} ${method} answered after ${Date.now() - t0} ms: ${ok ? "ok" : out instanceof MountError ? out.errno : out instanceof ContractError ? out.code : "EIO"}`);
       if (got !== undefined && ok) {
-        // Measured only: one mount.write split on this side (ms): its line's chunks arriving, the decoder, JSON.parse, the
-        // contract's schema, the handler whole, and the answer's line made and handed to the pipe.
+        // Measured only: one mount.write (or mount.read) split on this side (ms): its line's chunks arriving, the decoder,
+        // JSON.parse, the contract's schema, the handler whole, and the answer's line made and handed to the pipe (a read's
+        // megabyte rides in that answer).
         const handled = performance.now() - h0;
         const a0 = performance.now();
         this.#reply(id, out);
-        mountTrace(`split engineWrite: assemble ${got.assemble.toFixed(3)}, chunks ${got.chunks}, push ${got.push.toFixed(3)}, parse ${got.parse.toFixed(3)}, schema ${got.schema.toFixed(3)}, handle ${handled.toFixed(3)}, reply ${(performance.now() - a0).toFixed(3)}`);
+        mountTrace(`split ${method === "mount.read" ? "engineRead" : "engineWrite"}: assemble ${got.assemble.toFixed(3)}, chunks ${got.chunks}, push ${got.push.toFixed(3)}, parse ${got.parse.toFixed(3)}, schema ${got.schema.toFixed(3)}, handle ${handled.toFixed(3)}, reply ${(performance.now() - a0).toFixed(3)}`);
         return;
       }
       if (ok) return this.#reply(id, out);

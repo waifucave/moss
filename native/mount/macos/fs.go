@@ -1195,9 +1195,13 @@ func (h *file) ReadAt(b []byte, off int64) (int, error) {
 		if err := h.fs.l.call("mount.read", map[string]any{"path": h.p, "offset": off + int64(done), "length": n}, &r); err != nil {
 			return done, pathErr("read", h.name, err)
 		}
+		d0 := time.Now()
 		d, err := base64.StdEncoding.DecodeString(r.Data)
 		if err != nil {
 			return done, pathErr("read", h.name, syscall.EIO)
+		}
+		if traceOn {
+			traceLine("readData decode %dus bytes %d", time.Since(d0).Microseconds(), len(d))
 		}
 		if r.Attr != nil {
 			h.fs.put(h.p, *r.Attr, since)
@@ -1227,7 +1231,12 @@ func (h *file) WriteAt(b []byte, off int64) (int, error) {
 			Attr *mattr `json:"attr"`
 		}
 		since := h.fs.epochNow()
-		err := h.fs.l.call("mount.write", map[string]any{"path": h.p, "offset": off + int64(done), "data": base64.StdEncoding.EncodeToString(b[done:end])}, &r)
+		e0 := time.Now()
+		data := base64.StdEncoding.EncodeToString(b[done:end])
+		if traceOn {
+			traceLine("writeData encode %dus bytes %d", time.Since(e0).Microseconds(), end-done)
+		}
+		err := h.fs.l.call("mount.write", map[string]any{"path": h.p, "offset": off + int64(done), "data": data}, &r)
 		if err == nil && r.Attr != nil {
 			h.fs.wrote(h.p, *r.Attr, since)
 		} else {

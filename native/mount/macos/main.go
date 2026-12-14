@@ -74,6 +74,9 @@ func parse() (args, error) {
 			a.socket, err = next()
 		case "--mount":
 			a.mount, err = next()
+		case "--trace":
+			// CI's rows only (the engine passes it under its test trace seam): per-call lines while the helper lives.
+			traceOn = true
 		case "--ready-fd":
 			s, err = next()
 			if err == nil {
