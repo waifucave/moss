@@ -171,7 +171,8 @@ export interface HeldNameDeps extends KeyItemDeps {
   mcpName?(account: string): string | undefined;
 }
 
-/** The longest a single name is allowed to be in a sentence (a server's or plugin's name comes from outside). */
+/** The longest a sign-in's name is allowed to be in a sentence (a server's or plugin's name comes from outside). Key names are
+ *  printed whole, as they always were: the sentence's own fit (`sentenceWithNames`) covers their length. */
 const NAME_MAX = 40;
 const short = (s: string): string => {
   const chars = [...s.replace(/\s+/g, " ").trim()];
@@ -192,7 +193,7 @@ export function heldNames(items: readonly KeyItemId[], deps: HeldNameDeps = {}):
   for (const item of items) {
     const kind = keyItemKind(item, kindDeps);
     if (kind === "key") {
-      keys.add(short(keyItemDisplayName(item, deps.pluginName)));
+      keys.add(keyItemDisplayName(item, deps.pluginName));
     } else if (kind === "sign-in") {
       if (item.store === "plugin") {
         plugins.add(`${short(deps.pluginName?.(item.pluginId) ?? item.pluginId)} sign-in`);

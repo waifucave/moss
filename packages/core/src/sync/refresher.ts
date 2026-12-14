@@ -929,7 +929,7 @@ export async function startSignInSync(deps: SignInSyncDeps): Promise<SignInSync>
           await source.removeAll(id);
           if (item) removed.push(item);
         } catch (e) {
-          deps.log?.(`[signins] removing ${id} after the revocation failed (${errCode(e)})`);
+          deps.log?.(`[signins] removing a ${signInRefOf(id)?.kind ?? "sign-in"} sign-in after the revocation failed (${errCode(e)})`);
         }
       }
       return removed;

@@ -393,6 +393,27 @@ describe("the removed computer removes the sign-in copies another computer wrote
     ev("third computer's sign-ins kept", Object.values(await present(third)).filter(Boolean).length);
   });
 
+  test("after it, handing over and claiming do nothing and no role on disk changes", async () => {
+    const w = await world(["Studio", "Laptop", "Third"]);
+    const studio = w.get("Studio");
+    const laptop = w.get("Laptop");
+    // A sign-in made here and never written elsewhere: this computer is its refresher, and it is kept.
+    await laptop.named.set(CODEX, JSON.stringify({ kind: "oauth", accessToken: DUMMIES[2], refreshToken: DUMMIES[3], expiresAt: Date.now() + 3_600_000 }));
+    await waitFor(() => laptop.signIns.stream.meta(`named:${CODEX}`) !== undefined);
+    await w.link("Studio", "Laptop");
+    await w.link("Laptop", "Third");
+    await w.revoke("Studio", "Laptop");
+    expect(await laptop.keys.revokedBy(studio.d.id)).toEqual([]);
+    const rolesFile = join(laptop.home, "sync", "sign-in-roles.json");
+    const before = await Bun.file(rolesFile).text();
+    expect(before.includes(laptop.d.id)).toBe(true);
+    expect(await laptop.signIns.router.handOver()).toEqual([]);
+    expect(await laptop.signIns.router.claimFrom(laptop.d.id)).toEqual([]);
+    expect(await Bun.file(rolesFile).text()).toBe(before);
+    expect(laptop.signIns.source.refresherOf(`named:${CODEX}`)).toBe(laptop.d.id);
+    ev("sign-ins handed over or claimed after the removal", 0);
+  });
+
   test("told again, it does nothing more", async () => {
     const w = await world(["Studio", "Laptop"]);
     const studio = w.get("Studio");
@@ -422,8 +443,10 @@ describe("the removed computer removes the sign-in copies another computer wrote
     await w.revoke("Studio", "Laptop");
     await waitFor(async () => (await present(laptop)).xai === false && (await present(laptop)).mcp === false);
     expect((await present(laptop)).codex).toBe(true);
-    expect(laptop.logs.some((l) => l.includes("removing named:codex-oauth:default after the revocation failed (failed)"))).toBe(true);
+    expect(laptop.logs.some((l) => l.includes("removing a named sign-in after the revocation failed (failed)"))).toBe(true);
     expect(laptop.logs.some((l) => l.includes("rt-dummy"))).toBe(false);
+    // The log names the kind, never the record's id (an MCP sign-in's id carries its account).
+    expect(laptop.logs.some((l) => l.includes(MCP_HEX))).toBe(false);
     expect(removedNotice(laptop)[0]!.text).not.toContain("Codex");
   });
 });
@@ -446,6 +469,21 @@ describe("the removed computer's notice names the keys and the sign-ins it remov
       text: `This computer was removed from your devices on another of your computers, so the keys and sign-ins it had from your other computers were removed here: OpenAI API key, Codex sign-in, xAI sign-in, ${PLUGIN_NAME} sign-in, ${MCP_NAME} MCP sign-in.`,
       where: { computer: studio.d.registry.self().computer ?? "Studio" },
     });
+  });
+
+  test("a keys-only removal prints a long key name whole: the sentence is the one it always was", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const studio = w.get("Studio");
+    const laptop = w.get("Laptop");
+    await w.link("Studio", "Laptop");
+    const secret = "IMAP_PASSWORD_FOR_THE_VERY_LONG_NAMED_MAILBOX";
+    const name = `${PLUGIN_NAME} ${secret}`;
+    expect([...name].length).toBeGreaterThan(40);
+    await studio.contract.set(pluginRef(secret), DUMMIES[1]!);
+    await waitFor(() => laptop.keys.stream.meta(`plugin:${PLUGIN}:${secret}`) !== undefined);
+    await w.revoke("Studio", "Laptop");
+    await waitFor(() => removedNotice(laptop).length > 0);
+    expect(removedNotice(laptop)[0]!.text).toBe(`This computer was removed from your devices on another of your computers, so the keys it had from your other computers were removed here: ${name}.`);
   });
 
   test("only sign-ins removed: the notice is there, naming them", async () => {
