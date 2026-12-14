@@ -36,7 +36,6 @@ import { UI_STEPS } from "./ui-steps";
 import { COLD_START_STEP, FULL_STEPS, IDLE_STEP, REOPEN_STEPS, finishTable, type Row } from "./steps";
 import { EXAMPLE_NOTES_STEP, EXAMPLE_WEATHER_STEP } from "./example-steps";
 import { BUNDLED_TOOLS_STEP } from "./bundled-tools-step";
-import { COMPUTER_USE_OFFERED_STEP } from "./computer-use-step";
 import { TOOL_SETTING_STEP } from "./tool-setting-step";
 import { CODE_TOOLS_STEP } from "./code-tools-step";
 import { FAILED_TURN_STEP } from "./failed-turn-step";
@@ -136,7 +135,7 @@ const OTHERS: readonly Unit[] = [
   { id: "release", rows: [RELEASE_INSTALL_STEP, RELEASE_BEHIND_STEP, RELEASE_AHEAD_STEP], phase: "parallel", estimate: 150 },
   { id: "plugin-app", rows: [CHILD_STEP, NOTIFY_STEP, LISTEN_STEP, WEB_STEP, DRAG_STEP, REVIEW_STEP, SURFACE_COPY_STEP, CONVERSATION_COPY_STEP, STAGE_COPY_STEP, MOCHI_MAKER_STEP, OUTSIDE_SERVERS_STEP, OUTSIDE_SPAWNS_STEP], phase: "parallel", estimate: 520 },
   { id: "browser", rows: [BROWSER_STEP, DEVICE_STEP], phase: "parallel", estimate: 120 },
-  { id: "models", rows: [CODE_ADAPTER_STEP, THIRD_PARTY_MODEL_STEP, OAUTH_SIGN_IN_STEP, SCHEDULED_ROUTINE_STEP, COMPUTER_USE_OFFERED_STEP], phase: "parallel", estimate: 90 },
+  { id: "models", rows: [CODE_ADAPTER_STEP, THIRD_PARTY_MODEL_STEP, OAUTH_SIGN_IN_STEP, SCHEDULED_ROUTINE_STEP], phase: "parallel", estimate: 90 },
   // MOSS, the bots app (moss-step.ts): its own app from source over the shard's engine, the bots as engine data.
   { id: "moss", rows: MOSS_STEPS, phase: "parallel", estimate: 240, ownHome: true },
   // Lane SG: the setup guide in MOSS Code and MOSS on a home no other unit has used (no provider, no default model).

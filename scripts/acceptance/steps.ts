@@ -9,7 +9,6 @@ import { MOUNT_STEPS } from "./mount-step";
 import { UI_STEPS } from "./ui-steps";
 import { EXAMPLE_NOTES_STEP, EXAMPLE_WEATHER_STEP } from "./example-steps";
 import { BUNDLED_TOOLS_STEP } from "./bundled-tools-step";
-import { COMPUTER_USE_OFFERED_STEP } from "./computer-use-step";
 import { TOOL_SETTING_STEP } from "./tool-setting-step";
 import { CODE_TOOLS_STEP } from "./code-tools-step";
 import { FAILED_TURN_STEP } from "./failed-turn-step";
@@ -176,8 +175,6 @@ export const FULL_STEPS = [
   OUTSIDE_SPAWNS_STEP,
   // The Creative plugin (creative-step.ts; the `creative` unit): the Vector, PDF and Design panels.
   ...CREATIVE_STEPS,
-  // What a bot is offered of computer use, and what a call answers (computer-use-step.ts; the `models` unit).
-  COMPUTER_USE_OFFERED_STEP,
   COLD_START_STEP,
   IDLE_STEP,
 ] as const;
