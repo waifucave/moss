@@ -8,8 +8,10 @@
 //   smaller device id dialled; both sides rank the same way, so they agree which ones to retire, and a retired
 //   connection closes once nothing is in flight on it.
 // * The dialler's first message is `peer.hello` (protocol version, device, lease epoch, features, a proposed
-//   sequence number); the acceptor checks the device is the authenticated key's, answers with the version and the
-//   agreed sequence, and only then does either side take requests on that connection.
+//   sequence number, and an optional mark of the sender's start); the acceptor checks the device is the authenticated
+//   key's, answers with the version and the agreed sequence (and its own mark), and only then does either side take
+//   requests on that connection. The mark only tells a link held as up that the peer's engine started again: the link
+//   reports down, then up, so a listener that keeps something per peer process sees the restart.
 // * Messages travel on lanes, one stream per priority class per direction (control, tokens, screenshots, files), so
 //   a big message never holds up the small ones of a higher class; each LinkStream is a stream of its own (§8.2).
 // * Only paired, unrevoked devices get a link: an incoming connection from any other key is closed, and a revocation
@@ -24,6 +26,7 @@ import type { Clock, TimerHandle } from "../contracts/clock";
 import { ContractError, isContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import { deviceIdFor, type DeviceChange, type DeviceRecord } from "../contracts/device-registry";
 import { LINK_PRIORITIES, type Link, type LinkPriority, type LinkRequestOptions, type LinkStream, type LinkTransport } from "../contracts/link-transport";
+import { toBase64Url } from "../identity/bytes";
 import { decode, encode } from "./codec";
 import { mountTrace, mountTraceOn } from "../mount/trace";
 import { FrameReader, frame } from "./frames";
@@ -72,6 +75,9 @@ export interface LinkTransportOptions {
    *  path moved while it was up: where the peer was reached, to keep for a start with no directory (`KnownAddresses`). */
   onPeerPath?: (peer: string, path: PathInfo) => void;
   features?: readonly string[];
+  /** The mark of this transport's start that its hellos carry (`newStartMark`): made at random when none is given. A
+   *  value is for a test; `null` sends none, as a build that predates the mark does. */
+  startMark?: string | null;
   /** The tree protocol this daemon names in its hello (`treeFeature`); default `TREE_PROTOCOL`. Tests play an older
    *  peer with it. */
   treeProtocol?: { major: number; minor: number };
@@ -112,7 +118,7 @@ const DEFAULTS = {
   unpairedGraceMs: 60_000,
 };
 
-type ResolvedLinkOptions = Required<Omit<LinkTransportOptions, "relayLabel" | "epoch" | "epochScope" | "onPeerEpoch" | "onPeerPath" | "log">> & Pick<LinkTransportOptions, "relayLabel" | "epoch" | "epochScope" | "onPeerEpoch" | "onPeerPath" | "log">;
+type ResolvedLinkOptions = Required<Omit<LinkTransportOptions, "relayLabel" | "epoch" | "epochScope" | "onPeerEpoch" | "onPeerPath" | "log" | "startMark">> & Pick<LinkTransportOptions, "relayLabel" | "epoch" | "epochScope" | "onPeerEpoch" | "onPeerPath" | "log">;
 
 const PRIORITY_OF: Record<number, LinkPriority> = { 3: "control", 2: "tokens", 1: "screenshots", 0: "files" };
 
@@ -149,6 +155,11 @@ function errorToWire(err: unknown): { code: string; message: string; detail?: un
 
 export class MossLinkTransport implements LinkTransport {
   readonly self: string;
+  /** What this transport's hellos say of its own start (`newStartMark`): one value for as long as the transport lives, so
+   *  a peer that sees another one on a link it holds up knows this computer's engine started again. A daemon makes one
+   *  transport, so the mark is the engine's; a test that starts a second transport under the same key plays a restart.
+   *  Undefined sends none. */
+  readonly startMark: string | undefined;
   readonly #o: ResolvedLinkOptions;
   readonly #links = new Map<string, PeerLink>();
   readonly #handlers = new Map<string, Handler>();
@@ -165,6 +176,7 @@ export class MossLinkTransport implements LinkTransport {
 
   constructor(opts: LinkTransportOptions) {
     this.self = opts.self;
+    this.startMark = opts.startMark === undefined ? newStartMark() : opts.startMark ?? undefined;
     if (opts.startingUntil !== undefined) this.startingUntil(opts.startingUntil);
     this.#o = {
       planner: ONE_DIAL, features: [], ...DEFAULTS, ...opts,
@@ -398,6 +410,20 @@ function featuresOf(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((f): f is string => typeof f === "string" && f.length <= 64).slice(0, 64) : [];
 }
 
+/** A fresh start mark: 16 random bytes, base64url (22 characters). Not a secret and no part of who is let in: it
+ *  only says "the engine that sent this hello is the one that sent the last". */
+function newStartMark(): string {
+  return toBase64Url(crypto.getRandomValues(new Uint8Array(16)));
+}
+
+/** The longest start mark a hello may carry (a base64url text). */
+const START_MARK_MAX = 64;
+
+/** A hello's `startMark`, kept only as a short base64url string; anything else reads as no mark (an older build sends none). */
+function startMarkOf(v: unknown): string | undefined {
+  return typeof v === "string" && v.length > 0 && v.length <= START_MARK_MAX && /^[A-Za-z0-9_-]+$/.test(v) ? v : undefined;
+}
+
 class PeerLink implements Link {
   readonly peer: string;
   readonly #t: MossLinkTransport;
@@ -409,6 +435,8 @@ class PeerLink implements Link {
   #attempt = 0;
   #since: number | undefined;
   #lastView = "";
+  /** The start mark of the last session adopted that carried one: what the peer's engine said of its start. */
+  #peerMark: string | undefined;
   /** Dials to this peer failing since (monotonic ms), and the kind of the last failure said (`dialFailureKind`):
    *  one line when the first fails, one for each new kind of reason, one when the link is back. Never one per attempt. */
   #failingSince: number | undefined;
@@ -544,8 +572,15 @@ class PeerLink implements Link {
     this.sessions.add(s);
     this.lastSeq = Math.max(this.lastSeq, s.seq);
     const wasUp = this.#best !== undefined;
+    // The peer's engine started again while this side still held the link as up (it was gone and back before the silence
+    // limit): its hello carries another start mark than the last one seen. Only the views are told: who is let in
+    // is decided by the hello's checks and which connection is best by `rank`, never by a mark. A hello with no mark (a
+    // build that predates it) is no change, whichever side lacks it.
+    const restarted = wasUp && s.peerMark !== undefined && this.#peerMark !== undefined && s.peerMark !== this.#peerMark;
+    if (s.peerMark !== undefined) this.#peerMark = s.peerMark;
     const best = [...this.sessions].filter((x) => x.isReady && !x.retiring).sort(rank)[0];
     for (const x of this.sessions) if (x !== best && x.isReady && !x.retiring) x.retire();
+    if (restarted) this.#restarted();
     this.#best = best;
     this.#attempt = 0;
     if (best && this.#failingSince !== undefined) {
@@ -559,7 +594,7 @@ class PeerLink implements Link {
       this.#t.opts.clock.clearTimeout(this.#redialTimer);
       this.#redialTimer = undefined;
     }
-    if (!wasUp) this.#since = this.#t.opts.clock.now();
+    if (!wasUp || restarted) this.#since = this.#t.opts.clock.now();
     this.#changed();
     if (best) for (const w of [...this.#bestWaiters]) w(best);
   }
@@ -586,6 +621,17 @@ class PeerLink implements Link {
     if (key === this.#lastView) return;
     this.#lastView = key;
     this.#t.emitView(v);
+  }
+
+  /** The peer's engine started again under a link held as up: the link reads down now (the view a drop gives, with the
+   *  link's `since` at this moment), and `adopt` goes on to the connection that came in, which reads up as for any link
+   *  that came up. A listener that lets go of what belonged to the peer's last process on a down, and asks again on an
+   *  up, sees both, in that order. */
+  #restarted(): void {
+    this.#t.opts.log?.(`links: ${this.peer}: its engine started again while the link was held as up; the link is reported down, then up`);
+    this.#best = undefined;
+    this.#since = this.#t.opts.clock.now();
+    this.#changed();
   }
 
   redialNow(): void {
@@ -804,6 +850,8 @@ class Session {
   seq = 0;
   /** What the peer's `peer.hello` named on this connection: its tree protocol among them. */
   peerFeatures: readonly string[] = [];
+  /** The start mark the peer's hello carried on this connection, when it carried a well-formed one. */
+  peerMark: string | undefined;
   /** The device that dialled this connection. */
   dialler: string;
 
@@ -849,7 +897,7 @@ class Session {
     if (this.conn.outbound) {
       const proposed = this.#link.lastSeq + 1;
       this.#link.lastSeq = proposed;
-      const hello = { protocolVersion: PEER_PROTOCOL_VERSION_RANGE.current, device: t.self, ...t.epochOf(), features: helloFeatures(t.opts.features, t.opts.treeProtocol), connSeq: proposed };
+      const hello = { protocolVersion: PEER_PROTOCOL_VERSION_RANGE.current, device: t.self, ...t.epochOf(), features: helloFeatures(t.opts.features, t.opts.treeProtocol), ...(t.startMark === undefined ? {} : { startMark: t.startMark }), connSeq: proposed };
       const p = this.#send("control", ["q", 0, "peer.hello", hello]);
       this.#pending.set(0, {
         method: "peer.hello",
@@ -867,19 +915,20 @@ class Session {
   }
 
   #helloAnswered(v: unknown): void {
-    const r = v as { protocolVersion?: unknown; device?: unknown; connSeq?: unknown; epoch?: unknown; epochScope?: unknown; features?: unknown };
+    const r = v as { protocolVersion?: unknown; device?: unknown; connSeq?: unknown; epoch?: unknown; epochScope?: unknown; features?: unknown; startMark?: unknown };
     if (r?.device !== this.#link.peer || !seqOk(r.connSeq, this.#link.lastSeq) || !PEER_PROTOCOL_VERSION_RANGE.accepts(r.protocolVersion)) {
       this.close(CLOSE_PROTOCOL, "a bad hello answer");
       return;
     }
     this.seq = r.connSeq;
     this.peerFeatures = featuresOf(r.features);
+    this.peerMark = startMarkOf(r.startMark);
     this.#peerEpoch(r.epoch, r.epochScope);
     this.#becomeReady();
   }
 
   #answerHello(id: number, lane: number, v: unknown): void {
-    const h = v as { protocolVersion?: unknown; device?: unknown; connSeq?: unknown; features?: unknown; epoch?: unknown; epochScope?: unknown };
+    const h = v as { protocolVersion?: unknown; device?: unknown; connSeq?: unknown; features?: unknown; epoch?: unknown; epochScope?: unknown; startMark?: unknown };
     if (this.conn.outbound || this.#ready) {
       this.close(CLOSE_PROTOCOL, "an unexpected hello");
       return;
@@ -893,12 +942,13 @@ class Session {
       return;
     }
     this.peerFeatures = featuresOf(h.features);
+    this.peerMark = startMarkOf(h.startMark);
     const agreed = Math.max(h.connSeq, this.#link.lastSeq + 1);
     this.#link.lastSeq = agreed;
     this.seq = agreed;
     this.#peerEpoch(h.epoch, h.epochScope);
     const t = this.#t;
-    const answer = { protocolVersion: PEER_PROTOCOL_VERSION_RANGE.agree(h.protocolVersion as number), device: t.self, ...t.epochOf(), features: helloFeatures(t.opts.features, t.opts.treeProtocol), connSeq: agreed };
+    const answer = { protocolVersion: PEER_PROTOCOL_VERSION_RANGE.agree(h.protocolVersion as number), device: t.self, ...t.epochOf(), features: helloFeatures(t.opts.features, t.opts.treeProtocol), ...(t.startMark === undefined ? {} : { startMark: t.startMark }), connSeq: agreed };
     void this.#reply(lane, id, true, answer).then(() => this.#becomeReady(), (e: unknown) => this.#fail(e instanceof Error ? e : new Error(String(e))));
   }
 
