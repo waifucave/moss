@@ -19,7 +19,7 @@
 // back silently (to process-group tracking, for the holder).
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { inflateRawSync } from "node:zlib";
@@ -279,11 +279,57 @@ export function buildHolder(root: string, out: string): void {
   if (sign.status !== 0) throw new Error(`codesign (ad hoc) of ${HOLDER_FILE} failed: ${sign.stderr.trim()}`);
 }
 
-function bunCache(): string {
-  if (process.env.MOSS_BUN_CACHE) return process.env.MOSS_BUN_CACHE;
-  if (process.platform === "darwin") return join(homedir(), "Library", "Caches", "moss-bun");
-  if (process.platform === "win32") return join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "moss-bun");
-  return join(process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), "moss-bun");
+function bunCache(env: NodeJS.ProcessEnv = process.env): string {
+  if (env.MOSS_BUN_CACHE) return env.MOSS_BUN_CACHE;
+  const home = env.HOME || homedir();
+  if (process.platform === "darwin") return join(home, "Library", "Caches", "moss-bun");
+  if (process.platform === "win32") return join(env.LOCALAPPDATA ?? join(home, "AppData", "Local"), "moss-bun");
+  return join(env.XDG_CACHE_HOME ?? join(home, ".cache"), "moss-bun");
+}
+
+/** A folder spelled one way: trailing slashes stripped, and its real path when it exists. */
+function plainPath(p: string): string {
+  let q = p;
+  while (q.length > 1 && /[\\/]$/.test(q)) q = q.slice(0, -1);
+  try {
+    return realpathSync(q);
+  } catch {
+    return q;
+  }
+}
+
+/** The account's own home from the passwd entry (the shell's `~name`; os.userInfo() follows $HOME under Bun); undefined
+ *  when it can't be read. */
+function accountHome(): string | undefined {
+  const r = spawnSync("sh", ["-c", 'eval "echo ~$(id -un)"'], { encoding: "utf8", env: { ...process.env, HOME: "/nonexistent" } });
+  const home = r.status === 0 ? r.stdout.trim() : "";
+  return home === "" || home.startsWith("~") ? undefined : plainPath(home);
+}
+
+/**
+ * A download nobody asked for goes ahead only from the account's own HOME into the account's own default cache (as
+ * scripts/pinned-bun): a throwaway HOME, or a MOSS_BUN_CACHE that is empty, mistyped or some other folder, is refused,
+ * naming the existing cache folder. MOSS_BUN_DOWNLOAD=1, a MOSS_BUN_RELEASES or a CI variable says the download is meant.
+ * Not asked on Windows, nor when the passwd home can't be read.
+ */
+function refuseUnmeantDownload(env: NodeJS.ProcessEnv, what: string): void {
+  if (process.platform === "win32" || env.MOSS_BUN_DOWNLOAD === "1" || env.MOSS_BUN_RELEASES || env.CI) return;
+  const real = accountHome();
+  if (real === undefined) return;
+  const home = env.HOME || homedir();
+  const mine = plainPath(home);
+  const suggest = join(real, process.platform === "darwin" ? join("Library", "Caches") : ".cache", "moss-bun");
+  const own = mine === real;
+  const named = env.MOSS_BUN_CACHE;
+  if (!named) {
+    if (own) return;
+    throw new Error(`HOME is a throwaway folder and MOSS_BUN_CACHE is not set, so ${what} is not downloaded: set MOSS_BUN_CACHE to your existing cache folder (${suggest}), or MOSS_BUN_DOWNLOAD=1 to download on purpose`);
+  }
+  if (own) {
+    const standard = process.platform === "darwin" ? join(home, "Library", "Caches", "moss-bun") : join(env.XDG_CACHE_HOME || join(home, ".cache"), "moss-bun");
+    if (plainPath(named) === plainPath(standard)) return;
+  }
+  throw new Error(`MOSS_BUN_CACHE (${named}) does not hold ${what}: set MOSS_BUN_CACHE to your existing cache folder (${suggest}), or MOSS_BUN_DOWNLOAD=1 to download on purpose`);
 }
 
 export type Fetcher = (url: string) => Promise<Uint8Array>;
@@ -297,7 +343,8 @@ const httpFetch: Fetcher = async (url) => {
  * The pinned Bun release zip for `target`, from the cache or the release: its BYTES, the ones checked against the
  * pinned SHA-256 (read once; never the file again, which a same-user process could swap after the check).
  */
-export async function pluginBunZip(target: DaemonTarget, fetcher: Fetcher = httpFetch, cache: string = bunCache()): Promise<Uint8Array> {
+export async function pluginBunZip(target: DaemonTarget, fetcher: Fetcher = httpFetch, cache?: string, env: NodeJS.ProcessEnv = process.env): Promise<Uint8Array> {
+  cache ??= bunCache(env);
   const { asset, sha256 } = PLUGIN_BUN.assets[target];
   const zip = join(cache, PLUGIN_BUN.version, "zips", `${asset}.zip`);
   const digest = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
@@ -305,7 +352,8 @@ export async function pluginBunZip(target: DaemonTarget, fetcher: Fetcher = http
     const cached = new Uint8Array(readFileSync(zip));
     if (digest(cached) === sha256) return cached;
   }
-  const base = process.env.MOSS_BUN_RELEASES ?? "https://github.com/oven-sh/bun/releases/download";
+  refuseUnmeantDownload(env, `the plugin Bun ${PLUGIN_BUN.version} zip (${asset}.zip)`);
+  const base = env.MOSS_BUN_RELEASES ?? "https://github.com/oven-sh/bun/releases/download";
   const bytes = await fetcher(`${base}/bun-v${PLUGIN_BUN.version}/${asset}.zip`);
   const got = digest(bytes);
   if (got !== sha256) throw new Error(`${asset}.zip has SHA-256 ${got}, but scripts/bundled-binaries.ts pins ${sha256}: nothing staged`);
