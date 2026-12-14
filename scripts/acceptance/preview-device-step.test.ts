@@ -45,8 +45,8 @@ describe("the preview-device unit's checks", () => {
   test("the panel's state is read by a script that parses and says needs-tool, ready or loading", () => {
     expect(() => new Function(`return ${PANEL_STATE}`)).not.toThrow();
     const doc = (html: { button: boolean; bar: boolean }) => ({
-      querySelectorAll: (sel: string) => (sel === "button" ? (html.button ? [{ textContent: " Get the tool " }] : []) : []),
-      querySelector: (sel: string) => (sel === ".pv__bar" && html.bar ? {} : sel === '[data-preview="status"]' ? { innerText: "note  text" } : null),
+      querySelectorAll: () => [],
+      querySelector: (sel: string) => (sel === ".pv__bar" && html.bar ? {} : sel === '[data-preview="status"] button.pv__button' && html.button ? {} : sel === '[data-preview="status"]' ? { innerText: "note  text" } : null),
     });
     const read = (html: { button: boolean; bar: boolean }) => JSON.parse(new Function("document", `return ${PANEL_STATE}`)(doc(html))) as { state: string; note: string };
     expect(read({ button: true, bar: false }).state).toBe("needs-tool");

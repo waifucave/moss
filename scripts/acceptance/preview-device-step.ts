@@ -195,7 +195,7 @@ async function pressInLayer(ctx: ExampleCtx, what: string, selector: string, tex
 }
 
 /** The panel's own state, read from its document: `needs-tool` (the Get the tool button is shown), `ready` (the device bar is shown: the tool is there), or `loading`. */
-export const PANEL_STATE = "(() => { const b = [...document.querySelectorAll('button')].some((e) => (e.textContent || '').trim() === 'Get the tool'); const bar = !!document.querySelector('.pv__bar'); const note = document.querySelector('[data-preview=\"status\"]'); return JSON.stringify({ state: bar ? 'ready' : b ? 'needs-tool' : 'loading', note: note ? (note.innerText || '').replace(/\\s+/g, ' ').slice(0, 300) : '', problem: [...document.querySelectorAll('[data-problem=\"true\"]')].map((e) => (e.textContent || '').trim()).filter(Boolean).join(' | ') }); })()";
+export const PANEL_STATE = "(() => { const b = !!document.querySelector('[data-preview=\"status\"] button.pv__button'); const bar = !!document.querySelector('.pv__bar'); const note = document.querySelector('[data-preview=\"status\"]'); return JSON.stringify({ state: bar ? 'ready' : b ? 'needs-tool' : 'loading', note: note ? (note.innerText || '').replace(/\\s+/g, ' ').slice(0, 300) : '', problem: [...document.querySelectorAll('[data-problem=\"true\"]')].map((e) => (e.textContent || '').trim()).filter(Boolean).join(' | ') }); })()";
 interface PanelState { state: "ready" | "needs-tool" | "loading"; note: string; problem: string }
 const panelState = async (ctx: ExampleCtx): Promise<PanelState | undefined> => {
   const s = await inLayer<string>(ctx, PANEL_STATE);
@@ -321,7 +321,7 @@ async function fetchAndRead(ctx: ExampleCtx, parsed: { name: string; path: strin
   row(`panel state_before=${before.state} note="${before.note}"`);
 
   const t0 = Date.now();
-  await pressInLayer(ctx, "the panel's Get the tool button", "button.pv__button", "Get the tool").catch((e: unknown) => fail(`the Get the tool button was not found in the panel: ${String((e as Error).message ?? e).slice(0, 300)}; the panel said ${JSON.stringify(before)}`));
+  await pressInLayer(ctx, "the panel's Get the tool button", "[data-preview=\"status\"] button.pv__button").catch((e: unknown) => fail(`the panel's one button in its status note (Get the tool; a copy's panel may show the string's key) was not found in the panel: ${String((e as Error).message ?? e).slice(0, 300)}; the panel said ${JSON.stringify(before)}`));
   row("panel pressed=Get the tool");
   let last: PanelState | undefined;
   await until("the panel after Get the tool", 10 * 60_000, async () => {
