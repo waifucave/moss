@@ -39,6 +39,8 @@ shown.push(...["settings--tools", "settings--levels"].flatMap((story) => ["light
 shown.push(...["light", "dark"].map((theme) => ({ name: `${theme}_conversation--delivery.png`, path: join(out, "png", theme, "conversation--delivery.png") })).filter((f) => existsSync(f.path)));
 // A reply with a link (a story): the text colour and an underline.
 shown.push(...["light", "dark"].map((theme) => ({ name: `${theme}_conversation--basic.png`, path: join(out, "png", theme, "conversation--basic.png") })).filter((f) => existsSync(f.path)));
+// The pill working, with its plume (a story): the plume is neutral grey, not blue.
+shown.push(...["light", "dark"].map((theme) => ({ name: `${theme}_pill--working.png`, path: join(out, "png", theme, "pill--working.png") })).filter((f) => existsSync(f.path)));
 console.log(`@@MANIFEST ${label} ${shown.length}`);
 for (const f of shown) {
   const bytes = readFileSync(f.path);
