@@ -156,8 +156,9 @@ const OTHERS: readonly Unit[] = [
   // (the five Design rows add about 350 s to the seven before them, not yet measured).
   // The Photo library's seven rows (a fourth editor fetched, and two app restarts) add about 600 s, not yet measured.
   { id: "creative", rows: CREATIVE_STEPS, phase: "parallel", estimate: 2100 },
-  // The Media plugin (media-step.ts): its Video panel, the editor downloaded by the engine on the runner.
-  { id: "media", rows: MEDIA_STEPS, phase: "parallel", estimate: 600 },
+  // The Media plugin (media-step.ts): its Video panel and its Motion panel, each editor downloaded by the engine on the runner (the three Motion
+  // rows add a second download of 28 MB, two editor starts of about 2 s and two renders of a few seconds each, not yet measured: 900).
+  { id: "media", rows: MEDIA_STEPS, phase: "parallel", estimate: 900 },
   { id: "cold", rows: [COLD_START_STEP], phase: "serial", estimate: 16 },
   { id: "idle", rows: [IDLE_STEP], phase: "serial", estimate: 45 },
   // lane HS: the background host's rows start their own daemon (and the host) on a home no other unit has used: beside other

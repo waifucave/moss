@@ -1,4 +1,7 @@
-// The Media plugin (plugins/media) in the real headless app, on a coding session's tab: its Video panel's editor fetched by the ENGINE
+// The Media plugin (plugins/media) in the real headless app, on a coding session's tab. Motion's rows (the second half of this file) run the
+// second panel the same way: EffectCraft fetched by the engine, started with no ready event, a footage-free .ecproj opened from Files and
+// saved in place, a project that records footage refused an in-place save, GIF and WebM renders written through MOSS's files, and an
+// unsaved edit refused and discarded. Video's: its Video panel's editor fetched by the ENGINE
 // from its pinned GitHub release on the person's press ("Get the editor"); a project built in the editor (a clip imported from a file
 // beside it, a sequence made of it) and saved by the bot; that .fcproj opened from the Files panel's "Open in Video" with its clip
 // loaded from beside it (recorded by its relative name), edited and saved in place by the bot, the media file byte-identical; the
@@ -20,7 +23,10 @@ export const MEDIA_OPEN_SAVE_STEP = "media: a .fcproj with a clip beside it (rec
 export const MEDIA_FENCE_STEP = "media: a project recording one clip inside its folder and two outside (a .. path and an absolute path): the inside one loads, each outside one is reported missing with the Import… choice and its refusal text, and nothing outside the folder is read";
 export const MEDIA_EXPORT_STEP = "media: each offered export (MediaExport: GIF, the .mov and MXF video, the audio formats, and the EDL, OTIO, FCP7 XML and AAF interchange files) produces a file with bytes whose own beginning is that format's (format=bytes sniff=ok printed); MP4 (H.264, HEVC, AV1) is not offered and is refused with \"MP4 export isn't available in the panel yet; ProRes, DNxHR and the others are\"";
 export const MEDIA_DISCARD_STEP = "media: an unsaved edit then discarded (a bot's MediaOpen with discard, and the panel closed with \"Close anyway\"): the .fcproj on disk is byte-identical both times, and the next open is clean";
-export const MEDIA_STEPS = [MEDIA_OPEN_SAVE_STEP, MEDIA_FENCE_STEP, MEDIA_EXPORT_STEP, MEDIA_DISCARD_STEP] as const;
+export const MEDIA_MOTION_OPEN_STEP = "media: the Motion panel's \"Get the editor\" pressed: the engine fetches the pinned editor and it starts (the poll: no ready event); a project with no footage opened from the Files panel's \"Open in Motion\"; a save with no change in place is the same project (compared by meaning, ignoring only the footage \"missing\" flags and the open composition tabs, and printing whether the bytes are equal); a bot's edit (MediaExecute) saved in place and the .ecproj changed";
+export const MEDIA_MOTION_RENDER_STEP = "media: each render Motion offers (GIF and WebM) written through MOSS's files to a new path and sniffed by its own beginning (GIF8, 1A 45 DF A3); a PNG sequence not offered; MP4 (H.264, HEVC, AV1) refused with \"MP4 export isn't available in the panel yet; GIF and WebM are\" and no file written; the frame's isolation printed";
+export const MEDIA_MOTION_DISCARD_STEP = "media: opening B over an edited A in Motion refused (\"A.ecproj has unsaved changes. Save it first, or pass discard: true\"), the .ecproj on disk unchanged, then opened with discard: true: B is shown and clean";
+export const MEDIA_STEPS = [MEDIA_OPEN_SAVE_STEP, MEDIA_FENCE_STEP, MEDIA_EXPORT_STEP, MEDIA_DISCARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_MOTION_DISCARD_STEP] as const;
 
 export const PLUGIN_ID = "media";
 export const SKIPPED_OFF_GITHUB = "media: runs on GitHub's runners only (the engine downloads the editor)";
@@ -101,6 +107,7 @@ export function sniff(format: string, b: Uint8Array): string {
     case "otio": try { return JSON.stringify(JSON.parse(new TextDecoder().decode(b))).includes("OTIO_SCHEMA") ? "ok" : "JSON with no OTIO_SCHEMA"; } catch { return found; }
     case "fcp7xml": return ascii(0, 4000).includes("<xmeml") ? "ok" : found;
     case "aaf": return [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1].every((x, i) => b[i] === x) ? "ok" : found;
+    case "webm": return [0x1a, 0x45, 0xdf, 0xa3].every((x, i) => b[i] === x) ? "ok" : found;
     case "png": return b[0] === 0x89 && ascii(1, 3) === "PNG" ? "ok" : found;
     case "wav": return ascii(0, 4) === "RIFF" && ascii(8, 4) === "WAVE" ? "ok" : found;
     case "aiff": return ascii(0, 4) === "FORM" && (ascii(8, 4) === "AIFF" || ascii(8, 4) === "AIFC") ? "ok" : found;
@@ -221,6 +228,7 @@ const inLayerHas = async (ctx: ExampleCtx, sel: string): Promise<boolean> => (aw
 interface PanelSel { title: string; key: string; app: string; button: string; view: string; root: string }
 const panelOf = (title: string, key: string, app: string): PanelSel => ({ title, key, app, button: `[data-own-panel="${PLUGIN_ID}#${key}"]`, view: `[data-view="${PLUGIN_ID}#${key}"]`, root: `[data-media-panel=${app}]` });
 const VIDEO = panelOf("Video", "video", "filmcraft");
+const MOTION = panelOf("Motion", "motion", "effectcraft");
 const stateOf = (ctx: ExampleCtx, p: PanelSel) => inLayer<string>(ctx, `(document.querySelector(${JSON.stringify(p.root)}) || {}).getAttribute?.('data-media-state') || ''`);
 const isOpen = (ctx: ExampleCtx, p: PanelSel) => inTreeHas(ctx, p.view);
 const nameIn = async (ctx: ExampleCtx, p: PanelSel): Promise<string> => (await inLayer<string>(ctx, `(document.querySelector('${p.root} .media__name') || {}).textContent || ''`))?.value ?? "";
@@ -259,8 +267,16 @@ async function closePanel(ctx: ExampleCtx, p: PanelSel, discarding = false): Pro
 
 /** The editor of the panel fetched (on "Get the editor", if it isn't there) and started: how long it took. */
 async function editorUp(ctx: ExampleCtx, p: PanelSel): Promise<number> {
-  const first = await openPanel(ctx, p);
+  let first = await openPanel(ctx, p);
   out(`${p.key} panel_state_at_open=${first}`);
+  // A panel's first state is "checking" (it asks the engine whether the editor is downloaded): the answer is waited for, never pressed over.
+  if (first === "download-checking") {
+    first = await until(`the ${p.title} panel's check of the download`, 30_000, async () => {
+      const s = (await stateOf(ctx, p))?.value;
+      return s !== undefined && s !== "download-checking" ? s : undefined;
+    });
+    out(`${p.key} panel_state_after_check=${first}`);
+  }
   if (first === "download-absent" || first === "download-failed") {
     await pressInLayer(ctx, "Get the editor", `${p.root} button.media__primary`);
     out(`${p.key} pressed=Get the editor`);
@@ -284,9 +300,9 @@ async function editorUp(ctx: ExampleCtx, p: PanelSel): Promise<number> {
 }
 
 /** A panel with a fresh editor (closed, then opened again), so no row inherits another's project. */
-async function freshEditor(ctx: ExampleCtx, discarding = false): Promise<void> {
-  await closePanel(ctx, VIDEO, discarding);
-  await editorUp(ctx, VIDEO);
+async function freshEditor(ctx: ExampleCtx, discarding = false, p: PanelSel = VIDEO): Promise<void> {
+  await closePanel(ctx, p, discarding);
+  await editorUp(ctx, p);
 }
 
 /** The coding session's tab, with the rows' files in its folder. */
@@ -361,15 +377,15 @@ async function selectInFiles(ctx: ExampleCtx, name: string): Promise<void> {
 }
 
 /** Files → "Open in Video" on a file in the tree, to the panel's header naming it. */
-async function openFromFiles(ctx: ExampleCtx, name: string): Promise<string> {
+async function openFromFiles(ctx: ExampleCtx, name: string, p: PanelSel = VIDEO): Promise<string> {
   await selectInFiles(ctx, name);
-  await pressInLayer(ctx, "the Files panel's Open in Video", "[data-media-open=filmcraft] button", "Open in Video", 30_000);
+  await pressInLayer(ctx, `the Files panel's Open in ${p.title}`, `[data-media-open=${p.app}] button`, `Open in ${p.title}`, 30_000);
   const said = await until("the button's answer", 120_000, async () => {
     const t = (await inLayer<string>(ctx, "(document.querySelector('[data-media-open] [role=status]') || {}).textContent || ''"))?.value;
     return t !== undefined && !/^(Opening|Importing)/.test(t) ? t : undefined;
   }).catch(() => "no answer");
-  out(`open_in_video_said=${said}`);
-  await named(ctx, VIDEO, name);
+  out(`open_in_${p.key}_said=${said}`);
+  await named(ctx, p, name);
   return said;
 }
 
@@ -673,5 +689,214 @@ export async function mediaDiscardStep(ctx: ExampleCtx): Promise<string> {
     if (unsaved !== false || (await dirtyDot(ctx, VIDEO))) fail("the next open isn't clean");
     if (clips2 !== clips0) fail(`the next open shows ${clips2} clips, not the saved ${clips0}`);
     return `media ${osName()}: an unsaved edit was refused as "${refused.text.slice(0, 60)}", dropped by MediaOpen with discard (${EDIT} byte-identical ${sha(afterDiscard)}), edited again and dropped by Close anyway (still ${sha(afterClose)}); the next open is clean (${clips2} clips)`;
+  })();
+}
+
+// ---- Motion (the second panel: EffectCraft) ----
+
+const M_INTRO = "Intro.ecproj";
+const M_OTHER = "Other.ecproj";
+/** A small, short composition: its renders take seconds, not minutes. */
+const M_COMP = { width: 160, height: 90, frameRate: 10, duration: 1 };
+
+const motionTool = (ctx: ExampleCtx, name: string, input: Record<string, unknown>, allowError = false) => tool(ctx, name, { app: "motion", ...input }, allowError);
+
+/** Two saved .ecproj texts compared by meaning: only the footage items' `missing` flags (the editor sets one when it can't find a file) and the two
+ *  fields that say which composition tabs are open (`activeComp`, `openComps`) are set aside, and listed when they differ; everything else must be
+ *  deep-equal. `equalBytes` says whether the two files are the same bytes. */
+export function compareEcproj(before: string, after: string): { equalBytes: boolean; differences: string[]; ignored: string[] } {
+  const a = JSON.parse(before) as unknown;
+  const b = JSON.parse(after) as unknown;
+  const VIEW = ["activeComp", "openComps"] as const;
+  const ignored: string[] = [];
+  const strip = (x: unknown, at: string, side: "before" | "after"): unknown => {
+    if (Array.isArray(x)) return x.map((v, i) => strip(v, `${at}[${i}]`, side));
+    if (x === null || typeof x !== "object") return x;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(x as Record<string, unknown>)) {
+      const here = at === "" ? k : `${at}.${k}`;
+      if ((k === "missing" && typeof v === "boolean") || (at === "" && (VIEW as readonly string[]).includes(k))) {
+        if (side === "before") ignored.push(here);
+        continue;
+      }
+      out[k] = strip(v, here, side);
+    }
+    return out;
+  };
+  const stripped = [strip(a, "", "before"), strip(b, "", "after")];
+  // What was set aside counts only where the two differ.
+  const get = (j: unknown, path: string): unknown => path.split(".").reduce<any>((x, k) => (x === undefined || x === null ? undefined : x[k]), j);
+  const moved = ignored.filter((p) => JSON.stringify(get(a, p)) !== JSON.stringify(get(b, p))).map((p) => `${p}: ${JSON.stringify(get(a, p))?.slice(0, 40)} -> ${JSON.stringify(get(b, p))?.slice(0, 40)}`);
+  return { equalBytes: before === after, differences: jsonDiff(stripped[0], stripped[1]), ignored: moved };
+}
+
+/** Closes the Video panel (its editor holds memory the second editor needs) and makes the coding session's tab. */
+async function motionTab(ctx: ExampleCtx): Promise<string> {
+  const state = (await ctx.rpc.request<{ plugin: { state: string } }>("plugin.get", { id: PLUGIN_ID }).catch(() => undefined))?.plugin.state;
+  out(`plugin_state=${state}`);
+  if (state !== "running") fail(`the bundled media plugin is ${state ?? "not installed"}, not running`);
+  const code = await codingTab(ctx);
+  await closePanel(ctx, VIDEO, true);
+  return code;
+}
+
+/** The Motion panel's editor, fresh. */
+const freshMotion = (ctx: ExampleCtx, discarding = true) => freshEditor(ctx, discarding, MOTION);
+
+/** One real edit by the bot in Motion: a new composition, until the panel shows the unsaved dot. */
+async function editMotion(ctx: ExampleCtx, name: string): Promise<void> {
+  const r = await motionTool(ctx, "MediaExecute", { command: "comp.new", params: { name, ...M_COMP } }, true);
+  const dot = await until(`the unsaved dot after comp.new ${name}`, 15_000, async () => ((await dirtyDot(ctx, MOTION)) ? true : undefined)).then(() => true, () => false);
+  out(`motion edit comp.new ${name} isError=${r.isError} dirty=${dot}`);
+  if (r.isError || !dot) fail(`the edit comp.new ${name} didn't mark the project as changed (${r.text.slice(0, 200)})`);
+}
+
+/** The two projects the rows open, made in the editor by the bot (no footage): saved as copies beside the other files. */
+async function motionProjects(ctx: ExampleCtx): Promise<void> {
+  const folder = need();
+  if (existsSync(join(folder, M_INTRO)) && existsSync(join(folder, M_OTHER))) return;
+  await freshMotion(ctx);
+  const made = await motionTool(ctx, "MediaExecute", { command: "comp.new", params: { name: "Row", ...M_COMP } });
+  out(`motion fixture comp.new=${made.text.replace(/\s+/g, " ").slice(0, 100)}`);
+  const solid = await motionTool(ctx, "MediaExecute", { command: "layer.newSolid", params: { color: "#ff8800" } }, true);
+  out(`motion fixture layer.newSolid isError=${solid.isError} ${solid.text.replace(/\s+/g, " ").slice(0, 100)}`);
+  const first = await motionTool(ctx, "MediaSave", { path: await treePath(ctx, M_INTRO) });
+  if (!first.text.startsWith("Saved")) fail(`MediaSave of ${M_INTRO}: ${first.text.slice(0, 200)}`);
+  await motionTool(ctx, "MediaExecute", { command: "comp.new", params: { name: "Second", ...M_COMP } });
+  const second = await motionTool(ctx, "MediaSave", { path: await treePath(ctx, M_OTHER) });
+  if (!second.text.startsWith("Saved")) fail(`MediaSave of ${M_OTHER}: ${second.text.slice(0, 200)}`);
+  for (const f of [M_INTRO, M_OTHER]) out(`motion fixture ${f} bytes=${bytesOf(join(folder, f)).length} head=${JSON.stringify(new TextDecoder().decode(bytesOf(join(folder, f)).subarray(0, 60)))}`);
+}
+
+/** Every frame of the plugin's layer: its isolation, as the editor's threads would see it. */
+async function printFrames(ctx: ExampleCtx): Promise<void> {
+  for (const d of await layerDocs(ctx.cdp, PLUGIN_ID)) {
+    const info = await ctx.cdp.evaluate(d.session, "JSON.stringify({ href: location.href.slice(0, 120), crossOriginIsolated: self.crossOriginIsolated, sab: typeof SharedArrayBuffer, canvases: [...document.querySelectorAll('canvas')].map((c) => c.id) })").catch((e: unknown) => `error ${String(e).slice(0, 120)}`);
+    out(`frame ${String(info)}`);
+  }
+}
+
+/** Row 1 (Motion): the editor fetched and started; a footage-free project opened from Files; a save with no change; an edit saved in place. */
+export async function mediaMotionOpenStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("motion-open", async () => {
+    const code = await motionTab(ctx);
+    out(`coding_session=${code}`);
+    const folder = need();
+    const ms = await editorUp(ctx, MOTION);
+    const status = capJson<{ motion?: { editor?: string; downloaded?: string } }>(await motionTool(ctx, "MediaStatus", { part: "panels" }), "MediaStatus panels");
+    out(`motion_panels=${JSON.stringify(status).slice(0, 300)}`);
+    const first = capJson<{ restored?: boolean | null; project?: { dirty?: boolean; items?: number } }>(await motionTool(ctx, "MediaInspect", {}), "MediaInspect");
+    out(`motion_start restored=${first.restored} blank_project_items=${first.project?.items} dirty=${first.project?.dirty}`);
+    if (first.restored === true) fail("the editor restored an earlier session (the blank-project flag didn't take)");
+    await motionProjects(ctx);
+    await freshMotion(ctx);
+    const said = await openFromFiles(ctx, M_INTRO, MOTION);
+    if (await dirtyDot(ctx, MOTION)) fail("the panel shows unsaved changes just after opening");
+    const inspected = capJson<{ project?: { path?: string; dirty?: boolean; items?: number; byType?: Record<string, number> } }>(await motionTool(ctx, "MediaInspect", {}), "MediaInspect");
+    out(`motion_opened said=${said} project=${JSON.stringify(inspected.project)}`);
+    const before = bytesOf(join(folder, M_INTRO));
+    const textBefore = new TextDecoder().decode(before);
+    out(`motion_project_before sha=${sha(before)} bytes=${before.length}`);
+    // A save with no change.
+    const same0 = await motionTool(ctx, "MediaSave", {}, true);
+    if (same0.isError) fail(`MediaSave with no change: ${same0.text.slice(0, 200)}`);
+    if (!same0.text.includes("(Motion)")) fail(`the save's answer doesn't name its panel: ${same0.text.slice(0, 120)}`);
+    const unchanged = bytesOf(join(folder, M_INTRO));
+    const cmp = compareEcproj(textBefore, new TextDecoder().decode(unchanged));
+    out(`motion_no_change_save text=${same0.text.slice(0, 80)} equal_bytes=${cmp.equalBytes} sha_before=${sha(before)} sha_after=${sha(unchanged)}`);
+    for (const l of cmp.ignored) out(`motion_no_change_ignored ${l}`);
+    for (const l of cmp.differences.slice(0, 12)) out(`motion_no_change_changed ${l}`);
+    if (cmp.differences.length > 0) fail(`a save with no change changed the project beyond the footage flags and the open tabs: ${cmp.differences.slice(0, 5).join("; ")}`);
+    // The bot's edit, saved in place.
+    await editMotion(ctx, "Edited");
+    const saved = await motionTool(ctx, "MediaSave", {});
+    if (!saved.text.startsWith("Saved")) fail(`MediaSave: ${saved.text.slice(0, 200)}`);
+    const after = bytesOf(join(folder, M_INTRO));
+    out(`motion_project_after sha=${sha(after)} bytes=${after.length} has_edit=${new TextDecoder().decode(after).includes("Edited")}`);
+    if (same(unchanged, after)) fail(`${M_INTRO} on disk didn't change after the edit and the save`);
+    if (!new TextDecoder().decode(after).includes("Edited")) fail(`${M_INTRO} on disk doesn't hold the edit`);
+    if (await dirtyDot(ctx, MOTION)) fail("the panel still shows unsaved changes after the save");
+    return `media ${osName()}: Motion fetched through the engine and started (ready in ${ms} ms, no ready event, restored=${first.restored}); ${M_INTRO} built by the bot (no footage) opened from Files; a save with no change in place: equal_bytes=${cmp.equalBytes}, same by meaning (set aside only ${cmp.ignored.length === 0 ? "nothing that differed" : cmp.ignored.join(", ")}); the bot's edit then MediaSave in place said "${saved.text.slice(0, 60)}" (${sha(unchanged)} → ${sha(after)})`;
+  })();
+}
+
+/** Row 3 (Motion): each offered render written through MOSS's files and sniffed; MP4 refused. */
+export async function mediaMotionRenderStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("motion-render", async () => {
+    await motionTab(ctx);
+    const folder = need();
+    await motionProjects(ctx);
+    await freshMotion(ctx);
+    const opened = await motionTool(ctx, "MediaOpen", { path: await treePath(ctx, M_INTRO) });
+    if (!opened.text.startsWith("Opened")) fail(`MediaOpen: ${opened.text.slice(0, 200)}`);
+    await named(ctx, MOTION, M_INTRO);
+    await printFrames(ctx);
+    const offered = capJson<{ offered?: { format: string; extension: string }[] }>(await motionTool(ctx, "MediaStatus", { part: "exports" }), "MediaStatus exports").offered ?? [];
+    out(`motion_offered=${offered.map((o) => o.format).join(",")}`);
+    if (offered.map((o) => o.format).join(",") !== "gif,webm") fail(`Motion offers ${offered.map((o) => o.format).join(", ")}, not gif and webm`);
+    const failures: string[] = [];
+    const lines: string[] = [];
+    for (const o of offered) {
+      const name = `Render-${o.format}.${o.extension}`;
+      const t0 = Date.now();
+      const r = await motionTool(ctx, "MediaExport", { format: o.format, path: await treePath(ctx, name), resolution: "quarter" }, true);
+      const file = join(folder, name);
+      const bytes = existsSync(file) ? bytesOf(file).length : 0;
+      const seen = existsSync(file) ? sniff(sniffKey(o.format, o.extension), bytesOf(file)) : "no file";
+      out(`render format=${o.format} bytes=${bytes} sniff=${seen} ms=${Date.now() - t0} text=${r.text.slice(0, 120)}`);
+      if (r.isError || bytes === 0) failures.push(`MediaExport ${o.format}: ${r.isError ? r.text.slice(0, 200) : "no file"}`);
+      else if (seen !== "ok") failures.push(`the ${o.format} render isn't a ${o.format} file (${seen})`);
+      else lines.push(`${o.format}=${bytes} sniff=ok`);
+    }
+    // Not offered: a PNG sequence (many files), and the MP4 formats, refused in words.
+    const png = await motionTool(ctx, "MediaExport", { format: "png", path: await treePath(ctx, "Render-png.png") }, true);
+    if (!png.isError || !png.text.includes("isn't an export Motion offers")) failures.push(`a PNG sequence wasn't refused as not offered (${png.text.slice(0, 160)})`);
+    const want = "MP4 export isn't available in the panel yet; GIF and WebM are";
+    const refusals: string[] = [];
+    for (const f of ["h264", "hevc", "av1", "mp4"]) {
+      const r = await motionTool(ctx, "MediaExport", { format: f, path: await treePath(ctx, `Render-${f}.mp4`) }, true);
+      if (!r.isError || !r.text.includes(want)) failures.push(`MediaExport ${f} wasn't refused in words a person understands (${r.text.slice(0, 200)})`);
+      else if (existsSync(join(folder, `Render-${f}.mp4`))) failures.push(`a ${f} file was written`);
+      else refusals.push(f);
+    }
+    out(`motion_dirty_after_renders=${await dirtyDot(ctx, MOTION)} mp4_refused=${refusals.join(",")} said="${want}"`);
+    if (failures.length > 0) fail(`${failures.length} render check(s) failed: ${failures.join(" | ")}`);
+    return `media ${osName()}: Motion offers ${offered.map((o) => o.format).join(", ")}; each wrote one file through MOSS's files (${lines.join(", ")}); a PNG sequence is not offered; ${refusals.join(", ")} refused: "${want}"`;
+  })();
+}
+
+/** Row 4 (Motion): B over an edited A is refused, then opened with discard. */
+export async function mediaMotionDiscardStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("motion-discard", async () => {
+    await motionTab(ctx);
+    const folder = need();
+    await motionProjects(ctx);
+    await freshMotion(ctx);
+    const intro = await treePath(ctx, M_INTRO);
+    const other = await treePath(ctx, M_OTHER);
+    const opened = await motionTool(ctx, "MediaOpen", { path: intro });
+    if (!opened.text.startsWith("Opened")) fail(`MediaOpen of ${M_INTRO}: ${opened.text.slice(0, 200)}`);
+    await named(ctx, MOTION, M_INTRO);
+    const before = bytesOf(join(folder, M_INTRO));
+    await editMotion(ctx, "Unsaved");
+    const refused = await motionTool(ctx, "MediaOpen", { path: other }, true);
+    out(`motion_refused_without_discard=${refused.isError} text=${refused.text.slice(0, 160)}`);
+    const want = `${M_INTRO} has unsaved changes. Save it first, or pass discard: true`;
+    if (!refused.isError || refused.text !== want) fail(`opening over the unsaved edit wasn't refused with "${want}" (${refused.text.slice(0, 200)})`);
+    if (!same(before, bytesOf(join(folder, M_INTRO)))) fail(`${M_INTRO} on disk changed though the open was refused`);
+    const dropped = await motionTool(ctx, "MediaOpen", { path: other, discard: true });
+    if (!dropped.text.startsWith("Opened")) fail(`MediaOpen with discard: ${dropped.text.slice(0, 200)}`);
+    await named(ctx, MOTION, M_OTHER);
+    await until("the panel clean again", 60_000, async () => ((await stateOf(ctx, MOTION))?.value === "ready" && !(await dirtyDot(ctx, MOTION)) ? true : undefined));
+    const afterDiscard = bytesOf(join(folder, M_INTRO));
+    const unsaved = capJson<{ motion?: { unsaved?: boolean }[] }>(await motionTool(ctx, "MediaStatus", { part: "panels" }), "MediaStatus panels").motion?.[0]?.unsaved;
+    out(`motion_after_discard intro_sha=${sha(afterDiscard)} unsaved=${unsaved} dot=${await dirtyDot(ctx, MOTION)}`);
+    if (!same(before, afterDiscard)) fail(`${M_INTRO} on disk changed though the edit was discarded`);
+    if (unsaved !== false) fail("the project opened after the discard isn't clean");
+    await closePanel(ctx, MOTION, true);
+    return `media ${osName()}: an unsaved edit in Motion was refused as "${refused.text.slice(0, 70)}", ${M_INTRO} byte-identical (${sha(afterDiscard)}); MediaOpen with discard opened ${M_OTHER}, clean`;
   })();
 }

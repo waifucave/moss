@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { MEDIA_STEPS, compareProjects, describeDiff, jsonDiff, sniffKey, recordedPaths, smallPng, sniff } from "./media-step";
+import { MEDIA_STEPS, compareEcproj, compareProjects, describeDiff, jsonDiff, sniffKey, recordedPaths, smallPng, sniff } from "./media-step";
 
 describe("the media unit's helpers", () => {
-  test("four rows, each named for the plugin", () => {
-    expect(MEDIA_STEPS).toHaveLength(4);
+  test("seven rows, each named for the plugin, four for Video and three for Motion", () => {
+    expect(MEDIA_STEPS).toHaveLength(7);
+    expect(MEDIA_STEPS.slice(4).every((s) => /Motion/.test(s))).toBe(true);
     for (const s of MEDIA_STEPS) expect(s).toStartWith("media: ");
   });
 
@@ -101,5 +102,31 @@ describe("the media unit's helpers", () => {
     expect(sniff("mov", enc("\0\0\0\x18moov....mdat"))).toContain("found");
     expect(sniff("mov", enc("xxxxwidexxxxmoov"))).toContain("found");
     expect(sniff("mov", new Uint8Array([0, 0, 0, 20, 0x66, 0x74, 0x79, 0x70]))).toContain("found");
+  });
+
+  test("a webm render is a Matroska header: 1A 45 DF A3", () => {
+    expect(sniff("webm", new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x9f]))).toBe("ok");
+    expect(sniff("webm", new TextEncoder().encode("GIF89a"))).toContain("found");
+  });
+
+  const E = (items: Record<string, unknown>, extra: Record<string, unknown> = {}) => JSON.stringify({ savedBy: "0.26.0", activeComp: 1, openComps: [1], schema: 2, items, next_id: 5, ...extra });
+  const COMP = { id: 1, name: "Comp", kind: { type: "Comp" } };
+  const FOOT = (missing: boolean) => ({ id: 2, name: "Clip.png", kind: { type: "Footage", path: "Clip.png", missing } });
+
+  test("a Motion project saved with no change: the same bytes are the same project, and nothing is set aside", () => {
+    const t = E({ "1": COMP });
+    expect(compareEcproj(t, t)).toEqual({ equalBytes: true, differences: [], ignored: [] });
+  });
+
+  test("only the footage \"missing\" flags and the open composition tabs are set aside, and named when they differ", () => {
+    const r = compareEcproj(E({ "1": COMP, "2": FOOT(false) }), E({ "1": COMP, "2": FOOT(true) }, { activeComp: 3, openComps: [3] }));
+    expect(r.equalBytes).toBe(false);
+    expect(r.differences).toEqual([]);
+    expect(r.ignored.sort()).toEqual(["activeComp: 1 -> 3", "items.2.kind.missing: false -> true", "openComps: [1] -> [3]"]);
+  });
+
+  test("an item, a name or a setting that changed is a difference, named", () => {
+    const r = compareEcproj(E({ "1": COMP }), E({ "1": { ...COMP, name: "Renamed" }, "2": FOOT(false) }, { next_id: 6 }));
+    expect(r.differences).toEqual(["items.1.name: \"Comp\" -> \"Renamed\"", "items.2: (absent) -> {\"id\":2,\"name\":\"Clip.png\",\"kind\":{\"type\":\"Footage\",\"path\":\"Clip.png\"}}", "next_id: 5 -> 6"]);
   });
 });

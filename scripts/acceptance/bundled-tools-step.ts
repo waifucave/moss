@@ -128,7 +128,7 @@ const INPUTS: Record<string, Record<string, unknown>> = {
   PhotoInspect: {},
   PhotoExecute: { command: "acceptance.smoke" },
   PhotoSave: {},
-  // The Media tools with no Video panel open (plugins/media/host/tools.ts): each reads, or is refused before it reaches anything.
+  // The Media tools with no Media panel open, Video or Motion (plugins/media/host/tools.ts): each reads, or is refused before it reaches anything.
   MediaStatus: {},
   MediaOpen: { path: "acceptance-smoke.txt" },
   MediaCommands: {},
@@ -163,8 +163,8 @@ const HONEST: Record<string, RegExp> = {
   ...Object.fromEntries(["CreativeOpen", "CreativeCommands", "CreativeInspect", "CreativeExecute", "CreativeRequest", "CreativeScreenshot", "CreativeSave"].map((t) => [t, /panel isn't open|isn't downloaded yet|still (?:downloading|starting)|open but not showing|no Creative editor opens/])),
   // The Photo tools say so when the program isn't downloaded yet, no picture is open, or the file isn't one it opens.
   ...Object.fromEntries(["PhotoOpen", "PhotoCommands", "PhotoInspect", "PhotoExecute", "PhotoSave"].map((t) => [t, /isn't downloaded yet|no picture is open|doesn't open \.txt files|doesn't exist/])),
-  // The Media tools when no Video panel is open, or its editor isn't downloaded or started.
-  ...Object.fromEntries(["MediaOpen", "MediaCommands", "MediaInspect", "MediaExecute", "MediaSave", "MediaScreenshot", "MediaExport"].map((t) => [t, /panel isn't open|isn't downloaded yet|still (?:downloading|starting)|open but not showing|no Media editor takes/])),
+  // The Media tools when no Media panel is open (with two editors and none named, the answer says so), or the editor isn't downloaded or started.
+  ...Object.fromEntries(["MediaOpen", "MediaCommands", "MediaInspect", "MediaExecute", "MediaSave", "MediaScreenshot", "MediaExport"].map((t) => [t, /no Media panel is open|panel isn't open|isn't downloaded yet|still (?:downloading|checking|starting)|open but not showing|no Media editor takes/])),
   // The Photo library tools when its panel isn't open, or its editor isn't downloaded or started; a call that never reaches the panel says what it takes.
   ...Object.fromEntries(["LibraryAdd", "LibraryList", "LibraryInspect", "LibraryExecute", "LibraryExport", "LibraryBackup", "LibraryRestore"].map((t) => [t, /panel isn't open|isn't downloaded yet|still (?:downloading|starting)|open but not showing|takes \.jpg/])),
   // The 3D tools that need the panel's view say so when no panel is open (plugins/scene/host/tools.ts).
