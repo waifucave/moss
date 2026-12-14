@@ -413,6 +413,7 @@ impl Capture {
                     Ok(d) => {
                         self.kind = Kind::Dxgi(d);
                         self.have_picture = false;
+                        self.seed = None;
                         self.lost = false;
                         return Step::Restored;
                     }
@@ -427,6 +428,7 @@ impl Capture {
                         self.kind = Kind::Gdi(Gdi::new(&self.monitor, self.fps));
                         self.method = "gdi";
                         self.have_picture = false;
+                        self.seed = None;
                         self.lost = false;
                         return Step::Restored;
                     }

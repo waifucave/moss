@@ -28,7 +28,7 @@ pub const NO_H264_LINE: &str = "this Windows has no H.264 video encoder (an N ed
 /// Said when an encoder exists but would not start.
 pub const ENCODER_FAILED_LINE: &str = "the H.264 video encoder could not start, so the screen is sent as still pictures";
 /// Said when a display change leaves the encoder unable to follow.
-pub const RESIZE_FAILED_LINE: &str = "the display changed size and the encoder could not follow it";
+pub const RESIZE_FAILED_LINE: &str = "the display changed size and the video encoder could not follow it, so the screen is sent as still pictures";
 
 /// Every sentence the helper sends as a notice or as the ready's video note. All are the helper's own fixed text, none longer
 /// than the engine accepts (200 characters).
@@ -116,6 +116,9 @@ struct Stream {
     shape_id: String,
     last_cursor: Option<(i64, i64, String)>,
     kbps_limit: u32,
+    /// For the fall back to stills when the encoder cannot follow a display change.
+    stills_fps: f64,
+    quality: f64,
     /// The encoder's input count right after the last picture the screen gave it (not a repeat of one).
     real_inputs: u64,
     /// Repeats of the last picture given since then.
@@ -292,6 +295,8 @@ impl Helper {
             shape_id: String::new(),
             last_cursor: None,
             kbps_limit: op.max_kbps,
+            stills_fps,
+            quality: op.quality,
             real_inputs: 0,
             repeats: 0,
             repeat_feeds: 0,
@@ -384,7 +389,7 @@ impl Stream {
                 if let Mode::Stills { plan, .. } = &mut self.mode {
                     plan.mark_changed();
                 }
-                self.follow_size(out);
+                self.follow_size(out, clock);
             }
             Step::Idle | Step::Restored => {}
             Step::Lost => out.notice(LOCKED_LINE),
@@ -411,7 +416,7 @@ impl Stream {
     }
 
     /// The display's size changed (a mode change): the pictures follow it, with a new config.
-    fn follow_size(&mut self, out: &mut Out) {
+    fn follow_size(&mut self, out: &mut Out, clock: Instant) {
         let (w, h) = self.cap.size();
         if w == 0 || h == 0 {
             return;
@@ -423,12 +428,20 @@ impl Stream {
         self.out_size = want;
         self.config_sent = false;
         self.first = true;
+        let mut fall_back = false;
         if let Mode::Video(e) = &mut self.mode {
             let id = e.info().id.clone();
             match H264Encoder::open(want.0, want.1, self.fps, self.kbps_limit, Some(&id), true) {
                 Ok(n) => **e = n,
-                Err(_) => out.notice(RESIZE_FAILED_LINE),
+                Err(_) => fall_back = true,
             }
+        }
+        if fall_back {
+            // The notice says the screen goes as still pictures, at the new size: it does, with a new config for them.
+            out.notice(RESIZE_FAILED_LINE);
+            let now = clock.elapsed().as_secs_f64() * 1000.0;
+            self.mode = Mode::Stills { plan: StillsPlan::new(Some(self.stills_fps), now), quality: self.quality };
+            self.dirty = false;
         }
     }
 
@@ -681,7 +694,7 @@ mod tests {
     #[test]
     fn every_notice_sentence_is_fixed_and_short() {
         for s in FIXED_SENTENCES {
-            assert!(!s.is_empty() && s.chars().count() <= 200, "{s}");
+            assert!(!s.is_empty() && s.encode_utf16().count() <= 200, "{s}");
             // Nothing that looks like a path, a window or a user.
             assert!(!s.contains('\\') && !s.contains(":/") && !s.contains('"'), "{s}");
         }

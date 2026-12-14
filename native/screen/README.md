@@ -67,7 +67,7 @@ A stream starts with a config, then a keyframe. Timestamps count microseconds fr
 
 | ev | fields |
 |---|---|
-| `ready` | `version`, `pid`, `responsible` (whether the process is its own TCC-responsible process); the first thing sent |
+| `ready` | `version`, `pid`, `responsible` (whether the process is its own TCC-responsible process); optional `video` (`encoder`: `h264-mf`, `openh264` or `stills`; `vaapiH264`; `note`, a plain sentence set only when stills are sent for lack of an encoder); the first thing sent |
 | `permissions` | `screenRecording`, `accessibility` (booleans) |
 | `displays` | `displays`: `id`, `x`, `y`, `width`, `height` (points), `pixelWidth`, `pixelHeight`, `scale`, `main` |
 | `encoders` | `encoders`: `id`, `name`, `codec`, `hardware`; `hardwareId` (empty when none) |
@@ -77,6 +77,7 @@ A stream starts with a config, then a keyframe. Timestamps count microseconds fr
 | `cursorShape` | `shapeId`, `png` (base64), `hotspot`; once per shape. The cursor is never in the video |
 | `stats` | once a second while a stream runs: `kbps`, `maxKbps`, `sent`, `bytes`, `keyframes`, `dropped`, `lowered`, `raised`, `rttMs`, `outstanding`, `busy`, `captured`, `skippedEmpty` |
 | `error` | `message` |
+| `notice` | `text`: a line for the person, sent when a condition starts (the Windows helper: a locked screen or security prompt, no H.264 encoder, an encoder that cannot follow a display change, input Windows refuses). Only the helper's own fixed sentences, no path, window title, process or user name, nothing read from the screen, at most 200 UTF-16 units (the engine drops a longer one); the macOS helper does not send it |
 
 ## Rate control
 

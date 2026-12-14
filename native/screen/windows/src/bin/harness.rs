@@ -1,4 +1,4 @@
-//! The CI harness: it plays the engine. It starts `moss-screen.exe` as a child with pipes and an empty environment (the engine's
+//! The CI harness: it plays the engine. It starts `moss-screen.exe` as a child with pipes and an environment of SystemRoot and MOSS_SCREEN_DIAG only (the engine's
 //! way), speaks the wire to it, decodes the video it gets back through Media Foundation's decoder, acknowledges what it decodes,
 //! and prints `[screen] <runner> <row>=<value>` rows. It runs only on a GitHub-hosted runner: it draws windows of its own on the
 //! screen and has the helper click and type into them.
@@ -515,7 +515,8 @@ impl Child {
         cmd.args(args).env_clear();
         // Only the CI harness asks the helper for its diagnostic lines on stderr.
         cmd.env("MOSS_SCREEN_DIAG", "1");
-        // The engine starts the helper with nothing in its environment but what Windows itself needs.
+        // The engine starts the helper with nothing in its environment but what Windows itself needs (SystemRoot); the harness adds
+        // MOSS_SCREEN_DIAG, which the engine never sets.
         if let Ok(root) = std::env::var("SystemRoot") {
             cmd.env("SystemRoot", root);
         }
@@ -693,6 +694,7 @@ fn lifecycle(helper: &std::path::Path, screen: &Screen, colour: HWND) -> Option<
     check("child_ready", ready.is_some(), "no ready event");
     let ready = ready?;
     check("child_ready_no_responsible", ready.get("responsible").is_none(), "ready carried responsible");
+    check("child_ready_video_says_h264_mf", ready["video"]["encoder"] == "h264-mf" && ready["video"].get("note").is_none(), format!("{}", ready["video"]));
     row("child_ready_pid_and_version", format!("{} {}", ready["pid"], ready["version"]));
 
     c.send(json!({"op": "permissions"}));
@@ -754,6 +756,8 @@ fn lifecycle(helper: &std::path::Path, screen: &Screen, colour: HWND) -> Option<
 
     // The window changes colour: new frames, and the glass-to-glass time. The count of keyframes starts after the first one.
     let _ = pump_until(10.0, || c.st(|s| s.frames.iter().any(|f| f.key)));
+    // The helper's counts line comes once a second: wait for the first one, so the count rows below are numbers.
+    let _ = pump_until(3.0, || c.st(|s| s.diag.iter().any(|d| d.starts_with("counts "))));
     row("child_counts_at_colour_phase_start", c.st(|s| format!("frames={} configs={} keyframes={} helper[{}]", s.frames.len(), s.configs, s.frames.iter().filter(|f| f.key).count(), s.diag.iter().rev().find(|d| d.starts_with("counts ")).cloned().unwrap_or_default())));
     row("child_repeats_at_colour_phase_start", repeats_now(&c));
     let frames_before = c.st(|s| s.frames.len());
@@ -835,6 +839,7 @@ fn lifecycle(helper: &std::path::Path, screen: &Screen, colour: HWND) -> Option<
     check("child_decoded_not_black", dmean > 24.0, format!("mean {dmean:.1}"));
     let mut g2g: Vec<f64> = paints.iter().filter_map(|(t0, w)| seen_after(&ph, *t0, *w)).collect();
     row("child_g2g_samples", format!("{}/20", g2g.len()));
+    row("child_color_changes_seen", format!("{} of 20 (15 needed)", g2g.len()));
     check("child_color_change_gives_new_frames", g2g.len() >= 15 && frames_after > frames_before, format!("{} of 20 changes seen, {} new frames", g2g.len(), frames_after - frames_before));
     row("child_g2g_p50_ms", format!("{:.1}", percentile(&mut g2g, 0.5)));
     row("child_g2g_p95_ms", format!("{:.1}", percentile(&mut g2g, 0.95)));
@@ -973,6 +978,7 @@ fn gdi_fallback(helper: &std::path::Path, screen: &Screen, colour: HWND) {
     let (dw, dh, mean) = first.map_or((0, 0, 0.0), |d| (d.width, d.height, d.mean));
     check("child_gdi_decodes", first.is_some() && dw == screen.px_w && dh == screen.px_h && mean > 24.0, format!("{dw}x{dh} mean {mean:.1} {:?}", ph.err));
     let seen = paints.iter().filter(|(t0, w)| seen_after(&ph, *t0, *w).is_some()).count();
+    row("child_gdi_color_changes_seen", format!("{seen} of 6 (5 needed)"));
     check("child_gdi_color_change_gives_new_frames", seen >= 5, format!("{seen} of 6"));
     // The GDI path reads the cursor itself: move it, then see the position events, and the shape when the system shows a cursor.
     // SAFETY: plain cursor calls on the desktop of the runner.
@@ -1005,10 +1011,13 @@ fn no_h264(helper: &std::path::Path, screen: &Screen) {
         check("child_no_h264_spawn", false, "could not start");
         return;
     };
-    if c.wait_ev("ready", 15.0).is_none() {
+    let Some(ready) = c.wait_ev("ready", 15.0) else {
         check("child_no_h264_ready", false, "no ready event");
         return;
-    }
+    };
+    // The ready event says what the video will be, and why.
+    row("child_no_h264_ready_video", format!("{}", ready["video"]));
+    check("child_no_h264_ready_video_says_stills_and_why", ready["video"]["encoder"] == "stills" && ready["video"]["note"] == moss_screen::helper::NO_H264_LINE, format!("{}", ready["video"]));
     c.send(json!({"op": "encoders"}));
     let e = c.wait_ev("encoders", 5.0);
     check("child_no_h264_lists_no_encoder", e.as_ref().is_some_and(|e| e["encoders"].as_array().is_some_and(Vec::is_empty)), "an encoder was listed");
@@ -1020,6 +1029,8 @@ fn no_h264(helper: &std::path::Path, screen: &Screen) {
     let first = pump_until(8.0, || c.st(|s| !s.pictures.is_empty()));
     let whole = c.st(|s| s.pictures.first().is_some_and(|p| p.whole && p.dims == Some((screen.px_w & !1, screen.px_h & !1))));
     check("child_no_h264_first_picture", first && whole, "no whole picture at the display's size");
+    let notice = c.wait_ev("notice", 5.0);
+    check("child_no_h264_notice_event_is_the_fixed_line", notice.as_ref().is_some_and(|n| n["text"] == moss_screen::helper::NO_H264_LINE), format!("{notice:?}"));
     let said = c.st(|s| s.errors.iter().any(|e| e.contains("no H.264")));
     check("child_no_h264_says_why", said, "no line about the encoder");
     c.send(json!({"op": "shutdown"}));

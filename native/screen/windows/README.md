@@ -5,7 +5,7 @@ The Windows screen helper, `moss-screen.exe`. It speaks the same wire as the mac
 - Capture: DXGI Desktop Duplication (dirty rectangles drive the stills planner); GDI BitBlt when duplication is refused. The cursor is sent as events, never drawn into the picture.
 - Encoder: Media Foundation H.264 (a hardware MFT when one is enumerated, else Microsoft's software MFT). With no H.264 MFT the screen goes as stills, and the `ready` event says why in `video.note`.
 - On the GDI fallback path the pointer is a plain arrow whenever the system's cursor picture cannot be read.
-- Input: SendInput (absolute over the virtual desktop; text as Unicode units). Held keys are released on stop and on exit. A window running as an administrator cannot be controlled; the person is told once per watch with a `notice` event.
+- Input: SendInput (absolute over the virtual desktop; text as Unicode units). Held keys are released on stop and on exit. When SendInput accepts fewer events than were sent, the input was refused by Windows and the person is told once per watch with a `notice` event. Windows may also drop input to a window that runs as an administrator without reporting a refusal, and then there is no notice.
 - It is the engine's direct child: no service, no elevation, no window, no socket, no prompt. `permissions` and `ask` answer true and true.
 
 ## Test-only switches
@@ -14,4 +14,4 @@ The Windows screen helper, `moss-screen.exe`. It speaks the same wire as the mac
 
 ## Packaging
 
-Ship `THIRD-PARTY-NOTICES.txt` beside `moss-screen.exe`. It holds the licence notices of every crate in the build and the Independent JPEG Group line. CI checks that every crate in `cargo tree --locked -e normal` is named in it.
+Ship `THIRD-PARTY-NOTICES.txt` beside `moss-screen.exe`. It holds the licence notices of every crate in the build and the Independent JPEG Group line. The shared "screen notices" CI job generates the file from `Cargo.lock` and the crates' own licence files and compares it with the committed one.

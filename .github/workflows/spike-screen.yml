@@ -459,7 +459,7 @@ jobs:
         run: cargo clippy --locked --manifest-path native/screen/core/Cargo.toml --all-targets -- -D warnings
 
   # MOSS Screen for Windows (native/screen/windows): the helper built, its unit tests, clippy, and the harness (the licence notices are the "screen notices" job's),
-  # which plays the engine: it starts moss-screen.exe as a child with pipes and an empty environment and prints rows (displays, a
+  # which plays the engine: it starts moss-screen.exe as a child with pipes and an environment of SystemRoot and MOSS_SCREEN_DIAG only and prints rows (displays, a
   # config and a keyframe that decode through Media Foundation, new frames when a window of ours changes colour, a still screen
   # that sends nothing, a keyframe on request, a lower ceiling that lowers the bytes, input read back in our own window, the
   # stop and the held keys, stills, the GDI fallback, no H.264, and glass to glass).
