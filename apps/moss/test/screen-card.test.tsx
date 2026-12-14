@@ -55,11 +55,13 @@ describe("MOSS's Screen card", () => {
     none.r.unmount();
   });
 
-  test("Windows, Linux X11 and Linux Wayland: the title stays, one plain line each, no macOS words, no button", async () => {
+  test("Windows, Linux X11, and Linux Wayland once allowed: the title stays, one plain line each, no macOS words, no button", async () => {
     const cases: [ScreenGrantsRow, string][] = [
       [{ available: true, screenRecording: true, accessibility: true, os: "windows" }, "Nothing to allow on Windows. Administrator windows and Windows' own security screens can be watched but not controlled."],
       [{ available: true, screenRecording: true, accessibility: true, os: "linux", session: "x11" }, "Nothing to allow: this desktop needs no permission."],
-      [{ available: false, reason: "this screen helper can't say what is allowed", screenRecording: false, accessibility: false, os: "linux", session: "wayland" }, "Watching a Wayland desktop isn't in this version yet."],
+      [{ available: true, screenRecording: true, accessibility: true, os: "linux", session: "wayland" }, "Allowed: this desktop kept your choice."],
+      [{ available: true, screenRecording: true, accessibility: false, os: "linux", session: "wayland" }, "Watching is allowed. Control isn't offered on this desktop."],
+      [{ available: false, reason: "no one is signed in to a desktop on this computer", screenRecording: false, accessibility: false, os: "linux", session: "wayland" }, "Not available on this computer yet: no one is signed in to a desktop on this computer"],
     ];
     for (const [row, line] of cases) {
       const c = await card(row);
@@ -69,6 +71,15 @@ describe("MOSS's Screen card", () => {
       expect(c.r.container.querySelector("[data-screen-button]")).toBeNull();
       c.r.unmount();
     }
+  });
+
+  test("Linux Wayland before the desktop kept a choice: a plain line and Allow…, which asks the engine only on the press", async () => {
+    const c = await card({ available: true, screenRecording: false, accessibility: false, os: "linux", session: "wayland" });
+    expect(c.r.container.querySelector("[data-screen-state]")?.textContent).toBe("This desktop asks someone at this computer before it can be watched. Allow… asks now, so a later watch from your phone needs no one here.");
+    expect(c.r.container.textContent).not.toContain("macOS");
+    expect(c.r.container.querySelector("[data-screen-button]")).not.toBeNull();
+    expect(c.calls).toEqual(["read"]);
+    c.r.unmount();
   });
 
   test("an engine without the call shows nothing", async () => {

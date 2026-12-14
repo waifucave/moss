@@ -138,11 +138,12 @@ describe("settings on the runtime", () => {
     sandboxCalls.length = 0;
   });
 
-  test("the Screen row per OS: Windows, Linux X11 and Linux Wayland say one plain line each and have no grant button", async () => {
+  test("the Screen row per OS: Windows, Linux X11 and Linux Wayland once allowed say one plain line each and have no grant button", async () => {
     const cases: [typeof screenNow, string][] = [
       [{ available: true, screenRecording: true, accessibility: true, os: "windows" }, "Nothing to allow on Windows. Administrator windows and Windows' own security screens can be watched but not controlled."],
       [{ available: true, screenRecording: true, accessibility: true, os: "linux", session: "x11" }, "Nothing to allow: this desktop needs no permission."],
-      [{ available: false, reason: "this screen helper can't say what is allowed", screenRecording: false, accessibility: false, os: "linux", session: "wayland" }, "Watching a Wayland desktop isn't in this version yet."],
+      [{ available: true, screenRecording: true, accessibility: true, os: "linux", session: "wayland" }, "Allowed: this desktop kept your choice."],
+      [{ available: true, screenRecording: true, accessibility: false, os: "linux", session: "wayland" }, "Watching is allowed. Control isn't offered on this desktop."],
     ];
     for (const [now, line] of cases) {
       screenNow = now;
@@ -156,6 +157,20 @@ describe("settings on the runtime", () => {
       cleanup();
     }
     screenCalls.length = 0;
+  });
+
+  test("the Screen row on Linux Wayland before the desktop kept a choice: a plain line and Allow…; opening the page only reads", async () => {
+    screenNow = { available: true, screenRecording: false, accessibility: false, os: "linux", session: "wayland" };
+    await mount({ section: "devices" });
+    await act(() => settle());
+    const row = document.querySelector("[data-screen]") as HTMLElement;
+    expect(row.querySelector("[data-screen-state]")?.textContent).toBe("This desktop asks someone at this computer before it can be watched. Allow… asks now, so a later watch from your phone needs no one here.");
+    expect(row.textContent).not.toContain("macOS");
+    expect(row.querySelector("[data-screen-button]")).not.toBeNull();
+    expect(screenCalls).toEqual(["permissions"]);
+    cleanup();
+    screenCalls.length = 0;
+    screenNow = undefined;
   });
 
   test("the Screen row: what is allowed in a line; Allow… asks once, only on a press; nothing is drawn where the engine has no answer", async () => {
