@@ -1566,10 +1566,11 @@ export function useSpotEntries(name: string, spotKey?: string, forProps?: string
         setAnswered(asked);
       }, (err: unknown) => {
         if (!live || mine !== latest) return;
-        setAnswered(asked);
         // A read made while the document was loading again (its connection not open yet) is asked again, on the schedule of the
-        // calls above; any other refusal keeps the entries it has.
+        // calls above, and is no answer meanwhile (a first read stays not loaded; a later one keeps its list as it was); any other
+        // refusal, or the tries run out, keeps the entries it has and counts as answered.
         if (retries < RETRY_TRIES && entriesNotReady(err)) timer = setTimeout(load, retryWaitMs(retries++));
+        else setAnswered(asked);
       });
     };
     load();

@@ -190,4 +190,62 @@ describe("a spot's list after a late contribution", () => {
       view.unmount();
     } finally { t.restore(); }
   });
+
+  test("a first read that fails not-ready is not an answer: not loaded while it waits, loaded with the entries when a try answers", async () => {
+    const t = heldTimers();
+    try {
+      const view = begin("m-first");
+      await settle();
+      await refuse(0, UNBOUND);
+      expect(seen).toEqual({ refs: [], loaded: false });
+      await t.fire();
+      await answer(1, [entry("office#sheets")]);
+      expect(seen).toEqual({ refs: ["office#sheets"], loaded: true });
+      view.unmount();
+    } finally { t.restore(); }
+  });
+
+  test("a read after a respot that fails not-ready keeps the old entries and stays loaded while it waits", async () => {
+    const t = heldTimers();
+    try {
+      const view = begin("m-after");
+      await settle();
+      await answer(0, [entry("old#panel")]);
+      await respot();
+      await refuse(1, UNBOUND);
+      expect(t.pending()).toBe(1);
+      expect(seen).toEqual({ refs: ["old#panel"], loaded: true });
+      view.unmount();
+    } finally { t.restore(); }
+  });
+
+  test("a refusal that is not retried reads loaded at once, with the entries it had", async () => {
+    const t = heldTimers();
+    try {
+      const view = begin("m-keep");
+      await settle();
+      await answer(0, [entry("old#panel")]);
+      await respot();
+      await refuse(1, "that spot is refused for this plugin");
+      expect(seen).toEqual({ refs: ["old#panel"], loaded: true });
+      view.unmount();
+    } finally { t.restore(); }
+  });
+
+  test("when the tries run out, it reads loaded", async () => {
+    const t = heldTimers();
+    try {
+      const view = begin("m-out");
+      await settle();
+      await refuse(0, UNBOUND);
+      for (let i = 1; i <= 10; i++) {
+        expect(seen.loaded).toBe(false);
+        await t.fire();
+        await refuse(i, UNBOUND);
+      }
+      expect(t.pending()).toBe(0);
+      expect(seen).toEqual({ refs: [], loaded: true });
+      view.unmount();
+    } finally { t.restore(); }
+  });
 });
