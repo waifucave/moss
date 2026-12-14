@@ -6065,10 +6065,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           computer: computerNameFor(defaultDeviceName(hostname())) || "Computer",
           // The tabs' changes go to the app and to the layers of plugins holding `browser` (F5: by capability): the events
           // are a live view's way to hear them (a listener can't cross a layer's call), and no other plugin hears a tab.
-          emit: (e) => void mossServer?.coreEvent(
-            e.type === "tab_changed" ? { type: "tab_changed", tab: e.tab } : { type: "tab_closed", id: e.id, computer: e.computer },
-            { to: hearsTabsOf((id) => grantsInForce(bots === false ? undefined : bots?.registry.get(id)).includes("browser")) },
-          ),
+          emit: (e) => {
+            if (e.type === "tab_changed") hostSupervision?.frames.viewportChanged(e.tab.id);
+            void mossServer?.coreEvent(
+              e.type === "tab_changed" ? { type: "tab_changed", tab: e.tab } : { type: "tab_closed", id: e.id, computer: e.computer },
+              { to: hearsTabsOf((id) => grantsInForce(bots === false ? undefined : bots?.registry.get(id)).includes("browser")) },
+            );
+          },
           ...(p.browser ?? {}),
         },
         // Cloud computers (§9.2): the folders and providers of the plugin registry, through the one plugin host.

@@ -12,9 +12,8 @@
 // * A frame is refused if it isn't a jpeg, png or webp by its own header, if its header's size isn't what it says, or if
 //   it is larger than the picture limits. A stream's size follows the tab's viewport, up and down (at most the picture
 //   limits): a picture larger than the viewport is held, one per stream and the newest, and goes to the readers once the
-//   viewport has reached its size (told with `viewportChanged`, or seen by a short timer, a few seconds at most); it is
-//   dropped when a newer picture arrives, when the stream ends, or when the viewport does not reach it in time. Frames
-//   over `PICTURE_MAX_FPS` per stream are dropped, never queued; a reader with a lower `maxFps` skips frames to keep to it.
+//   viewport has reached its size (told with `viewportChanged`, or seen at the next picture, `subscribe` or `latest`); it
+//   is dropped only when a newer picture arrives or the stream ends, never on a clock. Frames over `PICTURE_MAX_FPS` per stream are dropped, never queued; a reader with a lower `maxFps` skips frames to keep to it.
 // * The stream runs while anyone subscribes: started on the first reader (`app.tab.command` `stream` with `codecs:
 //   ["jpeg"]`), stopped after the last, and ended for everyone when the owner's connection goes.
 import { randomUUID } from "node:crypto";
@@ -107,28 +106,16 @@ export interface EngineTabFramesDeps {
   viewport(tab: string): Viewport | undefined;
   now?(): number;
   log?(line: string): void;
-  /** Runs `fn` every `ms` until the returned function is called (a test's clock; the real one is an unref'd interval). */
-  every?(fn: () => void, ms: number): () => void;
 }
 
 /** A picture over its tab's viewport, kept until the viewport reaches it. */
 interface HeldFrame { format: PictureFormat; width: number; height: number; data: string; at: number }
 interface TabStream {
   id: string; tab: string; owner: number; width: number; height: number; lastAccepted: number; seq: number; latest?: TabFrame;
-  held?: HeldFrame; heldLogged?: boolean; heldTicks?: number; heldStop?: () => void;
+  held?: HeldFrame; heldLogged?: boolean;
 }
 
 export type FrameVerdict = "taken" | "dropped" | "held" | "refused";
-
-/** How a waiting picture looks at the viewport on its own: every 100 ms, for 3 s. */
-const HELD_CHECK_MS = 100;
-const HELD_CHECKS = 30;
-
-function realEvery(fn: () => void, ms: number): () => void {
-  const t = setInterval(fn, ms);
-  (t as { unref?: () => void }).unref?.();
-  return () => clearInterval(t);
-}
 
 export class EngineTabFrames implements TabFrames {
   readonly #readers = new Map<string, Set<Reader>>();
@@ -204,24 +191,10 @@ export class EngineTabFrames implements TabFrames {
   #hold(s: TabStream, p: HeldFrame): void {
     s.held = p;
     if (s.heldLogged !== true) { s.heldLogged = true; this.#log(`[host] a tab's picture held: ${p.width}x${p.height} over its viewport's ${s.width}x${s.height}`); }
-    s.heldTicks = 0;
-    if (s.heldStop === undefined) s.heldStop = (this.deps.every ?? realEvery)(() => this.#heldTick(s), HELD_CHECK_MS);
   }
 
   #unhold(s: TabStream): void {
     s.held = undefined;
-    s.heldTicks = undefined;
-    const stop = s.heldStop;
-    s.heldStop = undefined;
-    stop?.();
-  }
-
-  #heldTick(s: TabStream): void {
-    this.#release(s);
-    if (s.held === undefined) return;
-    s.heldTicks = (s.heldTicks ?? 0) + 1;
-    // The viewport did not reach it in time: it is dropped, not kept for a later size.
-    if (s.heldTicks >= HELD_CHECKS) this.#unhold(s);
   }
 
   /** A waiting picture goes to the readers once the viewport has reached its size. */

@@ -329,27 +329,22 @@ describe("the browser's views and frames", () => {
 });
 
 describe("a tab's pictures follow the panel's size", () => {
-  /** A stream on a tab whose viewport the test moves; time and the timer are the test's. */
+  /** A stream on a tab whose viewport the test moves; the clock is the test's. */
   function stream(start = { width: 800, height: 600 }) {
     let vp: { width: number; height: number } | undefined = start;
     let now = 1000;
-    const timers: { fn: () => void; ms: number; live: boolean }[] = [];
     const asked: { method: string; params: { command: { on: boolean; stream: string } } }[] = [];
     const logs: string[] = [];
     const host = conn("host", { features: ["browser"] }).c;
     const frames = new EngineTabFrames({
       connections: () => [host], ask: async (_c, method, p) => { asked.push({ method, params: p as never }); return { ok: true }; },
       viewport: () => vp, now: () => now, log: (l) => logs.push(l),
-      every: (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return () => { t.live = false; }; },
     });
     const got: { seq: number; width: number; height: number }[] = [];
     const off = frames.subscribe("t1", (f) => got.push({ seq: f.seq, width: f.width, height: f.height }));
     const id = () => asked.filter((a) => a.params.command.on).at(-1)!.params.command.stream;
     const send = (w: number, h: number) => frames.accept(host, { stream: id(), seq: 1, format: "jpeg", width: w, height: h, data: jpeg(w, h), at: 1 });
-    const liveTimers = () => timers.filter((t) => t.live).length;
-    /** Time passes in 100 ms ticks, each one running every live timer. */
-    const pass = (ms: number) => { for (let i = 0; i < ms / 100; i++) { now += 100; for (const t of [...timers]) if (t.live) t.fn(); } };
-    return { frames, host, got, logs, asked, off, send, liveTimers, pass, id, setViewport: (v: typeof vp) => { vp = v; }, advance: (ms: number) => { now += ms; } };
+    return { frames, host, got, logs, asked, off, send, id, setViewport: (v: typeof vp) => { vp = v; }, advance: (ms: number) => { now += ms; } };
   }
 
   test("a picture at the panel's larger size is accepted after its resize", () => {
@@ -368,23 +363,9 @@ describe("a tab's pictures follow the panel's size", () => {
     s.frames.viewportChanged("t1");
     expect(s.got).toEqual([{ seq: 1, width: 618, height: 730 }]);
     expect(s.frames.latest("t1")?.width).toBe(618);
-    s.pass(500);
+    s.advance(500);
     expect(s.got).toHaveLength(1);
-    expect(s.liveTimers()).toBe(0);
     expect(s.logs.some((l) => l.includes("a tab's held picture delivered (618x730)"))).toBe(true);
-  });
-
-  test("a held picture is delivered by the clock alone once the record has the size", () => {
-    const s = stream({ width: 400, height: 300 });
-    expect(s.send(618, 730)).toBe("held");
-    s.pass(200);
-    expect(s.got).toEqual([]);
-    s.setViewport({ width: 618, height: 730 });
-    s.pass(100);
-    expect(s.got).toEqual([{ seq: 1, width: 618, height: 730 }]);
-    s.pass(500);
-    expect(s.got).toHaveLength(1);
-    expect(s.liveTimers()).toBe(0);
   });
 
   test("a held picture is delivered to a reader that subscribes after the size is reached", () => {
@@ -405,7 +386,7 @@ describe("a tab's pictures follow the panel's size", () => {
     expect(s.got).toEqual([{ seq: 1, width: 620, height: 700 }]);
     s.setViewport({ width: 618, height: 730 });
     s.frames.viewportChanged("t1");
-    s.pass(500);
+    s.advance(500);
     expect(s.got).toHaveLength(1);
     // A picture that fits replaces what waits.
     expect(s.send(900, 900)).toBe("held");
@@ -416,23 +397,30 @@ describe("a tab's pictures follow the panel's size", () => {
     expect(s.got.map((g) => g.width)).toEqual([620, 100]);
   });
 
-  test("a held picture whose size the viewport never reaches is not delivered, and its timer is gone", () => {
+  test("a held picture whose size the viewport never reaches is not delivered", () => {
     const s = stream();
     expect(s.send(618, 730)).toBe("held");
-    expect(s.liveTimers()).toBe(1);
-    s.pass(5_000);
-    expect(s.got).toEqual([]);
-    expect(s.liveTimers()).toBe(0);
-    s.setViewport({ width: 618, height: 730 });
+    s.advance(60_000);
     s.frames.viewportChanged("t1");
     expect(s.got).toEqual([]);
+    expect(s.frames.latest("t1")).toBeUndefined();
+  });
+
+  test("a held picture waits as long as it takes: nothing times it out", () => {
+    const s = stream();
+    expect(s.send(618, 730)).toBe("held");
+    s.advance(10 * 60_000);
+    expect(s.got).toEqual([]);
+    s.setViewport({ width: 618, height: 730 });
+    s.frames.viewportChanged("t1");
+    expect(s.got).toEqual([{ seq: 1, width: 618, height: 730 }]);
   });
 
   test("after the panel shrinks, a picture at the old larger size is not delivered", () => {
     const s = stream();
     s.setViewport({ width: 618, height: 730 });
     expect(s.send(800, 600)).toBe("held");
-    s.pass(5_000);
+    s.advance(5_000);
     expect(s.got).toEqual([]);
     // And what fits the smaller size is taken.
     expect(s.send(600, 700)).toBe("taken");
@@ -446,7 +434,6 @@ describe("a tab's pictures follow the panel's size", () => {
     const other = conn("host", { features: ["browser"] }).c;
     expect(s.frames.accept(other, { stream: s.id(), seq: 1, format: "jpeg", width: 10, height: 10, data: jpeg(10, 10), at: 1 })).toBe("refused");
     expect(s.got).toEqual([]);
-    expect(s.liveTimers()).toBe(0);
   });
 
   test("with no viewport known the bound is the picture limits", () => {
@@ -455,21 +442,19 @@ describe("a tab's pictures follow the panel's size", () => {
     expect(s.send(2000, 1500)).toBe("taken");
   });
 
-  test("stopping the stream drops a held picture and its timer", () => {
+  test("stopping the stream drops a held picture", () => {
     const s = stream();
     expect(s.send(618, 730)).toBe("held");
     s.off();
-    expect(s.liveTimers()).toBe(0);
     s.setViewport({ width: 618, height: 730 });
     s.frames.viewportChanged("t1");
     expect(s.got).toEqual([]);
   });
 
-  test("the pages' owner going drops a held picture and its timer; a new owner's stream starts at the viewport now", () => {
+  test("the pages' owner going drops a held picture; a new owner's stream starts at the viewport now", () => {
     const s = stream();
     expect(s.send(618, 730)).toBe("held");
     s.frames.ownerGone(s.host.connId);
-    expect(s.liveTimers()).toBe(0);
     s.setViewport({ width: 618, height: 730 });
     s.frames.reown();
     expect(s.logs.at(-1)).toContain("(618x730)");
