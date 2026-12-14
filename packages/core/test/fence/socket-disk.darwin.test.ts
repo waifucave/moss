@@ -114,7 +114,7 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
   // closed the root, and so said nothing).
   const scratch = join(M, "scratch", "luna");
   mkdirSync(scratch, { recursive: true });
-  const profile = (level: "automatic" | "ask-risky", root: string): string => readFileSync(writeRuntimeBotProfile({ mossHome: M, scratch, home: H, out: join(base, `p-${level}.sb`), bot: "luna", level, extraWrite: [root], unixSocketRoots: [root], allowWriteWithin: [socketsFolder(M)] }), "utf8");
+  const profile = (level: "automatic" | "ask-risky", root: string): string => readFileSync(writeRuntimeBotProfile({ mossHome: M, scratch, home: H, out: join(base, `p-${level}.sb`), bot: "luna", level, extraWrite: [root], unixSocketRoots: [root], allowWriteWithin: [socketsFolder(M)], temp: TMP }), "utf8");
 
   for (const level of [{ name: "fully automatic (the home is a write root)", level: "automatic" as const }, { name: "a lower level (ask for risky actions)", level: "ask-risky" as const }]) {
     test(`${level.name}: a sandboxed command cannot detach, attach, rename or write what the disk stands on, and the disk is still mounted after`, async () => {
