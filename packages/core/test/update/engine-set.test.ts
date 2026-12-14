@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { engineSidecars, SCREEN_APP_FILE, SCREEN_IDENTIFIER, type SidecarSpec } from "../../src/bundled-identities";
+import { screenBinaryName } from "../../src/screen/binary";
 import { WINFSP_PIN } from "../../src/mount/winfsp-pin";
 import { compareBuilds, engineBinaryPath, engineVersionEnv, engineSidecarPaths, installedSetProblem, isNewerCopy, isSameCopy, locateEngineIn, placeEngine, readEngineMarker, sidecarCopyRequirement, verifyBundleEngine, verifyStagedEngine, verifyStagedSidecar, type CopyPolicy } from "../../src/update/engine-copy";
 import { EngineReleaseHome } from "../../src/update/release-home";
@@ -811,8 +812,8 @@ describe("MOSS Screen.app in the engine's own list", () => {
 describe("the Linux screen helper, moss-screen, beside the engine", () => {
   test("on Linux the engine's sidecars include the optional screen helper, moss-screen", () => {
     expect(engineSidecars("linux")).toContainEqual({ file: "moss-screen", identifier: SCREEN_IDENTIFIER, optional: true });
-    // Not on Windows; macOS keeps its app folder and no plain file of that name.
-    expect(engineSidecars("win32").some((s) => s.file.startsWith("moss-screen"))).toBe(false);
+    // Windows has its own file name (below); macOS keeps its app folder and no plain file of that name.
+    expect(engineSidecars("win32").some((s) => s.file === "moss-screen")).toBe(false);
     expect(engineSidecars("darwin").some((s) => s.file === "moss-screen")).toBe(false);
     expect(engineSidecars("darwin").find((s) => s.file === SCREEN_APP_FILE)?.folder).toBe(true);
   });
@@ -832,5 +833,22 @@ describe("the Linux screen helper, moss-screen, beside the engine", () => {
     place(home, bundle("1.0.0", "old", "linux"), { release: "1.0.0" });
     place(home, bundle("1.1.0", "new", "linux", ["moss-screen"]), { release: "1.1.0" });
     expect(existsSync(join(dirname(engineBinaryPath(home, "linux")), "moss-screen"))).toBe(false);
+  });
+});
+
+describe("the Windows screen helper, moss-screen.exe, beside the engine", () => {
+  test("on Windows the engine's sidecars include the optional moss-screen.exe, the name the engine looks for", () => {
+    expect(engineSidecars("win32")).toContainEqual({ file: "moss-screen.exe", identifier: SCREEN_IDENTIFIER, optional: true });
+    expect(screenBinaryName("win32")).toBe("moss-screen.exe");
+  });
+
+  test("an engine copy on Windows carries it when the bundle has it, and is good without it", () => {
+    const home = homeOf();
+    place(home, bundle("1.0.0", "a", "win32"), { release: "1.0.0" }, "win32");
+    expect(read(join(dirname(engineBinaryPath(home, "win32")), "moss-screen.exe"))).toContain(" a");
+    const bare = homeOf();
+    place(bare, bundle("1.0.0", "b", "win32", ["moss-screen.exe"]), { release: "1.0.0" }, "win32");
+    expect(existsSync(join(dirname(engineBinaryPath(bare, "win32")), "moss-screen.exe"))).toBe(false);
+    expect(existsSync(engineBinaryPath(bare, "win32"))).toBe(true);
   });
 });

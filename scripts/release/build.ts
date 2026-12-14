@@ -38,7 +38,7 @@
 //      its identifier and team, the daemon's and the sidecar's
 //      entitlements, the seal, Gatekeeper's verdict, the staple) and the dmg (its signature, its staple, Gatekeeper
 //      on opening it); on Windows, the Authenticode signatures of the installer, MOSS Code.exe, moss-core.exe,
-//      moss-link.exe, moss-plugin-bun.exe, moss-conpty.exe and srt-win.exe, by the publisher
+//      moss-link.exe, moss-plugin-bun.exe, moss-conpty.exe, moss-screen.exe and srt-win.exe, by the publisher
 //   6. copies the daemon out of the app (signed with it, on a signed build) as moss-core-<version>-<target>, with its
 //      update file for each channel served (lib.ts's `writeCoreAssets`), for a server's daemon to update itself from;
 //      plugin Bun beside it likewise; and the app's resources/plugins packed as moss-plugins-<version>-<target>.tar.gz
@@ -92,7 +92,7 @@ import { MOSS_APP_IDENTIFIER as MOSS_APP_IDENTIFIERS, MOSS_PROGRAM_IDENTIFIERS, 
 import { hostRequirement } from "../../packages/core/src/host/world";
 import { CODE_APP, HOST_HELPER, HOST_HELPER_STASH, MOSS_APP as MOSS_BOTS_APP, MOSS_TEST_BUILD_ARTIFACT_ARGS, hostTreeProblems, mossFeedFile, mossInstallers, mossServedCopies, mossTestBuildArtifacts, moveMossOutputs, oneVersionProblems, samePayloadProblems, type ReleaseApp } from "./two-apps";
 import { WIN_LAUNCH_BUILD, WIN_LAUNCH_FILE, WIN_LAUNCH_OUTPUT } from "./win-launch";
-import { CONPTY_BUILD, CONPTY_OUTPUT, SRT_WIN_BUILD, SRT_WIN_OUTPUT, LINK_BUILD, LINK_OUTPUT, linkBuildEnv, goProblem, MOUNT_BUILD, MOUNT_OUTPUT, MOUNT_MAC_BUILD, MOUNT_MAC_DIR, MOUNT_MAC_OUTPUT, mountMacEnv } from "../build-packages";
+import { CONPTY_BUILD, CONPTY_OUTPUT, SCREEN_WIN_BUILD, stagedWinScreenFiles, SRT_WIN_BUILD, SRT_WIN_OUTPUT, LINK_BUILD, LINK_OUTPUT, linkBuildEnv, goProblem, MOUNT_BUILD, MOUNT_OUTPUT, MOUNT_MAC_BUILD, MOUNT_MAC_DIR, MOUNT_MAC_OUTPUT, mountMacEnv } from "../build-packages";
 import { stageWinFspMsi, windowsMountFileProblems } from "./winfsp-msi";
 import { bundledBinaryProblems, bundledFiles, chmodStaged, requiredScreenProblem, SCREEN_APP_FILE, screenBuildArgs, stageBuilt } from "../bundled-binaries";
 import { sidecarCopyRequirement } from "../../packages/core/src/update/engine-copy";
@@ -543,6 +543,7 @@ function verifyWin(outDir: string, version: string, publisher: string, mossUnpac
     ["moss-link.exe", join(unpacked, "resources", "daemon", "moss-link.exe")],
     ["moss-plugin-bun.exe", join(unpacked, "resources", "daemon", "moss-plugin-bun.exe")],
     ["moss-conpty.exe", join(unpacked, "resources", "daemon", "moss-conpty.exe")],
+    ["moss-screen.exe", join(unpacked, "resources", "daemon", "moss-screen.exe")],
     [WIN_LAUNCH_FILE, join(unpacked, "resources", "daemon", WIN_LAUNCH_FILE)],
     ["srt-win.exe", join(unpacked, "resources", "daemon", "srt-win.exe")],
     ["moss-mount.exe", join(unpacked, "resources", "daemon", "moss-mount.exe")],
@@ -606,6 +607,7 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
     if (a.os === "mac") console.log(`release/build: the screen helper's app, built with the daemon (the build is refused without it): ${screenBuildArgs().join(" ")}, wrapped as ${SCREEN_APP_FILE} beside moss-core`);
     console.log(`release/build: the link sidecar: ${LINK_BUILD.join(" ")}`);
     if (a.os === "win") console.log(`release/build: the terminal's pseudo-console helper: ${CONPTY_BUILD.join(" ")}`);
+    if (a.os === "win") console.log(`release/build: the screen helper: ${SCREEN_WIN_BUILD.join(" ")}`);
     if (a.os === "win") console.log(`release/build: the logon task's window-less launcher: ${WIN_LAUNCH_BUILD.join(" ")}`);
     if (a.os === "win") console.log(`release/build: the cross-computer mount helper: ${MOUNT_BUILD.join(" ")}; WinFsp's installer, fetched on CI and checked against its pin`);
     if (a.os === "mac") console.log(`release/build: the mount helper: (in ${MOUNT_MAC_DIR}, CGO_ENABLED=1 GOTOOLCHAIN=local) ${MOUNT_MAC_BUILD.join(" ")}`);
@@ -689,6 +691,9 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
       if (a.os === "win") {
         must("the terminal's pseudo-console helper", CONPTY_BUILD, root, linkBuildEnv(process.env, root));
         copyFileSync(join(root, ...CONPTY_OUTPUT.split("/")), join(staged, "moss-conpty.exe"));
+        // The screen helper (native/screen/windows) and its notices, beside the engine (screen/binary.ts finds it there): built under the same path scrub and static C runtime.
+        must("the screen helper (moss-screen.exe)", SCREEN_WIN_BUILD, root, linkBuildEnv(process.env, root));
+        for (const f of stagedWinScreenFiles()) copyFileSync(join(root, ...f.from.split("/")), join(staged, f.to));
         // The logon task's launcher (no console window for the engine at login), beside the engine.
         must("the logon task's window-less launcher", WIN_LAUNCH_BUILD, root, linkBuildEnv(process.env, root));
         copyFileSync(join(root, ...WIN_LAUNCH_OUTPUT.split("/")), join(staged, WIN_LAUNCH_FILE));
