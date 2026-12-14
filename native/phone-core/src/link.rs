@@ -117,6 +117,8 @@ pub enum ConnEvent {
     SessionRemoved { id: String },
     /// An event of a session's log this connection follows (`event`), typed as a conversation shows it.
     SessionEvent { item: crate::engine::SessionItem },
+    /// The engine's notices changed (`notice_changed`): each as it is now, or (`gone`) removed.
+    NoticeChanged { notices: Vec<crate::engine::Notice>, gone: bool },
     /// A message from the engine larger than the phone takes was read and dropped (`bytes` long); the link stays.
     MessageDropped { bytes: u64 },
     /// Any other notification from the engine: `core.event` (params is the event) or a session's `event`.
@@ -149,6 +151,7 @@ impl ConnEvent {
             ConnEvent::BotRemoved { id } | ConnEvent::SessionRemoved { id } => id.len(),
             ConnEvent::SessionChanged { session } => session.size(),
             ConnEvent::SessionEvent { item } => item.size(),
+            ConnEvent::NoticeChanged { notices, .. } => notices.iter().map(|n| n.size()).sum(),
             ConnEvent::Notification { method, params_json } => method.len() + params_json.len(),
             ConnEvent::Down { reason } => reason.len(),
         }
@@ -921,6 +924,7 @@ impl Inner {
             Some("bot_removed") => params.get("id").and_then(Value::as_str).filter(|i| cards::is_bot_id(i)).map(|id| ConnEvent::BotRemoved { id: id.to_string() }),
             Some("session_changed") => params.get("session").and_then(crate::engine::session_row).map(|session| ConnEvent::SessionChanged { session }),
             Some("session_removed") => params.get("id").and_then(Value::as_str).filter(|i| cards::is_session_id(i)).map(|id| ConnEvent::SessionRemoved { id: id.to_string() }),
+            Some("notice_changed") => crate::engine::notice_change(&params).map(|(notices, gone)| ConnEvent::NoticeChanged { notices, gone }),
             _ => None,
         };
         if let Some(e) = typed {
@@ -1311,6 +1315,18 @@ impl Connection {
     /// Stops following a conversation (`session.detach`).
     pub async fn detach(&self, session: String) -> Result<(), CoreError> {
         typed!(self, |i| crate::engine::detach(&*i, &session))
+    }
+    /// `notices.list`: the engine's notices, newest first, and how many are unseen.
+    pub async fn notices(&self) -> Result<crate::engine::NoticeList, CoreError> {
+        typed!(self, |i| crate::engine::notices(&*i))
+    }
+    /// `notices.seen`: one notice, or every one when `id` is None. How many changed.
+    pub async fn notices_seen(&self, id: Option<String>) -> Result<u32, CoreError> {
+        typed!(self, |i| crate::engine::notices_seen(&*i, id))
+    }
+    /// `notices.dismiss`: one notice, or every one when `id` is None. How many were removed.
+    pub async fn notices_dismiss(&self, id: Option<String>) -> Result<u32, CoreError> {
+        typed!(self, |i| crate::engine::notices_dismiss(&*i, id))
     }
     /// The ids of the cards pending now (`card.list`).
     pub async fn pending_card_ids(&self) -> Result<Vec<String>, CoreError> {

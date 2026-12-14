@@ -1338,6 +1338,155 @@ pub async fn screen_displays(c: &impl Caller) -> Result<ScreenDisplays, CoreErro
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// The engine's notices (`notices.list`, `notice_changed`): what MOSS has to tell the person that is neither a card
+// nor a message. Shown as the desktop draws them: the engine's sentence, then the names it is about.
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The most notices the engine keeps, and the most one list or event carries (`NOTICES_MAX`).
+pub const NOTICES_MAX: usize = 200;
+/// The longest a name is shown before it is cut in the middle (the desktop's `asName`).
+const NOTICE_NAME_MAX: usize = 40;
+
+/// One engine notice. `names` is the places it is about as the desktop shows them: each name (computer, folder, file,
+/// bot, in that order) in quotes and cut in the middle at 40 characters, joined by " · "; None when it names none.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct Notice {
+    pub id: String,
+    /// A short stable string per source; never shown.
+    pub kind: String,
+    pub text: String,
+    pub names: Option<String>,
+    /// How many more of the same kind from the same computer were folded into this one.
+    pub more: Option<u32>,
+    pub first: i64,
+    pub at: i64,
+    /// How many times it was said (1 for once).
+    pub count: u32,
+    pub seen: bool,
+}
+
+/// `notices.list`: the notices, newest first, and how many are unseen (counted over the notices read).
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct NoticeList {
+    pub notices: Vec<Notice>,
+    pub unseen: u32,
+}
+
+/// The desktop's `asName`: a name as a value, in quotes, a run of control characters one space, cut in the middle past
+/// `max` characters, a backslash or quote inside it escaped; a hidden character is drawn as its escape.
+fn as_name(raw: &str, max: usize) -> String {
+    let mut plain = String::with_capacity(raw.len());
+    let mut in_run = false;
+    for c in raw.chars() {
+        let ctl = matches!(c, '\u{0}'..='\u{1f}' | '\u{7f}'..='\u{9f}' | '\u{2028}' | '\u{2029}');
+        if ctl {
+            if !in_run { plain.push(' '); }
+            in_run = true;
+        } else {
+            plain.push(c);
+            in_run = false;
+        }
+    }
+    let chars: Vec<char> = plain.chars().collect();
+    let cut: String = if chars.len() <= max {
+        plain
+    } else {
+        let head = (max - 1).div_ceil(2);
+        let tail = (max - 1) / 2;
+        chars[..head].iter().collect::<String>() + "\u{2026}" + &chars[chars.len() - tail..].iter().collect::<String>()
+    };
+    let shown = sealed_escape(&cut, false);
+    let mut out = String::with_capacity(shown.len() + 2);
+    out.push('"');
+    for c in shown.chars() {
+        if c == '\\' || c == '"' { out.push('\\'); }
+        out.push(c);
+    }
+    out.push('"');
+    out
+}
+
+/// One notice as the engine sent it, or None when it lacks what identifies or says it (an id, a kind, its sentence,
+/// its times). Names longer than the protocol allows are left out; no field is rewritten.
+pub fn notice(v: &Value) -> Option<Notice> {
+    let id = value(v, "id", 64)?;
+    let kind = value(v, "kind", 64)?;
+    let text = text(v, "text", 400).filter(|t| !t.trim().is_empty())?;
+    let first = int(v, "first")?;
+    let at = int(v, "at")?;
+    let names = get(v, "where").filter(|w| w.is_object()).map(|w| {
+        [("computer", 200), ("folder", 300), ("file", 300), ("bot", 128)]
+            .iter()
+            .filter_map(|(k, max)| raw_str(w, k).filter(|s| !s.is_empty() && s.encode_utf16().count() <= *max))
+            .map(|s| as_name(s, NOTICE_NAME_MAX))
+            .collect::<Vec<_>>()
+    });
+    let names = names.filter(|n| !n.is_empty()).map(|n| n.join(" \u{b7} "));
+    let more = int(v, "more").filter(|m| *m >= 1).map(|m| m.min(u32::MAX as i64) as u32);
+    let count = int(v, "count").filter(|c| *c >= 1).map_or(1, |c| c.min(u32::MAX as i64) as u32);
+    Some(Notice { id, kind, text, names, more, first, at, count, seen: boolean(v, "seen").unwrap_or(false) })
+}
+
+/// A notice array read for display: the bad ones dropped, a repeated id kept once, at most `NOTICES_MAX`.
+pub fn notices_of(v: Option<&Value>) -> Vec<Notice> {
+    let mut out: Vec<Notice> = Vec::new();
+    for n in v.and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(notice) {
+        if out.len() >= NOTICES_MAX { break; }
+        if !out.iter().any(|o| o.id == n.id) { out.push(n); }
+    }
+    out
+}
+
+/// A `notice_changed` event's params: its notices (the bad ones dropped) and `gone`; None when none of them is usable.
+pub fn notice_change(params: &Value) -> Option<(Vec<Notice>, bool)> {
+    let notices = notices_of(params.get("notices"));
+    (!notices.is_empty()).then(|| (notices, boolean(params, "gone").unwrap_or(false)))
+}
+
+pub async fn notices(c: &impl Caller) -> Result<NoticeList, CoreError> {
+    let r = c.call_json("notices.list", json!({})).await?;
+    answer_of(&r, "notices.list")?;
+    let notices = notices_of(get(&r, "notices"));
+    let unseen = notices.iter().filter(|n| !n.seen).count() as u32;
+    Ok(NoticeList { notices, unseen })
+}
+
+/// A notice id the phone hands back: exactly as the engine sent it (the same rule as `notice`), or an error.
+fn need_notice(id: &Option<String>) -> Result<(), CoreError> {
+    match id {
+        Some(i) if i.is_empty() || i.encode_utf16().count() > 64 || i.chars().any(unshown) => Err(CoreError::invalid("not a notice id")),
+        _ => Ok(()),
+    }
+}
+
+fn notice_params(id: Option<String>) -> Value {
+    match id {
+        Some(i) => json!({ "id": i }),
+        None => json!({}),
+    }
+}
+
+/// `notices.seen`: one notice, or every one when `id` is None. How many changed.
+pub async fn notices_seen(c: &impl Caller, id: Option<String>) -> Result<u32, CoreError> {
+    need_notice(&id)?;
+    let r = c.call_json("notices.seen", notice_params(id)).await?;
+    Ok(int(&r, "changed").filter(|n| *n >= 0).map_or(0, |n| n.min(u32::MAX as i64) as u32))
+}
+
+/// `notices.dismiss`: one notice, or every one when `id` is None. How many were removed.
+pub async fn notices_dismiss(c: &impl Caller, id: Option<String>) -> Result<u32, CoreError> {
+    need_notice(&id)?;
+    let r = c.call_json("notices.dismiss", notice_params(id)).await?;
+    Ok(int(&r, "changed").filter(|n| *n >= 0).map_or(0, |n| n.min(u32::MAX as i64) as u32))
+}
+
+impl Notice {
+    pub fn size(&self) -> usize {
+        self.id.len() + self.kind.len() + self.text.len() + opt(&self.names) + 5 * FIELD
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Sizes, for the event queue's byte cap: every string a record holds, plus a little for the rest. Written out, so a
 // new field is counted where it is added.
 // ---------------------------------------------------------------------------------------------------------------
