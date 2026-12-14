@@ -176,8 +176,8 @@ and the phone doors read the registry at every call, so a call racing the remova
 service, the push and hooks services and the devices' group, each step kept and retried until the service confirms it
 (`devices/account-devices.ts`). So the speed is: this computer at once, after the yes; another computer when the account's device list or
 the group reaches it, which is when it is next online, and until then that computer still lets the phone in. Removing does not undo
-anything: what the phone started, made, sent or relayed stays, and a guided rotation of the synced keys it held starts; keys it already
-holds cannot be taken back.
+anything: what the phone started, made, sent or relayed stays, and the person is told what that device held;
+keys it already holds cannot be taken back.
 
 A removal started at the computer's own screen. In the desktop app's Settings it raises the card above and the person answers it in the
 app's window. From the user's own terminal (the caller `cli`) the engine revokes with no card at all (`inTerminal`, `devices/rpc.ts`: the
