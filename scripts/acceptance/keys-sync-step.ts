@@ -56,6 +56,9 @@ export interface KeysDeps {
   signInKey(pluginId: string, index: number, key: string): Promise<string>;
   /** Beta given the plugins Alpha has, its settings pointed at the run's fake provider, and Beta's engine started again on them. */
   prepareBeta(): Promise<void>;
+  /** Whether `who`'s own engine says the other computer is online (`computer.get`: Alpha's view of Beta, Beta's view of Alpha);
+   *  undefined when it can't be asked. */
+  online(who: KeysWho): Promise<boolean | undefined>;
   until<T>(what: string, ms: number, probe: () => Promise<T | undefined> | T | undefined, everyMs?: number): Promise<T>;
   fail(detail: string): never;
 }
@@ -71,6 +74,22 @@ const ARRIVE_MS = 90_000;
 const REMOVED_MS = 120_000;
 /** How long Beta's notice is given to appear once its keys are gone (it is added right after the removals). */
 const NOTICE_MS = 30_000;
+
+/** Waits until Beta holds the sign-in (`method` of `pluginId`). When it never does, the failure says where it stopped, read at
+ *  that moment in true/false words only: whether Alpha's own row for it is signed in, whether Alpha says Beta is online and
+ *  whether Beta says Alpha is online ("unreadable" when an engine can't be asked). */
+async function untilOnBeta(d: KeysDeps, what: string, pluginId: string, method: string): Promise<void> {
+  try {
+    await d.until(what, ARRIVE_MS, async () => (stored(entryOf(await d.auth("Beta", pluginId), method)) ? true : undefined), 500);
+  } catch (e) {
+    const read = async (f: () => Promise<boolean | undefined>): Promise<string> => { try { const v = await f(); return v === undefined ? "unreadable" : word(v); } catch { return "unreadable"; } };
+    const alphaHolds = await read(async () => stored(entryOf(await d.auth("Alpha", pluginId), method)));
+    const alphaSeesBeta = await read(() => d.online("Alpha"));
+    const betaSeesAlpha = await read(() => d.online("Beta"));
+    const first = e instanceof Error ? e.message.slice(0, 200) : `${what}: not within the time`;
+    return d.fail(`${first}; where it stopped, read at that moment: Alpha's own Settings row for it is signed in: ${alphaHolds}; Alpha says Beta is online: ${alphaSeesBeta}; Beta says Alpha is online: ${betaSeesAlpha}`);
+  }
+}
 
 /** What is wrong with the row of a copy that arrived on Beta, or undefined: on Beta it says it is from Alpha; on Alpha, the
  *  computer it was set on, it names no other computer. */
@@ -105,7 +124,7 @@ export async function keysArriveStep(d: KeysDeps): Promise<string> {
   if (before.alpha || before.beta) d.fail(`the dummy key's slot (${p}) held a key before it was signed in (on Alpha ${word(before.alpha)}, on Beta ${word(before.beta)}): nothing to show arriving`);
   const state = await d.signInKey(p, first.alpha.index, KEYS_API_DUMMY);
   if (state !== "signed-in") d.fail(`plugin.auth.signIn left ${p} ${state} on Alpha`);
-  await d.until("the dummy key in Beta's keychain", ARRIVE_MS, async () => (stored(entryOf(await d.auth("Beta", p), "api-key")) ? true : undefined), 500);
+  await untilOnBeta(d, "the dummy key in Beta's keychain", p, "api-key");
   const after = await entries(d, p, "api-key");
   const wrong = arrivedWrong("the Groq API key", after.alpha, after.beta);
   if (wrong !== undefined) d.fail(wrong);
@@ -121,7 +140,7 @@ export async function keysSignInStep(d: KeysDeps, plant: () => Promise<void>): P
   const before = { alpha: stored(first.alpha), beta: stored(first.beta) };
   if (before.alpha || before.beta) d.fail(`the Codex sign-in slot held a sign-in before the dummy was written (on Alpha ${word(before.alpha)}, on Beta ${word(before.beta)}): nothing to show arriving`);
   await plant();
-  await d.until("the dummy sign-in in Beta's keychain", ARRIVE_MS, async () => (stored(entryOf(await d.auth("Beta", p), "oauth-pkce")) ? true : undefined), 500);
+  await untilOnBeta(d, "the dummy sign-in in Beta's keychain", p, "oauth-pkce");
   const after = await entries(d, p, "oauth-pkce");
   const wrong = arrivedWrong("the Codex sign-in", after.alpha, after.beta);
   if (wrong !== undefined) d.fail(wrong);

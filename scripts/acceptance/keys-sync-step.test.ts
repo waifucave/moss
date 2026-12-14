@@ -47,17 +47,18 @@ test("the plant script loads no engine module until it runs as the script, so th
 });
 
 // ── a pair of engines in memory: each has its plugins' sign-ins; Alpha's key reaches Beta only when `sync` is on ──
-interface World { alpha: Map<string, AuthEntryView>; beta: Map<string, AuthEntryView>; sync: boolean; calls: string[] }
+interface World { alpha: Map<string, AuthEntryView>; beta: Map<string, AuthEntryView>; sync: boolean; calls: string[]; alphaSeesBeta: boolean | undefined; betaSeesAlpha: boolean | undefined }
 const METHODS: Record<string, string> = { [KEYS_API_PLUGIN]: "api-key", [KEYS_ANTHROPIC_PLUGIN]: "api-key", [KEYS_SIGN_IN_PLUGIN]: "oauth-pkce" };
 const out = (plugin: string): AuthEntryView => ({ index: 0, method: METHODS[plugin]!, state: "signed-out" });
 const on = (plugin: string, o: Partial<AuthEntryView> = {}): AuthEntryView => ({ ...out(plugin), state: "signed-in", ...o });
 const pair = (o: Partial<World> = {}): { w: World; d: KeysDeps } => {
-  const w: World = { alpha: new Map(), beta: new Map(), sync: true, calls: [], ...o };
+  const w: World = { alpha: new Map(), beta: new Map(), sync: true, calls: [], alphaSeesBeta: true, betaSeesAlpha: true, ...o };
   for (const p of Object.keys(METHODS)) { if (!w.alpha.has(p)) w.alpha.set(p, out(p)); if (!w.beta.has(p)) w.beta.set(p, out(p)); }
   const d: KeysDeps = {
     auth: async (who: KeysWho, pluginId) => [(who === "Alpha" ? w.alpha : w.beta).get(pluginId)!],
     signInKey: async (pluginId) => { w.calls.push(`sign in ${pluginId}`); w.alpha.set(pluginId, on(pluginId)); if (w.sync) w.beta.set(pluginId, on(pluginId, { from: { computer: "Alpha", at: 1 } })); return "signed-in"; },
     prepareBeta: async () => { w.calls.push("prepare Beta"); },
+    online: async (who: KeysWho) => (who === "Alpha" ? w.alphaSeesBeta : w.betaSeesAlpha),
     until: async (what, _ms, probe) => { for (let i = 0; i < 3; i++) { const v = await probe(); if (v !== undefined) return v; } throw new Error(`${what}: not within the time`); },
     fail: (detail) => { throw new Error(detail); },
   };
@@ -83,6 +84,25 @@ test("the key row prepares Beta first, passes when the key arrives from Alpha, p
   const unsigned = pair();
   unsigned.d.signInKey = async () => "failed";
   await expect(keysArriveStep(unsigned.d)).rejects.toThrow("left moss/model-groq failed");
+});
+
+test("a wait for Beta that runs out says where it stopped: Alpha's own row, Alpha's view of Beta, Beta's view of Alpha, in true/false words", async () => {
+  const stopped = pair({ sync: false, betaSeesAlpha: false });
+  const plant = async () => { stopped.w.alpha.set(KEYS_SIGN_IN_PLUGIN, on(KEYS_SIGN_IN_PLUGIN)); };
+  const err = await keysSignInStep(stopped.d, plant).then(() => "", (e: Error) => e.message);
+  expect(err).toContain("the dummy sign-in in Beta's keychain");
+  expect(err).toContain("Alpha's own Settings row for it is signed in: true");
+  expect(err).toContain("Alpha says Beta is online: true");
+  expect(err).toContain("Beta says Alpha is online: false");
+  expect(err).not.toContain(KEYS_SIGN_IN_ACCESS_DUMMY);
+  // The same words for the key row, and "unreadable" where an engine can't be asked.
+  const key = pair({ sync: false, alphaSeesBeta: undefined });
+  key.d.signInKey = async (p) => { key.w.alpha.set(p, on(p)); return "signed-in"; };
+  const keyErr = await keysArriveStep(key.d).then(() => "", (e: Error) => e.message);
+  expect(keyErr).toContain("the dummy key in Beta's keychain");
+  expect(keyErr).toContain("Alpha's own Settings row for it is signed in: true");
+  expect(keyErr).toContain("Alpha says Beta is online: unreadable");
+  expect(keyErr).toContain("Beta says Alpha is online: true");
 });
 
 test("the sign-in row plants through the run's own step, and passes only when Beta then holds it from Alpha, with Alpha as its renewer", async () => {

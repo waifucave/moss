@@ -5924,28 +5924,49 @@ async function computersRun(): Promise<void> {
           throw err;
         }
       },
+      // Whether this engine says the other one is online (the same `computer.get` the run asks of Alpha about Beta everywhere).
+      online: async (who) => {
+        const got = await (who === "Alpha" ? c : betaApp).request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: who === "Alpha" ? "Beta" : "Alpha" }, 15_000);
+        return got.computer.online === true || got.computer.state === "online";
+      },
       until, fail,
+    };
+    /** One plain line per phase of the key rows, with the clock and the time since the row's first phase. */
+    let phaseAt = 0;
+    const phase = (line: string): void => {
+      const now = Date.now();
+      console.error(`acceptance: key rows: ${new Date(now).toISOString()} (+${phaseAt === 0 ? 0 : now - phaseAt} ms): ${line}`);
+      phaseAt = now;
     };
     /** The dummy sign-in written where `moss login` writes it, with Alpha's engine stopped (keys-sync-plant.ts), then Alpha started
      *  again on its home (whatever the write did) and the run connected to it as the restart row does. */
     const plantSignIn = async (): Promise<void> => {
       lost();
+      phaseAt = 0;
+      phase("Alpha asked to stop");
       alpha.proc.kill("SIGTERM");
       await until("Alpha's engine to stop", 30_000, () => (alive(alpha.proc) ? undefined : true));
+      phase("Alpha stopped");
       let problem: string | undefined;
       try {
         const planted = spawnSync(process.execPath, [join(import.meta.dir, "keys-sync-plant.ts")], { cwd: REPO, env: baseEnv(), encoding: "utf8", timeout: 120_000 });
-        if (planted.status !== 0 || (planted.stdout ?? "").trim() !== "planted") problem = `the dummy sign-in wasn't written to Alpha's store (exit ${planted.status}): ${(planted.stderr ?? "").trim().split("\n").slice(-3).join(" | ").slice(0, 400)}`;
+        const tail = (planted.stderr ?? "").trim().split("\n").slice(-3).join(" | ").slice(0, 400);
+        if (planted.status !== 0 || (planted.stdout ?? "").trim() !== "planted") problem = `the dummy sign-in wasn't written to Alpha's store (exit ${planted.status}): ${tail}`;
+        phase(problem === undefined ? "the plant said planted" : `the plant failed (exit ${planted.status}): ${tail}`);
       } finally {
         try {
           alpha = await startAlpha();
+          phase("Alpha started again");
           c = (await appDriver(appRelease)).client;
           ta = await terminal(home);
+          phase("the run reconnected to Alpha");
           await until("Beta online on Alpha again", 120_000, async () => {
             const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
             return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
           }).catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
+          phase("Beta online on Alpha again");
         } catch (err) {
+          phase(`Alpha did not come back online with Beta (${why(err).slice(0, 200)})`);
           engineLost = `Alpha was stopped to plant the sign-in and did not come back online with Beta (${why(err).slice(0, 300)})${problem === undefined ? "" : `; the plant itself also failed: ${problem.slice(0, 200)}`}`;
           throw err;
         }
