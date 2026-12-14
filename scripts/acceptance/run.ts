@@ -5238,7 +5238,6 @@ async function computersRun(): Promise<void> {
         const betaFrom = beta === undefined ? 0 : readLog(beta.log).length;
         const t0 = Date.now();
         let tRead = t0, tWrite = t0;
-        let localWrite: string | undefined;
         // What each command's split needs (`commandSplit`): the run's own steps before it, the call's ends, the fake model's
         // asks during it, and the write's card.
         const timing: { read?: CommandTimes; write?: CommandTimes } = {};
@@ -5251,13 +5250,6 @@ async function computersRun(): Promise<void> {
           rd = await callOn("Bash", { command: `{ TIMEFORMAT='%R s'; echo "read:"; time (${hashCmd(`home/Beta/project/${big}`)}) 2>&1; } 2>&1`, description: "read a large file through home/Beta", timeout: cmdMs }, cmdMs + 100_000).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
           tRead = Date.now();
           timing.read = { start: t0, call: c0, called: tRead, asks: fake!.requests.slice(asked0) };
-          // 100 MiB at 0 ms: the same producer writing the same bytes into a local file in the bot's own folder, timed
-          // before the write through home/Beta (printed beside it, never judged): are the gaps between Writes the producer's?
-          if (ms === 0 && mib === 100) {
-            const local = `local-${ms}-${mib}.bin`;
-            const lr = await callOn("Bash", { command: `{ TIMEFORMAT='%R s real %U s user %S s sys'; echo "local:"; time (${writeCmd(mib * MIB, local)}) 2>&1; rm -f ${local}; } 2>&1`, description: "write a large local file", timeout: cmdMs }, cmdMs + 100_000).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
-            localWrite = /local:\s*([\d.]+ s real [\d.]+ s user [\d.]+ s sys)/.exec(lr?.text ?? "")?.[1] ?? (lr?.isError !== false ? "the command failed" : "not timed");
-          }
           tWrite = Date.now();
           await bothAt(DEFAULT_LEVEL);
           await mossInFront();
@@ -5293,7 +5285,6 @@ async function computersRun(): Promise<void> {
             for (const l of commandSplit(what === "THE READ" ? "read" : "write", t, out?.text ?? "", al, bl)) console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, ${what}: ${l}`);
           }
           // The helper's procedures over the case (a Mac; its own trace), as the counts line printed them before.
-          if (localWrite !== undefined) console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, the producer alone: into a local file in the bot's own folder ${localWrite}; the same into home/Beta ${/write:\s*([\d.]+ s)/.exec(wr?.text ?? "")?.[1] ?? "not timed"}`);
           if (mac) console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, the helper's procedures in this case alone (read and write): ${helperProcs(al, t0, tEnd)}`);
         }
         const onDisk = existsSync(onBeta(back)) ? readFileSync(onBeta(back)) : undefined;
