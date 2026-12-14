@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FileSecretStore } from "../src/auth/secret-store";
 import { startDaemon, type RunningDaemon } from "../src/daemon";
-import { realpathSync, mkdirSync, writeFileSync } from "node:fs";
+import { realpathSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { FakeApprovalBroker } from "../src/contracts/fakes/approval-broker";
 import { FakeClock } from "../src/contracts/fakes/clock";
 import { MemorySecretStore } from "../src/contracts/fakes/secret-store";
@@ -300,7 +300,9 @@ describe("the start's wiring", () => {
       const moss = join(home, ".moss");
       const proj = join(home, "proj");
       mkdirSync(join(moss, "scratch", "b"), { recursive: true });
-      mkdirSync(join(proj, "r"), { recursive: true });
+      mkdirSync(join(proj, "r", "sub"), { recursive: true });
+      writeFileSync(join(home, "zshrc-real"), "x");
+      symlinkSync(join(home, "zshrc-real"), join(home, ".zshrc"));
       const fence = new MossFence({ os: "linux", home, mossHome: moss, temp: join(home, "tmp") });
       const policy = fence.forCaller({ kind: "session", sessionId: "s", sessionKind: "bot", bot: "b" } as never).policy();
       botSandboxSettings(policy, { mossHome: moss, userHome: home, os: "linux", level: "automatic", grantedWrite: [proj], ownFolders: [], pathFolders: [join(home, "bin")] });
@@ -310,7 +312,9 @@ describe("the start's wiring", () => {
       rmSync(home, { recursive: true, force: true });
     }
     for (const n of ["secret places", "other MOSS homes", "path resolved", "folder listed", "entry checked plain", "entry checked as file", "run-later names", "PATH folders against roots", "roots against denies"]) expect(names).toContain(`bot sandbox: ${n}`);
-    expect(counts).toContain("bot sandbox: link lookups");
+    // What the run-later denies and the link chains walk, counted: the roots each is handed, the entries and folders the
+    // repository walk looks at, the lookups and the links resolved.
+    for (const n of ["link lookups", "links resolved", "run-later roots", "link roots", "walk roots", "walk folders entered", "walk entries looked at"]) expect(counts).toContain(`bot sandbox: ${n}`);
   });
   test("a Windows command's start is counted, before its sandbox is drawn", async () => {
     const seen: string[] = [];

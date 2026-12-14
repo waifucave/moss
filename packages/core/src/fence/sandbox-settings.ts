@@ -516,6 +516,7 @@ export function shellRunLaterDenies(roots: readonly string[], o: { userHome: str
   // them under each root (its fence reads them as written).
   // With no root on Linux there is nothing to walk, so nothing to hold.
   const top = o.os === "windows" || (o.os === "linux" && roots.length === 0) ? undefined : "/";
+  count("bot sandbox: run-later roots", roots.length); // the roots this draw's walks are handed (a number, never a path)
   const out: string[] = [];
   const names = heldNames();
   if (top !== undefined) {
@@ -567,13 +568,15 @@ export function heldLinkTargets(roots: readonly string[], names: readonly string
   const p = o.os === "windows" ? win32 : posix;
   const lstat = o.lstat ?? ((x: string) => { count("bot sandbox: link lookups"); try { return lstatSync(x); } catch { return undefined; } });
   const readlink = o.readlink ?? ((x: string) => { try { return readlinkSync(x); } catch { return undefined; } });
-  const realpath = o.realpath ?? ((x: string) => { try { return realpathSync.native(x); } catch { return undefined; } });
+  const realpath = o.realpath ?? ((x: string) => { count("bot sandbox: links resolved"); try { return realpathSync.native(x); } catch { return undefined; } });
   const plain = names.filter((n) => !/[*?[\]{}]/.test(n) && !n.includes("/") && !n.includes("\\"));
   const protectedPlaces = [...roots, ...(o.mossHome !== undefined ? [o.mossHome] : [])];
   // A path is denied only in a write root, and never one that is or holds a root, the bot's folders (roots) or the MOSS home.
   const deniable = (x: string) => roots.some((r) => isInsideOrSame(x, r, o.os)) && !protectedPlaces.some((r) => isInsideOrSame(r, x, o.os));
   const out: string[] = [];
-  for (const dir of [...new Set([...roots, o.userHome])]) {
+  const dirs = [...new Set([...roots, o.userHome])];
+  count("bot sandbox: link roots", dirs.length); // folders looked in, each for every plain held name (dirs × names lookups)
+  for (const dir of dirs) {
     for (const n of plain) {
       const at = p.join(dir, n);
       if (lstat(at)?.isSymbolicLink() !== true) continue;
