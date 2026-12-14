@@ -83,7 +83,7 @@ import { grantFiles, pluginGrantMethods, PluginGrants } from "./fence/plugin-gra
 import { closeAllPiecedWrites, dropPluginPiecedWrites, usePiecedRecord } from "./files-pieced/pieced";
 import { dropPluginServers, pruneDroppedTools, toolPermissionMethods, toolSettingFor } from "./approvals/tool-permissions";
 import { EngineToolSettings } from "./approvals/tool-settings";
-import { createMossServer, isWindowConn, laneMethodHandlers, MossRpcError, type MossHandler, type MossServer } from "./ipc/moss";
+import { createMossServer, laneMethodHandlers, MossRpcError, type MossHandler, type MossServer } from "./ipc/moss";
 import { activityMossHandlers } from "./activity/api";
 import { ActivityTracker } from "./activity/derive";
 import { EngineActivityFeed } from "./activity/feed";
@@ -96,7 +96,7 @@ import type { AppPeerPolicy } from "./platform/peer-signature";
 import { archiveMethods } from "./sessions/archive-rpc";
 import { planReadings, usagePlansMethods } from "./usage/rpc";
 import { EngineNoticeStore } from "./engine-notices/store";
-import { noticeMethods } from "./engine-notices/rpc";
+import { noticeAudience, noticeMethods } from "./engine-notices/rpc";
 import { noticeLineEntry } from "./engine-notices/island";
 import { homeItemsNoticesWin } from "./fence/win-home-registry";
 import { windowsPortsNotice } from "./fence/win-ports-notice";
@@ -3959,7 +3959,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // D: which plugins may notify the user (Settings), the user's own choice, read at each `notify.send`.
   Object.assign(mossLaneHandlers, laneMethodHandlers(notifyMuteMethods({ home: mossHome })));
   // The engine's notices for the person (`notices.*`, the person's window alone) and the door the engine's own sources call.
-  const engineNotices = new EngineNoticeStore({ home: mossHome, emit: (change) => void mossServer?.coreEvent({ type: "notice_changed", ...change }, { to: isWindowConn }), log: (line) => console.error(line) });
+  const engineNotices = new EngineNoticeStore({ home: mossHome, emit: (change) => void mossServer?.coreEvent({ type: "notice_changed", ...change }, { to: noticeAudience }), log: (line) => console.error(line) });
   Object.assign(mossLaneHandlers, laneMethodHandlers(noticeMethods({ store: engineNotices })));
   // Tokens that waited for the keyring: the person is told once in a plain sentence, and it is taken away when the keyring answered (a
   // notice left by an earlier run goes at once if this run's tokens were read).

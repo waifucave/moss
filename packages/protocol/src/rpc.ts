@@ -43,8 +43,9 @@ export interface MethodSpec<P extends z.ZodType = z.ZodType, R extends z.ZodType
    *  its sessions (`peer.call` as a session). The user's own clients and a paired computer's own calls (no session)
    *  may call it. For what only the user may read, such as a card's sealed fields (`card.list`, `card.get`). */
   readonly noSessions?: true;
-  /** The person's window alone: an `app` connection whose program has windows (`WINDOW_PROGRAMS`: MOSS and MOSS Code),
-   *  never the host, which is also an `app` and also the user but draws only on the screen. Checked at dispatch. */
+  /** Of the `app` role, the person's window alone: a connection whose program has windows (`WINDOW_PROGRAMS`: MOSS and MOSS
+   *  Code), never the host, which is also an `app` and also the user but draws only on the screen. Checked at dispatch for
+   *  `app` connections only; any other role the method lists is judged by the role list. */
   readonly windowOnly?: true;
   readonly change?: ChangeKind;
   /** One line: what it does. */

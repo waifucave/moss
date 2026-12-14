@@ -1,7 +1,7 @@
 # What a paired phone can do, and what a lost one can
 
 Owner: lane PH. Written with PH3's follow-up (2026-11-24). The facts here come from the remote role's list
-(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 62 calls, the last three being `screen.displays`, `screen.watch` and `screen.stop`: watching and driving a display of the computer over the link) and from the
+(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 65 calls, the last six being `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link) and `notices.list`, `notices.seen` and `notices.dismiss`) and from the
 doors named below.
 
 A phone is the role `remote`. Every call it makes arrives as the person's own (`{ kind: "user", client: "ios" | "android", device }`, the
@@ -63,6 +63,10 @@ These are open to a paired phone today and were not changed by PH2 or PH3:
   2,000 units ending in "…" beside a longer one cut to it) is refused the same way, and the two forms of one question in one answer are
   refused. The answer's VALUE is never matched against a label: it goes to the model as the phone sent it (a cut label, over 200 units, is
   passed on as sent).
+
+- Read, mark seen and dismiss the engine's notices (`notices.list`, `notices.seen`, `notices.dismiss`), and hear `notice_changed`. A phone gets a
+  notice exactly as the desktop window does, its text and its `where` names (computer, folder, file, bot) included. Seen and dismissed are the
+  engine's one list, shared with the window. The web companion and another computer have none of the four.
 
 Where a phone's file goes: for a bot, the bot's own scratch folder (`<home>/scratch/<bot>/attachments/`, where a file dropped on the
 desktop is copied; it is the bot's, moves with the bot into the archive and comes back with it). For a coding session, a folder of its own
@@ -172,8 +176,8 @@ and the phone doors read the registry at every call, so a call racing the remova
 service, the push and hooks services and the devices' group, each step kept and retried until the service confirms it
 (`devices/account-devices.ts`). So the speed is: this computer at once, after the yes; another computer when the account's device list or
 the group reaches it, which is when it is next online, and until then that computer still lets the phone in. Removing does not undo
-anything: what the phone started, made, sent or relayed stays, and a guided rotation of the synced keys it held starts; keys it already
-holds cannot be taken back.
+anything: what the phone started, made, sent or relayed stays, and the person is told what that device held;
+keys it already holds cannot be taken back.
 
 A removal started at the computer's own screen. In the desktop app's Settings it raises the card above and the person answers it in the
 app's window. From the user's own terminal (the caller `cli`) the engine revokes with no card at all (`inTerminal`, `devices/rpc.ts`: the
