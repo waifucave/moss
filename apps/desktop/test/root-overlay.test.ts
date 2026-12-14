@@ -1,0 +1,131 @@
+// Nothing in the window's root document may be drawn over the shell's frame (`#moss-stage > iframe`). The browser's verdict on
+// whether a sealed button is visible (IntersectionObserver v2) is conservative: anything over a frame makes everything inside it
+// "not visible", so one corner pill over the shell refused every sealed card's Approve and Deny while a notice was showing.
+// Under happy-dom there is no layout, so the rows read what decides the layout: which elements of the root document are taken out
+// of the flow (root.css, index.html) and when the root draws the one that is allowed to be (the drag strip, root.ts). The real
+// geometry is checked by the acceptance cards unit, with a notice present (scripts/acceptance).
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const read = (file: string) => readFileSync(join(import.meta.dir, "../src/core", file), "utf8");
+const css = read("root.css").replace(/\/\*[\s\S]*?\*\//g, "");
+const html = read("index.html");
+
+/** The declarations the sheet gives one selector exactly (every rule whose selector list names it, in order). */
+function declarations(selector: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!m[1]!.split(",").some((s) => s.trim() === selector)) continue;
+    for (const d of m[2]!.split(";")) {
+      const i = d.indexOf(":");
+      if (i > 0) out[d.slice(0, i).trim()] = d.slice(i + 1).trim();
+    }
+  }
+  return out;
+}
+
+const OUT_OF_FLOW = /^(fixed|absolute|sticky)$/;
+const bodyIds = [...(/<body>([\s\S]*)<\/body>/.exec(html)?.[1] ?? "").matchAll(/<div id="([^"]+)"/g)].map((m) => m[1]!);
+
+describe("what the root document draws beside the shell's frame", () => {
+  test("every element the root document holds is in the flow, except the three that cannot cover a showing shell", () => {
+    expect(bodyIds).toContain("moss-stage");
+    // Why each of these may be out of the flow; a new overlay is not on this list and fails here.
+    const allowed: Record<string, string> = {
+      "moss-page": "the core's own dialog: a modal over the window by design, and steps aside (display: none) while a card waits",
+      "moss-drag": "the drag strip: off while the shell's frame shows with no page or with the page stepped aside for a card, on only while a page is open over the frame (root.ts syncDrag, checked below)",
+      "moss-focus-stop": "no box at all",
+    };
+    const loose = bodyIds.filter((id) => id !== "moss-stage" && OUT_OF_FLOW.test(declarations(`#${id}`).position ?? "")).filter((id) => allowed[id] === undefined);
+    expect(loose).toEqual([]);
+    expect(declarations("#moss-page").position).toMatch(OUT_OF_FLOW);
+    expect(declarations("#moss-page[data-aside]").display ?? declarations("#moss-page[hidden], #moss-page[data-aside]").display).toBe("none");
+    expect(declarations("#moss-focus-stop")).toMatchObject({ width: "0", height: "0" });
+  });
+
+  test("the notices pill and its list are in the flow, below the stage: they take room from it, they never lie over it", () => {
+    for (const sel of ["#moss-notices", ".moss-notices__pill", ".moss-notices__panel"]) {
+      expect(`${sel}: ${declarations(sel).position ?? "static"}`).not.toMatch(/: (fixed|absolute|sticky)$/);
+    }
+    expect(declarations("#moss-notices").flex).toBe("none");
+    // The strip paints the shell's surface with a hairline above (the root paints nothing), and sits above the core's page.
+    const strip = declarations("#moss-notices");
+    expect(strip.background).toContain("--moss-color-surface");
+    expect(strip["border-top"]).toContain("--moss-color-hairline");
+    expect(strip.position).toBe("relative");
+    expect(Number(strip["z-index"])).toBeGreaterThan(Number(declarations("#moss-page")["z-index"]));
+    expect(html.indexOf('id="moss-notices"')).toBeGreaterThan(html.indexOf('id="moss-stage"'));
+    // The stage is the one part of the column that grows, and may shrink to nothing for the strip.
+    expect(declarations("#moss-stage")).toMatchObject({ flex: "1", "min-height": "0" });
+    expect(declarations("body")["flex-direction"]).toBe("column");
+    expect(declarations("body").display).toBe("flex");
+  });
+
+  test("the banners are in the flow too, and nothing in the stage's frame rule takes the frame out of the stage", () => {
+    for (const id of ["moss-banner", "moss-release"]) expect(`${id}: ${declarations(`#${id}`).position}`).not.toMatch(/: (fixed|absolute|sticky)$/);
+    expect(declarations("#moss-stage").position).toBe("relative");
+    expect(declarations("#moss-stage > iframe")).toMatchObject({ position: "absolute", inset: "0" });
+  });
+});
+
+// happy-dom does not load a frame's page and says so on the console for the one about:blank frame this row mounts; that line is not news.
+const consoleError = console.error;
+console.error = (...args: unknown[]) => {
+  if (!/Iframe page loading is disabled/.test(String(args[0]))) consoleError(...args);
+};
+GlobalRegistrator.register();
+afterAll(async () => {
+  await GlobalRegistrator.unregister();
+  console.error = consoleError;
+});
+
+describe("the drag strip, the one fixed element, is off wherever the shell's frame is showing", () => {
+  const wait = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+
+  test("with the frame showing and no page: off; with a page open over it: on (the page covers the frame by design); the page steps aside for a card: off again", async () => {
+    document.body.innerHTML = /<body>([\s\S]*)<\/body>/.exec(html)![1]!;
+    for (const id of bodyIds) expect(document.getElementById(id)).not.toBeNull();
+    let onMessage: ((m: unknown) => void) | undefined;
+    const row = { id: "n-1", kind: "k", text: "a notice", first: 1, at: 1_000, count: 1, seen: false };
+    const w = window as unknown as Record<string, unknown>;
+    w.mossLayer = {
+      describe: async () => ({ mount: "m", pluginId: "p", entryId: "e", spot: "app.root", props: {}, tokens: {}, css: [], context: { os: "linux", safeMode: false, material: "none", window: { narrow: false } }, strings: { lang: "en", strings: {} } }),
+      resolve: async () => ({ items: [{ kind: "frame", mount: "m-1", url: "about:blank", ref: "moss/shell", layer: "moss" }] }),
+      onMessage: (cb: (m: unknown) => void) => { onMessage = cb; },
+      rectReply: () => undefined,
+      reload: async () => undefined,
+    };
+    w.mossRoot = {
+      frameMetrics: () => undefined,
+      command: () => undefined,
+      call: async (name: string) => (name === "notices.list" ? { notices: [row] } : name === "plugins.list" ? { plugins: [] } : {}),
+    };
+    await import("../src/core/root");
+    await wait(100);
+    const drag = document.getElementById("moss-drag") as HTMLElement;
+    const pageHost = document.getElementById("moss-page") as HTMLElement;
+    expect(document.querySelector("#moss-stage iframe")).not.toBeNull();
+    // A notice is showing, in the flow below the stage (the pill is drawn into its own strip).
+    expect(document.getElementById("moss-notices")!.hidden).toBe(false);
+    expect(document.getElementById("moss-stage")!.contains(document.getElementById("moss-notices"))).toBe(false);
+    expect(drag.hidden).toBe(true);
+
+    onMessage!({ type: "core-page", page: "plugins" });
+    await wait();
+    expect(drag.hidden).toBe(false);
+
+    onMessage!({ type: "core-page-aside", aside: true });
+    await wait();
+    expect(pageHost.dataset.aside).toBe("yes");
+    expect(drag.hidden).toBe(true);
+
+    onMessage!({ type: "core-page-aside", aside: false });
+    await wait();
+    expect(drag.hidden).toBe(false);
+    onMessage!({ type: "core-page", page: null });
+    await wait();
+    expect(drag.hidden).toBe(true);
+  });
+});

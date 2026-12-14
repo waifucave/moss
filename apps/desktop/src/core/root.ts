@@ -228,12 +228,15 @@ function syncFocusStop(): void {
 
 /** The core's own drawing (the note, a page) is in this main frame, which is where Chromium honors a drag region: a strip
  *  over the title area drags the window. With the shell's frame showing, the strip is off (the shell's own drag goes through
- *  the main process, which checks it). The banner's buttons stay clickable (they sit above the strip). */
+ *  the main process, which checks it), and so it is while a page has stepped aside for a card: nothing of this document is
+ *  drawn over the shell's frame then (a strip over it makes the browser read a sealed button in it as not visible). With a page
+ *  open over the frame the strip is on: the page covers the frame by design. The banner's buttons stay clickable (they sit
+ *  above the strip). */
 function syncDrag(): void {
   syncFocusStop();
   const drag = document.getElementById("moss-drag");
   if (drag === null) return;
-  drag.hidden = info?.context.surface !== undefined || (stage.querySelector("iframe") !== null && page === null);
+  drag.hidden = info?.context.surface !== undefined || (stage.querySelector("iframe") !== null && (page === null || pageHost.dataset.aside !== undefined));
 }
 
 function onMessage(m: LayerMessage): void {
