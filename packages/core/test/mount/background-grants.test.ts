@@ -345,3 +345,113 @@ describe("the macOS write lock follows the grants", () => {
     expect(p.lock).toEqual(["open", "close"]);
   });
 });
+
+// Lane MR4: a Windows background job is the core's own (`fence/win-shell-tools.ts`), not a runtime task: its start and its
+// own end are told (`jobStarted`, `jobEnded`), and the command's grants stay live while it lives.
+describe("a Windows background job keeps its command's write grants", () => {
+  const winResult = (id: string) => `Command running in the background with ID: ${id}. Its output is being written to C:/m/${id}.log (read it with Read). You will be told when it ends; TaskStop with this id stops it.`;
+  const J1 = "win_bg_0e50b41b";
+  const J2 = "win_bg_1a2b3c4d";
+  /** The call as the driver and the shell tool run it: grants settled, the job told, its spawn takes them, then PostToolUse. */
+  async function runWin(w: MountWrites, id: string | undefined, o: { endBeforeAfter?: boolean; toolUseId?: string } = {}) {
+    const toolUseId = o.toolUseId ?? "t1";
+    await w.before({ session: S, scratch: "/s", toolUseId, command: cmd, signal });
+    if (id !== undefined) w.jobStarted(S, id, cmd);
+    expect(w.takeFor(S, cmd)).toBeDefined();
+    if (id !== undefined && o.endBeforeAfter === true) await w.jobEnded(S, id);
+    return w.after({ session: S, toolUseId, command: cmd, result: id === undefined ? "ok" : winResult(id) });
+  }
+
+  test("held after the call returns while the job runs", async () => {
+    const { w, ungranted } = make();
+    await runWin(w, J1);
+    expect(ungranted).toEqual([]);
+    expect(w.held).toBe(1);
+    expect(w.grants.forChange([S], "Beta", ["home/Beta/project/x"])?.id).toBe("mg_1");
+    // The runtime's own task reports say nothing of a job of the core's: they never let it go.
+    w.tasksNow(S, []);
+    w.tasksNow(S, [T1]);
+    expect(ungranted).toEqual([]);
+    expect(w.grants.anyLive([S], "Beta")).toBe(true);
+  });
+
+  test("let go at the job's end (exit, TaskStop, an abort or the fence growing all end the job the same way)", async () => {
+    const { w, c, ungranted } = make();
+    await runWin(w, J1);
+    await w.jobEnded(S, J1);
+    expect(ungranted).toEqual(["mg_1"]);
+    expect(w.held).toBe(0);
+    expect(w.grants.anyLive([S], "Beta")).toBe(false);
+    expect(c.pending).toBe(0);
+  });
+
+  test("another job of the same command keeps them until the last one ends", async () => {
+    const { w, ungranted } = make();
+    await w.before({ session: S, scratch: "/s", toolUseId: "t1", command: cmd, signal });
+    w.jobStarted(S, J1, cmd);
+    w.jobStarted(S, J2, cmd);
+    w.takeFor(S, cmd);
+    await w.after({ session: S, toolUseId: "t1", command: cmd, result: winResult(J1) });
+    await w.jobEnded(S, J1);
+    expect(ungranted).toEqual([]);
+    await w.jobEnded(S, J2);
+    expect(ungranted).toEqual(["mg_1"]);
+  });
+
+  test("let go at the session's end, its renewal timer with it", async () => {
+    const { w, c, ungranted } = make();
+    await runWin(w, J1);
+    await w.dropSession(S);
+    expect(ungranted).toEqual(["mg_1"]);
+    expect(w.held).toBe(0);
+    expect(c.pending).toBe(0);
+    // The job's own end afterwards finds nothing.
+    await w.jobEnded(S, J1);
+    expect(ungranted).toEqual(["mg_1"]);
+  });
+
+  test("renewed while it runs past the holder's cap; never once it ended", async () => {
+    const { w, c, renewed, ungranted } = make();
+    await runWin(w, J1);
+    await c.advance(CAP - RENEW_BEFORE_MS);
+    expect(renewed).toEqual(["mg_1"]);
+    await c.advance(RENEW_BEFORE_MS + 60_000);
+    expect(w.grants.forChange([S], "Beta", ["home/Beta/project/x"])?.id).toBe("mg_1");
+    await c.advance(2 * CAP);
+    expect(renewed.length).toBeGreaterThanOrEqual(3);
+    expect(ungranted).toEqual([]);
+    await w.jobEnded(S, J1);
+    const n = renewed.length;
+    await c.advance(2 * CAP);
+    expect(renewed.length).toBe(n);
+    expect(ungranted).toEqual(["mg_1"]);
+  });
+
+  test("a job that ended before the call's end was heard: let go at the call's end", async () => {
+    const { w, ungranted } = make();
+    await runWin(w, J1, { endBeforeAfter: true });
+    expect(ungranted).toEqual(["mg_1"]);
+    expect(w.held).toBe(0);
+  });
+
+  test("a foreground Windows command lets go at its end, as before", async () => {
+    const { w, ungranted } = make();
+    await runWin(w, undefined);
+    expect(ungranted).toEqual(["mg_1"]);
+    expect(w.held).toBe(0);
+  });
+
+  test("a job whose command has no grants holds nothing; a job's end for another session does nothing", async () => {
+    const { w, ungranted } = make({ refuse: new ContractError("refused", "no") });
+    await w.before({ session: S, scratch: "/s", toolUseId: "t1", command: cmd, signal });
+    w.jobStarted(S, J1, cmd);
+    await w.after({ session: S, toolUseId: "t1", command: cmd, result: winResult(J1) });
+    expect(w.held).toBe(0);
+    const b = make();
+    await runWin(b.w, J1);
+    await b.w.jobEnded("someone_else", J1);
+    expect(b.ungranted).toEqual([]);
+    expect(b.w.held).toBe(1);
+    expect(ungranted).toEqual([]);
+  });
+});

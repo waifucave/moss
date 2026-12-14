@@ -75,6 +75,10 @@ export interface WindowsBackgroundView {
 /** Every running background command of this engine, by id. */
 const background = new Map<string, BackgroundTask>();
 
+/** Told of each background command's start (before its spawn) and its own end (lane MR4: the mount's write grants live as long). */
+let backgroundWatch: { started(session: string, id: string, command: string): void; ended(session: string, id: string): void } | undefined;
+export function setWindowsBackgroundWatch(w: typeof backgroundWatch): void { backgroundWatch = w; }
+
 /** `TaskStop` for a Windows background command: the session's own only (never another session's, whatever the id).
  *  Ends it and everything it started, and waits for its end to be recorded; null when the id names none of them. */
 export async function stopWindowsBackground(session: string, id: string): Promise<CoreToolResult | null> {
@@ -343,6 +347,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       put(text);
     };
     const abort = new AbortController();
+    try { backgroundWatch?.started(o.caller.sessionId, id, command); } catch { /* a report never stops the command */ }
     const run = o.spawner.run({
       command, cwd, env: { TMPDIR: win32.normalize(cwd) }, timeoutMs: WIN_SHELL_BACKGROUND_MAX_MS,
       who: { caller: o.caller }, shell, sandbox, ...(o.personReadRules !== undefined ? { personReadDenies: person } : {}), signal: abort.signal, onOutput: (t) => onOutput(t),
@@ -369,6 +374,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       put(`\n[moss: the command ${how}]\n`);
       try { closeSync(fd); } catch { /* closed */ }
       background.delete(id);
+      try { backgroundWatch?.ended(o.caller.sessionId, id); } catch { /* a report never stops the command */ }
       try { o.tasks?.ended(id); } catch { /* a report never stops the command */ }
       settle();
       const tail = r.kind === "refused" ? "" : resultText(r).slice(-2_000);

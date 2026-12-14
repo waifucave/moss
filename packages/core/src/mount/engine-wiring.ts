@@ -25,6 +25,7 @@ import type { MountRequests } from "./link";
 import type { MountManager, MountSupport } from "./manager";
 import { mountRequests } from "./requests";
 import { MountWrites, type GrantAsk } from "./writes";
+import { setWindowsBackgroundWatch } from "../fence/win-shell-tools";
 import { windowsMountPiece } from "./windows-mounts";
 
 /** A running session as a tree call carries it: its caller, and its level now (a side thread's own, else its
@@ -181,6 +182,8 @@ export function mountWiring(o: MountWiringOptions): MountWiring {
     return macCommandSandboxFor({ mounts: { state: (x) => m.state!(x), holdWritable: (x, c) => m.holdWritable!(x, c), tell: (x, l) => m.tell(x, l) }, writes: { take: (x, id, c) => writes.take(x, id, c), whenReleased: (x, id, c, fn) => writes.whenReleased(x, id, c, fn) } }, session, base);
   };
   const takeGrants = (session: string, command: string) => writes.takeFor(session, command);
+  // Windows: a background job of the core's own shell keeps its command's write grants until the job itself ends (lane MR4).
+  if (o.os === "windows") setWindowsBackgroundWatch({ started: (s, id, c) => writes.jobStarted(s, id, c), ended: (s, id) => { void writes.jobEnded(s, id); } });
   const holds = (account: string, key: string | undefined) => { if (key === undefined) held.delete(account); else held.set(account, key); };
   return { support, writes, commandSandbox, macCommandSandbox, requests, writable, takeGrants, holds };
 }
