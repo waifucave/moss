@@ -150,8 +150,8 @@ async function bLostItsList(streamToo = false) {
 }
 
 describe("an empty plugin list meets the other computers first", () => {
-  test("a plugin removed on A while B's list was lost stays removed: B takes the removal, A does not get it back", async () => {
-    const { w, a, b0 } = await bLostItsList();
+  for (const streamToo of [false, true]) test(`a plugin removed on A while B's list was lost stays removed: B takes the removal, A does not get it back (${streamToo ? "the stream's own state lost too" : "only the list file lost"})`, async () => {
+    const { w, a, b0 } = await bLostItsList(streamToo);
     await a.m["plugin.remove"]!({ id: "luna" }, APP);
     const b = await w.open("Beta", b0.home);
     expect(b.opened.registry.get("luna")).toBeDefined();
@@ -181,14 +181,14 @@ describe("an empty plugin list meets the other computers first", () => {
 
   test("nobody linked within the bound: it goes on as today, a plugin only B has is sent, and one log line says so", async () => {
     const w = await world(["Alpha", "Beta"], ["nova"]);
-    const b = await w.open("Beta", undefined, { firstCatchUpMs: 300 });
+    const b = await w.open("Beta", undefined, { firstCatchUpMs: 3_000 });
     await install(b, "nova");
     expect(b.sync.stream.ids()).toEqual([]);
     const t0 = Date.now();
     await b.sync.firstReading;
     await waitFor("nova in B's stream", () => b.sync.stream.meta("nova") !== undefined);
     console.log(`row: no link for ${Date.now() - t0} ms; log: ${JSON.stringify(caughtUpLine(b))}; nova in B's list=${b.sync.list.read("nova") !== undefined}`);
-    expect(caughtUpLine(b)).toEqual(["plugins sync: none of your other computers answered within 0.3 s; this computer's plugins go into the list without their records"]);
+    expect(caughtUpLine(b)).toEqual(["plugins sync: none of your other computers answered within 3 s; this computer's plugins go into the list without their records"]);
     expect(b.sync.list.read("nova")).toBeDefined();
   });
 
@@ -226,6 +226,31 @@ describe("an empty plugin list meets the other computers first", () => {
     await b.sync.firstReading;
     await waitFor("luna on B and nova on A", () => b.opened.registry.get("luna") !== undefined && a.opened.registry.get("nova") !== undefined);
     console.log(`row: after the link came up: luna on B=${b.opened.registry.get("luna") !== undefined}, nova on A=${a.opened.registry.get("nova") !== undefined}`);
+    expect(caughtUpLine(b)).toEqual([]);
+  });
+
+  test("stopped during the wait: nothing is read into the list afterwards, and nothing is left unhandled", async () => {
+    const w = await world(["Alpha", "Beta"], ["nova"]);
+    const b = await w.open("Beta", undefined, { firstCatchUpMs: 5_000 });
+    await install(b, "nova");
+    b.sync.stop();
+    await b.sync.firstReading;
+    await Bun.sleep(300);
+    console.log(`row: stopped during the wait: list ${JSON.stringify(b.sync.list.list())}, stream ${JSON.stringify(b.sync.stream.ids())}, log lines ${caughtUpLine(b).length}`);
+    expect([b.sync.list.list(), b.sync.stream.ids(), caughtUpLine(b)]).toEqual([[], [], []]);
+  });
+
+  test("the wait ends at once when every paired computer has answered, not after the grace or the bound", async () => {
+    const w = await world(["Alpha", "Beta"], ["luna"]);
+    const a = await w.open("Alpha");
+    await install(a, "luna");
+    await waitFor("luna in A's list", () => a.sync.list.read("luna") !== undefined);
+    const b = await w.open("Beta", undefined, { firstCatchUpMs: 20_000, firstCatchUpGraceMs: 20_000 });
+    await b.d.transport.connect(a.d.id);
+    const t0 = Date.now();
+    await b.sync.firstReading;
+    console.log(`row: the only other computer answered; the first reading came after ${Date.now() - t0} ms of a 20 s bound`);
+    expect(Date.now() - t0).toBeLessThan(5_000);
     expect(caughtUpLine(b)).toEqual([]);
   });
 });

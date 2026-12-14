@@ -187,7 +187,12 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
         // Stopped meanwhile: nothing is read. What arrived in the meantime was queued by `apply` itself.
         if (this.#stream !== stream) return;
         this.#awaitingFirst = false;
-        this.refreshLocal();
+        // Before, a throw here was synchronous inside `start`; nobody awaits this promise, so it is said once instead.
+        try {
+          this.refreshLocal();
+        } catch (err) {
+          this.#o.log?.(`plugins sync: reading this computer's plugins failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
       });
     }
     this.refreshLocal();

@@ -117,15 +117,19 @@ export async function startPluginListSync(deps: PluginListSyncDeps): Promise<Plu
   // so their records and removals are taken before this computer writes a version of its own for every plugin it holds.
   // Until then the stream's scan waits (the list "can't be listed now", as with a locked store) and an item it holds a
   // record of reads as "can't be read here", which the stream leaves as it is, never taking it for a removal made here (a
-  // record that arrives is still applied); the stream lines saying so are not passed on.
+  // record that arrives is still applied); the two stream lines saying so are not passed on. (The stream says a line once
+  // per process, so a real "can't be listed now" for the same reason later would not be said again; not fixable here.)
   const others = devices.list?.().filter((d) => isSyncComputer(d) && d.id !== self).map((d) => d.id) ?? [];
   let waiting = others.length > 0 && list.list().length === 0;
-  const notListed = () => new ContractError("locked", "this computer's plugin list is waiting for the others'");
-  const notRead = () => new ContractError("busy", "this computer's plugin list is waiting for the others'");
+  // Code "busy", never "locked": a real locked store keeps its own stream lines. The two lines the wait causes name it.
+  const notReadable = () => new ContractError("busy", "this computer's plugin list is waiting for the others'");
   const source: RecordSource<SyncedPlugin> = {
-    list: () => { if (waiting) throw notListed(); return list.list(); },
-    read: (id) => { if (waiting) throw notRead(); return list.read(id); },
+    list: () => { if (waiting) throw notReadable(); return list.list(); },
+    read: (id) => { if (waiting) throw notReadable(); return list.read(id); },
     apply: (id, value, from) => list.apply(id, value, from),
+    // While waiting, a removal that arrives for a plugin the stream holds no record of is still applied (the stream puts a
+    // deleted version it has no record of only for a source that doesn't offer the id).
+    offers: () => !waiting,
     encode: (v) => list.encode(v), decode: (t) => list.decode(t), accepts: (id) => list.accepts(id),
   };
   // A stream that can't start leaves no copy method mounted behind it.
@@ -141,7 +145,7 @@ export async function startPluginListSync(deps: PluginListSyncDeps): Promise<Plu
         clashes.add(`${(typeof n === "string" ? n : n?.en) ?? id}`, kept, dropped);
         onConflict?.(id, kept, dropped);
       },
-      ...(deps.log ? { log: (l: string) => { if (!waiting || !l.includes("can't be")) deps.log!(`plugins sync: ${l}`); } } : {}),
+      ...(deps.log ? { log: (l: string) => { if (!waiting || !l.includes("(busy)")) deps.log!(`plugins sync: ${l}`); } } : {}),
     });
   } catch (e) {
     offCopy();
