@@ -24,6 +24,7 @@ import type { Os, TurnOrigin } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import { grantFolders, namedPaths } from "./grant-folders";
 import { EngineGrants, RefusedChanges, type HeldGrant } from "./grants";
+import { mountTrace, mountTraceOn } from "./trace";
 
 /** For the holder's card on a grant: what started the turn, and the gate asked again after the person's answer. */
 export interface GrantAsk {
@@ -170,13 +171,21 @@ export class MountWrites {
     if (!this.d.on()) return;
     const computers = this.d.folders(s.session);
     if (computers.length === 0) return;
+    // Measured only (the trace seam): the command's paths read, the folders found, the grant calls, as durations.
+    const t0 = mountTraceOn ? performance.now() : 0;
+    let foldersMs = 0, grantMs = 0, asked = 0;
     const named = namedPaths(s.command, { computers, scratch: s.scratch, os: this.d.os });
     const key = EngineGrants.key(s.session, s.toolUseId, s.command);
+    const t1 = mountTraceOn ? performance.now() : 0;
     const held: HeldGrant[] = [];
     for (const [computer, paths] of named) {
+      const f0 = mountTraceOn ? performance.now() : 0;
       const folders = await grantFolders(computer, paths, (p) => this.d.isFolder(s.session, p));
+      if (mountTraceOn) foldersMs += performance.now() - f0;
       if (folders.length === 0) continue;
       keyed(this.#asked, key, () => new Set<string>()).add(computer);
+      const g0 = mountTraceOn ? performance.now() : 0;
+      asked++;
       // One call, one card, for all of this command's folders on that computer.
       try {
         const ask: GrantAsk = { ...(s.origin === undefined ? {} : { origin: s.origin }), ...(s.afterAnswer === undefined ? {} : { afterAnswer: s.afterAnswer }) };
@@ -193,7 +202,9 @@ export class MountWrites {
           keyed(this.#refusals, key, () => [] as string[]).push(grantRefusedLine(computer, folders, err.message));
         }
       }
+      if (mountTraceOn) grantMs += performance.now() - g0;
     }
+    if (mountTraceOn) mountTrace(`split commandGrants: named ${(t1 - t0).toFixed(3)}, folders ${foldersMs.toFixed(3)}, grants ${grantMs.toFixed(3)}, asked ${asked}, total ${(performance.now() - t0).toFixed(3)}`);
     this.grants.settle(key, held);
   }
 

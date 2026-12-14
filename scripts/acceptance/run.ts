@@ -5164,7 +5164,15 @@ async function computersRun(): Promise<void> {
             const cards = (t.cards ?? []).map((c) => [c.issued ?? c.seen, c.answered] as Iv);
             const card = len(clip(cards, a, first));
             const betaBefore = len(minus(clip(hold, a, first), cards));
-            parts.push([`before the first file request [the card ${card}, Beta's calls ${betaBefore} (the grant and the hook's looks), here ${first - a - card - betaBefore} (the hooks, the sandbox, the command's start)]`, first - a]);
+            // The engine's own timers before the command (its trace): the write grants settled (Beta's calls and a card in
+            // them), the per-command sandbox's answer.
+            const hereOf = (x: number, y: number): string => {
+              const gr = splitMeans(al, "commandGrants", x, y), sb = splitMeans(al, "commandSandbox", x, y);
+              const v = (s2: { m: Map<string, number> }, k: string) => f1(s2.m.get(k));
+              return `the grants settled ${gr.n === 0 ? "not traced" : `${v(gr, "total")} (paths read ${v(gr, "named")}, folders found ${v(gr, "folders")}, grant calls ${v(gr, "grants")} over ${v(gr, "asked")})`}, the sandbox's answer ${sb.n === 0 ? "not traced" : `${f1(sum2(sb.m.get("disk"), sb.m.get("mount")))} (the socket disk ${v(sb, "disk")}, the live folders ${v(sb, "mount")})`}`;
+            };
+            const sum2 = (x: number | undefined, y: number | undefined) => (x === undefined || y === undefined ? undefined : x + y);
+            parts.push([`before the first file request [the card ${card}, Beta's calls ${betaBefore} (the grant and the hook's looks), here ${first - a - card - betaBefore} (the hooks, the sandbox, the command's start; of it ${hereOf(a, first)})]`, first - a]);
             const busy = len(eng);
             const inFlight = eng.reduce((acc, [x, y]) => acc + y - x, 0) / (busy || 1);
             let most = 0;
