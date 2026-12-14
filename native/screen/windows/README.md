@@ -9,7 +9,7 @@ The Windows screen helper, `moss-screen.exe`. It speaks the same wire as the mac
 
 ## Test-only switches
 
-`--capture=gdi` forces the GDI path and `--no-h264` pretends no H.264 encoder exists. Only the CI harness passes them; the engine never does.
+`--capture=gdi` forces the GDI path and `--no-h264` pretends no H.264 encoder exists. Only the CI harness passes them; the engine never does. The harness also sets `MOSS_SCREEN_DIAG=1`, which makes the helper print counts and timings of its encoder on stderr; the engine never sets it.
 
 ## Packaging
 

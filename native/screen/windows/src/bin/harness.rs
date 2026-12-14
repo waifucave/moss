@@ -384,6 +384,10 @@ struct State {
     wire_bytes: u64,
     decode_error: Option<String>,
     closed: bool,
+    /// The helper's `diag` lines on stderr (CI only), without the word `diag`.
+    diag: Vec<String>,
+    started_at: Option<Instant>,
+    first_config_at: Option<Instant>,
 }
 
 struct Child {
@@ -450,6 +454,7 @@ fn reader(mut out: std::process::ChildStdout, state: Arc<Mutex<State>>, stdin: A
                         }
                         let mut st = state.lock().unwrap();
                         st.configs += 1;
+                        st.first_config_at.get_or_insert_with(Instant::now);
                         st.config = cfg;
                     }
                     KIND_FRAME => {
@@ -501,14 +506,26 @@ impl Child {
     fn spawn(helper: &std::path::Path, args: &[&str]) -> Option<Child> {
         let mut cmd = Command::new(helper);
         cmd.args(args).env_clear();
+        // Only the CI harness asks the helper for its diagnostic lines on stderr.
+        cmd.env("MOSS_SCREEN_DIAG", "1");
         // The engine starts the helper with nothing in its environment but what Windows itself needs.
         if let Ok(root) = std::env::var("SystemRoot") {
             cmd.env("SystemRoot", root);
         }
-        let mut proc = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+        let mut proc = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
         let stdin = Arc::new(Mutex::new(proc.stdin.take()));
         let out = proc.stdout.take()?;
+        let err = proc.stderr.take()?;
         let state = Arc::new(Mutex::new(State::default()));
+        let s3 = state.clone();
+        std::thread::spawn(move || {
+            use std::io::BufRead;
+            for line in std::io::BufReader::new(err).lines().map_while(Result::ok) {
+                if let Some(rest) = line.strip_prefix("diag ") {
+                    s3.lock().unwrap().diag.push(rest.to_string());
+                }
+            }
+        });
         let (s2, i2) = (state.clone(), stdin.clone());
         std::thread::spawn(move || reader(out, s2, i2));
         Some(Child { proc, stdin, state })
@@ -582,8 +599,35 @@ fn start_video(c: &Child, extra: Value) -> Option<Value> {
             o.insert(k.clone(), v.clone());
         }
     }
+    c.st(|s| {
+        s.started_at = Some(Instant::now());
+        s.first_config_at = None;
+        s.diag.clear();
+    });
     c.send(op);
-    c.wait_ev("started", 15.0)
+    let started = c.wait_ev("started", 15.0);
+    c.st(|s| s.started_at = Some(Instant::now()));
+    started
+}
+
+/// The value of `key=` in the helper's latest diagnostic line that starts with `line`.
+fn diag_value(c: &Child, line: &str, key: &str) -> String {
+    c.st(|s| {
+        s.diag
+            .iter()
+            .rev()
+            .find(|d| d.starts_with(line))
+            .and_then(|d| d.split_whitespace().find_map(|t| t.strip_prefix(&format!("{key}="))).map(str::to_string))
+            .unwrap_or_else(|| "none".to_string())
+    })
+}
+
+fn ms_since_start(c: &Child, at: Option<Instant>) -> String {
+    let started = c.st(|s| s.started_at);
+    match (started, at) {
+        (Some(s), Some(a)) => format!("{}", a.saturating_duration_since(s).as_millis()),
+        _ => "none".to_string(),
+    }
 }
 
 fn wait_decoded(c: &Child, n: usize, secs: f64) -> bool {
@@ -634,6 +678,20 @@ fn lifecycle(helper: &std::path::Path, screen: &Screen, colour: HWND) -> Option<
     check("child_started_h264", st["codec"] == "h264", "the codec is not h264");
     let got_frame = pump_until(15.0, || c.st(|s| !s.frames.is_empty()));
     check("child_first_frame_arrives", got_frame, "no frame");
+    // Why the first picture is early or late: what the codec settings answered, and when each thing came, on a still screen.
+    pump(150);
+    let settings = c.st(|s| s.diag.iter().find(|d| d.starts_with("settings ")).cloned()).unwrap_or_default();
+    for t in settings.trim_start_matches("settings ").split_whitespace() {
+        if let Some((k, v)) = t.split_once('=') {
+            row(&format!("child_encoder_setting_{k}"), v);
+        }
+    }
+    row("child_first_output_after_inputs", diag_value(&c, "first_output", "inputs"));
+    row("child_ms_started_to_first_output_in_helper", diag_value(&c, "first_output", "ms"));
+    row("child_ms_started_to_first_config", ms_since_start(&c, c.st(|s| s.first_config_at)));
+    row("child_ms_started_to_first_frame", ms_since_start(&c, c.st(|s| s.frames.first().map(|f| f.at))));
+    row("child_ms_started_to_first_keyframe", ms_since_start(&c, c.st(|s| s.frames.iter().find(|f| f.key).map(|f| f.at))));
+    check("child_first_frame_within_2s_of_start", c.st(|s| s.frames.first().zip(s.started_at).is_some_and(|(f, st)| f.at.saturating_duration_since(st) < Duration::from_secs(2))), "the first frame came late");
     c.st(|s| {
         let cfg = s.config.clone();
         row("child_config", cfg.as_ref().map_or("none".to_string(), |c| format!("{}x{} {}", c.width, c.height, c.codec_string)));
@@ -648,7 +706,9 @@ fn lifecycle(helper: &std::path::Path, screen: &Screen, colour: HWND) -> Option<
     row("child_decoded_luma_mean", format!("{dmean:.1}"));
     check("child_decoded_not_black", dmean > 24.0, format!("mean {dmean:.1}"));
 
-    // The window changes colour: new frames, and the glass-to-glass time.
+    // The window changes colour: new frames, and the glass-to-glass time. The count of keyframes starts after the first one.
+    let _ = pump_until(10.0, || c.st(|s| s.frames.iter().any(|f| f.key)));
+    row("child_counts_at_colour_phase_start", c.st(|s| format!("frames={} configs={} keyframes={} helper[{}]", s.frames.len(), s.configs, s.frames.iter().filter(|f| f.key).count(), s.diag.iter().rev().find(|d| d.starts_with("counts ")).cloned().unwrap_or_default())));
     let frames_before = c.st(|s| s.frames.len());
     let keys_before = c.st(|s| s.frames.iter().filter(|f| f.key).count());
     let mut g2g = Vec::new();
@@ -709,6 +769,7 @@ fn lifecycle(helper: &std::path::Path, screen: &Screen, colour: HWND) -> Option<
     let n0 = c.st(|s| s.frames.len());
     pump(3000);
     let still = c.st(|s| s.frames.len()) - n0;
+    // Counted after the first frame and after the change settled; the repeats an encoder needs are done by then.
     row("child_still_screen_wire_frames_3s", still);
     check("child_still_screen_costs_nothing", still == 0, format!("{still} frames while nothing changed"));
     let k0 = c.st(|s| s.frames.iter().filter(|f| f.key).count());
@@ -790,13 +851,15 @@ fn lifecycle(helper: &std::path::Path, screen: &Screen, colour: HWND) -> Option<
     check("child_stills_first_picture", first, "no picture");
     let pic = c.st(|s| s.pictures.first().cloned());
     check("child_stills_picture_is_a_whole_jpeg", pic.as_ref().is_some_and(|p| p.whole && p.dims == Some((screen.px_w / 2, screen.px_h / 2))), format!("{pic:?}"));
+    // The picture for the change arrives; the next 3 s are counted, ending before the stills plan's 5 s refresh of a stale view.
+    let p_before = c.st(|s| s.pictures.len());
     paint(colour, 255, 255, 255);
-    pump(1500);
+    let _ = pump_until(4.0, || c.st(|s| s.pictures.len()) > p_before);
     let p0 = c.st(|s| s.pictures.len());
-    pump(3500);
+    pump(3000);
     let more = c.st(|s| s.pictures.len()) - p0;
-    row("child_stills_pictures_while_still_3_5s", more);
-    check("child_stills_still_screen_costs_nothing", more == 0, format!("{more} pictures while nothing changed"));
+    row("child_stills_pictures_in_3s_after_the_last_change_before_the_refresh", more);
+    check("child_stills_still_screen_costs_nothing_in_3s_before_the_refresh", more == 0, format!("{more} pictures while nothing changed"));
     let p1 = c.st(|s| s.pictures.len());
     paint(colour, 0, 0, 0);
     check("child_stills_change_sends_a_picture", pump_until(3.5, || c.st(|s| s.pictures.len()) > p1), "no picture after a change");
@@ -842,9 +905,25 @@ fn gdi_fallback(helper: &std::path::Path, screen: &Screen, colour: HWND) {
         }
     }
     check("child_gdi_color_change_gives_new_frames", seen >= 5, format!("{seen} of 6"));
+    // The GDI path reads the cursor itself: move it, then see the position events, and the shape when the system shows a cursor.
+    // SAFETY: plain cursor calls on the desktop of the runner.
+    let showing = unsafe {
+        let _ = SetCursorPos(300, 300);
+        let mut ci = CURSORINFO { cbSize: std::mem::size_of::<CURSORINFO>() as u32, ..Default::default() };
+        GetCursorInfo(&mut ci).is_ok() && ci.flags.0 & 1 != 0 && !ci.hCursor.is_invalid()
+    };
+    pump(600);
+    unsafe {
+        let _ = SetCursorPos(340, 330);
+    }
+    pump(800);
     let (moves, shapes) = c.st(|s| (s.cursor_events, s.cursor_shapes));
     row("child_gdi_cursor_events_and_shapes", format!("{moves} {shapes}"));
-    check("child_gdi_cursor_is_sent_apart", shapes > 0, "no cursor shape");
+    row("child_gdi_system_shows_a_cursor", showing);
+    check("child_gdi_cursor_position_is_sent", moves > 0, "no cursor events after the cursor moved");
+    if showing {
+        check("child_gdi_cursor_shape_is_sent_apart", shapes > 0, "the system shows a cursor and no shape was sent");
+    }
     // Closing stdin ends the helper.
     c.close_stdin();
     let code = c.wait_exit(8.0);

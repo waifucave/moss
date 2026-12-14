@@ -116,6 +116,15 @@ struct Stream {
     shape_id: String,
     last_cursor: Option<(i64, i64, String)>,
     kbps_limit: u32,
+    /// The encoder's input count right after the last picture the screen gave it (not a repeat of one).
+    real_inputs: u64,
+    /// Repeats of the last picture given since then.
+    repeats: u32,
+    /// CI diagnostics on stderr (the harness sets `MOSS_SCREEN_DIAG`; the engine never does).
+    diag: bool,
+    first_output_logged: bool,
+    first_config_logged: bool,
+    first_key_logged: bool,
 }
 
 struct Helper {
@@ -257,6 +266,7 @@ impl Helper {
         let mode = video_mode.unwrap_or_else(|| Mode::Stills { plan: StillsPlan::new(Some(stills_fps), now), quality: op.quality });
         // The pointer is read from the first frame on, so nothing of it is stale.
         let _ = cap.take_pointer();
+        let diag = std::env::var_os("MOSS_SCREEN_DIAG").is_some();
         let stream = Stream {
             cap,
             mode,
@@ -280,7 +290,18 @@ impl Helper {
             shape_id: String::new(),
             last_cursor: None,
             kbps_limit: op.max_kbps,
+            real_inputs: 0,
+            repeats: 0,
+            diag,
+            first_output_logged: false,
+            first_config_logged: false,
+            first_key_logged: false,
         };
+        if diag {
+            if let Mode::Video(e) = &stream.mode {
+                eprintln!("diag settings {}", e.settings.join(" "));
+            }
+        }
         let codec = if video { StreamCodec::H264 } else { StreamCodec::Jpeg };
         self.out.event(&Event::Started(Started {
             display: monitor.id,
@@ -352,7 +373,7 @@ impl Stream {
 
     fn turn(&mut self, out: &mut Out, clock: Instant) -> Result<(), String> {
         let now_ms = clock.elapsed().as_secs_f64() * 1000.0;
-        let due_soon = self.dirty || self.want_key;
+        let due_soon = self.dirty || self.want_key || self.owes_output();
         let wait = if due_soon { (self.next_encode_ms - now_ms).clamp(0.0, 8.0) as u32 } else { 8 };
         match self.cap.step(wait) {
             Step::Changed => {
@@ -377,6 +398,11 @@ impl Stream {
         if self.last_stats.elapsed() >= Duration::from_secs(1) {
             self.last_stats = Instant::now();
             self.send_stats(out);
+            if self.diag {
+                if let Mode::Video(e) = &self.mode {
+                    eprintln!("diag counts inputs={} outputs={} sent={} keyframes={}", e.inputs, e.outputs, self.counters.sent, self.counters.keyframes);
+                }
+            }
         }
         Ok(())
     }
@@ -426,23 +452,47 @@ impl Stream {
         }
     }
 
+    /// The encoder has not yet given back the last picture the screen gave it (some encoders hold a picture until the next one
+    /// arrives). Only a few repeats are made for one picture, in case an encoder never gives back as many as it takes.
+    fn owes_output(&self) -> bool {
+        match &self.mode {
+            Mode::Video(e) => self.cap.has_picture() && !self.first && e.outputs < self.real_inputs && self.repeats < 4,
+            Mode::Stills { .. } => false,
+        }
+    }
+
     fn encode_if_due(&mut self, out: &mut Out, now_ms: f64) -> Result<(), String> {
-        if !(self.dirty || self.want_key || self.first) || now_ms < self.next_encode_ms || !self.cap.has_picture() {
+        let real = self.dirty || self.want_key || self.first;
+        if !(real || self.owes_output()) || now_ms < self.next_encode_ms || !self.cap.has_picture() {
             return Ok(());
         }
         let force = self.first || self.want_key;
         let (w, h) = self.out_size;
         let ts = self.ts_us();
-        let (nv12, scratch) = (&mut self.nv12, &mut self.scratch);
-        let ok = self.cap.with_picture(|pic| bgra_to_nv12(&pic, w, h, scratch, nv12)).unwrap_or(false);
-        self.dirty = false;
         self.next_encode_ms = now_ms + 1000.0 / f64::from(self.fps.max(1));
-        if !ok {
-            self.counters.busy += 1;
+        if real {
+            let (nv12, scratch) = (&mut self.nv12, &mut self.scratch);
+            let ok = self.cap.with_picture(|pic| bgra_to_nv12(&pic, w, h, scratch, nv12)).unwrap_or(false);
+            self.dirty = false;
+            if !ok {
+                self.counters.busy += 1;
+                return Ok(());
+            }
+        } else if self.nv12.is_empty() {
             return Ok(());
         }
         let Mode::Video(enc) = &mut self.mode else { return Ok(()) };
         let frames = enc.encode(&self.nv12, ts, force)?;
+        if real {
+            self.real_inputs = enc.inputs;
+            self.repeats = 0;
+        } else {
+            self.repeats += 1;
+        }
+        if self.diag && !frames.is_empty() && !self.first_output_logged {
+            self.first_output_logged = true;
+            eprintln!("diag first_output inputs={} ms={}", enc.inputs, self.started.elapsed().as_millis());
+        }
         if force {
             self.first = false;
             self.want_key = false;
@@ -467,6 +517,14 @@ impl Stream {
             let Some(cs) = enc.codec_string() else { return };
             out.video(&StreamFrame::h264_config(self.out_size.0, self.out_size.1, &cs));
             self.config_sent = true;
+            if self.diag && !self.first_config_logged {
+                self.first_config_logged = true;
+                eprintln!("diag first_config ms={}", self.started.elapsed().as_millis());
+            }
+        }
+        if self.diag && f.key && !self.first_key_logged {
+            self.first_key_logged = true;
+            eprintln!("diag first_keyframe ms={}", self.started.elapsed().as_millis());
         }
         if let Some(frame) = StreamFrame::frame(f.ts_us, f.key, &f.data) {
             out.video(&frame);

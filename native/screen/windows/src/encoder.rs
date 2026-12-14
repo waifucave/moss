@@ -154,6 +154,11 @@ pub struct H264Encoder {
     pps: Option<Vec<u8>>,
     /// Asynchronous encoders: how many `METransformNeedInput` events are not yet answered.
     need_input: u32,
+    /// Pictures given to the encoder and pictures taken from it (the stream's lag is the difference).
+    pub inputs: u64,
+    pub outputs: u64,
+    /// What each codec setting answered when it was made, as `name=ok` or `name=0x…`, for the CI diagnostics.
+    pub settings: Vec<String>,
 }
 
 impl H264Encoder {
@@ -201,16 +206,24 @@ impl H264Encoder {
                 }
             }
             let api = xform.cast::<ICodecAPI>().ok();
-            // The GOP first: before the media types it is the only IDRs the encoder makes on its own are the first one.
+            // The codec settings go in before the media types: the GOP size is only honoured there, and low latency, the rate
+            // control and the bit rate are set in the same place. What each one answered is kept.
+            let mut settings = Vec::new();
             if let Some(api) = &api {
-                let _ = api.SetValue(&CODECAPI_AVEncMPVGOPSize, &VARIANT::from(GOP_FRAMES));
+                let mut set = |name: &str, key: &GUID, v: VARIANT| {
+                    settings.push(match api.SetValue(key, &v) {
+                        Ok(()) => format!("{name}=ok"),
+                        Err(e) => format!("{name}={:#010x}", e.code().0 as u32),
+                    });
+                };
+                set("gop", &CODECAPI_AVEncMPVGOPSize, VARIANT::from(GOP_FRAMES));
+                set("low_latency", &CODECAPI_AVLowLatencyMode, VARIANT::from(true));
+                set("rate_control_cbr", &CODECAPI_AVEncCommonRateControlMode, VARIANT::from(eAVEncCommonRateControlMode_CBR.0 as u32));
+                set("mean_bitrate", &CODECAPI_AVEncCommonMeanBitRate, VARIANT::from(kbps * 1000));
+            } else {
+                settings.push("codec_api=none".to_string());
             }
             xform.SetOutputType(0, &video_type(MFVideoFormat_H264, width, height, fps, Some(kbps * 1000))?, 0).map_err(|e| fail("set the H.264 output type", e))?;
-            if let Some(api) = &api {
-                let _ = api.SetValue(&CODECAPI_AVLowLatencyMode, &VARIANT::from(true));
-                let _ = api.SetValue(&CODECAPI_AVEncCommonRateControlMode, &VARIANT::from(eAVEncCommonRateControlMode_CBR.0 as u32));
-                let _ = api.SetValue(&CODECAPI_AVEncCommonMeanBitRate, &VARIANT::from(kbps * 1000));
-            }
             xform.SetInputType(0, &video_type(MFVideoFormat_NV12, width, height, fps, None)?, 0).map_err(|e| fail("set the NV12 input type", e))?;
             xform.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0).map_err(|e| fail("begin streaming", e))?;
             xform.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0).map_err(|e| fail("start of stream", e))?;
@@ -229,6 +242,9 @@ impl H264Encoder {
                 sps: None,
                 pps: None,
                 need_input: 0,
+                inputs: 0,
+                outputs: 0,
+                settings,
             })
         }
     }
@@ -272,6 +288,7 @@ impl H264Encoder {
                 self.feed_async(&sample, &mut out)?;
             } else {
                 self.xform.ProcessInput(0, &sample, 0).map_err(|e| fail("give the encoder a picture", e))?;
+                self.inputs += 1;
                 self.drain(&mut out)?;
             }
         }
@@ -322,6 +339,7 @@ impl H264Encoder {
             if !fed && self.need_input > 0 {
                 unsafe { self.xform.ProcessInput(0, sample, 0) }.map_err(|e| fail("give the encoder a picture", e))?;
                 self.need_input -= 1;
+                self.inputs += 1;
                 fed = true;
                 fed_at = Instant::now();
             }
@@ -369,6 +387,7 @@ impl H264Encoder {
                 let Some(s) = sample else { return Ok(None) };
                 let ts_us = unsafe { s.GetSampleTime() }.unwrap_or(0) / 10;
                 let raw = unsafe { sample_bytes(&s) }?;
+                self.outputs += 1;
                 Ok(Some(self.frame_from(&raw, ts_us)))
             }
             Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => Ok(None),
