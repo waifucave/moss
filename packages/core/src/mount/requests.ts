@@ -109,12 +109,19 @@ export function mountRequests(d: MountRequestDeps): MountRequests {
         case "mount.read": {
           const { holder, call } = read(p["path"] as string, signal);
           const offset = p["offset"] as number;
+          // Measured only (the trace seam): each of the two holder calls on its own (they still run side by side), then
+          // the answer's data made.
+          const r0 = mountTraceOn ? performance.now() : 0;
+          let statMs = 0, readMs = 0;
+          const timed = <T>(q: Promise<T>, set: (ms: number) => void): Promise<T> => (mountTraceOn ? q.then((v) => { set(performance.now() - r0); return v; }) : q);
           const [st, part] = await Promise.all([
-            holder.stat(tree(p["path"] as string), call),
-            holder.read(tree(p["path"] as string), { ...call, encoding: "base64", offset, length: p["length"] as number }),
+            timed(holder.stat(tree(p["path"] as string), call), (ms) => { statMs = ms; }),
+            timed(holder.read(tree(p["path"] as string), { ...call, encoding: "base64", offset, length: p["length"] as number }), (ms) => { readMs = ms; }),
           ]);
           if (st === null) throw new MountError("ENOENT", "not there");
+          const b0 = mountTraceOn ? performance.now() : 0;
           const data = base64Of(part);
+          if (mountTraceOn) mountTrace(`split engineReadCalls: stat ${statMs.toFixed(3)}, read ${readMs.toFixed(3)}, both ${(b0 - r0).toFixed(3)}, data ${(performance.now() - b0).toFixed(3)}, bytes ${Buffer.byteLength(data, "base64")}`);
           return { data, eof: offset + Buffer.byteLength(data, "base64") >= st.size, attr: attrOf(st) };
         }
         case "mount.readlink": {

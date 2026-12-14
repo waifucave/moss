@@ -486,11 +486,23 @@ export class LocalHolder implements Holder {
       await this.#sessionRead(call, [w.real]);
       return w.st ? this.#statOf(this.#treePath(path), w.real, w.st) : null;
     }
+    // Measured only under the mount trace seam (the speed question: a live folder's read asks a stat beside each read),
+    // one line per stat; never counted beside the measured reads and writes, and never given to the `phases` sink.
+    const laps = mountTraceOn ? new Laps() : undefined;
+    const s0 = laps === undefined ? 0 : performance.now();
     const r = await this.#resolve(path, call, { follow: false });
+    laps?.lap("resolve");
     this.#fenced({ op: "stat", path: r.real }, call);
+    laps?.lap("fence");
     await this.#sessionRead(call, [r.real]);
+    laps?.lap("session");
     if (!r.exists || !r.st) return null;
-    return this.#statOf(this.#treePath(path), r.real, r.st);
+    const out = await this.#statOf(this.#treePath(path), r.real, r.st);
+    if (laps !== undefined) {
+      laps.lap("statOf");
+      mountTrace(`holder stat phases: 0 bytes in ${(performance.now() - s0).toFixed(1)} ms: ${laps.phases.map(([n, ms]) => `${n} ${ms.toFixed(2)}`).join(", ")} ms`);
+    }
+    return out;
   }
 
   async read(path: string, call: HolderCall & { encoding?: "utf8" | "base64"; offset?: number; length?: number; noFollow?: boolean }): Promise<TreeData> {
