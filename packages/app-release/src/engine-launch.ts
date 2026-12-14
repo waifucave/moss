@@ -158,7 +158,7 @@ function sha256(path: string): string {
 
 /** The files that sit beside `moss-core` in a Linux bundle (core's `engineSidecars("linux")`, which a test holds this list to: this package
  *  imports the protocol and the update feed, never the core). `engine install` run from the copied engine finds them beside it. */
-export const LINUX_ENGINE_SIDECARS = ["moss-plugin-bun", "moss-link"] as const;
+export const LINUX_ENGINE_SIDECARS = ["moss-plugin-bun", "moss-link", "moss-screen"] as const;
 
 function copyIfDifferent(from: string, to: string): void {
   const same = existsSync(to) && statSync(to).size === statSync(from).size && sha256(to) === sha256(from);
