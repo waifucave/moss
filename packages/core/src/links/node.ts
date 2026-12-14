@@ -498,7 +498,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
 }
 
 /** What the key sync takes beyond the links: the stores and what the daemon knows of plugins and notices. */
-export type KeySyncDeps = Pick<KeySyncOptions, "named" | "isPluginSignIn" | "pluginName" | "mcpName" | "notices" | "signIns" | "renewsOn" | "scanEveryMs" | "firstScanInBackground" | "log"> & {
+export type KeySyncDeps = Pick<KeySyncOptions, "named" | "isPluginSignIn" | "pluginName" | "mcpName" | "signInsRevoked" | "notices" | "signIns" | "renewsOn" | "scanEveryMs" | "firstScanInBackground" | "log"> & {
   /** The MOSS home (the links' own). */
   home: string;
   /** The contract secret store (the links' own `store`). */

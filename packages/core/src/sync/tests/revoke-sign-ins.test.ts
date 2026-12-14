@@ -94,6 +94,8 @@ interface Computer {
   logs: string[];
   /** The revoke door's own tell (`DeviceLinks.onRevokedHere`). */
   door: Listeners<string>;
+  /** How many times this computer's own Codex grant ran. */
+  grants: { n: number };
 }
 
 const pluginRef = (name: string) => ({ owner: { kind: "plugin" as const, pluginId: PLUGIN }, name });
@@ -116,9 +118,10 @@ async function world(names: string[], o: { pairAll?: boolean } = {}) {
     const notices: NoticeInput[] = [];
     const logs: string[] = [];
     const door = new Listeners<string>();
+    const grants = { n: 0 };
     const signIns = await startSignInSync({
       home, self: d.id, key: d.key, stores: { named, contract, mcp }, transport: d.transport, registry: d.registry, now,
-      holdsLease: () => false, more: () => [PLUGIN_ID, MCP_ID], isPluginSignIn,
+      holdsLease: () => false, grants: { [CODEX]: async () => { grants.n++; } }, more: () => [PLUGIN_ID, MCP_ID], isPluginSignIn,
       timeouts: { reachMs: 300, askMs: 3_000, waitMs: 2_000, catchUpMs: 2_000 },
       log: (l) => logs.push(l),
     });
@@ -128,10 +131,11 @@ async function world(names: string[], o: { pairAll?: boolean } = {}) {
       signIns: signIns.stream, renewsOn: { renewsOn: (item) => signIns.renewsOn(item), watch: (fn) => signIns.watch(fn) },
       moreSignIns: () => [MCP], moreHeld: () => signIns.heldItems(),
       isPluginSignIn, pluginName: (id) => (id === PLUGIN ? PLUGIN_NAME : undefined), mcpName: (a) => (a === MCP ? MCP_NAME : undefined),
+      signInsRevoked: () => signIns.revokedBy(),
       log: (l) => logs.push(l),
     });
     stops.push(() => keys.close());
-    at.set(n, { d, home, inner, named, contract, mcp, signIns, keys, notices, logs, door });
+    at.set(n, { d, home, inner, named, contract, mcp, signIns, keys, notices, logs, door, grants });
   }
   const get = (n: string) => at.get(n)!;
   const link = (a: string, b: string) => get(a).d.transport.connect(get(b).d.id);
@@ -268,6 +272,208 @@ describe("the person removes a computer: what it held is told once", () => {
     expect(shown.length + Number(more![1])).toBe(total + 1);
     ev("names shown", shown.length);
     ev("names counted in 'and N more'", Number(more![1]));
+  });
+});
+
+/** Which items of the sign-ins named above this computer's stores hold now. */
+async function present(k: Computer) {
+  return {
+    codex: (await k.named.get(CODEX)) !== null,
+    xai: (await k.named.get(XAI)) !== null,
+    plugin: (await k.contract.get(pluginRef(PLUGIN_SECRET))) !== null,
+    pluginRenewal: (await k.contract.get(oauthKeptRef(PLUGIN, PLUGIN_SECRET))) !== null,
+    mcp: (await k.mcp.read(MCP)) !== null,
+    mcpRegistration: (await k.mcp.read(MCP_CLIENT)) !== null,
+    mcpSecret: (await k.mcp.read(MCP_SECRET)) !== null,
+  };
+}
+const ALL = { codex: true, xai: true, plugin: true, pluginRenewal: true, mcp: true, mcpRegistration: true, mcpSecret: true };
+const NONE = { codex: false, xai: false, plugin: false, pluginRenewal: false, mcp: false, mcpRegistration: false, mcpSecret: false };
+const OTHER_MCP = "mcp-oauth:1111222233334444";
+const mcpToken = (access: string) => encodeMcpOAuthTokenRecord({ v: 1, kind: "mcp-oauth", serverUrl: "https://other.example/mcp", issuer: "https://auth.example", accessToken: access, refreshToken: DUMMIES[3]!, expiresAt: Date.now() + 3_600_000, generation: 1 });
+const removedNotice = (k: Computer) => k.notices.filter((n) => n.kind === "keys-removed-revoked");
+
+describe("the removed computer removes the sign-in copies another computer wrote", () => {
+  test("Codex, xAI, a plugin's sign-in with its renewal material and an MCP sign-in with its registration and secret are removed, with the key; nothing is left of their roles", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const studio = w.get("Studio");
+    const laptop = w.get("Laptop");
+    await w.link("Studio", "Laptop");
+    await signInEverything(studio);
+    await studio.named.set("openai:default", apiKey(DUMMIES[0]!));
+    await waitFor(async () => JSON.stringify(await present(laptop)) === JSON.stringify(ALL) && laptop.inner.items.has("openai:default"));
+    expect(laptop.signIns.source.refresherOf(`named:${CODEX}`)).toBe(studio.d.id);
+    await w.revoke("Studio", "Laptop");
+    await waitFor(async () => JSON.stringify(await present(laptop)) === JSON.stringify(NONE) && !laptop.inner.items.has("openai:default"));
+    expect(await present(laptop)).toEqual(NONE);
+    const roles = await Bun.file(join(laptop.home, "sync", "sign-in-roles.json")).text();
+    expect(SIGN_IN_IDS.filter((id) => roles.includes(id))).toEqual([]);
+    expect(laptop.signIns.source.refresherOf(`named:${CODEX}`)).toBeUndefined();
+    ev("sign-in items left on the removed computer", Object.values(await present(laptop)).filter(Boolean).length);
+    ev("role entries left", SIGN_IN_IDS.filter((id) => roles.includes(id)).length);
+    // The sign-in stream is closed: nothing of it answers or syncs here any more, and the router renews none of them.
+    expect(await laptop.signIns.router.renew(`named:${CODEX}`, { force: true })).toBe("none");
+    expect(laptop.grants.n).toBe(0);
+  });
+
+  test("a sign-in only this computer ever wrote is kept (and still renewed here); the one it made as a key too", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const studio = w.get("Studio");
+    const laptop = w.get("Laptop");
+    // Made here before the two meet, and taken by the other: nothing there ever wrote a version of it.
+    await laptop.named.set(CODEX, JSON.stringify({ kind: "oauth", accessToken: DUMMIES[2], refreshToken: DUMMIES[3], expiresAt: Date.now() + 3_600_000 }));
+    await laptop.mcp.write(OTHER_MCP, mcpToken(DUMMIES[2]!));
+    await laptop.named.set("exa-api-key", DUMMIES[1]!);
+    await waitFor(() => laptop.signIns.stream.meta(`named:${CODEX}`) !== undefined && laptop.signIns.stream.meta(`named:${OTHER_MCP}`) !== undefined && laptop.keys.stream.meta("named:exa-api-key") !== undefined);
+    await w.link("Studio", "Laptop");
+    await waitFor(() => studio.signIns.stream.meta(`named:${CODEX}`) !== undefined && studio.inner.items.has("exa-api-key"));
+    await w.revoke("Studio", "Laptop");
+    await Bun.sleep(300);
+    expect((await laptop.named.get(CODEX)) !== null).toBe(true);
+    expect((await laptop.mcp.read(OTHER_MCP)) !== null).toBe(true);
+    expect(laptop.inner.items.get("exa-api-key")).toBe(DUMMIES[1]!);
+    expect(removedNotice(laptop)).toEqual([]);
+    // Its own renewal goes on, with its own grant, asking no one.
+    expect(await laptop.signIns.router.renew(`named:${CODEX}`, { force: true })).toBe("renewed");
+    expect(laptop.grants.n).toBe(1);
+    ev("own sign-ins kept", 2);
+  });
+
+  test("the last writer isn't the test: a sign-in made elsewhere that this computer renewed last is removed, and one it made that another computer wrote last", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const studio = w.get("Studio");
+    const laptop = w.get("Laptop");
+    await w.link("Studio", "Laptop");
+    // (a) made on Studio; the revoked computer wrote the last version (its own renewal).
+    await studio.named.set(CODEX, JSON.stringify({ kind: "oauth", accessToken: DUMMIES[2], refreshToken: DUMMIES[3], expiresAt: Date.now() + 3_600_000 }));
+    await waitFor(async () => (await laptop.named.get(CODEX)) !== null);
+    await laptop.named.set(CODEX, JSON.stringify({ kind: "oauth", accessToken: DUMMIES[4], refreshToken: DUMMIES[5], expiresAt: Date.now() + 3_600_000 }));
+    await laptop.signIns.stream.changed(`named:${CODEX}`);
+    await waitFor(() => laptop.signIns.stream.meta(`named:${CODEX}`)?.by === laptop.d.id);
+    // (b) made on the revoked computer; the other computer wrote the last version.
+    await laptop.named.set(XAI, JSON.stringify({ kind: "oauth", accessToken: DUMMIES[2] }));
+    await waitFor(async () => (await studio.named.get(XAI)) !== null);
+    await studio.named.set(XAI, JSON.stringify({ kind: "oauth", accessToken: DUMMIES[4] }));
+    await studio.signIns.stream.changed(`named:${XAI}`);
+    await waitFor(() => laptop.signIns.stream.meta(`named:${XAI}`)?.by === studio.d.id);
+    // Settings' "from" follows the last writer: (a) shows none, (b) shows the other computer. The rule below doesn't.
+    expect(laptop.keys.origins.fromOf({ store: "named", name: CODEX })).toBeUndefined();
+    expect(laptop.keys.origins.fromOf({ store: "named", name: XAI })?.computer).toBeDefined();
+    // (c) made on the revoked computer, never written elsewhere.
+    await laptop.mcp.write(OTHER_MCP, mcpToken(DUMMIES[2]!));
+    await waitFor(() => laptop.signIns.stream.meta(`named:${OTHER_MCP}`) !== undefined);
+    await w.revoke("Studio", "Laptop");
+    await waitFor(async () => (await laptop.named.get(CODEX)) === null && (await laptop.named.get(XAI)) === null);
+    expect((await laptop.mcp.read(OTHER_MCP)) !== null).toBe(true);
+    ev("(a) renewed here last: removed", (await laptop.named.get(CODEX)) === null);
+    ev("(b) made here, written elsewhere last: removed", (await laptop.named.get(XAI)) === null);
+    ev("(c) made here, never written elsewhere: kept", (await laptop.mcp.read(OTHER_MCP)) !== null);
+  });
+
+  test("a third computer linked to the removed one keeps its sign-ins: the removals make no version, and nothing the removed one does after reaches it", async () => {
+    const w = await world(["Studio", "Laptop", "Third"]);
+    const studio = w.get("Studio");
+    const laptop = w.get("Laptop");
+    const third = w.get("Third");
+    await w.link("Studio", "Laptop");
+    await w.link("Studio", "Third");
+    await w.link("Laptop", "Third");
+    await signInEverything(studio);
+    await waitFor(async () => JSON.stringify(await present(laptop)) === JSON.stringify(ALL) && JSON.stringify(await present(third)) === JSON.stringify(ALL));
+    await w.revoke("Studio", "Laptop");
+    await waitFor(async () => JSON.stringify(await present(laptop)) === JSON.stringify(NONE));
+    await Bun.sleep(300);
+    expect(await present(third)).toEqual(ALL);
+    expect(SIGN_IN_IDS.every((id) => third.signIns.stream.meta(id)?.deleted === false)).toBe(true);
+    // A sign-in made on the removed computer afterwards isn't sent on.
+    await laptop.named.set(XAI, JSON.stringify({ kind: "oauth", accessToken: DUMMIES[7] }));
+    await laptop.signIns.stream.changed(`named:${XAI}`);
+    await Bun.sleep(200);
+    expect(JSON.parse((await third.named.get(XAI))!).accessToken).toBe(DUMMIES[4]);
+    ev("third computer's sign-ins kept", Object.values(await present(third)).filter(Boolean).length);
+  });
+
+  test("told again, it does nothing more", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const studio = w.get("Studio");
+    const laptop = w.get("Laptop");
+    await w.link("Studio", "Laptop");
+    await signInEverything(studio);
+    await waitFor(async () => JSON.stringify(await present(laptop)) === JSON.stringify(ALL));
+    await w.revoke("Studio", "Laptop");
+    await waitFor(async () => JSON.stringify(await present(laptop)) === JSON.stringify(NONE));
+    expect(await laptop.signIns.revokedBy()).toEqual([]);
+    expect(await laptop.keys.revokedBy(studio.d.id)).toEqual([]);
+    expect(removedNotice(laptop)).toHaveLength(1);
+  });
+
+  test("a removal that fails is logged by its code and the rest go on", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const studio = w.get("Studio");
+    const laptop = w.get("Laptop");
+    await w.link("Studio", "Laptop");
+    await signInEverything(studio);
+    await waitFor(async () => JSON.stringify(await present(laptop)) === JSON.stringify(ALL));
+    const del = laptop.inner.delete.bind(laptop.inner);
+    laptop.inner.delete = async (name: string) => {
+      if (name === CODEX) throw new ContractError("failed", "no, with a dummy value rt-dummy-4-k3v in it");
+      return del(name);
+    };
+    await w.revoke("Studio", "Laptop");
+    await waitFor(async () => (await present(laptop)).xai === false && (await present(laptop)).mcp === false);
+    expect((await present(laptop)).codex).toBe(true);
+    expect(laptop.logs.some((l) => l.includes("removing named:codex-oauth:default after the revocation failed (failed)"))).toBe(true);
+    expect(laptop.logs.some((l) => l.includes("rt-dummy"))).toBe(false);
+    expect(removedNotice(laptop)[0]!.text).not.toContain("Codex");
+  });
+});
+
+describe("the removed computer's notice names the keys and the sign-ins it removed", () => {
+  test("one notice, kind and computer as before, with the keys and the sign-ins named", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const studio = w.get("Studio");
+    const laptop = w.get("Laptop");
+    await w.link("Studio", "Laptop");
+    await signInEverything(studio);
+    await studio.named.set("openai:default", apiKey(DUMMIES[0]!));
+    await waitFor(async () => JSON.stringify(await present(laptop)) === JSON.stringify(ALL) && laptop.inner.items.has("openai:default"));
+    await w.revoke("Studio", "Laptop");
+    await waitFor(() => removedNotice(laptop).length > 0);
+    await Bun.sleep(100);
+    expect(laptop.notices.filter((n) => n.kind.startsWith("keys-"))).toHaveLength(1);
+    expect(laptop.notices.find((n) => n.kind === "keys-removed-revoked")).toEqual({
+      kind: "keys-removed-revoked",
+      text: `This computer was removed from your devices on another of your computers, so the keys and sign-ins it had from your other computers were removed here: OpenAI API key, Codex sign-in, xAI sign-in, ${PLUGIN_NAME} sign-in, ${MCP_NAME} MCP sign-in.`,
+      where: { computer: studio.d.registry.self().computer ?? "Studio" },
+    });
+  });
+
+  test("only sign-ins removed: the notice is there, naming them", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const studio = w.get("Studio");
+    const laptop = w.get("Laptop");
+    await w.link("Studio", "Laptop");
+    await studio.named.set(CODEX, JSON.stringify({ kind: "oauth", accessToken: DUMMIES[2], refreshToken: DUMMIES[3], expiresAt: Date.now() + 3_600_000 }));
+    await waitFor(async () => (await laptop.named.get(CODEX)) !== null);
+    await w.revoke("Studio", "Laptop");
+    await waitFor(() => removedNotice(laptop).length > 0);
+    expect(removedNotice(laptop)[0]!.text).toBe("This computer was removed from your devices on another of your computers, so the keys and sign-ins it had from your other computers were removed here: Codex sign-in.");
+  });
+
+  test("many names: as many as fit within the notice's limit, then \"and N more\", the end of the sentence whole", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const studio = w.get("Studio");
+    const laptop = w.get("Laptop");
+    await w.link("Studio", "Laptop");
+    const total = 40;
+    for (let i = 1; i <= total; i++) await studio.contract.set(pluginRef(`IMAP_PASSWORD_${String(i).padStart(2, "0")}`), DUMMIES[1]!);
+    await waitFor(() => laptop.keys.heldItems().length === total);
+    await w.revoke("Studio", "Laptop");
+    await waitFor(() => removedNotice(laptop).length > 0);
+    const text = removedNotice(laptop)[0]!.text;
+    expect([...text].length).toBeLessThanOrEqual(400);
+    expect(/, and \d+ more\.$/.test(text)).toBe(true);
+    ev("characters in the removed computer's notice", [...text].length);
   });
 });
 

@@ -190,6 +190,32 @@ async function writeSignInParts(stores: SignInStores, ref: SignInRef, parts: Omi
   await mcp.write(ref.account, parts.a);
 }
 
+/** Removes every item of a sign-in from the stores, for a computer that is told it was removed from the person's devices:
+ *  unlike a sign-out that syncs, an MCP sign-in goes WITH its client registration and client secret, and a plugin's with
+ *  its renewal material. The token goes first, so no reader meets a token without the registration that renews it. Each
+ *  item is tried; the first failure is thrown once the rest were. */
+export async function removeAllSignInItems(stores: SignInStores, ref: SignInRef): Promise<void> {
+  const steps: (() => Promise<unknown>)[] = [];
+  if (ref.kind === "named") {
+    steps.push(() => stores.named.delete(ref.account));
+  } else if (ref.kind === "plugin") {
+    steps.push(() => stores.contract.delete(pluginOwn(ref.pluginId, ref.secret)), () => stores.contract.delete(oauthKeptRef(ref.pluginId, ref.secret)));
+  } else {
+    const mcp = stores.mcp;
+    if (mcp === undefined) throw new ContractError("unsupported", "this computer keeps no MCP sign-ins");
+    steps.push(() => mcp.remove(ref.account), () => mcp.remove(mcpClientOf(ref.account)), () => mcp.remove(mcpSecretOf(ref.account)));
+  }
+  let first: unknown;
+  for (const step of steps) {
+    try {
+      await step();
+    } catch (e) {
+      first ??= e;
+    }
+  }
+  if (first !== undefined) throw first;
+}
+
 function partsText(p: Omit<SignInValue, "refresher">): string {
   return JSON.stringify([p.a, p.b ?? null, p.c ?? null]);
 }
@@ -350,6 +376,15 @@ export class SignInSource implements RecordSource<SignInValue> {
   }
 
   // ---- for the router: no role changes ----
+
+  /** Removes the sign-in `id` from the stores with everything that renews it, and its role. For a revocation: the
+   *  stream is already closed, so the removal makes no version. Throws when an item could not be removed (the role stays). */
+  async removeAll(id: string): Promise<void> {
+    const ref = signInRefOf(id);
+    if (!ref) throw new ContractError("invalid", "not a sign-in");
+    await removeAllSignInItems(this.#o.stores, ref);
+    this.#o.roles.delete(id);
+  }
 
   /** Who renews `id` here; undefined when this computer holds no such sign-in. */
   refresherOf(id: string): string | undefined {

@@ -159,6 +159,7 @@ export class SignInRouter {
   readonly #wrapped = new WeakMap<McpOAuthStore, McpOAuthStore>();
   #pluginGrant: ((pluginId: string, secret: string) => Promise<PluginResult>) | undefined;
   #closed = false;
+  #revoked = false;
 
   constructor(o: SignInRouterOptions) {
     this.#o = o;
@@ -300,6 +301,7 @@ export class SignInRouter {
 
   /** Hand over and quit: each sign-in this computer renews goes to a linked computer that is on (the main first). */
   async handOver(): Promise<{ id: string; to: string }[]> {
+    if (this.#revoked) return [];
     const mine = this.#o.source.ids().filter((id) => this.#o.source.refresherOf(id) === this.#o.self);
     if (mine.length === 0) return [];
     const up = this.#o.transport.links().filter((l) => l.up && this.#isComputer(l.peer)).map((l) => l.peer).sort();
@@ -332,6 +334,7 @@ export class SignInRouter {
 
   /** The person revoked `device` here: this computer takes each sign-in it renewed and renews it at once. */
   async claimFrom(device: string): Promise<string[]> {
+    if (this.#revoked) return [];
     const theirs = this.#o.source.ids().filter((id) => this.#o.source.refresherOf(id) === device);
     const out: string[] = [];
     for (const id of theirs) {
@@ -368,6 +371,15 @@ export class SignInRouter {
     return () => this.#watchers.delete(fn);
   }
 
+  /** This computer was removed from the person's devices: no computer asks it, it asks no one, and it renews (with its own
+   *  grant, never a takeover) only the sign-ins it renews itself. Its stream is closed by the caller. */
+  revoked(): void {
+    if (this.#closed || this.#revoked) return;
+    this.#revoked = true;
+    for (const off of this.#offs.splice(0)) off();
+    this.#emit();
+  }
+
   close(): void {
     this.#closed = true;
     for (const off of this.#offs.splice(0)) off();
@@ -389,6 +401,13 @@ export class SignInRouter {
 
   async #routeOnce(id: string, opts: RenewOpts, here: (() => Promise<PluginResult>) | undefined, depth: number): Promise<RenewOutcome> {
     if (this.#closed || !signInRefOf(id)) return "none";
+    if (this.#revoked) {
+      // Removed from the person's devices: only a sign-in this computer renews itself is renewed, here and never asked of
+      // another computer; a removed one has no role left, so it is "none".
+      if (this.#o.source.refresherOf(id) !== this.#o.self) return "none";
+      const o = await this.#here(id, opts, here);
+      return o === "moved" ? "failed" : o;
+    }
     let r = this.#o.source.refresherOf(id);
     if (r === undefined) {
       // Held here but not looked at yet: the look names its refresher (this computer, for a sign-in made here).
@@ -440,7 +459,7 @@ export class SignInRouter {
   async #here(id: string, opts: RenewOpts, given?: () => Promise<PluginResult>): Promise<RenewOutcome | "moved"> {
     const ref = signInRefOf(id)!;
     // A refresher that was away first takes what its links hold: a newer token family elsewhere wins.
-    if (this.#o.transport.links().some((l) => l.up && this.#isComputer(l.peer))) {
+    if (!this.#revoked && this.#o.transport.links().some((l) => l.up && this.#isComputer(l.peer))) {
       await this.#bounded(this.#pullAll(), this.#o.catchUpMs ?? 5_000);
       if (this.#o.source.refresherOf(id) !== this.#o.self) return "moved";
     }
@@ -799,6 +818,11 @@ export interface SignInSync {
   /** The sign-ins this computer holds through the stream (current, not removed), by name: for the rotation list, with no
    *  store read. */
   heldItems(): KeyItemId[];
+  /** This computer was removed from the person's devices: every sign-in that another computer ever wrote a version of
+   *  is removed here, with what renews it; one only this computer ever wrote is kept. The records are forgotten and the
+   *  stream and the router are closed BEFORE any item is removed, so no removal makes a version for another computer to
+   *  take. Returns the sign-ins removed (the MCP ones by their token). A second call does nothing. */
+  revokedBy(): Promise<KeyItemId[]>;
   close(): void;
 }
 
@@ -813,6 +837,7 @@ export async function startSignInSync(deps: SignInSyncDeps): Promise<SignInSync>
     onRole: () => emitRole(),
     ...(deps.log ? { log: deps.log } : {}),
   });
+  let revoked = false;
   const roleWatchers = new Set<() => void>();
   const emitRole = () => {
     for (const fn of roleWatchers) {
@@ -880,6 +905,34 @@ export async function startSignInSync(deps: SignInSyncDeps): Promise<SignInSync>
         roleWatchers.delete(fn);
         off();
       };
+    },
+    async revokedBy() {
+      if (revoked) return [];
+      revoked = true;
+      // Judged on every computer that ever wrote a version, not on the last writer: a renewal, a takeover or a hand-over
+      // by another computer makes it that computer's last version.
+      const gone: string[] = [];
+      for (const id of s.ids()) {
+        if (!signInRefOf(id) || s.meta(id)?.deleted !== false) continue;
+        const writers = s.writers(id);
+        if (writers.length > 0 && writers.every((w) => w === deps.self)) continue;
+        gone.push(id);
+      }
+      for (const off of offs.splice(0)) off();
+      await s.forget(gone);
+      s.close();
+      r.revoked();
+      const removed: KeyItemId[] = [];
+      for (const id of gone) {
+        const item = keyItemOf(id);
+        try {
+          await source.removeAll(id);
+          if (item) removed.push(item);
+        } catch (e) {
+          deps.log?.(`[signins] removing ${id} after the revocation failed (${errCode(e)})`);
+        }
+      }
+      return removed;
     },
     heldItems() {
       const out: KeyItemId[] = [];

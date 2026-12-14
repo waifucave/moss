@@ -240,6 +240,9 @@ export interface KeySyncOptions {
   onRevokedHere?(fn: (device: string) => void): Unsubscribe;
   /** The registry's rotation records (`FileDeviceRegistry.rotations`): what each revoked device held, by owner and name. */
   rotations?(): { device: string; startedAt: number; items: { owner: string; name: string }[] }[];
+  /** This computer was revoked: the sign-in sync forgets and closes its stream, then removes every sign-in another
+   *  computer wrote here (`SignInSync.revokedBy`), and gives the ones removed. Called once, from `revokedBy`. */
+  signInsRevoked?(): Promise<KeyItemId[]>;
   notices?: { add(n: NoticeInput): unknown };
   /** The sign-in stream's records and refresher, for `origins` (lane KS2). */
   signIns?: OriginSource;
@@ -412,9 +415,17 @@ export class KeySync {
       gone.push(id);
     }
     // Its records go first, so the removals below make no versions of this computer's for others to take; then the
-    // stream stops.
+    // stream stops. The sign-in stream does the same, then removes its own copies (the ones another computer wrote).
     await this.stream.forget(gone);
     this.stream.close();
+    let signIns: KeyItemId[] = [];
+    if (this.#o.signInsRevoked) {
+      try {
+        signIns = await this.#o.signInsRevoked();
+      } catch (e) {
+        this.#log(`removing the sign-ins after the revocation failed (${errCode(e)})`);
+      }
+    }
     const removed: KeyItemId[] = [];
     for (const id of gone) {
       const item = keyItemOf(id);
@@ -426,16 +437,20 @@ export class KeySync {
         this.#log(`removing ${id} after the revocation failed (${errCode(e)})`);
       }
     }
-    if (removed.length > 0) {
+    if (removed.length > 0 || signIns.length > 0) {
       const by = this.#treeName(peer);
-      const names = removed.map((i) => keyItemDisplayName(i, this.#o.pluginName));
+      const { names, signIns: nSignIns } = heldNames([...removed, ...signIns], this.#names());
+      // Names of the keys alone keep the sentence as it was; with sign-ins among them it says so.
       this.#o.notices?.add({
         kind: "keys-removed-revoked",
-        text: `This computer was removed from your devices on another of your computers, so the keys it had from your other computers were removed here: ${names.join(", ")}.`,
+        text: sentenceWithNames(
+          `This computer was removed from your devices on another of your computers, so the ${nSignIns > 0 ? "keys and sign-ins" : "keys"} it had from your other computers were removed here: `,
+          names, ".",
+        ),
         where: { computer: by },
       });
     }
-    return removed;
+    return [...removed, ...signIns];
   }
 
   #conflict(id: string, kept: string, dropped: string): void {

@@ -321,6 +321,13 @@ export class RecordStream<V> {
     return t && !t.quiet ? { by: t.cur.by, ts: t.cur.ts, deleted: t.cur.deleted } : undefined;
   }
 
+  /** Every computer that wrote a version of `id` that this computer has seen (this one included once it wrote one), sorted;
+   *  empty when there is no record. Tombstones and forgotten records are included: it is what the record's version vector
+   *  names, so "only this computer ever wrote it" can be told whoever wrote the last version. */
+  writers(id: string): string[] {
+    return Object.keys(this.#records.get(id)?.ctx ?? {}).sort();
+  }
+
   /** Every record's id, tombstones too. */
   ids(): string[] {
     return [...this.#records].filter(([, t]) => !t.quiet).map(([id]) => id).sort();
