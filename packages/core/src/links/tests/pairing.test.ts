@@ -40,7 +40,7 @@ class SlowSecretStore extends MemorySecretStore {
   }
 }
 
-type Gate = { method: "registerPair" | "joinGroup"; wait: () => Promise<void>; unreachable?: readonly string[] };
+type Gate = { method: "registerPair" | "joinGroup" | "removeGroupMember"; wait: () => Promise<void>; unreachable?: readonly string[] };
 
 /** A handshake client whose `method` waits for `wait()` before it asks the service (a slow answer); the methods named
  *  `unreachable` fail as with no network. */
@@ -222,6 +222,53 @@ describe("pairing", () => {
     const { hs, group, logged } = await revokedWhileAsked({ method: "joinGroup", unreachable: ["removeGroupMember"] });
     expect(hs.groups.get(group)?.members.size).toBe(2);
     expect(logged).toEqual(["[pairing] leaving the group joined for a removed device didn't go through at the service; its key here is deleted"]);
+  });
+
+  test("a merge whose host is removed while this computer leaves its old group: the join is undone after its group was set, that group is let go, no member key is bound, and the pairing is refused", async () => {
+    // Four devices pairing register more than the service's default ten a minute.
+    const hs = startFakeHandshake({ registrationsPerMinute: 100 });
+    cleanup.push(() => hs.stop());
+    const net = new MemoryNetwork();
+    let reached!: () => void, release!: () => void;
+    const leaving = new Promise<void>((r) => { reached = r; });
+    const held = new Promise<void>((r) => { release = r; });
+    // Two groups first: the studio's (with the mini) and the laptop's (with the server).
+    const a = await device(net, "Studio", { hs });
+    const d = await device(net, "Mini", { hs });
+    const b = await device(net, "Laptop", { hs, gate: { method: "removeGroupMember", wait: () => { reached(); return held; } } });
+    const c = await device(net, "Server", { hs });
+    await pairBoth(a, d);
+    await pairBoth(b, c);
+    const hostGroup = a.registry.group()!.id;
+    const oldGroup = b.registry.group()!.id;
+    expect(oldGroup).not.toBe(hostGroup);
+    await waitFor(() => hs.groups.get(hostGroup)?.members.size === 2);
+    // The studio hosts the laptop: the laptop's group merges into the studio's. While the laptop takes itself out of its
+    // old group at the service (after the service took its join), the user removes the studio on the laptop.
+    const w = await toWords(a, b);
+    await a.pairing.confirm(w.id, w.hostWords, { terminal: true });
+    await Bun.sleep(30);
+    const bConfirm = b.pairing.confirm(w.id, w.joinerWords, { terminal: true }).then(() => "finished", (e: unknown) => e);
+    await leaving;
+    expect(hs.groups.get(hostGroup)?.members.size).toBe(3);
+    await revokeDevice({ registry: b.registry, store: b.store, handshake: b.client! }, a.key.id);
+    release();
+    const outcome = await bConfirm;
+    expect(isContractError(outcome) && outcome.code === "refused").toBe(true);
+    expect(b.pairing.get(w.id)?.status).toBe("failed");
+    expect(b.pairing.get(w.id)?.error).toBe("the device was removed while its pairing was being written down");
+    // The old group was left (the move went that far); the group set for the merge is let go, here and at the service.
+    expect(b.registry.groupLeft(oldGroup)?.how).toBe("moved");
+    expect(b.registry.groupLeft(hostGroup)?.how).toBe("left");
+    expect(b.registry.group()).toBeUndefined();
+    expect(hs.groups.get(hostGroup)?.members.size).toBe(2);
+    expect(await b.store.get(groupKeyRef(hostGroup))).toBeNull();
+    // The pair with the studio is ended and its items gone; the one with the server stays.
+    const withStudio = b.registry.pairs().find((x) => x.peer === a.key.id)!;
+    expect(withStudio.endedAt).toBeDefined();
+    expect(await b.store.get(pairKeyRef(withStudio.pairId))).toBeNull();
+    expect(await b.store.get(pairSecretRef(withStudio.pairId))).toBeNull();
+    expect(b.registry.pairWith(c.key.id)).toBeDefined();
   });
 
   // The store's writes wait on the disk while the engine serves requests, and the device is in the lists from the add on:
