@@ -180,6 +180,12 @@ describe("scripts/try", () => {
     expect(v).toContain("hdiutil attach -nobrowse -readonly");
   });
 
+  test("verify.sh: the deno in both signed apps is held to its publisher's team, by the CI check's own --packaged mode, and a refusal fails the verify", () => {
+    const v = read("verify.sh");
+    expect(v).toContain('scripts/release/helper-programs-check.ts --packaged "$A" "$MA"');
+    expect(v).toMatch(/\[ "\$pdx" = 0 \] && note "deno: .*\|\| bad "deno: /);
+  });
+
   // The engine copy's set has a folder entry with a space in its name ("MOSS Screen.app"): the lines the check reads are `<name><TAB><requirement>`.
   test("verify.sh: the set's lines are tab-separated, so MOSS Screen.app is one name with its own requirement", () => {
     const v = read("verify.sh");

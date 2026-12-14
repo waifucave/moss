@@ -192,6 +192,12 @@ else
   set_check "MOSS" "$MR"
   diff -rq "$R/daemon" "$MR/daemon" >/dev/null 2>&1 && note "one release: the same engine and sidecars in both apps" || bad "one release: the two apps' daemon/ differ"
   diff -rq "$R/plugins" "$MR/plugins" >/dev/null 2>&1 && note "one release: the same bundled tree in both apps" || bad "one release: the two apps' plugins/ differ"
+  # The deno the plugins tree carries keeps its publisher's signature through MOSS's signing pass: in each app, its team id is the one
+  # moss.build.json declares, `codesign --verify --strict` passes and `deno --version` exits 0 (scripts/release/helper-programs-check.ts
+  # --packaged prints one line per app: team and true/false only).
+  PD=$(cd "$W" && scripts/pinned-bun scripts/release/helper-programs-check.ts --packaged "$A" "$MA" 2>&1); pdx=$?
+  echo "$PD" | grep '^packaged ' | while IFS= read -r l; do note "deno: $l"; done
+  [ "$pdx" = 0 ] && note "deno: the publisher's signature is intact in both apps" || bad "deno: the publisher's signature is not intact in both apps: $(echo "$PD" | grep -E 'FAIL|rror' | tr '\n' ' ')"
   HREQ=$(cd "$W" && scripts/pinned-bun -e 'const w = await import("./packages/core/src/host/world.ts"); console.log(w.hostRequirement("dist"))')
   for app in "$A" "$MA"; do
     h="$app/Contents/Frameworks/MOSS Host.app"
