@@ -26,6 +26,8 @@ use x11rb::rust_connection::RustConnection;
 pub const STILLS_MAX_FPS: f64 = 10.0;
 const CURSOR_POLL: Duration = Duration::from_millis(33);
 const TICK: Duration = Duration::from_millis(4);
+/// How long after a picture that did not go out the same screen is offered again.
+const RETRY_AFTER: Duration = Duration::from_millis(200);
 
 /// What the control thread and the capture thread share.
 pub struct Shared {
@@ -313,6 +315,9 @@ impl Worker {
                 if force {
                     self.shared.want_key.store(true, Ordering::SeqCst);
                 }
+                // The encoder skipped this picture (its rate control is paying off a large frame): it is offered again soon, so a screen
+                // that does not change after this does not stay on the older picture.
+                Self::offer_again(changed, last_capture, now);
                 return Ok(());
             }
             Err(e) => return Err(format!("the encoder failed: {e}")),
@@ -327,6 +332,7 @@ impl Worker {
             if !self.config_sent {
                 self.shared.want_key.store(true, Ordering::SeqCst);
             }
+            Self::offer_again(changed, last_capture, now);
             return Ok(());
         }
         let mut frames = Vec::new();
@@ -341,6 +347,13 @@ impl Worker {
         out::videos(&frames);
         self.shared.counters.lock().unwrap_or_else(|e| e.into_inner()).record_sent(frame.annexb.len(), frame.key);
         Ok(())
+    }
+
+    /// Keeps the screen marked as changed after a picture that did not go out, and holds the next capture back by `RETRY_AFTER`
+    /// so a stream that cannot send (a viewer that has stopped acknowledging, an encoder paying off a debt) does not capture at the full rate.
+    fn offer_again(changed: &mut bool, last_capture: &mut Option<Instant>, now: Instant) {
+        *changed = true;
+        *last_capture = Some(now + RETRY_AFTER);
     }
 
     fn stills_tick(&mut self, t0: Instant, changed: &mut bool) -> Result<(), String> {

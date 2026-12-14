@@ -3,12 +3,9 @@
 //!   screen-harness <moss-screen> h264     the helper's wire, capture, damage, keyframes, bitrate, input and stop (libopenh264 present)
 //!   screen-harness <moss-screen> stills   the same start with no H.264 encoder on the system: stills at half size, with the line
 //!   screen-harness <moss-screen> session  the Wayland and no-desktop refusals (no X display needed)
-//!   screen-harness <moss-screen> rc-probe measures libopenh264's rate control through the crate's own wrapper (no X server, no helper)
 
 #![allow(unused_must_use)]
 
-use moss_screen::encoder::openh264::{open_with, ExtLayout, RC_BITRATE_MODE};
-use moss_screen::encoder::H264Encoder;
 use moss_screen_core::wire::{self, StreamFrame, WireReader, KIND_CONFIG, KIND_ENDED, KIND_FRAME, TYPE_CONTROL, TYPE_VIDEO};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
@@ -269,7 +266,6 @@ fn main() {
         "h264" => h264(&mut rows, &args[1]),
         "stills" => stills(&mut rows, &args[1]),
         "session" => session(&mut rows, &args[1]),
-        "rc-probe" => rc_probe(&rows),
         other => {
             eprintln!("unknown mode {other}");
             std::process::exit(2);
@@ -517,50 +513,81 @@ fn h264(rows: &mut Rows, bin: &str) {
 
     held_across_shutdown(rows, bin, &screen);
     low_rate_fresh(rows, bin, &mut screen);
+    stale_picture(rows, bin, &mut screen);
 }
 
-/// Ordinary content at the low rate: the screen is repainted 5 times a second with solid blocks of colour (what a desktop's
-/// windows, menus and text changing do), at 400 kbps, acknowledged as a viewer does. After 3 s to settle from the noise above, the
-/// stream is read for 8 one-second slots and every slot must carry at least 3 frames: with 5 changes a second, 3 is more than half
-/// of them, so the stream can lose one to the pacer or to timing at a slot's edge and still be steady, while a stream that only
-/// trickles (one frame a second, or none) fails. The frames and bytes of every slot are printed.
-fn low_rate_ordinary_content(rows: &mut Rows, screen: &mut Screen, h: &mut Helper) {
-    const CHANGES_PER_SECOND: u32 = 5;
-    const SLOTS: usize = 8;
-    const MIN_FRAMES_PER_SLOT: usize = 3;
-    let mut step = 0usize;
-    let mut run = |h: &mut Helper, screen: &mut Screen, d: Duration| {
+/// Repaints the screen with solid colour blocks 5 times a second while the helper's messages are read (what a desktop's windows,
+/// menus and text changing do).
+struct Painter {
+    step: usize,
+    next: Instant,
+}
+
+impl Painter {
+    fn new() -> Painter {
+        Painter { step: 0, next: Instant::now() }
+    }
+
+    fn run(&mut self, h: &mut Helper, screen: &mut Screen, d: Duration) {
         let end = Instant::now() + d;
-        let mut next = Instant::now();
         while Instant::now() < end {
-            if Instant::now() >= next {
-                screen.repaint(step);
-                step += 1;
-                next += Duration::from_millis(1000 / u64::from(CHANGES_PER_SECOND));
+            if Instant::now() >= self.next {
+                screen.repaint(self.step);
+                self.step += 1;
+                self.next += Duration::from_millis(200);
             }
             h.pump(Duration::from_millis(10));
         }
+    }
+}
+
+/// Ordinary content at the low rate, 400 kbps, acknowledged as a viewer does. A strict budget makes a large frame cost silence (a 228 KB
+/// frame is 4.5 s of 400 kbps), so the stream is judged in two parts, from the helper's own frame timestamps:
+///   1. the dry spell: the time from the last frame before the content phase to the first frame in it must be at most the time that
+///      frame's bytes need at the budget plus 1 s (the debt being paid off, nothing longer); it is printed with the frame's size;
+///   2. from that first frame on, 8 one-second slots each carry at least 3 frames: with 5 changes a second, more than half of them, so
+///      a frame lost to the pacer or to timing at a slot's edge is allowed and a trickle is not.
+fn ordinary_steady(rows: &mut Rows, h: &mut Helper, screen: &mut Screen, prefix: &str, check: &str, kbps: u64) {
+    const SLOTS: usize = 8;
+    const MIN_FRAMES_PER_SLOT: usize = 3;
+    let n0 = h.frames.len();
+    let mut painter = Painter::new();
+    let give_up = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < give_up && !h.frames[n0..].iter().any(|f| f.kind == KIND_FRAME) {
+        painter.run(h, screen, Duration::from_millis(100));
+    }
+    let Some(first_idx) = h.frames[n0..].iter().position(|f| f.kind == KIND_FRAME).map(|i| n0 + i) else {
+        rows.row(&format!("{prefix}_dry_after_frame_s"), "never (no frame in 30 s)");
+        rows.check(check, false, "no frame came in 30 s of changing content");
+        return;
     };
-    run(h, screen, Duration::from_secs(3));
-    let mut per_slot: Vec<(usize, usize)> = Vec::new();
-    for _ in 0..SLOTS {
-        let (f0, b0) = (h.frame_count(), h.frame_bytes());
-        run(h, screen, Duration::from_secs(1));
-        per_slot.push((h.frame_count() - f0, h.frame_bytes() - b0));
+    let t0 = h.frames[first_idx].timestamp_us;
+    let prev = h.frames[..first_idx].iter().rev().find(|f| f.kind == KIND_FRAME).map(|f| (f.timestamp_us, f.payload.len()));
+    let (dry_s, prev_bytes) = prev.map_or((0.0, 0usize), |(ts, n)| ((t0 - ts) as f64 / 1e6, n));
+    let allowed_s = prev_bytes as f64 * 8.0 / (kbps as f64 * 1000.0) + 1.0;
+    rows.row(&format!("{prefix}_dry_after_frame_s"), format!("{dry_s:.2}"));
+    rows.row(&format!("{prefix}_dry_after_frame_bytes"), prev_bytes);
+    rows.row(&format!("{prefix}_dry_allowed_s"), format!("{allowed_s:.2}"));
+    rows.check(&format!("{prefix}_dry_spell_within_the_debt"), dry_s <= allowed_s, format!("{dry_s:.2} s after a {prev_bytes} byte frame; the budget allows {allowed_s:.2} s"));
+    painter.run(h, screen, Duration::from_millis(8500));
+    let mut per_slot = [(0usize, 0usize); SLOTS];
+    for f in h.frames[first_idx..].iter().filter(|f| f.kind == KIND_FRAME) {
+        let slot = ((f.timestamp_us - t0) / 1_000_000) as usize;
+        if slot < SLOTS {
+            per_slot[slot].0 += 1;
+            per_slot[slot].1 += f.payload.len();
+        }
     }
     let frames: Vec<usize> = per_slot.iter().map(|s| s.0).collect();
-    let total_frames: usize = frames.iter().sum();
-    let total_bytes: usize = per_slot.iter().map(|s| s.1).sum();
-    rows.row("ordinary_frames_per_second_at_400kbps", format!("{frames:?}"));
-    rows.row("ordinary_bytes_per_second_at_400kbps", format!("{:?}", per_slot.iter().map(|s| s.1).collect::<Vec<_>>()));
-    rows.row("ordinary_frames_in_8s_at_400kbps", total_frames);
-    rows.row("ordinary_kbps_at_400kbps", total_bytes * 8 / 1000 / SLOTS);
+    rows.row(&format!("{prefix}_frames_per_second_at_{kbps}kbps"), format!("{frames:?}"));
+    rows.row(&format!("{prefix}_bytes_per_second_at_{kbps}kbps"), format!("{:?}", per_slot.iter().map(|s| s.1).collect::<Vec<_>>()));
     let min = frames.iter().copied().min().unwrap_or(0);
-    rows.check(
-        "low_rate_ordinary_content_is_steady",
-        frames.len() == SLOTS && min >= MIN_FRAMES_PER_SLOT,
-        format!("frames in each second {frames:?}; every second needs at least {MIN_FRAMES_PER_SLOT} with {CHANGES_PER_SECOND} changes a second"),
-    );
+    rows.check(check, min >= MIN_FRAMES_PER_SLOT, format!("frames in each second after the first {frames:?}; every second needs at least {MIN_FRAMES_PER_SLOT} with 5 changes a second"));
+}
+
+/// The phase right after the noise above, on the same helper.
+fn low_rate_ordinary_content(rows: &mut Rows, screen: &mut Screen, h: &mut Helper) {
+    ordinary_steady(rows, h, screen, "ordinary", "low_rate_ordinary_content_is_steady", 400);
 }
 
 /// A key held when `shutdown` arrives (not `stop`) is let go of before the helper exits: a second helper is started, watches,
@@ -738,257 +765,69 @@ fn stills(rows: &mut Rows, bin: &str) {
     rows.check("stills_exit_on_shutdown", exited, "the helper did not exit");
 }
 
-/// The same ordinary content as `low_rate_ordinary_content_is_steady` (solid colour blocks, 5 changes a second, one-second slots),
-/// on a helper that starts at 400 kbps with no noise before it: the question the row after the noise phase cannot answer. The
-/// threshold is the same, at least 3 frames in each of 8 slots; 2 s are given first for the start-up keyframe.
+/// The same judgement on a helper that starts at 400 kbps with no noise before it.
 fn low_rate_fresh(rows: &mut Rows, bin: &str, screen: &mut Screen) {
-    const SLOTS: usize = 8;
     let mut h = Helper::spawn(bin, &x11_env());
     h.wait_for(Duration::from_secs(5), |h| h.event("ready").is_some());
     h.send(json!({"op": "start", "display": 0, "maxKbps": 400, "fps": 30, "window": 4, "maxWidth": 1280}));
-    h.wait_for(Duration::from_secs(10), |h| h.event("started").is_some() && h.config().is_some());
-    rows.check("fresh_run_started", h.event("started").is_some(), "no started");
-    let mut step = 0usize;
-    let mut run = |h: &mut Helper, screen: &mut Screen, d: Duration| {
-        let end = Instant::now() + d;
-        let mut next = Instant::now();
-        while Instant::now() < end {
-            if Instant::now() >= next {
-                screen.repaint(step);
-                step += 1;
-                next += Duration::from_millis(200);
-            }
-            h.pump(Duration::from_millis(10));
-        }
-    };
-    run(&mut h, screen, Duration::from_secs(2));
-    let mut per_slot: Vec<(usize, usize)> = Vec::new();
-    for _ in 0..SLOTS {
-        let (f0, b0) = (h.frame_count(), h.frame_bytes());
-        run(&mut h, screen, Duration::from_secs(1));
-        per_slot.push((h.frame_count() - f0, h.frame_bytes() - b0));
-    }
-    let frames: Vec<usize> = per_slot.iter().map(|s| s.0).collect();
-    rows.row("ordinary_fresh_frames_per_second_at_400kbps", format!("{frames:?}"));
-    rows.row("ordinary_fresh_bytes_per_second_at_400kbps", format!("{:?}", per_slot.iter().map(|s| s.1).collect::<Vec<_>>()));
-    let min = frames.iter().copied().min().unwrap_or(0);
-    rows.check("low_rate_ordinary_content_fresh_is_steady", frames.len() == SLOTS && min >= 3, format!("frames in each second {frames:?}; every second needs at least 3 with 5 changes a second"));
+    h.wait_for(Duration::from_secs(10), |h| h.event("started").is_some() && h.config().is_some() && h.frame_count() >= 1);
+    rows.check("fresh_run_started", h.event("started").is_some() && h.frame_count() >= 1, "no started or no first picture");
+    ordinary_steady(rows, &mut h, screen, "ordinary_fresh", "low_rate_ordinary_content_fresh_is_steady", 400);
     h.send(json!({"op": "shutdown"}));
     wait_exit(&mut h, Duration::from_secs(4));
 }
 
-// ---- rc-probe: libopenh264's rate control, measured through the crate's own wrapper, with synthetic pictures and a simulated clock ----
-
-const PW: usize = 1280;
-const PH: usize = 720;
-
-/// A 1280x720 I420 picture the probe changes in place: noise patches (what the harness's churn does) or solid colour blocks.
-struct Synth {
-    buf: Vec<u8>,
-    rng: Rng,
+/// The last decoded picture of a stream, as luma (ffmpeg decodes every frame; the last one is kept).
+fn decode_last_luma(frames: &[Vec<u8>], w: usize, h: usize) -> Option<Vec<u8>> {
+    let dir = std::env::temp_dir().join(format!("moss-screen-harness-stale-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let (file, raw) = (dir.join("all.h264"), dir.join("all.gray"));
+    std::fs::write(&file, frames.concat()).ok()?;
+    let ok = Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "h264", "-i"]).arg(&file).args(["-f", "rawvideo", "-pix_fmt", "gray"]).arg(&raw).status().map(|s| s.success()).unwrap_or(false);
+    let gray = std::fs::read(&raw).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dir);
+    (ok && gray.len() >= w * h && gray.len().is_multiple_of(w * h)).then(|| gray[gray.len() - w * h..].to_vec())
 }
 
-impl Synth {
-    fn new() -> Synth {
-        Synth { buf: vec![128u8; PW * PH * 3 / 2], rng: Rng(0x9e37_79b9_7f4a_7c15) }
-    }
-
-    fn noise(&mut self, patches: usize) {
-        let ysz = PW * PH;
-        for _ in 0..patches {
-            let x = (self.rng.next_u64() % 1100) as usize & !1;
-            let y = (self.rng.next_u64() % 560) as usize & !1;
-            for row in 0..128 {
-                let at = (y + row) * PW + x;
-                for chunk in self.buf[at..at + 128].chunks_mut(8) {
-                    let r = self.rng.next_u64().to_le_bytes();
-                    let n = chunk.len();
-                    chunk.copy_from_slice(&r[..n]);
-                }
-            }
-            for row in 0..64 {
-                let at = (y / 2 + row) * (PW / 2) + x / 2;
-                for plane in [ysz, ysz + ysz / 4] {
-                    for chunk in self.buf[plane + at..plane + at + 64].chunks_mut(8) {
-                        let r = self.rng.next_u64().to_le_bytes();
-                        let n = chunk.len();
-                        chunk.copy_from_slice(&r[..n]);
-                    }
-                }
-            }
-        }
-    }
-
-    fn fill(&mut self, x: usize, y: usize, w: usize, h: usize, yuv: (u8, u8, u8)) {
-        let ysz = PW * PH;
-        for row in y..y + h {
-            self.buf[row * PW + x..row * PW + x + w].fill(yuv.0);
-        }
-        for row in y / 2..(y + h) / 2 {
-            let at = row * (PW / 2) + x / 2;
-            self.buf[ysz + at..ysz + at + w / 2].fill(yuv.1);
-            self.buf[ysz + ysz / 4 + at..ysz + ysz / 4 + at + w / 2].fill(yuv.2);
-        }
-    }
-
-    /// The same two nested blocks the helper rows repaint, taking the next colours of a palette.
-    fn repaint(&mut self, step: usize) {
-        const PALETTE: [(u8, u8, u8); 6] = [(100, 90, 150), (200, 60, 170), (60, 130, 110), (190, 40, 140), (120, 160, 90), (210, 110, 100)];
-        self.fill(160, 120, 960, 540, PALETTE[step % 6]);
-        self.fill(400, 260, 480, 260, PALETTE[(step + 3) % 6]);
-    }
-}
-
-#[derive(Default)]
-struct Count {
-    skips: usize,
-    errors: usize,
-}
-
-fn encode_once(enc: &mut Box<dyn H264Encoder>, picture: &[u8], ts_ms: i64, c: &mut Count) -> Option<usize> {
-    match enc.encode(picture, false, ts_ms) {
-        Ok(Some(f)) => Some(f.annexb.len()),
-        Ok(None) => {
-            c.skips += 1;
-            None
-        }
-        Err(_) => {
-            c.errors += 1;
-            None
-        }
-    }
-}
-
-struct Probe {
-    name: &'static str,
-    rc_mode: Option<i64>,
-    ext: bool,
-    feed_last: bool,
-}
-
-fn rc_constants() -> std::collections::HashMap<String, i64> {
-    let mut m = std::collections::HashMap::new();
-    if let Ok(path) = std::env::var("RC_PROBE_CONSTS") {
-        if let Ok(text) = std::fs::read_to_string(path) {
-            for line in text.lines() {
-                if let Some((k, v)) = line.split_once('=') {
-                    if let Ok(n) = v.trim().parse::<i64>() {
-                        m.insert(k.trim().to_string(), n);
-                    }
-                }
-            }
-        }
-    }
-    m
-}
-
-fn ext_layout(m: &std::collections::HashMap<String, i64>) -> Option<ExtLayout> {
-    let g = |k: &str| m.get(k).and_then(|&v| usize::try_from(v).ok());
-    Some(ExtLayout {
-        size: g("EXT_SIZE")?,
-        usage: g("OFF_USAGE")?,
-        pic_width: g("OFF_PIC_WIDTH")?,
-        pic_height: g("OFF_PIC_HEIGHT")?,
-        target_bitrate: g("OFF_TARGET_BITRATE")?,
-        rc_mode: g("OFF_RC_MODE")?,
-        max_frame_rate: g("OFF_MAX_FRAME_RATE")?,
-        enable_frame_skip: g("OFF_ENABLE_FRAME_SKIP")?,
-        spatial_layer_num: g("OFF_SPATIAL_LAYER_NUM")?,
-        layer0_width: g("OFF_L0_WIDTH")?,
-        layer0_height: g("OFF_L0_HEIGHT")?,
-        layer0_frame_rate: g("OFF_L0_FRAME_RATE")?,
-        layer0_bitrate: g("OFF_L0_BITRATE")?,
-    })
-}
-
-/// One scenario for every configuration, on a simulated clock (the timestamps are the clock; nothing sleeps, because libopenh264's
-/// rate control is driven by the calls and the timestamps it is given, never by the wall clock):
-///   A  2 s of noise at 30 calls a second at 4000 kbps
-///   B  the bitrate set to 400 kbps, 6 s of noise at 30 calls a second
-///   C  12 s of ordinary content (solid colour blocks changing) at 5 calls a second, timestamps 200 ms apart
-/// A configuration with `feed_last` makes 30 calls a second in C, 5 of them with a new picture and the others with the last one again.
-fn rc_probe(rows: &Rows) {
-    let m = rc_constants();
-    for k in ["EXT_SIZE", "RC_QUALITY", "RC_BITRATE", "RC_BUFFERBASED", "RC_TIMESTAMP", "RC_POST_SKIP"] {
-        rows.row(&format!("rc_probe_header_{k}"), m.get(k).map_or("missing".to_string(), |v| v.to_string()));
-    }
-    let ext = ext_layout(&m);
-    rows.row("rc_probe_header_ext_layout", if ext.is_some() { "read" } else { "missing" });
-    let bitrate = i64::from(RC_BITRATE_MODE);
-    let probes = [
-        Probe { name: "today", rc_mode: Some(bitrate), ext: false, feed_last: false },
-        Probe { name: "frame_skip_off", rc_mode: Some(bitrate), ext: true, feed_last: false },
-        Probe { name: "timestamp_mode", rc_mode: m.get("RC_TIMESTAMP").copied(), ext: false, feed_last: false },
-        Probe { name: "today_feed_last", rc_mode: Some(bitrate), ext: false, feed_last: true },
-        Probe { name: "bufferbased_mode", rc_mode: m.get("RC_BUFFERBASED").copied(), ext: false, feed_last: false },
-        Probe { name: "quality_mode", rc_mode: m.get("RC_QUALITY").copied(), ext: false, feed_last: false },
-        Probe { name: "bitrate_post_skip_mode", rc_mode: m.get("RC_POST_SKIP").copied(), ext: false, feed_last: false },
-    ];
-    for p in &probes {
-        probe_one(rows, p, ext.as_ref());
-    }
-}
-
-fn probe_one(rows: &Rows, p: &Probe, ext: Option<&ExtLayout>) {
-    let key = |k: &str| format!("rc_probe_{}_{}", p.name, k);
-    let Some(mode) = p.rc_mode else {
-        rows.row(&key("unavailable"), "the header has no such mode");
-        return;
+/// One change and then nothing: the viewer's last picture must be the last screen within 2 s, also when that change met an encoder that
+/// was still paying off the frame before it. The screen is black, a helper starts at 400 kbps, a little noise is drawn and, as soon as
+/// its frame has gone out, the whole screen is filled white and left alone. The decoded last picture must be white (uniform and bright),
+/// not the dark one before it. The encoder's skip count (`busy` in the stats) is printed: the row means most when it is above 0.
+fn stale_picture(rows: &mut Rows, bin: &str, screen: &mut Screen) {
+    let busy = |h: &mut Helper| -> u64 {
+        h.events.retain(|e| e["ev"] != "stats");
+        h.send(json!({"op": "stats"}));
+        h.wait_for(Duration::from_secs(2), |h| h.events.iter().any(|e| e["ev"] == "stats"));
+        h.events.iter().rev().find(|e| e["ev"] == "stats").and_then(|e| e["busy"].as_u64()).unwrap_or(0)
     };
-    if p.ext && ext.is_none() {
-        rows.row(&key("unavailable"), "the SEncParamExt layout was not read");
-        return;
-    }
-    let mut enc = match open_with(PW as u32, PH as u32, 4000, 30, mode as i32, if p.ext { ext } else { None }) {
-        Ok(e) => e,
-        Err(why) => {
-            rows.row(&key("unavailable"), why);
-            return;
-        }
-    };
-    let mut synth = Synth::new();
-    let mut count = Count::default();
-    let (mut a_frames, mut b_frames, mut b_bytes) = (0usize, 0usize, 0usize);
-    for i in 0..60i64 {
-        synth.noise(6);
-        if encode_once(&mut enc, &synth.buf, i * 1000 / 30, &mut count).is_some() {
-            a_frames += 1;
-        }
-    }
-    enc.set_bitrate(400);
-    for i in 0..180i64 {
-        synth.noise(6);
-        if let Some(n) = encode_once(&mut enc, &synth.buf, 2000 + i * 1000 / 30, &mut count) {
-            b_frames += 1;
-            b_bytes += n;
-        }
-    }
-    let mut per_frames = [0usize; 12];
-    let mut per_bytes = [0usize; 12];
-    let mut max_frame = 0usize;
-    let mut first_ms: Option<i64> = None;
-    let calls: i64 = if p.feed_last { 360 } else { 60 };
-    for i in 0..calls {
-        let rel_ms = if p.feed_last { i * 1000 / 30 } else { i * 200 };
-        if !p.feed_last || i % 6 == 0 {
-            synth.repaint(if p.feed_last { (i / 6) as usize } else { i as usize });
-        }
-        if let Some(n) = encode_once(&mut enc, &synth.buf, 8000 + rel_ms, &mut count) {
-            let slot = ((rel_ms / 1000) as usize).min(11);
-            per_frames[slot] += 1;
-            per_bytes[slot] += n;
-            max_frame = max_frame.max(n);
-            first_ms.get_or_insert(rel_ms);
-        }
-    }
-    rows.row(&key("A_frames"), a_frames);
-    rows.row(&key("B_frames"), b_frames);
-    rows.row(&key("B_bytes"), b_bytes);
-    rows.row(&key("B_kbps"), b_bytes * 8 / 6 / 1000);
-    rows.row(&key("C_frames_per_second"), format!("{per_frames:?}"));
-    rows.row(&key("C_bytes_per_second"), format!("{per_bytes:?}"));
-    rows.row(&key("C_max_frame_bytes"), max_frame);
-    rows.row(&key("skips_total"), count.skips);
-    rows.row(&key("errors_total"), count.errors);
-    rows.row(&key("seconds_until_first_frame_in_C"), first_ms.map_or("never".to_string(), |ms| format!("{:.2}", ms as f64 / 1000.0)));
+    screen.conn.change_window_attributes(screen.root, &ChangeWindowAttributesAux::new().background_pixel(0)).unwrap();
+    screen.conn.clear_area(false, screen.root, 0, 0, 0, 0).unwrap();
+    screen.conn.flush().unwrap();
+    let mut h = Helper::spawn(bin, &x11_env());
+    h.wait_for(Duration::from_secs(5), |h| h.event("ready").is_some());
+    h.send(json!({"op": "start", "display": 0, "maxKbps": 400, "fps": 30, "window": 4, "maxWidth": 1280}));
+    h.wait_for(Duration::from_secs(10), |h| h.event("started").is_some() && h.config().is_some() && h.frame_count() >= 1);
+    h.pump(Duration::from_millis(1500));
+    let busy_before = busy(&mut h);
+    let n = h.frame_count();
+    screen.churn_once(2);
+    h.wait_for(Duration::from_secs(3), |h| h.frame_count() > n);
+    // The change under test: the whole screen white, then nothing.
+    screen.conn.change_gc(screen.gc, &ChangeGCAux::new().foreground(0xffffff)).unwrap();
+    screen.conn.poly_fill_rectangle(screen.root, screen.gc, &[Rectangle { x: 0, y: 0, width: 1920, height: 1080 }]).unwrap();
+    screen.conn.flush().unwrap();
+    h.pump(Duration::from_secs(2));
+    let busy_after = busy(&mut h);
+    let skips = busy_after.saturating_sub(busy_before);
+    rows.row("stale_picture_encoder_skips", skips);
+    let payloads: Vec<Vec<u8>> = h.frames.iter().filter(|f| f.kind == KIND_FRAME).map(|f| f.payload.clone()).collect();
+    let last = decode_last_luma(&payloads, 1280, 720);
+    let (mean, spread) = last.as_ref().map_or((0.0, 255), |g| {
+        let mean = g.iter().map(|&b| u64::from(b)).sum::<u64>() as f64 / g.len() as f64;
+        (mean, g.iter().copied().max().unwrap_or(0) - g.iter().copied().min().unwrap_or(0))
+    });
+    rows.row("stale_picture_last_decoded_luma", format!("mean={mean:.1} spread={spread}"));
+    rows.check("stale_picture_last_decoded_is_the_last_screen", last.is_some() && mean > 200.0 && spread < 24, format!("mean luma {mean:.1}, spread {spread}"));
+    h.send(json!({"op": "shutdown"}));
+    wait_exit(&mut h, Duration::from_secs(4));
 }
