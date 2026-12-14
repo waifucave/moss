@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { NOT_AVAILABLE_YET as PROTOCOL_REASON } from "@waifucave/moss-plugin-sdk";
 import { BOT_CODE_WORDS, NOT_AVAILABLE_YET, okWords, SettingsEntry } from "../client/entry";
 import { BOT_CODE_LINE } from "@waifucave/moss-plugin-sdk";
+import { S } from "../client/strings";
 
 /** A running plugin's UI as `plugin.ui` lists it: its themes and string tables, the rest left plain. */
 const uiPluginView = (pluginId: string, themes: { id: string; file: string }[] = [], locales: { lang: string; file: string }[] = []) =>
@@ -652,5 +653,14 @@ describe("settings on the runtime", () => {
     const { closed } = await mount();
     fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
     expect(closed()).toBe(1);
+  });
+});
+
+describe("the Wayland lines", () => {
+  test("each is at most 200 UTF-16 units", () => {
+    for (const line of [S.screenWaylandAsk, S.screenWaylandAllowed, S.screenWaylandWatchOnly]) {
+      expect(line.length).toBeGreaterThan(0);
+      expect(line.length).toBeLessThanOrEqual(200);
+    }
   });
 });

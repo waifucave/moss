@@ -64,7 +64,7 @@ impl State {
     }
 
     /// Answers a request on its path after `delay` (the reply with the handle goes first).
-    fn respond<B: serde::Serialize + zvariant::DynamicType + Send + 'static>(self: &Arc<Self>, path: String, delay: Duration, code: u32, body: B) {
+    fn respond<B: serde::Serialize + zvariant::Type + Send + 'static>(self: &Arc<Self>, path: String, delay: Duration, code: u32, body: B) {
         let me = self.clone();
         std::thread::spawn(move || {
             std::thread::sleep(delay);
@@ -80,7 +80,7 @@ impl State {
             std::thread::sleep(Duration::from_secs(3));
             me.log(format!("signal Session.Closed {}", short(&session)));
             if let Some(c) = me.conn.get() {
-                let empty: HashMap<&str, Value> = HashMap::new();
+                let empty: HashMap<String, OwnedValue> = HashMap::new();
                 let _ = c.emit_signal(None::<&str>, session.as_str(), "org.freedesktop.portal.Session", "Closed", &(empty,));
             }
         });
@@ -138,11 +138,17 @@ impl SessionObj {
     }
 }
 
-async fn create(st: &Arc<State>, iface: &str, options: HashMap<String, OwnedValue>, hdr: &zbus::message::Header<'_>, server: &zbus::ObjectServer) -> OwnedObjectPath {
+fn create(st: &Arc<State>, iface: &str, options: HashMap<String, OwnedValue>, hdr: &zbus::message::Header<'_>) -> OwnedObjectPath {
     let req = request_path(hdr, &options);
     let session = format!("{PATH}/session/{}/{}", sender_part(hdr), s_of(&options, "session_handle_token").unwrap_or_else(|| "none".into()));
     st.log(format!("call {iface}.CreateSession session_handle_token={}", show(s_of(&options, "session_handle_token"))));
-    let _ = server.at(session.as_str(), SessionObj(st.clone())).await;
+    // The Session object is added from a thread of its own, after this call's reply.
+    let (me, at) = (st.clone(), session.clone());
+    std::thread::spawn(move || {
+        if let Some(c) = me.conn.get() {
+            let _ = c.object_server().at(at.as_str(), SessionObj(me.clone()));
+        }
+    });
     st.respond(req.clone(), Duration::from_millis(50), 0, CreateOut { session_handle: Some(session) });
     handle(&req)
 }
@@ -182,8 +188,8 @@ struct Cast(Arc<State>);
 
 #[interface(name = "org.freedesktop.portal.ScreenCast")]
 impl Cast {
-    async fn create_session(&self, options: HashMap<String, OwnedValue>, #[zbus(header)] hdr: zbus::message::Header<'_>, #[zbus(object_server)] server: &zbus::ObjectServer) -> OwnedObjectPath {
-        create(&self.0, "ScreenCast", options, &hdr, server).await
+    fn create_session(&self, options: HashMap<String, OwnedValue>, #[zbus(header)] hdr: zbus::message::Header<'_>) -> OwnedObjectPath {
+        create(&self.0, "ScreenCast", options, &hdr)
     }
 
     fn select_sources(&self, session: OwnedObjectPath, options: HashMap<String, OwnedValue>, #[zbus(header)] hdr: zbus::message::Header<'_>) -> OwnedObjectPath {
@@ -197,7 +203,7 @@ impl Cast {
             show(u_of(&options, "persist_mode")),
             show(s_of(&options, "restore_token"))
         ));
-        self.0.respond(req.clone(), Duration::from_millis(50), 0, HashMap::<&str, Value>::new());
+        self.0.respond(req.clone(), Duration::from_millis(50), 0, HashMap::<String, OwnedValue>::new());
         handle(&req)
     }
 
@@ -234,8 +240,8 @@ struct Remote(Arc<State>);
 
 #[interface(name = "org.freedesktop.portal.RemoteDesktop")]
 impl Remote {
-    async fn create_session(&self, options: HashMap<String, OwnedValue>, #[zbus(header)] hdr: zbus::message::Header<'_>, #[zbus(object_server)] server: &zbus::ObjectServer) -> OwnedObjectPath {
-        create(&self.0, "RemoteDesktop", options, &hdr, server).await
+    fn create_session(&self, options: HashMap<String, OwnedValue>, #[zbus(header)] hdr: zbus::message::Header<'_>) -> OwnedObjectPath {
+        create(&self.0, "RemoteDesktop", options, &hdr)
     }
 
     fn select_devices(&self, session: OwnedObjectPath, options: HashMap<String, OwnedValue>, #[zbus(header)] hdr: zbus::message::Header<'_>) -> OwnedObjectPath {
@@ -247,7 +253,7 @@ impl Remote {
             show(u_of(&options, "persist_mode")),
             show(s_of(&options, "restore_token"))
         ));
-        self.0.respond(req.clone(), Duration::from_millis(50), 0, HashMap::<&str, Value>::new());
+        self.0.respond(req.clone(), Duration::from_millis(50), 0, HashMap::<String, OwnedValue>::new());
         handle(&req)
     }
 

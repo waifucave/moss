@@ -9,7 +9,7 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 
 const { act, render } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
-const { ScreenCard, screenStateLine } = await import("../src/window/settings/ScreenCard");
+const { ScreenCard, screenStateLine, SCREEN_LINE_WAYLAND_ASK, SCREEN_LINE_WAYLAND_ALLOWED, SCREEN_LINE_WAYLAND_WATCH_ONLY } = await import("../src/window/settings/ScreenCard");
 
 const settle = async (ms = 20): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 
@@ -86,5 +86,14 @@ describe("MOSS's Screen card", () => {
     const waiting = await card({ waiting: true });
     expect(waiting.r.container.querySelector("[data-settings=screen]")).toBeNull();
     waiting.r.unmount();
+  });
+});
+
+describe("the Wayland lines", () => {
+  test("each is at most 200 UTF-16 units (a phone drops a longer one)", () => {
+    for (const line of [SCREEN_LINE_WAYLAND_ASK, SCREEN_LINE_WAYLAND_ALLOWED, SCREEN_LINE_WAYLAND_WATCH_ONLY]) {
+      expect(line.length).toBeGreaterThan(0);
+      expect(line.length).toBeLessThanOrEqual(200);
+    }
   });
 });

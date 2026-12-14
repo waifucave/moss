@@ -508,6 +508,7 @@ mod tests {
         println!("spa PW_STREAM_FLAG_MAP_BUFFERS={PW_STREAM_FLAG_MAP_BUFFERS}");
         println!("spa PW_DIRECTION_INPUT={PW_DIRECTION_INPUT}");
         println!("spa PW_STREAM_STATE_STREAMING={PW_STREAM_STATE_STREAMING}");
+        println!("spa PW_STREAM_STATE_ERROR={PW_STREAM_STATE_ERROR}");
         println!("spa sizeof_spa_hook_fits={}", (std::mem::size_of::<[u64; 8]>() >= 48) as u32);
     }
 

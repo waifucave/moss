@@ -408,6 +408,118 @@ jobs:
           kill "$xvfb" 2>/dev/null
           exit $fail
 
+  # The Linux helper on a Wayland desktop (native/screen/linux/src/wayland): the desktop's portal is a STAND-IN (src/bin/standin-portal.rs, on a
+  # private session bus, scripted answers; no dialog anywhere) and PipeWire is a private daemon with a test producer (ci/pw-producer.c). Every
+  # row says "against a stand-in portal". GNOME's and KDE's portals never run here. The optional last step is portal-wlr on a headless Sway:
+  # printed, never counted. While the manifest is ahead of Cargo.lock, the updated lock is printed (gzip, base64, between two markers) and the
+  # job builds unlocked so its other rows still run; the job then fails until that lock is committed.
+  screen-helper-wayland:
+    name: screen helper wayland · ubuntu-24.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    env:
+      SCREEN_RUNNER: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+        working-directory: native/screen/linux
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is the one ci.yml's RUST_TOOLCHAIN names
+        with:
+          toolchain: 1.99.1
+          components: clippy
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: system packages (this job only)
+        timeout-minutes: 8
+        run: |
+          # through the repo's apt helper (apt's own retries, the image's third-party sources set aside; scripts/ci/apt-retry.sh)
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq >/dev/null
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq pipewire wireplumber libpipewire-0.3-dev dbus-daemon ffmpeg libopenh264-7 pkg-config gcc >/dev/null
+          echo "[screen] $SCREEN_RUNNER pipewire_package=$(dpkg-query -W -f='${Package} ${Version}' libpipewire-0.3-0t64 2>/dev/null || dpkg-query -W -f='${Package} ${Version}' libpipewire-0.3-0)"
+      - name: Install dependencies
+        timeout-minutes: 6
+        working-directory: .
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: the lock file
+        timeout-minutes: 5
+        run: |
+          if cargo metadata --locked --format-version 1 >/dev/null 2>&1; then
+            echo "[screen] $SCREEN_RUNNER wayland_lockfile_current=true"
+          else
+            cp Cargo.lock "$RUNNER_TEMP/Cargo.lock.committed"
+            cargo metadata --format-version 1 >/dev/null
+            echo "[screen] $SCREEN_RUNNER wayland_lockfile_current=false (the lock the manifest needs is printed below; the job fails until it is committed)"
+            echo "-----BEGIN LOCK linux-----"
+            gzip -9 -n < Cargo.lock | base64 | fold -w 200
+            echo "-----END LOCK linux-----"
+            diff -u "$RUNNER_TEMP/Cargo.lock.committed" Cargo.lock | grep -E '^[+-]name' | head -80 || true
+            touch "$RUNNER_TEMP/lock-stale"
+          fi
+      - name: build
+        timeout-minutes: 12
+        run: |
+          L=--locked; [ -f "$RUNNER_TEMP/lock-stale" ] && L=
+          cargo build $L --release --bins
+          ls -l target/release/moss-screen target/release/standin-portal target/release/wayland-harness
+          pwlinks=$(ldd target/release/moss-screen | grep -ciE 'libpipewire|libdbus' || true)
+          echo "[screen] $SCREEN_RUNNER binary_links_pipewire_or_libdbus=$pwlinks"
+          [ "$pwlinks" = 0 ] || { echo "::error::moss-screen links libpipewire or libdbus (both are reached without a link)"; exit 1; }
+          gcc -O2 -Wall -o "$RUNNER_TEMP/pw-producer" ci/pw-producer.c $(pkg-config --cflags --libs libpipewire-0.3)
+          gcc -O2 -Wall -o "$RUNNER_TEMP/spa-abi" ci/spa-abi.c $(pkg-config --cflags --libs libpipewire-0.3)
+      - name: the Wayland unit rows and clippy
+        if: ${{ !cancelled() }}
+        timeout-minutes: 12
+        run: |
+          L=--locked; [ -f "$RUNNER_TEMP/lock-stale" ] && L=
+          cargo test $L --lib --no-fail-fast wayland::
+          cargo clippy $L --all-targets -- -D warnings
+      - name: PipeWire's and SPA's numbers and layouts against the real headers
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        run: |
+          L=--locked; [ -f "$RUNNER_TEMP/lock-stale" ] && L=
+          "$RUNNER_TEMP/spa-abi" | sort > "$RUNNER_TEMP/spa-c.txt"
+          cargo test $L --lib -- --nocapture --test-threads=1 spa_report pw_report > "$RUNNER_TEMP/spa-rust-all.txt"
+          grep -o 'spa [A-Za-z0-9_]*=[-0-9a-f]*' "$RUNNER_TEMP/spa-rust-all.txt" | sort > "$RUNNER_TEMP/spa-rust.txt"
+          grep 'spa pod_' "$RUNNER_TEMP/spa-rust.txt" || true
+          bad=0
+          while IFS= read -r line; do
+            k="${line#spa }"; k="${k%%=*}"; v="${line#*=}"
+            if grep -qx "spa $k=$v" "$RUNNER_TEMP/spa-rust.txt" || grep -qx "spa ${k}_rs=$v" "$RUNNER_TEMP/spa-rust.txt"; then :; else
+              echo "mismatch: C has $line; Rust has: $(grep -E "^spa ${k}(_rs)?=" "$RUNNER_TEMP/spa-rust.txt" | tr '\n' ' ')"; bad=1
+            fi
+          done < "$RUNNER_TEMP/spa-c.txt"
+          echo "[screen] $SCREEN_RUNNER spa_numbers_compared=$(wc -l < "$RUNNER_TEMP/spa-c.txt")"
+          if [ "$bad" = 0 ]; then echo "[screen] $SCREEN_RUNNER pipewire_abi_matches_headers=true"; else echo "[screen] $SCREEN_RUNNER pipewire_abi_matches_headers=false"; exit 1; fi
+      - name: the helper against a stand-in portal and a private PipeWire, and the engine's restore token
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: |
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-run"
+          mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
+          unset WAYLAND_DISPLAY DISPLAY
+          dbus-run-session -- bash ci/wayland-session.sh "$PWD/target/release" "$RUNNER_TEMP/pw-producer" packages/core/test/screen/wayland-helper.row.ts
+      - name: the lock file is committed
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -f "$RUNNER_TEMP/lock-stale" ]; then echo "[screen] $SCREEN_RUNNER wayland_lockfile_committed=false"; exit 1; fi
+          echo "[screen] $SCREEN_RUNNER wayland_lockfile_committed=true"
+      - name: optional, portal-wlr on a headless Sway (printed, never counted)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 12
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq sway xdg-desktop-portal xdg-desktop-portal-wlr >/dev/null || { echo "[screen] $SCREEN_RUNNER wlr_leg=skipped (apt install failed) (printed, never counted)"; exit 0; }
+          bash ci/portal-wlr-leg.sh "$PWD/target/release"
+
   # The third-party notices of the screen helpers, made from each helper's Cargo.lock and the crates' own licence files by
   # scripts/release/screen-notices.ts, and compared with the committed THIRD-PARTY-NOTICES.txt. The generated file is printed in the log
   # (gzip, base64, between two markers) so it is committed from the log; nothing is uploaded. Windows joins once its Cargo.lock exists.
@@ -446,6 +558,15 @@ jobs:
               echo "[screen] $SCREEN_RUNNER notices_${name}_matches_committed=false (the diff is above)"; rc=1
             fi
             grep -qF "This software is based in part on the work of the Independent JPEG Group." "$out" && echo "[screen] $SCREEN_RUNNER notices_${name}_ijg_line=true" || { echo "[screen] $SCREEN_RUNNER notices_${name}_ijg_line=false"; rc=1; }
+            # Every registry crate of the lock is named in the file with its version (the zbus tree on Linux included).
+            missing=$(awk '/^name = /{n=$3} /^version = /{v=$3} /^source = "registry/{gsub(/"/,"",n); gsub(/"/,"",v); print n" "v}' "$dir/Cargo.lock" | while read -r n v; do grep -qF "$n $v" "$out" || echo "$n@$v"; done | tr '\n' ' ')
+            locked=$(grep -c '^source = "registry' "$dir/Cargo.lock")
+            if [ -z "$missing" ]; then echo "[screen] $SCREEN_RUNNER notices_${name}_every_locked_crate_named=true ($locked crates)"; else echo "[screen] $SCREEN_RUNNER notices_${name}_every_locked_crate_named=false (missing: $missing)"; rc=1; fi
+            if [ "$name" = linux ]; then
+              for c in zbus zvariant zbus_names; do
+                grep -qE "(^|[ ,])$c [0-9]" "$out" && echo "[screen] $SCREEN_RUNNER notices_linux_names_$c=true" || { echo "[screen] $SCREEN_RUNNER notices_linux_names_$c=false"; rc=1; }
+              done
+            fi
           done
           exit $rc
       # The Linux helper is also built for aarch64. The maker reads the whole lock (every platform), so its output does not depend on the
