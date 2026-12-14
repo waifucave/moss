@@ -120,7 +120,7 @@ describe("plain Bun's zip", () => {
       let fetched = 0;
       const env = { HOME: home, MOSS_BUN_CACHE: cache };
       await expect(pluginBunZip("linux-x64", async () => { fetched++; return new Uint8Array(); }, cache, env)).rejects.toThrow(
-        `MOSS_BUN_CACHE (${cache}) does not hold the plugin Bun ${PLUGIN_BUN.version} zip (bun-linux-x64.zip): set MOSS_BUN_CACHE to your existing cache folder (${account}/${process.platform === "darwin" ? "Library/Caches" : ".cache"}/moss-bun), or MOSS_BUN_DOWNLOAD=1 to download on purpose`,
+        `MOSS_BUN_CACHE (${cache}) does not hold the plugin Bun ${PLUGIN_BUN.version} zip (bun-linux-x64.zip): set MOSS_BUN_CACHE to your existing cache folder (${account}/${process.platform === "linux" ? ".cache" : "Library/Caches"}/moss-bun), or MOSS_BUN_DOWNLOAD=1 to download on purpose`,
       );
       expect(fetched).toBe(0);
       expect(existsSync(join(cache, PLUGIN_BUN.version))).toBe(false);
