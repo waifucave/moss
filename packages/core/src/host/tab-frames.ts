@@ -10,9 +10,11 @@
 //   `browser/app-port.ts`) and the only one whose frames it takes: the background host once one is connected with the
 //   browser, else today's app (MOSS Code's window, `code`), and never MOSS's window, a layer or a plugin connection.
 // * A frame is refused if it isn't a jpeg, png or webp by its own header, if its header's size isn't what it says, or if
-//   it is larger than the stream's declared size (the tab's viewport when the stream started, at most the picture
-//   limits). Frames over `PICTURE_MAX_FPS` per stream are dropped, never queued; a reader with a lower `maxFps` skips
-//   frames to keep to it.
+//   it is larger than the picture limits. A stream's size follows the tab's viewport, up and down (at most the picture
+//   limits): a picture larger than the viewport is held, one per stream and the newest, and goes to the readers once the
+//   viewport has reached its size (told with `viewportChanged`, or seen by a short timer, a few seconds at most); it is
+//   dropped when a newer picture arrives, when the stream ends, or when the viewport does not reach it in time. Frames
+//   over `PICTURE_MAX_FPS` per stream are dropped, never queued; a reader with a lower `maxFps` skips frames to keep to it.
 // * The stream runs while anyone subscribes: started on the first reader (`app.tab.command` `stream` with `codecs:
 //   ["jpeg"]`), stopped after the last, and ended for everyone when the owner's connection goes.
 import { randomUUID } from "node:crypto";
@@ -105,11 +107,28 @@ export interface EngineTabFramesDeps {
   viewport(tab: string): Viewport | undefined;
   now?(): number;
   log?(line: string): void;
+  /** Runs `fn` every `ms` until the returned function is called (a test's clock; the real one is an unref'd interval). */
+  every?(fn: () => void, ms: number): () => void;
 }
 
-interface TabStream { id: string; tab: string; owner: number; width: number; height: number; lastAccepted: number; seq: number; latest?: TabFrame }
+/** A picture over its tab's viewport, kept until the viewport reaches it. */
+interface HeldFrame { format: PictureFormat; width: number; height: number; data: string; at: number }
+interface TabStream {
+  id: string; tab: string; owner: number; width: number; height: number; lastAccepted: number; seq: number; latest?: TabFrame;
+  held?: HeldFrame; heldLogged?: boolean; heldTicks?: number; heldStop?: () => void;
+}
 
-export type FrameVerdict = "taken" | "dropped" | "refused";
+export type FrameVerdict = "taken" | "dropped" | "held" | "refused";
+
+/** How a waiting picture looks at the viewport on its own: every 100 ms, for 3 s. */
+const HELD_CHECK_MS = 100;
+const HELD_CHECKS = 30;
+
+function realEvery(fn: () => void, ms: number): () => void {
+  const t = setInterval(fn, ms);
+  (t as { unref?: () => void }).unref?.();
+  return () => clearInterval(t);
+}
 
 export class EngineTabFrames implements TabFrames {
   readonly #readers = new Map<string, Set<Reader>>();
@@ -123,14 +142,24 @@ export class EngineTabFrames implements TabFrames {
     this.#log = deps.log ?? (() => {});
   }
 
+  /** The tab's record changed (its viewport may have): a picture waiting for the new size goes out now if it fits. */
+  viewportChanged(tab: string): void {
+    const s = this.#byTab.get(tab);
+    if (s !== undefined) this.#release(s);
+  }
+
   subscribe(tab: string, fn: (frame: TabFrame) => void, opts: { maxFps?: number } = {}): Unsubscribe {
-    const off = addReader(this.#readers, tab, fn, opts, this.#byTab.get(tab)?.latest, this.#now(), () => this.#stop(tab));
+    const have = this.#byTab.get(tab);
+    if (have !== undefined) this.#release(have);
+    const off = addReader(this.#readers, tab, fn, opts, have?.latest, this.#now(), () => this.#stop(tab));
     if (!this.#byTab.has(tab)) this.#start(tab);
     return off;
   }
 
   latest(tab: string): TabFrame | undefined {
-    return this.#byTab.get(tab)?.latest;
+    const s = this.#byTab.get(tab);
+    if (s !== undefined) this.#release(s);
+    return s?.latest;
   }
 
   /** `host.tab.frame`: one frame from `conn`. */
@@ -144,14 +173,66 @@ export class EngineTabFrames implements TabFrames {
     if (format === undefined || format !== frame.format) return "refused";
     const size = imageDimensions(bytes);
     if (size === undefined || size.width !== frame.width || size.height !== frame.height) return "refused";
-    if (size.width > s.width || size.height > s.height) { this.#log(`[host] a tab's picture refused: ${size.width}x${size.height} over its stream's ${s.width}x${s.height}`); return "refused"; }
+    if (size.width > PICTURE_MAX_WIDTH || size.height > PICTURE_MAX_HEIGHT) { this.#log(`[host] a tab's picture refused: ${size.width}x${size.height} over its stream's ${s.width}x${s.height}`); return "refused"; }
+    this.#follow(s);
+    if (size.width > s.width || size.height > s.height) {
+      // The panel's size may not have reached the record yet: this picture waits for it (the newest only).
+      this.#hold(s, { format, width: size.width, height: size.height, data: frame.data, at: frame.at });
+      return "held";
+    }
+    this.#unhold(s);
     const now = this.#now();
     if (now - s.lastAccepted < 1000 / PICTURE_MAX_FPS) return "dropped";
+    this.#give(s, { format, width: size.width, height: size.height, data: frame.data, at: frame.at }, now);
+    return "taken";
+  }
+
+  /** The stream's size is the tab's viewport now, at most the picture limits. */
+  #follow(s: TabStream): void {
+    const vp = this.deps.viewport(s.tab) ?? { width: PICTURE_MAX_WIDTH, height: PICTURE_MAX_HEIGHT };
+    s.width = Math.min(vp.width, PICTURE_MAX_WIDTH);
+    s.height = Math.min(vp.height, PICTURE_MAX_HEIGHT);
+  }
+
+  #give(s: TabStream, p: HeldFrame, now: number): void {
     s.lastAccepted = now;
-    const f: TabFrame = { tab: s.tab, seq: ++s.seq, format, width: size.width, height: size.height, data: frame.data, at: frame.at };
+    const f: TabFrame = { tab: s.tab, seq: ++s.seq, format: p.format, width: p.width, height: p.height, data: p.data, at: p.at };
     s.latest = f;
     deliver(this.#readers.get(s.tab), f, now);
-    return "taken";
+  }
+
+  #hold(s: TabStream, p: HeldFrame): void {
+    s.held = p;
+    if (s.heldLogged !== true) { s.heldLogged = true; this.#log(`[host] a tab's picture held: ${p.width}x${p.height} over its viewport's ${s.width}x${s.height}`); }
+    s.heldTicks = 0;
+    if (s.heldStop === undefined) s.heldStop = (this.deps.every ?? realEvery)(() => this.#heldTick(s), HELD_CHECK_MS);
+  }
+
+  #unhold(s: TabStream): void {
+    s.held = undefined;
+    s.heldTicks = undefined;
+    const stop = s.heldStop;
+    s.heldStop = undefined;
+    stop?.();
+  }
+
+  #heldTick(s: TabStream): void {
+    this.#release(s);
+    if (s.held === undefined) return;
+    s.heldTicks = (s.heldTicks ?? 0) + 1;
+    // The viewport did not reach it in time: it is dropped, not kept for a later size.
+    if (s.heldTicks >= HELD_CHECKS) this.#unhold(s);
+  }
+
+  /** A waiting picture goes to the readers once the viewport has reached its size. */
+  #release(s: TabStream): void {
+    const p = s.held;
+    if (p === undefined) return;
+    this.#follow(s);
+    if (p.width > s.width || p.height > s.height) return;
+    this.#unhold(s);
+    this.#give(s, p, this.#now());
+    this.#log(`[host] a tab's held picture delivered (${p.width}x${p.height})`);
   }
 
   /** The owner's connection closed: every stream it ran ends (readers keep their subscription and get frames again
@@ -159,6 +240,7 @@ export class EngineTabFrames implements TabFrames {
   ownerGone(connId: number): void {
     for (const s of [...this.#streams.values()]) {
       if (s.owner !== connId) continue;
+      this.#unhold(s);
       this.#streams.delete(s.id);
       this.#byTab.delete(s.tab);
     }
@@ -198,6 +280,7 @@ export class EngineTabFrames implements TabFrames {
     if (s === undefined) return;
     this.#byTab.delete(tab);
     this.#streams.delete(s.id);
+    this.#unhold(s);
     const owner = this.deps.connections().find((c) => c.connId === s.owner);
     if (owner !== undefined) {
       this.deps.ask(owner, "app.tab.command", { id: tab, command: { kind: "stream", stream: s.id, on: false } }, 30_000).catch(() => undefined);
