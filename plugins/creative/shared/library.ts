@@ -1,7 +1,7 @@
 // The Photo library panel's editor (LightCraft), apart from the document editors in apps.ts: a library holds many photos and has no
 // "open document", no save in place and no unsaved dot. Photos are ADDED (a copy inside the library), and what leaves it is an
 // EXPORT to a new file. The panel's title is a plain word; the editor's own name appears only in the credit line and the notices.
-import { baseName, extOf, samePath } from "./apps";
+import { baseName, extOf } from "./apps";
 
 export const LIBRARY = {
   /** The editor's own id: its download's name, its global (`window.lightcraft`) and its events' prefix. Also the channel's `app`. */
@@ -54,12 +54,6 @@ export function exportFormat(path: string): { ext: (typeof LIBRARY_EXPORTS)[numb
 
 /** What an export to a name that is already a file says: Export writes a new file, never over the photo the library took in. */
 export const exportExists = (name: string): string => `Export writes a new file, never over an existing one (the photo the library took in included): ${name} already exists. Choose another name.`;
-
-/** Whether an export's path is one of the photos the library took in (the sources the host half knows), as the tree compares paths. */
-export const isSource = (path: string, sources: Iterable<string>): boolean => {
-  for (const s of sources) if (samePath(path, s)) return true;
-  return false;
-};
 
 /** What an image file's first bytes say it is ("" when none of the types known here). */
 export function magicOf(b: Uint8Array): "jpg" | "png" | "webp" | "tif" | "zip" | "" {

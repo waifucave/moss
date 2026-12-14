@@ -36,6 +36,9 @@ export interface LightLike {
   onChange(fn: () => void): () => void;
 }
 
+/** The editor's own restore question was answered no (or it asked for no file): nothing started. */
+export class RestoreNotStarted extends Error {}
+
 const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 400);
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -99,7 +102,7 @@ export class StandIns {
   arm(bytes: Uint8Array, o: { answerConfirm: boolean; name?: string }): void {
     if (this.#armed !== undefined) throw new Error("a restore is already armed");
     this.#armed = { answerConfirm: o.answerConfirm, name: o.name ?? "library-backup.zip", bytes, confirmed: false };
-    this.#timer = setTimeout(() => this.disarm(), this.o.armedMs ?? 300_000);
+    this.#timer = setTimeout(() => this.disarm(), this.o.armedMs ?? 30_000);
   }
 
   disarm(): void {
@@ -432,7 +435,14 @@ export class LightEditor implements LightLike {
       throw e;
     }
     // Both stand-ins let go with no file handed over: the editor's question was answered no (the person's own press), so nothing started.
-    if (!s.armed && s.used.pick === picked) throw new Error("the editor did not start the restore (its question was answered no)");
+    if (!s.armed && s.used.pick === picked) throw new RestoreNotStarted("the editor did not start the restore (its question was answered no)");
+    // Its question was answered but no file input came (it asks for one right after): let both stand-ins go.
+    const until = Date.now() + 10_000;
+    while (s.armed && Date.now() < until) await sleep(50);
+    if (s.armed) {
+      s.disarm();
+      throw new Error("the editor asked its question but never asked for the backup file");
+    }
   }
 }
 

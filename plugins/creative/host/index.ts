@@ -24,9 +24,8 @@ import { runTool, TOOLS } from "./tools";
 let api: HostPluginApi | undefined;
 let accepting: ChannelAcceptHandle | undefined;
 let frames: Frames | undefined;
-/** The Photo library's backup in the plugin's data folder, the photos it was handed from files (for the bot's answers), and photos waiting for its panel. */
+/** The Photo library's backup in the plugin's data folder, and photos waiting for its panel. */
 let store = new BackupStore(undefined);
-const sources = new Set<string>();
 const waiting: { name: string; path: string; bytes: Uint8Array }[] = [];
 
 const filesOf = (a: HostPluginApi | undefined): FileCalls => {
@@ -107,7 +106,6 @@ export const ui = {
     if (typeof a.path !== "string" || a.path === "") throw new Error("addPhoto needs a path");
     if (!isAddable(a.path).ok) throw new Error(`${baseName(a.path)}: Photo library takes .jpg, .png, .webp, .tif and RAW photos`);
     const bytes = await readWhole(filesOf(api), a.path);
-    sources.add(a.path);
     try {
       const frame = await readyLibrary({ frames: ready() });
       await frame.channel.request({ op: "lib-add", name: baseName(a.path) }, bytes, { timeoutMs: 120_000 });
@@ -154,6 +152,6 @@ export const mcp = {
       name: "creative",
       version: "1.0.0",
       tools: TOOLS,
-      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), downloads: a.downloads, photo: photoOf(a), library: { store, sources, confirm: (text) => a.confirm(text) } }, name, args),
+      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), downloads: a.downloads, photo: photoOf(a), library: { store, confirm: (text) => a.confirm(text) } }, name, args),
     }),
 };

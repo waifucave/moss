@@ -252,7 +252,8 @@ describe("a restore at open", () => {
     // The document is not reloaded in this test, so the wait for the editor's reload runs out and it is said; the flag is let go with it.
     expect(w.ctl.view.library.restore).toBe("failed");
     expect(w.ctl.view.library.restoreError).toContain("the editor did not reload after the restore");
-    expect(w.guard.has(GUARD_KEY)).toBe(false);
+    // The reload that comes late is still the restored library: the flag stays for it.
+    expect(w.guard.get(GUARD_KEY)).toBe("late");
   });
 
   test("after the editor's reload the library is the person's: the guard is cleared, nothing is restored again, and writes are allowed", async () => {
@@ -345,6 +346,8 @@ describe("a failed restore holds the kept backup, durably", () => {
   test("the store refuses a write while it is held and writes again when the hold ends", async () => {
     const dir = tmpDir();
     const store = new BackupStore(dir);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, BACKUP_FILE), padZip(30));
     await store.hold(true);
     await expect(store.begin(20)).rejects.toThrow("held until the library is restored again");
     expect((await store.info()).held).toBe(true);
@@ -406,7 +409,8 @@ describe("a failed restore holds the kept backup, durably", () => {
     light.failRestore = "no";
     const w = await libraryWorld({ dir, light, debounceMs: 20 });
     expect(await w.store.held()).toBe(true);
-    light.failRestore = "the editor did not start the restore (its question was answered no)";
+    light.failRestore = undefined;
+    light.noAnswer = true;
     w.picks.open = { grants: [{ token: "t", name: "mine.zip", kind: "file", access: "read" }] };
     const real = globalThis.fetch;
     (globalThis as { fetch: unknown }).fetch = async () => new Response(fakeZip([{ id: 1, fileName: "x.jpg" }], 20) as unknown as BodyInit);
@@ -416,12 +420,110 @@ describe("a failed restore holds the kept backup, durably", () => {
       globalThis.fetch = real;
     }
     expect(light.restores.at(-1)!.answerConfirm).toBe(false);
-    expect(w.ctl.view.note).toMatchObject({ error: true });
-    expect(w.ctl.view.note?.text).toContain("answered no");
+    expect(w.ctl.view.note).toEqual({ text: "Not restored: you answered no, so nothing was changed." });
     expect(await w.store.held()).toBe(true);
+    expect(w.guard.has(GUARD_KEY)).toBe(false);
     light.changed();
     await sleep(250);
     expect(light.backups).toBe(0);
+  });
+});
+
+describe("holds, late reloads, a no, and two writers", () => {
+  const keepIn = (dir: string) => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, BACKUP_FILE), fakeZip([{ id: 1, fileName: "kept.jpg" }], 80));
+  };
+
+  test("a reload that comes after the wait ran out ends with the library confirmed, the hold lifted and writes allowed", async () => {
+    const dir = tmpDir();
+    keepIn(dir);
+    const guard = new Map<string, string>();
+    const w1 = await libraryWorld({ dir, light: new FakeLight({ created: true }), guard });
+    expect(w1.ctl.view.library.restore).toBe("failed");
+    expect(await w1.store.held()).toBe(true);
+    expect(guard.get(GUARD_KEY)).toBe("late");
+    w1.ctl.dispose();
+    // The reload arrives late: not a new library, and the flag the restore left.
+    const after = new FakeLight({ photos: [{ id: 1, fileName: "kept.jpg" }], created: false });
+    const w2 = await libraryWorld({ dir, light: after, guard, debounceMs: 20 });
+    expect(await w2.store.held()).toBe(false);
+    expect(w2.ctl.view.library.restore).toBe("none");
+    after.changed();
+    await sleep(250);
+    expect(w2.ctl.view.library.backup).toBe("saved");
+    expect(guard.has(GUARD_KEY)).toBe(false);
+  });
+
+  test("a failed restore holds only a backup that is kept; a hold with no backup behind it holds nothing and ends", async () => {
+    const dir = tmpDir();
+    const store = new BackupStore(dir);
+    await store.hold(true);
+    expect(await store.held()).toBe(false);
+    // A restore that fails with no backup file (the kept one was removed) leaves no hold, and the library is backed up again.
+    const light = new FakeLight({ created: true });
+    light.failRestore = "x";
+    const w = await libraryWorld({ dir, light, debounceMs: 20 });
+    expect(light.restores).toHaveLength(0);
+    expect(await w.store.held()).toBe(false);
+    expect(w.ctl.view.library.restore).toBe("none");
+    light.changed();
+    await sleep(250);
+    expect(w.ctl.view.library.backup).toBe("saved");
+    // A stale hold mark with no backup is let go by the store.
+    const dir2 = tmpDir();
+    mkdirSync(dir2, { recursive: true });
+    writeFileSync(join(dir2, "library-held.json"), "{}");
+    const s2 = new BackupStore(dir2);
+    await s2.begin(20);
+    await s2.piece(0, padZip(20));
+    expect((await s2.end()).bytes).toBe(20);
+  });
+
+  test("the editor's question answered no is no failure: no problem text, the status says none, and a hold stays as it was", async () => {
+    const light = new FakeLight({ created: false });
+    const w = await libraryWorld({ light });
+    light.noAnswer = true;
+    w.picks.open = { grants: [{ token: "t", name: "mine.zip", kind: "file", access: "read" }] };
+    const real = globalThis.fetch;
+    (globalThis as { fetch: unknown }).fetch = async () => new Response(fakeZip([{ id: 1, fileName: "x.jpg" }], 20) as unknown as BodyInit);
+    try {
+      await w.ctl.restorePicked();
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(w.ctl.view.library.restore).toBe("none");
+    expect(w.ctl.view.library.restoreError).toBeUndefined();
+    expect(w.ctl.view.note).toEqual({ text: "Not restored: you answered no, so nothing was changed." });
+    expect((await w.tool("LibraryStatus", {})).text).not.toContain("FAILED");
+  });
+
+  test("the panel's Export… and Back up… never write over a file that exists", async () => {
+    const light = new FakeLight({ created: false });
+    const w = await libraryWorld({ light, existing: new Set(["grant-old"]) });
+    w.picks.save = { grants: [{ token: "grant-old", name: "Cat-export.jpg", kind: "file", access: "write" }] };
+    await w.ctl.exportShown();
+    expect(w.ctl.view.note).toEqual({ text: "Export writes a new file, never over an existing one (the photo the library took in included): Cat-export.jpg already exists. Choose another name.", error: true });
+    expect(w.fs.store.size).toBe(0);
+    w.picks.save = { grants: [{ token: "grant-old", name: "all.zip", kind: "file", access: "write" }] };
+    await w.ctl.backupTo();
+    expect(w.ctl.view.note).toEqual({ text: "all.zip already exists: a backup is written to a new file. Choose another name.", error: true });
+    expect(light.backups).toBe(0);
+  });
+
+  test("a second panel writing the backup is told one is being written, which is no failure", async () => {
+    const dir = tmpDir();
+    const store = new BackupStore(dir);
+    await store.begin(20);
+    await store.piece(0, padZip(10));
+    await expect(store.begin(20)).rejects.toThrow("a backup is already being written");
+    const w = await libraryWorld({ dir, light: new FakeLight({ created: false }), debounceMs: 20 });
+    // The store of the world is its own; a panel meeting that refusal is not failed.
+    await w.store.begin(20);
+    await w.store.piece(0, padZip(10));
+    await w.ctl.writeBackup();
+    expect(w.ctl.view.library.backup).not.toBe("failed");
+    expect(w.ctl.view.note?.error).not.toBe(true);
   });
 });
 
@@ -445,7 +547,6 @@ describe("the bot's tools", () => {
     const added = await w.tool("LibraryAdd", { path: "home/me/Cat.jpg" });
     expect(added.error).toBe(false);
     expect(added.text).toBe("Added Cat.jpg to the library as photo 100; the library holds 25 photos. The file on disk is unchanged.");
-    expect(w.sources.has("home/me/Cat.jpg")).toBe(true);
     expect(w.fs.store.get("home/me/Cat.jpg")).toEqual(files["home/me/Cat.jpg"]!);
     const list = await w.tool("LibraryList", { search: "cat" });
     expect(list.text).toBe("1 of 25 photos matching \"cat\":\n100 Cat.jpg 640x480");

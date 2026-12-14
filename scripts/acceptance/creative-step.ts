@@ -49,6 +49,7 @@ export const JSON_SENTENCE = "a .json is opened read-only; save as .figcraft";
 export const FIG_SENTENCE = "a .fig is opened as a copy; save as .figcraft, or export a .fig under another name";
 
 export const PLUGIN_ID = "creative";
+export const SKIPPED_NO_APP = "creative: this run does not own its app (no restartApp: only a unit's own window can quit and start it again), so the restart rows prove nothing here";
 export const SKIPPED_OFF_GITHUB = "creative: runs on GitHub's runners only (the engine downloads the editors)";
 /** The file the unit's app reads its file pickers' answers from, in the run's folder (run.ts sets MOSS_TEST_PICK_FILES). */
 export const UNIT_FILE_PICKS = "unit-files.pick";
@@ -996,7 +997,7 @@ const lib: LibState = {};
 
 const libStatus = async (ctx: ExampleCtx): Promise<string> => (await tool(ctx, "LibraryStatus", {})).text;
 const photoCount = (status: string): number | undefined => {
-  const m = /, (\d+) photos/.exec(status);
+  const m = /^panel[^\n]*, (\d+) photos/m.exec(status);
   return m === null ? undefined : Number(m[1]);
 };
 
@@ -1123,7 +1124,7 @@ export async function creativeLibraryExportStep(ctx: ExampleCtx): Promise<string
     if (!over.isError || !over.text.startsWith(NOT_OVER)) fail(`an export over the source photo: ${over.text.slice(0, 200)}`);
     if (!same(bytesOf(join(folder, LIB_JPG)), before)) fail("the photo changed though the export was refused");
     const avif = await tool(ctx, "LibraryExport", { id, path: await treePath(ctx, "Library-out.avif") }, true);
-    if (!avif.isError) fail(`an .avif export wasn't refused: ${avif.text.slice(0, 200)}`);
+    if (!avif.isError || !/exports \.jpg, \.png, \.tif or \.webp files; Library-out\.avif isn't one/.test(avif.text)) fail(`an .avif export wasn't refused in plain words: ${avif.text.slice(0, 200)}`);
     if (existsSync(join(folder, "Library-out.avif"))) fail("an .avif file was written");
     return `creative ${osName()}: exports written to new paths and told by their first bytes (${seen.join(", ")}); an export over ${LIB_JPG} was refused with "${over.text.slice(0, 70)}…" and the photo is byte-identical; an .avif was refused`;
   })();
@@ -1188,6 +1189,7 @@ export async function creativeLibraryBackupStep(ctx: ExampleCtx): Promise<string
 /** Row 6: an app restart, the library comes back from its kept backup. */
 export async function creativeLibraryRestartStep(ctx: ExampleCtx): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (ctx.restartApp === undefined) { console.error(SKIPPED_NO_APP); return SKIPPED_NO_APP; }
   return guard("library-restart", async () => {
     need();
     const session = run.session ?? fail("no coding session");
@@ -1225,6 +1227,7 @@ export async function creativeLibraryRestartStep(ctx: ExampleCtx): Promise<strin
 /** Row 7: a kept backup that is not a zip: said plainly, the file untouched. */
 export async function creativeLibraryBrokenStep(ctx: ExampleCtx): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (ctx.restartApp === undefined) { console.error(SKIPPED_NO_APP); return SKIPPED_NO_APP; }
   return guard("library-broken", async () => {
     need();
     const session = run.session ?? fail("no coding session");

@@ -14,7 +14,7 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : String
 
 /** The library's backup in a folder: one file, replaced only by a whole new one. */
 export class BackupStore {
-  #active?: { total: number; photos?: number; written: number; tmp: string };
+  #active?: { total: number; photos?: number; written: number; tmp: string; since: number };
 
   constructor(readonly dir: string | undefined, readonly now: () => number = Date.now) {}
 
@@ -26,12 +26,19 @@ export class BackupStore {
   /** Whether a failed restore holds the kept backup (it survives a close of the panel and a restart of the app). */
   async held(): Promise<boolean> {
     if (this.dir === undefined) return false;
-    return (await stat(join(this.dir, HELD_FILE)).catch(() => null)) !== null;
+    if ((await stat(join(this.dir, HELD_FILE)).catch(() => null)) === null) return false;
+    // A hold keeps a backup: with none behind it there is nothing to hold, and the stale mark is let go.
+    if ((await stat(join(this.dir, BACKUP_FILE)).catch(() => null)) === null) {
+      await rm(join(this.dir, HELD_FILE), { force: true }).catch(() => undefined);
+      return false;
+    }
+    return true;
   }
 
   async hold(on: boolean): Promise<void> {
     const dir = this.#need();
     if (on) {
+      if ((await stat(join(dir, BACKUP_FILE)).catch(() => null)) === null) return;
       await mkdir(dir, { recursive: true });
       await writeFile(join(dir, HELD_FILE), JSON.stringify({ since: this.now() }));
     } else await rm(join(dir, HELD_FILE), { force: true });
@@ -41,10 +48,12 @@ export class BackupStore {
     const dir = this.#need();
     if (await this.held()) throw new Error("the kept backup is held until the library is restored again: nothing is written over it");
     if (!Number.isSafeInteger(total) || total < 1) throw new Error("the backup is empty");
+    // One backup is written at a time: a second panel is told so (it tries again), unless the first has gone quiet for a minute.
+    if (this.#active !== undefined && this.now() - this.#active.since < 60_000) throw new Error("a backup is already being written");
     await mkdir(dir, { recursive: true });
     const tmp = join(dir, `${BACKUP_FILE}.part`);
     await writeFile(tmp, new Uint8Array());
-    this.#active = { total, ...(photos !== undefined ? { photos } : {}), written: 0, tmp };
+    this.#active = { total, ...(photos !== undefined ? { photos } : {}), written: 0, tmp, since: this.now() };
   }
 
   /** A piece lands at its offset, which is exactly what has been written so far (whole and in order), and the first one starts a zip. */
@@ -57,6 +66,7 @@ export class BackupStore {
       if (a.written + bytes.length > a.total) throw new Error("the pieces are more than the backup's size");
       await appendFile(a.tmp, bytes);
       a.written += bytes.length;
+      a.since = this.now();
     } catch (e) {
       await this.abort();
       throw e;
@@ -221,14 +231,13 @@ export async function libraryStatus(d: LibraryDeps): Promise<string> {
   return lines.join("\n");
 }
 
-export async function libraryAdd(d: LibraryDeps, args: Record<string, unknown>, sources: Set<string>): Promise<string> {
+export async function libraryAdd(d: LibraryDeps, args: Record<string, unknown>): Promise<string> {
   const path = typeof args.path === "string" && args.path !== "" ? args.path : refuse("LibraryAdd needs a path");
   const kind = isAddable(path);
   if (!kind.ok) refuse(`${baseName(path)}: Photo library takes .jpg, .png, .webp, .tif and RAW photos, not .${extOf(path) || "(no extension)"} files`);
   const frame = await readyLibrary(d);
   const bytes = await readWhole(d.files, path);
   const r = await ask(d, frame, { op: "lib-add", name: baseName(path) }, bytes);
-  sources.add(path);
   const p = r.msg?.photo as { id?: number; fileName?: string } | undefined;
   return `Added ${baseName(path)} to the library as photo ${p?.id ?? "?"}; the library holds ${r.msg?.total ?? "?"} photos. The file on disk is unchanged.${kind.ok && kind.raw ? ` ${RAW_NOTE}` : ""}`;
 }

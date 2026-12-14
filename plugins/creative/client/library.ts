@@ -13,7 +13,7 @@ import { baseName, extOf } from "../shared/apps";
 import { BACKUP_DEBOUNCE_MS, BACKUP_PIECE, backupFailed, exportExists, exportFormat, HELD_NOTE, isAddable, LIBRARY, LIBRARY_EXPORTS, LIBRARY_OPENS, LIBRARY_RAW, looksLikeExport, magicOf, restoreFailed, type BackupInfo, type LibraryState } from "../shared/library";
 import { CHANNEL, WHO_EVENT, type PanelState, type ToPanel } from "../shared/wire";
 import { glueLoaderOf } from "./editor";
-import type { LightLike } from "./light";
+import { RestoreNotStarted, type LightLike } from "./light";
 
 export interface LibraryView {
   /** "checking": the download's status has not answered yet (what the panel shows is the same as for a start, never the button). */
@@ -52,6 +52,8 @@ export interface LibraryOptions {
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 300);
 export const GUARD_KEY = "photo-library:restore-at-open";
+/** The restore at open was started but the editor's reload did not come in time: if it comes later the document after it is the restored one. */
+class LateReload extends Error {}
 const IMAGE_FILTER = { name: "Photos", extensions: [...LIBRARY_OPENS, ...LIBRARY_RAW] };
 
 export class LibraryController {
@@ -277,18 +279,28 @@ export class LibraryController {
 
   async #restoreAtOpen(): Promise<void> {
     const guard = this.#o.guard ?? (typeof sessionStorage === "undefined" ? undefined : sessionStorage);
+    let kept = false;
     try {
       await this.#waitChannel();
       await this.#visible();
-      const { held, backup } = await this.#info();
+      const info = await this.#info();
+      const backup = info.backup;
+      kept = backup !== undefined;
+      // A hold with no backup behind it holds nothing.
+      let held = info.held;
+      if (held && backup === undefined) {
+        await this.#hold(false);
+        held = false;
+      }
       if (backup !== undefined) this.#lib({ backup: held ? "held" : "saved", backupBytes: backup.bytes, backupAt: backup.at });
       const fresh = backup !== undefined && (await this.#o.editor.isNew());
       const flag = guard?.getItem(GUARD_KEY) ?? null;
       guard?.removeItem(GUARD_KEY);
-      if (flag === "1" && fresh) {
-        // The document after a restore at open: the editor still made a new library, so the restore did not take (and none is tried again).
+      // The document after a restore at open, in time or late, is flagged: it is the restored library when the editor didn't just make it.
+      const took = flag === "1" || flag === "late";
+      if (took && fresh) {
         throw new Error("the editor still made a new library after the restore");
-      } else if (fresh && backup !== undefined && flag !== "1") {
+      } else if (fresh && backup !== undefined && !took) {
         // A library the editor just made, with a backup kept: it is brought back, whether or not an earlier try failed (a held backup is retried).
         this.#lib({ restore: "running" });
         this.#update({ busy: "Bringing your library back…" });
@@ -296,10 +308,12 @@ export class LibraryController {
         if (magicOf(bytes) !== "zip") throw new Error("the kept backup isn't a zip file");
         guard?.setItem(GUARD_KEY, "1");
         await this.#o.editor.restore(bytes, { answerConfirm: true });
-        // The editor reloads this frame; nothing goes on from here but the wait.
-        await new Promise((r) => setTimeout(r, this.#o.reloadWaitMs ?? 30_000));
-        throw new Error("the editor did not reload after the restore");
-      } else if (held && !(flag === "1" || flag === "manual")) {
+        // The editor reloads this frame; nothing goes on from here but the wait (longer for a bigger library).
+        await new Promise((r) => setTimeout(r, this.#o.reloadWaitMs ?? 60_000 + Math.ceil(backup.bytes / 20_000_000) * 1_000));
+        // A reload that comes after this finds the flag and is the restored library: the flag stays.
+        guard?.setItem(GUARD_KEY, "late");
+        throw new LateReload("the editor did not reload after the restore in time");
+      } else if (held && !(took || flag === "manual")) {
         // An earlier restore failed and this library is not the backed-up one: the hold stays until a restore is confirmed.
         throw new Error("an earlier restore did not work, and this library is not the one that was backed up");
       }
@@ -308,9 +322,10 @@ export class LibraryController {
       this.#mayWrite = true;
       this.#lib({ restore: "none", ...(held ? { backup: "saved" as const } : {}) });
     } catch (e) {
-      guard?.removeItem(GUARD_KEY);
+      if (!(e instanceof LateReload)) guard?.removeItem(GUARD_KEY);
       const why = restoreFailed(message(e));
-      await this.#hold(true);
+      // The backup is held only when there is one to keep (nothing is held over a file that isn't there).
+      if (kept) await this.#hold(true);
       this.#lib({ restore: "failed", restoreError: why, backup: this.view.library.backup === "none" ? "none" : "held" });
       this.#update({ note: { text: `${why} ${HELD_NOTE}`, error: true } });
     } finally {
@@ -369,9 +384,15 @@ export class LibraryController {
       await ch.request({ op: "backup-end" });
       this.#lib({ backup: "saved", backupBytes: bytes.length, backupAt: (this.#o.now ?? Date.now)() });
     } catch (e) {
-      const text = backupFailed(message(e));
-      this.#lib({ backup: "failed", backupError: text });
-      this.#update({ note: { text, error: true } });
+      if (/already being written/.test(message(e))) {
+        // Another panel is writing the backup: this one tries again after its quiet time, and says nothing failed.
+        this.#lib({ backup: was.backup === "writing" ? "saved" : was.backup });
+        this.#again = true;
+      } else {
+        const text = backupFailed(message(e));
+        this.#lib({ backup: "failed", backupError: text });
+        this.#update({ note: { text, error: true } });
+      }
     } finally {
       this.#writing = false;
       if (this.#again) this.changed();
@@ -417,18 +438,20 @@ export class LibraryController {
     }
   }
 
-  /** A restore the person asked for or a bot's (after its card): the same editor restore; the frame reloads after it. */
+  /** A restore the person asked for or a bot's (after its card): the same editor restore; the frame reloads after it. The editor's
+   *  question answered no is no failure: nothing started, and the state is as it was. */
   async #restoreFrom(bytes: Uint8Array, answerConfirm: boolean): Promise<void> {
+    const before = this.view.library.restore;
     this.#lib({ restore: "running" });
     const guard = this.#o.guard ?? (typeof sessionStorage === "undefined" ? undefined : sessionStorage);
     try {
-      // Whether the restore really happened is for the document after the reload to say (the person may answer no to the editor's own
-      // question): this flag only tells it a restore was tried.
+      // Whether the restore really happened is for the document after the reload to say: this flag only tells it a restore was tried.
       guard?.setItem(GUARD_KEY, "manual");
       await this.#o.editor.restore(bytes, { answerConfirm });
     } catch (e) {
       guard?.removeItem(GUARD_KEY);
-      this.#lib({ restore: "failed", restoreError: restoreFailed(message(e)) });
+      if (e instanceof RestoreNotStarted) this.#lib({ restore: before ?? "none" });
+      else this.#lib({ restore: "failed", restoreError: restoreFailed(message(e)) });
       throw e;
     }
   }
@@ -479,8 +502,7 @@ export class LibraryController {
     if ("refused" in f) return no(f.refused);
     try {
       this.#update({ busy: "Exporting…" });
-      const st = files.stat === undefined ? null : await files.stat(g.token).catch(() => null);
-      if (st !== null && st.type === "file" && st.size > 0) return no(exportExists(g.name));
+      if (await this.#exists(g.token)) return no(exportExists(g.name));
       const bytes = await this.#serial(() => this.#o.editor.exportPhoto(active.id as number, f.ext));
       if (!looksLikeExport(f.ext, bytes)) throw new Error(`the editor's file isn't a .${f.ext} file, so nothing was written`);
       await this.#write(g.token, bytes);
@@ -490,6 +512,15 @@ export class LibraryController {
     } finally {
       this.#update({ busy: undefined });
     }
+  }
+
+  /** Whether a picked file already holds something: an export and a backup go to a NEW file only (the picker's own question about
+   *  replacing is the person's, but the library's files are never written over). */
+  async #exists(token: string): Promise<boolean> {
+    const stat = this.#o.api.files?.stat;
+    if (stat === undefined) return false;
+    const st = await stat.call(this.#o.api.files, token).catch(() => null);
+    return st !== null && st.type === "file" && st.size > 0;
   }
 
   async #write(token: string, bytes: Uint8Array): Promise<void> {
@@ -508,6 +539,7 @@ export class LibraryController {
     if (extOf(g.name) !== "zip") return no("A backup is a .zip file: choose a name ending in .zip");
     try {
       this.#update({ busy: "Backing up…" });
+      if (await this.#exists(g.token)) return no(`${g.name} already exists: a backup is written to a new file. Choose another name.`);
       const bytes = await this.#serial(() => this.#o.editor.backup());
       await this.#write(g.token, bytes);
       this.#update({ note: { text: `Backed up to ${g.name}.` } });
@@ -533,7 +565,7 @@ export class LibraryController {
       if (magicOf(bytes) !== "zip") throw new Error(`${g.name} isn't a backup zip`);
       await this.#restoreFrom(bytes, false);
     } catch (e) {
-      this.#update({ note: { text: `Not restored: ${message(e)}`, error: true } });
+      this.#update({ note: e instanceof RestoreNotStarted ? { text: "Not restored: you answered no, so nothing was changed." } : { text: `Not restored: ${message(e)}`, error: true } });
     } finally {
       this.#update({ busy: undefined });
     }

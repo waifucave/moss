@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LibraryController } from "../client/library";
-import type { LightLike, LightStatus, PhotoRow } from "../client/light";
+import { RestoreNotStarted, type LightLike, type LightStatus, type PhotoRow } from "../client/light";
 import { Frames } from "../host/frames";
 import { servePanel } from "../host/index";
 import { BackupStore } from "../host/library";
@@ -56,6 +56,8 @@ export class FakeLight implements LightLike {
   exposure = new Map<number, number>();
   failBackup?: string;
   failRestore?: string;
+  /** The editor's own question answered no. */
+  noAnswer = false;
   backupSize = 0;
   restores: { bytes: Uint8Array; answerConfirm: boolean }[] = [];
   backups = 0;
@@ -122,6 +124,7 @@ export class FakeLight implements LightLike {
   async restore(bytes: Uint8Array, o: { answerConfirm: boolean }): Promise<void> {
     this.log.push("restore");
     this.restores.push({ bytes, answerConfirm: o.answerConfirm });
+    if (this.noAnswer) throw new RestoreNotStarted("the editor did not start the restore (its question was answered no)");
     if (this.failRestore !== undefined) throw new Error(this.failRestore);
     this.list = photosOf(bytes);
     this.created = false;
@@ -136,7 +139,6 @@ export interface LibraryWorld {
   dir: string;
   fs: ReturnType<typeof disk>;
   guard: Map<string, string>;
-  sources: Set<string>;
   confirms: string[];
   answer: { confirm: boolean };
   picks: { save?: unknown; open?: unknown };
@@ -147,14 +149,13 @@ export interface LibraryWorld {
 
 export const live: LibraryController[] = [];
 
-export async function libraryWorld(o: { dir?: string; light?: FakeLight; files?: Record<string, Uint8Array>; debounceMs?: number; guard?: Map<string, string>; reloadWaitMs?: number; downloaded?: boolean; waitReady?: boolean } = {}): Promise<LibraryWorld> {
+export async function libraryWorld(o: { dir?: string; light?: FakeLight; files?: Record<string, Uint8Array>; debounceMs?: number; guard?: Map<string, string>; reloadWaitMs?: number; downloaded?: boolean; waitReady?: boolean; existing?: Set<string> } = {}): Promise<LibraryWorld> {
   const dir = o.dir ?? tmpDir();
   const light = o.light ?? new FakeLight();
   const streams = fakeStreams();
   const fs = disk(o.files ?? {});
   const frames = new Frames();
   const store = new BackupStore(dir);
-  const sources = new Set<string>();
   acceptChannels({ streams: streams.host }, "creative", (ch, meta) => {
     if (frames.add(ch, meta ?? ch.meta) !== undefined) servePanel(ch, () => fs, () => store);
   });
@@ -171,13 +172,13 @@ export async function libraryWorld(o: { dir?: string; light?: FakeLight; files?:
     },
     host: { call: async () => ({ ok: true }) as never, on: () => () => undefined },
     streams: streams.frame(),
-    files: fakeSdkFiles({ pickSave: async () => (picks.save ?? { cancelled: true }) as never, pickOpen: async () => (picks.open ?? { cancelled: true }) as never, url: (t) => `https://files.invalid/${t}` }),
+    files: fakeSdkFiles({ stat: (async (t: string) => (o.existing?.has(t) ? { path: t, type: "file", size: 5, modifiedAt: 0, executable: false } : null)) as never, pickSave: async () => (picks.save ?? { cancelled: true }) as never, pickOpen: async () => (picks.open ?? { cancelled: true }) as never, url: (t) => `https://files.invalid/${t}` }),
   });
   const ctl = new LibraryController({ api, editor: light, session: "s1", reconnectMs: 5, debounceMs: o.debounceMs ?? 40, reloadWaitMs: o.reloadWaitMs ?? 30, guard: { getItem: (k) => guard.get(k) ?? null, setItem: (k, v) => void guard.set(k, v), removeItem: (k) => void guard.delete(k) } });
   live.push(ctl);
   const confirms: string[] = [];
   const answer = { confirm: true };
-  const deps: ToolDeps = { frames, files: fs, downloads: { status: async () => ({ state: o.downloaded === false ? "absent" : "ready", size: 1 }) as never }, timeoutMs: 3_000, saveTimeoutMs: 3_000, library: { store, sources, confirm: async (t) => { confirms.push(t); return answer.confirm; } } };
+  const deps: ToolDeps = { frames, files: fs, downloads: { status: async () => ({ state: o.downloaded === false ? "absent" : "ready", size: 1 }) as never }, timeoutMs: 3_000, saveTimeoutMs: 3_000, library: { store, confirm: async (t) => { confirms.push(t); return answer.confirm; } } };
   const tool = async (name: string, args: Record<string, unknown>) => {
     const r = await runTool(deps, name, args);
     return { text: (r.content[0] as { text: string }).text, error: r.isError === true };
@@ -188,5 +189,5 @@ export async function libraryWorld(o: { dir?: string; light?: FakeLight; files?:
   };
   await ctl.init();
   if (o.waitReady !== false) await ready();
-  return { ctl, light, frames, store, dir, fs, guard, sources, confirms, answer, picks, tool, ready };
+  return { ctl, light, frames, store, dir, fs, guard, confirms, answer, picks, tool, ready };
 }

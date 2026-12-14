@@ -20,8 +20,8 @@ export interface ToolDeps {
   downloads: { status(name: string): Promise<DownloadStatus> };
   /** The Photo tools (photo.ts): PhotoCraft's command-line program, with no panel. */
   photo?: Photo;
-  /** The Photo library's tools (library.ts): its backup store, the photos' source paths, and the ordinary card that asks the person. */
-  library?: { store: BackupStore; sources: Set<string>; confirm?: (text: string) => Promise<boolean> };
+  /** The Photo library's tools (library.ts): its backup store and the ordinary card that asks the person. */
+  library?: { store: BackupStore; confirm?: (text: string) => Promise<boolean> };
   /** The relay's limit (tests shorten it). */
   timeoutMs?: number;
   /** The limit of a relayed save or copy, which takes longer than any other call (tests shorten it). */
@@ -188,7 +188,7 @@ export async function runTool(d: ToolDeps, name: string, raw: unknown): Promise<
       case "LibraryStatus":
         return text(await libraryStatus(libraryOf(d)));
       case "LibraryAdd":
-        return text(await libraryAdd(libraryOf(d), args, d.library!.sources));
+        return text(await libraryAdd(libraryOf(d), args));
       case "LibraryList":
         return text(await libraryList(libraryOf(d), args));
       case "LibraryInspect":
