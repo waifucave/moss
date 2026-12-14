@@ -74,6 +74,14 @@ enum LongRun {
         v.lock.lock(); let first = v.videoFrames; v.lock.unlock()
         if first < 5 { row("long", "can't run: no frames arrived"); _ = v.finish(); exit(1) }
 
+        // Its own bound. The child harness's Watchdog (480 s for the whole run) is never started in this mode, so it does not apply; this one
+        // ends the run, with a row, when the stream's minutes plus 300 s have passed.
+        let bound = Double(minutes) * 60 + 300
+        Thread {
+            sleep(UInt32(bound))
+            Harness.row("long", "can't finish: over its own bound of \(Int(bound)) s")
+            exit(1)
+        }.start()
         let pid = v.helperPid
         let fd = v.fromChild.fileHandleForReading.fileDescriptor
         let acc = Acc()
