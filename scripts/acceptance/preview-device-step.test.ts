@@ -82,15 +82,21 @@ describe("the preview-device unit's checks", () => {
     }
   });
 
-  test("the copy is the plugin's own files under another id, without installed packages or tests", () => {
+  test("the copy is the plugin built as the release builds it, under another id, with modules for its entries", async () => {
     const dir = mkdtempSync(join(tmpdir(), "preview-device-copy-"));
     try {
-      const at = buildCopy(dir);
+      const at = await buildCopy(dir);
       expect(JSON.parse(readFileSync(join(at, "moss.json"), "utf8")).id).toBe(COPY_ID);
+      const m = JSON.parse(readFileSync(join(at, "moss.json"), "utf8")) as { host: { entry: string }; client: { entry: string }; built?: boolean };
+      expect(m.host.entry).toEndWith(".js");
+      expect(m.client.entry).toEndWith(".js");
+      expect(m.built).toBeUndefined();
+      expect(existsSync(join(at, m.host.entry))).toBe(true);
+      expect(existsSync(join(at, m.client.entry))).toBe(true);
       expect(existsSync(join(at, "node_modules"))).toBe(false);
       expect(existsSync(join(at, "test"))).toBe(false);
-      expect(existsSync(join(at, "host", "index.ts"))).toBe(true);
-      expect(existsSync(join(at, "client", "index.tsx"))).toBe(true);
+      // the client carries the SDK's screen viewer inside it: nothing is left to resolve
+      expect(readFileSync(join(at, m.client.entry), "utf8")).not.toContain("@waifucave/moss-plugin-sdk/screen-viewer");
       expect(existsSync(join(at, "locales", "en.json"))).toBe(true);
       expect(existsSync(join(at, "assets", "icon.svg"))).toBe(true);
     } finally {

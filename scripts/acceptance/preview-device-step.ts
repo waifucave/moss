@@ -5,10 +5,11 @@
 // placed (its own stamp and log line, the folder's listing) and prints it as `ROW …` lines in the job's log.
 //
 // The plugin is bundled in a source run, and a bundled id is never installed over, so the row installs a copy of the folder under another
-// id and switches the bundled one off, as the conversation copy's row does. The copy is the same files (only its id differs).
+// id and switches the bundled one off, as the conversation copy's row does. The copy is the plugin built as the release builds it (a folder install
+// builds a client load-time and cannot reach the SDK's screen viewer from outside the checkout), with only its id changed.
 //
 // Later steps of this unit (a booted device, the stream, a tap) are further rows after these two, in the same shape.
-import { accessSync, constants, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { OUTSIDE_PROGRAM_LINE, downloadSizeWords } from "../../packages/plugin-sdk/src/manifest/validate";
 import { outsideProgramLabel } from "../../packages/plugin-sdk/src/manifest/servers";
@@ -16,6 +17,7 @@ import { downloadFolder, downloadNameFolder, DOWNLOAD_FILES, DOWNLOAD_STAMP } fr
 import { fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, toCodingSession } from "./ui-steps";
 import { notOnLinux } from "./not-on-linux";
+import { buildPluginForShipping, hostShipTarget } from "../../packages/core/src/registry/ship";
 
 export const PREVIEW_CARD_STEP = "preview-device: the preview plugin installs from its folder behind its OK card, which names xcrun and plutil and names baguette in one line (its download, size and host, the program it runs outside the sandbox and the process it keeps running), pressed in the window";
 export const PREVIEW_DOWNLOAD_STEP = "preview-device: the panel's \"Get the tool\" pressed, the engine fetches baguette from its pinned address, checks the pinned size and SHA-256 and unpacks it, and the program is in the unpacked folder and executable";
@@ -144,17 +146,17 @@ const run: Run = {};
 
 const row = (line: string): void => console.error(`ROW ${line.replace(/\s+/g, " ").slice(0, 1500)}`);
 
-/** Copies the plugin's tree under `dir` with its id changed: what a folder install takes (no installed packages, no tests, no tsconfig that reaches out of the folder). */
-export function buildCopy(dir: string, source = PLUGIN_DIR): string {
+/** The plugin built as MOSS's release builds a plugin (its client and host bundled into modules, so nothing needs the checkout's installed packages), written under
+ *  `dir` with its id changed: a built tree is what a folder install takes of a plugin whose client imports the SDK's screen viewer. */
+export async function buildCopy(dir: string, source = PLUGIN_DIR): Promise<string> {
+  const target = hostShipTarget() ?? fail(`no plugin build target for ${process.platform}-${process.arch}`);
   const to = join(dir, COPY_ID);
   rmSync(to, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
-  const skip = new Set(["node_modules", "test", "tsconfig.json", "bunfig.toml", "package.json", "README.md"]);
-  cpSync(source, to, { recursive: true, filter: (p) => !skip.has(p.slice(source.length + 1).split("/")[0] ?? "") });
+  await buildPluginForShipping(source, { target, out: to, dev: true });
   const m = JSON.parse(readFileSync(join(to, "moss.json"), "utf8")) as Record<string, unknown>;
   m.id = COPY_ID;
   writeFileSync(join(to, "moss.json"), `${JSON.stringify(m, null, 2)}\n`);
-  writeFileSync(join(to, "package.json"), "{\"type\":\"module\"}\n");
   return to;
 }
 
@@ -211,7 +213,7 @@ export async function previewCardStep(ctx: ExampleCtx): Promise<string> {
   const { rpc } = ctx;
   const manifest = readManifest();
   const want = expectedCard(manifest);
-  const folder = buildCopy(join(ctx.root, "preview-src"));
+  const folder = await buildCopy(join(ctx.root, "preview-src"));
   const installed = await rpc.request<{ id: string }>("plugin.install", { source: { from: "folder", path: folder } }, 90_000).catch((e: unknown) => fail(`plugin.install of the preview plugin failed: ${e instanceof Error ? e.message : String(e)}`));
   if (installed.id !== COPY_ID) fail(`the preview plugin installed as ${installed.id}, not ${COPY_ID}`);
   run.installed = true;
