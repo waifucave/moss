@@ -175,6 +175,7 @@ enum AuditRunner {
                 print("AUDIT STALE \(size ?? "default"): \(k.screen) :: \(k.element) matched nothing in this run")
             }
         }
+        var previousEnd = "no earlier screen"
         for (name, args) in screensByApp[bundleID] ?? [] {
             let app = XCUIApplication(bundleIdentifier: bundleID)
             // Still motion (as Reduce Motion asks, Debug builds only): the shimmering status line and a bot's face hold
@@ -185,7 +186,7 @@ enum AuditRunner {
             // if it still is not, launch once more and wait again, then say so plainly. What was read is printed.
             let launchStart = Date()
             var up = app.wait(for: .runningForeground, timeout: 30)
-            print("IW audit launch \(bundleID) \(name) \(size ?? "default"): foreground \(up) after \(String(format: "%.1f", Date().timeIntervalSince(launchStart))) s, state \(app.state.rawValue)")
+            print("IW audit launch \(bundleID) \(name) \(size ?? "default"): previous app \(previousEnd); foreground \(up) after \(String(format: "%.1f", Date().timeIntervalSince(launchStart))) s, state \(app.state.rawValue)")
             if !up {
                 app.launch()
                 up = app.wait(for: .runningForeground, timeout: 30)
@@ -261,7 +262,17 @@ enum AuditRunner {
                     print("AUDIT FLAKY \(name) \(size ?? "default"): \(element) (failed the first pass only)")
                 }
             }
-            app.terminate()
+            // Ending the app can be slow on a loaded runner (the simulator then reports "Failed to terminate"): that one call,
+            // and nothing else, sits in a non-strict expected failure. Then wait, bounded, for the process to be gone.
+            let terminateOptions = XCTExpectedFailure.Options()
+            terminateOptions.isStrict = false
+            XCTExpectFailure("the simulator can be slow to end the app on a loaded runner; the next launch waits for it", options: terminateOptions) {
+                app.terminate()
+            }
+            let endStart = Date()
+            let gone = app.wait(for: .notRunning, timeout: 30)
+            previousEnd = "gone \(gone) after \(String(format: "%.1f", Date().timeIntervalSince(endStart))) s, state \(app.state.rawValue)"
+            print("IW audit end \(bundleID) \(name) \(size ?? "default"): \(previousEnd)")
         }
     }
 }
