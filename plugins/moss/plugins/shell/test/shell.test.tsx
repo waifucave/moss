@@ -604,6 +604,19 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
   });
 
 
+  test("one press on a plugin panel's button, the moment it is offered after the tab switches to a coding session, opens the panel and it stays open", async () => {
+    await mount({ route: { route: "start", params: {} } }, [added("sheets", "sheets", "Sheets", { when: { session: "coding" } })]);
+    expect(toggles()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "go code" }));
+    // The first moment the button is there: pressed once, as a person (or the acceptance row) does.
+    const button = await waitFor(() => screen.getByRole("button", { name: /^Sheets$/ }));
+    fireEvent.click(button);
+    await act(() => settle(60));
+    expect(views()).toEqual(["sheets#sheets"]);
+    expect(screen.getByRole("button", { name: /^Sheets$/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(stubText("panel:sheets")).toContain('"session":"code-1"');
+  });
+
   test("two plugins' panels with one key are two panels: the ids are namespaced by plugin", async () => {
     await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] }, [added("one", "notes", "One notes"), added("two", "notes", "Two notes")]);
     expect(toggles()).toEqual(["Session", "Terminal", "One notes", "Two notes"]);
