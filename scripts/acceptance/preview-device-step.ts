@@ -144,7 +144,7 @@ export function readStamp(folder: string): { sha256?: string; size?: number; roo
 interface Run { codeId?: string; installed?: boolean; bundledOff?: boolean; failed?: string }
 const run: Run = {};
 
-const row = (line: string): void => console.error(`ROW ${line.replace(/\s+/g, " ").slice(0, 1500)}`);
+const row = (line: string): void => console.error(`ROW ${line.replace(/\s+/g, " ").slice(0, 3000)}`);
 
 /** The plugin built as MOSS's release builds a plugin (its client and host bundled into modules, so nothing needs the checkout's installed packages), written under
  *  `dir` with its id changed: a built tree is what a folder install takes of a plugin whose client imports the SDK's screen viewer. */
@@ -278,9 +278,13 @@ async function diagnose(ctx: ExampleCtx): Promise<string> {
   const docs = (await ctx.cdp.documents().catch(() => [])).map((d) => d.url.slice(0, 90)).join(" | ");
   const toggles: string[] = [];
   for (const d of await treeDocs(ctx.cdp)) toggles.push(String(await ctx.cdp.evaluate(d.session, "[...document.querySelectorAll('[data-own-panel],[data-view]')].map((e) => (e.getAttribute('data-own-panel') || 'view:' + e.getAttribute('data-view')) + '=' + (e.getAttribute('aria-pressed') || '')).join(',')").catch(() => "?")));
-  const plugin = async (id: string) => JSON.stringify(await ctx.rpc.request("plugin.get", { id }).catch((e: unknown) => String((e as Error).message ?? e))).slice(0, 260);
-  const lines = `${ctx.daemonLog?.() ?? ""}\n${ctx.appLog()}`.split("\n").filter((l) => l.includes(COPY_ID) || /preview/i.test(l)).slice(-14).map((l) => l.slice(0, 260));
-  return `documents: ${docs}; toggles: ${toggles.join(" // ")}; plugin ${COPY_ID}: ${await plugin(COPY_ID)}; plugin preview: ${await plugin("preview")}; lines naming it: ${lines.join(" ## ")}`;
+  const plugin = async (id: string) => {
+    const r = await ctx.rpc.request<{ plugin: { state?: string; enabled?: boolean; reason?: string } }>("plugin.get", { id }).catch((e: unknown): { plugin: { state?: string; enabled?: boolean; reason?: string } } => ({ plugin: { reason: String((e as Error).message ?? e) } }));
+    return `state=${r.plugin.state ?? "?"} enabled=${String(r.plugin.enabled)} reason=${(r.plugin.reason ?? "none").slice(0, 200)}`;
+  };
+  const panel = (await Promise.all((await layerDocs(ctx.cdp, COPY_ID)).map((d) => ctx.cdp.evaluate(d.session, "(document.body ? document.body.innerHTML : '').replace(/\\s+/g, ' ').slice(0, 500)").catch((e: unknown) => `unreadable: ${String((e as Error).message ?? e).slice(0, 80)}`)))).join(" // ");
+  const lines = `${ctx.daemonLog?.() ?? ""}\n${ctx.appLog()}`.split("\n").filter((l) => l.includes(COPY_ID) && !l.includes("[loop]")).slice(-14).map((l) => l.slice(0, 260));
+  return `documents: ${docs}; toggles: ${toggles.join(" // ")}; plugin ${COPY_ID}: ${await plugin(COPY_ID)}; plugin preview: ${await plugin("preview")}; the panel's own document: ${panel || "none"}; lines naming it: ${lines.join(" ## ")}`;
 }
 
 /** The panel open in the coding session's tab: its toggle by the exact id (the bar's button or the menu's item), else by its title; the plugin's own document is the proof. */
@@ -304,7 +308,7 @@ async function openPanel(ctx: ExampleCtx, title: string, key: string): Promise<P
   }, async () => {
     const why = await diagnose(ctx);
     row(`panel diagnosis ${why}`);
-    return why.slice(0, 1500);
+    return why.slice(0, 600);
   });
 }
 
