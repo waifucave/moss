@@ -4,17 +4,14 @@
 // in this file therefore lands inside that root too.
 import "./per-process-tmp";
 // SECOND import, on purpose: this process's tests get a throwaway home (HOME, and USERPROFILE on Windows), set before any module below can
-// read it, and the real home's app folders are guarded (./throwaway-home.ts, ./real-home-fs-guard.ts).
-import { guardRealHomesToo } from "./throwaway-home";
+// read it, and the account's home (the password database's) is guarded, with the home the run started with when that is the account's (./throwaway-home.ts, ./real-home-fs-guard.ts).
+import "./throwaway-home";
 // The real-home guard (src/fence/real-home-guard.ts) is live only in a process that loaded THIS preload: an in-process flag, not an environment variable.
 import { markUnitTestProcess } from "../src/fence/real-home-guard";
 markUnitTestProcess();
 // The account's real home is watched from here on: a test process that makes anything in it fails at exit (./real-home-watch.ts).
 import { watchRealEngineRecords, watchRealHome } from "./real-home-watch";
 watchRealHome();
-// The guard watches the account's own home too (the password database's, which HOME doesn't move).
-import { accountHomeFolders } from "../src/fence/real-home-guard";
-guardRealHomesToo(accountHomeFolders());
 import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

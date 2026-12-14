@@ -1,7 +1,8 @@
 // The preload's file-system guard on the real home's app folders: in a test process, no file-system call reaches
 // `<home>/.moss*`, `<home>/.claude*` or the home of an install MOSS was renamed from (`OTHER_INSTALL_HOMES`,
-// src/other-installs.ts, each name with any suffix) of the home this process started with
-// (`os.homedir()` before any test changes HOME), nor of the account's own home. Not even a stat or a realpath: a test
+// src/other-installs.ts, each name with any suffix) of the account's own home (the password database's), nor of the home this
+// process started with when that IS the account's home or the account's is unknown (`homesToGuard`: a start home somebody
+// already redirected to a throwaway folder is not guarded). Not even a stat or a realpath: a test
 // runs with a throwaway home (./throwaway-home.ts), so every home a test resolves is that one.
 //
 // How: the `node:fs` and `node:fs/promises` calls that take a path, and `Bun.file` / `Bun.write`, are wrapped once.
@@ -55,6 +56,19 @@ const P = win ? win32 : posix;
 export function guardHomes(list: readonly string[]): void {
   const real = (p: string): string => { try { return (originals.realpathSync as AnyFn)(p) as string; } catch { return p; } };
   homes = [...new Set(list.filter((h) => h !== "" && P.isAbsolute(h)).flatMap((h) => [P.resolve(h), P.resolve(real(h))]).map(fold))];
+}
+
+/** Which homes a test process guards, given the home it started with and the account's home folders (the password database's;
+ *  empty when unknown). The account's home is ALWAYS guarded. The start home is guarded when it is the account's home (the same
+ *  path or the same real path), and when the account's home is unknown (then it is all there is to guard). A start home that is a
+ *  DIFFERENT folder from a known account home was already redirected by whoever started the run (a throwaway HOME): it is not
+ *  guarded. `real` is the real-path lookup (a seam for the rows). */
+export function homesToGuard(start: string, accounts: readonly string[], real: (p: string) => string = (p) => { try { return (originals.realpathSync as AnyFn)(p) as string; } catch { return p; } }): string[] {
+  const known = accounts.filter((h) => h !== "");
+  if (known.length === 0) return start === "" ? [] : [start];
+  const mine = new Set([fold(P.resolve(start)), fold(P.resolve(real(start)))]);
+  const isAccount = known.some((h) => mine.has(fold(P.resolve(h))) || mine.has(fold(P.resolve(real(h)))));
+  return isAccount ? [...new Set([start, ...known])] : [...known];
 }
 
 /** The homes guarded now (folded). */

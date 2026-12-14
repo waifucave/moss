@@ -13,7 +13,8 @@
 // (`readAllowInput`: the plain `allowRead` entries, re-opening only inside the plain `allowReadWithin` ones) and the
 // per-user temp folder. A real command also runs inside the runtime's own outer floor and the host's code protection;
 // this is the profile part, which is what decides an unmount.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { buildHostSandboxRunInputs } from "@waifucave/clover-agent-runtime";
 import { buildSeatbeltProfile } from "@waifucave/clover-agent-runtime/testing";
@@ -26,12 +27,17 @@ import { darwinUserTempDir } from "../../src/mount/engine-records";
 const plainAllows = (xs: readonly string[] | undefined, cwd: string) =>
   (xs ?? []).filter((p) => p.length > 0 && !/[*?[\]{}]/.test(p)).map((p) => (isAbsolute(p) ? p : join(cwd, p)));
 
+let ownTemp: string | undefined;
+/** The fence's temp folder when a caller names none: one fresh folder in this process's temp root (made on first use), never the machine's
+ *  `/tmp`, so a drawing never lists whatever else lies there, and never a folder that holds a row's home or MOSS home. */
+function ownTempFolder(): string { return (ownTemp ??= realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "moss-profile-temp-")))); }
+
 /** The bot's settings as the engine draws them for its runtime (the fence's policy, `botSandboxSettings`, then
  *  its own `home/` read statically: condition 24): what the driver hands the runtime as its `sandbox`. */
-export function runtimeBotSettings(o: { mossHome: string; scratch: string; home: string; bot?: string; level?: Level }) {
+export function runtimeBotSettings(o: { mossHome: string; scratch: string; home: string; bot?: string; level?: Level; temp?: string }) {
   const bot = o.bot ?? (o.scratch.split("/").filter((s) => s !== "").pop() ?? "luna");
   const caller: Caller = { kind: "session", sessionId: `b_${bot}`, sessionKind: "bot", bot };
-  const fence = new MossFence({ os: "macos", home: o.home, mossHome: o.mossHome });
+  const fence = new MossFence({ os: "macos", home: o.home, mossHome: o.mossHome, temp: o.temp ?? ownTempFolder() });
   const drawn = botSandboxSettings(fence.forCaller(caller).policy(), {
     mossHome: fence.mossHome, userHome: fence.home, level: o.level ?? "ask-risky", os: "macos",
     ownFolders: [o.scratch, join(o.mossHome, "bots", bot)],
@@ -39,9 +45,9 @@ export function runtimeBotSettings(o: { mossHome: string; scratch: string; home:
   return { ...drawn, filesystem: { ...(drawn.filesystem ?? {}) } };
 }
 
-/** `level`: the autonomy level the settings are drawn at (default "ask-risky"). `extraWrite` and `unixSocketRoots`: what a per-command sandbox adds to the session's settings (the socket disk's root is both,
+/** `temp`: the fence's temp folder, a write root (default: a folder of the helper's own, see `ownTempFolder`). `level`: the autonomy level the settings are drawn at (default "ask-risky"). `extraWrite` and `unixSocketRoots`: what a per-command sandbox adds to the session's settings (the socket disk's root is both,
  *  as `fence/socket-disk/hook.ts` hands it to the runtime: appended to `filesystem.allowWrite`, and named in `unixSocketRoots`). */
-export function writeRuntimeBotProfile(o: { mossHome: string; scratch: string; home: string; out: string; bot?: string; level?: Level; extraWrite?: readonly string[]; unixSocketRoots?: readonly string[]; allowWriteWithin?: readonly string[] }): string {
+export function writeRuntimeBotProfile(o: { mossHome: string; scratch: string; home: string; out: string; bot?: string; level?: Level; extraWrite?: readonly string[]; unixSocketRoots?: readonly string[]; allowWriteWithin?: readonly string[]; temp?: string }): string {
   const base = runtimeBotSettings(o);
   const settings = { ...base, filesystem: { ...base.filesystem, allowWrite: [...(base.filesystem.allowWrite ?? []), ...(o.extraWrite ?? [])] } };
   const fs = settings.filesystem;
