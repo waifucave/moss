@@ -382,6 +382,50 @@ jobs:
             echo "[screen] $SCREEN_RUNNER openh264_abi_matches_header=false (see the diff above: C on the left, Rust on the right)"
             exit 1
           fi
+      # A measurement, not a check: libopenh264's rate-control modes and the fields the probe sets (printed from the real header, and
+      # read from a C program compiled against it), then the harness's rc-probe driving the crate's own encoder wrapper with synthetic
+      # pictures. No row of it fails the job; it runs before the stills phase removes the library.
+      - name: libopenh264 rate control, measured (header facts, then the probe)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          hdr=/usr/include/wels/codec_app_def.h
+          echo "::group::header facts"
+          dpkg-query -W -f='libopenh264-dev ${Version}\n' libopenh264-dev
+          grep -nE 'RC_[A-Z_]*MODE|bEnableFrameSkip|iRCMode|ENCODER_OPTION_RC|ENCODER_OPTION_FRAME_RATE|ENCODER_OPTION_BITRATE|ENCODER_OPTION_MAX_BITRATE|iMaxBitrate|iTargetBitrate' "$hdr" | cut -c1-160
+          echo "::endgroup::"
+          cat > "$RUNNER_TEMP/consts.c" <<'EOC'
+          #include <stdio.h>
+          #include <stddef.h>
+          #include <wels/codec_api.h>
+          int main(void) {
+            printf("EXT_SIZE=%zu\n", sizeof(SEncParamExt));
+            printf("OFF_USAGE=%zu\n", offsetof(SEncParamExt, iUsageType));
+            printf("OFF_PIC_WIDTH=%zu\n", offsetof(SEncParamExt, iPicWidth));
+            printf("OFF_PIC_HEIGHT=%zu\n", offsetof(SEncParamExt, iPicHeight));
+            printf("OFF_TARGET_BITRATE=%zu\n", offsetof(SEncParamExt, iTargetBitrate));
+            printf("OFF_RC_MODE=%zu\n", offsetof(SEncParamExt, iRCMode));
+            printf("OFF_MAX_FRAME_RATE=%zu\n", offsetof(SEncParamExt, fMaxFrameRate));
+            printf("OFF_ENABLE_FRAME_SKIP=%zu\n", offsetof(SEncParamExt, bEnableFrameSkip));
+            printf("OFF_SPATIAL_LAYER_NUM=%zu\n", offsetof(SEncParamExt, iSpatialLayerNum));
+            printf("OFF_L0_WIDTH=%zu\n", offsetof(SEncParamExt, sSpatialLayers[0].iVideoWidth));
+            printf("OFF_L0_HEIGHT=%zu\n", offsetof(SEncParamExt, sSpatialLayers[0].iVideoHeight));
+            printf("OFF_L0_FRAME_RATE=%zu\n", offsetof(SEncParamExt, sSpatialLayers[0].fFrameRate));
+            printf("OFF_L0_BITRATE=%zu\n", offsetof(SEncParamExt, sSpatialLayers[0].iSpatialBitrate));
+            printf("RC_QUALITY=%d\n", (int)RC_QUALITY_MODE);
+            printf("RC_BITRATE=%d\n", (int)RC_BITRATE_MODE);
+            printf("RC_BUFFERBASED=%d\n", (int)RC_BUFFERBASED_MODE);
+            printf("RC_TIMESTAMP=%d\n", (int)RC_TIMESTAMP_MODE);
+            printf("RC_POST_SKIP=%d\n", (int)RC_BITRATE_MODE_POST_SKIP);
+            return 0;
+          }
+          EOC
+          gcc -o "$RUNNER_TEMP/consts" "$RUNNER_TEMP/consts.c"
+          "$RUNNER_TEMP/consts" > "$RUNNER_TEMP/rc-consts.txt"
+          echo "[screen] $SCREEN_RUNNER rc_probe_header_values=$(tr '\n' ' ' < "$RUNNER_TEMP/rc-consts.txt")"
+          bin="$PWD/target/release"
+          RC_PROBE_CONSTS="$RUNNER_TEMP/rc-consts.txt" timeout 600 "$bin/screen-harness" "$bin/moss-screen" rc-probe
       - name: the helper as the engine drives it, on Xvfb (libopenh264 present, then removed)
         if: ${{ !cancelled() }}
         timeout-minutes: 15

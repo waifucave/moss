@@ -3,9 +3,12 @@
 //!   screen-harness <moss-screen> h264     the helper's wire, capture, damage, keyframes, bitrate, input and stop (libopenh264 present)
 //!   screen-harness <moss-screen> stills   the same start with no H.264 encoder on the system: stills at half size, with the line
 //!   screen-harness <moss-screen> session  the Wayland and no-desktop refusals (no X display needed)
+//!   screen-harness <moss-screen> rc-probe measures libopenh264's rate control through the crate's own wrapper (no X server, no helper)
 
 #![allow(unused_must_use)]
 
+use moss_screen::encoder::openh264::{open_with, ExtLayout, RC_BITRATE_MODE};
+use moss_screen::encoder::H264Encoder;
 use moss_screen_core::wire::{self, StreamFrame, WireReader, KIND_CONFIG, KIND_ENDED, KIND_FRAME, TYPE_CONTROL, TYPE_VIDEO};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
@@ -266,6 +269,7 @@ fn main() {
         "h264" => h264(&mut rows, &args[1]),
         "stills" => stills(&mut rows, &args[1]),
         "session" => session(&mut rows, &args[1]),
+        "rc-probe" => rc_probe(&rows),
         other => {
             eprintln!("unknown mode {other}");
             std::process::exit(2);
@@ -512,6 +516,7 @@ fn h264(rows: &mut Rows, bin: &str) {
     rows.check("exit_on_shutdown", exited, "the helper did not exit");
 
     held_across_shutdown(rows, bin, &screen);
+    low_rate_fresh(rows, bin, &mut screen);
 }
 
 /// Ordinary content at the low rate: the screen is repainted 5 times a second with solid blocks of colour (what a desktop's
@@ -731,4 +736,259 @@ fn stills(rows: &mut Rows, bin: &str) {
     h.send(json!({"op": "shutdown"}));
     let exited = wait_exit(&mut h, Duration::from_secs(4));
     rows.check("stills_exit_on_shutdown", exited, "the helper did not exit");
+}
+
+/// The same ordinary content as `low_rate_ordinary_content_is_steady` (solid colour blocks, 5 changes a second, one-second slots),
+/// on a helper that starts at 400 kbps with no noise before it: the question the row after the noise phase cannot answer. The
+/// threshold is the same, at least 3 frames in each of 8 slots; 2 s are given first for the start-up keyframe.
+fn low_rate_fresh(rows: &mut Rows, bin: &str, screen: &mut Screen) {
+    const SLOTS: usize = 8;
+    let mut h = Helper::spawn(bin, &x11_env());
+    h.wait_for(Duration::from_secs(5), |h| h.event("ready").is_some());
+    h.send(json!({"op": "start", "display": 0, "maxKbps": 400, "fps": 30, "window": 4, "maxWidth": 1280}));
+    h.wait_for(Duration::from_secs(10), |h| h.event("started").is_some() && h.config().is_some());
+    rows.check("fresh_run_started", h.event("started").is_some(), "no started");
+    let mut step = 0usize;
+    let mut run = |h: &mut Helper, screen: &mut Screen, d: Duration| {
+        let end = Instant::now() + d;
+        let mut next = Instant::now();
+        while Instant::now() < end {
+            if Instant::now() >= next {
+                screen.repaint(step);
+                step += 1;
+                next += Duration::from_millis(200);
+            }
+            h.pump(Duration::from_millis(10));
+        }
+    };
+    run(&mut h, screen, Duration::from_secs(2));
+    let mut per_slot: Vec<(usize, usize)> = Vec::new();
+    for _ in 0..SLOTS {
+        let (f0, b0) = (h.frame_count(), h.frame_bytes());
+        run(&mut h, screen, Duration::from_secs(1));
+        per_slot.push((h.frame_count() - f0, h.frame_bytes() - b0));
+    }
+    let frames: Vec<usize> = per_slot.iter().map(|s| s.0).collect();
+    rows.row("ordinary_fresh_frames_per_second_at_400kbps", format!("{frames:?}"));
+    rows.row("ordinary_fresh_bytes_per_second_at_400kbps", format!("{:?}", per_slot.iter().map(|s| s.1).collect::<Vec<_>>()));
+    let min = frames.iter().copied().min().unwrap_or(0);
+    rows.check("low_rate_ordinary_content_fresh_is_steady", frames.len() == SLOTS && min >= 3, format!("frames in each second {frames:?}; every second needs at least 3 with 5 changes a second"));
+    h.send(json!({"op": "shutdown"}));
+    wait_exit(&mut h, Duration::from_secs(4));
+}
+
+// ---- rc-probe: libopenh264's rate control, measured through the crate's own wrapper, with synthetic pictures and a simulated clock ----
+
+const PW: usize = 1280;
+const PH: usize = 720;
+
+/// A 1280x720 I420 picture the probe changes in place: noise patches (what the harness's churn does) or solid colour blocks.
+struct Synth {
+    buf: Vec<u8>,
+    rng: Rng,
+}
+
+impl Synth {
+    fn new() -> Synth {
+        Synth { buf: vec![128u8; PW * PH * 3 / 2], rng: Rng(0x9e37_79b9_7f4a_7c15) }
+    }
+
+    fn noise(&mut self, patches: usize) {
+        let ysz = PW * PH;
+        for _ in 0..patches {
+            let x = (self.rng.next_u64() % 1100) as usize & !1;
+            let y = (self.rng.next_u64() % 560) as usize & !1;
+            for row in 0..128 {
+                let at = (y + row) * PW + x;
+                for chunk in self.buf[at..at + 128].chunks_mut(8) {
+                    let r = self.rng.next_u64().to_le_bytes();
+                    let n = chunk.len();
+                    chunk.copy_from_slice(&r[..n]);
+                }
+            }
+            for row in 0..64 {
+                let at = (y / 2 + row) * (PW / 2) + x / 2;
+                for plane in [ysz, ysz + ysz / 4] {
+                    for chunk in self.buf[plane + at..plane + at + 64].chunks_mut(8) {
+                        let r = self.rng.next_u64().to_le_bytes();
+                        let n = chunk.len();
+                        chunk.copy_from_slice(&r[..n]);
+                    }
+                }
+            }
+        }
+    }
+
+    fn fill(&mut self, x: usize, y: usize, w: usize, h: usize, yuv: (u8, u8, u8)) {
+        let ysz = PW * PH;
+        for row in y..y + h {
+            self.buf[row * PW + x..row * PW + x + w].fill(yuv.0);
+        }
+        for row in y / 2..(y + h) / 2 {
+            let at = row * (PW / 2) + x / 2;
+            self.buf[ysz + at..ysz + at + w / 2].fill(yuv.1);
+            self.buf[ysz + ysz / 4 + at..ysz + ysz / 4 + at + w / 2].fill(yuv.2);
+        }
+    }
+
+    /// The same two nested blocks the helper rows repaint, taking the next colours of a palette.
+    fn repaint(&mut self, step: usize) {
+        const PALETTE: [(u8, u8, u8); 6] = [(100, 90, 150), (200, 60, 170), (60, 130, 110), (190, 40, 140), (120, 160, 90), (210, 110, 100)];
+        self.fill(160, 120, 960, 540, PALETTE[step % 6]);
+        self.fill(400, 260, 480, 260, PALETTE[(step + 3) % 6]);
+    }
+}
+
+#[derive(Default)]
+struct Count {
+    skips: usize,
+    errors: usize,
+}
+
+fn encode_once(enc: &mut Box<dyn H264Encoder>, picture: &[u8], ts_ms: i64, c: &mut Count) -> Option<usize> {
+    match enc.encode(picture, false, ts_ms) {
+        Ok(Some(f)) => Some(f.annexb.len()),
+        Ok(None) => {
+            c.skips += 1;
+            None
+        }
+        Err(_) => {
+            c.errors += 1;
+            None
+        }
+    }
+}
+
+struct Probe {
+    name: &'static str,
+    rc_mode: Option<i64>,
+    ext: bool,
+    feed_last: bool,
+}
+
+fn rc_constants() -> std::collections::HashMap<String, i64> {
+    let mut m = std::collections::HashMap::new();
+    if let Ok(path) = std::env::var("RC_PROBE_CONSTS") {
+        if let Ok(text) = std::fs::read_to_string(path) {
+            for line in text.lines() {
+                if let Some((k, v)) = line.split_once('=') {
+                    if let Ok(n) = v.trim().parse::<i64>() {
+                        m.insert(k.trim().to_string(), n);
+                    }
+                }
+            }
+        }
+    }
+    m
+}
+
+fn ext_layout(m: &std::collections::HashMap<String, i64>) -> Option<ExtLayout> {
+    let g = |k: &str| m.get(k).and_then(|&v| usize::try_from(v).ok());
+    Some(ExtLayout {
+        size: g("EXT_SIZE")?,
+        usage: g("OFF_USAGE")?,
+        pic_width: g("OFF_PIC_WIDTH")?,
+        pic_height: g("OFF_PIC_HEIGHT")?,
+        target_bitrate: g("OFF_TARGET_BITRATE")?,
+        rc_mode: g("OFF_RC_MODE")?,
+        max_frame_rate: g("OFF_MAX_FRAME_RATE")?,
+        enable_frame_skip: g("OFF_ENABLE_FRAME_SKIP")?,
+        spatial_layer_num: g("OFF_SPATIAL_LAYER_NUM")?,
+        layer0_width: g("OFF_L0_WIDTH")?,
+        layer0_height: g("OFF_L0_HEIGHT")?,
+        layer0_frame_rate: g("OFF_L0_FRAME_RATE")?,
+        layer0_bitrate: g("OFF_L0_BITRATE")?,
+    })
+}
+
+/// One scenario for every configuration, on a simulated clock (the timestamps are the clock; nothing sleeps, because libopenh264's
+/// rate control is driven by the calls and the timestamps it is given, never by the wall clock):
+///   A  2 s of noise at 30 calls a second at 4000 kbps
+///   B  the bitrate set to 400 kbps, 6 s of noise at 30 calls a second
+///   C  12 s of ordinary content (solid colour blocks changing) at 5 calls a second, timestamps 200 ms apart
+/// A configuration with `feed_last` makes 30 calls a second in C, 5 of them with a new picture and the others with the last one again.
+fn rc_probe(rows: &Rows) {
+    let m = rc_constants();
+    for k in ["EXT_SIZE", "RC_QUALITY", "RC_BITRATE", "RC_BUFFERBASED", "RC_TIMESTAMP", "RC_POST_SKIP"] {
+        rows.row(&format!("rc_probe_header_{k}"), m.get(k).map_or("missing".to_string(), |v| v.to_string()));
+    }
+    let ext = ext_layout(&m);
+    rows.row("rc_probe_header_ext_layout", if ext.is_some() { "read" } else { "missing" });
+    let bitrate = i64::from(RC_BITRATE_MODE);
+    let probes = [
+        Probe { name: "today", rc_mode: Some(bitrate), ext: false, feed_last: false },
+        Probe { name: "frame_skip_off", rc_mode: Some(bitrate), ext: true, feed_last: false },
+        Probe { name: "timestamp_mode", rc_mode: m.get("RC_TIMESTAMP").copied(), ext: false, feed_last: false },
+        Probe { name: "today_feed_last", rc_mode: Some(bitrate), ext: false, feed_last: true },
+        Probe { name: "bufferbased_mode", rc_mode: m.get("RC_BUFFERBASED").copied(), ext: false, feed_last: false },
+        Probe { name: "quality_mode", rc_mode: m.get("RC_QUALITY").copied(), ext: false, feed_last: false },
+        Probe { name: "bitrate_post_skip_mode", rc_mode: m.get("RC_POST_SKIP").copied(), ext: false, feed_last: false },
+    ];
+    for p in &probes {
+        probe_one(rows, p, ext.as_ref());
+    }
+}
+
+fn probe_one(rows: &Rows, p: &Probe, ext: Option<&ExtLayout>) {
+    let key = |k: &str| format!("rc_probe_{}_{}", p.name, k);
+    let Some(mode) = p.rc_mode else {
+        rows.row(&key("unavailable"), "the header has no such mode");
+        return;
+    };
+    if p.ext && ext.is_none() {
+        rows.row(&key("unavailable"), "the SEncParamExt layout was not read");
+        return;
+    }
+    let mut enc = match open_with(PW as u32, PH as u32, 4000, 30, mode as i32, if p.ext { ext } else { None }) {
+        Ok(e) => e,
+        Err(why) => {
+            rows.row(&key("unavailable"), why);
+            return;
+        }
+    };
+    let mut synth = Synth::new();
+    let mut count = Count::default();
+    let (mut a_frames, mut b_frames, mut b_bytes) = (0usize, 0usize, 0usize);
+    for i in 0..60i64 {
+        synth.noise(6);
+        if encode_once(&mut enc, &synth.buf, i * 1000 / 30, &mut count).is_some() {
+            a_frames += 1;
+        }
+    }
+    enc.set_bitrate(400);
+    for i in 0..180i64 {
+        synth.noise(6);
+        if let Some(n) = encode_once(&mut enc, &synth.buf, 2000 + i * 1000 / 30, &mut count) {
+            b_frames += 1;
+            b_bytes += n;
+        }
+    }
+    let mut per_frames = [0usize; 12];
+    let mut per_bytes = [0usize; 12];
+    let mut max_frame = 0usize;
+    let mut first_ms: Option<i64> = None;
+    let calls: i64 = if p.feed_last { 360 } else { 60 };
+    for i in 0..calls {
+        let rel_ms = if p.feed_last { i * 1000 / 30 } else { i * 200 };
+        if !p.feed_last || i % 6 == 0 {
+            synth.repaint(if p.feed_last { (i / 6) as usize } else { i as usize });
+        }
+        if let Some(n) = encode_once(&mut enc, &synth.buf, 8000 + rel_ms, &mut count) {
+            let slot = ((rel_ms / 1000) as usize).min(11);
+            per_frames[slot] += 1;
+            per_bytes[slot] += n;
+            max_frame = max_frame.max(n);
+            first_ms.get_or_insert(rel_ms);
+        }
+    }
+    rows.row(&key("A_frames"), a_frames);
+    rows.row(&key("B_frames"), b_frames);
+    rows.row(&key("B_bytes"), b_bytes);
+    rows.row(&key("B_kbps"), b_bytes * 8 / 6 / 1000);
+    rows.row(&key("C_frames_per_second"), format!("{per_frames:?}"));
+    rows.row(&key("C_bytes_per_second"), format!("{per_bytes:?}"));
+    rows.row(&key("C_max_frame_bytes"), max_frame);
+    rows.row(&key("skips_total"), count.skips);
+    rows.row(&key("errors_total"), count.errors);
+    rows.row(&key("seconds_until_first_frame_in_C"), first_ms.map_or("never".to_string(), |ms| format!("{:.2}", ms as f64 / 1000.0)));
 }

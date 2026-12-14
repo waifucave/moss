@@ -146,12 +146,74 @@ pub struct OpenH264 {
 unsafe impl Send for OpenH264 {}
 
 pub fn open(width: u32, height: u32, kbps: u32, fps: u32) -> Result<Box<dyn H264Encoder>, String> {
+    open_with(width, height, kbps, fps, RC_BITRATE_MODE, None)
+}
+
+/// Where the fields of the library's `SEncParamExt` are, as the real header gives them (the CI probe step prints them from a C program
+/// compiled against it). Only the measuring harness uses this; the helper never does.
+#[derive(Clone, Copy, Debug)]
+pub struct ExtLayout {
+    pub size: usize,
+    pub usage: usize,
+    pub pic_width: usize,
+    pub pic_height: usize,
+    pub target_bitrate: usize,
+    pub rc_mode: usize,
+    pub max_frame_rate: usize,
+    pub enable_frame_skip: usize,
+    pub spatial_layer_num: usize,
+    pub layer0_width: usize,
+    pub layer0_height: usize,
+    pub layer0_frame_rate: usize,
+    pub layer0_bitrate: usize,
+}
+
+/// The same encoder as `open`, with the rate-control mode chosen, and (with `ext`) started through `SEncParamExt` with
+/// frame skipping switched off. `open` is `open_with(…, RC_BITRATE_MODE, None)`.
+pub fn open_with(width: u32, height: u32, kbps: u32, fps: u32, rc_mode: i32, ext: Option<&ExtLayout>) -> Result<Box<dyn H264Encoder>, String> {
     let lib = load()?;
     let mut enc: Enc = std::ptr::null_mut();
     let rc = unsafe { (lib.create)(&mut enc) };
     if rc != 0 || enc.is_null() {
         unsafe { libc::dlclose(lib.handle) };
         return Err("libopenh264 would not create an encoder".to_string());
+    }
+    if let Some(l) = ext {
+        let mut buf = vec![0u64; l.size.div_ceil(8)];
+        let p = buf.as_mut_ptr() as *mut u8;
+        let got = unsafe { ((**enc).get_default_params)(enc, p as *mut c_void) };
+        let mut last = got;
+        if got == 0 {
+            unsafe {
+                let i32_at = |off: usize, v: i32| std::ptr::write_unaligned(p.add(off) as *mut i32, v);
+                let f32_at = |off: usize, v: f32| std::ptr::write_unaligned(p.add(off) as *mut f32, v);
+                let bitrate = (kbps as i32).saturating_mul(1000);
+                let rate = fps.max(1) as f32;
+                i32_at(l.usage, USAGE_SCREEN_CONTENT_REAL_TIME);
+                i32_at(l.pic_width, width as i32);
+                i32_at(l.pic_height, height as i32);
+                i32_at(l.target_bitrate, bitrate);
+                i32_at(l.rc_mode, rc_mode);
+                f32_at(l.max_frame_rate, rate);
+                std::ptr::write_unaligned(p.add(l.enable_frame_skip), 0u8);
+                i32_at(l.spatial_layer_num, 1);
+                i32_at(l.layer0_width, width as i32);
+                i32_at(l.layer0_height, height as i32);
+                f32_at(l.layer0_frame_rate, rate);
+                i32_at(l.layer0_bitrate, bitrate);
+                last = ((**enc).initialize_ext)(enc, p as *const c_void);
+            }
+            if last == 0 {
+                let info: Box<FrameBsInfo> = unsafe { Box::new(std::mem::zeroed()) };
+                return Ok(Box::new(OpenH264 { lib, enc, width: width as usize, height: height as usize, info, params: ParamSets::default() }));
+            }
+            unsafe { ((**enc).uninitialize)(enc) };
+        }
+        unsafe {
+            (lib.destroy)(enc);
+            libc::dlclose(lib.handle);
+        }
+        return Err(format!("libopenh264 would not start through SEncParamExt (returned {last})"));
     }
     let mut last = 0;
     for usage in [USAGE_SCREEN_CONTENT_REAL_TIME, USAGE_CAMERA_VIDEO_REAL_TIME] {
@@ -160,7 +222,7 @@ pub fn open(width: u32, height: u32, kbps: u32, fps: u32) -> Result<Box<dyn H264
             width: width as i32,
             height: height as i32,
             bitrate: (kbps as i32).saturating_mul(1000),
-            rc_mode: RC_BITRATE_MODE,
+            rc_mode,
             max_frame_rate: fps.max(1) as f32,
         };
         last = unsafe { ((**enc).initialize)(enc, &p) };
