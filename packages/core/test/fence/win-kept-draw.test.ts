@@ -37,7 +37,9 @@ function world() {
   const direct = (session: string) => botSandbox(withBotKeyReads(withSecretReads(settings(session), ff), ff), { userHome: home, os: OS });
   let clock = Date.now() + 60_000; // well after every folder the rows make: none is "just changed"
   const counts: string[] = [];
-  const kept = new KeptDraws({ now: () => clock, count: (name) => counts.push(name) });
+  // When the repository look the draw used was made: the draw's own time unless a row says it reused an older one.
+  let lookAt: number | undefined;
+  const kept = new KeptDraws({ now: () => clock, scanAt: () => lookAt ?? clock, count: (name) => counts.push(name) });
   let drawn = 0;
   const command = (session = "s1", o: { fail?: boolean } = {}) => {
     const key = windowsDrawKey({
@@ -47,7 +49,7 @@ function world() {
     return kept.get(session, key, () => { drawn++; if (o.fail === true) throw new Error("the draw failed"); return direct(session); });
   };
   const last = () => counts[counts.length - 1];
-  return { home, moss, st, fence, direct, command, counts, last, tick: (ms: number) => { clock += ms; }, draws: () => drawn };
+  return { home, moss, st, fence, direct, command, counts, last, tick: (ms: number) => { clock += ms; }, lookMadeEarlier: (ms: number | undefined) => { lookAt = ms === undefined ? undefined : clock - ms; }, draws: () => drawn };
 }
 
 /** After `change`, the next command draws again, for the named part, and what it gets is what a direct draw gives. */
@@ -115,6 +117,20 @@ describe("a Windows command's kept draw", () => {
     const w = world();
     w.command();
     w.tick(9_999);
+    w.command();
+    expect(w.last()).toBe("bot sandbox: kept draw reused (Windows)");
+    w.tick(2);
+    const next = w.command();
+    expect(w.last()).toBe("bot sandbox: kept draw redrawn (Windows): age");
+    expect(next).toEqual(w.direct("s1"));
+  });
+
+  test("a draw that reused a repository look made earlier is not kept past that look's ten seconds", () => {
+    const w = world();
+    w.lookMadeEarlier(4_000);
+    w.command();
+    w.lookMadeEarlier(undefined);
+    w.tick(5_999);
     w.command();
     expect(w.last()).toBe("bot sandbox: kept draw reused (Windows)");
     w.tick(2);

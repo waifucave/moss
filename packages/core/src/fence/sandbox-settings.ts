@@ -656,6 +656,9 @@ function configNamed(roots: readonly string[], o: { userHome: string; mossHome: 
   return scanCache.places;
 }
 
+/** When the look the last draw used was made (ms): a draw that reused an earlier look is no newer than it (the kept draw of a Windows command expires with it). */
+export function scanLookMadeAt(): number | undefined { return scanCache?.at; }
+
 /** Whether the last look for repositories' configs went through everything under the roots (tests, the report). */
 export function scanComplete(): boolean | undefined { return scanCache?.complete; }
 

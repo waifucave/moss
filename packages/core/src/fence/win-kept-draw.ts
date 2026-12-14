@@ -31,8 +31,9 @@
 //   how old the draw is                                                 age (under `KEPT_DRAW_TTL_MS`)
 //
 // The repositories' configs under the roots and the inside of a link's chain are read by the draw but not stamped:
-// they are as current as the age says (the repository look keeps its own answer for the same time, see
-// `SCAN_TTL_MS` in sandbox-settings.ts).
+// they are as current as the age says. The repository look keeps its own answer for 10 s (`SCAN_TTL_MS`,
+// sandbox-settings.ts), and a draw may have reused one made earlier, so a kept draw expires 10 s after its own draw
+// or 10 s after the look it used was made (`scanLookMadeAt`), whichever is first: never staler than a draw made now.
 //
 // A draw that throws is never kept, and the next command draws again. The value handed out is a copy each time.
 import { readdirSync, realpathSync, statSync } from "node:fs";
@@ -47,7 +48,7 @@ import { count as tally } from "../loop-watch";
 import { pathWithin } from "./fold";
 import { liveMounts } from "./live-mounts";
 import { deniedMossHomes } from "./mount-homes";
-import { heldLinkTargets, heldNames, realNonFolder } from "./sandbox-settings";
+import { heldLinkTargets, heldNames, realNonFolder, scanLookMadeAt } from "./sandbox-settings";
 
 /** How long a draw is reused: as long as the repository look is kept (`SCAN_TTL_MS`, sandbox-settings.ts). */
 export const KEPT_DRAW_TTL_MS = 10_000;
@@ -71,6 +72,8 @@ interface Kept<V> {
   dirs: { dir: string; counted: boolean }[];
   stamps: string[];
   after: string;
+  /** When it stops being reused (ms): ten seconds after the draw, or after the repository look it used, the earlier. */
+  until: number;
   at: number;
   value: V;
 }
@@ -92,6 +95,8 @@ const clone = <V>(v: V): V => structuredClone(v);
 export interface KeptDrawsOptions {
   now?: () => number;
   ttlMs?: number;
+  /** When the repository look the last draw used was made (ms); `scanLookMadeAt` by default (a test's own clock). */
+  scanAt?: () => number | undefined;
   /** Where the reused / redrawn counts go (a test's recorder); the loop watch's tally by default. */
   count?: (name: string) => void;
 }
@@ -101,11 +106,13 @@ export class KeptDraws<V extends SandboxSettingsConfig> {
   readonly #by = new Map<string, Kept<V>>();
   readonly #now: () => number;
   readonly #ttl: number;
+  readonly #scanAt: () => number | undefined;
   readonly #count: (name: string) => void;
 
   constructor(o: KeptDrawsOptions = {}) {
     this.#now = o.now ?? Date.now;
     this.#ttl = o.ttlMs ?? KEPT_DRAW_TTL_MS;
+    this.#scanAt = o.scanAt ?? scanLookMadeAt;
     this.#count = o.count ?? ((name) => tally(name));
   }
 
@@ -132,14 +139,17 @@ export class KeptDraws<V extends SandboxSettingsConfig> {
       this.#count("bot sandbox: kept draw not kept (Windows): a folder it lists changed within 2 s");
       return value;
     }
-    this.#by.set(session, { parts: { ...key.parts }, dirs, stamps: stamps.map((s) => s.text), after, at: t0, value: clone(value) });
+    // The look this draw used may be older than the draw: the kept draw goes no further than that look would have.
+    const look = this.#scanAt();
+    const until = Math.min(t0, look ?? t0) + this.#ttl;
+    this.#by.set(session, { parts: { ...key.parts }, dirs, stamps: stamps.map((s) => s.text), after, until, at: t0, value: clone(value) });
     while (this.#by.size > KEPT_SESSIONS_MAX) this.#by.delete(this.#by.keys().next().value!);
     return value;
   }
 
   /** The first part of the key that is not the one the kept draw was drawn with; undefined when none. */
   #changed(kept: Kept<V>, key: DrawKey<V>, t0: number): string | undefined {
-    if (t0 - kept.at >= this.#ttl || t0 < kept.at) return "age";
+    if (t0 >= kept.until || t0 < kept.at) return "age";
     const names = new Set([...Object.keys(kept.parts), ...Object.keys(key.parts)]);
     for (const n of names) if (kept.parts[n] !== key.parts[n]) return n;
     for (let i = 0; i < kept.dirs.length; i++) if (stampOf(kept.dirs[i]!.dir, kept.dirs[i]!.counted).text !== kept.stamps[i]) return "folders";
