@@ -667,7 +667,7 @@ export interface WinFencedDeps {
   resetWatchMs?: number;
   resetPollMs?: number;
   /** Writes an existing file whole, off the event loop; false when it can't (nothing is then promised). With `flush` it is also flushed to disk before it returns (the pool's
-   *  `.used` record); without, it is not (the reap requests: the reap task reads one right after it is written, and the engine's start writes a fresh request for every account). */
+   *  `.used` record); without, it is not (the reap requests: the reap task reads one right after it is written; if one is lost in a crash that reap simply isn't confirmed, and the next engine start writes a new request for each account it holds). */
   writeFile(path: string, text: string, flush: boolean): Promise<boolean>;
   /** How long a command waits for a free, reset principal before it is refused, and how often it looks. */
   readonly leaseTimeoutMs?: number;

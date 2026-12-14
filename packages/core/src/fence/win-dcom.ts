@@ -255,7 +255,7 @@ export interface ReapDeps {
   exec(argv: readonly string[], o?: { timeoutMs?: number }): Promise<{ code: number }>;
   readFile(path: string): string | null;
   /** Writes the request (the cutoff), without holding the event loop; false when it can't. The request is written WITHOUT a flush (`flush` is false: the reap task reads it right
-   *  after it is written, and the engine's start writes a fresh request for every account). A synchronous writer is fine too. */
+   *  after it is written; if it is lost in a crash that reap simply isn't confirmed, and the next engine start writes a new request for each account it holds). A synchronous writer is fine too. */
   writeFile(path: string, text: string, flush: boolean): boolean | Promise<boolean>;
 }
 
