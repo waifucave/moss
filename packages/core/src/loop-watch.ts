@@ -6,6 +6,8 @@
 // with little CPU waited on a child process or on the machine; one with a lot was work in this process).
 // A step with an `await` in it is a `during` span: other work ran in its awaits, so a gap lists it apart ("under way in
 // it"), with the wall time and the CPU it used. Every start also prints one summary line of the start's named steps.
+// Every step also adds to a tally by name, whatever its length (how many times, the wall time, the CPU, the longest), and `count`
+// adds plain events; one line of the totals is said when the engine's watch stops.
 // One line per gap, in the engine's log: "[loop] the event loop was blocked 6.3 s ...". A step of one second or more also
 // says so itself when it ends, so a named step shows even where no timer runs (a worker).
 
@@ -14,8 +16,12 @@ const SAY_MS = 1_000;
 const NOTE_MS = 200;
 const KEEP = 64;
 const SUMMARY_AFTER_MS = 60_000;
+/** The names the tallies keep and the entries the totals line says: the names are fixed strings, never paths. */
+const TALLY_NAMES_MAX = 400;
+const TOTALS_SAID = 40;
 
 interface Span { name: string; from: number; to: number; cpu: number; async: boolean }
+interface Tally { n: number; wall: number; cpu: number; max: number }
 interface OpenSpan { name: string; from: number; cpu0: number }
 
 /** The process CPU a step used, as the line shows it. */
@@ -36,6 +42,10 @@ export interface LoopWatch {
   blocking<T>(name: string, fn: () => T): T;
   /** Runs `fn`, which awaits, and notes it (wall time and CPU) when it took 200 ms or more; a gap it overlaps lists it as under way. */
   during<T>(name: string, fn: () => Promise<T>): Promise<T>;
+  /** Adds `n` to the tally of a plain event (a folder read, a turn started), by a fixed name. */
+  count(name: string, n?: number): void;
+  /** Says the totals of every named step and count since the last time, in one line, and starts the tallies again (the engine's watch at its stop). */
+  stopSummary(): void;
   /** Says the start's named steps of 200 ms or more, once (the first call; later calls and the 60 s tick say nothing more). */
   startSummary(): void;
   /** One tick: says a line when this call came more than a second after it was due. */
@@ -53,6 +63,35 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
   const spans: Span[] = [];
   const open = new Set<OpenSpan>();
   let begun: Span[] = [];
+  let tallies = new Map<string, Tally>();
+  let counts = new Map<string, number>();
+  const tally = (name: string, wall: number, cpuMs: number): void => {
+    let t = tallies.get(name);
+    if (t === undefined) {
+      if (tallies.size >= TALLY_NAMES_MAX) return;
+      t = { n: 0, wall: 0, cpu: 0, max: 0 };
+      tallies.set(name, t);
+    }
+    t.n++;
+    t.wall += wall;
+    t.cpu += Math.max(0, cpuMs);
+    if (wall > t.max) t.max = wall;
+  };
+  const count = (name: string, n = 1): void => {
+    const was = counts.get(name);
+    if (was === undefined && counts.size >= TALLY_NAMES_MAX) return;
+    counts.set(name, (was ?? 0) + n);
+  };
+  const stopSummary = (): void => {
+    if (tallies.size === 0 && counts.size === 0) return;
+    const fine = (ms: number): string => `${(Math.max(0, ms) / 1000).toFixed(2)} s`;
+    const steps = [...tallies].sort((a, b) => b[1].wall - a[1].wall).slice(0, TOTALS_SAID)
+      .map(([name, t]) => `${name} ×${t.n} (${fine(t.wall)}, max ${fine(t.max)}, ${fine(t.cpu)} CPU)`);
+    const plain = [...counts].sort((a, b) => b[1] - a[1]).slice(0, TOTALS_SAID).map(([name, n]) => `${name} ×${n}`);
+    tallies = new Map();
+    counts = new Map();
+    say(`[loop] named step totals: ${steps.length === 0 ? "none" : steps.join(", ")}; counts: ${plain.length === 0 ? "none" : plain.join(", ")}`);
+  };
   let summarised = false;
   let lastAt = now();
   let lastCpu = cpu();
@@ -81,7 +120,9 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
         return fn();
       } finally {
         const to = now();
-        note(name, from, to, cpu0, cpu(), false);
+        const cpu1 = cpu();
+        tally(name, to - from, cpu1 - cpu0);
+        note(name, from, to, cpu0, cpu1, false);
         if (to - from >= SAY_MS) say(`[loop] ${name} held this engine's event loop for ${seconds(to - from)}`);
       }
     },
@@ -97,10 +138,13 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
         open.delete(mine);
         const to = now();
         const cpu1 = cpu();
+        tally(name, to - from, cpu1 - cpu0);
         note(name, from, to, cpu0, cpu1, true);
         if (to - from >= SAY_MS) say(`[loop] ${name} was under way ${seconds(to - from)} (${seconds(Math.max(0, cpu1 - cpu0))} of CPU)`);
       }
     },
+    count,
+    stopSummary,
     startSummary,
     tick() {
       const at = now();
@@ -135,7 +179,11 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
 }
 
 const listeners = new Set<(name: string) => void>();
-const shared = createLoopWatch({ started: (name) => { for (const l of listeners) l(name); } });
+const shared = createLoopWatch({
+  // Fractions of a millisecond, so a step of a few microseconds adds up in its tally.
+  now: () => performance.timeOrigin + performance.now(),
+  started: (name) => { for (const l of listeners) l(name); },
+});
 
 /** Test only: calls `listener` with the name of every step the engine's own watch sees start; returns the stop. */
 export function observeNamedSteps(listener: (name: string) => void): () => void {
@@ -157,6 +205,7 @@ export function startLoopWatch(): () => void {
     if (timer !== mine) return;
     clearInterval(mine);
     timer = undefined;
+    shared.stopSummary();
   };
 }
 
@@ -173,3 +222,6 @@ export const during = <T>(name: string, fn: () => Promise<T>): Promise<T> => sha
 
 /** Says the start's named steps once (the model plugins' catalog is up); the watch says it itself 60 s after it started if this is not called. */
 export const sayStartSummary = (): void => shared.startSummary();
+
+/** Adds `n` to the engine's tally of a plain event, by a fixed name (never a path); said with the step totals at the watch's stop. */
+export const count = (name: string, n = 1): void => shared.count(name, n);

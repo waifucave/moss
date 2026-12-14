@@ -10,6 +10,8 @@ import { FakeClock } from "../src/contracts/fakes/clock";
 import { MemorySecretStore } from "../src/contracts/fakes/secret-store";
 import { openPluginRegistry } from "../src/registry/open";
 import { PLUGIN_API_VERSION } from "@waifucave/moss-plugin-sdk";
+import { MossFence } from "../src/fence/fence";
+import { botSandboxSettings } from "../src/fence/sandbox-settings";
 import { createLoopWatch, loopWatchRunning, observeNamedSteps, startLoopWatch } from "../src/loop-watch";
 import { writeJsonFile } from "../src/devices/json-file";
 import { syncFile } from "../src/sessions/durable-io";
@@ -144,6 +146,37 @@ describe("loop watch", () => {
     expect(said.slice(1)).toEqual(["[loop] the start's named steps of 200 ms or more: step a 0.4 s (0.3 s CPU), read b 0.6 s (0.1 s CPU)"]);
   });
 
+  test("every step adds to its name's tally whatever its length, and count adds plain events; one totals line says them at the stop, then the tallies start again", async () => {
+    const k = clock();
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+    w.blocking("quick", () => { k.c.t += 10; k.c.cpu += 5; });
+    w.blocking("quick", () => { k.c.t += 30; k.c.cpu += 20; });
+    w.blocking("slow", () => { k.c.t += 400; k.c.cpu += 300; });
+    await w.during("waits", async () => { await Promise.resolve(); k.c.t += 600; k.c.cpu += 100; });
+    w.count("folders");
+    w.count("folders", 4);
+    w.count("turns");
+    expect(said.filter((l) => l.includes("totals"))).toEqual([]);
+    w.stopSummary();
+    const totals = said.filter((l) => l.includes("named step totals"));
+    expect(totals).toEqual(["[loop] named step totals: waits ×1 (0.60 s, max 0.60 s, 0.10 s CPU), slow ×1 (0.40 s, max 0.40 s, 0.30 s CPU), quick ×2 (0.04 s, max 0.03 s, 0.03 s CPU); counts: folders ×5, turns ×1"]);
+    w.stopSummary();
+    expect(said.filter((l) => l.includes("named step totals")).length).toBe(1);
+  });
+
+  test("the tallies stay bounded: a thousand names keep a few hundred, and the totals line says at most 40", () => {
+    const k = clock();
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+    for (let i = 0; i < 1_000; i++) { w.blocking(`step ${i}`, () => { k.c.t += 1; }); w.count(`event ${i}`); }
+    w.stopSummary();
+    const line = said.at(-1)!;
+    const [steps, counts] = line.split("; counts: ") as [string, string];
+    expect(steps.split(" ×").length - 1).toBe(40);
+    expect(counts.split(" ×").length - 1).toBe(40);
+  });
+
   test("the summary comes 60 s after the watch started when nothing asked for it, and only once", () => {
     const k = clock();
     const said: string[] = [];
@@ -155,6 +188,29 @@ describe("loop watch", () => {
 });
 
 describe("the start's wiring", () => {
+  test.skipIf(process.platform === "win32")("drawing a bot's sandbox over a folder with a repository names the run-later denies and the repository walk", () => {
+    const names: string[] = [];
+    const stop = observeNamedSteps((n) => names.push(n));
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "moss-loopdraw-")));
+    try {
+      const moss = join(home, ".moss");
+      const proj = join(home, "proj");
+      mkdirSync(moss);
+      mkdirSync(join(proj, "r", ".git"), { recursive: true });
+      writeFileSync(join(proj, "r", ".git", "config"), "[core]\n\tbare = false\n");
+      const fence = new MossFence({ os: "linux", home, mossHome: moss, temp: join(home, "tmp") });
+      const policy = fence.forCaller({ kind: "session", sessionId: "s", sessionKind: "bot", bot: "b" } as never).policy();
+      botSandboxSettings(policy, { mossHome: moss, userHome: home, os: "linux", level: "automatic", grantedWrite: [proj], ownFolders: [], pathFolders: [] });
+    } finally {
+      stop();
+      rmSync(home, { recursive: true, force: true });
+    }
+    expect(names).toContain("bot sandbox: MOSS home settings");
+    expect(names).toContain("bot sandbox: run-later denies");
+    expect(names).toContain("bot sandbox: repository look");
+    expect(names).toContain("bot sandbox: repository walk");
+    expect(names).toContain("bot sandbox: link chains");
+  });
   test("opening a registry names its reads and its put in the engine's watch", async () => {
     const names: string[] = [];
     const stop = observeNamedSteps((n) => names.push(n));

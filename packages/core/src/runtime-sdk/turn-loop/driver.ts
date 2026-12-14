@@ -83,7 +83,7 @@ import { TreeRouter, bashFailed, elsewhereHint, treeBashFailed, type TreeRoute, 
 import type { TreeToolResult, TreeTools } from "../../tree/tools";
 import { mintHereJudge, type HereJudge, type HereJudgeOp } from "../../tree/here-judge";
 import type { ShellGrantWatch } from "../../approvals/shell-grant-watch";
-import { blocking } from "../../loop-watch";
+import { blocking, count } from "../../loop-watch";
 
 /** The runtime's built-in tools a bot's session is offered (spec §6.7). The runtime's own `SendMessage`, `ListAgents`,
  *  `TaskStop` and `Agent` are not: the core's take those names. Nor are `Skill` and `ToolSearch` (retired for
@@ -2573,6 +2573,7 @@ export class BotSessionDriver implements SessionDriver {
 
   async turn(input: TurnInput, ctl: TurnControl): Promise<TurnEnd> {
     if (this.#stopped) return { reason: "stopped" };
+    count("bot turn started");
     this.#origin = ctl.origin;
     const hs = this.#hookSession;
     let inc: Incarnation;
