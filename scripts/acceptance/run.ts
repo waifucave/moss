@@ -6139,9 +6139,9 @@ async function appRowsOnlyRun(app: { exe: string; args: string[] }, names: reado
  *  window's start as its own run does. */
 async function unitWindow(app: { exe: string; args: string[] }, ids: readonly UnitId[], session: string, only?: readonly string[], bot: string = session): Promise<void> {
   const names = only ?? allUnits().filter((u) => ids.includes(u.id)).flatMap((u) => u.rows);
-  let proc: { proc: ChildProcess; log: string } | undefined;
-  let cdp: Cdp | undefined;
-  let rpc: MossClient | undefined;
+  let proc = undefined as { proc: ChildProcess; log: string } | undefined;
+  let cdp = undefined as Cdp | undefined;
+  let rpc = undefined as MossClient | undefined;
   try {
     // Her tab, not the welcome guide (stageLevelsStep's reason): the guide is marked done, as the app marks it once it is.
     const welcomeDone = join(home, "app-data", profile, "welcome-done");
@@ -6149,7 +6149,6 @@ async function unitWindow(app: { exe: string; args: string[] }, ids: readonly Un
     if (!existsSync(welcomeDone)) writeFileSync(welcomeDone, `${new Date().toISOString()}\n`);
     const pickFile = join(root, "folder.pick");
     writeFileSync(pickFile, `${join(import.meta.dir, "fixtures", "acceptance-page")}\n`);
-    const port = freePort();
     // The Browser row's local fixture site, its names served to this app's browser (as the full run's first app has them).
     if (ids.includes("browser") && browserFixture === undefined) browserFixture = startBrowserFixture();
     // Whether MOSS's window is in front, for the rows that place a card (MOSS_TEST_MAIN_FRONT_FILE, test-marked and acceptance builds only): a headless run's windows are never the focused one.
@@ -6161,16 +6160,40 @@ async function unitWindow(app: { exe: string; args: string[] }, ids: readonly Un
     const unitFilePicks = join(root, UNIT_FILE_PICKS);
     writeFileSync(unitFilePicks, "");
     const env = { ...baseEnv(), ...(browserFixture !== undefined ? { MOSS_TEST_BROWSER_NAMES: browserFixture.names } : {}), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_SEALED_PRESS: "1", MOSS_TEST_APPEARANCE_FILE: unitAppearance, MOSS_TEST_PICK: pickFile, MOSS_TEST_PICK_FILES: unitFilePicks, MOSS_TEST_MAIN_FRONT_FILE: frontFile, MOSS_TEST_WINDOW_FILE: join(root, "unit-main-window"), MOSS_TEST_KEY_FILE: unitKeys, ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
-    proc = startChild("unit-app", app.exe, [...app.args, "--moss-headless", `--moss-capture=${join(root, "capture.png")}`, "--use-mock-keychain", `--remote-debugging-port=${port}`], env);
-    await until("the window's DevTools port", 120_000, async () => {
-      if (!alive(proc!.proc)) fail(`the app exited (${proc!.proc.exitCode ?? proc!.proc.signalCode}): ${lastLines(proc!.log)}`);
-      try { cdp = await Cdp.connect(port); return true; } catch { return undefined; }
-    }, 500);
+    let launches = 0;
+    const openApp = async (): Promise<void> => {
+      const port = freePort();
+      proc = startChild(launches++ === 0 ? "unit-app" : `unit-app-${launches}`, app.exe, [...app.args, "--moss-headless", `--moss-capture=${join(root, "capture.png")}`, "--use-mock-keychain", `--remote-debugging-port=${port}`], env);
+      await until("the window's DevTools port", 120_000, async () => {
+        if (!alive(proc!.proc)) fail(`the app exited (${proc!.proc.exitCode ?? proc!.proc.signalCode}): ${lastLines(proc!.log)}`);
+        try { cdp = await Cdp.connect(port); return true; } catch { return undefined; }
+      }, 500);
+      rpc = (await appDriver()).client;
+      await rpc.request("events.subscribe", { areas: ["sessions", "approvals"] }).catch(() => undefined);
+      await rpc.request("session.attach", { id: session });
+    };
+    await openApp();
     const launch = undefined;
-    rpc = (await appDriver()).client;
-    await rpc.request("events.subscribe", { areas: ["sessions", "approvals"] }).catch(() => undefined);
-    await rpc.request("session.attach", { id: session });
-    const ctx = exampleCtxFor(cdp!, rpc, proc.log, pickFile, unitAppearance, frontFile, keyPresser(unitKeys), join(root, "unit-main-window"));
+    const press = keyPresser(unitKeys);
+    const ctxOver = (): ExampleCtx => exampleCtxFor(cdp!, rpc!, proc!.log, pickFile, unitAppearance, frontFile, press, join(root, "unit-main-window"));
+    const ctx = ctxOver();
+    // The app quit as the owner's quit does and started again on the same engine: the ctx's handles (window, engine link, log) are renewed in place.
+    const restartApp = async (): Promise<void> => {
+      rpc?.close();
+      cdp?.close();
+      // The app's quit stops the engine with it (as the owner's quit does), and a new app finds no engine: it is started again first, as the reopen steps do.
+      stoppingDaemon = true;
+      try {
+        await endChild(proc!.proc);
+        if (lastDaemon !== undefined && alive(lastDaemon.proc)) await endChild(lastDaemon.proc, 20_000);
+      } finally { stoppingDaemon = false; }
+      try {
+        await startDaemonProc();
+        await openApp();
+      } catch (err) { throw new Error(`the app could not be started again: ${why(err)}`); }
+      Object.assign(ctx, ctxOver(), { restartApp });
+    };
+    ctx.restartApp = restartApp;
     for (const [name, run] of uiRowRunners(ctx, session, launch, bot)) {
       if (!names.includes(name)) continue;
       const n = FULL_STEPS.indexOf(name) + 1;
