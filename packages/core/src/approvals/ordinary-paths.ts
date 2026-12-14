@@ -317,7 +317,7 @@ export function gitRunLaterPlaces(root: string, o: OrdinaryPathsOptions, budget:
     count("bot sandbox: walk roots");
     try { return walkRoot(root, o, budget); }
     // The entries this root's walk looked at (each one takes one of the shared budget), never a path.
-    finally { count("bot sandbox: walk entries looked at", Math.max(0, before - budget.left)); }
+    finally { const n = before - budget.left; if (n > 0) count("bot sandbox: walk entries looked at", n); }
   });
 }
 

@@ -148,11 +148,12 @@ function settingsOfPolicy(policy: SandboxPolicy, home: string, o: SandboxSetting
   // by entry is drawn from its records (one `lstat` per record, none per entry on the disk): a bot that makes a few hundred
   // thousand entries changes nothing in another session's settings or the time to draw them.
   const fromRecords = !o.windows && haveEntryRecords() && (o.fromRecords ?? (o.list === undefined && process.platform === "linux"));
-  // The default readers of the disk, each named by what it reads (a leaf inside "MOSS home settings": how many, how long); a test's own are left as given.
-  const listed = (dir: string): readonly string[] => blocking("bot sandbox: folder listed", () => realList(dir));
+  // The default readers of the disk count what they read, one integer add each (never a timed step per entry: the time is taken by the
+  // step around the loop that calls them, below); a test's own are left as given.
+  const listed = (dir: string): readonly string[] => { count("bot sandbox: folders listed"); return realList(dir); };
   const list = fromRecords ? recordedList(home, o.list ?? listed) : (o.list ?? listed);
-  const plain = o.plain ?? ((path: string) => blocking("bot sandbox: entry checked plain", () => realPlain(path)));
-  const file = o.file ?? ((path: string) => blocking("bot sandbox: entry checked as file", () => realNonFolder(path)));
+  const plain = o.plain ?? ((path: string) => { count("bot sandbox: entries checked plain"); return realPlain(path); });
+  const file = o.file ?? ((path: string) => { count("bot sandbox: entries checked as file"); return realNonFolder(path); });
   // Linux only: its runtime opens each write root to bind it (bubblewrap), and refuses the whole command over one it can't open.
   // macOS draws Seatbelt rules by path and opens nothing (a home's `~/.Trash` without Full Disk Access stays a root there), and
   // Windows has its own leg.
@@ -187,8 +188,10 @@ function settingsOfPolicy(policy: SandboxPolicy, home: string, o: SandboxSetting
     // never resolve.
     // Every BOT's scratch folder, and never `_`: `scratch/_/<id>` is a session without a bot's (MOSS Code's sockets and working files), written
     // only by that session.
-    for (const x of list(open.scratch)) { if (x === "_") continue; const k = p.join(open.scratch, x); if (plain(k) && !file(k)) writeKeep.push(k); }
-    for (const x of list(open.bots)) { const k = p.join(open.bots, x, "memory"); if (plain(k) && !file(k)) writeKeep.push(k); }
+    blocking("bot sandbox: kept folders of bots", () => {
+      for (const x of list(open.scratch)) { if (x === "_") continue; const k = p.join(open.scratch, x); if (plain(k) && !file(k)) writeKeep.push(k); }
+      for (const x of list(open.bots)) { const k = p.join(open.bots, x, "memory"); if (plain(k) && !file(k)) writeKeep.push(k); }
+    });
   }
   const readKeep = open !== undefined ? [home] : [...ownRw, ...(policy.ownBot === undefined ? [] : [policy.ownBot])];
 
@@ -241,17 +244,19 @@ function settingsOfPolicy(policy: SandboxPolicy, home: string, o: SandboxSetting
   // and each held like a kept folder, so a run can't swap it for a link that the next run's root would follow.
   const allowWrite: string[] = [];
   const listedRoots: string[] = [];
-  for (const a of policy.allowWrite) {
-    if (inside(home, a)) {
-      // A folder this process can't open (another user's, mode 000) is left out: nothing could be written in it, and the runtime
-      // would refuse every command over a root it can't open.
-      for (const e of except(a, [home], null)) {
-        if (inside(e, home) || !plain(e)) continue;
-        if (!openable(e)) { leftOut++; continue; }
-        allowWrite.push(e); listedRoots.push(e);
-      }
-    } else if (!inside(a, home) || writeKeep.some((k) => inside(a, k))) allowWrite.push(a);
-  }
+  blocking("bot sandbox: home entries drawn", () => {
+    for (const a of policy.allowWrite) {
+      if (inside(home, a)) {
+        // A folder this process can't open (another user's, mode 000) is left out: nothing could be written in it, and the runtime
+        // would refuse every command over a root it can't open.
+        for (const e of except(a, [home], null)) {
+          if (inside(e, home) || !plain(e)) continue;
+          if (!openable(e)) { leftOut++; continue; }
+          allowWrite.push(e); listedRoots.push(e);
+        }
+      } else if (!inside(a, home) || writeKeep.some((k) => inside(a, k))) allowWrite.push(a);
+    }
+  });
   allowWrite.push(...writeKeep);
   sayLeftOut(leftOut);
   // Under the roots as drawn, never a root the home was written out of: a pattern under the whole home would have
@@ -262,8 +267,8 @@ function settingsOfPolicy(policy: SandboxPolicy, home: string, o: SandboxSetting
   const hookRoots = [...drawn, ...writeKeep.filter((k) => !drawn.some((a) => inside(k, a)))];
   // The runtime renders a glob deny recursively (the folder and all under it). Under folders only: a root that is a file
   // (one the home's entries listed) holds nothing, and a name under it would never resolve.
-  const hooks = [...new Set(hookRoots)].filter((r) => !file(r)).map((r) => `${r}${p.sep}**${p.sep}*.git${p.sep}hooks`);
-  const pins = [...writeKeep.filter((k) => !same(k, home)), ...listedRoots].filter((k) => !file(k)).map((k) => p.join(k, KEPT_FOLDER_PIN));
+  const hooks = blocking("bot sandbox: hook folders", () => [...new Set(hookRoots)].filter((r) => !file(r)).map((r) => `${r}${p.sep}**${p.sep}*.git${p.sep}hooks`));
+  const pins = blocking("bot sandbox: kept folder pins", () => [...writeKeep.filter((k) => !same(k, home)), ...listedRoots].filter((k) => !file(k)).map((k) => p.join(k, KEPT_FOLDER_PIN)));
 
   // Lane XC's live folders (the security review's condition 2): every scratch folder's `home/` and the mount points in
   // it are made by the engine alone. No command or file tool of ANY caller writes there, the session's own included,
@@ -275,13 +280,13 @@ function settingsOfPolicy(policy: SandboxPolicy, home: string, o: SandboxSetting
   // under it in every renderer: renaming `home/` away is a write to it), the session's own whether made yet or not; the
   // patterns above take the ones made later.
   const scratchRoot = p.join(home, "scratch");
-  const mountHomeLiterals = o.windows || mountHomes.length === 0 ? [] : [...new Set([
+  const mountHomeLiterals = o.windows || mountHomes.length === 0 ? [] : blocking("bot sandbox: live folder literals", () => [...new Set([
     // Folders only (a Finder `.DS_Store` among them is no scratch folder: a name under a file never resolves). From the
     // records (`fromRecords`) the entries' `home/` are in `mountHomes` already, one literal each.
     ...(open === undefined || fromRecords ? [] : list(scratchRoot).filter((x) => x !== "_" && !file(p.join(scratchRoot, x))).map((x) => p.join(scratchRoot, x, "home"))),
     ...(open === undefined || fromRecords || file(p.join(scratchRoot, "_")) ? [] : list(p.join(scratchRoot, "_")).filter((x) => !file(p.join(scratchRoot, "_", x))).map((x) => p.join(scratchRoot, "_", x, "home"))),
     ...(policy.ownScratch === undefined ? [] : [p.join(policy.ownScratch, "home")]),
-  ])];
+  ])]);
 
   // CONDITION 24 (reads on macOS; the coordinator's ruling): the session's OWN scratch `home/` is readable STATICALLY,
   // live or not (no lag for the shell or the file tools). Safe because it stays WRITE-denied to every caller at all
@@ -377,7 +382,7 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
   // Every OTHER MOSS home on this account is held whole too (the other profile's, the homes MOSS was renamed from, the ones other engines recorded): a start-up
   // file or a plugin written there is loaded by that engine, outside this sandbox (`shellRunLaterDenies`' `.moss` is a name under a root, never a root itself).
   const otherMossHomes = blocking("bot sandbox: other MOSS homes", () => [...new Set([...deniedMossHomes(o.mossHome), ...defaultMossHomeSpellings(o.userHome), ...renamedFromHomes(o.userHome)])].filter((h) => fold(h) !== fold(o.mossHome) && realOrSelf(h) !== realOrSelf(o.mossHome) && drawable(h)));
-  const runLater = [...blocking("bot sandbox: run-later denies", () => shellRunLaterDenies(roots.filter((r) => !blocking("bot sandbox: entry checked as file", () => realNonFolder(r))), { userHome: o.userHome, mossHome: o.mossHome, os, pathFolders: o.pathFolders ?? [], ownBudgetRoots: granted })), ...otherMossHomes, ...secrets];
+  const runLater = [...blocking("bot sandbox: run-later denies", () => shellRunLaterDenies(roots.filter((r) => { count("bot sandbox: entries checked as file"); return !realNonFolder(r); }), { userHome: o.userHome, mossHome: o.mossHome, os, pathFolders: o.pathFolders ?? [], ownBudgetRoots: granted })), ...otherMossHomes, ...secrets];
   // Fail closed: a root a deny would cover is left out (a deny wins inside the runtime, so it would write nothing
   // there anyway; leaving it out says so). None is, for the folders MOSS draws (sandbox-settings.test's invariant).
   // Windows (lane PW, run 46661513296's missing note): a root that IS one of the PATH folders stays in the list here, so
@@ -403,7 +408,8 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
 
 /** A path's real spelling, or itself where it can't be read (a home reached through a link: macOS's /var → /private/var). */
 function realOrSelf(p: string): string {
-  return blocking("bot sandbox: path resolved", () => { try { return realpathSync.native(p); } catch { return p; } });
+  count("bot sandbox: paths resolved"); // a count only: its time is in "other MOSS homes"
+  try { return realpathSync.native(p); } catch { return p; }
 }
 
 /** Control characters: never in a drawn root or a granted folder. */

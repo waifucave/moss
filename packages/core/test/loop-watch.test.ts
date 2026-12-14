@@ -235,14 +235,21 @@ describe("loop watch", () => {
     ]);
   });
 
-  test("the interval lines are bounded per start (120), and the stop's line is not one of them", () => {
+  test("the interval widens after the first 20 lines to 10 minutes, and nothing tallied in between is lost", () => {
     const k = clock();
     const said: string[] = [];
     const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
-    for (let i = 0; i < 130; i++) { w.count("x"); ticks(w, k, 30); }
-    expect(totalsOf(said).length).toBe(120);
+    for (let i = 0; i < 20; i++) { w.count("x"); ticks(w, k, 30); }
+    expect(totalsOf(said).length).toBe(20);
+    for (let i = 0; i < 9; i++) { w.count("x", 2); ticks(w, k, 60); }
+    expect(totalsOf(said).length).toBe(20);
+    w.count("x", 2);
+    ticks(w, k, 60);
+    expect(totalsOf(said).length).toBe(21);
+    expect(totalsOf(said)[20]).toBe("[loop] named step totals since the last totals line (600.0 s): none; counts: x ×20");
+    w.count("x");
     w.stopSummary();
-    expect(totalsOf(said).length).toBe(121);
+    expect(totalsOf(said).at(-1)).toBe("[loop] named step totals: none; counts: x ×1");
   });
 
   test("the draw's names and counts survive the cut to the biggest 40", () => {
@@ -290,7 +297,7 @@ describe("the start's wiring", () => {
     expect(names).toContain("bot sandbox: repository walk");
     expect(names).toContain("bot sandbox: link chains");
   });
-  test.skipIf(process.platform === "win32")("the rest of a draw's disk reads and comparisons are named: secret places, other homes and their real paths, folders listed, entries checked, run-later names, PATH folders, roots against denies, the fence policy's own folders", () => {
+  test.skipIf(process.platform === "win32")("the rest of a draw is named and counted: secret places, other homes, home entries, hook and pin folders, run-later names, PATH folders, roots against denies; folders listed, entries checked, paths resolved, and what the run-later denies and link chains walk", () => {
     const names: string[] = [];
     const counts: string[] = [];
     const stop = observeNamedSteps((n) => names.push(n));
@@ -311,7 +318,9 @@ describe("the start's wiring", () => {
       stopCounts();
       rmSync(home, { recursive: true, force: true });
     }
-    for (const n of ["secret places", "other MOSS homes", "path resolved", "folder listed", "entry checked plain", "entry checked as file", "run-later names", "PATH folders against roots", "roots against denies"]) expect(names).toContain(`bot sandbox: ${n}`);
+    const want = ["secret places", "other MOSS homes", "home entries drawn", "hook folders", "kept folder pins", "run-later names", "PATH folders against roots", "roots against denies"];
+    expect(want.filter((n) => !names.includes(`bot sandbox: ${n}`))).toEqual([]);
+    for (const n of ["folders listed", "entries checked plain", "entries checked as file", "paths resolved"]) expect(counts).toContain(`bot sandbox: ${n}`);
     // What the run-later denies and the link chains walk, counted: the roots each is handed, the entries and folders the
     // repository walk looks at, the lookups and the links resolved.
     for (const n of ["link lookups", "links resolved", "run-later roots", "link roots", "walk roots", "walk folders entered", "walk entries looked at"]) expect(counts).toContain(`bot sandbox: ${n}`);

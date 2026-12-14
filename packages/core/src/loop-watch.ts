@@ -23,8 +23,10 @@ const TOTALS_SAID = 40;
 /** The totals line is also said from the tick this often, when a step or a count was tallied since the last one: an engine
  *  that is ended hard (Windows has no signal to run its stop on) still leaves its tallies in its log, at most this late. */
 const TOTALS_EVERY_MS = 30_000;
-/** Interval lines said per start, so a long-lived engine's log stays bounded (the stop's line is not counted). */
-const TOTALS_LINES_MAX = 120;
+/** The first interval lines come every `TOTALS_EVERY_MS`; after this many the interval widens to `TOTALS_LATE_EVERY_MS`, so a
+ *  long-lived engine's log stays bounded (about 6 lines an hour) and no tally is dropped: it keeps adding up until the next line. */
+const TOTALS_EARLY_LINES = 20;
+const TOTALS_LATE_EVERY_MS = 600_000;
 /** The names the line always carries whatever their rank (the bot sandbox's draw, a turn or a Windows command started): fixed strings, bounded. */
 const ALWAYS_SAID = /^bot (sandbox|turn started|command started)/;
 const ALWAYS_SAID_MAX = 60;
@@ -192,10 +194,10 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
       }
       lastAt = at;
       lastCpu = total;
-      if (at - lastTotalsAt >= TOTALS_EVERY_MS) {
+      if (at - lastTotalsAt >= (totalsLines < TOTALS_EARLY_LINES ? TOTALS_EVERY_MS : TOTALS_LATE_EVERY_MS)) {
         const window = at - lastTotalsAt;
         lastTotalsAt = at;
-        if (totalsLines < TOTALS_LINES_MAX && (tallies.size > 0 || counts.size > 0)) {
+        if (tallies.size > 0 || counts.size > 0) {
           totalsLines++;
           sayTotals(`since the last totals line (${seconds(window)})`);
         }
