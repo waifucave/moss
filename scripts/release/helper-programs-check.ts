@@ -170,7 +170,7 @@ export function serveFake(): { url: string; bytes: number; stop: () => void } {
 }
 
 /** The row "yt-dlp resolves a fake": the program started with `fakeArgs`, its printed fields and the time it took. `where` names the leg
- *  (the built tree, or under the web plugin's fence). A refusal is returned as it came, with the program's own output: a problem, or with `reportRefusal` only the ROW line. */
+ *  (the built tree, or under the web plugin's fence). A refusal is returned as it came, with the program's own output: a problem, or, with `reportRefusal`, only the ROW line when the output shows the fence's refusal (errno 1, \"Operation not permitted\"); any other failure is still a problem. */
 export async function fakeRow(where: string, platform: string, ytDlp: string, fake: { url: string; bytes: number }, run: RunAsync, now: () => number = () => performance.now(), reportRefusal = false): Promise<{ line: string; problems: string[] }> {
   const t = now();
   const r = await run([ytDlp, ...fakeArgs(fake.url)]);
@@ -178,7 +178,7 @@ export async function fakeRow(where: string, platform: string, ytDlp: string, fa
   const got = parseFakeLine(r.out);
   if (r.status !== 0 || got === undefined) {
     // Under the fence a refusal is a finding to report as it is (the fence is not changed here), not a failed build.
-    if (reportRefusal) return { line: `ROW yt-dlp resolves a fake (${platform}, ${where}): REFUSED, exit ${r.status} in ${ms} ms; its output, verbatim: ${r.out.trim().slice(0, 1500)}`, problems: [] };
+    if (reportRefusal && /Operation not permitted|\[Errno 1\]/.test(r.out)) return { line: `ROW yt-dlp resolves a fake (${platform}, ${where}): REFUSED, exit ${r.status} in ${ms} ms; its output, verbatim: ${r.out.trim().slice(0, 1500)}`, problems: [] };
     return { line: `ROW yt-dlp resolves a fake (${platform}, ${where}): exit ${r.status} in ${ms} ms, no fields`, problems: [`yt-dlp resolves a fake (${where}) exits ${r.status} without the fields; its output, verbatim: ${r.out.trim().slice(0, 3000)}`] };
   }
   const problems: string[] = [];

@@ -265,6 +265,10 @@ describe("yt-dlp resolves a fake", () => {
     const refused = await fakeRow("under the web plugin's fence", "darwin", "/t/yt-dlp", { url: "u", bytes: 1 }, async () => ({ status: 1, out: "ERROR: Unable to connect: Operation not permitted\n" }), now);
     const reported = await fakeRow("under the web plugin's fence", "darwin", "/t/yt-dlp", { url: "u", bytes: 1 }, async () => ({ status: 1, out: "ERROR: Operation not permitted\n" }), now, true);
     expect(reported).toEqual({ line: "ROW yt-dlp resolves a fake (darwin, under the web plugin's fence): REFUSED, exit 1 in 0 ms; its output, verbatim: ERROR: Operation not permitted", problems: [] });
+    const otherExit = await fakeRow("under the web plugin's fence", "darwin", "/t/yt-dlp", { url: "u", bytes: 1 }, async () => ({ status: 2, out: "ERROR: HTTP Error 500\n" }), now, true);
+    expect(otherExit.problems).toEqual(["yt-dlp resolves a fake (under the web plugin's fence) exits 2 without the fields; its output, verbatim: ERROR: HTTP Error 500"]);
+    const noFields = await fakeRow("under the web plugin's fence", "darwin", "/t/yt-dlp", { url: "u", bytes: 1 }, async () => ({ status: 0, out: "nothing printed\n" }), now, true);
+    expect(noFields.problems.length).toBe(1);
     expect(refused.problems).toEqual(["yt-dlp resolves a fake (under the web plugin's fence) exits 1 without the fields; its output, verbatim: ERROR: Unable to connect: Operation not permitted"]);
   });
 
