@@ -458,7 +458,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo clippy --locked --manifest-path native/screen/core/Cargo.toml --all-targets -- -D warnings
 
-  # MOSS Screen for Windows (native/screen/windows): the helper built, its unit tests, clippy, the licence notices, and the harness,
+  # MOSS Screen for Windows (native/screen/windows): the helper built, its unit tests, clippy, and the harness (the licence notices are the "screen notices" job's),
   # which plays the engine: it starts moss-screen.exe as a child with pipes and an empty environment and prints rows (displays, a
   # config and a keyframe that decode through Media Foundation, new frames when a window of ours changes colour, a still screen
   # that sends nothing, a keyframe on request, a lower ceiling that lowers the bytes, input read back in our own window, the
@@ -496,28 +496,6 @@ jobs:
       - name: clippy
         if: ${{ !cancelled() }}
         run: cargo clippy --locked --manifest-path "$WIN_HELPER/Cargo.toml" --all-targets -- -D warnings
-      - name: the licence notices name every crate in the build
-        if: ${{ !cancelled() }}
-        run: |
-          cd "$WIN_HELPER"
-          cargo tree --locked -e normal --prefix none --target x86_64-pc-windows-msvc | sort -u > "$RUNNER_TEMP/tree.txt"
-          cat "$RUNNER_TEMP/tree.txt"
-          missing=0
-          total=0
-          while read -r name version rest; do
-            [ -z "$name" ] && continue
-            total=$((total + 1))
-            case "$name" in moss-screen|moss-screen-core) continue ;; esac
-            if ! grep -q -F -- "$name ${version#v}" THIRD-PARTY-NOTICES.txt; then
-              echo "[screen] $SCREEN_RUNNER notices_missing=$name ${version#v}"
-              missing=$((missing + 1))
-            fi
-          done < "$RUNNER_TEMP/tree.txt"
-          ijg=false
-          grep -q -F "This software is based in part on the work of the Independent JPEG Group." THIRD-PARTY-NOTICES.txt && ijg=true
-          echo "[screen] $SCREEN_RUNNER notices_every_crate_named=$([ "$missing" = 0 ] && echo true || echo "false ($missing missing)") crates=$total"
-          echo "[screen] $SCREEN_RUNNER notices_ijg_line=$ijg"
-          [ "$missing" = 0 ] && [ "$ijg" = true ]
       - name: the lock file is committed
         if: ${{ !cancelled() }}
         run: git ls-files --error-unmatch "$WIN_HELPER/Cargo.lock"
