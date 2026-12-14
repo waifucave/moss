@@ -249,7 +249,7 @@ if (import.meta.main) {
   }
   const { text, problems } = buildNotices({ deno, registry, v8, spdx, revisions: revisionsOf(v8) });
   writeFileSync(out, text);
-  console.log(`deno-notices: ${text.length} bytes, ${text.split("\n").length} lines; ${relative(process.cwd(), out)}`);
+  console.log(`deno-notices: ${Buffer.byteLength(text)} bytes, ${text.split("\n").length - 1} lines; ${relative(process.cwd(), out)}`);
   for (const p of problems) console.error(`deno-notices: PROBLEM: ${p}`);
   process.exit(problems.length === 0 ? 0 : 1);
 }
