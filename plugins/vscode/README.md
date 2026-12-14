@@ -4,7 +4,7 @@ MOSS Editor is a build of Code - OSS (the open-source editor behind VS Code) in 
 session's folder. Turn on the panel from the session's right-hand buttons; the first time, MOSS fetches the editor
 (about 90 MB, pinned by hash in `moss.json`; the linux-x64 archive unpacks to 3,874 files, 285.5 MB, well under the engine's unpack caps).
 
-For now, unsaved text and the editor's own settings, keybindings and layout do not survive quitting MOSS.
+Unsaved text and the editor's own settings, keybindings, snippets and layout are kept in the editor's data folder (`plugin-data/vscode/server` in MOSS's home), so they come back after you quit and reopen MOSS.
 
 ## How it works
 
@@ -26,7 +26,7 @@ For now, unsaved text and the editor's own settings, keybindings and layout do n
 ## The editor
 
 MOSS Editor is the MOSS project's fork of Code - OSS, built by [waifucave/moss-editor](https://github.com/waifucave/moss-editor),
-release `v1.150.0-moss.1`. Code - OSS is MIT licensed; the license of the fork is in `LICENSES/moss-editor-LICENSE.txt`, and
+release `v1.150.0-moss.2`. Code - OSS is MIT licensed; the license of the fork is in `LICENSES/moss-editor-LICENSE.txt`, and
 each archive carries the project's own notices. The pins (address, SHA-256, size, platform) are in `editor-lock.json`; the
 manifest's `downloads` are the same figures, and `test/manifest.test.ts` keeps the two equal.
 
