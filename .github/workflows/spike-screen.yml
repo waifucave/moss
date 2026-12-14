@@ -71,6 +71,27 @@ jobs:
       - name: unit tests
         timeout-minutes: 8
         run: swift test --package-path native/screen/macos
+      # The child run's bounds, against a stand-in that never answers (/bin/cat never sends `ready`): one silent (a wait gives up),
+      # one stuck where no wait is (the phase budget ends it). Each must print the child_timeout row naming its phase, exit non-zero
+      # and come back well inside its bound.
+      - name: child harness bounds, against a stand-in that never answers
+        timeout-minutes: 3
+        run: |
+          H=native/screen/macos/.build/release/screen-harness
+          all=true
+          for m in silent stuck; do
+            start=$(date +%s)
+            rc=0
+            out=$("$H" "standin-$m" /bin/cat 2>&1) || rc=$?
+            secs=$(( $(date +%s) - start ))
+            echo "$out"
+            ok=false
+            if [ "$rc" -ne 0 ] && [ "$secs" -le 40 ] && echo "$out" | grep -q 'child_timeout=phase 0 '; then ok=true; fi
+            echo "[screen] ${SCREEN_RUNNER} child_timeout_${m}_exit=${rc} seconds=${secs} row_printed=${ok}"
+            [ "$ok" = true ] || all=false
+          done
+          echo "[screen] ${SCREEN_RUNNER} child_timeout_is_bounded=${all}"
+          [ "$all" = true ]
       - name: glass-to-glass harness, in process and through the helper
         timeout-minutes: 14
         run: native/screen/macos/.build/release/screen-harness all

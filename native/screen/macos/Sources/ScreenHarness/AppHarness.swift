@@ -17,9 +17,11 @@ enum AppHarness {
         // The trampoline reads its start from these three and nothing else: an empty environment for the helper, the descriptors it
         // keeps (the wire's three), and a PATH only for the Bun itself.
         let env = ["MOSS_SPAWN_ENV": "{}", "MOSS_SPAWN_FDS": "0,1,2", "PATH": "/usr/bin:/bin"]
+        Watchdog.start(runSeconds: 300)
+        Watchdog.enter("app (start)", seconds: 240)
         let v: Viewer
         do { v = try Viewer(card: card, helper: URL(fileURLWithPath: first), arguments: Array(launch.dropFirst()), environment: env) } catch { row("app", "can't run: \(error)"); return }
-        guard let ready = v.wait("ready", seconds: 20) else { row("app", "can't run: no ready event"); _ = v.finish(); return }
+        guard let ready = v.wait("ready", seconds: 20) else { row("app", "can't run: no ready event"); Watchdog.timedOut(phase: "app (start)", waitingFor: "ready", seconds: 20, ended: false) }
         let responsible = ready["responsible"] as? Bool ?? false
         row("responsible", "\(responsible)")
         if !responsible {
@@ -28,7 +30,7 @@ enum AppHarness {
             return
         }
         v.send(["op": "permissions"])
-        guard let p = v.wait("permissions", seconds: 5) else { row("app", "can't run: no permissions answer"); _ = v.finish(); return }
+        guard let p = v.wait("permissions", seconds: 5) else { row("app", "can't run: no permissions answer"); Watchdog.timedOut(phase: "app (start)", waitingFor: "permissions", seconds: 5, ended: false) }
         let screenRecording = p["screenRecording"] as? Bool ?? false
         let accessibility = p["accessibility"] as? Bool ?? false
         row("screenRecording", "\(screenRecording)")
@@ -49,8 +51,7 @@ enum AppHarness {
         v.send(["op": "start", "display": Int(CGMainDisplayID()), "maxKbps": 6000, "fps": 60])
         guard let st = v.wait("started", seconds: 20) else {
             row("app_start", "can't run: \(v.errors.first ?? "no started event")")
-            _ = v.finish()
-            return
+            Watchdog.timedOut(phase: "app (start)", waitingFor: "started", seconds: 20, ended: false)
         }
         row("app_started", "\(ChildHarness.i(st, "width"))x\(ChildHarness.i(st, "height")) codec=\(st["codec"] ?? "")")
         let begin = Date()
@@ -75,5 +76,6 @@ enum AppHarness {
         row("app_stop", "\(v.wait("stopped", seconds: 10) != nil)")
         row("app_helper_errors", "\(v.errors.count)\(v.errors.first.map { " first=\($0)" } ?? "")")
         row("app_exit_status", "\(v.finish())")
+        Watchdog.disarm()
     }
 }

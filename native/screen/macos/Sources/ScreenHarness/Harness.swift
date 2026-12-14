@@ -51,6 +51,11 @@ enum Harness {
                 catch { row("session_\(kbps)kbps", "can't run: \(error)") }
             }
         }
+        // `standin-silent <helper>` and `standin-stuck <helper>`: the child run's bounds against a stand-in that never answers.
+        if mode == "standin-silent" || mode == "standin-stuck" {
+            guard let path = CommandLine.arguments.dropFirst(2).first else { row("standin", "can't run: no helper given"); exit(2) }
+            ChildHarness.standIn(card: card, helper: path, silent: mode == "standin-silent")
+        }
         if mode == "all" || mode == "child" { ChildHarness.run(card: card) }
         // `app <launcher> <argument>…`: the helper of MOSS Screen.app, started the way the engine starts it (AppHarness).
         if mode == "app" { AppHarness.run(card: card, launch: Array(CommandLine.arguments.dropFirst(2))) }
