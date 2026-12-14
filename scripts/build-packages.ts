@@ -196,6 +196,19 @@ export function goProblem(goVersionOutput: string | undefined, goMod: string): s
 export const CONPTY_BUILD = ["cargo", "build", "--release", "--locked", "--manifest-path", "native/conpty/Cargo.toml"] as const;
 export const CONPTY_OUTPUT = "native/conpty/target/release/moss-conpty.exe";
 
+/** The screen helper on Windows x64 (native/screen/windows, `moss-screen.exe`: DXGI, Media Foundation, SendInput; the C runtime linked in by
+ *  `linkBuildEnv`, which also scrubs the paths). Built on the Windows runner and staged beside the engine with its third-party notices
+ *  (named for it, as on Linux) by the Windows release build only. `--bin`: the crate's other binary, a CI harness, is not built. */
+export const SCREEN_WIN_BUILD = ["cargo", "build", "--release", "--locked", "--manifest-path", "native/screen/windows/Cargo.toml", "--bin", "moss-screen"] as const;
+export const SCREEN_WIN_OUTPUT = "native/screen/windows/target/release/moss-screen.exe";
+export const SCREEN_WIN_NOTICES = "native/screen/windows/THIRD-PARTY-NOTICES.txt";
+export const SCREEN_WIN_FILE = "moss-screen.exe";
+
+/** What the Windows stage holds of the screen helper: its repo-relative source and its name beside the engine. */
+export function stagedWinScreenFiles(): Array<{ from: string; to: string }> {
+  return [{ from: SCREEN_WIN_OUTPUT, to: SCREEN_WIN_FILE }, { from: SCREEN_WIN_NOTICES, to: SCREEN_LINUX_NOTICES_FILE }];
+}
+
 /** The sandbox's launcher on Windows (vendor/srt-win, the pinned source with MOSS's patches), built by scripts/build-srt-win.ps1 and staged beside the
  *  engine by the Windows release build only: the engine's first-run setup copies it to the protected folder (`sandbox first-run`). */
 export const SRT_WIN_BUILD = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/build-srt-win.ps1"] as const;

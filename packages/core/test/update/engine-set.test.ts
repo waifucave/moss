@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { engineSidecars, SCREEN_APP_FILE, SCREEN_IDENTIFIER, type SidecarSpec } from "../../src/bundled-identities";
+import { screenBinaryName } from "../../src/screen/binary";
 import { WINFSP_PIN } from "../../src/mount/winfsp-pin";
 import { compareBuilds, engineBinaryPath, engineVersionEnv, engineSidecarPaths, installedSetProblem, isNewerCopy, isSameCopy, locateEngineIn, placeEngine, readEngineMarker, sidecarCopyRequirement, verifyBundleEngine, verifyStagedEngine, verifyStagedSidecar, type CopyPolicy } from "../../src/update/engine-copy";
 import { EngineReleaseHome } from "../../src/update/release-home";
@@ -56,7 +57,7 @@ describe("the set a copy places", () => {
     for (const platform of ["linux", "darwin", "win32"] as const) {
       const home = homeOf();
       place(home, bundle("1.0.0", "a", platform), { release: "1.0.0", build: "20261120100000" }, platform);
-      expect(engineSidecars(platform).map((s) => s.file)).toEqual(platform === "darwin" ? ["moss-plugin-bun", "moss-link", "moss-process-holder", "moss-mount", "MOSS Screen.app"] : platform === "win32" ? ["moss-plugin-bun.exe", "moss-link.exe", "moss-conpty.exe", "srt-win.exe", "moss-mount.exe", WINFSP_PIN.file] : ["moss-plugin-bun", "moss-link", "moss-screen"]);
+      expect(engineSidecars(platform).map((s) => s.file)).toEqual(platform === "darwin" ? ["moss-plugin-bun", "moss-link", "moss-process-holder", "moss-mount", "MOSS Screen.app"] : platform === "win32" ? ["moss-plugin-bun.exe", "moss-link.exe", "moss-conpty.exe", "moss-screen.exe", "srt-win.exe", "moss-mount.exe", WINFSP_PIN.file] : ["moss-plugin-bun", "moss-link", "moss-screen"]);
       expect(tagsOf(home, platform)).toEqual(Array(fileSpecs(platform).length + 2).fill("a"));
       for (const p of [engineBinaryPath(home, platform), ...engineSidecarPaths(home, platform).filter((p) => !p.endsWith(".app"))]) expect(lstatSync(p).mode & 0o111).not.toBe(0);
       expect(readEngineMarker(home)).toMatchObject({ release: "1.0.0", build: "20261120100000" });
@@ -811,8 +812,8 @@ describe("MOSS Screen.app in the engine's own list", () => {
 describe("the Linux screen helper, moss-screen, beside the engine", () => {
   test("on Linux the engine's sidecars include the optional screen helper, moss-screen", () => {
     expect(engineSidecars("linux")).toContainEqual({ file: "moss-screen", identifier: SCREEN_IDENTIFIER, optional: true });
-    // Not on Windows; macOS keeps its app folder and no plain file of that name.
-    expect(engineSidecars("win32").some((s) => s.file.startsWith("moss-screen"))).toBe(false);
+    // Windows has its own file name (below); macOS keeps its app folder and no plain file of that name.
+    expect(engineSidecars("win32").some((s) => s.file === "moss-screen")).toBe(false);
     expect(engineSidecars("darwin").some((s) => s.file === "moss-screen")).toBe(false);
     expect(engineSidecars("darwin").find((s) => s.file === SCREEN_APP_FILE)?.folder).toBe(true);
   });
@@ -832,5 +833,22 @@ describe("the Linux screen helper, moss-screen, beside the engine", () => {
     place(home, bundle("1.0.0", "old", "linux"), { release: "1.0.0" });
     place(home, bundle("1.1.0", "new", "linux", ["moss-screen"]), { release: "1.1.0" });
     expect(existsSync(join(dirname(engineBinaryPath(home, "linux")), "moss-screen"))).toBe(false);
+  });
+});
+
+describe("the Windows screen helper, moss-screen.exe, beside the engine", () => {
+  test("on Windows the engine's sidecars include the optional moss-screen.exe, the name the engine looks for", () => {
+    expect(engineSidecars("win32")).toContainEqual({ file: "moss-screen.exe", identifier: SCREEN_IDENTIFIER, optional: true });
+    expect(screenBinaryName("win32")).toBe("moss-screen.exe");
+  });
+
+  test("an engine copy on Windows carries it when the bundle has it, and is good without it", () => {
+    const home = homeOf();
+    place(home, bundle("1.0.0", "a", "win32"), { release: "1.0.0" }, "win32");
+    expect(read(join(dirname(engineBinaryPath(home, "win32")), "moss-screen.exe"))).toContain(" a");
+    const bare = homeOf();
+    place(bare, bundle("1.0.0", "b", "win32", ["moss-screen.exe"]), { release: "1.0.0" }, "win32");
+    expect(existsSync(join(dirname(engineBinaryPath(bare, "win32")), "moss-screen.exe"))).toBe(false);
+    expect(existsSync(engineBinaryPath(bare, "win32"))).toBe(true);
   });
 });

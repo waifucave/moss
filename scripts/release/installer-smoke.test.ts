@@ -43,6 +43,13 @@ describe("the installer smoke scripts (scripts/release/installer-smoke-*.{ts,sh}
     expect(text).toContain("[screen] not asked for");
   });
 
+  test("the Windows script checks the installed screen helper in both apps (a file beside the engine, its notices) and prints one line each", () => {
+    const text = readFileSync(join(root, "scripts", "release", "installer-smoke-win.ts"), "utf8");
+    expect(text).toContain("[screen] installed");
+    expect(text).toContain("moss-screen.exe");
+    expect(text).toContain("moss-screen-THIRD-PARTY-NOTICES.txt");
+  });
+
   test("the Windows script is refused off a hosted runner", () => {
     const r = runWith([process.execPath, join(root, "scripts", "release", "installer-smoke-win.ts"), "--dir", "/nonexistent"], {});
     expect(r.status).toBe(2);

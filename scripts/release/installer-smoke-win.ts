@@ -14,7 +14,7 @@
 //
 // Refuses to run anywhere but a GitHub-hosted runner: it installs and removes programs.
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { installersOf, type AppKey } from "./artifacts";
@@ -432,6 +432,12 @@ export function smokeWin(dist: string, version: string): void {
       const app = join(dirs[key], `${APPS[key].product}.exe`);
       for (let i = 0; i < 60 && !existsSync(app); i++) sleep(1000);
       must(`${APPS[key].product} is installed in ${dirs[key]}`, existsSync(app));
+      // The screen helper and its notices, beside the engine (the engine looks for it there).
+      const daemon = join(dirs[key], "resources", "daemon");
+      const screen = join(daemon, "moss-screen.exe");
+      const notices = join(daemon, "moss-screen-THIRD-PARTY-NOTICES.txt");
+      must(`${APPS[key].product}: moss-screen.exe is installed beside the engine, with its notices`, existsSync(screen) && existsSync(notices));
+      console.log(`installer-smoke: [screen] installed ${screen}: ${statSync(screen).size} bytes, notices ${statSync(notices).size} bytes`);
     }
     // (the person's path comes last: it is the uninstall)
     // 2a. The person's path: MOSS started headless on the DEFAULT home (%USERPROFILE%\\.moss, this runner's own and disposable) starts

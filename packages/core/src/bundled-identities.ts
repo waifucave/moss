@@ -60,10 +60,12 @@ export const MOUNT_IDENTIFIER = { dist: "com.waifucave.moss.core.mount", dev: "c
  *  a folder beside the core, `<engine's real folder>/MOSS Screen.app/Contents/MacOS/moss-screen`, which the engine starts through its spawn
  *  trampoline (`screen/binary.ts`'s `SCREEN_APP_NAME`, which a test holds to this name). The one place the two macOS screen grants live. The same
  *  folder name in both profiles; the app is signed as a bundle under this identifier by the release build (`RESOURCE_BINARIES`).
- *  On Linux (native/screen/linux, the X11 helper) it is a plain file beside the core, `<engine's real folder>/moss-screen`; no Windows helper yet. */
+ *  On Linux (native/screen/linux, the X11 helper) it is a plain file beside the core, `<engine's real folder>/moss-screen`; on Windows (native/screen/windows) `moss-screen.exe` beside the core. */
 export const SCREEN_APP_FILE = "MOSS Screen.app";
 /** The Linux helper's file name (a plain file beside the core). */
 export const SCREEN_LINUX_FILE = "moss-screen";
+/** The Windows helper's file name (a plain file beside the core; `screen/binary.ts`'s `screenBinaryName`, which a test holds to this). */
+export const SCREEN_WIN_FILE = "moss-screen.exe";
 export const SCREEN_IDENTIFIER = { dist: "com.waifucave.moss.screen", dev: "com.waifucave.moss.screen.dev" } as const;
 
 /** The terminal's pseudo-console helper on Windows (native/conpty), beside the core: the engine starts the terminal panel's
@@ -105,6 +107,9 @@ export function engineSidecars(platform: NodeJS.Platform = process.platform): Si
     // OPTIONAL: carried when the bundle has it, never a reason to refuse one without it (a bundle built before it existed, a
     // quick install, a dev build). The terminal runs its shell on pipes without it.
     ...(platform === "win32" ? [{ file: `${CONPTY_FILE}.exe`, identifier: CONPTY_IDENTIFIER, optional: true as const }] : []),
+    // OPTIONAL, a plain file (native/screen/windows; the Windows release carries it, publisher-signed): the screen calls say the helper is
+    // unavailable without it.
+    ...(platform === "win32" ? [{ file: SCREEN_WIN_FILE, identifier: SCREEN_IDENTIFIER, optional: true as const }] : []),
     // OPTIONAL, and all looked for BESIDE THE RUNNING ENGINE, which on a real install is the home's copy (`<home>/bin/daemon/`): the
     // sandbox's launcher (`srtWinPath`, the first-run setup), the mount helper (`windowsHelperPath`) and WinFsp's installer (the
     // first-run setup copies it on). The Windows release carries all three; a dev or quick build lacks them and is still a whole engine.
