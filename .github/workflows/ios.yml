@@ -36,8 +36,10 @@ jobs:
   ios:
     runs-on: xcode-27
     # Measured on 48898548075: about 59 min to the MOSS Code audits (the card gate 18, the MOSS audits 27 with the
-    # reply-interface screens and UI tests), which then need about 25 more.
-    timeout-minutes: 110
+    # reply-interface screens and UI tests), which then need about 25 more. Measured on 49312270089: 96 min at runner load
+    # up to 313 with no retry; a retried huge-list test and two retried audit tests add about 30 (a job killed by its limit
+    # shows nothing, so the limit leaves room for them).
+    timeout-minutes: 150
     defaults:
       run:
         working-directory: apps/ios
