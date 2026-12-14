@@ -62,9 +62,9 @@ enum Watchdog {
         let now = Date()
         var why: String?
         if let d = runDeadline, now > d {
-            why = "phase \(phase.isEmpty ? "?" : phase): the whole run passed \(Int(runSeconds)) s\(doing.isEmpty ? "" : " while \(doing)")"
+            why = "\(phase.isEmpty ? "?" : phase): the whole run passed \(Int(runSeconds)) s\(doing.isEmpty ? "" : " while \(doing)")"
         } else if let d = phaseDeadline, now > d {
-            why = "phase \(phase): over its \(Int(phaseSeconds)) s\(doing.isEmpty ? "" : " while \(doing)")"
+            why = "\(phase): over its \(Int(phaseSeconds)) s\(doing.isEmpty ? "" : " while \(doing)")"
         }
         lock.unlock()
         if let why = why { fail(why) }
@@ -87,6 +87,6 @@ enum Watchdog {
 
     /// A wait on the helper that gave up: names the phase and the event.
     static func timedOut(phase name: String, waitingFor ev: String, seconds: Double, ended: Bool) -> Never {
-        fail("phase \(name): \(ended ? "the helper ended before" : "no") \"\(ev)\"\(ended ? "" : " within \(Int(seconds)) s")")
+        fail("\(name): \(ended ? "the helper ended before" : "no") \"\(ev)\"\(ended ? "" : " within \(Int(seconds)) s")")
     }
 }
