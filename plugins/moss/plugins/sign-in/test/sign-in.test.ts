@@ -177,6 +177,21 @@ describe("cookies(): a plain line first, the jar gone after, never another site'
     expect("text" in r && r.text).toContain("Safari, whose cookies MOSS doesn't read");
   });
 
+  test("whatever the default browser, no program is asked for Safari's store or for Full Disk Access, and the note that announces the key question comes first", async () => {
+    for (const def of ["com.apple.safari", "com.google.chrome", "org.mozilla.firefox", undefined]) {
+      machine("darwin");
+      const { outside, events, steps } = fakeOutside({ def, jars: { chrome: JAR, firefox: JAR } });
+      const { ctx, notes } = ctxOf(outside, events);
+      await cookies({ url: YT }, ctx);
+      expect(events[0]).toBe("note");
+      expect(notes[0]).toContain("your computer may ask once for access to the browser's saved keys");
+      const asked = steps.map((s) => `${s.program} ${s.args.join(" ")}`.toLowerCase()).join("\n");
+      expect(asked).not.toContain("safari");
+      expect(asked).not.toContain("full disk");
+      expect(asked).not.toContain("privacy");
+    }
+  });
+
   test("a browser MOSS reads with no sign-in for the site: the site's sign-in page opens in it, and the answer says to call again", async () => {
     machine("darwin");
     const { outside, events } = fakeOutside({ def: "com.apple.safari", jars: { firefox: "# Netscape HTTP Cookie File\n.other.example\tTRUE\t/\tFALSE\t0\ta\tb\n" } });
