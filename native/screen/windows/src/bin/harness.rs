@@ -253,6 +253,10 @@ impl Decoder {
             ty.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_H264).map_err(|e| e2s("media type", e))?;
             ty.SetUINT64(&MF_MT_FRAME_SIZE, (u64::from(width) << 32) | u64::from(height)).map_err(|e| e2s("media type", e))?;
             ty.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32).map_err(|e| e2s("media type", e))?;
+            // The decoder holds pictures back to reorder them unless it is told this is a low-latency stream.
+            if let Ok(attrs) = xform.GetAttributes() {
+                let _ = attrs.SetUINT32(&MF_LOW_LATENCY, 1);
+            }
             xform.SetInputType(0, &ty, 0).map_err(|e| e2s("decoder input type", e))?;
             nv12_output(&xform)?;
             if let Ok(api) = xform.cast::<ICodecAPI>() {
@@ -278,6 +282,8 @@ impl Decoder {
             s.AddBuffer(&buf).map_err(|e| e2s("add", e))?;
             s.SetSampleTime(ts_us * 10).map_err(|e| e2s("time", e))?;
             self.xform.ProcessInput(0, &s, 0).map_err(|e| e2s("decoder input", e))?;
+            // The stream has no reordering (baseline): everything the decoder holds can come out now.
+            let _ = self.xform.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0);
             let mut out = Vec::new();
             loop {
                 let info = self.xform.GetOutputStreamInfo(0).map_err(|e| e2s("stream info", e))?;
@@ -855,6 +861,14 @@ fn lifecycle(helper: &std::path::Path, screen: &Screen, colour: HWND) -> Option<
     let p_before = c.st(|s| s.pictures.len());
     paint(colour, 255, 255, 255);
     let _ = pump_until(4.0, || c.st(|s| s.pictures.len()) > p_before);
+    // Until a quiet 1.2 s: the pictures that belong to the change have all come.
+    for _ in 0..6 {
+        let n = c.st(|s| s.pictures.len());
+        pump(1200);
+        if c.st(|s| s.pictures.len()) == n {
+            break;
+        }
+    }
     let p0 = c.st(|s| s.pictures.len());
     pump(3000);
     let more = c.st(|s| s.pictures.len()) - p0;

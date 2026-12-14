@@ -182,9 +182,38 @@ pub fn image_of(handle: isize) -> Option<CursorImage> {
     image
 }
 
+/// A plain arrow, for a cursor whose own picture the system will not give (the hot spot is its tip).
+pub fn fallback_arrow() -> CursorImage {
+    let (w, h) = (12u32, 19u32);
+    let mut bgra = vec![0u8; (w * h * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let edge_x = y * 11 / 18;
+            if x > edge_x {
+                continue;
+            }
+            let border = x == 0 || x == edge_x || y == h - 1;
+            let v = if border { 0 } else { 255 };
+            let i = ((y * w + x) * 4) as usize;
+            bgra[i..i + 4].copy_from_slice(&[v, v, v, 255]);
+        }
+    }
+    CursorImage { width: w, height: h, bgra, hot_x: 0, hot_y: 0 }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fallback_arrow_has_a_tip_and_an_inside() {
+        let a = fallback_arrow();
+        assert_eq!(a.bgra.len(), (a.width * a.height * 4) as usize);
+        assert_eq!(&a.bgra[0..4], &[0, 0, 0, 255]);
+        let mid = ((10 * a.width + 3) * 4) as usize;
+        assert_eq!(&a.bgra[mid..mid + 4], &[255, 255, 255, 255]);
+        assert_eq!(&a.bgra[(a.width as usize - 1) * 4 + 3..(a.width as usize) * 4], &[0]);
+    }
 
     #[test]
     fn monochrome_masks_make_black_white_and_see_through() {

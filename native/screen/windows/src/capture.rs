@@ -322,7 +322,7 @@ impl Gdi {
         }
         if s.handle != self.last_handle {
             self.last_handle = s.handle;
-            up.shape = cursor::image_of(s.handle);
+            up.shape = cursor::image_of(s.handle).or_else(|| Some(cursor::fallback_arrow()));
         }
         up
     }
