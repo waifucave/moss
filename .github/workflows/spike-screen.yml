@@ -457,3 +457,50 @@ jobs:
       - name: clippy
         if: ${{ !cancelled() }}
         run: cargo clippy --locked --manifest-path native/screen/core/Cargo.toml --all-targets -- -D warnings
+
+  # MOSS Screen for Windows (native/screen/windows): the helper built, its unit tests, clippy, and the harness (the licence notices are the "screen notices" job's),
+  # which plays the engine: it starts moss-screen.exe as a child with pipes and an environment of SystemRoot and MOSS_SCREEN_DIAG only and prints rows (displays, a
+  # config and a keyframe that decode through Media Foundation, new frames when a window of ours changes colour, a still screen
+  # that sends nothing, a keyframe on request, a lower ceiling that lowers the bytes, input read back in our own window, the
+  # stop and the held keys, stills, the GDI fallback, no H.264, and glass to glass).
+  windows-helper:
+    name: screen helper · windows-2025
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      SCREEN_RUNNER: windows-2025
+      WIN_HELPER: native/screen/windows
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is the one ci.yml's RUST_TOOLCHAIN names
+        with:
+          toolchain: 1.99.1
+          components: clippy
+      - name: the lock file (printed here only while none is committed)
+        if: ${{ hashFiles('native/screen/windows/Cargo.lock') == '' }}
+        run: |
+          cargo generate-lockfile --manifest-path "$WIN_HELPER/Cargo.toml"
+          echo "-----BEGIN CARGO LOCK-----"
+          cat "$WIN_HELPER/Cargo.lock"
+          echo "-----END CARGO LOCK-----"
+      - name: build
+        timeout-minutes: 15
+        run: cargo build --locked --release --manifest-path "$WIN_HELPER/Cargo.toml" --bins
+      - name: tests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: cargo test --locked --no-fail-fast --manifest-path "$WIN_HELPER/Cargo.toml"
+      - name: clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --manifest-path "$WIN_HELPER/Cargo.toml" --all-targets -- -D warnings
+      - name: the lock file is committed
+        if: ${{ !cancelled() }}
+        run: git ls-files --error-unmatch "$WIN_HELPER/Cargo.lock"
+      - name: the helper against the harness
+        if: ${{ !cancelled() }}
+        timeout-minutes: 12
+        run: |
+          "$WIN_HELPER/target/release/screen-harness.exe"

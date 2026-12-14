@@ -16,6 +16,7 @@ pub enum Event {
     CursorShape(CursorShape),
     Stats(Stats),
     Error(ErrorMessage),
+    Notice(Notice),
 }
 
 impl Event {
@@ -232,6 +233,19 @@ impl ErrorMessage {
     }
 }
 
+/// A line for the person, sent when a condition starts (at most 200 characters, only the helper's own fixed text). The macOS and
+/// Linux helpers do not send it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Notice {
+    pub text: String,
+}
+
+impl Notice {
+    pub fn event(text: impl Into<String>) -> Event {
+        Event::Notice(Notice { text: text.into() })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -239,6 +253,13 @@ mod tests {
 
     fn as_json(e: &Event) -> Value {
         serde_json::to_value(e).unwrap()
+    }
+
+    #[test]
+    fn notice_names() {
+        assert_eq!(as_json(&Notice::event("hello")), json!({"ev": "notice", "text": "hello"}));
+        let back: Event = serde_json::from_value(json!({"ev": "notice", "text": "x"})).unwrap();
+        assert_eq!(back, Notice::event("x"));
     }
 
     #[test]
