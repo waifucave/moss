@@ -11,6 +11,7 @@ import { BWRAP_ATTACH } from "../packages/core/src/fence/linux-userns-hint";
 import { linkBinaryName } from "../packages/core/src/links/sidecar-binary";
 import { AFTER_INSTALL_MARK, checkPackage, electronBuilderArgs, executablesOf, goProblem, LINK_BUILD, LINK_OUTPUT, MOUNT_BUILD, MOUNT_MAC_BUILD, MOUNT_OUTPUT, mountMacEnv, packageArchNames, packagedCoreProblems, parseBuildPackagesArgs, parseListing, REQUIRED_FILES, requiredFiles } from "./build-packages";
 import * as buildPackages from "./build-packages";
+import { screenBinaryName } from "../packages/core/src/screen/binary";
 import { caskFrom } from "./release-lib";
 import { windowsInstallFolder } from "./release/install-check";
 import { BUNDLED_PLUGIN_IDS, BUNDLED_PLUGINS_DIR, STAGED_PLUGINS } from "./release/bundled-plugins";
@@ -390,7 +391,7 @@ describe("the Linux packages (electron-builder.yml and packaging/linux)", () => 
   });
 
   test("the daemon and its link sidecar go in every package's resources, side by side, from where build-packages.ts stages them", () => {
-    const daemon = ["moss-core", "moss-core.exe", "moss-link", "moss-link.exe", "moss-conpty.exe", "moss-win-launch.exe", "srt-win.exe", "moss-plugin-bun", "moss-plugin-bun.exe", "moss-process-holder", "moss-mount", "moss-screen", "moss-screen-THIRD-PARTY-NOTICES.txt", "MOSS Screen.app/**/*", "moss-mount.exe", "winfsp-2.2.26323.msi"];
+    const daemon = ["moss-core", "moss-core.exe", "moss-link", "moss-link.exe", "moss-conpty.exe", "moss-win-launch.exe", "srt-win.exe", "moss-plugin-bun", "moss-plugin-bun.exe", "moss-process-holder", "moss-mount", "moss-screen", "moss-screen-THIRD-PARTY-NOTICES.txt", "MOSS Screen.app/**/*", "moss-screen.exe", "moss-mount.exe", "winfsp-2.2.26323.msi"];
     expect(builder.extraResources[0]).toEqual({ from: "out/daemon", to: "daemon", filter: daemon });
     expect(mossBuilder.extraResources[0]).toEqual({ from: "../desktop/out/daemon", to: "daemon", filter: daemon });
     // Beside the daemon, where the core looks for it (packages/core/src/links/sidecar-binary.ts).
@@ -959,6 +960,55 @@ describe("the Linux screen helper, moss-screen, in the Linux packages (x64; arm6
     for (const b of [builder, Bun.YAML.parse(read("apps/moss/electron-builder.yml")) as Record<string, any>]) {
       expect(b.extraResources[0].filter).toContain("moss-screen");
       expect(b.extraResources[0].filter).toContain("moss-screen-THIRD-PARTY-NOTICES.txt");
+    }
+  });
+});
+
+describe("the Windows screen helper, moss-screen.exe, in the Windows release (x64)", () => {
+  const mossBuilder = Bun.YAML.parse(read("apps/moss/electron-builder.yml")) as Record<string, any>;
+  const release = read("scripts/release/build.ts");
+
+  test("it is built with cargo from native/screen/windows, locked, its own bin only, and staged with its notices under their package names", () => {
+    expect(buildPackages.SCREEN_WIN_BUILD.join(" ")).toBe("cargo build --release --locked --manifest-path native/screen/windows/Cargo.toml --bin moss-screen");
+    expect(buildPackages.SCREEN_WIN_OUTPUT).toBe("native/screen/windows/target/release/moss-screen.exe");
+    expect(buildPackages.stagedWinScreenFiles()).toEqual([
+      { from: "native/screen/windows/target/release/moss-screen.exe", to: "moss-screen.exe" },
+      { from: "native/screen/windows/THIRD-PARTY-NOTICES.txt", to: "moss-screen-THIRD-PARTY-NOTICES.txt" },
+    ]);
+    expect(existsSync(join(ROOT, "native/screen/windows/THIRD-PARTY-NOTICES.txt"))).toBe(true);
+    expect(existsSync(join(ROOT, "native/screen/windows/Cargo.lock"))).toBe(true);
+  });
+
+  test("its file name is the one the engine looks for beside itself", () => {
+    expect(buildPackages.SCREEN_WIN_FILE).toBe(screenBinaryName("win32"));
+  });
+
+  test("the release build runs the build under the path scrub and the static C runtime, and stages both files beside moss-core.exe", () => {
+    expect(release).toContain('must("the screen helper (moss-screen.exe)", SCREEN_WIN_BUILD, root, linkBuildEnv(process.env, root));');
+    expect(release).toContain("for (const f of stagedWinScreenFiles()) copyFileSync(join(root, ...f.from.split(\"/\")), join(staged, f.to));");
+    const env = buildPackages.linkBuildEnv({ HOME: "C:\\Users\\x" }, "C:\\repo", "win32").CARGO_ENCODED_RUSTFLAGS!.split("\x1f");
+    expect(env).toContain("-Ctarget-feature=+crt-static");
+  });
+
+  test("the publisher's signature is checked on it with the other Windows programs", () => {
+    expect(release).toContain('["moss-screen.exe", join(unpacked, "resources", "daemon", "moss-screen.exe")],');
+  });
+
+  test("both apps' daemon filters carry it (the notices' name is already there for Linux)", () => {
+    for (const b of [builder, mossBuilder]) {
+      expect(b.extraResources[0].filter).toContain("moss-screen.exe");
+      expect(b.extraResources[0].filter).toContain("moss-screen-THIRD-PARTY-NOTICES.txt");
+    }
+  });
+
+  test("ci.yml: the installers job builds with its crate cached, finds it beside the engine in both apps, and prints the line; no C++ runtime import", () => {
+    const ci = read(".github/workflows/ci.yml");
+    expect(ci).toContain("native/screen/windows -> target");
+    expect(ci).toContain('test -f "$d/moss-screen.exe" || { echo "::error::no moss-screen.exe in $d"; exit 1; }');
+    expect(ci).toContain('test -f "$d/moss-screen-THIRD-PARTY-NOTICES.txt"');
+    expect(ci).toContain("[screen] installed $d/moss-screen.exe");
+    for (const f of [".github/workflows/release.yml", ".github/workflows/ci.yml"]) {
+      expect(read(f).split("\n").find((l) => l.includes("scripts/release/win-imports.ts"))).toContain('"$d/moss-screen.exe"');
     }
   });
 });
