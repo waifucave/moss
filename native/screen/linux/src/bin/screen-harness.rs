@@ -542,14 +542,16 @@ impl Painter {
 }
 
 /// Ordinary content at the low rate, 400 kbps, acknowledged as a viewer does. A strict budget makes a large frame cost silence (a 228 KB
-/// frame is 4.5 s of 400 kbps), so the stream is judged in two parts, from the helper's own frame timestamps:
-///   1. the dry spell: the time from the last frame before the content phase to the first frame in it must be at most the time that
-///      frame's bytes need at the budget plus 1 s (the debt being paid off, nothing longer); it is printed with the frame's size;
-///   2. from that first frame on, 8 one-second slots each carry at least 3 frames: with 5 changes a second, more than half of them, so
-///      a frame lost to the pacer or to timing at a slot's edge is allowed and a trickle is not.
+/// frame is 4.5 s of 400 kbps), so the stream is judged from the helper's own frame timestamps in two parts:
+///   1. no dry spell is longer than the debt: from the last frame before the content phase to the end, the silence after every frame is
+///      at most the time that frame's bytes need at the budget plus 1 s. The first one (the wait for the first picture of the new content)
+///      and the longest one are printed with their frame's size;
+///   2. once the first frame's own debt is paid, 8 one-second slots each carry at least 3 frames: with 5 changes a second, more than half
+///      of them, so a frame lost to the pacer or to timing at a slot's edge is allowed and a trickle is not.
 fn ordinary_steady(rows: &mut Rows, h: &mut Helper, screen: &mut Screen, prefix: &str, check: &str, kbps: u64) {
     const SLOTS: usize = 8;
     const MIN_FRAMES_PER_SLOT: usize = 3;
+    let debt_s = |bytes: usize| bytes as f64 * 8.0 / (kbps as f64 * 1000.0);
     let n0 = h.frames.len();
     let mut painter = Painter::new();
     let give_up = Instant::now() + Duration::from_secs(30);
@@ -561,19 +563,32 @@ fn ordinary_steady(rows: &mut Rows, h: &mut Helper, screen: &mut Screen, prefix:
         rows.check(check, false, "no frame came in 30 s of changing content");
         return;
     };
-    let t0 = h.frames[first_idx].timestamp_us;
-    let prev = h.frames[..first_idx].iter().rev().find(|f| f.kind == KIND_FRAME).map(|f| (f.timestamp_us, f.payload.len()));
-    let (dry_s, prev_bytes) = prev.map_or((0.0, 0usize), |(ts, n)| ((t0 - ts) as f64 / 1e6, n));
-    let allowed_s = prev_bytes as f64 * 8.0 / (kbps as f64 * 1000.0) + 1.0;
-    rows.row(&format!("{prefix}_dry_after_frame_s"), format!("{dry_s:.2}"));
-    rows.row(&format!("{prefix}_dry_after_frame_bytes"), prev_bytes);
-    rows.row(&format!("{prefix}_dry_allowed_s"), format!("{allowed_s:.2}"));
-    rows.check(&format!("{prefix}_dry_spell_within_the_debt"), dry_s <= allowed_s, format!("{dry_s:.2} s after a {prev_bytes} byte frame; the budget allows {allowed_s:.2} s"));
-    painter.run(h, screen, Duration::from_millis(8500));
+    let first_bytes = h.frames[first_idx].payload.len();
+    // The first frame's debt, then the 8 slots, then a little for the last frame to arrive.
+    painter.run(h, screen, Duration::from_secs_f64(debt_s(first_bytes) + SLOTS as f64 + 0.5));
+    let all: Vec<(i64, usize)> = {
+        let before = h.frames[..first_idx].iter().rev().find(|f| f.kind == KIND_FRAME);
+        before.into_iter().chain(h.frames[first_idx..].iter().filter(|f| f.kind == KIND_FRAME)).map(|f| (f.timestamp_us, f.payload.len())).collect()
+    };
+    let has_before = first_idx > 0 && h.frames[..first_idx].iter().any(|f| f.kind == KIND_FRAME);
+    // (silence after the frame in seconds, the frame's bytes, what the budget allows)
+    let gaps: Vec<(f64, usize, f64)> = all.windows(2).map(|w| ((w[1].0 - w[0].0) as f64 / 1e6, w[0].1, debt_s(w[0].1) + 1.0)).collect();
+    if has_before {
+        let (g, n, allowed) = gaps[0];
+        rows.row(&format!("{prefix}_dry_after_frame_s"), format!("{g:.2}"));
+        rows.row(&format!("{prefix}_dry_after_frame_bytes"), n);
+        rows.row(&format!("{prefix}_dry_allowed_s"), format!("{allowed:.2}"));
+    }
+    let longest = gaps.iter().copied().fold((0.0, 0usize, 0.0), |m, g| if g.0 > m.0 { g } else { m });
+    rows.row(&format!("{prefix}_longest_dry_s"), format!("{:.2} after a {} byte frame (the budget allows {:.2} s)", longest.0, longest.1, longest.2));
+    let over: Vec<String> = gaps.iter().filter(|g| g.0 > g.2).map(|g| format!("{:.2} s after {} bytes (allows {:.2} s)", g.0, g.1, g.2)).collect();
+    rows.check(&format!("{prefix}_dry_spells_within_the_debt"), over.is_empty(), format!("{over:?}"));
+    let start = h.frames[first_idx].timestamp_us + (debt_s(first_bytes) * 1e6) as i64;
     let mut per_slot = [(0usize, 0usize); SLOTS];
     for f in h.frames[first_idx..].iter().filter(|f| f.kind == KIND_FRAME) {
-        let slot = ((f.timestamp_us - t0) / 1_000_000) as usize;
-        if slot < SLOTS {
+        let at = f.timestamp_us - start;
+        if at >= 0 && ((at / 1_000_000) as usize) < SLOTS {
+            let slot = (at / 1_000_000) as usize;
             per_slot[slot].0 += 1;
             per_slot[slot].1 += f.payload.len();
         }
@@ -582,7 +597,7 @@ fn ordinary_steady(rows: &mut Rows, h: &mut Helper, screen: &mut Screen, prefix:
     rows.row(&format!("{prefix}_frames_per_second_at_{kbps}kbps"), format!("{frames:?}"));
     rows.row(&format!("{prefix}_bytes_per_second_at_{kbps}kbps"), format!("{:?}", per_slot.iter().map(|s| s.1).collect::<Vec<_>>()));
     let min = frames.iter().copied().min().unwrap_or(0);
-    rows.check(check, min >= MIN_FRAMES_PER_SLOT, format!("frames in each second after the first {frames:?}; every second needs at least {MIN_FRAMES_PER_SLOT} with 5 changes a second"));
+    rows.check(check, min >= MIN_FRAMES_PER_SLOT, format!("frames in each second after the first frame's debt {frames:?}; every second needs at least {MIN_FRAMES_PER_SLOT} with 5 changes a second"));
 }
 
 /// The phase right after the noise above, on the same helper.
@@ -789,8 +804,8 @@ fn decode_last_luma(frames: &[Vec<u8>], w: usize, h: usize) -> Option<Vec<u8>> {
     (ok && gray.len() >= w * h && gray.len().is_multiple_of(w * h)).then(|| gray[gray.len() - w * h..].to_vec())
 }
 
-/// One change and then nothing: the viewer's last picture must be the last screen within 2 s, also when that change met an encoder that
-/// was still paying off the frame before it. The screen is black, a helper starts at 400 kbps, a little noise is drawn and, as soon as
+/// One change and then nothing: the viewer's last picture must be the last screen within 2 s after the debt of the frame before it is
+/// paid, also when that change met an encoder that was still paying it off (and skipped it). The screen is black, a helper starts at 400 kbps, a little noise is drawn and, as soon as
 /// its frame has gone out, the whole screen is filled white and left alone. The decoded last picture must be white (uniform and bright),
 /// not the dark one before it. The encoder's skip count (`busy` in the stats) is printed: the row means most when it is above 0.
 fn stale_picture(rows: &mut Rows, bin: &str, screen: &mut Screen) {
@@ -810,13 +825,16 @@ fn stale_picture(rows: &mut Rows, bin: &str, screen: &mut Screen) {
     h.pump(Duration::from_millis(1500));
     let busy_before = busy(&mut h);
     let n = h.frame_count();
-    screen.churn_once(2);
+    screen.churn_once(4);
     h.wait_for(Duration::from_secs(3), |h| h.frame_count() > n);
+    let noise_bytes = h.frames.iter().rev().find(|f| f.kind == KIND_FRAME).map_or(0, |f| f.payload.len());
     // The change under test: the whole screen white, then nothing.
     screen.conn.change_gc(screen.gc, &ChangeGCAux::new().foreground(0xffffff)).unwrap();
     screen.conn.poly_fill_rectangle(screen.root, screen.gc, &[Rectangle { x: 0, y: 0, width: 1920, height: 1080 }]).unwrap();
     screen.conn.flush().unwrap();
-    h.pump(Duration::from_secs(2));
+    // 2 s after the noise frame's own debt (at the budget) is paid.
+    h.pump(Duration::from_secs_f64(noise_bytes as f64 * 8.0 / 400_000.0 + 2.0));
+    rows.row("stale_picture_noise_frame_bytes", noise_bytes);
     let busy_after = busy(&mut h);
     let skips = busy_after.saturating_sub(busy_before);
     rows.row("stale_picture_encoder_skips", skips);
