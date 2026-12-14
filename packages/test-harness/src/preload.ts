@@ -4,6 +4,8 @@
 // empty legacy home, no login shell, no real usage sources, a throwaway git config (packages/core/test/preload.ts
 // says why for each).
 import "../../core/test/per-process-tmp";
+// Then a throwaway home for every test, and the real home's app folders guarded (packages/core/test/throwaway-home.ts).
+import "../../core/test/throwaway-home";
 import { daemonSupported } from "./platform";
 
 if (daemonSupported()) await import("../../core/test/preload");

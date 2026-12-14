@@ -1,3 +1,5 @@
 [test]
 # A document for the Settings section's tests; the queue runs against a fake player and clock, with no home and no network.
-preload = ["./test/setup.ts"]
+# First a throwaway home for every test, and the real home's app folders guarded (packages/core/test/throwaway-home.ts):
+# a preload, so the plugin's own files import nothing outside its folder.
+preload = ["../../../../packages/core/test/throwaway-home.ts", "./test/setup.ts"]
