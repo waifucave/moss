@@ -10,7 +10,7 @@
 import { openChannel } from "@waifucave/moss-plugin-sdk/ui";
 import type { Channel, FileGrant, PluginApi } from "@waifucave/moss-plugin-sdk";
 import { baseName, extOf } from "../shared/apps";
-import { BACKUP_DEBOUNCE_MS, BACKUP_PIECE, backupFailed, exportExists, exportFormat, HELD_NOTE, isAddable, LIBRARY, LIBRARY_EXPORTS, LIBRARY_OPENS, LIBRARY_RAW, looksLikeExport, magicOf, restoreFailed, type BackupInfo, type LibraryState } from "../shared/library";
+import { BACKUP_DEBOUNCE_MS, BACKUP_PIECE, backupFailed, exportExists, exportFormat, HELD_NOTE, isAddable, LIBRARY, LIBRARY_EXPORTS, LIBRARY_OPENS, LIBRARY_RAW, looksLikeExport, magicOf, restoredSince, restoreFailed, type BackupInfo, type LibraryState } from "../shared/library";
 import { CHANNEL, WHO_EVENT, type PanelState, type ToPanel } from "../shared/wire";
 import { glueLoaderOf } from "./editor";
 import { RestoreNotStarted, type LightLike } from "./light";
@@ -54,6 +54,13 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : String
 export const GUARD_KEY = "photo-library:restore-at-open";
 /** The restore at open was started but the editor's reload did not come in time: if it comes later the document after it is the restored one. */
 class LateReload extends Error {}
+
+/** The flag a restore leaves in the window's session storage: what kind of restore, and when it began (the editor's own clock). */
+export const flagOf = (kind: "1" | "late" | "manual", at: number): string => `${kind}:${at}`;
+const parseFlag = (raw: string | null): { kind: "1" | "late" | "manual"; at: number } | undefined => {
+  const m = /^(1|late|manual):(\d+)$/.exec(raw ?? "");
+  return m === null ? undefined : { kind: m[1] as "1" | "late" | "manual", at: Number(m[2]) };
+};
 const IMAGE_FILTER = { name: "Photos", extensions: [...LIBRARY_OPENS, ...LIBRARY_RAW] };
 
 export class LibraryController {
@@ -294,27 +301,29 @@ export class LibraryController {
       }
       if (backup !== undefined) this.#lib({ backup: held ? "held" : "saved", backupBytes: backup.bytes, backupAt: backup.at });
       const fresh = backup !== undefined && (await this.#o.editor.isNew());
-      const flag = guard?.getItem(GUARD_KEY) ?? null;
+      const flag = parseFlag(guard?.getItem(GUARD_KEY) ?? null);
       guard?.removeItem(GUARD_KEY);
-      // The document after a restore at open, in time or late, is flagged: it is the restored library when the editor didn't just make it.
-      const took = flag === "1" || flag === "late";
-      if (took && fresh) {
-        throw new Error("the editor still made a new library after the restore");
-      } else if (fresh && backup !== undefined && !took) {
+      // "The restore took" is proved, never assumed from a library that isn't new: the editor's active library must be a restored one
+      // (`library-restored-<ms>`) made at or after the moment the restore began.
+      const proved = flag !== undefined && restoredSince(await this.#o.editor.activeLibrary().catch(() => undefined), flag.at);
+      if (flag !== undefined && flag.kind !== "manual" && !proved) {
+        throw new Error(fresh ? "the editor still made a new library after the restore" : "the restore did not take: the editor's library is not the restored one");
+      } else if (!proved && fresh && backup !== undefined) {
         // A library the editor just made, with a backup kept: it is brought back, whether or not an earlier try failed (a held backup is retried).
         this.#lib({ restore: "running" });
         this.#update({ busy: "Bringing your library back…" });
         const bytes = await this.#readBackup(backup.bytes);
         if (magicOf(bytes) !== "zip") throw new Error("the kept backup isn't a zip file");
-        guard?.setItem(GUARD_KEY, "1");
+        const began = (this.#o.now ?? Date.now)();
+        guard?.setItem(GUARD_KEY, flagOf("1", began));
         await this.#o.editor.restore(bytes, { answerConfirm: true });
         // The editor reloads this frame; nothing goes on from here but the wait (longer for a bigger library).
         await new Promise((r) => setTimeout(r, this.#o.reloadWaitMs ?? 60_000 + Math.ceil(backup.bytes / 20_000_000) * 1_000));
-        // A reload that comes after this finds the flag and is the restored library: the flag stays.
-        guard?.setItem(GUARD_KEY, "late");
+        // A reload that comes after this finds the flag and is proved against it: the flag stays, and the hold with it until then.
+        guard?.setItem(GUARD_KEY, flagOf("late", began));
         throw new LateReload("the editor did not reload after the restore in time");
-      } else if (held && !(took || flag === "manual")) {
-        // An earlier restore failed and this library is not the backed-up one: the hold stays until a restore is confirmed.
+      } else if (held && !proved) {
+        // An earlier restore failed and this library is not the backed-up one: the hold stays until a restore is proved.
         throw new Error("an earlier restore did not work, and this library is not the one that was backed up");
       }
       // The library is the person's (or there is nothing to bring back): the hold, if any, ends here, and changes are backed up again.
@@ -446,7 +455,7 @@ export class LibraryController {
     const guard = this.#o.guard ?? (typeof sessionStorage === "undefined" ? undefined : sessionStorage);
     try {
       // Whether the restore really happened is for the document after the reload to say: this flag only tells it a restore was tried.
-      guard?.setItem(GUARD_KEY, "manual");
+      guard?.setItem(GUARD_KEY, flagOf("manual", (this.#o.now ?? Date.now)()));
       await this.#o.editor.restore(bytes, { answerConfirm });
     } catch (e) {
       guard?.removeItem(GUARD_KEY);

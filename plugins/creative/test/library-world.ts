@@ -52,6 +52,8 @@ export class FakeLight implements LightLike {
   error?: string;
   list: PhotoRow[];
   created: boolean;
+  /** The library folder the editor works in. */
+  library = "library";
   log: string[] = [];
   exposure = new Map<number, number>();
   failBackup?: string;
@@ -121,6 +123,7 @@ export class FakeLight implements LightLike {
     return fakeZip(this.list, this.backupSize);
   }
   async isNew(): Promise<boolean> { return this.created; }
+  async activeLibrary(): Promise<string> { return this.library; }
   async restore(bytes: Uint8Array, o: { answerConfirm: boolean }): Promise<void> {
     this.log.push("restore");
     this.restores.push({ bytes, answerConfirm: o.answerConfirm });
@@ -128,6 +131,7 @@ export class FakeLight implements LightLike {
     if (this.failRestore !== undefined) throw new Error(this.failRestore);
     this.list = photosOf(bytes);
     this.created = false;
+    this.library = `library-restored-${Date.now()}`;
   }
 }
 

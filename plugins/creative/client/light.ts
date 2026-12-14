@@ -27,6 +27,8 @@ export interface LightLike {
   exportPhoto(id: number, ext: string): Promise<Uint8Array>;
   /** The library's backup zip, made now. */
   backup(): Promise<Uint8Array>;
+  /** The name of the library folder the editor works in (`library`, or `library-restored-<ms>` after a restore). */
+  activeLibrary(): Promise<string | undefined>;
   /** Whether the library the editor opened was just made (it holds only the sample photos, nothing of the person's). */
   isNew(): Promise<boolean>;
   /** Runs the editor's own restore from a backup's bytes: both stand-ins armed for this one restore; the frame reloads after it. */
@@ -417,6 +419,11 @@ export class LightEditor implements LightLike {
     this.#saves.splice(0, this.#saves.length);
     if (magicOf(got.bytes) !== "zip") throw new Error("the editor's backup isn't a zip file");
     return got.bytes;
+  }
+
+  async activeLibrary(): Promise<string | undefined> {
+    const s = await this.command("web.stats", {}, 15_000);
+    return typeof s?.library === "string" ? s.library : undefined;
   }
 
   async isNew(): Promise<boolean> {

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { StandIns } from "../client/light";
-import { GUARD_KEY } from "../client/library";
+import { flagOf, GUARD_KEY } from "../client/library";
 import { BackupStore } from "../host/library";
 import { BACKUP_FILE, BACKUP_META, BACKUP_PIECE, exportExists, exportFormat, isAddable, LIBRARY, LIBRARY_NOTICE, looksLikeExport, magicOf } from "../shared/library";
 import { cleanTmp, FakeLight, fakeZip, libraryWorld, live, padZip, sleep, tmpDir } from "./library-world";
@@ -253,14 +253,16 @@ describe("a restore at open", () => {
     expect(w.ctl.view.library.restore).toBe("failed");
     expect(w.ctl.view.library.restoreError).toContain("the editor did not reload after the restore");
     // The reload that comes late is still the restored library: the flag stays for it.
-    expect(w.guard.get(GUARD_KEY)).toBe("late");
+    expect(w.guard.get(GUARD_KEY)).toMatch(/^late:\d+$/);
   });
 
   test("after the editor's reload the library is the person's: the guard is cleared, nothing is restored again, and writes are allowed", async () => {
     const dir = tmpDir();
     kept(dir);
-    const guard = new Map([[GUARD_KEY, "1"]]);
+    const t = Date.now();
+    const guard = new Map([[GUARD_KEY, flagOf("1", t)]]);
     const light = new FakeLight({ photos: [{ id: 1, fileName: "kept.jpg" }], created: false });
+    light.library = `library-restored-${t + 5}`;
     const w = await libraryWorld({ dir, light, guard, debounceMs: 20 });
     expect(light.restores).toHaveLength(0);
     expect(guard.has(GUARD_KEY)).toBe(false);
@@ -394,7 +396,9 @@ describe("a failed restore holds the kept backup, durably", () => {
     w2.ctl.dispose();
     // The document the reload made: not new, the flag set by the restore at open.
     const after = new FakeLight({ photos: [{ id: 1, fileName: "kept.jpg" }], created: false });
-    const w3 = await libraryWorld({ dir, light: after, guard: new Map([[GUARD_KEY, "1"]]), debounceMs: 20 });
+    const t = Date.now();
+    after.library = `library-restored-${t + 5}`;
+    const w3 = await libraryWorld({ dir, light: after, guard: new Map([[GUARD_KEY, flagOf("1", t)]]), debounceMs: 20 });
     expect(await w3.store.held()).toBe(false);
     expect(w3.ctl.view.library.restore).toBe("none");
     after.changed();
@@ -442,10 +446,12 @@ describe("holds, late reloads, a no, and two writers", () => {
     const w1 = await libraryWorld({ dir, light: new FakeLight({ created: true }), guard });
     expect(w1.ctl.view.library.restore).toBe("failed");
     expect(await w1.store.held()).toBe(true);
-    expect(guard.get(GUARD_KEY)).toBe("late");
+    expect(guard.get(GUARD_KEY)).toMatch(/^late:\d+$/);
     w1.ctl.dispose();
-    // The reload arrives late: not a new library, and the flag the restore left.
+    // The reload arrives late: the editor's library is the restored one, made after the restore began, and the flag the restore left.
+    const began = Number(guard.get(GUARD_KEY)!.split(":")[1]);
     const after = new FakeLight({ photos: [{ id: 1, fileName: "kept.jpg" }], created: false });
+    after.library = `library-restored-${began + 50}`;
     const w2 = await libraryWorld({ dir, light: after, guard, debounceMs: 20 });
     expect(await w2.store.held()).toBe(false);
     expect(w2.ctl.view.library.restore).toBe("none");
@@ -453,6 +459,46 @@ describe("holds, late reloads, a no, and two writers", () => {
     await sleep(250);
     expect(w2.ctl.view.library.backup).toBe("saved");
     expect(guard.has(GUARD_KEY)).toBe(false);
+  });
+
+  test("a late flag and a reopen in the same run with a library that is NOT the restored one: the hold stays, nothing is written, the kept backup is untouched", async () => {
+    const dir = tmpDir();
+    keepIn(dir);
+    const kept = Array.from(readFileSync(join(dir, BACKUP_FILE)));
+    const guard = new Map<string, string>();
+    const w1 = await libraryWorld({ dir, light: new FakeLight({ created: true }), guard });
+    expect(guard.get(GUARD_KEY)).toMatch(/^late:\d+$/);
+    w1.ctl.dispose();
+    // The restore never applied: the panel is opened again in the same run, and the editor's library is its own (the samples and what the person added).
+    const same = new FakeLight({ created: false });
+    const w2 = await libraryWorld({ dir, light: same, guard, debounceMs: 20 });
+    expect(await w2.store.held()).toBe(true);
+    expect(w2.ctl.view.library.restore).toBe("failed");
+    expect(w2.ctl.view.library.restoreError).toContain("the restore did not take");
+    same.changed();
+    await sleep(250);
+    expect(same.backups).toBe(0);
+    expect(Array.from(readFileSync(join(dir, BACKUP_FILE)))).toEqual(kept);
+    expect(guard.has(GUARD_KEY)).toBe(false);
+  });
+
+  test("a flag left by an older open, with no restore behind it, lifts nothing; a restored library from before the restore began proves nothing", async () => {
+    const dir = tmpDir();
+    keepIn(dir);
+    const kept = Array.from(readFileSync(join(dir, BACKUP_FILE)));
+    await new BackupStore(dir).hold(true);
+    const t = Date.now();
+    for (const library of ["library", `library-restored-${t - 5_000}`]) {
+      const light = new FakeLight({ created: false });
+      light.library = library;
+      const w = await libraryWorld({ dir, light, guard: new Map([[GUARD_KEY, flagOf("late", t)]]), debounceMs: 20 });
+      expect(await w.store.held()).toBe(true);
+      light.changed();
+      await sleep(150);
+      expect(light.backups).toBe(0);
+      w.ctl.dispose();
+    }
+    expect(Array.from(readFileSync(join(dir, BACKUP_FILE)))).toEqual(kept);
   });
 
   test("a failed restore holds only a backup that is kept; a hold with no backup behind it holds nothing and ends", async () => {

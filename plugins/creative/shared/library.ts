@@ -66,6 +66,13 @@ export function magicOf(b: Uint8Array): "jpg" | "png" | "webp" | "tif" | "zip" |
   return "";
 }
 
+/** The editor restores a backup into a NEW folder, `library-restored-<ms>`, and points its active library at it: a document whose active
+ *  library is one of those, made at or after `since` (the moment the restore began), is the restored library. Nothing else is. */
+export function restoredSince(active: string | undefined, since: number): boolean {
+  const m = /^library-restored-(\d{10,})$/.exec(active ?? "");
+  return m !== null && Number(m[1]) >= since;
+}
+
 export const looksLikeExport = (ext: string, b: Uint8Array): boolean => b.length > 0 && magicOf(b) === ext;
 
 // ---- the library's own backup, kept in the plugin's data folder ----
