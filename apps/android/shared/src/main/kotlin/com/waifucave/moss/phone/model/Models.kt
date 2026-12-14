@@ -95,6 +95,8 @@ data class ChatMessage(
     val backend: String? = null,
     /** A note about a command that waited for the person (`role == note`): how it stands, drawn as the person's own sentence and the command below it; `text` stays the note's label and words, for a phone that can't read it. */
     val approval: CommandApproval? = null,
+    /** The person's own message: it waits for the next turn, or it was dropped. `null`: nothing is drawn. */
+    val delivery: Delivery? = null,
 ) {
     companion object {
         /** "Codex finished", "Codex needs sign-in"; with no end (an agent's message while it works), the name alone. */
@@ -293,6 +295,8 @@ sealed class EngineEvent {
     /** A turn's one status line for a bot or session; `null` when the turn ended. */
     data class StatusLine(val subject: String, val line: String?) : EngineEvent()
     data class Message(val subject: String, val message: ChatMessage) : EngineEvent()
+    /** A message already shown changed how it stands (`message_delivery`, or a `turn_started` naming it): its mark now, `null` for none. */
+    data class Delivered(val subject: String, val id: String, val mark: Delivery?) : EngineEvent()
     /** A question was asked or closed in this session: an open conversation reads its open question again. */
     data class QuestionChanged(val subject: String) : EngineEvent()
     data class SessionChanged(val session: SessionRow) : EngineEvent()

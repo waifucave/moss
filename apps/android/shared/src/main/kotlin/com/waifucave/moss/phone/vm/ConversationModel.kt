@@ -118,6 +118,7 @@ class ConversationModel(
     suspend fun apply(event: EngineEvent) {
         when (event) {
             is EngineEvent.Message -> if (event.subject == sessionID && messages.none { it.id == event.message.id }) messages = ChatMessage.named(foldQuestions(messages + event.message))
+            is EngineEvent.Delivered -> if (event.subject == sessionID) messages = messages.map { if (it.id == event.id) it.copy(delivery = event.mark) else it }
             is EngineEvent.StatusLine -> if (event.subject == sessionID) {
                 statusLine = event.line
                 // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.

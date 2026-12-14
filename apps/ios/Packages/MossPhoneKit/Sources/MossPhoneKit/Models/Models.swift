@@ -134,12 +134,15 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// A note about a command that waited for the person (`role == .note`): how it stands, drawn as the person's own
     /// sentence and the command below it; `text` stays the note's label and words, for a phone that can't read it.
     public var approval: CommandApproval?
+    /// The person's own message: it waits for the next turn, or it was dropped. `nil`: nothing is drawn.
+    public var delivery: Delivery?
     public init(id: String, role: MessageRole, text: String, at: Int64, device: String? = nil, file: ChatFile? = nil,
                 question: AskedQuestion? = nil, answersQuestion: String? = nil, title: String? = nil, agent: String? = nil, backend: String? = nil,
-                approval: CommandApproval? = nil) {
+                approval: CommandApproval? = nil, delivery: Delivery? = nil) {
         self.id = id; self.role = role; self.text = text; self.at = at; self.device = device; self.file = file
         self.question = question; self.answersQuestion = answersQuestion; self.title = title; self.agent = agent; self.backend = backend
         self.approval = approval
+        self.delivery = delivery
     }
 }
 
@@ -442,6 +445,8 @@ public enum EngineEvent: Hashable, Sendable {
     /// A turn's one status line for a bot or session; `nil` when the turn ended.
     case statusLine(subject: String, line: String?)
     case message(subject: String, ChatMessage)
+    /// A message already shown changed how it stands (`message_delivery`, or a `turn_started` naming it): its mark now, `nil` for none.
+    case delivered(subject: String, id: String, mark: Delivery?)
     case sessionChanged(SessionRow)
     case cardRequested(Card)
     case cardResolved(id: String)

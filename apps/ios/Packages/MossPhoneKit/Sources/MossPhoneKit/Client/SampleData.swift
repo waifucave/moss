@@ -184,6 +184,19 @@ public enum SampleData {
     /// A conversation whose replies draw interface: the desktop's gallery replies (a table and a bar chart, a form, a
     /// calculator with a line chart, a block that can't be drawn), and last the phone's own choice. `role` is the
     /// replies' (a bot's or a coding agent's).
+    /// A conversation with a message waiting for the next turn, one dropped with the engine's reason, and one the person's Stop dropped.
+    public static func deliveryConversation(role: MessageRole) -> [ChatMessage] {
+        [
+            ChatMessage(id: "d1", role: .user, text: "Can you ship the docs fix tonight?", at: ago(900)),
+            ChatMessage(id: "d2", role: role, text: "Yes. I will run the checks first and tell you when it is out.", at: ago(880)),
+            ChatMessage(id: "d3", role: .user, text: "Also bump the version after that.", at: ago(300), delivery: .queued),
+            ChatMessage(id: "d4", role: .user, text: "And post the notes in the team channel.", at: ago(240), delivery: .notDelivered(why: "its turn failed")),
+            ChatMessage(id: "d5", role: .user, text: "Then archive the old branch.", at: ago(120), delivery: .notDelivered(why: DeliveryWords.stoppedBeforeRunWhy)),
+            ChatMessage(id: "d6", role: .note, text: DeliveryWords.interrupted, at: ago(100)),
+            ChatMessage(id: "d7", role: .note, text: DeliveryWords.agentNotStarted(backend: "Codex", reason: "The tool was refused: the person declined it."), at: ago(60)),
+        ]
+    }
+
     public static func visualConversation(role: MessageRole) -> [ChatMessage] {
         [
             ChatMessage(id: "v1", role: .user, text: "Which weekend in May is best for the coast? Then help me book it.", at: ago(900)),

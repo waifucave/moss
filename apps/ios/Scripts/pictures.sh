@@ -80,6 +80,8 @@ for AP in light dark; do
   shoot $AP moss $MOSS visual-fallback -screen conversation -scenario visualReply -scrollTo v6
   # Commands that waited for the person: allowed, finished (exit 0, exit 2, a long command cut), declined; in their words.
   shoot $AP moss $MOSS approvals -screen conversation -scenario approvals
+  # A message waiting for the next turn ("Queued"), one dropped ("Not delivered: why"), one the person's Stop dropped ("Not run").
+  shoot $AP moss $MOSS delivery -screen conversation -scenario delivery
   # MOSS Code
   shoot $AP code $CODE sessions -screen sessions
   shoot $AP code $CODE sessions-unreachable -screen sessions -scenario unreachable
@@ -98,6 +100,7 @@ for AP in light dark; do
   shoot $AP code $CODE new-session -screen newSession
   shoot $AP code $CODE visual-reply -screen session -scenario visualReply
   shoot $AP code $CODE visual-trip -screen session -scenario visualReply -scrollTo v2
+  shoot $AP code $CODE delivery -screen session -scenario delivery -open c2
 done
 
 # Print every PNG in the log, in the format decode-pictures.py reads.

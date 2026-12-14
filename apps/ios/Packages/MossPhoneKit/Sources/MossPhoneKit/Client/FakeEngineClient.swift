@@ -49,6 +49,8 @@ public actor FakeEngineClient: EngineClient {
         case visualReply
         /// Paired; Alpha's conversation holds four notes about commands that waited for the person: allowed, finished (exit 0 and 2) and declined.
         case approvals
+        /// Paired; Alpha's and the coding session c2's conversations hold a Queued message, a Not delivered one and a Not run one.
+        case delivery
         /// Paired; the computer shares its two displays (Settings, Screen): still pictures, the pointer and its shape.
         case screenShare
     }
@@ -148,6 +150,11 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             conversations["s_alpha"] = SampleData.approvalConversation()
+        case .delivery:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = SampleData.deliveryConversation(role: .bot)
+            conversations["c2"] = SampleData.deliveryConversation(role: .agent)
         case .screenShare:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -427,7 +434,7 @@ public actor FakeEngineClient: EngineClient {
         try await maybeFail()
         stopped.append(session)
         statusLines[session] = nil
-        let m = ChatMessage(id: "stop-\(stopped.count)", role: .note, text: "Interrupted", at: clock())
+        let m = ChatMessage(id: "stop-\(stopped.count)", role: .note, text: DeliveryWords.interrupted, at: clock())
         conversations[session, default: []].append(m)
         emit(.message(subject: session, m))
         emit(.statusLine(subject: session, line: nil))

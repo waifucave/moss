@@ -150,6 +150,19 @@ object SampleData {
         ChatMessage("v8", role, "Pick a weekend, or fill in the booking:\n\n${fenced(visualChoice)}", ago(110)),
     )
 
+    /** A conversation with a message waiting for the next turn, one dropped with the engine's reason, and one the person's Stop dropped. */
+    fun deliveryConversation(role: MessageRole): List<ChatMessage> = listOf(
+        ChatMessage("d1", MessageRole.user, "Can you ship the docs fix tonight?", ago(900)),
+        ChatMessage("d2", role, "Yes. I will run the checks first and tell you when it is out.", ago(880)),
+        ChatMessage("d3", MessageRole.user, "Also bump the version after that.", ago(300), delivery = Delivery.Queued),
+        ChatMessage("d4", MessageRole.user, "And post the notes in the team channel.", ago(240),
+            delivery = Delivery.NotDelivered("its turn failed")),
+        ChatMessage("d5", MessageRole.user, "Then archive the old branch.", ago(120),
+            delivery = Delivery.NotDelivered(DeliveryWords.stoppedBeforeRunWhy)),
+        ChatMessage("d6", MessageRole.note, DeliveryWords.interrupted, ago(100)),
+        ChatMessage("d7", MessageRole.note, DeliveryWords.agentNotStarted("Codex", "The tool was refused: the person declined it."), ago(60)),
+    )
+
     fun conversation(bot: String): List<ChatMessage> = when (bot) {
         "alpha" -> listOf(
             ChatMessage("m1", MessageRole.user, "Can you ship the docs fix tonight?", ago(3900)),

@@ -40,6 +40,7 @@ public struct AppLaunch {
             case "browserTab": l.scenario = .browserTab
             case "visualReply": l.scenario = .visualReply
             case "approvals": l.scenario = .approvals
+            case "delivery": l.scenario = .delivery
             case "screenShare": l.scenario = .screenShare
             default: break
             }

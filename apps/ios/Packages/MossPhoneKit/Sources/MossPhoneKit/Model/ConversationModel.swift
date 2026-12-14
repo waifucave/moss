@@ -120,6 +120,8 @@ public final class ConversationModel {
         switch event {
         case .message(let subject, let m) where subject == sessionID:
             if !messages.contains(where: { $0.id == m.id }) { messages.append(m); messages = AgentReport.named(messages) }
+        case .delivered(let subject, let id, let mark) where subject == sessionID:
+            if let i = messages.firstIndex(where: { $0.id == id }) { messages[i].delivery = mark }
         case .statusLine(let subject, let line) where subject == sessionID:
             statusLine = line
             // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.

@@ -372,7 +372,8 @@ pub enum ItemKind {
     /// The person's message (`user_message`); `device` names the device it came from, when the engine says.
     /// `answers_question` is the `callId` of a bot's open question this message answers or skips (`answersQuestion`):
     /// the conversation draws it as that question's answer, from the question's own record, never from these words.
-    User { text: String, device: Option<String>, answers_question: Option<String> },
+    /// `disposition` is what the engine did with it when it arrived (`queued`: it waits for the next turn).
+    User { text: String, device: Option<String>, answers_question: Option<String>, disposition: Option<Disposition> },
     /// The bot's or the agent's reply (`assistant_message`).
     Assistant { text: String },
     /// A message from another bot (`bot_message`).
@@ -401,6 +402,12 @@ pub enum ItemKind {
     /// `to_bot`: the answer went to the bot as the person's message; `cause`: why an aborted one ended
     /// (`engine-stopped`: the engine went away while it waited, not the person).
     QuestionResolved { call_id: String, by: Option<String>, skipped: bool, to_bot: bool, cause: Option<String>, end: QuestionEnd },
+    /// A turn started (`turn_started`): the seqs of the messages it starts with (empty on a log written before the field).
+    TurnStarted { messages: Vec<u64> },
+    /// Messages already shown changed how they stand (`message_delivery`), named by the seq each was first shown as.
+    MessageDelivery { messages: Vec<u64>, state: DeliveryState, why: Option<String> },
+    /// A bot's agent start MOSS refused before anything began (`agent_start_refused`).
+    AgentStartRefused { backend: String, reason: String },
     Other { kind: String },
 }
 
@@ -490,6 +497,47 @@ fn command_approval(note: &Value) -> Option<CommandApproval> {
         stopped_by: raw_str(a, "stoppedBy").filter(|s| matches!(*s, "bot" | "pause")).map(str::to_string),
         reason: text(a, "reason", 300).filter(|r| !r.trim().is_empty()),
     })
+}
+
+/// What the engine did with a message when it reached the session (`MessageDisposition`).
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum Disposition {
+    Turn,
+    Interrupted,
+    Folded,
+    /// It waits for the next turn, which it starts.
+    Queued,
+    Note,
+    Other { value: String },
+}
+
+/// How messages already shown stand now (`message_delivery`'s `state`): `Taken` by the model, `Waiting` for the next
+/// turn again, or `NotDelivered` (its `why` says why).
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum DeliveryState {
+    Taken,
+    Waiting,
+    NotDelivered,
+}
+
+/// The longest list of messages one `message_delivery` or `turn_started` names (the protocol's).
+const DELIVERY_MAX: usize = 1_000;
+
+fn disposition(v: &Value) -> Option<Disposition> {
+    Some(match raw_str(v, "disposition")? {
+        "turn" => Disposition::Turn,
+        "interrupted" => Disposition::Interrupted,
+        "folded" => Disposition::Folded,
+        "queued" => Disposition::Queued,
+        "note" => Disposition::Note,
+        x => Disposition::Other { value: other(x) },
+    })
+}
+
+/// The seqs a `turn_started.messages` or a `message_delivery.messages` names: numbers (the event's own shape), or a
+/// record holding one as `seq`; anything else is skipped. At most the protocol's longest list.
+fn seqs_of(v: &Value, k: &str) -> Vec<u64> {
+    arr(v, k).iter().take(DELIVERY_MAX).filter_map(|x| x.as_u64().or_else(|| get(x, "seq").and_then(Value::as_u64))).collect()
 }
 
 /// How a question closed, decided once here so every app draws it the same: from `by`, `skipped` and `cause`.
@@ -583,7 +631,7 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
     let seq = get(v, "seq").and_then(Value::as_u64)?;
     let msg = |k: &str| text(v, k, MESSAGE_MAX);
     let kind = match kind_name {
-        "user_message" => ItemKind::User { text: msg("text")?, device: value(v, "device", 64), answers_question: call_id(v, "answersQuestion", 200) },
+        "user_message" => ItemKind::User { text: msg("text")?, device: value(v, "device", 64), answers_question: call_id(v, "answersQuestion", 200), disposition: disposition(v) },
         "assistant_message" => ItemKind::Assistant { text: msg("text")? },
         "bot_message" => ItemKind::FromBot { bot: raw_str(v, "from").filter(|b| is_bot_id(b)).map(str::to_string), text: msg("text")? },
         "session_message" => ItemKind::FromSession { text: msg("text")? },
@@ -608,9 +656,30 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             cause: raw_str(v, "cause").map(other),
             end: question_end(raw_str(v, "by"), boolean(v, "skipped").unwrap_or(false), raw_str(v, "cause")),
         },
+        "turn_started" => ItemKind::TurnStarted { messages: seqs_of(v, "messages") },
+        "message_delivery" => {
+            let state = match raw_str(v, "state") {
+                Some("taken") => DeliveryState::Taken,
+                Some("waiting") => DeliveryState::Waiting,
+                Some("not_delivered") => DeliveryState::NotDelivered,
+                _ => return other_item(v, kind_name, session, seq),
+            };
+            let messages = seqs_of(v, "messages");
+            if messages.is_empty() { return other_item(v, kind_name, session, seq); }
+            ItemKind::MessageDelivery { messages, state, why: text(v, "why", 500).filter(|w| !w.trim().is_empty()) }
+        }
+        "agent_start_refused" => match (value(v, "backend", 128), text(v, "reason", 2000).filter(|r| !r.trim().is_empty())) {
+            (Some(backend), Some(reason)) => ItemKind::AgentStartRefused { backend, reason },
+            _ => return other_item(v, kind_name, session, seq),
+        },
         x => ItemKind::Other { kind: other(x) },
     };
     Some(SessionItem { id: format!("{session}#{seq}"), session, seq, at: int(v, "ts").unwrap_or(0), late: boolean(v, "late").unwrap_or(false), kind })
+}
+
+/// An event this phone can't use (a kind it doesn't know, or a known one that says nothing usable): `Other`, never dropped.
+fn other_item(v: &Value, kind_name: &str, session: String, seq: u64) -> Option<SessionItem> {
+    Some(SessionItem { id: format!("{session}#{seq}"), session, seq, at: int(v, "ts").unwrap_or(0), late: boolean(v, "late").unwrap_or(false), kind: ItemKind::Other { kind: other(kind_name) } })
 }
 
 /// A page of a conversation's log, oldest first (`bot.conversation`, `session.history`).
@@ -1349,7 +1418,8 @@ impl AskQuestion {
 impl SessionItem {
     pub fn size(&self) -> usize {
         let kind = match &self.kind {
-            ItemKind::User { text, device, answers_question } => text.len() + opt(device) + opt(answers_question),
+            ItemKind::User { text, device, answers_question, disposition } =>
+                text.len() + opt(device) + opt(answers_question) + if let Some(Disposition::Other { value }) = disposition { value.len() } else { 0 },
             ItemKind::Assistant { text } | ItemKind::FromSession { text } | ItemKind::FromPlugin { text } | ItemKind::TurnError { text } => text.len(),
             ItemKind::Agent { agent, text } => opt(agent) + text.len(),
             ItemKind::AgentFinished { agent, backend, end, text } =>
@@ -1361,6 +1431,9 @@ impl SessionItem {
             ItemKind::QuestionAsked { question } => question.size(),
             ItemKind::QuestionResolved { call_id, by, cause, end, .. } =>
                 call_id.len() + opt(by) + opt(cause) + 2 + if let QuestionEnd::AnsweredByPlugin { plugin } = end { plugin.len() } else { 0 },
+            ItemKind::TurnStarted { messages } => messages.len() * 8,
+            ItemKind::MessageDelivery { messages, why, .. } => messages.len() * 8 + opt(why),
+            ItemKind::AgentStartRefused { backend, reason } => backend.len() + reason.len(),
             ItemKind::Other { kind } => kind.len(),
         };
         self.id.len() + self.session.len() + 32 + kind
