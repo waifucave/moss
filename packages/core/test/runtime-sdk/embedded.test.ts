@@ -329,7 +329,7 @@ describe("WS-24: process groups a Worker leaves behind are killed when it closes
     const { proc: old } = fakeWorker(() => []);
     delete (old as { processGroups?: unknown }).processGroups; // 0.0.27's shape
     expect(orphanedProcessGroupsOf(old)).toEqual([]);
-    expect(orphanedProcessGroupsOf(fakeWorker(() => [0, 1, -3, 2.5, Number.NaN, process.pid, 4242]).proc)).toEqual([4242]);
+    expect(orphanedProcessGroupsOf(fakeWorker(() => [0, 1, -3, 2.5, Number.NaN, process.pid, process.pid + 1]).proc)).toEqual([process.pid + 1]);
     expect(orphanedProcessGroupsOf(fakeWorker(() => { throw new Error("bridge bug"); }).proc)).toEqual([]);
     expect(orphanedProcessGroupsOf(fakeWorker(() => "not a list").proc)).toEqual([]);
   });
@@ -382,13 +382,15 @@ describe("WS-24: process groups a Worker leaves behind are killed when it closes
   test("every reported group is attempted, even when one is already gone", async () => {
     const kills: number[] = [];
     const logged: string[] = [];
-    const worker = fakeWorker(() => [5001, 5002]);
-    const host = createEmbeddedSessionHost({ log: (l) => logged.push(l), spawnWorker: () => worker.proc, killProcessGroup: (g) => (kills.push(g), g === 5002) });
+    // Ids taken from this process's own pid, so neither can be the test's own process (which the host never reports).
+    const [a, b] = [process.pid + 1, process.pid + 2];
+    const worker = fakeWorker(() => [a, b]);
+    const host = createEmbeddedSessionHost({ log: (l) => logged.push(l), spawnWorker: () => worker.proc, killProcessGroup: (g) => (kills.push(g), g === b) });
     host.spawn(spawnOptions("two-groups"));
     worker.close();
     await worker.proc.exited;
     await Bun.sleep(0);
-    expect(kills).toEqual([5001, 5002]);
+    expect(kills).toEqual([a, b]);
     expect(logged.join("\n")).toContain("2 process group(s) still running — killed 1");
   });
 });
