@@ -74,7 +74,7 @@ page.on("console", (m) => {
   // gallery rows ask for it and meet the puzzle that stands in for one that does not load (that is the state shown).
   // Chromium's "Failed to load resource" line names the resource in its location, so only that route is let through.
   if (m.text().startsWith("Failed to load resource") && /\/_icon\//.test(m.location().url)) return;
-  problems.push(`console error: ${m.text()}`);
+  problems.push(`console error: ${m.text()} (${m.location().url})`);
 });
 
 await page.goto(pathToFileURL(join(site, "index.html")).href);
@@ -109,6 +109,9 @@ const broken = await page.$$eval("[data-story-error]", (els) => els.map((e) => e
 console.log(`${ids.length} stories`);
 
 for (const theme of ["light", "dark"]) {
+  // The app's appearance sets the OS scheme a plugin's SVG picture reads (`prefers-color-scheme`), so every story's shot does too
+  // (the conversation story's speak icon is one).
+  await page.emulateMedia({ colorScheme: theme });
   await page.evaluate((t) => {
     document.documentElement.dataset.theme = t;
   }, theme);

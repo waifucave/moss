@@ -100,6 +100,10 @@
 * { box-sizing: border-box; }
 html, body, #moss { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); -webkit-font-smoothing: antialiased; overflow: hidden; }
+/* Native controls (radio, checkbox, range, select) and the keyboard focus ring take the plain neutral, never the system's blue. An
+   open select's list is the OS's own menu: its highlight is not ours to style. */
+:root { accent-color: var(--primary); }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 a { color: var(--link); text-decoration: underline; text-underline-offset: 0.2em; }

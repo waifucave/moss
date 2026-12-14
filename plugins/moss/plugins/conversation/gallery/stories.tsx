@@ -118,7 +118,7 @@ export const stories: Story[] = [
     id: "conversation/basic",
     title: "An exchange, across two days",
     notes: "Markdown: headings, lists, quotes, a table, a code block with copy, links. The last message came from the phone.",
-    render: () => <View items={BASIC} />,
+    render: () => <View items={BASIC.map((it, i) => (it.kind === "bot" ? { ...it, seq: i + 1 } : it))} messageActions={[{ ref: "moss/voice#speak", title: "Speak", icon: "/_t/moss-voice/assets/speak.svg", on: "assistant" }]} onMessageAction={async () => undefined} />,
   },
   {
     id: "conversation/streaming",
