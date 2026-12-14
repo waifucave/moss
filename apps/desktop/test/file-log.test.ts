@@ -27,6 +27,11 @@ const URL_ = "https://private.example/inbox?token=SECRETWORDS";
 
 /** Lines as the app logs them that the file keeps as they are (variable parts: numbers, versions, one word of a closed set, one id token). */
 const KEPT: string[] = [
+  "shell: w1 coding panels open: session, office#sheets",
+  "shell: w1 coding panels open: none (closed: its filler is missing)",
+  "shell: w2 no session panels open: none (the tab changed)",
+  "shell: w1 coding panels open: terminal, office#sheets (closed: a third panel pushed it out)",
+  "shell: w1 press on the bar: office#sheets -> open",
   "start-time: ready at 812 ms",
   "start-time: engine install took 2345 ms (done at 7012 ms)",
   "start-time: connection starting-engine at 7480 ms",
@@ -435,7 +440,7 @@ describe("what MOSS Code writes to its log file", () => {
     });
     // Built elsewhere, each shaped by code that is in the lists above or reduced to its source word: the ternaries of answer-key.ts and the
     // audio line, `placeLine` and a refused press's `pressRefusal` (card-place.ts), the ipc counter's `ipcLine`, the xvfb line (`visibleXvfb.line`, classed in file-log.ts), and the pass-throughs of one `log` into another module.
-    expect(dynamic).toEqual({ "answer-key.ts": 1, "index.ts": 9, "ui/ipc-stats.ts": 1 });
+    expect(dynamic).toEqual({ "answer-key.ts": 1, "index.ts": 9, "ui/electron.ts": 1, "ui/ipc-stats.ts": 1 });
   });
 
   // The release and updater code is shared with MOSS (packages/app-release) and logs through the app's `log`, so its lines are classed here too.
@@ -447,6 +452,13 @@ describe("what MOSS Code writes to its log file", () => {
       if (n > 0) counts[f] = n;
     }
     expect(counts).toEqual({ "engine-launch.ts": 5, "gpu-guard.ts": 1, "release.ts": 8, "start-time.ts": 2, "updater.ts": 14 });
+  });
+
+  test("the shell's panel lines are kept as they are, and one that carries free text is not", () => {
+    expect(fileLine("shell: w1 coding panels open: office#sheets (closed by the person's press)")).toBe("shell: w1 coding panels open: office#sheets (closed by the person's press)");
+    expect(fileLine("shell: w1 coding panels open: my secret notes here")).toBe("shell: (text not kept in the file)");
+    expect(fileLine("shell: w1 coding panels open: none (closed: because SECRETWORDS)")).toBe("shell: (text not kept in the file)");
+    expect(fileLine("shell: w1 press on the bar: Secret Title -> open")).toBe("shell: (text not kept in the file)");
   });
 
   test("the file's writer in index.ts is fed through fileLine, never the raw line, while the output keeps the raw line", () => {

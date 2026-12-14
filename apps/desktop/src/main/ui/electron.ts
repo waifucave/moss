@@ -21,6 +21,7 @@ import { PickTokens, routeCall, type KeyTarget, type PickUse } from "./tree-call
 import { iconRequest } from "./plugin-icon";
 import { routeComposer } from "./composer-calls";
 import { cleanReport, hearsShell, providedNow, routeShell } from "./shell-calls";
+import { cleanTrail, trailLines, type TrailSeen } from "./shell-trail";
 import type { UiPlugin } from "./model";
 import { NAMED_EVENTS, NAMED_METHODS, type IpcStats } from "./ipc-stats";
 import { isComponentCall } from "@waifucave/moss-plugin-sdk";
@@ -550,6 +551,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
   };
   /** What the shell last said of each window's place, for the plugin frames that read it (`shell.state`). */
   const shellWindows = new Map<number, { state: ShellState; apps: ShellApp[] }>();
+  const trailSeen = new Map<number, TrailSeen>();
   /** Which essential handles a shown bot's own frames offer (`shell.provide`), by window and frame; only while a bot of the plugin shows its tab. */
   const shellProvides = new Map<number, Map<string, Set<string>>>();
   const sayProvides = (windowId: number): void => {
@@ -941,6 +943,10 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const report = cleanReport(a.report);
     if (report === undefined) return;
     const before = JSON.stringify(shellWindows.get(s.windowId)?.state);
+    // The log's lines about the open panels: only what changed (ids and fixed words).
+    const traced = trailLines(s.windowId, trailSeen.get(s.windowId), report.state, cleanTrail((a.report as { trail?: unknown } | undefined)?.trail));
+    trailSeen.set(s.windowId, traced.seen);
+    for (const line of traced.lines) log(line);
     shellWindows.set(s.windowId, report);
     hooks.shellState?.(s.windowId, report.state);
     sayProvides(s.windowId);

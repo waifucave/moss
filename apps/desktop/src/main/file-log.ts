@@ -101,6 +101,9 @@ export const KEEP: RegExp[] = [
   kp(String.raw`session: the spellchecker began a dictionary download \([A-Za-z-]{1,12}\); it should be off`),
   kp(String.raw`strings: ${REF}/[\w.-]{1,60} is not a valid locale`),
   kp(String.raw`theme: ${REF}/[\w.-]{1,60} is not a valid theme`),
+  // The shell's open panels (ui/shell-trail.ts): a window number, one session kind or "no session", panel ids (a stock name or `<plugin id>#<key>`), and one reason from a closed set.
+  kp(String.raw`shell: w${N} (?:no session|bot|side-thread|agent|coding) panels open: (?:none|${REF}(?:, ${REF}){0,15})(?: \((?:closed by the person's press|closed: its filler is missing|closed: a third panel pushed it out|closed by a plugin's request|the tab changed)\))?`),
+  kp(String.raw`shell: w${N} press on the bar: ${REF} -> (?:open|closed)`),
   // surfaces, background parts, keys, tray
   kp(String.raw`surface: ${REF} (?:closed|opened|bounds ${N}x${N}|sized to ${N}x${N}|(?:put away|summoned(?: over the main window)?|back to its usual place \(not shown: the main window is in front\)|shown) [a-z' -]{1,40}|hidden while a card is pending \(a plugin's on-screen part\)|back \((?:it draws the pending card|no card pending here)\))`),
   kp(String.raw`background: ${REF} (?:stopped|started(?: \(may play sound\))?)`),

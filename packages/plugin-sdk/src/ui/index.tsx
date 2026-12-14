@@ -23,7 +23,7 @@ import { acceptStreams, openFromEngine, openIntoEngine, openPicture, openStream,
 import type {
   AppViewProps, CardButtonProps, CardComponents, CardElementProps, CardFieldProps, EntryProps, SpotElementProps, UiApi, UiComponent,
 } from "../api/ui-api";
-import { CALLBACK_KEY, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod } from "./bridge";
+import { CALLBACK_KEY, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView } from "./bridge";
 import { EMPTY_STRINGS, translate } from "./strings";
 import { agentMark, type AgentMarkProps, type BotFaceProps } from "./marks";
 import { FaceCanvas, makeBot } from "./faces";
@@ -467,7 +467,15 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
   // A panel's `when.session` (and what a conversation's spots need to read: a code session is read with `sessions.read`) is the kind of session the shell shows it for: the `moss` layer says so in the props it gives the spot (the main process heeds it from that layer only).
   const propKind = name === "panel" || name === "conversation" || name === "session.corner" ? (props as { sessionKind?: unknown } | undefined)?.sessionKind : undefined;
   const session = hints.session ?? (typeof propKind === "string" ? propKind : undefined);
+  /** The newest ask's number (an older answer never writes over a newer one: it would show places the core let go, or none), and the
+   *  wait for another try after a failed ask (the schedule of the calls above), taken back with the next ask and when the part goes. */
+  const latest = useRef(0);
+  const tries = useRef(0);
+  const again = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const resolve = useCallback(() => {
+    if (again.current !== undefined) clearTimeout(again.current);
+    again.current = undefined;
+    const mine = ++latest.current;
     const h = { instance, ...(session !== undefined ? { session } : {}), ...(entry !== undefined ? { entry } : {}), ...(forBot !== undefined ? { bot: forBot } : {}) };
     void r.bridge.resolve(part.mount, name, spotKey, h)
       .then((v) => {
@@ -476,15 +484,32 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
           if (v.items.length > 0) r.bridge.release(v.items.map((i) => i.mount));
           return;
         }
+        // An older ask: the newer one's answer has the places now (the core kept the newer's and let the rest go).
+        if (mine !== latest.current) return;
+        tries.current = 0;
         answered.current = v.items.map((i) => i.mount);
         setView((old) => (sameView(old, v) ? old : v));
-      }, () => { if (mounted.current) setView(undefined); });
+      }, (err: unknown) => {
+        if (!mounted.current || mine !== latest.current) return;
+        setView(undefined);
+        // Asked while the document was loading again (not bound yet): asked again; any other refusal stays as it was.
+        if (tries.current < RETRY_TRIES && entriesNotReady(err)) again.current = setTimeout(resolve, retryWaitMs(tries.current++));
+      });
   }, [r, part.mount, name, spotKey, session, entry, forBot, instance]);
   useEffect(() => {
+    tries.current = 0;
     resolve();
-    return onLayerMessage((m) => {
-      if (m.type === "respot") resolve();
+    const off = onLayerMessage((m) => {
+      if (m.type === "respot") {
+        tries.current = 0;
+        resolve();
+      }
     });
+    return () => {
+      off();
+      if (again.current !== undefined) clearTimeout(again.current);
+      again.current = undefined;
+    };
   }, [resolve]);
   // Parts no longer shown are released, with everything under them.
   const shown = useRef<string[]>([]);
@@ -834,6 +859,14 @@ const NOT_OPEN_YET: readonly RegExp[] = [
 const notOpenYet = (err: unknown): boolean => {
   const why = err instanceof Error ? err.message : String(err);
   return NOT_OPEN_YET.some((re) => re.test(why));
+};
+/** A spot read made while the window's document is bound to no mount yet (it is loading again): the main process's own words
+ *  for it (apps/desktop/src/main/ui/runtime.ts `requireDoc` "this document isn't bound to a mount" and `partIn` "that part isn't in
+ *  this document"), besides the link's. */
+const NOT_BOUND_YET: readonly RegExp[] = [/this document isn't bound to a mount/, /that part isn't in this document/];
+const entriesNotReady = (err: unknown): boolean => {
+  const why = err instanceof Error ? err.message : String(err);
+  return notOpenYet(err) || NOT_BOUND_YET.some((re) => re.test(why));
 };
 
 interface AreaAsk { retries: number; failed: boolean; readonly mount: string; readonly waiters: Set<() => void> }
@@ -1542,17 +1575,39 @@ export function useSpotEntries(name: string, spotKey?: string, forProps?: string
   const listeners = useRef(new Set<() => void>());
   useEffect(() => {
     let live = true;
-    const load = () => void rt().bridge.entries(part.mount, name, spotKey, forBot, kind).then((e) => {
-      if (!live) return;
-      setEntries((old) => (JSON.stringify(old) === JSON.stringify(e) ? old : e));
-      setAnswered(asked);
-    }, () => { if (live) setAnswered(asked); });
+    // The newest ask's number: an answer or failure of an older ask is not heard (it would write over a newer list), and a wait
+    // for another try is taken back when a newer ask starts, the question changes or the part goes.
+    let latest = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let retries = 0;
+    const load = (): void => {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+      const mine = ++latest;
+      void rt().bridge.entries(part.mount, name, spotKey, forBot, kind).then((e) => {
+        if (!live || mine !== latest) return;
+        retries = 0;
+        setEntries((old) => (JSON.stringify(old) === JSON.stringify(e) ? old : e));
+        setAnswered(asked);
+      }, (err: unknown) => {
+        if (!live || mine !== latest) return;
+        // A read made while the document was loading again (its connection not open yet) is asked again, on the schedule of the
+        // calls above, and is no answer meanwhile (a first read stays not loaded; a later one keeps its list as it was); any other
+        // refusal, or the tries run out, keeps the entries it has and counts as answered.
+        if (retries < RETRY_TRIES && entriesNotReady(err)) timer = setTimeout(load, retryWaitMs(retries++));
+        else setAnswered(asked);
+      });
+    };
     load();
     const off = onLayerMessage((m) => {
-      if (m.type === "respot") load();
+      if (m.type === "respot") {
+        retries = 0;
+        load();
+      }
     });
     return () => {
       live = false;
+      if (timer !== undefined) clearTimeout(timer);
       off();
     };
   }, [part.mount, name, spotKey, forBot, kind, asked]);
@@ -1623,7 +1678,7 @@ function shellApi(mount: string): NonNullable<PluginApi["shell"]> {
 }
 
 /** For the `moss` shell: tells the core where the window is, for the plugin frames that read it (`shell.state`). */
-export function useShellReport(): (report: { state: ShellState; apps: readonly ShellApp[]; account?: ShellAccount }) => void {
+export function useShellReport(): (report: { state: ShellState; apps: readonly ShellApp[]; account?: ShellAccount; trail?: ShellTrailView }) => void {
   const part = usePart();
   return useCallback((report) => rt().bridge.shellReport(part.mount, report), [part.mount]);
 }

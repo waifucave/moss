@@ -58,7 +58,7 @@ export interface ShellProps {
   /** The essential handles a plugin's own controls offer (`shell.provide`). */
   provides?: { sidebar: boolean; drag: boolean };
   /** Where the window is, for the plugin frames that read it (`shell.state`); the app's own layer hands it to the core. */
-  report?: (report: { state: ShellState; apps: readonly ShellApp[]; account?: { name: string; detail?: string } }) => void;
+  report?: (report: { state: ShellState; apps: readonly ShellApp[]; account?: { name: string; detail?: string }; trail?: ShellTrail }) => void;
 }
 
 /** The routes a window kept from before bots left MOSS Code's window: a bot's tab and its editor. */
@@ -97,6 +97,10 @@ export function startRoute(sessions: readonly SessionView[] | undefined): ShellR
   const code = newestCoding(sessions);
   return code !== undefined ? { route: "agent", params: { session: code.id } } : { route: "start", params: {} };
 }
+
+/** What the shell tells the main process's log besides its state (ids and fixed words only): the last bar press taken and why a panel last
+ *  left the list. `n` counts the events, so the same words twice are two lines. */
+export interface ShellTrail { n: number; kind?: string; why?: "press" | "filler" | "pushed" | "plugin"; press?: { id: string; to: "open" | "closed" } }
 
 export function Shell({ props }: EntryProps<ShellProps>) {
   const api = usePluginApi();
@@ -163,6 +167,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const tabSession = sessions === undefined ? (shown?.route === "agent" ? shown.params.session : undefined) : session?.id;
   const key = tabKey(shown);
   const open = panels[key] ?? [];
+  const [note, setNote] = useState<Omit<ShellTrail, "kind">>({ n: 0 });
   const agent = agents[key];
   const agentSession = agent ? sessions?.find((s) => s.id === agent) : undefined;
 
@@ -267,7 +272,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // lists, and an open panel is not one whose filler went away.
   const closing = kind && settled && answers.every(Boolean) ? open.filter((id) => !filled.has(id)) : [];
   useEffect(() => {
-    if (closing.length > 0) setOpen(open.filter((id) => filled.has(id)));
+    if (closing.length > 0) {
+      setNote((p) => ({ n: p.n + 1, why: "filler" }));
+      setOpen(open.filter((id) => filled.has(id)));
+    }
   }, [closing.join("|"), key]);
   const views: PanelView[] = kind
     ? open
@@ -311,7 +319,13 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const toggles = kind ? (
     <>
       {session !== undefined && <AgentStatus session={session} />}
-      <PanelToggles kind={kind} open={open} onToggle={(id) => setOpenAsking(toggleView(open, id))} available={VIEWS_BY_KIND[kind].filter((id) => filled.has(id))} own={own} ownRecent={ownRecent} onOwnUsed={ownUsed} />
+      <PanelToggles kind={kind} open={open} onToggle={(id) => {
+        const next = toggleView(open, id);
+        const to = next.includes(id) ? "open" as const : "closed" as const;
+        const pushed = open.some((v) => v !== id && !next.includes(v));
+        setNote((p) => ({ n: p.n + 1, press: { id, to }, why: to === "closed" ? "press" : pushed ? "pushed" : undefined }));
+        setOpenAsking(next);
+      }} available={VIEWS_BY_KIND[kind].filter((id) => filled.has(id))} own={own} ownRecent={ownRecent} onOwnUsed={ownUsed} />
     </>
   ) : undefined;
 
@@ -378,10 +392,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     });
     return () => { live = false; };
   }, [api, core, props.report === undefined]);
-  const reportKey = JSON.stringify([stateOut, appsOut, account]);
+  const reportKey = JSON.stringify([stateOut, appsOut, account, note.n]);
   const report = props.report;
   useEffect(() => {
-    report?.({ state: stateOut, apps: appsOut, ...(account ? { account } : {}) });
+    report?.({ state: stateOut, apps: appsOut, ...(account ? { account } : {}), trail: { n: note.n, ...(kind ? { kind } : {}), ...(note.why ? { why: note.why } : {}), ...(note.press ? { press: note.press } : {}) } });
   }, [report, reportKey]);
 
   // An act a plugin asked for: once per request. Main checked it (the capability, the user's press); this only does it.
@@ -399,6 +413,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     else if (a.kind === "panel") {
       if (!l.kind || !(VIEWS_BY_KIND[l.kind].includes(a.view as PanelViewId) || l.ownIds.includes(a.view))) return;
       const has = l.open.includes(a.view);
+      if (a.to === "open" ? !has : a.to === "closed" ? has : true) setNote((p) => ({ n: p.n + 1, why: "plugin" }));
       if (a.to === "open" ? !has : a.to === "closed" ? has : true) l.setOpen(toggleView(l.open, a.view as PanelViewId));
     } else if (a.kind === "settings") l.navigate({ route: "settings", params: a.section !== undefined ? { section: a.section } : {} });
     else if (a.kind === "go") {
