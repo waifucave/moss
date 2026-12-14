@@ -12,7 +12,7 @@ import { openChannel } from "@waifucave/moss-plugin-sdk/ui";
 import type { Channel, FileGrant, PluginApi } from "@waifucave/moss-plugin-sdk";
 import { baseName, OPEN_MAX, type MediaApp } from "../shared/apps";
 import { classifyMedia, findRecorded } from "../shared/fence";
-import { exportKind } from "../shared/exports";
+import { exportKindOf } from "../shared/exports";
 import { looksLike, planSave, relocateMedia, targetName, type LoadedMedia, type Target } from "../shared/save";
 import { CHANNEL, WHO_EVENT, type OpenAnswer, type PanelState, type SaveAnswer, type ToPanel } from "../shared/wire";
 import { glueLoaderOf, type EditorLike } from "./editor";
@@ -77,7 +77,7 @@ export class PanelController {
     this.#o = o;
     this.#session = o.session;
     this.#activeAt = (o.now ?? Date.now)();
-    this.view = { fetched: "absent", size: o.app.size, editor: o.editor.status, dirty: o.editor.dirty, missing: [] };
+    this.view = { fetched: "checking", size: o.app.size, editor: o.editor.status, dirty: o.editor.dirty, missing: [] };
     this.#undo.push(o.editor.onChange(() => this.#fromEditor()));
     const doc = o.doc ?? (typeof document === "undefined" ? undefined : document);
     if (doc !== undefined) {
@@ -252,10 +252,10 @@ export class PanelController {
         return reply({ name: r.name }, r.bytes);
       }
       case "export": {
-        const kind = exportKind(m.format);
+        const kind = exportKindOf(this.#o.app, m.format);
         if (kind === undefined) return void (await reply.fail?.(`${m.format} isn't an export offered here`));
         try {
-          const r = await this.#serial(() => e.exportAs(kind));
+          const r = await this.#serial(() => e.exportAs(kind, m.resolution !== undefined ? { resolution: m.resolution } : undefined));
           return reply({ name: r.name }, r.bytes);
         } catch (err) {
           return void (await reply.fail?.(message(err)));
@@ -316,6 +316,13 @@ export class PanelController {
     }
     const loaded: LoadedMedia[] = [];
     const missing: MissingMedia[] = [];
+    if (!this.#o.app.relinks) {
+      // Footage the editor reports missing is never read from beside the project: its browser build has no relink. Said, not tried.
+      const why = `${this.#o.app.title} can't relink footage in the browser, so it opens missing`;
+      await e.settle();
+      this.#update({ missing: gone.map((r) => ({ name: r.name, recorded: r.name, why })) });
+      return `${gone.length} footage item(s) missing (${gone.map((r) => r.name).slice(0, 5).join(", ")}): ${why}.`;
+    }
     for (const row of gone) {
       const recorded = row.path || row.name;
       const verdict = classifyMedia(recorded);
@@ -490,6 +497,7 @@ export class PanelController {
       return { saved: false, reason: `${plan.reason}; save it with a path ending .${a.copies[0]}` };
     }
     const planned = { name: this.view.name, target: this.view.target };
+    const wasDirty = this.view.dirty;
     try {
       this.#update({ busy: "Saving…" });
       const r = await this.#o.editor.save();
@@ -506,6 +514,11 @@ export class PanelController {
       this.#update({ note: { text: `Saved to ${to}.` } });
       return { saved: true, name: targetName(plan.target), to };
     } catch (e) {
+      // The editor may have taken its own save as the clean one: what isn't on disk stays unsaved here.
+      if (wasDirty) {
+        this.#stale = true;
+        this.#fromEditor();
+      }
       this.#update({ note: { text: `Not saved: ${message(e)}`, error: true } });
       return { saved: false, reason: message(e) };
     } finally {

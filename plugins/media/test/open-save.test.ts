@@ -34,7 +34,7 @@ describe("a project with its clip beside it", () => {
     await w.tool("MediaOpen", { path: "home/S/work/Edit.fcproj" });
     const before = sha(original);
     const s = await w.tool("MediaSave", {});
-    expect(s.text).toBe("Saved Edit.fcproj to home/S/work/Edit.fcproj.");
+    expect(s.text).toBe("Saved Edit.fcproj to home/S/work/Edit.fcproj (Video).");
     expect(sha(w.fs.store.get("home/S/work/Edit.fcproj")!)).toBe(before);
   });
 

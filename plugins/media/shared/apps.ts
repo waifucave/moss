@@ -1,10 +1,10 @@
-// The editors the Media plugin's panels run, one per panel. Today one: Video (FilmCraft), an unmodified web build from its GitHub
-// release (the manifest's `downloads`, fetched by the engine on the person's press). A later panel is one more entry here with
-// its own `id` and `panel`: everything else (the frames, the tools, the channel) is keyed by `AppId`. The panels' titles are
-// plain words; the editors' own names appear only in the credit line.
+// The editors the Media plugin's panels run, one per panel: Video (FilmCraft) and Motion (EffectCraft), each an unmodified web
+// build from its GitHub release (the manifest's `downloads`, fetched by the engine on the person's press). A further panel is one
+// more entry here with its own `id` and `panel`: everything else (the frames, the tools, the channel) is keyed by `AppId`. The
+// panels' titles are plain words; the editors' own names appear only in the credit line and the notices.
 
-export type AppId = "filmcraft";
-export type PanelKey = "video";
+export type AppId = "filmcraft" | "effectcraft";
+export type PanelKey = "video" | "motion";
 
 export interface MediaApp {
   /** The editor's own id: its download's name, its global (`window.<id>`) and its events' prefix. */
@@ -34,6 +34,9 @@ export interface MediaApp {
   /** The media the editor imports into the open project: read, never written. */
   imports: readonly string[];
   untitled: string;
+  /** Whether a project's media that the editor reports missing are read from beside the project and linked (Video does; Motion's editor
+   *  never relinks footage in its browser build, so a project that records footage opens with it missing). */
+  relinks: boolean;
 }
 
 /** Video, audio and stills the Files panel shows no preview of (a still it previews already has its stock preview, which stays). */
@@ -49,6 +52,16 @@ export const APPS: readonly MediaApp[] = [
     opens: ["fcproj"], inPlace: ["fcproj"], copies: ["fcproj"],
     imports: [...VIDEO_IMPORTS, ...STOCK_PREVIEWED_IMPORTS],
     untitled: "Untitled",
+    relinks: true,
+  },
+  {
+    id: "effectcraft", panel: "motion", title: "Motion", editor: "EffectCraft", kind: "a motion graphics editor",
+    source: "github.com/storytold/effectcraft", version: "0.26.0", size: 28492575,
+    glue: "effectcraft_web.js", wasm: "effectcraft_web_bg.wasm", canvasId: "effectcraft_canvas",
+    opens: ["ecproj"], inPlace: ["ecproj"], copies: ["ecproj"],
+    imports: [...VIDEO_IMPORTS, ...STOCK_PREVIEWED_IMPORTS],
+    untitled: "Untitled",
+    relinks: false,
   },
 ];
 

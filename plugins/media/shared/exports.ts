@@ -2,15 +2,15 @@
 // acceptance unit `media` tries every format the editor lists and prints each as `format=bytes` or the refusal). The editor's own
 // list (`export.formats`) says H.264 is available and the build then refuses it (no wasm threads), so that list is never the source.
 // Each export writes one output file: an image sequence is never offered.
-import { baseName, extOf } from "./apps";
+import { baseName, extOf, type AppId, type MediaApp } from "./apps";
 
 export interface ExportKind {
   id: string;
   label: string;
   /** The one file's extension. */
   ext: string;
-  /** `media`: `file.exportMedia {format}`; `command`: the editor's own export command with `{path}`. */
-  via: "media" | "command";
+  /** `media`: `file.exportMedia {format}`; `command`: the editor's own export command with `{path}`; `render`: the render queue's own item (Motion). */
+  via: "media" | "command" | "render";
   command?: string;
   /** Produced bytes on CI. */
   proven: boolean;
@@ -67,4 +67,37 @@ export function exportKind(name: string): ExportKind | undefined {
 /** Why `path` isn't a file this export writes, or undefined when it is. */
 export function wrongExtension(kind: ExportKind, path: string): string | undefined {
   return extOf(path) === kind.ext ? undefined : `a ${kind.label} export is written to a .${kind.ext} file; ${baseName(path)} isn't one`;
+}
+
+// ---- Motion ----
+
+/** Motion's offered renders: each produced one file with the right beginning on CI (the effectcraft probe, runs 48974689417 and 48977604011: GIF
+ *  14621846 bytes, WebM 854251 bytes, on macOS and Linux). */
+const render = (id: string, label: string, ext: string): ExportKind => ({ id, label, ext, via: "render", proven: true, sequence: false });
+export const MOTION_EXPORTS: readonly ExportKind[] = [render("gif", "GIF", "gif"), render("webm", "WebM", "webm")];
+
+/** Not offered by Motion. H.264 fails in the editor's browser build (no wasm threads: "cannot build the 1-thread pool"); HEVC and AV1 are not
+ *  offered either; a PNG sequence reaches the panel as one download per frame (147 frame files and 36 zips in the probe's run), never one file. */
+export const MOTION_TRIED: readonly Omit<ExportKind, "proven">[] = [
+  { id: "h264", label: "H.264", ext: "mp4", via: "render", sequence: false },
+  { id: "hevc", label: "H.265 (HEVC)", ext: "mp4", via: "render", sequence: false },
+  { id: "av1", label: "AV1", ext: "mp4", via: "render", sequence: false },
+  { id: "png", label: "PNG sequence", ext: "png", via: "render", sequence: true },
+];
+
+/** What a person is told when an MP4 format is asked of Motion. */
+export const MOTION_MP4_REFUSAL = "MP4 export isn't available in the panel yet; GIF and WebM are. (H.264 can't be encoded in this build.)";
+
+/** The exports each editor offers, and the sentence its MP4 formats are refused with. */
+export const OFFERED: Record<AppId, readonly ExportKind[]> = { filmcraft: EXPORTS, effectcraft: MOTION_EXPORTS };
+export const REFUSALS: Record<AppId, string> = { filmcraft: MP4_REFUSAL, effectcraft: MOTION_MP4_REFUSAL };
+
+export const exportsOf = (app: MediaApp): readonly ExportKind[] => OFFERED[app.id];
+export const exportNamesOf = (app: MediaApp): string[] => exportsOf(app).map((e) => e.id);
+/** The ids of every offered export of every editor, once each (the tool's `format` list). */
+export const allExportNames = (): string[] => [...new Set(Object.values(OFFERED).flatMap((l) => l.map((e) => e.id)))];
+/** An offered export of this editor by its id or label (any case). */
+export function exportKindOf(app: MediaApp, name: string): ExportKind | undefined {
+  const n = name.trim().toLowerCase();
+  return n === "" ? undefined : exportsOf(app).find((e) => e.id === n || e.label.toLowerCase() === n);
 }
