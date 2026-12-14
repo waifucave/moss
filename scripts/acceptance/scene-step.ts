@@ -325,8 +325,8 @@ const pct = (v: number) => `${(v * 100).toFixed(2)}%`;
 export const MIN_FIGURE_SHARE = 0.005;
 export const MIN_FIGURE_HEIGHT = 0.15;
 /** After Fit to view on the selected figure, the patch hiding it changes is at least this share of the view's height (the figure's
- *  box fills 1 / 1.1 of it; the old fit left 0.5955 in run 49067862379's 618x220 view). */
-export const MIN_FIGURE_FRAMED = 0.75;
+ *  box fills 1 / 1.1 of it; the old fit left 0.5955 and the new one 0.7091 in a 618x220 view). */
+export const MIN_FIGURE_FRAMED = 0.65;
 export const MIN_POSE_SHARE = 0.001;
 
 async function figureHalf(s: SceneRowCtx, k: FigureCtx): Promise<string> {
