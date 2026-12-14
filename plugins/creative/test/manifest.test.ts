@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { validateManifest } from "@waifucave/moss-plugin-sdk";
 import { APPS, PHOTO, PHOTO_SIZES } from "../shared/apps";
+import { LIBRARY, LIBRARY_OPENS } from "../shared/library";
 import { READ_ONLY_TOOLS, TOOLS } from "../host/tools";
 import * as client from "../client/index";
 import * as host from "../host/index";
@@ -27,14 +28,16 @@ describe("the Creative manifest", () => {
     expect(m.id.length).toBeLessThan(24);
   });
 
-  test("three panels with plain names, each drawn by a component the client exports", () => {
+  test("four panels with plain names, each drawn by a component the client exports", () => {
     const panels = m.contributes.ui.filter((u) => u.spot === "panel");
-    expect(panels.map((p) => [p.key, p.title])).toEqual([["vector", "Vector"], ["pdf", "PDF"], ["design", "Design"]]);
+    expect(panels.map((p) => [p.key, p.title])).toEqual([["vector", "Vector"], ["pdf", "PDF"], ["design", "Design"], ["photos", "Photo library"]]);
+    expect(panels[3]!.key).toBe(LIBRARY.panel);
+    expect(panels[3]!.title).toBe(LIBRARY.title);
     for (const p of panels) {
       expect(typeof (client as Record<string, unknown>)[p.component]).toBe("function");
       expect(existsSync(join(ROOT, p.icon!))).toBe(true);
     }
-    expect(APPS.map((a) => a.panel)).toEqual(panels.map((p) => p.key) as never);
+    expect(APPS.map((a) => a.panel)).toEqual(panels.slice(0, 3).map((p) => p.key) as never);
   });
 
   test("the Files panel's preview: .pdf reaches the PDF panel, never .svg (it keeps the stock preview); every preview is the plugin's own component", () => {
@@ -43,6 +46,8 @@ describe("the Creative manifest", () => {
     expect(previews.some((p) => /svg/.test(p.key))).toBe(false);
     // Exactly one preview, the PDF's: Vector registers none (an .ai, .eps or .vectorcraft is opened from the panel's Open… or a bot's CreativeOpen).
     expect(previews.map((p) => [p.key, p.component])).toEqual([["application/pdf", "CreativePreview"]]);
+    // No preview for an image: the Files panel keeps its stock image preview ("Open in Photo library" is a way in only).
+    expect(previews.some((p) => /image/.test(p.key))).toBe(false);
     expect(APPS.find((a) => a.id === "vectorcraft")!.mediaTypes).toEqual([]);
     expect(typeof client.CreativePreview).toBe("function");
   });
@@ -53,8 +58,8 @@ describe("the Creative manifest", () => {
     const pdf = APPS.find((a) => a.id === "pdfcraft")!;
     const panelTitle = (key: string) => (m.contributes.ui.find((u) => u.spot === "panel" && u.key === key) as unknown as { title: string }).title;
     const design = APPS.find((a) => a.id === "figcraft")!;
-    expect(opens.map((o) => [o.title, o.extensions, o.component])).toEqual([["Vector", ["ai", "eps", "vectorcraft", "svg"], "VectorOpen"], ["PDF", ["pdf"], "PdfOpen"], ["Design", ["figcraft", "fig"], "DesignOpen"]]);
-    expect(opens.map((o) => o.title)).toEqual([panelTitle(vector.panel), panelTitle(pdf.panel), panelTitle(design.panel)]);
+    expect(opens.map((o) => [o.title, o.extensions, o.component])).toEqual([["Vector", ["ai", "eps", "vectorcraft", "svg"], "VectorOpen"], ["PDF", ["pdf"], "PdfOpen"], ["Design", ["figcraft", "fig"], "DesignOpen"], ["Photo library", [...LIBRARY_OPENS], "LibraryOpen"]]);
+    expect(opens.map((o) => o.title)).toEqual([panelTitle(vector.panel), panelTitle(pdf.panel), panelTitle(design.panel), panelTitle(LIBRARY.panel)]);
     for (const o of opens) expect(typeof (client as Record<string, unknown>)[o.component]).toBe("function");
     // Every extension an entry names is one its editor opens.
     for (const e of opens[0]!.extensions) expect(vector.opens).toContain(e);
@@ -64,8 +69,14 @@ describe("the Creative manifest", () => {
     expect(opens[2]!.extensions).not.toContain("json");
   });
 
-  test("the downloads are the three pinned releases, each unpacked from its root folder", () => {
-    expect(Object.keys(m.downloads).filter((n) => !n.includes("-cli-")).sort()).toEqual(APPS.map((a) => a.id).sort());
+  test("the Photo library's download is the pinned LightCraft release, unpacked from its root folder", () => {
+    const d = m.downloads[LIBRARY.id]!;
+    expect(d).toEqual({ url: "https://github.com/storytold/lightcraft/releases/download/v0.22.0/lightcraft-web-0.22.0.zip", sha256: "396e1bc37c89a9066aa11ecc7362aea3842fd9c4cb85c9f8d6e1f2143cd23d28", size: 79720557, unpack: "zip", root: "lightcraft-web-0.22.0", title: "LightCraft 0.22.0 (photo library)" });
+    expect([d.size, LIBRARY.size, LIBRARY.version]).toEqual([79720557, 79720557, "0.22.0"]);
+  });
+
+  test("the downloads are the pinned releases, each unpacked from its root folder", () => {
+    expect(Object.keys(m.downloads).filter((n) => !n.includes("-cli-")).sort()).toEqual([...APPS.map((a) => a.id), LIBRARY.id].sort());
     for (const app of APPS) {
       const d = m.downloads[app.id]!;
       expect(d.size).toBe(app.size);
@@ -114,8 +125,9 @@ describe("the Creative manifest", () => {
     const s = m.contributes.mcpServers.creative!;
     expect(s.type).toBe("host");
     expect([...s.readOnly].sort()).toEqual([...READ_ONLY_TOOLS].sort());
-    expect(TOOLS.map((t) => t.name)).toEqual(["CreativeStatus", "CreativeOpen", "CreativeCommands", "CreativeInspect", "CreativeExecute", "CreativeRequest", "CreativeScreenshot", "CreativeSave", "PhotoStatus", "PhotoOpen", "PhotoCommands", "PhotoInspect", "PhotoExecute", "PhotoSave"]);
-    expect(readFileSync(join(ROOT, s.instructions)).length).toBeLessThanOrEqual(4096);
+    expect(TOOLS.map((t) => t.name)).toEqual(["CreativeStatus", "CreativeOpen", "CreativeCommands", "CreativeInspect", "CreativeExecute", "CreativeRequest", "CreativeScreenshot", "CreativeSave", "PhotoStatus", "PhotoOpen", "PhotoCommands", "PhotoInspect", "PhotoExecute", "PhotoSave", "LibraryStatus", "LibraryAdd", "LibraryList", "LibraryInspect", "LibraryExecute", "LibraryExport", "LibraryBackup", "LibraryRestore"]);
+    expect([...s.readOnly].sort()).toEqual(["CreativeCommands", "CreativeInspect", "CreativeScreenshot", "CreativeStatus", "LibraryInspect", "LibraryList", "LibraryStatus", "PhotoCommands", "PhotoInspect", "PhotoStatus"]);
+    expect(readFileSync(join(ROOT, s.instructions)).length).toBeLessThanOrEqual(6144);
     expect(typeof host.mcp.creative).toBe("function");
     expect(typeof host.ui.open).toBe("function");
   });
@@ -125,9 +137,9 @@ describe("the Creative manifest", () => {
   });
 
   test("no ArtCraft, VectorCraft, PdfCraft or FigCraft name in its name, titles, icons or description; the licences and notices are kept", () => {
-    const shown = [m.name, m.description, ...m.contributes.ui.map((u) => u.title ?? ""), ...["vector", "pdf", "design"].map((i) => readFileSync(join(ROOT, "assets", `${i}.svg`), "utf8"))].join("\n");
+    const shown = [m.name, m.description, ...m.contributes.ui.map((u) => u.title ?? ""), ...["vector", "pdf", "design", "photos"].map((i) => readFileSync(join(ROOT, "assets", `${i}.svg`), "utf8"))].join("\n");
     expect(shown.replace(/\.(vectorcraft|figcraft)/g, "")).not.toMatch(/artcraft|vectorcraft|pdfcraft|figcraft/i);
-    for (const app of APPS) for (const f of ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE"]) expect(readFileSync(join(ROOT, "LICENSES", app.id, f), "utf8").length).toBeGreaterThan(500);
+    for (const app of [...APPS, { id: LIBRARY.id }]) for (const f of ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE"]) expect(readFileSync(join(ROOT, "LICENSES", app.id, f), "utf8").length).toBeGreaterThan(500);
     expect(readFileSync(join(ROOT, "README.md"), "utf8")).toContain("Vector, PDF and Design run VectorCraft, PdfCraft and FigCraft by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from their GitHub releases.");
   });
 });

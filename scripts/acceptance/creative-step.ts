@@ -34,7 +34,14 @@ export const CREATIVE_DESIGN_DISCARD_STEP = "creative: in Design, opening B over
 export const CREATIVE_PHOTO_ASK_STEP = "creative: with no Photo panel (there is none), a bot's PhotoStatus, PhotoCommands and PhotoInspect never ask for PhotoCraft's command-line program (each says it isn't downloaded yet, with no card); its first PhotoOpen raises the plugin's own confirm card, answered no, the bot is told plainly and nothing is downloaded";
 export const CREATIVE_PHOTO_INVERT_STEP = "creative: the confirm card answered yes, the engine places PhotoCraft's command-line program (its path printed) and a bot's PhotoExecute image.adjustments.invert and PhotoSave change a PNG on disk: its pixels are really inverted, it is still a PNG, no PhotoCraft application is running and no panel opened";
 export const CREATIVE_PHOTO_CONVERT_STEP = "creative: a bot's PhotoSave with a path makes a copy by the program's convert: a PNG saved as a .jpg starts FF D8 FF, and the PNG on disk is unchanged";
-export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP] as const;
+export const CREATIVE_LIBRARY_ADD_STEP = "creative: the Photo library panel's \"Get the editor\" pressed, the engine fetches the pinned editor from GitHub and it starts, the once-only sentence about where the photos live is shown; a JPEG and a PNG added by the bot (LibraryAdd), an exposure edit (LibraryExecute): the originals on disk are byte-identical";
+export const CREATIVE_LIBRARY_CLOSE_STEP = "creative: the library survives a close: the Photo library panel closed and opened again still holds both photos (found by name) and the edit, and shows the sentence no more";
+export const CREATIVE_LIBRARY_EXPORT_STEP = "creative: each export the Photo library offers (.jpg, .png, .tif, .webp) is written to a new path and sniffed by its magic bytes; an export over the source photo's own path is refused with a plain sentence and the photo is byte-identical; an .avif is refused";
+export const CREATIVE_LIBRARY_OPEN_STEP = "creative: the Files panel offers \"Open in Photo library\" for an image while the stock image preview is still shown (no preview of the plugin's for an image); pressing it adds the photo to the library";
+export const CREATIVE_LIBRARY_BACKUP_STEP = "creative: a bot's LibraryBackup writes the library to a new .zip through MOSS's files (its magic bytes), the library's own backup is kept in the plugin's data folder and LibraryStatus says so; the sentence about where the photos live was shown once and is not shown again after a reopen";
+export const CREATIVE_LIBRARY_RESTART_STEP = "creative: the library survives an app restart: the backup is kept in the plugin's data folder, the app is quit and started again, the backup file is still there, and the Photo library panel opened holds the photos added by name and the edit again";
+export const CREATIVE_LIBRARY_BROKEN_STEP = "creative: a kept backup that is not a zip: after an app restart the Photo library panel says plainly that the library could not be brought back, LibraryStatus says the restore failed, and the backup file's bytes are unchanged";
+export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_RESTART_STEP, CREATIVE_LIBRARY_BROKEN_STEP] as const;
 
 /** What a save of a REST .json opened in Design says (the plugin's `JSON_READ_ONLY`). */
 export const JSON_SENTENCE = "a .json is opened read-only; save as .figcraft";
@@ -42,6 +49,7 @@ export const JSON_SENTENCE = "a .json is opened read-only; save as .figcraft";
 export const FIG_SENTENCE = "a .fig is opened as a copy; save as .figcraft, or export a .fig under another name";
 
 export const PLUGIN_ID = "creative";
+export const SKIPPED_NO_APP = "creative: this run does not own its app (no restartApp: only a unit's own window can quit and start it again), so the restart rows prove nothing here";
 export const SKIPPED_OFF_GITHUB = "creative: runs on GitHub's runners only (the engine downloads the editors)";
 /** The file the unit's app reads its file pickers' answers from, in the run's folder (run.ts sets MOSS_TEST_PICK_FILES). */
 export const UNIT_FILE_PICKS = "unit-files.pick";
@@ -174,11 +182,12 @@ const inTreeHas = async (ctx: ExampleCtx, sel: string): Promise<boolean> => {
 
 const inLayerHas = async (ctx: ExampleCtx, sel: string): Promise<boolean> => (await inLayer<boolean>(ctx, `!!document.querySelector(${JSON.stringify(sel)})`)) !== undefined;
 
-interface PanelSel { title: string; key: "vector" | "pdf" | "design"; app: string; button: string; view: string; root: string }
-const panelOf = (title: string, key: "vector" | "pdf" | "design", app: string): PanelSel => ({ title, key, app, button: `[data-own-panel="${PLUGIN_ID}#${key}"]`, view: `[data-view="${PLUGIN_ID}#${key}"]`, root: `[data-creative-panel=${app}]` });
+interface PanelSel { title: string; key: "vector" | "pdf" | "design" | "photos"; app: string; button: string; view: string; root: string }
+const panelOf = (title: string, key: "vector" | "pdf" | "design" | "photos", app: string): PanelSel => ({ title, key, app, button: `[data-own-panel="${PLUGIN_ID}#${key}"]`, view: `[data-view="${PLUGIN_ID}#${key}"]`, root: `[data-creative-panel=${app}]` });
 const VECTOR = panelOf("Vector", "vector", "vectorcraft");
 const PDF = panelOf("PDF", "pdf", "pdfcraft");
 const DESIGN = panelOf("Design", "design", "figcraft");
+const PHOTOS = panelOf("Photo library", "photos", "lightcraft");
 const stateOf = (ctx: ExampleCtx, p: PanelSel) => inLayer<string>(ctx, `(document.querySelector(${JSON.stringify(p.root)}) || {}).getAttribute?.('data-creative-state') || ''`);
 const isOpen = (ctx: ExampleCtx, p: PanelSel) => inTreeHas(ctx, p.view);
 const nameIn = async (ctx: ExampleCtx, p: PanelSel): Promise<string> => (await inLayer<string>(ctx, `(document.querySelector('${p.root} .creative__name') || {}).textContent || ''`))?.value ?? "";
@@ -225,7 +234,7 @@ async function settledState(ctx: ExampleCtx, p: PanelSel, first: string): Promis
 /** The editor of a panel fetched (on "Get the editor", if it isn't there) and started: how long it took. */
 async function editorUp(ctx: ExampleCtx, p: PanelSel): Promise<number> {
   // Two panels show at most (with the Files panel): the other editors' panels go.
-  for (const other of [VECTOR, PDF, DESIGN]) if (other !== p && (await isOpen(ctx, other))) await closePanel(ctx, other);
+  for (const other of [VECTOR, PDF, DESIGN, PHOTOS]) if (other !== p && (await isOpen(ctx, other))) await closePanel(ctx, other);
   const opened = await openPanel(ctx, p);
   out(`${p.key} panel_state_at_open=${opened}`);
   const first = await settledState(ctx, p, opened);
@@ -970,5 +979,281 @@ export async function creativePhotoConvertStep(ctx: ExampleCtx): Promise<string>
     if (head !== "ff d8 ff") fail(`the copy isn't a JPEG (it starts ${head})`);
     if (!same(bytesOf(png), before)) fail(`${PHOTO_PNG} on disk changed when the copy was made`);
     return `creative ${osName()}: PhotoSave with a path made Photo-copy.jpg by the program's convert (${jpg.length} bytes, starts ${head}), and ${PHOTO_PNG} on disk is unchanged`;
+  })();
+}
+
+
+// ---- the Photo library: LightCraft's web build in its own panel (plugins/creative/client/library.ts, host/library.ts) ----
+// A fresh library holds the editor's own sample photos, so counts are relative and the photos added are found by NAME.
+
+const LIB_JPG = "Library-cat.jpg";
+const LIB_PNG = "Library-dog.png";
+const LIB_PRESS = "Library-press.png";
+const NOTICE_START = "Adding a photo copies it into Photo library's own storage inside MOSS";
+const NOT_OVER = "Export writes a new file, never over an existing one";
+
+interface LibState { jpg?: Uint8Array; png?: Uint8Array; jpgId?: number; pngId?: number; notice?: string; before?: number }
+const lib: LibState = {};
+
+const libStatus = async (ctx: ExampleCtx): Promise<string> => (await tool(ctx, "LibraryStatus", {})).text;
+const photoCount = (status: string): number | undefined => {
+  const m = /^panel[^\n]*, (\d+) photos/m.exec(status);
+  return m === null ? undefined : Number(m[1]);
+};
+
+/** The id the library gives a photo, by its name (the list's own line: `<id> <name> …`). */
+async function libId(ctx: ExampleCtx, name: string): Promise<number> {
+  const list = (await tool(ctx, "LibraryList", { search: name })).text;
+  const m = new RegExp(`^(\\d+) ${name.replace(/\./g, "\\.")}`, "m").exec(list);
+  if (m === null) fail(`${name} isn't in the library's list: ${list.slice(0, 200)}`);
+  return Number(m![1]);
+}
+
+/** A JPEG the browser itself makes (a canvas), as the probe's photos were. */
+async function browserJpeg(ctx: ExampleCtx): Promise<Uint8Array> {
+  const expr = "(async () => { const c = document.createElement('canvas'); c.width = 96; c.height = 64; const g = c.getContext('2d'); g.fillStyle = '#d27a2c'; g.fillRect(0, 0, 96, 64); g.fillStyle = '#2c5fd2'; g.fillRect(10, 10, 40, 30); const b = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9)); const a = new Uint8Array(await b.arrayBuffer()); let s = ''; for (const x of a) s += String.fromCharCode(x); return btoa(s); })()";
+  const got = await inLayer<string>(ctx, expr);
+  if (got === undefined) return fail("no frame of the plugin could make a JPEG");
+  return new Uint8Array(Buffer.from(got!.value, "base64"));
+}
+
+const magic = (b: Uint8Array): string => {
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "jpg";
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "png";
+  if (b[0] === 0x49 && b[1] === 0x49 && b[2] === 0x2a && b[3] === 0) return "tif";
+  if (b[0] === 0x4d && b[1] === 0x4d && b[2] === 0 && b[3] === 0x2a) return "tif";
+  if (Buffer.from(b.subarray(0, 4)).toString() === "RIFF" && Buffer.from(b.subarray(8, 12)).toString() === "WEBP") return "webp";
+  if (b[0] === 0x50 && b[1] === 0x4b) return "zip";
+  return "";
+};
+
+const noticeText = async (ctx: ExampleCtx): Promise<string> => (await inLayer<string>(ctx, "(document.querySelector('[data-library-notice]') || {}).textContent || ''"))?.value ?? "";
+const libProblem = async (ctx: ExampleCtx): Promise<string> => (await inLayer<string>(ctx, "(document.querySelector('[data-library-problem]') || {}).textContent || ''"))?.value ?? "";
+
+/** The plugin's own data folder (`<home>/plugin-data/<id>/`): where the library's backup is kept. */
+const backupFile = (ctx: ExampleCtx): string => join(ctx.home, "plugin-data", PLUGIN_ID, "library-backup.zip");
+
+async function libraryFiles(ctx: ExampleCtx): Promise<string> {
+  const folder = need();
+  lib.png ??= solidPng(64, 48, [40, 120, 200]);
+  lib.jpg ??= await browserJpeg(ctx);
+  for (const [name, bytes] of [[LIB_JPG, lib.jpg], [LIB_PNG, lib.png], [LIB_PRESS, solidPng(32, 24, [200, 90, 30])]] as const) if (!existsSync(join(folder, name))) writeFileSync(join(folder, name), bytes);
+  return folder;
+}
+
+/** Row 1: the editor fetched and started, the sentence, two photos added by the bot, an edit, the originals unchanged. */
+export async function creativeLibraryAddStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("library-add", async () => {
+    need();
+    const ms = await editorUp(ctx, PHOTOS);
+    lib.notice = await until("the sentence about where the photos live", 30_000, async () => ((await noticeText(ctx)) !== "" ? await noticeText(ctx) : undefined));
+    out(`library notice=${JSON.stringify(lib.notice).slice(0, 300)}`);
+    if (!lib.notice.startsWith(NOTICE_START)) fail(`the sentence shown is ${JSON.stringify(lib.notice.slice(0, 200))}`);
+    const folder = await libraryFiles(ctx);
+    const jpgFile = join(folder, LIB_JPG);
+    const pngFile = join(folder, LIB_PNG);
+    const sent = { jpg: bytesOf(jpgFile), png: bytesOf(pngFile) };
+    if (magic(sent.jpg) !== "jpg") fail(`the browser's JPEG starts ${Array.from(sent.jpg.subarray(0, 4)).join(",")}`);
+    const status0 = await libStatus(ctx);
+    lib.before = photoCount(status0);
+    out(`library status_before=${status0.replace(/\n/g, " | ").slice(0, 400)}`);
+    for (const name of [LIB_JPG, LIB_PNG]) {
+      const added = await tool(ctx, "LibraryAdd", { path: await treePath(ctx, name) });
+      if (!added.text.startsWith(`Added ${name} to the library as photo`)) fail(`LibraryAdd ${name}: ${added.text.slice(0, 200)}`);
+    }
+    lib.jpgId = await libId(ctx, LIB_JPG);
+    lib.pngId = await libId(ctx, LIB_PNG);
+    const edit = await tool(ctx, "LibraryExecute", { command: "develop.set", params: { values: { "light.exposure": 0.8 }, ids: [lib.jpgId] } });
+    out(`library edit=${edit.text.slice(0, 100)}`);
+    const seen = (await tool(ctx, "LibraryInspect", { id: lib.jpgId })).text;
+    out(`library inspect=${seen.replace(/\n/g, " | ")}`);
+    if (!/exposure 0\.8/.test(seen)) fail(`the exposure edit isn't there: ${seen}`);
+    const status1 = await libStatus(ctx);
+    const grew = (photoCount(status1) ?? 0) - (lib.before ?? 0);
+    out(`library status_after=${status1.replace(/\n/g, " | ").slice(0, 400)}`);
+    if (grew !== 2) fail(`the library grew by ${grew}, not 2 (before ${lib.before}, after ${photoCount(status1)})`);
+    if (!same(bytesOf(jpgFile), sent.jpg) || !same(bytesOf(pngFile), sent.png)) fail("a photo on disk changed");
+    out(`library originals_unchanged=true jpg_sha=${sha(sent.jpg)} png_sha=${sha(sent.png)}`);
+    return `creative ${osName()}: the Photo library's editor was fetched by the engine and started (${Math.round(ms / 1000)} s); the sentence "${lib.notice.slice(0, 60)}…" was shown; ${LIB_JPG} and ${LIB_PNG} were added (the library grew by ${grew}: ${lib.before} to ${photoCount(status1)}), the exposure edit reads 0.8, and both originals on disk are byte-identical`;
+  })();
+}
+
+/** Row 2: closed and opened again, the library still holds the photos and the edit. */
+export async function creativeLibraryCloseStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("library-close", async () => {
+    need();
+    if (lib.jpgId === undefined) fail("needs the row before (the photos were not added)");
+    await closePanel(ctx, PHOTOS);
+    if (await isOpen(ctx, PHOTOS)) fail("the Photo library panel didn't close");
+    await sleep(1500);
+    await editorUp(ctx, PHOTOS);
+    const idJpg = await libId(ctx, LIB_JPG);
+    const idPng = await libId(ctx, LIB_PNG);
+    const seen = (await tool(ctx, "LibraryInspect", { id: idJpg })).text;
+    out(`library after_close ids=${idJpg},${idPng} inspect=${seen.replace(/\n/g, " | ")}`);
+    if (!/exposure 0\.8/.test(seen)) fail(`the edit is gone after the panel was closed and opened again: ${seen}`);
+    const notice = await noticeText(ctx);
+    out(`library notice_after_reopen=${JSON.stringify(notice)}`);
+    if (notice !== "") fail("the once-only sentence was shown again after a reopen");
+    return `creative ${osName()}: the Photo library panel closed and opened again still holds ${LIB_JPG} (id ${idJpg}) with its exposure edit and ${LIB_PNG} (id ${idPng}); the sentence is not shown again`;
+  })();
+}
+
+/** Row 3: the exports, and the refusal over the source photo. */
+export async function creativeLibraryExportStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("library-export", async () => {
+    const folder = need();
+    const id = lib.jpgId ?? fail("needs the first library row");
+    await editorUp(ctx, PHOTOS);
+    const seen: string[] = [];
+    for (const ext of ["jpg", "png", "tif", "webp"]) {
+      const name = `Library-out.${ext}`;
+      const r = await tool(ctx, "LibraryExport", { id, path: await treePath(ctx, name) });
+      if (!r.text.startsWith("Exported photo")) fail(`LibraryExport .${ext}: ${r.text.slice(0, 200)}`);
+      const b = bytesOf(join(folder, name));
+      out(`library export_${ext} bytes=${b.length} magic=${magic(b) || "none"}`);
+      if (magic(b) !== ext) fail(`the .${ext} export starts ${Array.from(b.subarray(0, 12)).join(",")} (${magic(b) || "no known type"})`);
+      seen.push(`${ext}:${b.length}B`);
+    }
+    const before = bytesOf(join(folder, LIB_JPG));
+    const over = await tool(ctx, "LibraryExport", { id, path: await treePath(ctx, LIB_JPG) }, true);
+    out(`library export_over_source isError=${over.isError} text=${over.text.slice(0, 200)}`);
+    if (!over.isError || !over.text.startsWith(NOT_OVER)) fail(`an export over the source photo: ${over.text.slice(0, 200)}`);
+    if (!same(bytesOf(join(folder, LIB_JPG)), before)) fail("the photo changed though the export was refused");
+    const avif = await tool(ctx, "LibraryExport", { id, path: await treePath(ctx, "Library-out.avif") }, true);
+    if (!avif.isError || !/exports \.jpg, \.png, \.tif or \.webp files; Library-out\.avif isn't one/.test(avif.text)) fail(`an .avif export wasn't refused in plain words: ${avif.text.slice(0, 200)}`);
+    if (existsSync(join(folder, "Library-out.avif"))) fail("an .avif file was written");
+    return `creative ${osName()}: exports written to new paths and told by their first bytes (${seen.join(", ")}); an export over ${LIB_JPG} was refused with "${over.text.slice(0, 70)}…" and the photo is byte-identical; an .avif was refused`;
+  })();
+}
+
+/** Row 4: Files offers the way in and keeps the stock preview. */
+export async function creativeLibraryOpenStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("library-open", async () => {
+    need();
+    await selectInFiles(ctx, LIB_PNG);
+    await until("the Files panel's Open in Photo library", 30_000, async () => ((await inLayerHas(ctx, "[data-creative-open][data-creative-preview=lightcraft]")) ? true : undefined));
+    out("library open_offered=Open in Photo library");
+    const own = (await inLayer<boolean>(ctx, "!!document.querySelector('[data-creative-preview]:not([data-creative-open])')")) !== undefined;
+    const stock = await inTreeHas(ctx, ".cl-files__preview");
+    out(`library plugin_preview=${own} stock_preview_shown=${stock}`);
+    if (own) fail("the plugin offers a preview for an image (the stock preview must stay)");
+    if (!stock) fail("the Files panel shows no stock preview for the image");
+    await selectInFiles(ctx, LIB_PRESS);
+    await pressInLayer(ctx, "Open in Photo library for the second image", "[data-creative-open][data-creative-preview=lightcraft] button", "Open in Photo library", 30_000);
+    await editorUp(ctx, PHOTOS);
+    await until(`${LIB_PRESS} in the library`, 60_000, async () => {
+      const list = (await tool(ctx, "LibraryList", { search: LIB_PRESS }, true)).text;
+      return list.includes(LIB_PRESS) && !list.startsWith("0 of") ? true : undefined;
+    });
+    return `creative ${osName()}: the Files panel offered "Open in Photo library" for ${LIB_PNG} with its stock image preview still shown (the plugin draws none), and pressing it for ${LIB_PRESS} added that photo to the library`;
+  })();
+}
+
+/** Row 5: a backup through MOSS's files, the library's own kept backup, the sentence once. */
+export async function creativeLibraryBackupStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("library-backup", async () => {
+    const folder = need();
+    const first = lib.notice ?? fail("needs the first library row");
+    await editorUp(ctx, PHOTOS);
+    const r = await tool(ctx, "LibraryBackup", { path: await treePath(ctx, "Library-backup.zip") });
+    if (!r.text.startsWith("Backed up the library")) fail(`LibraryBackup: ${r.text.slice(0, 200)}`);
+    const b = bytesOf(join(folder, "Library-backup.zip"));
+    out(`library backup_to_path bytes=${b.length} magic=${magic(b) || "none"}`);
+    if (magic(b) !== "zip") fail(`the backup starts ${Array.from(b.subarray(0, 4)).join(",")}, not a zip`);
+    // The library's own backup, kept in the plugin's data folder after the changes (a quiet time of a few seconds, then in pieces).
+    const status = await until("the library's own backup", 120_000, async () => {
+      const t = await libStatus(ctx);
+      return /backed up: yes, \d+ bytes/.test(t) ? t : undefined;
+    });
+    const line = /backed up: yes[^\n]*/.exec(status)![0];
+    out(`library kept_backup=${line}`);
+    const kept = bytesOf(backupFile(ctx));
+    if (magic(kept) !== "zip") fail(`the kept backup file starts ${Array.from(kept.subarray(0, 4)).join(",")}`);
+    // The sentence was shown on the first open (row 1) and is not shown again after another close and open.
+    await closePanel(ctx, PHOTOS);
+    await sleep(1000);
+    await editorUp(ctx, PHOTOS);
+    const again = await noticeText(ctx);
+    out(`library notice_first=${JSON.stringify(first.slice(0, 80))} notice_after_reopen=${JSON.stringify(again)}`);
+    if (again !== "") fail("the once-only sentence was shown again");
+    return `creative ${osName()}: LibraryBackup wrote a zip (${b.length} bytes) to a new path through MOSS's files; the library's own backup is kept in the plugin's data folder (${line}, ${kept.length} bytes on disk); the sentence "${first.slice(0, 50)}…" was shown once and not again after a reopen`;
+  })();
+}
+
+/** Row 6: an app restart, the library comes back from its kept backup. */
+export async function creativeLibraryRestartStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (ctx.restartApp === undefined) { console.error(SKIPPED_NO_APP); return SKIPPED_NO_APP; }
+  return guard("library-restart", async () => {
+    need();
+    const session = run.session ?? fail("no coding session");
+    if (lib.jpgId === undefined) fail("needs the first library row");
+    const restart = ctx.restartApp ?? fail("this run's app can't be restarted");
+    // Every change so far is in the kept backup: the status says it is backed up, and the file is a zip.
+    await until("the kept backup to settle", 120_000, async () => {
+      const t = await libStatus(ctx);
+      return /backed up: yes, \d+ bytes/.test(t) && !/backup: being written/.test(t) ? t : undefined;
+    });
+    // Closed, so no write can follow (a closed panel has no timer); the file read now is the one kept through the restart.
+    await closePanel(ctx, PHOTOS);
+    await sleep(2_000);
+    const before = bytesOf(backupFile(ctx));
+    if (magic(before) !== "zip") fail(`the kept backup starts ${Array.from(before.subarray(0, 4)).join(",")}`);
+    out(`library before_restart backup_bytes=${before.length} sha=${sha(before)}`);
+    await restart();
+    out("library app_restarted=true");
+    const after = existsSync(backupFile(ctx)) ? bytesOf(backupFile(ctx)) : undefined;
+    if (after === undefined || !same(after, before)) fail(`the backup file after the restart: ${after === undefined ? "gone" : `${after.length} bytes, not the ${before.length} kept`}`);
+    out("library backup_file_after_restart=still there, same bytes");
+    await toCodingSession(ctx.cdp, session, (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms));
+    const ms = await editorUp(ctx, PHOTOS);
+    const idJpg = await libId(ctx, LIB_JPG);
+    const idPng = await libId(ctx, LIB_PNG);
+    const seen = (await tool(ctx, "LibraryInspect", { id: idJpg })).text;
+    out(`library after_restart ready_ms=${ms} ids=${idJpg},${idPng} inspect=${seen.replace(/\n/g, " | ")}`);
+    // The editor's own active library: a restored one (`library-restored-<ms>`) proves the restore at open ran, not only that the photos are listed.
+    const stats = (await tool(ctx, "LibraryExecute", { command: "web.stats" })).text;
+    const active = /"library":"([^"]+)"/.exec(stats)?.[1] ?? "unknown";
+    out(`library active_library=${active} photo=${LIB_JPG} found_again=${idJpg}`);
+    if (!/^library-restored-\d+$/.test(active)) fail(`the editor's active library is ${active}, not a restored one`);
+    if (!/exposure 0\.8/.test(seen)) fail(`the edit didn't come back: ${seen}`);
+    const problem = await libProblem(ctx);
+    if (problem !== "") fail(`the panel says: ${problem}`);
+    return `creative ${osName()}: the backup file (${before.length} bytes) was still in the plugin's data folder after the app was quit and started again, and the Photo library panel opened holds ${LIB_JPG} with its exposure edit (0.8) and ${LIB_PNG}, brought back from it (the editor reports its active library as ${active})`;
+  })();
+}
+
+/** Row 7: a kept backup that is not a zip: said plainly, the file untouched. */
+export async function creativeLibraryBrokenStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (ctx.restartApp === undefined) { console.error(SKIPPED_NO_APP); return SKIPPED_NO_APP; }
+  return guard("library-broken", async () => {
+    need();
+    const session = run.session ?? fail("no coding session");
+    const restart = ctx.restartApp ?? fail("this run's app can't be restarted");
+    const junk = new TextEncoder().encode("this is not a zip file, only some text");
+    // The panel from the row before is closed first: no write of its own can replace the file before the app is quit.
+    await closePanel(ctx, PHOTOS);
+    await sleep(2_000);
+    writeFileSync(backupFile(ctx), junk);
+    await restart();
+    await toCodingSession(ctx.cdp, session, (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms));
+    await editorUp(ctx, PHOTOS);
+    const problem = await until("the panel's sentence about the restore", 60_000, async () => ((await libProblem(ctx)) !== "" ? await libProblem(ctx) : undefined));
+    out(`library problem=${problem.slice(0, 300)}`);
+    if (!problem.startsWith("The library could not be brought back from its backup: the kept backup isn't a zip file.")) fail(`the panel says ${JSON.stringify(problem.slice(0, 200))}`);
+    const status = await libStatus(ctx);
+    out(`library status=${status.replace(/\n/g, " | ").slice(0, 400)}`);
+    if (!/restore: FAILED/.test(status)) fail(`LibraryStatus doesn't say the restore failed: ${status.slice(0, 200)}`);
+    await sleep(8_000);
+    const kept = bytesOf(backupFile(ctx));
+    if (!same(kept, junk)) fail(`the kept file changed (${kept.length} bytes, not ${junk.length})`);
+    return `creative ${osName()}: with a kept backup that was not a zip the panel said "${problem.slice(0, 110)}…", LibraryStatus said the restore failed, and the file's ${junk.length} bytes are unchanged`;
   })();
 }

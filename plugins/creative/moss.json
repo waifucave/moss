@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "creative",
   "name": "Creative",
-  "description": "Vector, PDF and Design panels beside a session: a vector drawing editor for .svg, .ai, .eps, .pdf and .vectorcraft files, a PDF editor for .pdf files, and a design editor for .figcraft files (a .fig opens as a copy, a REST .json read-only). Each editor is open source, downloaded unmodified from its GitHub release when you first ask for it. Files open from the Files panel or with Open…, and save back through MOSS; bots read and edit the open drawing, PDF or design with its tools. Bots can also edit and convert pictures (.png, .jpg, .psd and more) with no panel, using PhotoCraft's command-line program, which is downloaded the first time they edit one, after you say yes.",
+  "description": "Vector, PDF, Design and Photo library panels beside a session: a vector drawing editor for .svg, .ai, .eps, .pdf and .vectorcraft files, a PDF editor for .pdf files, a design editor for .figcraft files (a .fig opens as a copy, a REST .json read-only), and a photo library for .jpg, .png, .webp and .tif photos (each is added as a copy inside the library, whose files on disk are never changed; Export writes a new file; the library is kept inside MOSS and comes back after a restart). Each editor is open source, downloaded unmodified from its GitHub release when you first ask for it. Files open from the Files panel or with Open…, and save back through MOSS; bots read and edit the open drawing, PDF or design with its tools. Bots can also edit and convert pictures (.png, .jpg, .psd and more) with no panel, using PhotoCraft's command-line program, which is downloaded the first time they edit one, after you say yes.",
   "version": "1.0.0",
   "engines": {
     "moss": "^1.0.0"
@@ -49,6 +49,14 @@
       "unpack": "zip",
       "root": "figcraft-web-0.20.0",
       "title": "FigCraft 0.20.0 (design editor)"
+    },
+    "lightcraft": {
+      "url": "https://github.com/storytold/lightcraft/releases/download/v0.22.0/lightcraft-web-0.22.0.zip",
+      "sha256": "396e1bc37c89a9066aa11ecc7362aea3842fd9c4cb85c9f8d6e1f2143cd23d28",
+      "size": 79720557,
+      "unpack": "zip",
+      "root": "lightcraft-web-0.22.0",
+      "title": "LightCraft 0.22.0 (photo library)"
     },
     "photocraft-cli-darwin-arm64": {
       "url": "https://github.com/storytold/photocraft/releases/download/v0.24.6/photocraft-cli-0.24.6-macos-universal.zip",
@@ -101,7 +109,10 @@
           "CreativeScreenshot",
           "PhotoStatus",
           "PhotoCommands",
-          "PhotoInspect"
+          "PhotoInspect",
+          "LibraryStatus",
+          "LibraryList",
+          "LibraryInspect"
         ]
       }
     },
@@ -129,6 +140,14 @@
         "title": "Design",
         "icon": "assets/design.svg",
         "component": "DesignPanel"
+      },
+      {
+        "spot": "panel",
+        "id": "photos",
+        "key": "photos",
+        "title": "Photo library",
+        "icon": "assets/photos.svg",
+        "component": "PhotosPanel"
       },
       {
         "spot": "file.preview",
@@ -166,6 +185,20 @@
           "fig"
         ],
         "component": "DesignOpen"
+      },
+      {
+        "spot": "file.open",
+        "id": "open-photos",
+        "title": "Photo library",
+        "extensions": [
+          "jpg",
+          "jpeg",
+          "png",
+          "webp",
+          "tif",
+          "tiff"
+        ],
+        "component": "LibraryOpen"
       }
     ]
   }

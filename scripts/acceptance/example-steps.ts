@@ -76,6 +76,9 @@ export interface ExampleCtx {
   /** Main presses a key chord in the window (`webContents.sendInputEvent`, from a file the build watches): down and up, or
    *  with `type` one event of a held key (its down, an auto-repeat, its up); only the runs that set the file give one. */
   pressKey?(key: string, modifiers: string[], type?: "down" | "repeat" | "up"): void;
+  /** Quits the app and starts it again on the same engine; `cdp`, `rpc` and the logs of this ctx are the new app's afterwards.
+   *  Only a run that owns its app gives one. */
+  restartApp?(): Promise<void>;
   /** Says whether MOSS's window is in front (the app's test seam: a headless window is never the focused one). */
   setMainFront?(front: boolean): void;
   /** Asks the test build's window seam to say in the app's log how Electron has the main window (window-read.ts); runs that start the

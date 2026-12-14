@@ -5,6 +5,9 @@ import { useHoldAwake, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { aboutSize, appById, appForMediaType, baseName, creditOf, type AppId, type CreativeApp } from "../shared/apps";
 import { PanelController, type PanelView } from "./controller";
 import { editorFor, type EditorLike } from "./editor";
+import { LibraryController, type LibraryView } from "./library";
+import { lightEditor, type LightLike } from "./light";
+import { LIBRARY, LIBRARY_NOTICE, libraryCredit } from "../shared/library";
 
 type PanelProps = { props?: { app?: string; session?: string; bot?: string } };
 
@@ -171,4 +174,112 @@ function OpenIn({ app, path, mediaType, wayIn }: { app: CreativeApp | undefined;
       {said !== undefined ? <p className={`creative__line${said.error === true ? " creative__line--error" : ""}`} role="status">{said.text}</p> : null}
     </section>
   );
+}
+
+
+// ---- the Photo library ----
+
+/** The Photo library panel: the download card until its editor is there, then a slim header above the editor's canvas. Its first state
+ *  is "checking" (the download's status unanswered), which draws as a start, never as the button. */
+export function LibraryPanel({ session, editor }: { session?: string; editor?: LightLike }) {
+  const api = usePluginApi();
+  const ed = useMemo(() => editor ?? lightEditor(), [editor]);
+  const ctl = useMemo(() => new LibraryController({ api, editor: ed, ...(session !== undefined ? { session } : {}) }), [api, ed]);
+  useEffect(() => ctl.setSession(session), [ctl, session]);
+  const [view, setView] = useState<LibraryView>(ctl.view);
+  const stage = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const off = ctl.subscribe(() => setView(ctl.view));
+    void ctl.init();
+    return () => {
+      off();
+      ctl.dispose();
+    };
+  }, [ctl]);
+  useLayoutEffect(() => {
+    if (stage.current !== null) ed.attach(stage.current);
+  }, [ed]);
+
+  const started = view.fetched === "ready" && view.editor !== "idle";
+  const idle = view.editor === "ready" && view.busy === undefined;
+  const lib = view.library;
+  return (
+    <div className="creative" data-creative-panel={LIBRARY.id} data-creative-state={started ? (view.editor === "ready" && !view.shown ? "restoring" : view.editor) : `download-${view.fetched}`} data-library-photos={lib.photos ?? ""} data-library-backup={lib.backup} onPointerDown={() => ctl.touched()}>
+      {started ? (
+        <header className="creative__bar">
+          <div className="creative__file"><span className="creative__name">{LIBRARY.title}{lib.photos !== undefined ? ` · ${lib.photos} photos` : ""}</span></div>
+          <div className="creative__actions">
+            <button type="button" disabled={!idle || !view.shown} onClick={() => void ctl.addPhotos()} data-library-add="">Add photos…</button>
+            <button type="button" disabled={!idle || !view.shown} onClick={() => void ctl.exportShown()} data-library-export="">Export…</button>
+            <button type="button" disabled={!idle || !view.shown} onClick={() => void ctl.backupTo()} data-library-backup-to="">Back up…</button>
+            <button type="button" disabled={!idle} onClick={() => void ctl.restorePicked()} data-library-restore="">Restore…</button>
+          </div>
+          {view.busy !== undefined || view.note !== undefined ? <p className={`creative__note${view.note?.error === true ? " creative__note--error" : ""}`} role="status" data-creative-note="">{view.busy ?? view.note?.text}</p> : null}
+        </header>
+      ) : (
+        <section className="creative__card" aria-label={`${LIBRARY.title}: get the editor`}>
+          <h2 className="creative__title">{LIBRARY.title}</h2>
+          <p>{LIBRARY.title} is {LIBRARY.kind}, in this panel. It downloads once, {aboutSize(view.size)}, from {LIBRARY.source}.</p>
+          <p className="creative__credit">{libraryCredit()}</p>
+          {view.fetched === "fetching" ? (
+            <div className="creative__progress" data-creative-progress="">
+              <progress max={view.size} value={view.got ?? 0} />
+              <span>Downloading… {mb(view.got ?? 0)} of {mb(view.size)} MB</span>
+            </div>
+          ) : view.fetched === "failed" ? (
+            <>
+              <p className="creative__line creative__line--error" role="alert">The download failed: {view.fetchError ?? "no reason given"}</p>
+              <button type="button" className="creative__primary" onClick={() => void ctl.getEditor()}>Try again</button>
+            </>
+          ) : view.fetched === "absent" ? (
+            <button type="button" className="creative__primary" onClick={() => void ctl.getEditor()}>Get the editor</button>
+          ) : (
+            <p className="creative__line">Starting {LIBRARY.title}…</p>
+          )}
+        </section>
+      )}
+      {view.notice ? (
+        <p className="creative__line" role="status" data-library-notice="">{LIBRARY_NOTICE} <button type="button" className="creative__quiet" onClick={() => ctl.dismissNotice()}>Got it</button></p>
+      ) : null}
+      {lib.backup === "failed" || lib.restore === "failed" ? <p className="creative__line creative__line--error" role="alert" data-library-problem="">{lib.restoreError ?? lib.backupError}</p> : null}
+      {view.editor === "loading" ? <p className="creative__line" data-creative-starting="">Starting {LIBRARY.title}…</p> : null}
+      {view.editor === "failed" ? <p className="creative__line creative__line--error" role="alert">{LIBRARY.title} couldn't start: {view.editorError ?? "no reason given"}</p> : null}
+      <div ref={stage} className="creative__stage" data-shown={started && view.editor !== "failed" ? "true" : "false"}>
+        {view.editor === "ready" && !view.shown ? <div className="creative__cover" data-library-restoring="">{view.busy ?? "Opening your library…"}</div> : null}
+      </div>
+    </div>
+  );
+}
+
+/** The Files panel's way in for a photo: "Open in Photo library" (a way in only; the stock image preview stays). */
+export function LibraryOpen({ props }: { props: { path: string; extension?: string } }) {
+  const api = usePluginApi();
+  const [said, setSaid] = useState<{ text: string; error?: boolean } | undefined>(undefined);
+  const press = () => {
+    // The panel first, inside the press (the window takes it only from the person's own press), then the photo.
+    const opening = api.shell?.openPanel?.(LIBRARY.panel);
+    const panel = (opening ?? Promise.resolve()).then(() => undefined, (e: unknown) => setSaid({ text: `Open the ${LIBRARY.title} panel from the bar (${e instanceof Error ? e.message : String(e)}).`, error: true }));
+    setSaid({ text: `Adding to ${LIBRARY.title}…` });
+    void (async () => {
+      try {
+        const r = await api.host.call<{ delivered: boolean }>("addPhoto", { path: props.path }, { timeoutMs: 160_000 });
+        await panel;
+        setSaid({ text: r.delivered ? `Added to ${LIBRARY.title}.` : `It is added to ${LIBRARY.title} once its editor is there.` });
+      } catch (e) {
+        setSaid({ text: e instanceof Error ? e.message : String(e), error: true });
+      }
+    })();
+  };
+  return (
+    <section className="creative__preview" data-creative-preview={LIBRARY.id} data-creative-open="">
+      <p className="creative__name">{baseName(props.path)}</p>
+      <button type="button" className="creative__primary" onClick={press}>Open in {LIBRARY.title}</button>
+      {said !== undefined ? <p className={`creative__line${said.error === true ? " creative__line--error" : ""}`} role="status">{said.text}</p> : null}
+    </section>
+  );
+}
+
+export function PhotosPanel({ props }: PanelProps) {
+  return <LibraryPanel {...(props?.session !== undefined ? { session: props.session } : {})} />;
 }

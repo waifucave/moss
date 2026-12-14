@@ -1,12 +1,13 @@
 // The panel frames the host half holds a channel to (one per open panel, any tab), what each last said about itself,
 // the files waiting for an editor that isn't up yet, and which frame a bot's call goes to.
 import type { Channel } from "@waifucave/moss-plugin-sdk";
-import { appById, PENDING_OPEN_MS, type AppId, type CreativeApp } from "../shared/apps";
-import { WHO_EVENT, type OpenAnswer, type PanelState, type ToPanel } from "../shared/wire";
+import { appById, PENDING_OPEN_MS, type CreativeApp } from "../shared/apps";
+import { LIBRARY } from "../shared/library";
+import { WHO_EVENT, type OpenAnswer, type PanelApp, type PanelState, type ToPanel } from "../shared/wire";
 
 export interface Frame {
   readonly channel: Channel;
-  readonly app: AppId;
+  readonly app: PanelApp;
   readonly session?: string;
   state?: PanelState;
 }
@@ -28,15 +29,15 @@ export const OPEN_RELAY_MS = 150_000;
 
 export class Frames {
   readonly #frames = new Map<string, Frame>();
-  readonly #pending = new Map<AppId, PendingOpen>();
+  readonly #pending = new Map<PanelApp, PendingOpen>();
   readonly #claims = new Map<string, (frame: Frame) => void>();
   #seq = 0;
 
-  constructor(private readonly o: { send?: (event: string, data: unknown) => void; now?: () => number; claimWaitMs?: number } = {}) {}
+  constructor(private readonly o: { send?: (event: string, data: unknown) => void; now?: () => number; claimWaitMs?: number; /** A frame's editor has come up (or shows again). */ onReady?: (frame: Frame) => void } = {}) {}
 
   /** A frame's channel, from `acceptChannels`: kept until it closes. */
   add(channel: Channel, meta: { app?: unknown; session?: unknown }): Frame | undefined {
-    const app = typeof meta.app === "string" ? appById(meta.app) : undefined;
+    const app: { id: PanelApp } | undefined = meta.app === LIBRARY.id ? { id: LIBRARY.id } : typeof meta.app === "string" ? appById(meta.app) : undefined;
     if (app === undefined) {
       void channel.close("not an Creative panel").catch(() => undefined);
       return undefined;
@@ -48,7 +49,10 @@ export class Frames {
       const m = msg as { op?: unknown; state?: PanelState; nonce?: unknown };
       if (m.op === "state" && m.state !== undefined && typeof m.state === "object") {
         frame.state = m.state;
-        if (frame.state.ready) void this.deliver(frame);
+        if (frame.state.ready) {
+          void this.deliver(frame);
+          this.o.onReady?.(frame);
+        }
         void reply?.({ ok: true });
       } else if (m.op === "keep" && typeof (m as { name?: unknown }).name === "string" && bytes !== undefined) {
         this.#pending.set(frame.app, { name: (m as { name: string }).name, bytes, at: this.#now() });
@@ -62,7 +66,7 @@ export class Frames {
     return frame;
   }
 
-  list(app?: AppId): Frame[] {
+  list(app?: PanelApp): Frame[] {
     return [...this.#frames.values()].filter((f) => app === undefined || f.app === app);
   }
 
@@ -71,7 +75,7 @@ export class Frames {
   }
 
   /** The file waiting for this editor's panel, while it is younger than PENDING_OPEN_MS. */
-  pending(app: AppId): PendingOpen | undefined {
+  pending(app: PanelApp): PendingOpen | undefined {
     const p = this.#pending.get(app);
     if (p !== undefined && this.#now() - p.at > PENDING_OPEN_MS) this.#pending.delete(app);
     return this.#pending.get(app);
@@ -120,7 +124,7 @@ export class Frames {
   }
 
   /** The frame of this editor the person used last; with `readyFirst`, one whose editor is up wins over one that isn't. */
-  mostRecent(app: AppId, readyFirst = false): Frame | undefined {
+  mostRecent(app: PanelApp, readyFirst = false): Frame | undefined {
     const score = (f: Frame) => (readyFirst && f.state?.ready === true ? 2 : 0) + (f.state?.hidden === false ? 1 : 0);
     return this.list(app).sort((a, b) => score(b) - score(a) || (b.state?.activeAt ?? 0) - (a.state?.activeAt ?? 0))[0];
   }
@@ -128,7 +132,7 @@ export class Frames {
   /** The frame a bot's call goes to: the one on the calling session's tab when there is one (it claims the call when it
    *  hears `WHO_EVENT` with that session; sent inside the tool call so the app tells each frame whose call it is), else
    *  the one used last. */
-  async choose(app: AppId): Promise<Frame | undefined> {
+  async choose(app: PanelApp): Promise<Frame | undefined> {
     const frames = this.list(app);
     if (frames.length === 0) return undefined;
     if (this.o.send === undefined) return this.mostRecent(app, true);

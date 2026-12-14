@@ -8,6 +8,7 @@ import type { SaveAnswer, ToPanel } from "../shared/wire";
 import { readWhole, writeDocument, type FileCalls } from "./files";
 import { RELAY_TIMEOUT_MS, type Frame, type Frames } from "./frames";
 import type { Photo } from "./photo";
+import { libraryAdd, libraryBackup, libraryExecute, libraryExport, libraryInspect, libraryList, libraryRestore, libraryStatus, Refusal as LibraryRefusal, type BackupStore } from "./library";
 
 export interface ToolDef { name: string; description: string; inputSchema: Record<string, unknown>; annotations?: Record<string, unknown> }
 export type ToolContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
@@ -19,6 +20,8 @@ export interface ToolDeps {
   downloads: { status(name: string): Promise<DownloadStatus> };
   /** The Photo tools (photo.ts): PhotoCraft's command-line program, with no panel. */
   photo?: Photo;
+  /** The Photo library's tools (library.ts): its backup store and the ordinary card that asks the person. */
+  library?: { store: BackupStore; confirm?: (text: string) => Promise<boolean> };
   /** The relay's limit (tests shorten it). */
   timeoutMs?: number;
   /** The limit of a relayed save or copy, which takes longer than any other call (tests shorten it). */
@@ -56,6 +59,15 @@ export const TOOLS: readonly ToolDef[] = [
   { name: "PhotoInspect", description: "The open picture's size, mode and layers, as JSON. Never asks for the download.", inputSchema: obj({ path: PHOTO_PATH }), annotations: { readOnlyHint: true } },
   { name: "PhotoExecute", description: "Runs one PhotoCraft command (from PhotoCommands, e.g. image.adjustments.invert) on the open picture's copy, with its parameters. PhotoSave writes the result.", inputSchema: obj({ command: { type: "string" }, params: { type: "object" }, path: PHOTO_PATH }, ["command"]) },
   { name: "PhotoSave", description: "Saves the open picture. With no path: over its own file, in its own format. With a path: a copy made in the format its extension names (.png, .jpg, .webp, .tif, .bmp, .gif, .psd).", inputSchema: obj({ path: { type: "string" } }) },
+  // Photo library: LightCraft's own web build in its panel, a library of photos (a copy of each is added; nothing here writes over a photo).
+  { name: "LibraryStatus", description: "The Photo library: whether its editor is downloaded, whether its panel is open and showing, how many photos it holds, and whether the library is backed up (size, when) or the backup could not be written. Never starts a download.", inputSchema: obj({}), annotations: { readOnlyHint: true } },
+  { name: "LibraryAdd", description: "Adds a photo (.jpg, .png, .webp, .tif; RAW is untested) to the library: a copy inside the library's own storage; the file on disk is never changed. Needs the Photo library panel open and showing.", inputSchema: obj({ path: { type: "string", description: "The photo's path." } }, ["path"]) },
+  { name: "LibraryList", description: "The library's photos (id, file name, size, edited), optionally only those whose name contains `search`. The library starts with the editor's own sample photos.", inputSchema: obj({ search: { type: "string" }, limit: { type: "number", description: "At most this many lines (default 20, at most 50)." } }), annotations: { readOnlyHint: true } },
+  { name: "LibraryInspect", description: "One photo's file name, size, exposure and edits, in a few lines.", inputSchema: obj({ id: { type: "number" } }, ["id"]), annotations: { readOnlyHint: true } },
+  { name: "LibraryExecute", description: "Runs one of the editor's commands on the library (for example develop.set {values: {\"light.exposure\": 0.8}, ids: [id]}). The editor's own command list is its documentation (app.help). Backup and restore have their own tools.", inputSchema: obj({ command: { type: "string" }, params: { type: "object" } }, ["command"]) },
+  { name: "LibraryExport", description: "Exports one photo (its edits applied) to a NEW file: .jpg, .png, .tif or .webp by the path's extension. A path that already exists, the photo the library took in included, is refused.", inputSchema: obj({ id: { type: "number" }, path: { type: "string", description: "The new file's path." } }, ["id", "path"]) },
+  { name: "LibraryBackup", description: "Writes the library's backup (a .zip) to a new file through MOSS's files.", inputSchema: obj({ path: { type: "string", description: "The new .zip file's path." } }, ["path"]) },
+  { name: "LibraryRestore", description: "Restores the library from a backup .zip: asks the person first. The panel then shows the backup's library.", inputSchema: obj({ path: { type: "string", description: "The backup's path." } }, ["path"]) },
 ];
 
 export const READ_ONLY_TOOLS = TOOLS.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name);
@@ -173,12 +185,33 @@ export async function runTool(d: ToolDeps, name: string, raw: unknown): Promise<
       }
       case "PhotoSave":
         return text(await photoOf(d).save(args.path));
+      case "LibraryStatus":
+        return text(await libraryStatus(libraryOf(d)));
+      case "LibraryAdd":
+        return text(await libraryAdd(libraryOf(d), args));
+      case "LibraryList":
+        return text(await libraryList(libraryOf(d), args));
+      case "LibraryInspect":
+        return text(await libraryInspect(libraryOf(d), args));
+      case "LibraryExecute":
+        return text(await libraryExecute(libraryOf(d), args));
+      case "LibraryExport":
+        return text(await libraryExport(libraryOf(d), args));
+      case "LibraryBackup":
+        return text(await libraryBackup(libraryOf(d), args));
+      case "LibraryRestore":
+        return text(await libraryRestore(libraryOf(d), args));
       default:
         return text(`unknown tool ${name}`, true);
     }
   } catch (e) {
     return text(message(e), true);
   }
+}
+
+function libraryOf(d: ToolDeps) {
+  if (d.library === undefined) throw new LibraryRefusal("the Photo library tools aren't available here");
+  return { frames: d.frames, files: d.files, downloads: d.downloads, store: d.library.store, ...(d.library.confirm !== undefined ? { confirm: d.library.confirm } : {}), ...(d.timeoutMs !== undefined ? { timeoutMs: d.timeoutMs } : {}) };
 }
 
 const photoOf = (d: ToolDeps): Photo => d.photo ?? refuse("the Photo tools aren't available here");

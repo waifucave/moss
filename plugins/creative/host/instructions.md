@@ -19,3 +19,10 @@ The Vector, PDF and Design panels beside a session run real editors: Vector (.sv
 
 - Pictures (.png, .jpg, .webp, .tif, .bmp, .gif, .psd, .pcraft) are edited by PhotoCraft's command-line program, never a window: `PhotoOpen {path}` copies the picture in, `PhotoExecute {command, params}` changes the copy (find ids with `PhotoCommands {search}`; `path` also opens the file), `PhotoInspect` reads it, and only `PhotoSave` writes: no path saves over the file in its own format (a .psd or .pcraft only as itself), a path makes a copy in the format its extension names.
 - The first PhotoOpen or PhotoExecute asks the person to download the program. If they say no, nothing is downloaded: say so, and don't ask again unless they want it. PhotoStatus, PhotoCommands and PhotoInspect never ask. The editor's MCP server is not used.
+
+## Photo library (a panel)
+
+- The Photo library panel is a library of photos, not a document. The library is kept inside MOSS and comes back after a restart (a backup is kept in the plugin's own data folder; it is written after about 5 seconds of quiet, so a change made in the last seconds before MOSS quits may not be in it). Its files on disk are never changed: `LibraryAdd {path}` copies a photo in; `LibraryExport {id, path}` writes a NEW file (.jpg, .png, .tif, .webp) and refuses a path that exists, the photo the library took in included.
+- `LibraryStatus` first: whether the editor is downloaded, the panel open and showing, how many photos, and whether the library is backed up or a backup could not be written. `LibraryList {search}` and `LibraryInspect {id}` are short. A fresh library holds the editor's own sample photos: find your photo by name.
+- `LibraryExecute {command, params}` runs one of the editor's commands (an edit: `develop.set {values: {"light.exposure": 0.8}, ids: [id]}`; `app.help` names its documentation). `LibraryBackup {path}` writes a .zip to a new file; `LibraryRestore {path}` asks the person first.
+- The panel's editor answers only while the panel shows; with no editor downloaded the read-only tools say so and start nothing. RAW photos are untested.

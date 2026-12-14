@@ -137,6 +137,15 @@ const INPUTS: Record<string, Record<string, unknown>> = {
   MediaSave: {},
   MediaScreenshot: {},
   MediaExport: { format: "gif", path: "acceptance-smoke.gif" },
+  // The Photo library tools with no panel open (plugins/creative/host/library.ts): a read, or refused before anything is asked of an editor (a .txt isn't a photo).
+  LibraryStatus: {},
+  LibraryAdd: { path: "acceptance-smoke.txt" },
+  LibraryList: {},
+  LibraryInspect: { id: 1 },
+  LibraryExecute: { command: "acceptance.smoke" },
+  LibraryExport: { id: 1, path: "acceptance-smoke.jpg" },
+  LibraryBackup: { path: "acceptance-smoke.zip" },
+  LibraryRestore: { path: "acceptance-smoke.zip" },
 };
 
 /** The honest refusals a harmless call may get, by tool: the avatar plugin's tools (plugins/moss/plugins/character/server)
@@ -156,6 +165,8 @@ const HONEST: Record<string, RegExp> = {
   ...Object.fromEntries(["PhotoOpen", "PhotoCommands", "PhotoInspect", "PhotoExecute", "PhotoSave"].map((t) => [t, /isn't downloaded yet|no picture is open|doesn't open \.txt files|doesn't exist/])),
   // The Media tools when no Video panel is open, or its editor isn't downloaded or started.
   ...Object.fromEntries(["MediaOpen", "MediaCommands", "MediaInspect", "MediaExecute", "MediaSave", "MediaScreenshot", "MediaExport"].map((t) => [t, /panel isn't open|isn't downloaded yet|still (?:downloading|starting)|open but not showing|no Media editor takes/])),
+  // The Photo library tools when its panel isn't open, or its editor isn't downloaded or started; a call that never reaches the panel says what it takes.
+  ...Object.fromEntries(["LibraryAdd", "LibraryList", "LibraryInspect", "LibraryExecute", "LibraryExport", "LibraryBackup", "LibraryRestore"].map((t) => [t, /panel isn't open|isn't downloaded yet|still (?:downloading|starting)|open but not showing|takes \.jpg/])),
   // The 3D tools that need the panel's view say so when no panel is open (plugins/scene/host/tools.ts).
   scene_look: /Open the 3D panel to let me look/,
   scene_export: /Open the 3D panel to let me export/,
