@@ -800,7 +800,7 @@ const PAGE_CSS = `
 :root {
   color-scheme: light dark;
   --seal-surface: #FFFFFF; --seal-raised: #F7F7F7; --seal-hairline: #DCDCDC; --seal-text: #1F1F1F; --seal-muted: #6B6B6B;
-  --seal-control: #EDEDED; --seal-accent: #4180E3; --seal-accent-text: #FFFFFF;
+  --seal-control: #EDEDED; --seal-accent: #0A0A0A; --seal-accent-text: #FFFFFF;
   --seal-mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
 }
 /* The scheme is the app's word (data-scheme, sealed-scheme.ts); the media query is only the guess before it arrives. */

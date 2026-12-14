@@ -251,8 +251,8 @@ describe("the frames take the pill's own tokens", () => {
     );
     const last = seen[seen.length - 1]!;
     expect(last["card.approve.background"]).toBe("#1E7F47");
-    // A value that could load something never reaches a frame.
-    expect(last["card.approve.text"]).toBe("#FFFFFF");
+    // A value that could load something never reaches a frame: the ✓ takes its fallback, the neutral glyph ink.
+    expect(last["card.approve.text"]).toBe("#111111");
     // The question's ✓ and the approval's slot read the same token.
     expect(PILL_CSS).toMatch(/\.clp-answer\[data-role="accept"\] \{[^}]*background: var\(--moss-pill-accept,/);
     expect(PILL_CSS).toMatch(/\.clp-slot\[data-role="accept"\] \{[^}]*background: var\(--moss-pill-accept,/);

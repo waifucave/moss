@@ -1,12 +1,14 @@
 // The catalogs (spec §5.3–§5.5): capabilities, hooks, points, spots, tokens, the plugin API's gating, and the names
 // derived from plugins (§5.1 wrappers, §6.7 tool names).
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   API_CALLS, CAPABILITIES, CARD_TOKENS, CLAUDE_HOOK_EVENTS, CORE_CONTRIBUTION_KEYS, CORE_POINTS, DATA_POINTS, HOOK_EVENTS,
   HOOK_RETURNS, MESSAGE_KINDS, PointDeclSchema, SPOTS, TOKENS, TOKEN_GROUPS, WELL_KNOWN_POINT_NAMES, apiCallAllowed, capabilityOkText, catalogJson,
   RETIRED_CAPABILITIES, RETIRED_POINTS, catalogPointDecl, cssProperty, cssVar, isAnyTokenValue, isValueForToken,
   fetchesCodeAtRunTime, hookMatchesTool, hookOrder, interpolate, isPluginTokenName, isSafeTokenValue, isTokenName, isTokenValue, keyMatches,
-  networkAllows, pluginTokenName, withImplied,
+  networkAllows, pluginTokenName, withImplied, SYSTEM_ACCENT_TOKENS,
   parseCapability,
   parseInterpolation, splitToolWireName, toolWireName, validateManifest, wrapperId, foldTitle, isReservedPluginName, CLIENT_BARE_IMPORTS,
   MAIN_ROUTES, reachesPublicNetwork, BOTS_OFFER, BOT_TAB_INSIDE, SAME_ON_EVERY_TAB, botsOffer, describeOk,
@@ -453,11 +455,23 @@ describe("tokens", () => {
     expect(value("color.branch")).toEqual(["color", "#6F52C4", "#B19EDE"]);
     expect(value("color.unread")).toEqual(["color", "#8A8A8A", "#848484"]);
     expect(value("color.brand")).toEqual(["color", "#C2387A", "#FF7AB6"]);
-    // The accent no longer defaults to pink; it follows the OS, with F's blues where nothing is read.
-    expect(value("color.accent")).toEqual(["color", "#2F6FDF", "#4180E3"]);
-    expect(value("card.approve.background")).toEqual(["color", "#2F6FDF", "#3570D8"]);
+    // The accent no longer defaults to pink; it follows the OS, with the plain neutral where nothing is read (no blue).
+    expect(value("color.accent")).toEqual(["color", "#0A0A0A", "#F2F2F2"]);
+    expect(value("card.approve.background")).toEqual(["color", "#0A0A0A", "#F2F2F2"]);
+    expect(value("pill.plume.tail")).toEqual(["color", "#4A4A4A", undefined]);
+    expect(value("pill.plume.body")).toEqual(["color", "#B5B5B5", undefined]);
+    expect(value("pill.plume.hot")).toEqual(["color", "#FFFFFF", undefined]);
     expect(value("color.accent.ink")).toEqual(["color", "#111111", undefined]);
     expect(TOKENS.some((t) => t.name === "card.approve.ink")).toBe(false);
+  });
+
+  test("the accent tokens, the working bolt and the plume default to the base theme's neutrals: nothing blue with no theme either", () => {
+    const base = JSON.parse(readFileSync(join(import.meta.dir, "..", "..", "..", "plugins", "moss", "plugins", "base-theme", "theme.json"), "utf8")) as { tokens: Record<string, string>; dark: { tokens: Record<string, string> } };
+    for (const name of [...SYSTEM_ACCENT_TOKENS, "color.accent.text", "color.accent.soft", "island.working", "pill.plume.tail", "pill.plume.body", "pill.plume.hot"]) {
+      const t = TOKENS.find((x) => x.name === name)!;
+      expect(t.default, `${name} light`).toBe(base.tokens[name]!);
+      expect(t.dark ?? t.default, `${name} dark`).toBe(base.dark.tokens[name] ?? base.tokens[name]!);
+    }
   });
 
   test("names: lowercase segments, a letter first; the property is --moss- and the name with hyphens", () => {
