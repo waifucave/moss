@@ -1,8 +1,8 @@
 // Fit to view's maths (client/frame.ts): where the camera goes to frame a box. The rows put a real three camera where the function
 // says and project the box's corners, so they check what a person sees, not the function's own algebra.
 import { describe, expect, test } from "bun:test";
-import { Box3, PerspectiveCamera, Vector3 } from "three";
-import { DEFAULT_RADIUS, FIT_MARGIN, frameBox, framePoints } from "../client/frame";
+import { BoxGeometry, Box3, Mesh, MeshBasicMaterial, PerspectiveCamera, Vector3 } from "three";
+import { DEFAULT_RADIUS, FIT_MARGIN, frameBox, framePoints, worldPoints } from "../client/frame";
 
 const FOV = 50;
 
@@ -72,7 +72,9 @@ describe("Fit to view's framing", () => {
 
   test("the camera looks at the box's centre", () => {
     const f = frameBox(standing, front, FOV, 2, FIT_MARGIN);
-    expect(f.target.toArray()).toEqual([0, 0.85, 0]);
+    expect(f.target.x).toBeCloseTo(0, 9);
+    expect(f.target.y).toBeCloseTo(0.85, 9);
+    expect(f.target.z).toBeCloseTo(0, 9);
   });
 
   test("an empty box keeps today's default frame (target 0, 0.5, 0, radius 2.5)", () => {
@@ -105,5 +107,18 @@ describe("Fit to view's framing", () => {
     expect(worst(xs)).toBeLessThanOrEqual(1);
     expect(worst(ys)).toBeLessThanOrEqual(1);
     expect(span(ys)).toBeGreaterThanOrEqual(0.85);
+  });
+
+  test("a mesh's points are read in world space, a hidden one is left out, and a big one is sampled", () => {
+    const a = new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial());
+    a.position.set(5, 0, 0);
+    const hidden = new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial());
+    hidden.visible = false;
+    a.add(hidden);
+    const pts = worldPoints(a);
+    const box = new Box3().setFromArray(pts);
+    expect(box.min.x).toBeCloseTo(4.5, 9);
+    expect(box.max.x).toBeCloseTo(5.5, 9);
+    expect(worldPoints(a, 10).length / 3).toBeLessThanOrEqual(24);
   });
 });

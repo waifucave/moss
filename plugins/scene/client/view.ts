@@ -9,7 +9,7 @@ import {
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { MAX_SNAPSHOT_BYTES } from "../shared/contract";
-import { FIT_MARGIN, frameBox } from "./frame";
+import { FIT_MARGIN, frameBox, framePoints, worldPoints } from "./frame";
 import type { SceneGraph } from "./graph";
 
 export type Mode = "translate" | "rotate" | "scale";
@@ -213,7 +213,12 @@ export class SceneView {
     const box = new Box3().setFromObject(object, true);
     const toCamera = this.camera.position.clone().sub(this.orbit.target);
     if (toCamera.lengthSq() < 1e-8) toCamera.set(1, 0.7, 1.2);
-    const { target, distance } = frameBox(box, toCamera, this.camera.fov, this.camera.aspect, FIT_MARGIN);
+    // The object's own vertices as drawn now, so the outline the person sees is what fills the view (the box's far corners don't);
+    // an object with no mesh (a light, a group with nothing in it) is framed by its box.
+    const points = worldPoints(object);
+    const { target, distance } = points.length > 0
+      ? framePoints(points, toCamera, this.camera.fov, this.camera.aspect, FIT_MARGIN)
+      : frameBox(box, toCamera, this.camera.fov, this.camera.aspect, FIT_MARGIN);
     this.camera.position.copy(target).add(toCamera.normalize().multiplyScalar(distance));
     this.camera.near = Math.max(distance / 1000, 0.001);
     this.camera.far = distance * 100 + 100;
