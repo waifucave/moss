@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"strconv"
 	"sync"
@@ -42,6 +43,9 @@ type message struct {
 type answer struct {
 	result json.RawMessage
 	err    error
+	// line: the whole line, when the result was handed on unscanned (`plainAnswer`); a result that does not read is
+	// read again from it the old way, so every spelling reads as encoding/json read it.
+	line []byte
 }
 
 type note struct {
@@ -86,7 +90,8 @@ func helloOn(c net.Conn, token string, deadline time.Duration) (json.RawMessage,
 	if _, err := c.Write(append(line, '\n')); err != nil {
 		return nil, nil, fmt.Errorf("the hello: %w", err)
 	}
-	r := bufio.NewReaderSize(c, 1<<20)
+	linkReads = &countedReader{Reader: c}
+	r := bufio.NewReaderSize(linkReads, 1<<20)
 	raw, err := readLine(r)
 	if err != nil {
 		return nil, nil, fmt.Errorf("the hello's answer: %w", err)
@@ -140,10 +145,22 @@ func (l *link) read(r *bufio.Reader) {
 		l.pmu.Unlock()
 		close(l.done)
 	}()
+	var counted *countedReader
+	if traceOn {
+		counted = linkReads
+	}
 	for {
+		reads0 := 0
+		if counted != nil {
+			reads0 = counted.reads
+		}
 		raw, err := readLine(r)
 		if err != nil {
 			return
+		}
+		reads := 0
+		if counted != nil {
+			reads = counted.reads - reads0
 		}
 		p0 := time.Time{}
 		if traceOn && len(raw) >= traceAnswerMin {
@@ -153,14 +170,14 @@ func (l *link) read(r *bufio.Reader) {
 		// scanned twice (the caller's unmarshal reads it, and checks it whole); anything else is parsed here as before.
 		if id, result, ok := plainAnswer(raw); ok {
 			if !p0.IsZero() {
-				traceLine("link answer parse %dus bytes %d", time.Since(p0).Microseconds(), len(raw))
+				traceLine("link answer parse %dus bytes %d reads %d", time.Since(p0).Microseconds(), len(raw), reads)
 			}
 			l.pmu.Lock()
 			ch := l.pending[id]
 			delete(l.pending, id)
 			l.pmu.Unlock()
 			if ch != nil {
-				ch <- answer{result: result}
+				ch <- answer{result: result, line: raw}
 			}
 			continue
 		}
@@ -169,7 +186,7 @@ func (l *link) read(r *bufio.Reader) {
 			continue
 		}
 		if !p0.IsZero() {
-			traceLine("link answer parse %dus bytes %d", time.Since(p0).Microseconds(), len(raw))
+			traceLine("link answer parse %dus bytes %d reads %d", time.Since(p0).Microseconds(), len(raw), reads)
 		}
 		if m.ID != nil {
 			l.pmu.Lock()
@@ -264,16 +281,24 @@ func (l *link) call(method string, params any, out any) error {
 		if a.err != nil {
 			return a.err
 		}
-		if f, ok := out.(plainResult); ok {
-			if !f.fromResult(a.result) {
-				return syscall.EIO
-			}
-		} else if out != nil {
-			if json.Unmarshal(a.result, out) != nil {
-				return syscall.EIO
-			}
-		} else if !json.Valid(a.result) {
-			// An answer handed on unscanned (`plainAnswer`) is still checked whole, as the reader's parse checked it.
+		if out == nil && a.line == nil {
+			return nil // as before: a result nobody reads, parsed with its line
+		}
+		if decodeResult(a.result, out) {
+			return nil
+		}
+		if a.line == nil {
+			return syscall.EIO
+		}
+		// Handed on unscanned and it did not read (a key after the result, say): the line read whole, as before.
+		var m message
+		if json.Unmarshal(a.line, &m) != nil || m.ID == nil {
+			return syscall.EIO
+		}
+		if m.Error != nil {
+			return errnoFrom(m.Error)
+		}
+		if out != nil && !decodeResult(m.Result, out) {
 			return syscall.EIO
 		}
 		return nil
@@ -339,7 +364,7 @@ func plainAnswer(raw []byte) (uint64, json.RawMessage, bool) {
 	for j < len(raw) && raw[j] >= '0' && raw[j] <= '9' {
 		j++
 	}
-	if j == i || j-i > 19 || !bytes.HasPrefix(raw[j:], resultKey) {
+	if j == i || j-i > 19 || (raw[i] == '0' && j-i > 1) || !bytes.HasPrefix(raw[j:], resultKey) {
 		return 0, nil, false
 	}
 	id, err := strconv.ParseUint(string(raw[i:j]), 10, 64)
@@ -354,7 +379,35 @@ func plainAnswer(raw []byte) (uint64, json.RawMessage, bool) {
 	return id, json.RawMessage(result), true
 }
 
+// decodeResult reads a call's result into out (nil: only checked whole, for a result handed on unscanned).
+func decodeResult(result json.RawMessage, out any) bool {
+	if f, ok := out.(plainResult); ok {
+		return f.fromResult(result)
+	}
+	if out != nil {
+		return json.Unmarshal(result, out) == nil
+	}
+	return json.Valid(result)
+}
+
 // plainResult: a call's answer that reads its own result (a read's piece), checking it whole as json.Unmarshal would.
 type plainResult interface {
 	fromResult(result []byte) bool
 }
+
+// countedReader counts the socket reads under the link's buffered reader (print-only: under --trace, how many reads a
+// large answer took to arrive). Only the link's one reading goroutine reads it.
+type countedReader struct {
+	io.Reader
+	reads int
+}
+
+func (c *countedReader) Read(p []byte) (int, error) {
+	c.reads++
+	return c.Reader.Read(p)
+}
+
+// linkReads is the counted reader the hello made under the link's buffered reader (the helper has one link). The
+// count between two lines is the socket reads the later line took to arrive, give or take what the 1 MiB buffer
+// already held.
+var linkReads *countedReader

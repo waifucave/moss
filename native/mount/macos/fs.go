@@ -1291,10 +1291,11 @@ func (r *readAnswer) fromResult(result []byte) bool {
 			if bytes.IndexAny(raw, "\\\r") < 0 && len(after) > 0 && (after[0] == ',' || after[0] == '}') {
 				rest := append([]byte{'{'}, bytes.TrimPrefix(after, []byte{','})...)
 				var tail struct {
-					EOF  bool   `json:"eof"`
-					Attr *mattr `json:"attr"`
+					Data *json.RawMessage `json:"data"` // a second "data" (encoding/json keeps the last): the old way
+					EOF  bool             `json:"eof"`
+					Attr *mattr           `json:"attr"`
 				}
-				if json.Unmarshal(rest, &tail) == nil {
+				if json.Unmarshal(rest, &tail) == nil && tail.Data == nil {
 					*r = readAnswer{EOF: tail.EOF, Attr: tail.Attr, raw: raw}
 					return true
 				}
