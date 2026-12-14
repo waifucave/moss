@@ -23,7 +23,7 @@ import { acceptStreams, openFromEngine, openIntoEngine, openPicture, openStream,
 import type {
   AppViewProps, CardButtonProps, CardComponents, CardElementProps, CardFieldProps, EntryProps, SpotElementProps, UiApi, UiComponent,
 } from "../api/ui-api";
-import { CALLBACK_KEY, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod } from "./bridge";
+import { CALLBACK_KEY, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView } from "./bridge";
 import { EMPTY_STRINGS, translate } from "./strings";
 import { agentMark, type AgentMarkProps, type BotFaceProps } from "./marks";
 import { FaceCanvas, makeBot } from "./faces";
@@ -1678,7 +1678,7 @@ function shellApi(mount: string): NonNullable<PluginApi["shell"]> {
 }
 
 /** For the `moss` shell: tells the core where the window is, for the plugin frames that read it (`shell.state`). */
-export function useShellReport(): (report: { state: ShellState; apps: readonly ShellApp[]; account?: ShellAccount }) => void {
+export function useShellReport(): (report: { state: ShellState; apps: readonly ShellApp[]; account?: ShellAccount; trail?: ShellTrailView }) => void {
   const part = usePart();
   return useCallback((report) => rt().bridge.shellReport(part.mount, report), [part.mount]);
 }

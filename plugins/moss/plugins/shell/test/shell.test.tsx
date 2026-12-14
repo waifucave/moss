@@ -617,6 +617,30 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     expect(stubText("panel:sheets")).toContain('"session":"code-1"');
   });
 
+  test("the shell's report carries what the log says about the panels: a bar press taken, and the shell's own rule closing a panel whose filler is missing", async () => {
+    const reports: { state: { panels: { open: string[] } }; trail?: { n: number; kind?: string; why?: string; press?: { id: string; to: string } } }[] = [];
+    const report = (r: (typeof reports)[number]) => { reports.push(r); };
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [added("sheets", "sheets", "Sheets")], SESSIONS, undefined, { report });
+    const last = () => reports.at(-1)!;
+    expect(last().trail).toMatchObject({ kind: "coding" });
+    const n0 = last().trail!.n;
+    press("Sheets");
+    await act(() => settle(20));
+    expect(last().state.panels.open).toEqual(["sheets#sheets"]);
+    expect(last().trail).toMatchObject({ n: n0 + 1, kind: "coding", press: { id: "sheets#sheets", to: "open" } });
+    expect(last().trail!.why).toBeUndefined();
+    press("Sheets");
+    await act(() => settle(20));
+    expect(last().state.panels.open).toEqual([]);
+    expect(last().trail).toMatchObject({ n: n0 + 2, why: "press", press: { id: "sheets#sheets", to: "closed" } });
+    cleanup();
+    reports.length = 0;
+    // A panel kept open whose filler no plugin gives any more: the shell's rule closes it and says why.
+    await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["ghost#panel"] }, [], SESSIONS, undefined, { report });
+    expect(last().state.panels.open).toEqual([]);
+    expect(reports.some((r) => r.trail?.why === "filler")).toBe(true);
+  });
+
   test("two plugins' panels with one key are two panels: the ids are namespaced by plugin", async () => {
     await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] }, [added("one", "notes", "One notes"), added("two", "notes", "Two notes")]);
     expect(toggles()).toEqual(["Session", "Terminal", "One notes", "Two notes"]);
