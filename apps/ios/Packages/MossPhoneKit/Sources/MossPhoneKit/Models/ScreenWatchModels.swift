@@ -459,19 +459,4 @@ public enum ScreenKeys {
         if m.contains(.command) && !pc { out.append(.command) }
         return out
     }
-
-    /// The names of the modifier keys on a computer of kind `os`: Ctrl, Alt, Win or Super, Shift; ⌃ ⌥ ⌘ ⇧ on a Mac or one that doesn't say.
-    public static func label(_ m: ScreenModifier, os: ComputerOs?) -> String {
-        switch (os, m) {
-        case (.windows, .shift), (.linux, .shift): return "Shift"
-        case (.windows, .control), (.linux, .control): return "Ctrl"
-        case (.windows, .option), (.linux, .option): return "Alt"
-        case (.windows, .command): return "Win"
-        case (.linux, .command): return "Super"
-        case (_, .shift): return "⇧"
-        case (_, .control): return "⌃"
-        case (_, .option): return "⌥"
-        case (_, .command): return "⌘"
-        }
-    }
 }
