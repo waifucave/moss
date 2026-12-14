@@ -140,7 +140,10 @@ export function sandboxBox(t: Translate, call: Call, onRow?: (row: SandboxView) 
   return box;
 }
 
-export async function showWelcome(host: HTMLElement, t: Translate, call: Call, done: () => void): Promise<void> {
+/** The pauses before the tries that follow a read of the providers that got no answer in time (a read already waited 10 s). */
+export const WELCOME_REREAD_WAITS: readonly number[] = [2_000, 5_000, 10_000, 30_000];
+
+export async function showWelcome(host: HTMLElement, t: Translate, call: Call, done: () => void, rereadWaits: readonly number[] = WELCOME_REREAD_WAITS): Promise<void> {
   // Windows only: a step between the model and the end, for a computer whose sandbox for bots' commands isn't set up (or needs setting up again).
   // Counted once, when the guide opens, so the numbers don't move under the person.
   const sandboxState = await (call("welcome.sandbox") as Promise<SandboxView>).catch(() => undefined);
@@ -187,13 +190,20 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
     page.actions.append(skipButton(), next);
     // The newest read wins: an older one (started before a sign-in finished elsewhere) that answers late draws nothing.
     let newestDraw = 0;
-    const draw = async () => {
+    let again: ReturnType<typeof setTimeout> | undefined;
+    const draw = async (attempt = 0): Promise<void> => {
       const mine = ++newestDraw;
+      if (again !== undefined) { clearTimeout(again); again = undefined; }
       let providers: ProviderView[];
       let state: SetupView | undefined;
+      let lost = undefined as string | undefined;
       try {
         [providers, state] = await Promise.all([
-          call("welcome.providers").then((r) => (r as { providers: ProviderView[] }).providers),
+          call("welcome.providers").then((r) => {
+            // Main's marked result: no answer in time, or the connection dropped (an engine's refusal is thrown instead).
+            if ((r as { lost?: unknown }).lost === true) { lost = String((r as { error?: unknown }).error ?? ""); return [] as ProviderView[]; }
+            return (r as { providers: ProviderView[] }).providers;
+          }),
           (call("welcome.setup") as Promise<SetupView>).catch(() => undefined),
         ]);
       } catch (err) {
@@ -201,6 +211,13 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
         return;
       }
       if (mine !== newestDraw) return;
+      if (lost !== undefined) {
+        // Asked again after each pause while this page is here; a newer draw starts afresh. After the last try the text stays.
+        if (attempt < rereadWaits.length) {
+          again = setTimeout(() => { again = undefined; if (mine === newestDraw && list.isConnected) void draw(attempt + 1); }, rereadWaits[attempt]);
+        } else list.replaceChildren(el("p", {}, t("welcome.failed", { error: lost })));
+        return;
+      }
       setup = state;
       if (providers.length === 0) {
         list.replaceChildren(el("p", {}, t("welcome.none")));
