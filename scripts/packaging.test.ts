@@ -928,6 +928,9 @@ describe("the Linux screen helper, moss-screen, in the Linux packages (x64; arm6
       const x64 = lines.splice(0);
       expect(x64.some((l) => l.includes("the screen helper") && l.includes(buildPackages.SCREEN_LINUX_BUILD.join(" ")))).toBe(true);
       expect(await buildPackages.main(["--dry-run", "--arch", "arm64"], ROOT)).toBe(0);
+      // The dry run did print its steps (so an empty output cannot pass), the link build among them, and none names the helper.
+      expect(lines.length).toBeGreaterThan(0);
+      expect(lines.some((l) => l.includes(LINK_BUILD.join(" ")))).toBe(true);
       expect(lines.some((l) => l.includes("moss-screen"))).toBe(false);
     } finally { console.log = log; }
     // The same privacy scrub as the other Rust builds: the checkout, the home and the cargo home are remapped (the build sets it process-wide).

@@ -32,6 +32,21 @@ describe.skipIf(process.platform === "win32")("copyOutOfAppImage", () => {
     expect(files.filter((f) => f.includes(".new"))).toEqual([]);
   });
 
+  test("a bundle with moss-screen copies it beside the engine; one without it copies the engine and the rest", () => {
+    const withIt = join(root, "mount3", "resources", "daemon");
+    mkdirSync(withIt, { recursive: true });
+    for (const n of ["moss-core", "moss-link", "moss-plugin-bun", "moss-screen"]) writeFileSync(join(withIt, n), `${n} v1\n`);
+    const userHome = join(root, "user3");
+    const target = copyOutOfAppImage(join(withIt, "moss-core"), { XDG_DATA_HOME: join(userHome, "data") }, userHome);
+    expect(readFileSync(join(dirname(target), "moss-screen"), "utf8")).toBe("moss-screen v1\n");
+    const without = join(root, "mount4", "resources", "daemon");
+    mkdirSync(without, { recursive: true });
+    for (const n of ["moss-core", "moss-link", "moss-plugin-bun"]) writeFileSync(join(without, n), `${n} v1\n`);
+    const home2 = join(root, "user4");
+    const target2 = copyOutOfAppImage(join(without, "moss-core"), { XDG_DATA_HOME: join(home2, "data") }, home2);
+    expect(readdirSync(dirname(target2)).sort()).toEqual(["moss-core", "moss-link", "moss-plugin-bun"]);
+  });
+
   test("a changed sidecar is replaced at the next start; an AppImage without a sidecar copies the engine alone", () => {
     const mount = join(root, "mount2", "resources", "daemon");
     mkdirSync(mount, { recursive: true });

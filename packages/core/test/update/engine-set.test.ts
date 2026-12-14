@@ -805,3 +805,30 @@ describe("MOSS Screen.app in the engine's own list", () => {
     expect(installedSetProblem(bare, policy({ platform: "darwin" }))).toBeUndefined();
   });
 });
+
+describe("the Linux screen helper, moss-screen, beside the engine", () => {
+  test("on Linux the engine's sidecars include the optional screen helper, moss-screen", () => {
+    expect(engineSidecars("linux")).toContainEqual({ file: "moss-screen", identifier: SCREEN_IDENTIFIER, optional: true });
+    // Not on Windows; macOS keeps its app folder and no plain file of that name.
+    expect(engineSidecars("win32").some((s) => s.file.startsWith("moss-screen"))).toBe(false);
+    expect(engineSidecars("darwin").some((s) => s.file === "moss-screen")).toBe(false);
+    expect(engineSidecars("darwin").find((s) => s.file === SCREEN_APP_FILE)?.folder).toBe(true);
+  });
+
+  test("an engine copy on Linux carries moss-screen when the bundle has it, and is good without it", () => {
+    const home = homeOf();
+    place(home, bundle("1.0.0", "a", "linux"), { release: "1.0.0" });
+    expect(read(join(dirname(engineBinaryPath(home, "linux")), "moss-screen"))).toContain(" a");
+    const bare = homeOf();
+    place(bare, bundle("1.0.0", "b", "linux", ["moss-screen"]), { release: "1.0.0" });
+    expect(existsSync(join(dirname(engineBinaryPath(bare, "linux")), "moss-screen"))).toBe(false);
+    expect(existsSync(engineBinaryPath(bare, "linux"))).toBe(true);
+  });
+
+  test("a newer bundle without it drops the one an earlier copy placed", () => {
+    const home = homeOf();
+    place(home, bundle("1.0.0", "old", "linux"), { release: "1.0.0" });
+    place(home, bundle("1.1.0", "new", "linux", ["moss-screen"]), { release: "1.1.0" });
+    expect(existsSync(join(dirname(engineBinaryPath(home, "linux")), "moss-screen"))).toBe(false);
+  });
+});
