@@ -56,7 +56,7 @@ pub const CURSOR_MAX: u32 = 64;
 pub const FORMATS: [u32; 4] = [SPA_VIDEO_FORMAT_BGRX, SPA_VIDEO_FORMAT_BGRA, SPA_VIDEO_FORMAT_RGBX, SPA_VIDEO_FORMAT_RGBA];
 
 fn pad8(v: &mut Vec<u8>) {
-    while v.len() % 8 != 0 {
+    while !v.len().is_multiple_of(8) {
         v.push(0);
     }
 }
@@ -133,7 +133,7 @@ pub fn enum_format() -> Vec<u8> {
 
 /// Buffers in memory this process maps (MemFd) or reads (MemPtr) only: never a DMA-BUF.
 pub fn buffers() -> Vec<u8> {
-    object(SPA_TYPE_OBJECT_PARAM_BUFFERS, SPA_PARAM_BUFFERS, &[(SPA_PARAM_BUFFERS_DATATYPE, Val::Int(((1 << SPA_DATA_MEMFD) | (1 << SPA_DATA_MEMPTR)) as i32))])
+    object(SPA_TYPE_OBJECT_PARAM_BUFFERS, SPA_PARAM_BUFFERS, &[(SPA_PARAM_BUFFERS_DATATYPE, Val::Int((1 << SPA_DATA_MEMFD) | (1 << SPA_DATA_MEMPTR)))])
 }
 
 /// The damage regions (up to 16), which drive the stills planner.
@@ -205,7 +205,7 @@ pub fn to_bgra(src: &[u8], format: u32, width: usize, height: usize, stride: usi
     let opaque = format == SPA_VIDEO_FORMAT_RGBX || format == SPA_VIDEO_FORMAT_BGRX;
     for y in 0..height {
         let row = &src[y * stride..y * stride + width * 4];
-        for p in row.chunks_exact(4) {
+        for p in row.as_chunks::<4>().0 {
             let (b, r) = if swap { (p[2], p[0]) } else { (p[0], p[2]) };
             out.extend_from_slice(&[b, p[1], r, if opaque { 255 } else { p[3] }]);
         }
@@ -218,7 +218,7 @@ mod tests {
     use super::*;
 
     fn words(b: &[u8]) -> Vec<u32> {
-        b.chunks_exact(4).map(|c| u32::from_ne_bytes([c[0], c[1], c[2], c[3]])).collect()
+        b.as_chunks::<4>().0.iter().map(|c| u32::from_ne_bytes(*c)).collect()
     }
 
     #[test]

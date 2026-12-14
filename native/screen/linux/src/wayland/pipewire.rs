@@ -319,7 +319,7 @@ unsafe fn read_buffer(ctx: &mut Ctx, buf: &SpaBuffer) {
                     let src = std::slice::from_raw_parts((m.data as *const u8).add(px_at), stride * (h - 1) + w * 4);
                     let mut bgra = Vec::new();
                     if pod::to_bgra(src, bm.format, w, h, stride, &mut bgra) {
-                        let rgba: Vec<u8> = bgra.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
+                        let rgba: Vec<u8> = bgra.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
                         state.shape = Some((rgba, w as u32, h as u32));
                     }
                 }
