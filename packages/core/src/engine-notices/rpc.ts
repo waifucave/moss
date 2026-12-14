@@ -4,8 +4,12 @@
 // handler wired to another door is still the person's.
 import { APP_METHODS } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
+import { isWindowConn } from "../ipc/moss";
 import { handler, type MethodHandler } from "../rpc/handler";
 import type { EngineNoticeStore } from "./store";
+
+/** Who hears `notice_changed` (status quo, before the phone). */
+export const noticeAudience = isWindowConn;
 
 export function noticeMethods(o: { store: EngineNoticeStore }): Record<string, MethodHandler> {
   const M = APP_METHODS;
