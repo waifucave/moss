@@ -31,8 +31,9 @@ function fakeFiles(initial: Record<string, Uint8Array> = {}) {
 
 const state = (app: AppId, patch: Partial<PanelState> = {}): PanelState => ({ app, fetched: "ready", ready: true, hidden: false, dirty: false, activeAt: 1, ...patch });
 
-async function panel(frames: Frames, o: { session?: string; state?: Partial<PanelState>; answer?: (m: ToPanel) => unknown } = {}) {
-  const pair = await channelPair("media", { app: "filmcraft", ...(o.session !== undefined ? { session: o.session } : {}) });
+async function panel(frames: Frames, o: { app?: AppId; session?: string; state?: Partial<PanelState>; answer?: (m: ToPanel) => unknown } = {}) {
+  const app = o.app ?? "filmcraft";
+  const pair = await channelPair("media", { app, ...(o.session !== undefined ? { session: o.session } : {}) });
   frames.add(pair.host, pair.host.meta);
   const asked: ToPanel[] = [];
   pair.ui.on(async (msg, _bytes, reply) => {
@@ -44,7 +45,7 @@ async function panel(frames: Frames, o: { session?: string; state?: Partial<Pane
     if (a instanceof Uint8Array) return void (await reply({ name: "copy" }, a));
     await reply(a ?? { result: { echoed: m } });
   });
-  await pair.ui.request({ op: "state", state: state("filmcraft", { ...(o.session !== undefined ? { session: o.session } : {}), ...(o.state ?? {}) }) });
+  await pair.ui.request({ op: "state", state: state(app, { ...(o.session !== undefined ? { session: o.session } : {}), ...(o.state ?? {}) }) });
   return { ui: pair.ui as Channel, host: pair.host as Channel, asked };
 }
 
@@ -66,14 +67,19 @@ describe("the media tools", () => {
     const s = JSON.parse(textOf(await runTool(deps(frames), "MediaStatus", {})));
     expect(s.video.downloaded).toBe("ready");
     expect(s.video.panels).toEqual([{ session: "s1", editor: "ready", showing: true, file: "A.fcproj", savesTo: "home/S/A.fcproj", unsaved: true, mediaLoaded: ["home/S/clip.mov"] }]);
-    expect(s.exports.offered.map((e: { format: string }) => e.format)).toEqual(["gif", "prores", "dnxhr", "apv", "mjpeg", "mxf-op1a", "mxf-opatom", "wav", "aiff", "aac", "mp3", "flac", "edl", "otio", "fcp7xml", "aaf"]);
-    expect(s.exports.note).toContain("MP4 export isn't available in the panel yet; ProRes, DNxHR and the others are");
+    expect(s.exports.video.offered.map((e: { format: string }) => e.format)).toEqual(["gif", "prores", "dnxhr", "apv", "mjpeg", "mxf-op1a", "mxf-opatom", "wav", "aiff", "aac", "mp3", "flac", "edl", "otio", "fcp7xml", "aaf"]);
+    expect(s.exports.video.note).toContain("MP4 export isn't available in the panel yet; ProRes, DNxHR and the others are");
+    expect(s.exports.motion.offered.map((e: { format: string }) => e.format)).toEqual(["gif", "webm"]);
+    expect(s.motion.downloaded).toBe("absent");
+    expect(s.motion.panels).toEqual([]);
   });
 
   test("no panel open, editor not downloaded, still starting, not showing: each said plainly", async () => {
     const none = await runTool(deps(new Frames()), "MediaCommands", {});
     expect(none.isError).toBe(true);
-    expect(textOf(none)).toContain("panel isn't open");
+    expect(textOf(none)).toContain("no Media panel is open");
+    // Named, the panel that isn't open is said so.
+    expect(textOf(await runTool(deps(new Frames()), "MediaCommands", { app: "motion" }))).toContain("the Motion panel isn't open");
     const f1 = new Frames();
     await panel(f1, { state: { fetched: "absent", ready: false } });
     expect(textOf(await runTool(deps(f1), "MediaInspect", {}))).toContain("isn't downloaded yet");
@@ -148,8 +154,8 @@ describe("saving and exporting through MOSS's files", () => {
     const files = fakeFiles();
     const frames = new Frames();
     const p = await panel(frames, { state: { name: "A.fcproj", target: "home/S/A.fcproj" }, answer: (m) => (m.op === "save" ? { saved: true, name: "A.fcproj", to: "home/S/A.fcproj" } : m.op === "copy" ? PROJECT : undefined) });
-    expect(textOf(await runTool(deps(frames, files), "MediaSave", {}))).toBe("Saved A.fcproj to home/S/A.fcproj.");
-    expect(textOf(await runTool(deps(frames, files), "MediaSave", { path: "home/S/./a.fcproj" }))).toBe("Saved A.fcproj to home/S/A.fcproj.");
+    expect(textOf(await runTool(deps(frames, files), "MediaSave", {}))).toBe("Saved A.fcproj to home/S/A.fcproj (Video).");
+    expect(textOf(await runTool(deps(frames, files), "MediaSave", { path: "home/S/./a.fcproj" }))).toBe("Saved A.fcproj to home/S/A.fcproj (Video).");
     const copy = await runTool(deps(frames, files), "MediaSave", { path: "home/S/Copy.fcproj" });
     expect(textOf(copy)).toContain("Saved Copy.fcproj");
     expect(textOf(copy)).toContain("The open project keeps its own file");
@@ -184,14 +190,14 @@ describe("saving and exporting through MOSS's files", () => {
     const frames = new Frames();
     const p = await panel(frames, { state: { media: ["home/S/clip.gif"] }, answer: (m) => (m.op === "export" ? gif : undefined) });
     const ok = await runTool(deps(frames, files), "MediaExport", { format: "gif", path: "home/S/cut.gif" });
-    expect(textOf(ok)).toBe(`Exported GIF to home/S/cut.gif (${gif.length} bytes).`);
+    expect(textOf(ok)).toBe(`Exported GIF to home/S/cut.gif (${gif.length} bytes, Video).`);
     expect(files.store.get("home/S/cut.gif")).toEqual(gif);
     for (const f of ["h264", "H.264", "mp4", "hevc", "av1"]) {
       const r = await runTool(deps(frames, files), "MediaExport", { format: f, path: "home/S/cut.mp4" });
       expect(r.isError).toBe(true);
       expect(textOf(r)).toContain("MP4 export isn't available in the panel yet; ProRes, DNxHR and the others are");
     }
-    expect(textOf(await runTool(deps(frames, files), "MediaExport", { format: "wmv", path: "home/S/cut.wmv" }))).toContain("isn't an export offered here");
+    expect(textOf(await runTool(deps(frames, files), "MediaExport", { format: "wmv", path: "home/S/cut.wmv" }))).toContain("isn't an export Video offers");
     expect(textOf(await runTool(deps(frames, files), "MediaExport", { format: "gif", path: "home/S/cut.mp4" }))).toContain("a GIF export is written to a .gif file");
     // Never over a media file the project loaded.
     const over = await runTool(deps(frames, files), "MediaExport", { format: "gif", path: "home/S/clip.gif" });
@@ -290,5 +296,104 @@ describe("the tools' input schemas", () => {
     for (const what of ["project", "media", "beside", "sequence", "clips", "exports", "ui", "files", "head"]) expect(accepts(schema, { what })).toBe(true);
     expect(accepts(schema, { what: "head", file: "x" })).toBe(false);
     expect(accepts(schema, { what: "nothing" })).toBe(false);
+  });
+});
+
+describe("two panels: which editor a call goes to, and what each answer says", () => {
+  const motionState = { name: "Intro.ecproj", target: "home/S/Intro.ecproj" };
+
+  test("with both panels open, a call with no app is refused naming both; named, it goes to that panel only", async () => {
+    const frames = new Frames();
+    await panel(frames, { session: "s1" });
+    const m = await panel(frames, { app: "effectcraft", session: "s1", state: motionState, answer: (msg) => (msg.op === "save" ? { saved: true, name: "Intro.ecproj", to: "home/S/Intro.ecproj" } : undefined) });
+    const d = { ...deps(frames), downloads: downloads({ filmcraft: "ready", effectcraft: "ready" }) };
+    const both = await runTool(d, "MediaInspect", {});
+    expect(both.isError).toBe(true);
+    expect(textOf(both)).toBe("the Video and Motion panels are both open: say which with app: video or motion.");
+    expect(textOf(await runTool(d, "MediaSave", { app: "motion" }))).toBe("Saved Intro.ecproj to home/S/Intro.ecproj (Motion).");
+    expect(m.asked.map((x) => x.op)).toEqual(["save"]);
+    const s = JSON.parse(textOf(await runTool(d, "MediaStatus", {})));
+    expect(s.video.panels).toHaveLength(1);
+    expect(s.motion.panels).toEqual([{ session: "s1", editor: "ready", showing: true, file: "Intro.ecproj", savesTo: "home/S/Intro.ecproj", unsaved: false }]);
+  });
+
+  test("with only one panel open, a call with no app goes to it; MediaStatus can be asked for one editor, its exports or its panels", async () => {
+    const frames = new Frames();
+    const m = await panel(frames, { app: "effectcraft" });
+    const d = { ...deps(frames), downloads: downloads({ filmcraft: "ready", effectcraft: "ready" }) };
+    expect(textOf(await runTool(d, "MediaExecute", { command: "comp.new" }))).toContain("echoed");
+    expect(m.asked.map((x) => x.op)).toEqual(["call"]);
+    expect(JSON.parse(textOf(await runTool(d, "MediaStatus", { app: "motion", part: "exports" })))).toMatchObject({ offered: [{ format: "gif", extension: "gif" }, { format: "webm", extension: "webm" }] });
+    expect(Object.keys(JSON.parse(textOf(await runTool(d, "MediaStatus", { app: "motion", part: "panels" }))))).toEqual(["motion"]);
+    expect(Object.keys(JSON.parse(textOf(await runTool(d, "MediaStatus", { part: "exports" }))))).toEqual(["video", "motion"]);
+    expect(textOf(await runTool(d, "MediaStatus", { app: "word" }))).toContain("no Media editor called");
+  });
+
+  test("a .ecproj is Motion's: it waits for the Motion panel, and a media file goes to the editor whose panel is open", async () => {
+    const files = fakeFiles({ "home/S/Intro.ecproj": new TextEncoder().encode('{"schema":2,"items":{}}'), "home/S/clip.png": new Uint8Array([1]) });
+    const frames = new Frames();
+    expect(textOf(await runTool(deps(frames, files), "MediaOpen", { path: "home/S/Intro.ecproj" }))).toContain("will open in Motion when its panel opens");
+    expect(frames.pending("effectcraft")?.name).toBe("Intro.ecproj");
+    expect(frames.pending("filmcraft")).toBeUndefined();
+    const m = await panel(frames, { app: "effectcraft" });
+    expect(textOf(await runTool(deps(frames, files), "MediaOpen", { path: "home/S/clip.png" }))).toContain("Imported clip.png into the open project in Motion");
+    expect(m.asked.some((x) => x.op === "import")).toBe(true);
+  });
+
+  test("a Motion editor that is still being checked is said so; one not downloaded says which button", async () => {
+    const f1 = new Frames();
+    await panel(f1, { app: "effectcraft", state: { fetched: "checking", ready: false } });
+    expect(textOf(await runTool(deps(f1), "MediaInspect", { app: "motion" }))).toBe("Motion is still checking whether its editor is downloaded; try again in a moment.");
+    const f2 = new Frames();
+    await panel(f2, { app: "effectcraft", state: { fetched: "absent", ready: false } });
+    expect(textOf(await runTool(deps(f2), "MediaInspect", { app: "motion" }))).toContain('press "Get the editor" in the Motion panel');
+  });
+
+  test("MP4 asked with no editor named: the open panel's own sentence, or each editor's when none or both are open; webm is Motion's alone", async () => {
+    const files = fakeFiles();
+    const f1 = new Frames();
+    await panel(f1, { app: "effectcraft" });
+    expect(textOf(await runTool(deps(f1, files), "MediaExport", { format: "h264", path: "home/S/a.mp4" }))).toBe("MP4 export isn't available in the panel yet; GIF and WebM are. (H.264 can't be encoded in this build.) Offered: gif, webm.");
+    const none = textOf(await runTool(deps(new Frames(), files), "MediaExport", { format: "mp4", path: "home/S/a.mp4" }));
+    expect(none).toContain("Video: MP4 export isn't available in the panel yet; ProRes, DNxHR and the others are.");
+    expect(none).toContain("Motion: MP4 export isn't available in the panel yet; GIF and WebM are.");
+    const answer = (m: ToPanel) => (m.op === "export" ? new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1]) : undefined);
+    const f2 = new Frames();
+    const v = await panel(f2, { app: "filmcraft", answer });
+    const m = await panel(f2, { app: "effectcraft", answer });
+    const d = { ...deps(f2, files), downloads: downloads({ filmcraft: "ready", effectcraft: "ready" }) };
+    expect(textOf(await runTool(d, "MediaExport", { format: "webm", path: "home/S/a.webm" }))).toContain("WebM to home/S/a.webm");
+    expect(m.asked.map((x) => x.op)).toEqual(["export"]);
+    expect(v.asked).toEqual([]);
+    expect(textOf(await runTool(d, "MediaExport", { format: "gif", path: "home/S/a.gif" }))).toContain("both open");
+  });
+
+  test("MediaExport's resolution reaches Motion's panel and no other", async () => {
+    const files = fakeFiles();
+    const f = new Frames();
+    const answer = (m: ToPanel) => (m.op === "export" ? new TextEncoder().encode("GIF89a-x") : undefined);
+    const v = await panel(f, { app: "filmcraft", answer });
+    const m = await panel(f, { app: "effectcraft", answer });
+    const d = { ...deps(f, files), downloads: downloads({ filmcraft: "ready", effectcraft: "ready" }) };
+    await runTool(d, "MediaExport", { app: "motion", format: "gif", path: "home/S/m.gif", resolution: "quarter" });
+    await runTool(d, "MediaExport", { app: "video", format: "gif", path: "home/S/v.gif", resolution: "quarter" });
+    expect(m.asked).toEqual([{ op: "export", format: "gif", resolution: "quarter" }]);
+    expect(v.asked).toEqual([{ op: "export", format: "gif" }]);
+  });
+});
+
+describe("the tools' schemas with two editors", () => {
+  test("every tool that takes an editor names both panels, and the format list holds every offered id", () => {
+    for (const t of TOOLS.filter((x) => x.name !== "MediaOpen")) {
+      const app = (t.inputSchema.properties as Record<string, { description?: string }>).app;
+      if (t.name !== "MediaStatus") expect(app?.description).toContain("video or motion");
+    }
+    const exp = TOOLS.find((t) => t.name === "MediaExport")!;
+    const format = (exp.inputSchema.properties as Record<string, { enum: string[] }>).format!.enum;
+    expect(format).toContain("webm");
+    expect(format).toContain("prores");
+    expect(new Set(format).size).toBe(format.length);
+    expect((exp.inputSchema.properties as Record<string, { enum: string[] }>).resolution!.enum).toEqual(["full", "half", "third", "quarter"]);
+    expect(exp.description).toContain("Motion offers gif and webm");
   });
 });

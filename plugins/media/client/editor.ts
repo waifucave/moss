@@ -5,7 +5,8 @@
 // exports run one at a time; an open is known from the editor's own answer (`openProject`'s path) and its report of the project
 // (`project.inspect`), never from the call that handed the file over.
 //
-// A later panel is another class here, registered in `editorFor`; the controller and the host half work on `EditorLike` and an `AppId`.
+// Video's editor is this class. Motion's (EffectCraft, which has no ready event and hands renders over as downloads) is its own class in
+// effect-editor.ts; the panel and the host half work on `EditorLike` and an `AppId`, and `editorFor` (editors.ts) picks the class.
 import type { DownloadsApi } from "@waifucave/moss-plugin-sdk";
 import { baseName, type MediaApp } from "../shared/apps";
 import type { ExportKind } from "../shared/exports";
@@ -49,8 +50,8 @@ export interface EditorLike {
   save(): Promise<{ name: string; bytes: Uint8Array }>;
   /** A copy of the project (Save a Copy), named `name`. */
   copy(name: string): Promise<{ name: string; bytes: Uint8Array }>;
-  /** One export file of the active sequence. */
-  exportAs(kind: ExportKind): Promise<{ name: string; bytes: Uint8Array }>;
+  /** One export file of the active sequence (Motion: of the active composition; `resolution` is full, half, third or quarter). */
+  exportAs(kind: ExportKind, o?: { resolution?: string }): Promise<{ name: string; bytes: Uint8Array }>;
   /** The project was stored under `name`: the editor's report is read again and its own file is that. */
   saved(name: string): Promise<void>;
   /** Takes the shown project as the one the panel's saves are of (after a Save as…). */
@@ -72,13 +73,13 @@ export const WATCH_MS = 2_000;
 /** While a request waits, input is sent to the canvas this often: its frame loop draws only on input. */
 export const NUDGE_MS = 250;
 
-const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 400);
+export const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 400);
 
-function within<T>(p: Promise<T> | T, ms: number, what: string): Promise<T> {
+export function within<T>(p: Promise<T> | T, ms: number, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([Promise.resolve(p), new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`${what}: no answer in ${Math.round(ms / 1000)} s`)), ms)))]).finally(() => clearTimeout(timer));
 }
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** The bytes in whatever an editor hands back (bytes, a buffer, a base64 string, or an object holding one). */
 export function toBytes(x: unknown, depth = 0): Uint8Array | undefined {
@@ -609,12 +610,4 @@ export class FilmEditor implements EditorLike {
       // The binding stays as it was.
     }
   }
-}
-
-/** The editors of this document, one per app, for the document's life (a module starts once per document). */
-const editors = new Map<string, EditorLike>();
-export function editorFor(app: MediaApp): EditorLike {
-  let e = editors.get(app.id);
-  if (e === undefined) editors.set(app.id, (e = new FilmEditor(app)));
-  return e;
 }

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { APPS } from "../shared/apps";
-import { looksLike, planSave, relocateMedia, targetName } from "../shared/save";
+import { guardPlan, looksLike, planSave, relocateMedia, targetName } from "../shared/save";
+import { SAVE_GUARD_SENTENCE } from "../shared/ecproj";
 
 const film = APPS[0]!;
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -91,5 +92,58 @@ describe("the media paths a saved project records", () => {
     const r = relocateMedia(enc(project), []);
     expect(r.bytes).toBe(r.bytes);
     expect(r.rewritten).toBe(0);
+  });
+});
+
+describe("Motion's projects (.ecproj)", () => {
+  const motion = APPS.find((a) => a.id === "effectcraft")!;
+
+  test("a project opened from a path is saved in place, as a .ecproj; a new one goes to Save as…, a media file never", () => {
+    expect(planSave(motion, { name: "Intro.ecproj", target: { kind: "path", path: "home/mac/work/Intro.ecproj" } })).toEqual({ action: "write", target: { kind: "path", path: "home/mac/work/Intro.ecproj" }, format: "ecproj" });
+    const a = planSave(motion, { name: "" });
+    expect(a.action === "save-as" && a.suggestedName).toBe("Untitled.ecproj");
+    const b = planSave(motion, { name: "clip.webm", target: { kind: "path", path: "home/mac/work/clip.webm" } });
+    expect(b.action).toBe("save-as");
+    expect(b.action === "save-as" && b.reason).toContain("writes .ecproj files, never a .webm file");
+  });
+
+  test("its file is judged by its beginning: the editor's project JSON (no format key), a render by its magic bytes", () => {
+    expect(looksLike("ecproj", enc('{\n  "savedBy": "0.26.0",\n  "schema": 2,\n  "items": {}\n}'))).toBe(true);
+    expect(looksLike("ecproj", enc("not a project"))).toBe(false);
+    expect(looksLike("ecproj", enc('{"format":"filmcraft.project"}'))).toBe(false);
+    expect(looksLike("gif", enc("GIF89a-bytes"))).toBe(true);
+    expect(looksLike("gif", enc("<html>nope"))).toBe(false);
+    expect(looksLike("webm", new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x9f]))).toBe(true);
+    expect(looksLike("webm", enc("GIF89a-bytes"))).toBe(false);
+  });
+});
+
+describe("the save guard in the plan", () => {
+  const motion = APPS.find((a) => a.id === "effectcraft")!;
+  const write = planSave(motion, { name: "Intro.ecproj", target: { kind: "path", path: "home/mac/work/Intro.ecproj" } });
+  const withFootage = enc('{"schema":2,"items":{"1":{"kind":{"type":"Comp"}},"2":{"kind":{"type":"Footage","missing":false}}}}');
+  const without = enc('{"schema":2,"items":{"1":{"kind":{"type":"Comp"}}}}');
+
+  test("a save in place of bytes that record footage becomes a Save as, with the one sentence", () => {
+    expect(guardPlan(motion, write, withFootage)).toEqual({ action: "save-as", suggestedName: "Intro.ecproj", reason: SAVE_GUARD_SENTENCE, guarded: true });
+  });
+
+  test("a project opened with footage is guarded whatever the bytes about to be written hold; one with none is written", () => {
+    expect(guardPlan(motion, write, without, true).action).toBe("save-as");
+    expect(guardPlan(motion, write, without)).toEqual(write);
+  });
+
+  test("a plan that is already a Save as stays as it is, and Video has no guard", () => {
+    const asNew = planSave(motion, { name: "" });
+    expect(guardPlan(motion, asNew, withFootage)).toEqual(asNew);
+    const film = APPS.find((a) => a.id === "filmcraft")!;
+    const w = planSave(film, { name: "E.fcproj", target: { kind: "path", path: "home/E.fcproj" } });
+    expect(guardPlan(film, w, withFootage, true)).toEqual(w);
+    expect(film.saveGuard).toBeUndefined();
+  });
+
+  test("the sentence is plain: one sentence naming what happened and what to do", () => {
+    expect(SAVE_GUARD_SENTENCE).toBe("This project records footage, and Motion can't relink footage, so it is never saved over its own file; use Save as to write a copy at another path.");
+    expect(SAVE_GUARD_SENTENCE.match(/\./g)).toHaveLength(1);
   });
 });

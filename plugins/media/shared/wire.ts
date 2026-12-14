@@ -11,7 +11,8 @@ export interface ChannelMeta { app: AppId; session?: string }
 export interface PanelState {
   app: AppId;
   session?: string;
-  fetched: "absent" | "fetching" | "ready" | "failed";
+  /** `checking` is the first state, until the panel has asked the engine whether the editor is downloaded. */
+  fetched: "checking" | "absent" | "fetching" | "ready" | "failed";
   ready: boolean;
   hidden: boolean;
   name?: string;
@@ -32,7 +33,7 @@ export type ToPanel =
   | { op: "call"; method: "commands" | "inspect" | "execute" | "request" | "screenshot"; args: unknown[] }
   | { op: "save" }
   | { op: "copy"; name: string; path: string }
-  | { op: "export"; format: string }
+  | { op: "export"; format: string; resolution?: string }
   | { op: "adopt"; path: string };
 
 export type ToHost =

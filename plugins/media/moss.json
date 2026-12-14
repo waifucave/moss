@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "media",
   "name": "Media",
-  "description": "A Video panel beside a session: an open-source video editor for .fcproj projects, downloaded unmodified from its GitHub release when you first ask for it. Projects open from the Files panel or with Open…, load their media only from beside the project, and save back through MOSS; bots read and edit the open project with its tools. Video never writes a media file.",
+  "description": "Two panels beside a session: Video, an open-source video editor for .fcproj projects, and Motion, an open-source motion graphics editor for .ecproj projects, each downloaded unmodified from its GitHub release when you first ask for it. Projects open from the Files panel or with Open…, and save back through MOSS; bots read and edit the open project with the media tools. Video loads a project's media only from beside the project, and neither panel ever writes a media file. Motion renders GIF and WebM through MOSS's files, and a Motion project that records footage is saved only as a copy.",
   "version": "1.0.0",
   "engines": {
     "moss": "^1.0.0"
@@ -30,6 +30,14 @@
       "unpack": "zip",
       "root": "filmcraft-web-0.21.1",
       "title": "FilmCraft 0.21.1 (video editor)"
+    },
+    "effectcraft": {
+      "url": "https://github.com/storytold/effectcraft/releases/download/v0.26.0/effectcraft-web-0.26.0.zip",
+      "sha256": "90a61a506926a33ea283c4949bbb3eb0856373e91dae989dd5ce2b213e663c9a",
+      "size": 28492575,
+      "unpack": "zip",
+      "root": "effectcraft-web-0.26.0",
+      "title": "EffectCraft 0.26.0 (motion graphics editor)"
     }
   },
   "contributes": {
@@ -58,6 +66,14 @@
         "component": "VideoPanel"
       },
       {
+        "spot": "panel",
+        "id": "motion",
+        "key": "motion",
+        "title": "Motion",
+        "icon": "assets/motion.svg",
+        "component": "MotionPanel"
+      },
+      {
         "spot": "file.open",
         "id": "open-video",
         "title": "Video",
@@ -80,6 +96,15 @@
           "tif",
           "tiff",
           "tga"
+        ],
+        "component": "MediaOpen"
+      },
+      {
+        "spot": "file.open",
+        "id": "open-motion",
+        "title": "Motion",
+        "extensions": [
+          "ecproj"
         ],
         "component": "MediaOpen"
       }

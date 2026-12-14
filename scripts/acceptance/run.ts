@@ -130,7 +130,7 @@ import { BUILDER_EXAMPLES_STEP, builderExamplesStep } from "./builder-examples-s
 import { WORKSHOP_POINTS_STEP, workshopPointsStep } from "./workshop-points-step";
 import { OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, officeHeadlessNoStep, officeHeadlessSheetsStep, officeHeadlessDocsDeckStep } from "./office-step";
 import { CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_BROKEN_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_RESTART_STEP, creativeLibraryAddStep, creativeLibraryBackupStep, creativeLibraryBrokenStep, creativeLibraryCloseStep, creativeLibraryExportStep, creativeLibraryOpenStep, creativeLibraryRestartStep, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, creativePhotoAskStep, creativePhotoInvertStep, creativePhotoConvertStep, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
-import { MEDIA_DISCARD_STEP, MEDIA_EXPORT_STEP, MEDIA_FENCE_STEP, MEDIA_OPEN_SAVE_STEP, mediaDiscardStep, mediaExportStep, mediaFenceStep, mediaOpenSaveStep } from "./media-step";
+import { MEDIA_DISCARD_STEP, MEDIA_EXPORT_STEP, MEDIA_FENCE_STEP, MEDIA_MOTION_DISCARD_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_OPEN_SAVE_STEP, mediaDiscardStep, mediaExportStep, mediaFenceStep, mediaMotionDiscardStep, mediaMotionGuardStep, mediaMotionOpenStep, mediaMotionRenderStep, mediaOpenSaveStep } from "./media-step";
 import { callText, WORKSHOP_STEP, workshopStep } from "./workshop-step";
 import { BOT_RECORDS_ENV, BOT_RECORDS_STEP, botRecordsWrong } from "./bot-records-step";
 import { SECOND_PROVIDER, SETUP_STEPS, setupUnit } from "./setup-step";
@@ -6513,11 +6513,15 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CREATIVE_PHOTO_ASK_STEP, () => creativePhotoAskStep(ctx)],
     [CREATIVE_PHOTO_INVERT_STEP, () => creativePhotoInvertStep(ctx)],
     [CREATIVE_PHOTO_CONVERT_STEP, () => creativePhotoConvertStep(ctx)],
-    // The Media plugin: its Video panel (the engine's download on the runner), the fence, the exports, the discard.
+    // The Media plugin: its Video panel (the engine's download on the runner), the fence, the exports, the discard; then its Motion panel (open and save, the renders, the discard).
     [MEDIA_OPEN_SAVE_STEP, () => mediaOpenSaveStep(ctx)],
     [MEDIA_FENCE_STEP, () => mediaFenceStep(ctx)],
     [MEDIA_EXPORT_STEP, () => mediaExportStep(ctx)],
     [MEDIA_DISCARD_STEP, () => mediaDiscardStep(ctx)],
+    [MEDIA_MOTION_OPEN_STEP, () => mediaMotionOpenStep(ctx)],
+    [MEDIA_MOTION_GUARD_STEP, () => mediaMotionGuardStep(ctx)],
+    [MEDIA_MOTION_RENDER_STEP, () => mediaMotionRenderStep(ctx)],
+    [MEDIA_MOTION_DISCARD_STEP, () => mediaMotionDiscardStep(ctx)],
     [CREATIVE_LIBRARY_ADD_STEP, () => creativeLibraryAddStep(ctx)],
     [CREATIVE_LIBRARY_CLOSE_STEP, () => creativeLibraryCloseStep(ctx)],
     [CREATIVE_LIBRARY_EXPORT_STEP, () => creativeLibraryExportStep(ctx)],

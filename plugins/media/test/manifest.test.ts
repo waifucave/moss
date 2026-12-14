@@ -1,6 +1,7 @@
-// The Media plugin's manifest: valid, its one panel (Video) with a plain name, the Files panel's "Open in Video" for the project
-// and for the media types the Files panel shows no preview of, its pinned download, its read-only tools, its files present, and
-// no ArtCraft or FilmCraft name where its brand terms keep it out (the credit line only).
+// The Media plugin's manifest: valid, its two panels (Video and Motion) with plain names, the Files panel's "Open in Video" for the
+// project and for the media types the Files panel shows no preview of and "Open in Motion" for .ecproj, its pinned downloads, its
+// read-only tools, its files present, and no ArtCraft, FilmCraft or EffectCraft name where its brand terms keep it out (the credit
+// line and the notices only).
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -28,9 +29,9 @@ describe("the Media manifest", () => {
     expect(m.id.length).toBeLessThan(24);
   });
 
-  test("one panel, Video, drawn by a component the client exports", () => {
+  test("two panels, Video and Motion, each drawn by a component the client exports", () => {
     const panels = m.contributes.ui.filter((u) => u.spot === "panel");
-    expect(panels.map((p) => [p.key, p.title])).toEqual([["video", "Video"]]);
+    expect(panels.map((p) => [p.key, p.title])).toEqual([["video", "Video"], ["motion", "Motion"]]);
     for (const p of panels) {
       expect(typeof (client as Record<string, unknown>)[p.component]).toBe("function");
       expect(existsSync(join(ROOT, p.icon!))).toBe(true);
@@ -38,10 +39,14 @@ describe("the Media manifest", () => {
     expect(APPS.map((a) => a.panel)).toEqual(panels.map((p) => p.key) as never);
   });
 
-  test("Files: \"Open in Video\" through file.open for the project and the media types with no stock preview; no file.preview of its own", () => {
+  test("Files: \"Open in Video\" through file.open for the project and the media types with no stock preview, \"Open in Motion\" for .ecproj; no file.preview of its own", () => {
     expect(m.contributes.ui.filter((u) => u.spot === "file.preview")).toEqual([]);
     const opens = m.contributes.ui.filter((u) => u.spot === "file.open");
-    expect(opens.map((o) => o.title)).toEqual(["Video"]);
+    expect(opens.map((o) => o.title)).toEqual(["Video", "Motion"]);
+    expect(opens[1]!.extensions).toEqual(["ecproj"]);
+    expect(appForFile("Cut.ecproj")?.id).toBe("effectcraft");
+    expect(appForFile("Cut.fcproj")?.id).toBe("filmcraft");
+    expect(opens[1]!.component).toBe("MediaOpen");
     const exts = opens[0]!.extensions!;
     expect(exts).toContain("fcproj");
     // Extensions are lower case with no dot, as the Files panel compares them.
@@ -65,6 +70,15 @@ describe("the Media manifest", () => {
     }
     expect(m.downloads.filmcraft!.sha256).toBe("76ac2218397c3a1452dd3b9c7f434be1040820e9d4eff0d6c25f272276200854");
     expect(m.downloads.filmcraft!.title).toBe("FilmCraft 0.21.1 (video editor)");
+    // Motion's pin: the release's own file, checked on CI by the effectcraft probe (28,492,575 bytes).
+    expect(m.downloads.effectcraft).toEqual({
+      url: "https://github.com/storytold/effectcraft/releases/download/v0.26.0/effectcraft-web-0.26.0.zip",
+      sha256: "90a61a506926a33ea283c4949bbb3eb0856373e91dae989dd5ce2b213e663c9a",
+      size: 28492575,
+      unpack: "zip",
+      root: "effectcraft-web-0.26.0",
+      title: "EffectCraft 0.26.0 (motion graphics editor)",
+    });
   });
 
   test("its tools: one host server, the read-only ones as the server marks them, its instructions present and small", () => {
@@ -86,17 +100,24 @@ describe("the Media manifest", () => {
     expect([...m.capabilities].sort()).toEqual(["files", "shell.control"]);
   });
 
-  test("the instructions say the three rules in plain words: no H.264, media read-only, media beside the project", () => {
+  test("the instructions say the rules in plain words: no H.264 in either panel, media read-only, media beside the project, Motion's renders", () => {
     const text = readFileSync(join(ROOT, "host/instructions.md"), "utf8");
     expect(text).toMatch(/MP4 export isn't available in the panel yet; ProRes, DNxHR and the others are/);
+    expect(text).toMatch(/MP4 export isn't available in the panel yet; GIF and WebM are/);
+    expect(text).toMatch(/PNG sequence is many files/);
     expect(text).toMatch(/never writes (?:a|the) media file|media files are read-only/i);
     expect(text).toMatch(/project's own folder/);
   });
 
-  test("no ArtCraft or FilmCraft name in its name, titles, icons or description; the licences and notices are kept", () => {
-    const shown = [m.name, m.description, ...m.contributes.ui.map((u) => u.title ?? ""), readFileSync(join(ROOT, "assets", "video.svg"), "utf8")].join("\n");
-    expect(shown).not.toMatch(/artcraft|filmcraft/i);
+  test("no ArtCraft, FilmCraft or EffectCraft name in its name, titles, icons or description; the licences and notices are kept", () => {
+    const shown = [m.name, m.description, ...m.contributes.ui.map((u) => u.title ?? ""), readFileSync(join(ROOT, "assets", "video.svg"), "utf8"), readFileSync(join(ROOT, "assets", "motion.svg"), "utf8")].join("\n");
+    expect(shown).not.toMatch(/artcraft|filmcraft|effectcraft/i);
     for (const app of APPS) for (const f of ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE"]) expect(readFileSync(join(ROOT, "LICENSES", app.id, f), "utf8").length).toBeGreaterThan(500);
-    expect(readFileSync(join(ROOT, "README.md"), "utf8")).toContain("Video runs FilmCraft by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from its GitHub release.");
+    const readme = readFileSync(join(ROOT, "README.md"), "utf8");
+    expect(readme).toContain("Video runs FilmCraft by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from its GitHub release.");
+    expect(readme).toContain("Motion runs EffectCraft by the ArtCraft team (MIT or Apache-2.0)");
+    // The readme says what each panel offers, not the stale one-format line.
+    expect(readme).not.toContain("(GIF). H.264");
+    expect(readme).toContain("sixteen formats");
   });
 });

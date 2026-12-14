@@ -1,10 +1,12 @@
-// The Media plugin's components: the panel (Video), one editor parameterised by its app, and the Files panel's "Open in Video" for a
-// file the plugin takes (a project, or a media file the Files panel shows no preview of), which opens it in its panel.
+// The Media plugin's components: the panels (Video and Motion), one component parameterised by its app, and the Files panel's "Open in
+// Video" / "Open in Motion" for a file the plugin takes (a project, or a media file the Files panel shows no preview of), which opens it
+// in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useHoldAwake, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { aboutSize, appById, appForFile, baseName, creditOf, kindOf, type AppId, type MediaApp } from "../shared/apps";
 import { PanelController, type PanelView } from "./controller";
-import { editorFor, type EditorLike } from "./editor";
+import type { EditorLike } from "./editor";
+import { editorFor } from "./editors";
 
 type PanelProps = { props?: { app?: string; session?: string; bot?: string } };
 
@@ -48,7 +50,7 @@ export function MediaPanel({ app, session, editor }: { app: MediaApp; session?: 
       {view.missing.length > 0 ? (
         <ul className="media__missing" data-media-missing="" aria-label="Media that wasn't found">
           {view.missing.map((m) => (
-            <li key={`${m.recorded}`} data-media-missing-item={m.name}>{m.name}: {m.why}. Use Import… to add it.</li>
+            <li key={`${m.recorded}`} data-media-missing-item={m.name}>{m.name}: {m.why}.{app.relinks ? " Use Import… to add it." : ""}</li>
           ))}
         </ul>
       ) : null}
@@ -75,6 +77,8 @@ function DownloadCard({ app, view, ctl }: { app: MediaApp; view: PanelView; ctl:
           <p className="media__line media__line--error" role="alert">The download failed: {view.fetchError ?? "no reason given"}</p>
           <button type="button" className="media__primary" onClick={() => void ctl.getEditor()}>Try again</button>
         </>
+      ) : view.fetched === "checking" ? (
+        <p className="media__line" data-media-checking="">Checking…</p>
       ) : view.fetched === "absent" ? (
         <button type="button" className="media__primary" onClick={() => void ctl.getEditor()}>Get the editor</button>
       ) : (
@@ -113,6 +117,7 @@ const panelFor = (id: AppId) => {
 };
 
 export const VideoPanel = panelFor("filmcraft");
+export const MotionPanel = panelFor("effectcraft");
 
 /** The Files panel's "Open in Video" for a file the plugin takes: its name and a button that opens it in its panel (a project opens; a
  *  media file is imported into the open project, and is only read). */

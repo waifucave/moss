@@ -149,11 +149,16 @@ export async function setOwnPanel(cdp: Cdp, title: string, open: boolean, ms = 4
 }
 
 /** Opens the next closed menu of added panels (a plugin's own, or Other panels) that `tried` doesn't name yet, and names it there. False
- *  when every closed menu was tried (the set is then emptied, so the next call starts over). */
+ *  when every closed menu was tried (the set is then emptied, so the next call starts over) or the document has no menu at all (it is left as it is). */
 async function openNextOwnMenu(cdp: Cdp, session: string, tried: Set<string>): Promise<boolean> {
   const sel = `[data-own-menu][aria-expanded=false]${[...tried].map((n) => `:not([aria-label=${JSON.stringify(n)}])`).join("")}`;
   const c = await cdp.centerOf(session, sel).catch(() => undefined);
-  if (c === undefined) { tried.clear(); return false; }
+  if (c === undefined) {
+    // The set starts over only when this document has menus and every one was tried; a document with none (the sidebar, Alpha's frames) must not
+    // empty it, or the next pass over the shell opens the first menu again for ever.
+    if (tried.size > 0 && (await cdp.centerOf(session, "[data-own-menu]").catch(() => undefined)) !== undefined) tried.clear();
+    return false;
+  }
   const name = await cdp.evaluate(session, `(() => { const b = document.querySelector(${JSON.stringify(sel)}); return b ? b.getAttribute('aria-label') : null; })()`).catch(() => null);
   if (typeof name === "string") tried.add(name);
   await cdp.click(session, c.x, c.y);

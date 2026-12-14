@@ -12,8 +12,8 @@ import { openChannel } from "@waifucave/moss-plugin-sdk/ui";
 import type { Channel, FileGrant, PluginApi } from "@waifucave/moss-plugin-sdk";
 import { baseName, OPEN_MAX, type MediaApp } from "../shared/apps";
 import { classifyMedia, findRecorded } from "../shared/fence";
-import { exportKind } from "../shared/exports";
-import { looksLike, planSave, relocateMedia, targetName, type LoadedMedia, type Target } from "../shared/save";
+import { exportKindOf } from "../shared/exports";
+import { guardPlan, looksLike, planSave, relocateMedia, targetName, type LoadedMedia, type Target } from "../shared/save";
 import { CHANNEL, WHO_EVENT, type OpenAnswer, type PanelState, type SaveAnswer, type ToPanel } from "../shared/wire";
 import { glueLoaderOf, type EditorLike } from "./editor";
 
@@ -69,6 +69,8 @@ export class PanelController {
   /** The project changed elsewhere than its own file: unsaved until a Save of it, an open or an adopt. */
   #stale = false;
   #sheet?: (yes: boolean) => void;
+  /** Whether the project was opened with footage in its item list (a project that records footage is never saved in place: see guardPlan). */
+  #openedFootage = false;
   /** The files loaded for the open project: the editor's virtual path and the tree path they were read from. */
   #loaded: LoadedMedia[] = [];
   readonly #undo: (() => void)[] = [];
@@ -77,7 +79,7 @@ export class PanelController {
     this.#o = o;
     this.#session = o.session;
     this.#activeAt = (o.now ?? Date.now)();
-    this.view = { fetched: "absent", size: o.app.size, editor: o.editor.status, dirty: o.editor.dirty, missing: [] };
+    this.view = { fetched: "checking", size: o.app.size, editor: o.editor.status, dirty: o.editor.dirty, missing: [] };
     this.#undo.push(o.editor.onChange(() => this.#fromEditor()));
     const doc = o.doc ?? (typeof document === "undefined" ? undefined : document);
     if (doc !== undefined) {
@@ -252,10 +254,10 @@ export class PanelController {
         return reply({ name: r.name }, r.bytes);
       }
       case "export": {
-        const kind = exportKind(m.format);
+        const kind = exportKindOf(this.#o.app, m.format);
         if (kind === undefined) return void (await reply.fail?.(`${m.format} isn't an export offered here`));
         try {
-          const r = await this.#serial(() => e.exportAs(kind));
+          const r = await this.#serial(() => e.exportAs(kind, m.resolution !== undefined ? { resolution: m.resolution } : undefined));
           return reply({ name: r.name }, r.bytes);
         } catch (err) {
           return void (await reply.fail?.(message(err)));
@@ -296,6 +298,7 @@ export class PanelController {
       return r;
     }
     this.#openedAt = (this.#o.now ?? Date.now)();
+    this.#openedFootage = this.#o.app.saveGuard?.recordsFootage(bytes) === true;
     this.#stale = false;
     this.#loaded = [];
     this.#update({ name, dirty: this.#o.editor.dirty, missing: [], note: { text: `Opened ${name}.` }, ...(target !== undefined ? { target } : { target: undefined }) });
@@ -316,6 +319,13 @@ export class PanelController {
     }
     const loaded: LoadedMedia[] = [];
     const missing: MissingMedia[] = [];
+    if (!this.#o.app.relinks) {
+      // Footage the editor reports missing is never read from beside the project: its browser build has no relink. Said, not tried.
+      const why = `${this.#o.app.title} can't relink footage in the browser, so it opens missing`;
+      await e.settle();
+      this.#update({ missing: gone.map((r) => ({ name: r.name, recorded: r.name, why })) });
+      return `${gone.length} footage item(s) missing (${gone.map((r) => r.name).slice(0, 5).join(", ")}): ${why}.`;
+    }
     for (const row of gone) {
       const recorded = row.path || row.name;
       const verdict = classifyMedia(recorded);
@@ -490,10 +500,21 @@ export class PanelController {
       return { saved: false, reason: `${plan.reason}; save it with a path ending .${a.copies[0]}` };
     }
     const planned = { name: this.view.name, target: this.view.target };
+    const wasDirty = this.view.dirty;
     try {
       this.#update({ busy: "Saving…" });
       const r = await this.#o.editor.save();
       if (!looksLike(plan.format, r.bytes)) throw new Error(`the editor's file isn't a .${plan.format} file, so nothing was written`);
+      // A project that records footage is never written over its own file: the editor's own save took it as clean, what isn't on disk stays unsaved.
+      const guarded = guardPlan(a, plan, r.bytes, this.#openedFootage);
+      if (guarded.action === "save-as") {
+        if (wasDirty) {
+          this.#stale = true;
+          this.#fromEditor();
+        }
+        this.#update({ note: { text: guarded.reason, error: true } });
+        return fromPress ? { saveAs: guarded.suggestedName } : { saved: false, reason: guarded.reason };
+      }
       // The project the plan was made for must still be the open one: nothing else may have moved the name or the target.
       if (this.view.name !== planned.name || this.view.target !== planned.target) throw new Error("The editor is showing a different project than the one this would save over: nothing was written.");
       // The clips loaded from beside the project are written back by the strings the project recorded for them (and nothing else changes).
@@ -506,6 +527,11 @@ export class PanelController {
       this.#update({ note: { text: `Saved to ${to}.` } });
       return { saved: true, name: targetName(plan.target), to };
     } catch (e) {
+      // The editor may have taken its own save as the clean one: what isn't on disk stays unsaved here.
+      if (wasDirty) {
+        this.#stale = true;
+        this.#fromEditor();
+      }
       this.#update({ note: { text: `Not saved: ${message(e)}`, error: true } });
       return { saved: false, reason: message(e) };
     } finally {
@@ -541,6 +567,8 @@ export class PanelController {
       const target: Target = { kind: "grant", token: g.token, name: g.name, writable: true };
       await this.#write(target, relocateMedia(r.bytes, this.#loaded).bytes);
       this.#stale = false;
+      // The copy's own bytes are what a later save of it is judged by.
+      this.#openedFootage = false;
       await this.#o.editor.saved(g.name);
       await this.#o.editor.bindActive();
       this.#fromEditor();

@@ -3,8 +3,8 @@
 // editor not downloaded or not started). A save or an export is reported only once it was written. Media files are only ever read:
 // a save is a .fcproj, an export is one file of an offered format, and neither is written over a media file the panel loaded.
 import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
-import { APPS, appForFile, appNamed, baseName, extOf, kindOf, samePath, type MediaApp } from "../shared/apps";
-import { EXPORTS, exportKind, exportNames, isMp4Family, MP4_REFUSAL, wrongExtension } from "../shared/exports";
+import { APPS, appNamed, baseName, extOf, kindOf, samePath, type MediaApp } from "../shared/apps";
+import { allExportNames, exportKindOf, exportNamesOf, exportsOf, isMp4Family, REFUSALS, wrongExtension } from "../shared/exports";
 import { copyFormat } from "../shared/save";
 import type { SaveAnswer, ToPanel } from "../shared/wire";
 import { readWhole, writeDocument, type FileCalls } from "./files";
@@ -34,18 +34,20 @@ export const RESTART_WAIT_MS = 60_000;
 /** How long MediaStatus asks an editor for a project's name it hasn't been told. */
 export const STATUS_ASK_MS = 3_000;
 
-const APP_PARAM = { type: "string", description: "The editor: video (filmcraft also works). Optional while there is one." };
+const PANELS = APPS.map((a) => a.panel).join(" or ");
+const TITLES = APPS.map((a) => a.title).join(" and ");
+const APP_PARAM = { type: "string", description: `The editor: ${PANELS}. Optional when only one of the panels is open.` };
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length > 0 ? { required } : {}), additionalProperties: false });
 
 export const TOOLS: readonly ToolDef[] = [
-  { name: "MediaStatus", description: "Which Media editors (Video) are downloaded, which panels are open and showing, each one's open project and unsaved state, the exports offered, and which media files the last project open read or refused.", inputSchema: obj({ part: { type: "string", enum: ["panels", "exports", "lastProjectMedia"], description: "Only this part of the answer: the open panels, the exports offered, or what the last project open read and refused." } }), annotations: { readOnlyHint: true } },
-  { name: "MediaOpen", description: "Opens a .fcproj project in Video: the media it records are loaded only from files in the project's own folder or below it, by the names it records; any other stays missing. Or imports a video, audio or still file into the open project (the file is only read). If the panel isn't open, the file waits there and the answer says to ask the person to open it.", inputSchema: obj({ path: { type: "string", description: "The file's path." }, app: APP_PARAM, discard: { type: "boolean", description: "Replace a project with unsaved changes (they are lost)." } }, ["path"]) },
+  { name: "MediaStatus", description: `Which Media editors (${TITLES}) are downloaded, which panels are open and showing, each one's open project and unsaved state, the exports offered, and which media files the last project open read or refused.`, inputSchema: obj({ app: { type: "string", description: `Only this editor: ${PANELS}.` }, part: { type: "string", enum: ["panels", "exports", "lastProjectMedia"], description: "Only this part of the answer: the open panels, the exports offered, or what the last project open read and refused." } }), annotations: { readOnlyHint: true } },
+  { name: "MediaOpen", description: "Opens a .fcproj project in Video or a .ecproj project in Motion. Video loads the media a project records only from files in the project's own folder or below it, by the names it records; Motion never relinks footage, so a project that records footage opens with it missing. Any other stays missing. Or imports a video, audio or still file into the open project (the file is only read). If the panel isn't open, the file waits there and the answer says to ask the person to open it.", inputSchema: obj({ path: { type: "string", description: "The file's path." }, app: APP_PARAM, discard: { type: "boolean", description: "Replace a project with unsaved changes (they are lost)." } }, ["path"]) },
   { name: "MediaCommands", description: "The editor's commands (ids, titles and parameters), optionally only those matching `search`. Use them with MediaExecute.", inputSchema: obj({ app: APP_PARAM, search: { type: "string" } }), annotations: { readOnlyHint: true } },
   { name: "MediaInspect", description: "The open project: `what: \"project\"` (the default: its name, path, unsaved state and tree) with its media's status (online or missing) and why each missing one is missing; `\"media\"` just the project's name, path and unsaved state with its media status; `\"beside\"` which media were loaded from beside the project and which are missing, and why; `\"sequence\"` the active sequence; `\"clips\"` how many items each track holds; `\"exports\"` the formats the editor lists (it lists more than this panel offers); `\"ui\"` the editor's interface state; `\"head\"` the first 32 bytes of one of them (`path`); `\"files\"` the files the editor holds (paths and sizes: what it was handed and what it exported). As JSON.", inputSchema: obj({ app: APP_PARAM, what: { type: "string", enum: ["project", "media", "beside", "sequence", "clips", "exports", "ui", "files", "head"] }, path: { type: "string", description: "For what: head, a file the editor holds (see what: files)." } }), annotations: { readOnlyHint: true } },
   { name: "MediaExecute", description: "Runs one of the editor's commands (from MediaCommands) on the open project, with its parameters.", inputSchema: obj({ app: APP_PARAM, command: { type: "string" }, params: { type: "object" } }, ["command"]) },
-  { name: "MediaSave", description: "Saves the open project. With no path: to its own .fcproj. With a path ending .fcproj: a copy there (the open project keeps its own file). A media file is never written.", inputSchema: obj({ app: APP_PARAM, path: { type: "string" } }) },
+  { name: "MediaSave", description: "Saves the open project. With no path: to its own file (.fcproj in Video, .ecproj in Motion). With a path ending .fcproj or .ecproj: a copy there (the open project keeps its own file). A Motion project that records footage is never saved in place: only as a copy at another path. A media file is never written.", inputSchema: obj({ app: APP_PARAM, path: { type: "string" } }) },
   { name: "MediaScreenshot", description: "A picture of the editor as it is drawn now.", inputSchema: obj({ app: APP_PARAM }), annotations: { readOnlyHint: true } },
-  { name: "MediaExport", description: `Exports the active sequence to one file of an offered format (${exportNames().join(", ")}) at \`path\`, which ends with the format's extension. MP4 (H.264, HEVC, AV1) isn't offered yet.`, inputSchema: obj({ app: APP_PARAM, format: { type: "string", enum: exportNames() }, path: { type: "string" } }, ["format", "path"]) },
+  { name: "MediaExport", description: `Exports the active sequence (Video) or composition (Motion) to one file of an offered format (${allExportNames().join(", ")}) at \`path\`, which ends with the format's extension. Video offers all of them but webm; Motion offers gif and webm (see MediaStatus). MP4 (H.264, HEVC, AV1) isn't offered yet.`, inputSchema: obj({ app: APP_PARAM, format: { type: "string", enum: allExportNames() }, path: { type: "string" }, resolution: { type: "string", enum: ["full", "half", "third", "quarter"], description: "Motion only: the render's size against the composition's own (default full; a smaller one renders faster)." } }, ["format", "path"]) },
 ];
 
 export const READ_ONLY_TOOLS = TOOLS.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name);
@@ -75,11 +77,15 @@ const refuse = (m: string): never => {
   throw new Refusal(m);
 };
 
-/** The editor a call names; with none named, the only one there is. */
-function appOf(args: Record<string, unknown>): MediaApp {
-  const name = typeof args.app === "string" ? args.app : "";
-  if (name === "" && APPS.length === 1) return APPS[0]!;
-  return appNamed(name) ?? refuse(`there's no Media editor called "${name.slice(0, 40)}": use ${APPS.map((a) => a.panel).join(" or ")}`);
+/** The editor a call names. With none named: the only one among `among` whose panel is open; with none open, the only one there is. */
+function appOf(d: ToolDeps, args: Record<string, unknown>, among: readonly MediaApp[] = APPS): MediaApp {
+  const name = typeof args.app === "string" ? args.app.trim() : "";
+  if (name !== "") return appNamed(name) ?? refuse(`there's no Media editor called "${name.slice(0, 40)}": use ${PANELS}`);
+  if (among.length === 1) return among[0]!;
+  const open = among.filter((a) => d.frames.list(a.id).length > 0);
+  if (open.length === 1) return open[0]!;
+  if (open.length === 0) return refuse(`no Media panel is open. Ask the person to open one (${among.map((a) => a.title).join(" or ")}), or name the editor with app: ${among.map((a) => a.panel).join(" or ")}.`);
+  return refuse(`the ${open.map((a) => a.title).join(" and ")} panels are both open: say which with app: ${open.map((a) => a.panel).join(" or ")}.`);
 }
 
 const button = (app: MediaApp) => `its "${app.title}" button in the session's bar`;
@@ -90,7 +96,9 @@ async function readyFrame(d: ToolDeps, app: MediaApp): Promise<Frame> {
   if (frame === undefined) return refuse(`the ${app.title} panel isn't open. Ask the person to open it (${button(app)}).`);
   const s = frame.state;
   if (s === undefined || s.fetched !== "ready") {
-    return refuse(s?.fetched === "fetching" ? `${app.title}'s editor is still downloading; try again in a moment.` : `${app.title}'s editor isn't downloaded yet. Ask the person to press "Get the editor" in the ${app.title} panel.`);
+    if (s?.fetched === "fetching") return refuse(`${app.title}'s editor is still downloading; try again in a moment.`);
+    if (s?.fetched === "checking") return refuse(`${app.title} is still checking whether its editor is downloaded; try again in a moment.`);
+    return refuse(`${app.title}'s editor isn't downloaded yet. Ask the person to press "Get the editor" in the ${app.title} panel.`);
   }
   if (!s.ready) return refuse(`${app.title}'s editor is still starting; try again in a moment.`);
   if (s.hidden) return refuse(`the ${app.title} panel is open but not showing, and its editor answers only while it shows. Ask the person to bring it into view (${button(app)}).`);
@@ -118,34 +126,36 @@ export async function runTool(d: ToolDeps, name: string, raw: unknown): Promise<
     switch (name) {
       case "MediaStatus":
       {
-        const all = (await status(d)) as Record<string, any>;
+        const only = typeof args.app === "string" && args.app.trim() !== "" ? appNamed(args.app) ?? refuse(`there's no Media editor called "${args.app.slice(0, 40)}": use ${PANELS}`) : undefined;
+        const all = (await status(d, only)) as Record<string, any>;
         const part = args.part;
-        if (part === "exports") return text(json(all.exports));
+        const shown = APPS.filter((a) => only === undefined || a.id === only.id);
+        if (part === "exports") return text(json(only !== undefined ? all.exports[only.panel] : all.exports));
         if (part === "lastProjectMedia") return text(json(all.lastProjectMedia ?? null));
-        if (part === "panels") return text(json(Object.fromEntries(APPS.map((a) => [a.panel, all[a.panel]?.panels ?? []]))));
+        if (part === "panels") return text(json(Object.fromEntries(shown.map((a) => [a.panel, all[a.panel]?.panels ?? []]))));
         return text(json(all));
       }
       case "MediaOpen":
         return text(await open(d, args));
       case "MediaCommands": {
-        const app = appOf(args);
+        const app = appOf(d, args);
         const list = commandList(result(await relay(d, await readyFrame(d, app), { op: "call", method: "commands", args: [] })));
         const q = typeof args.search === "string" ? args.search.trim().toLowerCase() : "";
         const found = q === "" ? list : list.filter((c) => JSON.stringify(c).toLowerCase().includes(q));
         return text(`${found.length} of ${list.length} commands${q !== "" ? ` matching "${q}"` : ""}:\n${json(found)}`);
       }
       case "MediaInspect": {
-        const app = appOf(args);
+        const app = appOf(d, args);
         const what = args.what === "ui" || args.what === "sequence" || args.what === "files" || args.what === "clips" || args.what === "exports" || args.what === "media" || args.what === "beside" || args.what === "head" ? args.what : "project";
         return text(json(result(await relay(d, await readyFrame(d, app), { op: "call", method: "inspect", args: [what, args.path] }))));
       }
       case "MediaExecute": {
-        const app = appOf(args);
+        const app = appOf(d, args);
         if (typeof args.command !== "string" || args.command === "") refuse("MediaExecute needs a command (see MediaCommands)");
         return text(json(result(await relay(d, await readyFrame(d, app), { op: "call", method: "execute", args: [args.command, args.params ?? {}] }))));
       }
       case "MediaScreenshot": {
-        const app = appOf(args);
+        const app = appOf(d, args);
         const frame = await readyFrame(d, app);
         const shot = result(await relay(d, frame, { op: "call", method: "screenshot", args: [{}] })) as { data?: unknown; base64?: unknown; pngBase64?: unknown } | null;
         const pic = typeof shot?.data === "string" ? shot.data : typeof shot?.pngBase64 === "string" ? shot.pngBase64 : typeof shot?.base64 === "string" ? shot.base64 : undefined;
@@ -185,9 +195,10 @@ async function askedName(d: ToolDeps, f: Frame): Promise<string | null> {
   return null;
 }
 
-export async function status(d: ToolDeps): Promise<unknown> {
+export async function status(d: ToolDeps, only?: MediaApp): Promise<unknown> {
   const out: Record<string, unknown> = {};
-  for (const app of APPS) {
+  const exportsOut: Record<string, unknown> = {};
+  for (const app of APPS.filter((a) => only === undefined || a.id === only.id)) {
     const fetched = await d.downloads.status(app.id).then((s) => s.state, (e) => `unknown (${message(e)})`);
     const p = d.frames.pending(app.id);
     out[app.panel] = {
@@ -204,8 +215,9 @@ export async function status(d: ToolDeps): Promise<unknown> {
       }))),
       ...(p !== undefined ? { waitingToOpen: p.path ?? p.name } : {}),
     };
+    exportsOut[app.panel] = { offered: exportsOf(app).map((e) => ({ format: e.id, extension: e.ext })), note: REFUSALS[app.id] };
   }
-  out.exports = { offered: EXPORTS.map((e) => ({ format: e.id, extension: e.ext })), note: MP4_REFUSAL };
+  out.exports = exportsOut;
   const log = d.frames.lastMediaLog();
   if (log !== undefined) out.lastProjectMedia = { project: log.project, read: log.read, refused: log.refused };
   return out;
@@ -213,7 +225,11 @@ export async function status(d: ToolDeps): Promise<unknown> {
 
 async function open(d: ToolDeps, args: Record<string, unknown>): Promise<string> {
   const path = typeof args.path === "string" ? args.path : refuse("MediaOpen needs a path");
-  const app = typeof args.app === "string" && args.app !== "" ? appOf(args) : appForFile(path) ?? refuse(`${baseName(path)}: no Media editor takes .${extOf(path) || "(no extension)"} files`);
+  // The editor that takes the file; among several that do (a still, a clip), the one whose panel is open.
+  const named = typeof args.app === "string" && args.app !== "";
+  const takers = APPS.filter((a) => kindOf(a, path) !== undefined);
+  if (!named && takers.length === 0) refuse(`${baseName(path)}: no Media editor takes .${extOf(path) || "(no extension)"} files`);
+  const app = named ? appOf(d, args) : takers.find((a) => d.frames.list(a.id).length > 0) ?? takers[0]!;
   const kind = kindOf(app, path) ?? refuse(`${app.title} doesn't open .${extOf(path) || "(no extension)"} files`);
   const bytes = await readWhole(d.files, path);
   const frame = await d.frames.choose(app.id);
@@ -247,7 +263,7 @@ export function readOnlyReason(app: MediaApp, frame: Frame, path: string): strin
 }
 
 async function save(d: ToolDeps, args: Record<string, unknown>): Promise<string> {
-  const app = appOf(args);
+  const app = appOf(d, args);
   const frame = await readyFrame(d, app);
   const path = typeof args.path === "string" && args.path !== "" ? args.path : undefined;
   const target = frame.state?.target;
@@ -255,7 +271,7 @@ async function save(d: ToolDeps, args: Record<string, unknown>): Promise<string>
   const own = path !== undefined && target !== undefined && samePath(path, target);
   if (path === undefined || (own && app.inPlace.includes(extOf(path)))) {
     const answer = (await relay(d, frame, { op: "save" }, d.saveTimeoutMs ?? SAVE_RELAY_MS)).msg as SaveAnswer;
-    if (answer?.saved === true) return `Saved ${answer.name} to ${answer.to}.`;
+    if (answer?.saved === true) return `Saved ${answer.name} to ${answer.to} (${app.title}).`;
     return refuse(`Not saved: ${answer?.reason ?? "the panel didn't say why"}`);
   }
   const f = copyFormat(app, path);
@@ -272,21 +288,29 @@ async function save(d: ToolDeps, args: Record<string, unknown>): Promise<string>
     return refuse(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
   }
   const after = target === undefined ? " The project has no file of its own yet: this is a copy." : " The open project keeps its own file.";
-  return `Saved ${baseName(path)} (${got.bytes!.length} bytes) at ${path}.${after}`;
+  return `Saved ${baseName(path)} (${got.bytes!.length} bytes) at ${path} (${app.title}).${after}`;
 }
 
 async function exportTo(d: ToolDeps, args: Record<string, unknown>): Promise<string> {
-  const app = appOf(args);
   const format = typeof args.format === "string" ? args.format : "";
-  const kind = exportKind(format);
-  if (kind === undefined) return refuse(isMp4Family(format) ? `${MP4_REFUSAL} Offered: ${exportNames().join(", ")}.` : `"${format.slice(0, 40)}" isn't an export offered here. Offered: ${exportNames().join(", ")}.`);
+  // With no editor named: the editors that offer this format; an MP4 family name is refused by the one whose panel is open.
+  if (isMp4Family(format) && !(typeof args.app === "string" && args.app.trim() !== "")) {
+    const open = APPS.filter((a) => d.frames.list(a.id).length > 0);
+    if (open.length === 1) return refuse(`${REFUSALS[open[0]!.id]} Offered: ${exportNamesOf(open[0]!).join(", ")}.`);
+    return refuse(APPS.map((a) => `${a.title}: ${REFUSALS[a.id]} Offered: ${exportNamesOf(a).join(", ")}.`).join(" "));
+  }
+  const offering = APPS.filter((a) => exportKindOf(a, format) !== undefined);
+  const app = appOf(d, args, offering.length > 0 ? offering : APPS);
+  const kind = exportKindOf(app, format);
+  if (kind === undefined) return refuse(isMp4Family(format) ? `${REFUSALS[app.id]} Offered: ${exportNamesOf(app).join(", ")}.` : `"${format.slice(0, 40)}" isn't an export ${app.title} offers. Offered: ${exportNamesOf(app).join(", ")}.`);
   const path = typeof args.path === "string" && args.path !== "" ? args.path : refuse("MediaExport needs a path");
   const bad = wrongExtension(kind, path);
   if (bad !== undefined) return refuse(bad);
   const frame = await readyFrame(d, app);
   const ro = readOnlyReason(app, frame, path);
   if (ro !== undefined) return refuse(ro);
-  const got = await relay(d, frame, { op: "export", format: kind.id }, d.saveTimeoutMs ?? SAVE_RELAY_MS);
+  const resolution = typeof args.resolution === "string" && ["full", "half", "third", "quarter"].includes(args.resolution) ? args.resolution : undefined;
+  const got = await relay(d, frame, { op: "export", format: kind.id, ...(resolution !== undefined && app.id === "effectcraft" ? { resolution } : {}) }, d.saveTimeoutMs ?? SAVE_RELAY_MS);
   if (got.bytes === undefined || got.bytes.length === 0) {
     const why = (got.msg as { reason?: unknown } | null)?.reason;
     return refuse(`the editor gave no ${kind.label} file${typeof why === "string" ? `: ${why}` : ""}`);
@@ -296,5 +320,5 @@ async function exportTo(d: ToolDeps, args: Record<string, unknown>): Promise<str
   } catch (e) {
     return refuse(`Not exported: ${e instanceof Error ? e.message : String(e)}`);
   }
-  return `Exported ${kind.label} to ${path} (${got.bytes!.length} bytes).`;
+  return `Exported ${kind.label} to ${path} (${got.bytes!.length} bytes, ${app.title}).`;
 }

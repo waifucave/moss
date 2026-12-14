@@ -1,5 +1,5 @@
 // The save rules, pure. Where a Save goes:
-//  - A project (.fcproj) opened from a path is saved in place, as a .fcproj (the editor's own format). A new project, one opened
+//  - A project (.fcproj, or Motion's .ecproj) opened from a path is saved in place, as its own format. A new project, one opened
 //    with Open… (read-only here) or a file that isn't a project goes to Save as….
 //  - Media files are read-only: a Save never writes one, and nothing here is a path to one.
 // And what a saved project records for its media: the editor keeps a loaded file at a virtual `/files/<name>`, and a project it
@@ -17,7 +17,7 @@ export const targetName = (t: Target): string => (t.kind === "path" ? baseName(t
 
 export type SavePlan =
   | { action: "write"; target: Target; format: string }
-  | { action: "save-as"; suggestedName: string; reason: string };
+  | { action: "save-as"; suggestedName: string; reason: string; /** The project can't be written over its own file (a footage project): only a copy is. */ guarded?: true };
 
 export function planSave(app: MediaApp, doc: DocInfo): SavePlan {
   const from = doc.target !== undefined ? targetName(doc.target) : doc.name || app.untitled;
@@ -30,6 +30,16 @@ export function planSave(app: MediaApp, doc: DocInfo): SavePlan {
   return { action: "write", target: t, format: ext };
 }
 
+/** The plan once the editor has handed over the bytes of a save in place: a project the editor can't keep whole (Motion's, when it records
+ *  footage: its browser build never relinks it) is never written over its own file, whether the bytes about to be written hold footage or
+ *  the project was opened with it. The reason is the one sentence the person and the bot are told. */
+export function guardPlan(app: MediaApp, plan: SavePlan, bytes: Uint8Array, openedWithFootage = false): SavePlan {
+  const g = app.saveGuard;
+  if (plan.action !== "write" || g === undefined) return plan;
+  if (!openedWithFootage && !g.recordsFootage(bytes)) return plan;
+  return { action: "save-as", suggestedName: withExt(targetName(plan.target), app.copies[0]!), reason: g.sentence, guarded: true };
+}
+
 /** The format a Save as… or a copy writes for the name chosen, or why that name can't be used. */
 export function copyFormat(app: MediaApp, path: string): { format: string } | { refused: string } {
   const ext = extOf(path);
@@ -39,6 +49,13 @@ export function copyFormat(app: MediaApp, path: string): { format: string } | { 
 
 /** Whether these bytes look like the format. */
 export function looksLike(format: string, bytes: Uint8Array): boolean {
+  if (format === "ecproj") {
+    // The editor's own project file: one JSON object (its top-level keys are `schema`, `settings`, `items`, …: there is no `format` key).
+    const head = new TextDecoder().decode(bytes.subarray(0, 8192));
+    return /^\s*\{/.test(head) && (head.includes('"schema"') || head.includes('"items"'));
+  }
+  if (format === "gif") return bytes.length > 6 && String.fromCharCode(...bytes.subarray(0, 4)) === "GIF8";
+  if (format === "webm") return bytes.length > 4 && bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3;
   if (format === "fcproj") return /^\s*\{/.test(new TextDecoder().decode(bytes.subarray(0, 64))) && new TextDecoder().decode(bytes.subarray(0, 400)).includes("filmcraft.project");
   return bytes.length > 0;
 }
