@@ -5886,8 +5886,13 @@ async function computersRun(): Promise<void> {
     // ── the key rows (keys-sync-step.ts): after every other row of the unit, since the first restarts Beta on plugins, the second
     // restarts Alpha's engine and the last one unpairs Beta. Settings' data is each engine's `plugin.auth.list`; `c` and `betaApp`
     // are read at each call, so a reconnect is seen. ──
+    // An engine these rows stopped and could not start again (Beta in `prepareBeta`, Alpha in `plantSignIn`): every row after reads
+    // and writes through the doors below, and each says this first failure at once instead of its own connection error.
+    let engineLost: string | undefined;
+    const lost = (): void => { if (engineLost !== undefined) fail(`an earlier key row left an engine down: ${engineLost}`); };
     const keysDeps: KeysDeps = {
       auth: async (who, pluginId) => {
+        lost();
         const client = () => (who === "Alpha" ? c : betaApp);
         // A plugin's sign-ins aren't served until its registry has opened (the start's flake: "is not served yet").
         return (await until(`${who}'s plugin.auth.list of ${pluginId}`, 90_000, async () => {
@@ -5897,27 +5902,34 @@ async function computersRun(): Promise<void> {
           }
         }, 500)).auth;
       },
-      signInKey: async (id, index, key) => (await c.request<{ state: string }>("plugin.auth.signIn", { id, index, key }, 30_000)).state,
+      signInKey: async (id, index, key) => { lost(); return (await c.request<{ state: string }>("plugin.auth.signIn", { id, index, key }, 30_000)).state; },
       // A source Beta has no bundled plugins (the run built them into Alpha's home alone): it is given a copy of that stage, its
       // settings point at the run's fake provider (`providers` never syncs), and it starts again on them.
       prepareBeta: async () => {
+        lost();
         const stage = join(home, "run", "dev-bundled");
         if (!existsSync(join(stage, "plugins"))) fail("Alpha's home holds no staged dev bundled plugins to give Beta");
-        if (alive(betaProc)) {
-          betaProc.kill("SIGTERM");
-          await until("Beta's engine to stop", 30_000, () => (alive(betaProc) ? undefined : true));
+        try {
+          if (alive(betaProc)) {
+            betaProc.kill("SIGTERM");
+            await until("Beta's engine to stop", 30_000, () => (alive(betaProc) ? undefined : true));
+          }
+          rmSync(join(betaHome, "run", "dev-bundled"), { recursive: true, force: true });
+          cpSync(stage, join(betaHome, "run", "dev-bundled"), { recursive: true, verbatimSymlinks: true });
+          const file = join(betaHome, "settings.json");
+          writeFileSync(file, settingsWithFake(existsSync(file) ? readFileSync(file, "utf8") : undefined, fake!.url), { mode: 0o600 });
+          await betaRunning();
+        } catch (err) {
+          engineLost = `Beta was stopped to be given the plugins and did not come back (${why(err).slice(0, 300)})`;
+          throw err;
         }
-        rmSync(join(betaHome, "run", "dev-bundled"), { recursive: true, force: true });
-        cpSync(stage, join(betaHome, "run", "dev-bundled"), { recursive: true });
-        const file = join(betaHome, "settings.json");
-        writeFileSync(file, settingsWithFake(existsSync(file) ? readFileSync(file, "utf8") : undefined, fake!.url), { mode: 0o600 });
-        await betaRunning();
       },
       until, fail,
     };
     /** The dummy sign-in written where `moss login` writes it, with Alpha's engine stopped (keys-sync-plant.ts), then Alpha started
      *  again on its home (whatever the write did) and the run connected to it as the restart row does. */
     const plantSignIn = async (): Promise<void> => {
+      lost();
       alpha.proc.kill("SIGTERM");
       await until("Alpha's engine to stop", 30_000, () => (alive(alpha.proc) ? undefined : true));
       let problem: string | undefined;
@@ -5925,13 +5937,18 @@ async function computersRun(): Promise<void> {
         const planted = spawnSync(process.execPath, [join(import.meta.dir, "keys-sync-plant.ts")], { cwd: REPO, env: baseEnv(), encoding: "utf8", timeout: 120_000 });
         if (planted.status !== 0 || (planted.stdout ?? "").trim() !== "planted") problem = `the dummy sign-in wasn't written to Alpha's store (exit ${planted.status}): ${(planted.stderr ?? "").trim().split("\n").slice(-3).join(" | ").slice(0, 400)}`;
       } finally {
-        alpha = await startAlpha();
-        c = (await appDriver(appRelease)).client;
-        ta = await terminal(home);
-        await until("Beta online on Alpha again", 120_000, async () => {
-          const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
-          return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
-        }).catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
+        try {
+          alpha = await startAlpha();
+          c = (await appDriver(appRelease)).client;
+          ta = await terminal(home);
+          await until("Beta online on Alpha again", 120_000, async () => {
+            const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
+            return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
+          }).catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
+        } catch (err) {
+          engineLost = `Alpha was stopped to plant the sign-in and did not come back online with Beta (${why(err).slice(0, 300)})${problem === undefined ? "" : `; the plant itself also failed: ${problem.slice(0, 200)}`}`;
+          throw err;
+        }
       }
       if (problem !== undefined) fail(problem);
     };
@@ -5945,11 +5962,15 @@ async function computersRun(): Promise<void> {
       await approve(c, card);
       return "its card answered";
     };
-    /** Beta's own notices, read the way MOSS's window reads them (the person's window alone may). */
+    /** Beta's own notices, read the way MOSS's window reads them (the person's window alone may). The connection is opened once,
+     *  at the first read, and kept: the row reads until the notice is there. */
+    let betaWindow: MossClient | undefined;
     const betaNotices = async (): Promise<{ kind: string }[]> => {
-      const w = (await hello(coreEndpoint(betaHome), "app", tokenOf(betaHome, "app.token"), "MOSS acceptance", MOSS_PROTOCOL_VERSION, { ...appRelease, surface: "moss" })).client;
-      opened.push(w);
-      return (await w.request<{ notices: { kind: string }[] }>("notices.list", {})).notices;
+      if (betaWindow === undefined) {
+        betaWindow = (await hello(coreEndpoint(betaHome), "app", tokenOf(betaHome, "app.token"), "MOSS acceptance", MOSS_PROTOCOL_VERSION, { ...appRelease, surface: "moss" })).client;
+        opened.push(betaWindow);
+      }
+      return (await betaWindow.request<{ notices: { kind: string }[] }>("notices.list", {})).notices;
     };
     await step(KEYS_ARRIVE_STEP, () => keysArriveStep(keysDeps));
     await step(KEYS_SIGN_IN_STEP, () => keysSignInStep(keysDeps, plantSignIn));

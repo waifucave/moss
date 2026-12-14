@@ -129,6 +129,14 @@ test("the revoke row prints true before and false after, asks for the notice's k
   expect(detail).toContain(`${KEYS_REVOKED_NOTICE_KIND} notice: true`);
   expect(detail).toContain("(not judged here): true");
 
+  // The notice is added after the removals: a read that finds none yet is followed by another, not a failure.
+  const late = held();
+  let reads = 0;
+  await keysRevokeStep(late.d, removing(late.w), async () => (++reads < 3 ? [] : [{ kind: KEYS_REVOKED_NOTICE_KIND }]));
+  expect(reads).toBe(3);
+  const never = held();
+  await expect(keysRevokeStep(never.d, removing(never.w), async () => [{ kind: "key-sync-conflict" }])).rejects.toThrow("kinds: key-sync-conflict");
+
   const stays = held();
   await expect(keysRevokeStep(stays.d, async () => "its card answered", async () => [{ kind: KEYS_REVOKED_NOTICE_KIND }])).rejects.toThrow("Beta's copies of Alpha's keys to be removed");
   const noNotice = held();

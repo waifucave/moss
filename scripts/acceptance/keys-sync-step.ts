@@ -69,6 +69,8 @@ const word = (b: boolean): string => (b ? "true" : "false");
 const ARRIVE_MS = 90_000;
 /** How long Beta is given, after Alpha revokes it, to learn of it and remove its copies. */
 const REMOVED_MS = 120_000;
+/** How long Beta's notice is given to appear once its keys are gone (it is added right after the removals). */
+const NOTICE_MS = 30_000;
 
 /** What is wrong with the row of a copy that arrived on Beta, or undefined: on Beta it says it is from Alpha; on Alpha, the
  *  computer it was set on, it names no other computer. */
@@ -93,7 +95,7 @@ async function entries(d: KeysDeps, pluginId: string, method: string): Promise<{
   return { alpha, beta };
 }
 
-/** Row 1: Beta is given Alpha's plugins and restarted (a source Beta has none, so it can't show a Settings row), then a dummy API
+/** The arrive row: Beta is given Alpha's plugins and restarted (a source Beta has none, so it can't show a Settings row), then a dummy API
  *  key signed in on Alpha is on Beta, from Alpha. False before on each, true after. */
 export async function keysArriveStep(d: KeysDeps): Promise<string> {
   const p = KEYS_API_PLUGIN;
@@ -110,7 +112,7 @@ export async function keysArriveStep(d: KeysDeps): Promise<string> {
   return `the Groq API key: before it was signed in, on Alpha ${word(before.alpha)} and on Beta ${word(before.beta)}; after it, on Alpha ${word(stored(after.alpha))} (no other computer named) and on Beta ${word(stored(after.beta))}, and Beta's Settings row says it is from Alpha: ${word(after.beta.from?.computer === "Alpha")} (Beta ran on Alpha's plugins, its settings at the run's fake provider)`;
 }
 
-/** Row 2: a dummy sign-in in Alpha's store (`plant` stops Alpha's engine, writes it, starts the engine again and reconnects the
+/** The sign-in row: a dummy sign-in in Alpha's store (`plant` stops Alpha's engine, writes it, starts the engine again and reconnects the
  *  run to it) is on Beta, from Alpha. False before on each, true after. Its expiry is the year 2100 and Alpha is the computer
  *  that renews it, so nothing renews it, and the revoke after it has none of Beta's to take over. */
 export async function keysSignInStep(d: KeysDeps, plant: () => Promise<void>): Promise<string> {
@@ -128,7 +130,7 @@ export async function keysSignInStep(d: KeysDeps, plant: () => Promise<void>): P
   return `the Codex sign-in: before the dummy was written, on Alpha ${word(before.alpha)} and on Beta ${word(before.beta)}; after Alpha's engine started on it, on Alpha ${word(stored(after.alpha))} (no other computer named) and on Beta ${word(stored(after.beta))}, and Beta's Settings row says it is from Alpha: ${word(after.beta.from?.computer === "Alpha")}; Beta's row names Alpha as the computer that renews it: ${word(renewer === "Alpha")}`;
 }
 
-/** Row 3, the unit's last: Alpha revokes Beta; Beta's copies of the keys Alpha wrote are gone when it learns of it, and it holds
+/** The revoke row, the unit's last: Alpha revokes Beta; Beta's copies of the keys Alpha wrote are gone when it learns of it, and it holds
  *  a notice of the kind `keys-removed-revoked`. `revoke` does the revoking (the card answered); `notices` reads Beta's own. */
 export async function keysRevokeStep(d: KeysDeps, revoke: () => Promise<string>, notices: () => Promise<{ kind: string }[]>): Promise<string> {
   const keys = [KEYS_API_PLUGIN, KEYS_ANTHROPIC_PLUGIN] as const;
@@ -142,8 +144,13 @@ export async function keysRevokeStep(d: KeysDeps, revoke: () => Promise<string>,
     return keys.every((k) => now[k] === false) ? true : undefined;
   }, 1_000);
   const after = await onBeta();
-  const kinds = (await notices()).map((n) => n.kind);
-  if (!kinds.includes(KEYS_REVOKED_NOTICE_KIND)) d.fail(`Beta's keys were removed, but its notices hold no ${KEYS_REVOKED_NOTICE_KIND} notice (its notices' kinds: ${kinds.join(", ") || "none"})`);
+  // The notice is added AFTER the removal loop (sync/keys.ts `revokedBy`), so it can come a moment after the keys are gone:
+  // read until it is there, and say the kinds seen when it never comes.
+  let kinds: string[] = [];
+  await d.until(`Beta's ${KEYS_REVOKED_NOTICE_KIND} notice`, NOTICE_MS, async () => {
+    kinds = (await notices()).map((n) => n.kind);
+    return kinds.includes(KEYS_REVOKED_NOTICE_KIND) ? true : undefined;
+  }, 1_000).catch((e: unknown) => d.fail(`Beta's keys were removed, but its notices hold no ${KEYS_REVOKED_NOTICE_KIND} notice (its notices' kinds: ${kinds.join(", ") || "none"}): ${e instanceof Error ? e.message.slice(0, 200) : "not within the time"}`));
   const codex = stored(entryOf(await d.auth("Beta", KEYS_SIGN_IN_PLUGIN), "oauth-pkce"));
   return `Alpha revoked Beta (${how}); on Beta before: ${names(before)}; after Beta learned of it: ${names(after)}; Beta holds a ${KEYS_REVOKED_NOTICE_KIND} notice: true; Beta's copy of the Codex sign-in, which the key sync leaves to the sign-in sync (not judged here): ${word(codex)}`;
 }

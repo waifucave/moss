@@ -6,6 +6,8 @@
 // keychain), and starts the engine again: its first look at the store finds the sign-in and offers it to Beta, as it finds
 // one `moss login` wrote. The store is the engine's own (`daemonSecretStore`, the same call and service the daemon makes).
 //
+// It is run only by the acceptance run, with the run's environment (see the guard below for exactly what it checks).
+//
 // Nothing here is a secret, and nothing here reaches a network: the tokens say so, and the expiry is the year 2100, so no
 // computer ever finds the token due for a renewal (the refresher renews only a token near its expiry). Prints `planted` when
 // the sign-in reads back as written, and never a value.
@@ -27,11 +29,15 @@ export function dummySignInMaterial(): { kind: "oauth"; accessToken: string; ref
 }
 
 if (import.meta.main) {
-  // The same refusal as the acceptance daemon's (daemon.ts): only on a temp home and a throwaway keychain, never the person's own.
+  // This guard only checks that the run's variables are there: MOSS_HOME and MOSS_KEYCHAIN_SERVICE are set (not empty), and on a
+  // Mac MOSS_TEST_KEYCHAIN too. It does not look at what they hold. The isolation itself is the engine's own: MOSS_KEYCHAIN_SERVICE
+  // and MOSS_TEST_KEYCHAIN put this process "under a test" (`underTest()`, auth/test-isolation.ts), and `osSecretsBackend`
+  // (auth/secret-store.ts) then takes only an isolated store: on a Mac the pinned test keychain file (and it throws without
+  // one), on Linux the private Secret Service, on Windows a throwaway test service; never the person's own store.
   const home = process.env.MOSS_HOME ?? "";
   const service = process.env.MOSS_KEYCHAIN_SERVICE ?? "";
   if (home === "" || service === "" || (process.platform === "darwin" && (process.env.MOSS_TEST_KEYCHAIN ?? "") === "")) {
-    console.error("keys-sync-plant: refusing to run without the run's temp MOSS_HOME, its test keychain service and (a Mac) its throwaway keychain file");
+    console.error("keys-sync-plant: MOSS_HOME, MOSS_KEYCHAIN_SERVICE (and, on a Mac, MOSS_TEST_KEYCHAIN) are not all set: this script is run by the acceptance run, with its environment");
     process.exit(2);
   }
   const { daemonSecretStore } = await import("../../packages/core/src/auth/secret-store");
