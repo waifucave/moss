@@ -160,3 +160,75 @@ test("a plugin that declares spawns: the validator reports them, refuses a name 
   expect(plain.top.outside.spawns).toEqual([]);
   expect(describeOk(plain.top).some((l) => l.includes("its process"))).toBe(false);
 });
+
+// One tool named as a program, a spawn (or a server) and a download is one line on the OK card, not three.
+const toolDl = { ...server, title: "Baguette", size: 14_336_000 };
+const okOf = async (outside: Record<string, unknown>, downloads: Record<string, unknown>, platform?: string) => {
+  const r = await validateTree(only(editor(outside, downloads)), { folderName: "editor" });
+  expect(errorCodes(r)).toEqual([]);
+  return describeOk(r.top, platform === undefined ? {} : { platform });
+};
+const naming = (lines: string[], needle: string) => lines.filter((l) => l.includes(needle));
+
+test("a download program listed, spawned and downloaded is ONE line carrying every fact", async () => {
+  const outside = { programs: ["download:tools/bin/baguette"], spawns: [{ name: "stream", program: "download:tools/bin/baguette" }] };
+  // Before the merge: the program line, the spawn line and the download line each named it.
+  const ok = await okOf(outside, { tools: toolDl });
+  const lines = naming(ok, "baguette").concat(naming(ok, "Baguette"));
+  expect(new Set(lines).size).toBe(1);
+  const line = lines[0]!;
+  expect(line).toBe(
+    'Careful: it downloads "Baguette" (about 14 MB) from github.com when it first needs it, checked against the hash in its manifest, and runs bin/baguette from it outside MOSS\'s sandbox, with whatever arguments it chooses and your own access (your sign-ins, your Keychain, your files and your network). It keeps it running as its process "stream" and talks to it through its input and output.',
+  );
+  for (const fact of ["outside MOSS's sandbox", "your sign-ins, your Keychain, your files and your network", "whatever arguments it chooses", "keeps it running", "input and output", "about 14 MB", "github.com", "checked against the hash"]) expect(line).toContain(fact);
+  expect(ok.filter((l) => l.startsWith("It runs this program") || l.startsWith("Careful:") || l.startsWith("It downloads"))).toHaveLength(1);
+  // A download for another platform isn't named at all by the merge; the program's own line stays as today's.
+  const other = await okOf(outside, { tools: { ...toolDl, platform: "windows-x64" } }, "darwin-arm64");
+  expect(naming(other, "Baguette")).toEqual([]);
+  expect(other.filter((l) => l.startsWith("It runs this program"))).toHaveLength(1);
+});
+
+test("a server whose program is also listed is merged the same way and keeps its panel line", async () => {
+  const ok = await okOf({ programs: ["download:tools/bin/web"], servers: [{ name: "web", program: "download:tools/bin/web" }] }, { tools: toolDl });
+  const lines = ok.filter((l) => l.includes("bin/web"));
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toStartWith("Careful: it downloads");
+  expect(lines[0]).toContain('keeps it running as its server "web" on this computer');
+  expect(lines[0]).toContain("whatever arguments it chooses");
+  expect(ok).toContain("Its panel shows pages its own servers serve on this computer.");
+  expect(naming(ok, "Baguette")).toHaveLength(1);
+});
+
+test("two different programs still give two lines; an unlisted spawn and its download keep today's lines", async () => {
+  const two = await okOf({ programs: ["git"], spawns: [{ name: "stream", program: "download:tools/bin/baguette" }] }, { tools: toolDl });
+  expect(two.filter((l) => l.startsWith("It runs this program"))).toHaveLength(1);
+  expect(two.filter((l) => l.startsWith("Careful:") && l.includes("its process \"stream\""))).toHaveLength(1);
+  const solo = await okOf({ spawns: [{ name: "stream", program: "download:tools/bin/baguette" }] }, { tools: toolDl });
+  expect(solo).toContain("Careful: it runs a program as you, outside MOSS's sandbox, and keeps it running, talking to it through its input and output: bin/baguette from its download tools (its process \"stream\"). It has your own access: your files, your network and your sign-ins.");
+  expect(solo).toContain('It downloads "Baguette" (about 14 MB) from github.com when it first needs it, checked against the hash in its manifest.');
+  // A download nothing runs keeps its own line beside a merged one.
+  const extra = await okOf({ programs: ["download:tools/bin/baguette"], spawns: [{ name: "stream", program: "download:tools/bin/baguette" }] }, { tools: toolDl, data: { ...server, title: "Models", size: 2_000_000 } });
+  expect(naming(extra, "Models")).toHaveLength(1);
+  expect(naming(extra, "Baguette")).toHaveLength(1);
+});
+
+test("one program with two spawns, or a spawn and a server, is one merged line with a sentence for each entry", async () => {
+  const prog = "download:tools/bin/baguette";
+  const count = (ok: string[]) => ok.filter((l) => l.includes("baguette") || l.includes("Baguette"));
+  const twoSpawns = await okOf({ programs: [prog], spawns: [{ name: "one", program: prog }, { name: "two", program: prog }] }, { tools: toolDl });
+  expect(count(twoSpawns)).toHaveLength(1);
+  const a = count(twoSpawns)[0]!;
+  expect(a).toStartWith('Careful: it downloads "Baguette" (about 14 MB) from github.com');
+  expect(a.match(/It keeps it running as its process/g)).toHaveLength(2);
+  expect(a).toContain('its process "one" and talks');
+  expect(a).toContain('its process "two" and talks');
+  // The download line is gone only because this line names it.
+  expect(twoSpawns.some((l) => l.startsWith("It downloads"))).toBe(false);
+  const both = await okOf({ programs: [prog], spawns: [{ name: "stream", program: prog }], servers: [{ name: "web", program: prog }] }, { tools: toolDl });
+  expect(count(both)).toHaveLength(1);
+  const b = count(both)[0]!;
+  expect(b).toContain('It keeps it running as its process "stream" and talks to it through its input and output.');
+  expect(b).toContain('It keeps it running as its server "web" on this computer.');
+  expect(both.some((l) => l.startsWith("It downloads"))).toBe(false);
+  expect(both.filter((l) => l.includes("Its panel shows"))).toHaveLength(1);
+});

@@ -293,6 +293,8 @@ folders of the user's it reads, in its manifest (a top-level plugin, with `proce
   outside MOSS's sandbox, with whatever arguments it chooses and your own access (…): codex." and "It reads these
   folders of yours outside its sandbox: ~/.codex.". A change to either list asks for the OK again, a narrowing too,
   and your process starts again with the new fence.
+  A program that is also a spawn's or a server's program and a file of one of your downloads is named once, in one line
+  that also says the download and that it is kept running, not three times.
 - A plugin that names a program has no tool that skips the card: its `readOnly`, `contained`, `webSearch` and
   `webFetch` lists don't hold, and its card says its tools still ask (a tool is your code, which could run the
   program with what a bot hands it).

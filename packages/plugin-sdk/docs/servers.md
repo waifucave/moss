@@ -102,7 +102,7 @@ token and no network grant are involved: the engine carries the bytes.
 
 `name` is named as a server's and is unique across `servers` and `spawns` (one `outside.stop(name)` covers both); `program`
 is named exactly as a server's is. At most four spawns. The OK card says the plugin runs a program as you, outside MOSS's
-sandbox, keeps it running and talks to it through its input and output; a change to the list asks again.
+sandbox, keeps it running and talks to it through its input and output; a change to the list asks again. When the same program is also listed in `host.outside.programs` and is a file of one of the plugin's downloads, the card names it once, in one line that carries the download (what, how big, from which host, checked against its hash), the program running outside the sandbox with any arguments it chooses and your own access, and that it is kept running (and, for a spawn, talked to through its input and output); the spawn's, server's and download's own lines are then not repeated.
 
 ```ts
 const p = await api.outside.spawn("download:tools/bin/framer", ["--fps", "18", "--out", "${downloadDir}/x"], { name: "frames" });
