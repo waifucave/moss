@@ -44,8 +44,9 @@ fun NoticesRow(model: NoticesModel, onOpen: () -> Unit) {
 fun NoticesScreen(model: NoticesModel, onBack: () -> Unit) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
-    // A notice that arrives while the list is open is seen at once too.
-    LaunchedEffect(model, model.unseen) { if (model.unseen > 0) model.openedList() }
+    // Opening the list marks everything seen; a notice that arrives while it is open (the count changes) is seen at once too.
+    // Keyed on the count, never on the unseen number: marking seen changes that, and must not cancel its own call.
+    LaunchedEffect(model, model.notices.size) { model.openedList() }
     Scaffold(
         containerColor = c.grouped,
         topBar = {

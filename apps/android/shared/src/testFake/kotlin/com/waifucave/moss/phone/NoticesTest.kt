@@ -6,6 +6,9 @@ import com.waifucave.moss.phone.client.SampleData
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.NoticesModel
 import java.io.File
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
@@ -76,6 +79,27 @@ class NoticesTest {
         val m = NoticesModel(FakeEngineClient(Scenario.idle))
         m.load()
         assertTrue(m.notices.isEmpty())
+    }
+
+    /** A client whose `noticesSeen` takes time: what the engine got is what finished. */
+    private class SlowSeen(val inner: FakeEngineClient) : com.waifucave.moss.phone.client.EngineClient by inner {
+        var finished = 0
+        override suspend fun noticesSeen(id: String?) { kotlinx.coroutines.delay(1_000); inner.noticesSeen(id); finished++ }
+    }
+
+    @Test fun theSeenCallFinishesEvenWhenTheScreenLeavesMeanwhile() = runTest {
+        val slow = SlowSeen(FakeEngineClient(Scenario.notices))
+        val m = NoticesModel(slow)
+        m.load()
+        val job = launch { m.openedList() }
+        runCurrent()
+        assertEquals(0, m.unseen)      // marked on the screen at once
+        assertEquals(0, slow.finished) // the engine has not got it yet
+        job.cancel()                   // the screen's effect is cancelled
+        advanceUntilIdle()
+        assertEquals(1, slow.finished)
+        println("NOTICES seen call finished after the effect was cancelled: finished=${slow.finished} engine=${slow.inner.noticeCalls}")
+        assertEquals(listOf("seen" to null), slow.inner.noticeCalls)
     }
 
     @Test fun openingTheListMarksAllSeenAndDismissSendsItsId() = runTest {

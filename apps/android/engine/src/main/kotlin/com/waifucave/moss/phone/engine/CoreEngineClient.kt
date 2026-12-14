@@ -242,9 +242,14 @@ class CoreEngineClient(
             for (b in conn.bots()) { val m = Typed.bot(b); remember(m); events.tryEmit(EngineEvent.BotChanged(m)) }
             for (s in conn.botSummaries()) events.tryEmit(EngineEvent.BotSummaryChanged(Typed.summary(s)))
             for (r in conn.sessions()) { val s = Typed.session(r); remember(s); events.tryEmit(EngineEvent.SessionChanged(s)) }
-            events.tryEmit(EngineEvent.NoticesListed(conn.notices().notices.map(Typed::notice)))
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             Log.w(tag, "re-reading after a connect failed: ${e.javaClass.simpleName}")
+        }
+        // Its own read: an earlier failure above must not skip it, nor its failure the lists above.
+        try {
+            events.tryEmit(EngineEvent.NoticesListed(c().notices().notices.map(Typed::notice)))
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            Log.w(tag, "re-reading the notices after a connect failed: ${e.javaClass.simpleName}")
         }
     }
 

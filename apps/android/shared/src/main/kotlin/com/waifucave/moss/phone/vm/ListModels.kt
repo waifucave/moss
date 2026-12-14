@@ -5,7 +5,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.*
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.produceIn
 
 /** Where the phone keeps which bots the person pinned (the engine has no such field, so it is the phone's own). */
@@ -207,7 +209,8 @@ class NoticesModel(private val client: EngineClient) {
     suspend fun openedList() {
         if (unseen == 0) return
         notices = notices.map { it.copy(seen = true) }
-        try { client.noticesSeen(null) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { /* the engine's list stays; the next read shows it */ }
+        // The engine must get it even when the screen leaves meanwhile.
+        try { withContext(NonCancellable) { client.noticesSeen(null) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { /* the engine's list stays; the next read shows it */ }
     }
 
     suspend fun dismiss(id: String) {
