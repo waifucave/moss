@@ -197,10 +197,27 @@ const IndexesSchema = z.object({
 });
 
 /** The file envelope: its body as written, and with a key, its write counter and the HMAC over both and its name. */
-interface Envelope {
+export interface Envelope {
   body: string;
   gen?: number;
   mac?: string;
+}
+
+/** The registry's own envelope tag: every file under `plugins-state/` is signed under it. */
+const REGISTRY_ENVELOPE_TAG = "clover/plugin-registry/1";
+
+/** The HMAC-SHA256 of one envelope: its tag (which kind of record it is), its file name, its write counter and its body.
+ *  Exported for the engine's other signed records, each under a tag of its own, so one kind is never read as another. */
+export function envelopeMac(macKey: Uint8Array, tag: string, name: string, gen: number, body: string): string {
+  return createHmac("sha256", macKey).update(`${tag}\0${name}\0${gen}\0${body}`).digest("hex");
+}
+
+/** Whether `env`'s MAC is the one `envelopeMac` gives for it (a constant-time compare). */
+export function envelopeMacMatches(macKey: Uint8Array, tag: string, name: string, env: Envelope): boolean {
+  if (typeof env.body !== "string" || typeof env.gen !== "number") return false;
+  const want = Buffer.from(envelopeMac(macKey, tag, name, env.gen, env.body), "hex");
+  const got = Buffer.from(typeof env.mac === "string" ? env.mac : "", "hex");
+  return got.length === want.length && timingSafeEqual(got, want);
 }
 
 /** The records on disk, under `<mossHome>/plugins-state/`. With `macKey` (32 bytes from the secret store) every file
@@ -224,8 +241,7 @@ export function fileRegistryStore(stateDir: string, opts: RegistryStoreOptions =
   const synced = join(stateDir, "synced.json");
   const counters: Record<string, number> = { ...(opts.counters ?? {}) };
   const nameOf = (file: string) => relative(stateDir, file).split(sep).join("/");
-  const mac = (name: string, gen: number, body: string) =>
-    createHmac("sha256", opts.macKey!).update(`clover/plugin-registry/1\0${name}\0${gen}\0${body}`).digest("hex");
+  const mac = (name: string, gen: number, body: string) => envelopeMac(opts.macKey!, REGISTRY_ENVELOPE_TAG, name, gen, body);
   const write = (file: string, value: unknown) => {
     const body = JSON.stringify(value);
     let env: Envelope = { body };
@@ -251,9 +267,7 @@ export function fileRegistryStore(stateDir: string, opts: RegistryStoreOptions =
       // counter adopted. No one without the key can write one ahead.
       const held = counters[name] ?? 0;
       if (typeof env.gen !== "number" || !Number.isSafeInteger(env.gen) || env.gen < 1 || env.gen < held) return bad();
-      const want = Buffer.from(mac(name, env.gen, env.body), "hex");
-      const got = Buffer.from(typeof env.mac === "string" ? env.mac : "", "hex");
-      if (got.length !== want.length || !timingSafeEqual(got, want)) return bad();
+      if (!envelopeMacMatches(opts.macKey, REGISTRY_ENVELOPE_TAG, name, env)) return bad();
       if (env.gen > held) {
         counters[name] = env.gen;
         opts.onCounters?.({ ...counters });

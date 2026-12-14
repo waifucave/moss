@@ -33,6 +33,14 @@ export function isBundledMoss(record: Pick<PluginRecord, "id" | "source">): bool
   return record.source === "bundled" && topPluginIdOf(record.id) === BUNDLED_ROOT_PLUGIN;
 }
 
+/** Where an entry's `catalog` path points, inside its plugin's folder; undefined when it leaves the folder. */
+export function catalogPathOf(record: Pick<PluginRecord, "folder">, catalog: string): string | undefined {
+  const folder = resolve(record.folder);
+  const path = resolve(folder, catalog);
+  const rel = relative(folder, path);
+  return rel.startsWith("..") || isAbsolute(rel) ? undefined : path;
+}
+
 /** Reads every active `models` entry and its catalog. `readFile` is a test seam. */
 export function readModelPlugins(registry: PluginRegistry, readFile: (path: string) => string = (p) => readFileSync(p, "utf8")): ReadModelPlugins {
   const entries: ReadModelEntry[] = [];
@@ -44,10 +52,8 @@ export function readModelPlugins(registry: PluginRegistry, readFile: (path: stri
     const entry = c.value as unknown as ModelEntry & { catalog: string | unknown[] };
     let catalog: unknown = entry.catalog;
     if (typeof entry.catalog === "string") {
-      const folder = resolve(record.folder);
-      const path = resolve(folder, entry.catalog);
-      const rel = relative(folder, path);
-      if (rel.startsWith("..") || isAbsolute(rel)) {
+      const path = catalogPathOf(record, entry.catalog);
+      if (path === undefined) {
         unreadable.push({ pluginId: c.pluginId, ref: c.ref, provider: entry.provider, code: "catalog-outside", message: "the catalog path leaves the plugin's folder" });
         continue;
       }
