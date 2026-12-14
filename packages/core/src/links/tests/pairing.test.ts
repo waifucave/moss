@@ -56,7 +56,7 @@ function gatedHandshake(c: HandshakeClient, gate: Gate): HandshakeClient {
   });
 }
 
-async function device(net: MemoryNetwork, name: string, opts: { hs?: FakeHandshake; rendezvous?: MemoryRendezvous; account?: string; kind?: "phone"; os?: "ios" | "android"; app?: "moss" | "code"; rewriteHello?: (device: Record<string, unknown>) => void; clockOffsetMs?: number; slowSet?: (ref: SecretRef) => Promise<void> | undefined; gate?: Gate; log?: (line: string) => void } = {}) {
+async function device(net: MemoryNetwork, name: string, opts: { hs?: FakeHandshake; rendezvous?: MemoryRendezvous; account?: string; kind?: "phone"; os?: "ios" | "android"; app?: "moss" | "code"; rewriteHello?: (device: Record<string, unknown>) => void; clockOffsetMs?: number; slowSet?: (ref: SecretRef) => Promise<void> | undefined; gate?: Gate; log?: (line: string) => void; onMerged?: (old: { id: string }, via: string) => void } = {}) {
   const store = opts.slowSet ? new SlowSecretStore(opts.slowSet) : new MemorySecretStore();
   const key = await DeviceKey.loadOrCreate(store);
   const registry = await FileDeviceRegistry.open({ home: mkdtempSync(join(tmpdir(), "moss-h-pair-")), key, clock, self: { name, os: opts.os ?? "macos", ...(opts.kind ? { kind: opts.kind } : {}), ...(opts.app ? { app: opts.app } : {}) } });
@@ -66,7 +66,7 @@ async function device(net: MemoryNetwork, name: string, opts: { hs?: FakeHandsha
   const devClock = opts.clockOffsetMs ? { ...clock, now: () => clock.now() + opts.clockOffsetMs!, monotonic: () => clock.monotonic(), setTimeout: clock.setTimeout.bind(clock), clearTimeout: clock.clearTimeout.bind(clock), status: () => clock.status() } : clock;
   const pairing = new PairingService({
     self: key, registry, wire, clock: devClock, store, selfTarget: () => ({ relay: "https://relay.test/" }), account: () => opts.account ?? null,
-    ...(handshake ? { handshake } : {}), ...(opts.rendezvous ? { rendezvous: opts.rendezvous } : {}), ...(opts.log ? { log: opts.log } : {}),
+    ...(handshake ? { handshake } : {}), ...(opts.rendezvous ? { rendezvous: opts.rendezvous } : {}), ...(opts.log ? { log: opts.log } : {}), ...(opts.onMerged ? { onMerged: opts.onMerged } : {}),
   });
   cleanup.push(() => pairing.close());
   return { name, store, key, registry, wire, pairing, client };
@@ -235,7 +235,9 @@ describe("pairing", () => {
     // Two groups first: the studio's (with the mini) and the laptop's (with the server).
     const a = await device(net, "Studio", { hs });
     const d = await device(net, "Mini", { hs });
-    const b = await device(net, "Laptop", { hs, gate: { method: "removeGroupMember", wait: () => { reached(); return held; } } });
+    // The merge's notice (the group keeper invites the old group's other computers to follow on it).
+    const merged: string[] = [];
+    const b = await device(net, "Laptop", { hs, gate: { method: "removeGroupMember", wait: () => { reached(); return held; } }, onMerged: (old) => merged.push(old.id) });
     const c = await device(net, "Server", { hs });
     await pairBoth(a, d);
     await pairBoth(b, c);
@@ -269,6 +271,8 @@ describe("pairing", () => {
     expect(await b.store.get(pairKeyRef(withStudio.pairId))).toBeNull();
     expect(await b.store.get(pairSecretRef(withStudio.pairId))).toBeNull();
     expect(b.registry.pairWith(c.key.id)).toBeDefined();
+    // No merge notice went out: the old group's other computers are never invited into a group this one let go.
+    expect(merged).toEqual([]);
   });
 
   // The store's writes wait on the disk while the engine serves requests, and the device is in the lists from the add on:

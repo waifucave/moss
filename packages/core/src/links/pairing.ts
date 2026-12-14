@@ -681,12 +681,13 @@ export class PairingService {
               id: p.group!, joinedAt: this.#o.clock.now(), ownKey: mine, members: {},
               ...(joined ? {} : { pendingJoin: { ...join, via: peer.record.id } }),
             });
-            if (old) this.#o.onMerged?.(old, peer.record.id);
           }
           // The host's key is bound here only once the service took the join it admitted (I's review): otherwise the
           // possession-proved `link.group.info` binds it later. Never for a device removed meanwhile: the join is undone the
           // same way (the old group was left already, and stays left).
           if (this.#revokedNow(p)) await this.#undoJoin(p, joined, mine, joinWritten);
+          // The old group's computers are asked to follow only into a merge that stands (a moved group was joined).
+          if (old && joined) this.#o.onMerged?.(old, peer.record.id);
           if (joined) this.#o.registry.addGroupMember(peer.record.id, peerGroupKey);
         } else {
           if (this.#revokedNow(p)) await this.#endAsRevoked(p, []);
@@ -727,9 +728,10 @@ export class PairingService {
    *  go, nothing more is recorded or bound for it, it is never marked paired, and the caller is refused (always throws). */
   async #endAsRevoked(p: Pending, written: readonly SecretRef[]): Promise<never> {
     for (const ref of written) await this.#o.store.delete(ref).catch(() => false);
-    this.#fail(p, "the device was removed while its pairing was being written down");
+    const why = "the device was removed while its pairing was being written down";
+    this.#fail(p, why);
     p.conn?.close(CLOSE_NORMAL, "revoked");
-    throw new ContractError("refused", p.error!);
+    throw new ContractError("refused", p.error ?? why);
   }
 
   /** The founder creates a new group at the service before it admits the other device. */
