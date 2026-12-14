@@ -181,7 +181,17 @@ enum AuditRunner {
             // still, so the screen settles and the audit reads one picture of it.
             app.launchArguments = args + ["-stillMotion"] + (size.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
             app.launch()
-            _ = app.wait(for: .runningForeground, timeout: 10)
+            // A loaded runner can be slow to bring the app up: wait for it to run in the foreground before the first query;
+            // if it still is not, launch once more and wait again, then say so plainly. What was read is printed.
+            let launchStart = Date()
+            var up = app.wait(for: .runningForeground, timeout: 30)
+            print("IW audit launch \(bundleID) \(name) \(size ?? "default"): foreground \(up) after \(String(format: "%.1f", Date().timeIntervalSince(launchStart))) s, state \(app.state.rawValue)")
+            if !up {
+                app.launch()
+                up = app.wait(for: .runningForeground, timeout: 30)
+                print("IW audit launch \(bundleID) \(name) \(size ?? "default"): launched once more, foreground \(up) after \(String(format: "%.1f", Date().timeIntervalSince(launchStart))) s, state \(app.state.rawValue)")
+                XCTAssertTrue(up, "\(name): the app did not come to the foreground after two launches")
+            }
             settle(app, name: name, size: size)
             var labels: [String] = []
             for q in [app.buttons, app.staticTexts, app.textFields, app.switches] {
