@@ -35,7 +35,7 @@ describe("what the root document draws beside the shell's frame", () => {
     // Why each of these may be out of the flow; a new overlay is not on this list and fails here.
     const allowed: Record<string, string> = {
       "moss-page": "the core's own dialog: a modal over the window by design, and steps aside (display: none) while a card waits",
-      "moss-drag": "the drag strip: off while the shell's frame shows (root.ts syncDrag, checked below)",
+      "moss-drag": "the drag strip: off while the shell's frame shows with no page or with the page stepped aside for a card, on only while a page is open over the frame (root.ts syncDrag, checked below)",
       "moss-focus-stop": "no box at all",
     };
     const loose = bodyIds.filter((id) => id !== "moss-stage" && OUT_OF_FLOW.test(declarations(`#${id}`).position ?? "")).filter((id) => allowed[id] === undefined);
@@ -50,6 +50,12 @@ describe("what the root document draws beside the shell's frame", () => {
       expect(`${sel}: ${declarations(sel).position ?? "static"}`).not.toMatch(/: (fixed|absolute|sticky)$/);
     }
     expect(declarations("#moss-notices").flex).toBe("none");
+    // The strip paints the shell's surface with a hairline above (the root paints nothing), and sits above the core's page.
+    const strip = declarations("#moss-notices");
+    expect(strip.background).toContain("--moss-color-surface");
+    expect(strip["border-top"]).toContain("--moss-color-hairline");
+    expect(strip.position).toBe("relative");
+    expect(Number(strip["z-index"])).toBeGreaterThan(Number(declarations("#moss-page")["z-index"]));
     expect(html.indexOf('id="moss-notices"')).toBeGreaterThan(html.indexOf('id="moss-stage"'));
     // The stage is the one part of the column that grows, and may shrink to nothing for the strip.
     expect(declarations("#moss-stage")).toMatchObject({ flex: "1", "min-height": "0" });
@@ -64,9 +70,15 @@ describe("what the root document draws beside the shell's frame", () => {
   });
 });
 
+// happy-dom does not load a frame's page and says so on the console for the one about:blank frame this row mounts; that line is not news.
+const consoleError = console.error;
+console.error = (...args: unknown[]) => {
+  if (!/Iframe page loading is disabled/.test(String(args[0]))) consoleError(...args);
+};
 GlobalRegistrator.register();
 afterAll(async () => {
   await GlobalRegistrator.unregister();
+  console.error = consoleError;
 });
 
 describe("the drag strip, the one fixed element, is off wherever the shell's frame is showing", () => {
