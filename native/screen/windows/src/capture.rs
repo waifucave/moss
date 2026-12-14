@@ -39,6 +39,8 @@ pub enum Step {
 pub struct PointerUpdate {
     pub pos: Option<(i32, i32)>,
     pub shape: Option<CursorImage>,
+    /// For the CI diagnostics: `real`, or `fallback: <step, code>` when the shape is the plain arrow (the GDI path only).
+    pub image_note: Option<String>,
 }
 
 /// SRCCOPY with CAPTUREBLT, so layered windows are in the picture.
@@ -322,7 +324,16 @@ impl Gdi {
         }
         if s.handle != self.last_handle {
             self.last_handle = s.handle;
-            up.shape = cursor::image_of(s.handle).or_else(|| Some(cursor::fallback_arrow()));
+            match cursor::image_of_why(s.handle) {
+                Ok(img) => {
+                    up.shape = Some(img);
+                    up.image_note = Some("real".to_string());
+                }
+                Err(why) => {
+                    up.shape = Some(cursor::fallback_arrow());
+                    up.image_note = Some(format!("fallback: {why}"));
+                }
+            }
         }
         up
     }

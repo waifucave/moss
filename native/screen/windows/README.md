@@ -4,6 +4,7 @@ The Windows screen helper, `moss-screen.exe`. It speaks the same wire as the mac
 
 - Capture: DXGI Desktop Duplication (dirty rectangles drive the stills planner); GDI BitBlt when duplication is refused. The cursor is sent as events, never drawn into the picture.
 - Encoder: Media Foundation H.264 (a hardware MFT when one is enumerated, else Microsoft's software MFT). With no H.264 MFT the screen goes as stills, and the `ready` event says why in `video.note`.
+- On the GDI fallback path the pointer is a plain arrow whenever the system's cursor picture cannot be read.
 - Input: SendInput (absolute over the virtual desktop; text as Unicode units). Held keys are released on stop and on exit. A window running as an administrator cannot be controlled; the person is told once per watch with a `notice` event.
 - It is the engine's direct child: no service, no elevation, no window, no socket, no prompt. `permissions` and `ask` answer true and true.
 

@@ -120,6 +120,8 @@ struct Stream {
     real_inputs: u64,
     /// Repeats of the last picture given since then.
     repeats: u32,
+    /// Repeat feeds since the stream began (the CI diagnostics).
+    repeat_feeds: u64,
     /// CI diagnostics on stderr (the harness sets `MOSS_SCREEN_DIAG`; the engine never does).
     diag: bool,
     first_output_logged: bool,
@@ -292,6 +294,7 @@ impl Helper {
             kbps_limit: op.max_kbps,
             real_inputs: 0,
             repeats: 0,
+            repeat_feeds: 0,
             diag,
             first_output_logged: false,
             first_config_logged: false,
@@ -400,7 +403,7 @@ impl Stream {
             self.send_stats(out);
             if self.diag {
                 if let Mode::Video(e) = &self.mode {
-                    eprintln!("diag counts inputs={} outputs={} sent={} keyframes={}", e.inputs, e.outputs, self.counters.sent, self.counters.keyframes);
+                    eprintln!("diag counts inputs={} outputs={} sent={} keyframes={} repeats={}", e.inputs, e.outputs, self.counters.sent, self.counters.keyframes, self.repeat_feeds);
                 }
             }
         }
@@ -431,6 +434,9 @@ impl Stream {
 
     fn pointer(&mut self, out: &mut Out) {
         let up = self.cap.take_pointer();
+        if let (true, Some(note)) = (self.diag, &up.image_note) {
+            eprintln!("diag cursor_image {note}");
+        }
         if let Some(shape) = up.shape {
             let id = format!("s{}", self.cap.shape_serial());
             if let Some(ev) = shape_event(&id, &shape) {
@@ -488,6 +494,7 @@ impl Stream {
             self.repeats = 0;
         } else {
             self.repeats += 1;
+            self.repeat_feeds += 1;
         }
         if self.diag && !frames.is_empty() && !self.first_output_logged {
             self.first_output_logged = true;

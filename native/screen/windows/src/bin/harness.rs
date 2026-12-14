@@ -282,8 +282,21 @@ impl Decoder {
             s.AddBuffer(&buf).map_err(|e| e2s("add", e))?;
             s.SetSampleTime(ts_us * 10).map_err(|e| e2s("time", e))?;
             self.xform.ProcessInput(0, &s, 0).map_err(|e| e2s("decoder input", e))?;
-            // The stream has no reordering (baseline): everything the decoder holds can come out now.
-            let _ = self.xform.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0);
+            self.collect()
+        }
+    }
+
+    /// The end of a phase: one drain, and the pictures the decoder still held.
+    fn finish(&mut self) -> Result<Vec<Dec>, String> {
+        // SAFETY: plain Media Foundation calls on the decoder this value owns.
+        unsafe {
+            self.xform.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0).map_err(|e| e2s("decoder drain", e))?;
+            self.collect()
+        }
+    }
+
+    unsafe fn collect(&mut self) -> Result<Vec<Dec>, String> {
+        unsafe {
             let mut out = Vec::new();
             loop {
                 let info = self.xform.GetOutputStreamInfo(0).map_err(|e| e2s("stream info", e))?;
@@ -364,6 +377,8 @@ struct FrameSeen {
     at: Instant,
     key: bool,
     len: usize,
+    /// The Annex B frame as it came on the wire, decoded after the phase.
+    data: Vec<u8>,
 }
 
 #[derive(Debug, Clone)]
@@ -385,10 +400,8 @@ struct State {
     configs: u32,
     frames: Vec<FrameSeen>,
     pictures: Vec<Picture>,
-    decoded: Vec<Dec>,
     ended: Option<String>,
     wire_bytes: u64,
-    decode_error: Option<String>,
     closed: bool,
     /// The helper's `diag` lines on stderr (CI only), without the word `diag`.
     diag: Vec<String>,
@@ -429,7 +442,6 @@ fn reader(mut out: std::process::ChildStdout, state: Arc<Mutex<State>>, stdin: A
         let _ = MFStartup(MF_VERSION, MFSTARTUP_FULL);
     }
     let mut wr = WireReader::new();
-    let mut decoder: Option<Decoder> = None;
     let mut buf = vec![0u8; 1 << 16];
     loop {
         let n = match out.read(&mut buf) {
@@ -453,11 +465,6 @@ fn reader(mut out: std::process::ChildStdout, state: Arc<Mutex<State>>, stdin: A
                 match f.kind {
                     KIND_CONFIG => {
                         let cfg = ConfigJson::parse(&f.payload);
-                        if let Some(c) = &cfg {
-                            if c.codec == wire::StreamCodec::H264 {
-                                decoder = Decoder::new(c.width, c.height).map_err(|e| state.lock().unwrap().decode_error = Some(e)).ok();
-                            }
-                        }
                         let mut st = state.lock().unwrap();
                         st.configs += 1;
                         st.first_config_at.get_or_insert_with(Instant::now);
@@ -467,15 +474,9 @@ fn reader(mut out: std::process::ChildStdout, state: Arc<Mutex<State>>, stdin: A
                         let h264 = state.lock().unwrap().config.as_ref().is_some_and(|c| c.codec == wire::StreamCodec::H264);
                         let at = Instant::now();
                         if h264 {
-                            let decoded = decoder.as_mut().map(|d| d.feed(&f.payload, f.timestamp_us));
                             let mut st = state.lock().unwrap();
-                            st.frames.push(FrameSeen { at, key: f.key, len: f.payload.len() });
                             st.wire_bytes += f.payload.len() as u64;
-                            match decoded {
-                                Some(Ok(v)) => st.decoded.extend(v),
-                                Some(Err(e)) => st.decode_error = Some(e),
-                                None => {}
-                            }
+                            st.frames.push(FrameSeen { at, key: f.key, len: f.payload.len(), data: f.payload });
                         } else {
                             let (dims, whole) = jpeg_dims(&f.payload);
                             let mut st = state.lock().unwrap();
@@ -636,8 +637,54 @@ fn ms_since_start(c: &Child, at: Option<Instant>) -> String {
     }
 }
 
-fn wait_decoded(c: &Child, n: usize, secs: f64) -> bool {
-    pump_until(secs, || c.st(|s| s.decoded.len() >= n))
+/// What a phase's wire frames decode to, after the fact: every frame of the phase, in order, goes into a fresh decoder, then one
+/// drain. Picture i belongs to wire frame i (baseline: no reordering).
+struct Phase {
+    wire: usize,
+    pics: Vec<Dec>,
+    /// When each wire frame arrived.
+    at: Vec<Instant>,
+    err: Option<String>,
+}
+
+fn decode_phase(c: &Child) -> Phase {
+    let (cfg, frames) = c.st(|s| (s.config.clone(), s.frames.clone()));
+    let at = frames.iter().map(|f| f.at).collect();
+    let mut ph = Phase { wire: frames.len(), pics: Vec::new(), at, err: None };
+    let Some(cfg) = cfg else {
+        ph.err = Some("no config arrived".to_string());
+        return ph;
+    };
+    let run = || -> Result<Vec<Dec>, String> {
+        let mut d = Decoder::new(cfg.width, cfg.height)?;
+        let mut all = Vec::new();
+        for (i, f) in frames.iter().enumerate() {
+            all.extend(d.feed(&f.data, i as i64 * 33_333)?);
+        }
+        all.extend(d.finish()?);
+        Ok(all)
+    };
+    match run() {
+        Ok(p) => ph.pics = p,
+        Err(e) => ph.err = Some(e),
+    }
+    ph
+}
+
+/// The wire arrival, in ms after `t0`, of the first picture at or after `t0` that shows the colour the window was painted.
+fn seen_after(ph: &Phase, t0: Instant, to_white: bool) -> Option<f64> {
+    ph.pics.iter().enumerate().find(|(i, d)| ph.at.get(*i).is_some_and(|a| *a >= t0) && if to_white { d.probe > 180.0 } else { d.probe < 60.0 }).map(|(i, _)| ph.at[i].duration_since(t0).as_secs_f64() * 1000.0)
+}
+
+/// The rows every phase prints: how many frames went over the wire and how many pictures came out (equal, in a baseline stream).
+fn phase_rows(name: &str, ph: &Phase) {
+    row(&format!("{name}_wire_frames"), ph.wire);
+    row(&format!("{name}_decoded_pictures"), ph.pics.len());
+    check(&format!("{name}_one_picture_per_wire_frame"), ph.err.is_none() && ph.pics.len() == ph.wire, format!("{} pictures for {} frames, {:?}", ph.pics.len(), ph.wire, ph.err));
+}
+
+fn repeats_now(c: &Child) -> String {
+    diag_value(c, "counts", "repeats")
 }
 
 fn lifecycle(helper: &std::path::Path, screen: &Screen, colour: HWND) -> Option<()> {
@@ -704,42 +751,30 @@ fn lifecycle(helper: &std::path::Path, screen: &Screen, colour: HWND) -> Option<
         check("child_config_before_keyframe", s.configs >= 1 && s.frames.first().is_some_and(|f| f.key), "config or keyframe missing");
         check("child_config_codec_string", cfg.as_ref().is_some_and(|c| c.codec_string.starts_with("avc1.") && c.codec_string.len() == 11), format!("{cfg:?}"));
     });
-    let decoded = wait_decoded(&c, 3, 10.0);
-    let (dw, dh, dmean, derr) = c.st(|s| s.decoded.first().map_or((0, 0, 0.0, s.decode_error.clone()), |d| (d.width, d.height, d.mean, s.decode_error.clone())));
-    check("child_decodes_through_mf", decoded, format!("{derr:?}"));
-    row("child_decoded_size", format!("{dw}x{dh}"));
-    check("child_decoded_size_is_right", dw == screen.px_w && dh == screen.px_h, format!("{dw}x{dh} against {}x{}", screen.px_w, screen.px_h));
-    row("child_decoded_luma_mean", format!("{dmean:.1}"));
-    check("child_decoded_not_black", dmean > 24.0, format!("mean {dmean:.1}"));
 
     // The window changes colour: new frames, and the glass-to-glass time. The count of keyframes starts after the first one.
     let _ = pump_until(10.0, || c.st(|s| s.frames.iter().any(|f| f.key)));
     row("child_counts_at_colour_phase_start", c.st(|s| format!("frames={} configs={} keyframes={} helper[{}]", s.frames.len(), s.configs, s.frames.iter().filter(|f| f.key).count(), s.diag.iter().rev().find(|d| d.starts_with("counts ")).cloned().unwrap_or_default())));
+    row("child_repeats_at_colour_phase_start", repeats_now(&c));
     let frames_before = c.st(|s| s.frames.len());
     let keys_before = c.st(|s| s.frames.iter().filter(|f| f.key).count());
-    let mut g2g = Vec::new();
+    // The paints are noted; what they showed is read from the pictures after the phase.
+    let mut paints: Vec<(Instant, bool)> = Vec::new();
     for i in 0..20 {
         let to_white = i % 2 == 1;
         pump(120);
-        let t0 = Instant::now();
+        paints.push((Instant::now(), to_white));
         if to_white {
             paint(colour, 255, 255, 255);
         } else {
             paint(colour, 0, 0, 0);
         }
-        let seen = pump_until(2.0, || {
-            c.st(|s| s.decoded.iter().rev().take(8).find(|d| d.at > t0 && if to_white { d.probe > 180.0 } else { d.probe < 60.0 }).map(|d| d.at))
-                .map(|at| g2g.push(at.duration_since(t0).as_secs_f64() * 1000.0))
-                .is_some()
-        });
-        let _ = seen;
+        pump(250);
     }
+    pump(300);
+    row("child_repeats_at_colour_phase_end", repeats_now(&c));
     let frames_after = c.st(|s| s.frames.len());
     let keys_after = c.st(|s| s.frames.iter().filter(|f| f.key).count());
-    row("child_g2g_samples", format!("{}/20", g2g.len()));
-    check("child_color_change_gives_new_frames", g2g.len() >= 15 && frames_after > frames_before, format!("{} of 20 changes seen, {} new frames", g2g.len(), frames_after - frames_before));
-    row("child_g2g_p50_ms", format!("{:.1}", percentile(&mut g2g, 0.5)));
-    row("child_g2g_p95_ms", format!("{:.1}", percentile(&mut g2g, 0.95)));
     row("child_frames_in_color_phase", frames_after - frames_before);
     row("child_keyframes_in_color_phase", keys_after - keys_before);
     check("child_no_periodic_idr", keys_after - keys_before == 0, format!("{} keyframes the pacer did not ask for", keys_after - keys_before));
@@ -783,10 +818,27 @@ fn lifecycle(helper: &std::path::Path, screen: &Screen, colour: HWND) -> Option<
     let key = pump_until(2.0, || c.st(|s| s.frames.iter().filter(|f| f.key).count()) > k0);
     check("child_need_key_gives_an_idr", key, "no keyframe within 2 s");
     pump(300);
-    // Decoding after the forced keyframe goes on.
-    let dn = c.st(|s| s.decoded.len());
+    // Decoding after the forced keyframe goes on: a paint after it must show in a later picture.
+    let after_key = Instant::now();
     paint(colour, 0, 0, 0);
-    check("child_decodes_after_the_keyframe", pump_until(3.0, || c.st(|s| s.decoded.len()) > dn), "no picture after the keyframe");
+    pump(1500);
+
+    // The video phase is over: every wire frame of it goes through a fresh decoder, once, and the rows come from the pictures.
+    let ph = decode_phase(&c);
+    phase_rows("child_video", &ph);
+    let first = ph.pics.first().copied();
+    let (dw, dh, dmean) = first.map_or((0, 0, 0.0), |d| (d.width, d.height, d.mean));
+    check("child_decodes_through_mf", first.is_some() && ph.err.is_none(), format!("{:?}", ph.err));
+    row("child_decoded_size", format!("{dw}x{dh}"));
+    check("child_decoded_size_is_right", dw == screen.px_w && dh == screen.px_h, format!("{dw}x{dh} against {}x{}", screen.px_w, screen.px_h));
+    row("child_decoded_luma_mean", format!("{dmean:.1}"));
+    check("child_decoded_not_black", dmean > 24.0, format!("mean {dmean:.1}"));
+    let mut g2g: Vec<f64> = paints.iter().filter_map(|(t0, w)| seen_after(&ph, *t0, *w)).collect();
+    row("child_g2g_samples", format!("{}/20", g2g.len()));
+    check("child_color_change_gives_new_frames", g2g.len() >= 15 && frames_after > frames_before, format!("{} of 20 changes seen, {} new frames", g2g.len(), frames_after - frames_before));
+    row("child_g2g_p50_ms", format!("{:.1}", percentile(&mut g2g, 0.5)));
+    row("child_g2g_p95_ms", format!("{:.1}", percentile(&mut g2g, 0.95)));
+    check("child_decodes_after_the_keyframe", seen_after(&ph, after_key, false).is_some(), "no picture after the keyframe shows the paint");
 
     // Input into windows of our own.
     let target = make_window(w!("MossScreenTarget"), Some(click_proc), 560, 100, 420, 340);
@@ -901,23 +953,26 @@ fn gdi_fallback(helper: &std::path::Path, screen: &Screen, colour: HWND) {
         return;
     };
     row("child_gdi_started", format!("{}x{} codec={}", st["width"], st["height"], st["codec"]));
-    let ok = wait_decoded(&c, 3, 15.0);
-    let (dw, dh, mean) = c.st(|s| s.decoded.first().map_or((0, 0, 0.0), |d| (d.width, d.height, d.mean)));
-    check("child_gdi_decodes", ok && dw == screen.px_w && dh == screen.px_h && mean > 24.0, format!("{dw}x{dh} mean {mean:.1}"));
-    let mut seen = 0;
+    let _ = pump_until(15.0, || c.st(|s| !s.frames.is_empty()));
+    let mut paints: Vec<(Instant, bool)> = Vec::new();
     for i in 0..6 {
         let to_white = i % 2 == 1;
         pump(150);
-        let t0 = Instant::now();
+        paints.push((Instant::now(), to_white));
         if to_white {
             paint(colour, 255, 255, 255);
         } else {
             paint(colour, 0, 0, 0);
         }
-        if pump_until(2.5, || c.st(|s| s.decoded.iter().rev().take(8).any(|d| d.at > t0 && if to_white { d.probe > 180.0 } else { d.probe < 60.0 }))) {
-            seen += 1;
-        }
+        pump(400);
     }
+    pump(300);
+    let ph = decode_phase(&c);
+    phase_rows("child_gdi", &ph);
+    let first = ph.pics.first().copied();
+    let (dw, dh, mean) = first.map_or((0, 0, 0.0), |d| (d.width, d.height, d.mean));
+    check("child_gdi_decodes", first.is_some() && dw == screen.px_w && dh == screen.px_h && mean > 24.0, format!("{dw}x{dh} mean {mean:.1} {:?}", ph.err));
+    let seen = paints.iter().filter(|(t0, w)| seen_after(&ph, *t0, *w).is_some()).count();
     check("child_gdi_color_change_gives_new_frames", seen >= 5, format!("{seen} of 6"));
     // The GDI path reads the cursor itself: move it, then see the position events, and the shape when the system shows a cursor.
     // SAFETY: plain cursor calls on the desktop of the runner.
@@ -934,6 +989,7 @@ fn gdi_fallback(helper: &std::path::Path, screen: &Screen, colour: HWND) {
     let (moves, shapes) = c.st(|s| (s.cursor_events, s.cursor_shapes));
     row("child_gdi_cursor_events_and_shapes", format!("{moves} {shapes}"));
     row("child_gdi_system_shows_a_cursor", showing);
+    row("child_gdi_cursor_image", c.st(|s| s.diag.iter().rev().find(|d| d.starts_with("cursor_image ")).map(|d| d.trim_start_matches("cursor_image ").to_string()).unwrap_or_else(|| "none".to_string())));
     check("child_gdi_cursor_position_is_sent", moves > 0, "no cursor events after the cursor moved");
     if showing {
         check("child_gdi_cursor_shape_is_sent_apart", shapes > 0, "the system shows a cursor and no shape was sent");

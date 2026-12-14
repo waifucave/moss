@@ -133,26 +133,27 @@ fn bitmap_size(hbm: HBITMAP) -> Option<(u32, u32)> {
     (n > 0 && bm.bmWidth > 0 && bm.bmHeight > 0).then_some((bm.bmWidth as u32, bm.bmHeight as u32))
 }
 
-/// The cursor's picture from the system's icon info (colour with or without alpha, or monochrome).
-fn image_from_info(ii: &ICONINFO) -> Option<CursorImage> {
+/// The cursor's picture from the system's icon info (colour with or without alpha, or monochrome). The error names the step
+/// that failed.
+fn image_from_info(ii: &ICONINFO) -> Result<CursorImage, String> {
     let hot = (ii.xHotspot as i32, ii.yHotspot as i32);
     if ii.hbmColor.is_invalid() {
         // Monochrome: the mask bitmap holds the AND mask above the XOR mask.
-        let (w, h2) = bitmap_size(ii.hbmMask)?;
+        let (w, h2) = bitmap_size(ii.hbmMask).ok_or("monochrome: GetObject on the mask gave no size")?;
         let h = h2 / 2;
         if w > MAX_SIDE || h == 0 || h > MAX_SIDE {
-            return None;
+            return Err(format!("monochrome: size {w}x{h2} out of range"));
         }
-        let bits = read_bits(ii.hbmMask, w, h2)?;
+        let bits = read_bits(ii.hbmMask, w, h2).ok_or("monochrome: GetDIBits on the mask returned no lines")?;
         let white = |x: u32, y: u32| bits[(y as usize * w as usize + x as usize) * 4] != 0;
         let bgra = mono_to_bgra(w, h, &|x, y| white(x, y), &|x, y| white(x, y + h));
-        return Some(CursorImage { width: w, height: h, bgra, hot_x: hot.0, hot_y: hot.1 });
+        return Ok(CursorImage { width: w, height: h, bgra, hot_x: hot.0, hot_y: hot.1 });
     }
-    let (w, h) = bitmap_size(ii.hbmColor)?;
+    let (w, h) = bitmap_size(ii.hbmColor).ok_or("colour: GetObject on the colour bitmap gave no size")?;
     if w > MAX_SIDE || h > MAX_SIDE {
-        return None;
+        return Err(format!("colour: size {w}x{h} out of range"));
     }
-    let mut bgra = read_bits(ii.hbmColor, w, h)?;
+    let mut bgra = read_bits(ii.hbmColor, w, h).ok_or("colour: GetDIBits on the colour bitmap returned no lines")?;
     if bgra.chunks_exact(4).all(|p| p[3] == 0) {
         // A colour cursor without alpha: the mask says which pixels are see-through.
         let mask = if ii.hbmMask.is_invalid() { None } else { read_bits(ii.hbmMask, w, h) };
@@ -161,14 +162,14 @@ fn image_from_info(ii: &ICONINFO) -> Option<CursorImage> {
             p[3] = if see_through { 0 } else { 255 };
         }
     }
-    Some(CursorImage { width: w, height: h, bgra, hot_x: hot.0, hot_y: hot.1 })
+    Ok(CursorImage { width: w, height: h, bgra, hot_x: hot.0, hot_y: hot.1 })
 }
 
-/// The picture of the cursor behind a handle.
-pub fn image_of(handle: isize) -> Option<CursorImage> {
+/// The picture of the cursor behind a handle; the error names the step that failed and its code.
+pub fn image_of_why(handle: isize) -> Result<CursorImage, String> {
     let mut ii = ICONINFO::default();
     // SAFETY: `ii` is an ICONINFO; the handle came from GetCursorInfo (a stale one makes the call fail).
-    unsafe { GetIconInfo(HICON(handle as *mut c_void), &mut ii) }.ok()?;
+    unsafe { GetIconInfo(HICON(handle as *mut c_void), &mut ii) }.map_err(|e| format!("GetIconInfo failed, code {:#010x}", e.code().0 as u32))?;
     let image = image_from_info(&ii);
     // SAFETY: GetIconInfo made these two bitmaps for the caller to delete.
     unsafe {
@@ -180,6 +181,11 @@ pub fn image_of(handle: isize) -> Option<CursorImage> {
         }
     }
     image
+}
+
+/// The picture of the cursor behind a handle.
+pub fn image_of(handle: isize) -> Option<CursorImage> {
+    image_of_why(handle).ok()
 }
 
 /// A plain arrow, for a cursor whose own picture the system will not give (the hot spot is its tip).
