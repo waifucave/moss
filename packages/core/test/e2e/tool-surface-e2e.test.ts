@@ -174,7 +174,7 @@ describe("the tool surface (Exa key stored)", () => {
     // its twin is hidden.
     expect([...search.matches].sort()).toEqual(["Browser", ...CU, "CronList", "ListSessions", "SpawnSession", SEND_MESSAGE_TWIN]);
     // The deferred pool: the three the ruling names, plus SendMessage's standing twin (see above).
-    expect(search.total_deferred_tools).toBe(4);
+    expect(search.total_deferred_tools).toBe(3 + CU.length);
     // `ListSessions` runs (a real listing); the OLD spelling — what a resumed coordinator's history may
     // teach the model — still runs as the same tool; and a built-in outside the allowed list is refused
     // as no such tool.
