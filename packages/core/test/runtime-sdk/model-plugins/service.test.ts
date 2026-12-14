@@ -5,7 +5,7 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { loadCatalog } from "@waifucave/clover-provider-catalog";
 import { HOST_MODEL_ADAPTER_SUBTYPES, hostServedProviderAdapter, type ProviderEvent } from "@waifucave/clover-provider-runtime";
 import { bedrockFake, codexFake, geminiFake, openaiResponsesFake, startFake, type FakeServer } from "@waifucave/clover-provider-conformance/fakes";
@@ -907,5 +907,48 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
     } finally {
       started.stop();
     }
+  });
+});
+
+describe("the kept catalog build and the service's stop", () => {
+  const keptDir = (home: string) => join(home, "run", "models");
+  function keeping() {
+    const keep = new Set(["moss", modelPluginId("groq")]);
+    const registry = new FakePluginRegistry({ catalog: catalogPointDecl, plugins: bundled.filter((i) => keep.has(i.id)) });
+    const home = tempDir("moss-kept-stop-");
+    const plugins = new ModelPlugins({ registry, host: new FakePluginHost({ clock: new FakeClock() }), home, serveCodeAdapters: false, keptCatalogKey: new Uint8Array(randomBytes(32)) });
+    return { plugins, home };
+  }
+  /** Past the turn a keep is armed for. */
+  const pastKeepTimer = () => new Promise<void>((r) => setTimeout(r, 30));
+
+  test("without a stop, the build is kept in the run folder", async () => {
+    const { plugins, home } = keeping();
+    await plugins.refresh();
+    await plugins.keptWritten();
+    plugins.stop();
+    expect(plugins.buildStats.keptWrites).toBe(1);
+    expect(existsSync(join(keptDir(home), "kept-catalog.json"))).toBe(true);
+  });
+
+  test("a catalog build published as the service stops is not kept: nothing is written under run/models after stop", async () => {
+    const { plugins, home } = keeping();
+    const built = plugins.refresh(); // publishes at once; the keep waits for a later turn
+    plugins.stop();
+    await built;
+    await plugins.keptWritten(); // settles; the catalog file itself is the publish's, only the kept build is under test
+    await pastKeepTimer();
+    expect(plugins.buildStats.keptWrites).toBe(0);
+    expect(existsSync(join(keptDir(home), "kept-catalog.json"))).toBe(false);
+  });
+
+  test("a build that is published after the stop is not kept either", async () => {
+    const { plugins, home } = keeping();
+    plugins.stop();
+    await plugins.refresh();
+    await plugins.keptWritten();
+    await pastKeepTimer();
+    expect(plugins.buildStats.keptWrites).toBe(0);
+    expect(existsSync(join(keptDir(home), "kept-catalog.json"))).toBe(false);
   });
 });

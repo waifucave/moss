@@ -253,6 +253,10 @@ export class ModelPlugins {
   /** A build to keep, written after its publish (a miss's only). */
   #keep: { key: string; set: ModelPluginSet } | undefined;
   #keeping: Promise<void> = Promise.resolve();
+  /** The armed keep's timer and the end of its promise: a stop cancels the one and settles the other. */
+  #keepTimer: { handle: ReturnType<typeof setTimeout>; done: () => void } | undefined;
+  /** Set by `stop`, cleared by `start`: a stopped service keeps nothing, whenever a build of it is published. */
+  #stopped = false;
   /** The last merge and its file: a snapshot of the same set, served adapters and switches reuses them. */
   #merged: { set: ModelPluginSet; key: string; merged: WinterCatalog; path: string; sha256: string; size: number } | undefined;
   readonly #stats: ModelPluginsBuildStats = { memo: 0, kept: 0, read: 0, keptWrites: 0, catalogWrites: 0 };
@@ -304,6 +308,7 @@ export class ModelPlugins {
 
   /** Loads now, then follows the registry: each change rebuilds (one rebuild at a time, the last change always seen). */
   async start(): Promise<ModelPluginsSnapshot> {
+    this.#stopped = false;
     this.#off ??= this.#o.registry.watch((change) => {
       if (change.type === "entries" && change.point !== "models") return;
       this.#retries = 0;
@@ -326,6 +331,13 @@ export class ModelPlugins {
     this.#cancelRetry();
     if (this.#foldTimer !== undefined) clearTimeout(this.#foldTimer);
     this.#foldTimer = undefined;
+    // A build published as the engine stops is not kept: the next start reads the catalog in full, as after a failed keep.
+    this.#stopped = true;
+    if (this.#keepTimer !== undefined) {
+      clearTimeout(this.#keepTimer.handle);
+      this.#keepTimer.done();
+      this.#keepTimer = undefined;
+    }
   }
 
   #cancelRetry(): void {
@@ -499,9 +511,11 @@ export class ModelPlugins {
     const keep = this.#keep;
     const macKey = this.#o.keptCatalogKey;
     this.#keep = undefined;
-    if (keep === undefined || macKey === undefined) return;
+    if (keep === undefined || macKey === undefined || this.#stopped) return;
     this.#keeping = new Promise<void>((resolve) => {
       const t = setTimeout(() => {
+        this.#keepTimer = undefined;
+        if (this.#stopped) return resolve();
         // A later build that moved on since: only the latest is worth keeping.
         if (this.#memo?.set === keep.set) {
           blocking("model plugins: keep the catalog", () => {
@@ -517,6 +531,7 @@ export class ModelPlugins {
         resolve();
       }, 0);
       (t as { unref?: () => void }).unref?.();
+      this.#keepTimer = { handle: t, done: resolve };
     });
   }
 
