@@ -154,7 +154,8 @@ const OTHERS: readonly Unit[] = [
   { id: "office", rows: OFFICE_STEPS, phase: "parallel", estimate: 1000 },
   // The Creative plugin (creative-step.ts): its Vector, PDF and Design panels, each editor downloaded by the engine on the runner
   // (the five Design rows add about 350 s to the seven before them, not yet measured).
-  { id: "creative", rows: CREATIVE_STEPS, phase: "parallel", estimate: 1500 },
+  // The Photo library's seven rows (a fourth editor fetched, and two app restarts) add about 600 s, not yet measured.
+  { id: "creative", rows: CREATIVE_STEPS, phase: "parallel", estimate: 2100 },
   // The Media plugin (media-step.ts): its Video panel, the editor downloaded by the engine on the runner.
   { id: "media", rows: MEDIA_STEPS, phase: "parallel", estimate: 600 },
   { id: "cold", rows: [COLD_START_STEP], phase: "serial", estimate: 16 },

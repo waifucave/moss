@@ -17,11 +17,17 @@ import { Photo } from "./photo";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serveMcp } from "./mcp";
+import { BackupStore, readyLibrary, serveLibrary } from "./library";
+import { isAddable, LIBRARY } from "../shared/library";
 import { runTool, TOOLS } from "./tools";
 
 let api: HostPluginApi | undefined;
 let accepting: ChannelAcceptHandle | undefined;
 let frames: Frames | undefined;
+/** The Photo library's backup in the plugin's data folder, the photos it was handed from files (for the bot's answers), and photos waiting for its panel. */
+let store = new BackupStore(undefined);
+const sources = new Set<string>();
+const waiting: { name: string; path: string; bytes: Uint8Array }[] = [];
 
 const filesOf = (a: HostPluginApi | undefined): FileCalls => {
   const f = a?.files;
@@ -31,10 +37,20 @@ const filesOf = (a: HostPluginApi | undefined): FileCalls => {
 
 /** A panel's own requests over its channel: a write of a document it saved (to the file it came from, or a file the
  *  person picked with Save as…). Made as the plugin, from the person's own Save. */
-export function servePanel(channel: Channel, files: () => FileCalls): void {
+export function servePanel(channel: Channel, files: () => FileCalls, library: () => BackupStore = () => store): void {
   channel.on(async (msg, bytes, reply) => {
     const m = msg as ToHost;
-    if (m?.op !== "write" || reply === undefined) return;
+    if (reply === undefined) return;
+    if (typeof m?.op === "string" && (m.op.startsWith("backup-") || m.op === "notice")) {
+      try {
+        const r = await serveLibrary(library(), m as never, bytes);
+        if (r !== undefined) await reply(r.msg, r.bytes);
+      } catch (e) {
+        await (reply.fail?.(e instanceof Error ? e.message : String(e)) ?? reply({ error: String(e) }));
+      }
+      return;
+    }
+    if (m?.op !== "write") return;
     if (bytes === undefined) return void reply.fail("no bytes to write");
     const to = m.to.kind === "path" ? m.to.path : m.to.token;
     await writeDocument(files(), to, bytes);
@@ -44,12 +60,26 @@ export function servePanel(channel: Channel, files: () => FileCalls): void {
 
 export function start(a: HostPluginApi): void {
   api = a;
-  frames = new Frames({ send: (event, data) => a.ui.send(event, data) });
+  store = new BackupStore(a.storage?.dataFolder);
+  frames = new Frames({ send: (event, data) => a.ui.send(event, data), onReady: (f) => void drainWaiting(f) });
   const held = frames;
   accepting = acceptChannels(a, CHANNEL, (channel, meta) => {
     if (held.add(channel, meta) !== undefined) servePanel(channel, () => filesOf(api));
   });
   accepting.opened.catch(() => undefined);
+}
+
+/** Photos pressed in Files before the panel's editor was up: handed over once a frame of it is ready and showing. */
+async function drainWaiting(frame: { app: string; state?: { hidden?: boolean }; channel: Channel }): Promise<void> {
+  if (frame.app !== LIBRARY.id || frame.state?.hidden === true) return;
+  while (waiting.length > 0) {
+    const w = waiting.shift()!;
+    try {
+      await frame.channel.request({ op: "lib-add", name: w.name }, w.bytes, { timeoutMs: 60_000 });
+    } catch {
+      // The photo is the person's file, unchanged; it can be pressed again.
+    }
+  }
 }
 
 export function stop(): void {
@@ -70,6 +100,23 @@ export const ui = {
     if (accepting === undefined) throw new Error("the Creative plugin isn't started");
     await accepting.opened;
     return { ok: true };
+  },
+  /** The Files panel's "Open in Photo library": the photo is read and added to the library now, or when its panel's editor is up. */
+  async addPhoto(args: unknown): Promise<{ delivered: boolean }> {
+    const a = (args ?? {}) as { path?: unknown };
+    if (typeof a.path !== "string" || a.path === "") throw new Error("addPhoto needs a path");
+    if (!isAddable(a.path).ok) throw new Error(`${baseName(a.path)}: Photo library takes .jpg, .png, .webp, .tif and RAW photos`);
+    const bytes = await readWhole(filesOf(api), a.path);
+    sources.add(a.path);
+    try {
+      const frame = await readyLibrary({ frames: ready() });
+      await frame.channel.request({ op: "lib-add", name: baseName(a.path) }, bytes, { timeoutMs: 120_000 });
+      return { delivered: true };
+    } catch {
+      waiting.push({ name: baseName(a.path), path: a.path, bytes });
+      if (waiting.length > 20) waiting.shift();
+      return { delivered: false };
+    }
   },
   /** `{ path, mediaType?, app?, discard? }` from the preview's press: the file goes to its editor's panel (now, or when
    *  it's up). A panel with unsaved work refuses it unless `discard` (the person said yes on the preview's question). */
@@ -107,6 +154,6 @@ export const mcp = {
       name: "creative",
       version: "1.0.0",
       tools: TOOLS,
-      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), downloads: a.downloads, photo: photoOf(a) }, name, args),
+      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), downloads: a.downloads, photo: photoOf(a), library: { store, sources, confirm: (text) => a.confirm(text) } }, name, args),
     }),
 };

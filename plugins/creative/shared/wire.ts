@@ -2,14 +2,18 @@
 // one `ui.send` event the host half sends while it serves a bot's tool call. Bytes travel as the channel message's own
 // bytes, never inside the JSON.
 import type { AppId } from "./apps";
+import type { LibraryId, LibraryState } from "./library";
+
+/** What a panel frame is: one of the editors (a document each) or the photo library. */
+export type PanelApp = AppId | LibraryId;
 
 export const CHANNEL = "creative";
 export const WHO_EVENT = "creative.who";
 
-export interface ChannelMeta { app: AppId; session?: string }
+export interface ChannelMeta { app: PanelApp; session?: string }
 
 export interface PanelState {
-  app: AppId;
+  app: PanelApp;
   session?: string;
   fetched: "absent" | "fetching" | "ready" | "failed";
   ready: boolean;
@@ -19,6 +23,8 @@ export interface PanelState {
   /** The shown document's own unsaved report. */
   dirty: boolean;
   activeAt: number;
+  /** The photo library only: what it holds and how its backup stands. */
+  library?: LibraryState;
 }
 
 export type OpenAnswer = { opened: true } | { opened: false; reason: string; unsaved?: true; restarting?: true };
@@ -28,13 +34,28 @@ export type ToPanel =
   | { op: "call"; method: "commands" | "docInspect" | "uiInspect" | "execute" | "request" | "screenshot"; args: unknown[] }
   | { op: "save" }
   | { op: "copy"; format: string; name: string }
-  | { op: "adopt"; path: string };
+  | { op: "adopt"; path: string }
+  // The photo library (no document): a photo added, a command run, an export or a backup made, a restore.
+  | { op: "lib-add"; name: string }
+  | { op: "lib-call"; command: string; params?: unknown }
+  | { op: "lib-list"; limit: number }
+  | { op: "lib-export"; id: number; ext: string }
+  | { op: "lib-backup" }
+  | { op: "lib-restore"; answer: boolean };
 
 export type ToHost =
   | { op: "state"; state: PanelState }
   | { op: "mine"; nonce: string }
   /** The person's own Open… over unsaved work: the editor restarts to drop it, and this file (it comes as the bytes) waits at the host for the new frame. */
   | { op: "keep"; name: string; at: number }
-  | { op: "write"; to: { kind: "path"; path: string } | { kind: "grant"; token: string } };
+  | { op: "write"; to: { kind: "path"; path: string } | { kind: "grant"; token: string } }
+  // The library's own backup, kept in the plugin's data folder: written in pieces (begin, each piece at its offset, end), read back in pieces.
+  | { op: "backup-begin"; total: number; photos?: number }
+  | { op: "backup-piece"; offset: number }
+  | { op: "backup-end" }
+  | { op: "backup-read"; offset: number; length: number }
+  | { op: "backup-info" }
+  /** Whether the once-only sentence was shown before; `mark` records that it is being shown now. */
+  | { op: "notice"; mark?: boolean };
 
 export type SaveAnswer = { saved: true; name: string; to: string } | { saved: false; reason: string };

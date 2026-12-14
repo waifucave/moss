@@ -1,0 +1,416 @@
+// The Photo library: its words, the backup kept in the plugin's data folder (pieces whole and in order, one write after a quiet time, a
+// restore at open before the first photo, a failure said and the kept file untouched), the two stand-ins for a restore (armed once),
+// and the bot's tools (honest answers with no editor, a refused export over a file that exists, a restore that asks first).
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { StandIns } from "../client/light";
+import { GUARD_KEY } from "../client/library";
+import { BackupStore } from "../host/library";
+import { BACKUP_FILE, BACKUP_META, BACKUP_PIECE, exportExists, exportFormat, isAddable, LIBRARY, LIBRARY_NOTICE, looksLikeExport, magicOf } from "../shared/library";
+import { FakeLight, fakeZip, libraryWorld, live, padZip, sleep, tmpDir } from "./library-world";
+
+afterEach(() => {
+  for (const c of live.splice(0)) c.dispose();
+});
+
+const enc = new TextEncoder();
+const zipBytes = (n = 50): Uint8Array => padZip(n);
+
+describe("its words and formats", () => {
+  test("the once-only sentence, word for word", () => {
+    expect(LIBRARY_NOTICE).toBe("Adding a photo copies it into Photo library's own storage inside MOSS; the files on your disk are never changed, and Export writes a new file.");
+    expect(LIBRARY.title).toBe("Photo library");
+  });
+
+  test("an export is .jpg, .png, .tif or .webp only; the editor's other formats are refused plainly", () => {
+    expect(exportFormat("a/b.JPG")).toEqual({ ext: "jpg" });
+    expect(exportFormat("b.jpeg")).toEqual({ ext: "jpg" });
+    expect(exportFormat("b.tiff")).toEqual({ ext: "tif" });
+    expect(exportFormat("b.webp")).toEqual({ ext: "webp" });
+    for (const bad of ["b.avif", "b.jxl", "b.dng", "b"]) expect(exportFormat(bad)).toHaveProperty("refused");
+    expect((exportFormat("x/b.avif") as { refused: string }).refused).toBe("Photo library exports .jpg, .png, .tif or .webp files; b.avif isn't one");
+    expect(exportExists("Cat.jpg")).toBe("Export writes a new file, never over an existing one (the photo the library took in included): Cat.jpg already exists. Choose another name.");
+  });
+
+  test("the files are told by their first bytes", () => {
+    expect(magicOf(Uint8Array.from([0xff, 0xd8, 0xff, 1]))).toBe("jpg");
+    expect(magicOf(Uint8Array.from([0x89, 0x50, 0x4e, 0x47]))).toBe("png");
+    expect(magicOf(enc.encode("PK\x03\x04"))).toBe("zip");
+    expect(looksLikeExport("png", Uint8Array.from([0xff, 0xd8, 0xff]))).toBe(false);
+    expect(isAddable("a.PNG")).toEqual({ ok: true, raw: false });
+    expect(isAddable("a.dng")).toEqual({ ok: true, raw: true });
+    expect(isAddable("a.txt")).toEqual({ ok: false });
+  });
+});
+
+describe("the backup store keeps one whole file", () => {
+  test("pieces arrive whole and in order, then the file is in place with its record", async () => {
+    const dir = tmpDir();
+    const store = new BackupStore(dir, () => 1234);
+    const whole = padZip(25);
+    await store.begin(25, 1);
+    await store.piece(0, whole.subarray(0, 10));
+    await store.piece(10, whole.subarray(10));
+    expect(existsSync(join(dir, BACKUP_FILE))).toBe(false);
+    expect(await store.end()).toEqual({ bytes: 25, at: 1234, photos: 1 });
+    expect(Array.from(readFileSync(join(dir, BACKUP_FILE)))).toEqual(Array.from(whole));
+    expect(await store.info()).toEqual({ exists: true, bytes: 25, at: 1234, photos: 1 });
+    expect(await store.read(10, 5)).toEqual(whole.subarray(10, 15));
+    expect(existsSync(join(dir, `${BACKUP_FILE}.part`))).toBe(false);
+  });
+
+  test("a piece out of order, a short write, a non-zip first piece: refused, and the kept file is as it was", async () => {
+    const dir = tmpDir();
+    const store = new BackupStore(dir);
+    const old = zipBytes(30);
+    await store.begin(30);
+    await store.piece(0, old);
+    await store.end();
+    // Out of order.
+    await store.begin(40);
+    await store.piece(0, zipBytes(20));
+    await expect(store.piece(5, zipBytes(20))).rejects.toThrow("a piece came at 5 when 20 bytes were written");
+    // Short.
+    await store.begin(40);
+    await store.piece(0, zipBytes(20));
+    await expect(store.end()).rejects.toThrow("the backup ended after 20 of 40 bytes");
+    // Not a zip (an empty or sample-only library never replaces a kept backup with something that isn't one).
+    await store.begin(10);
+    await expect(store.piece(0, enc.encode("not a zip"))).rejects.toThrow("the backup isn't a zip file");
+    expect(Array.from(readFileSync(join(dir, BACKUP_FILE)))).toEqual(Array.from(old));
+    expect(existsSync(join(dir, `${BACKUP_FILE}.part`))).toBe(false);
+  });
+
+  test("with no data folder it says so, and the sentence is marked once", async () => {
+    await expect(new BackupStore(undefined).begin(10)).rejects.toThrow("no data folder");
+    expect(await new BackupStore(undefined).info()).toEqual({ exists: false });
+    const store = new BackupStore(tmpDir());
+    expect(await store.noticeSeen()).toBe(false);
+    await store.markNotice();
+    expect(await store.noticeSeen()).toBe(true);
+  });
+});
+
+describe("the two stand-ins for a restore are armed for exactly one restore", () => {
+  function target() {
+    const asked: string[] = [];
+    const clicked: string[] = [];
+    const fed: { name: string; bytes: number }[] = [];
+    const win = { confirm: (m?: string) => (asked.push(String(m)), false) };
+    const proto = { click(this: { type: string }) { clicked.push(this.type); } };
+    const s = new StandIns(win, proto as never, { feed: (_i, bytes, name) => void fed.push({ name, bytes: bytes.length }) });
+    const input = (type: string) => Object.assign(Object.create(proto), { type }) as HTMLInputElement;
+    return { s, win, proto, asked, clicked, fed, input };
+  }
+
+  test("disarmed, both go to the originals", () => {
+    const t = target();
+    expect(t.win.confirm("delete?")).toBe(false);
+    t.proto.click.call(t.input("file"));
+    expect(t.asked).toEqual(["delete?"]);
+    expect(t.clicked).toEqual(["file"]);
+    expect(t.fed).toEqual([]);
+  });
+
+  test("at open: the confirm is answered yes once, the next file input gets the backup, then both are disarmed", () => {
+    const t = target();
+    t.s.arm(enc.encode("PK..."), { answerConfirm: true });
+    expect(t.win.confirm("Restore a LightCraft library backup?")).toBe(true);
+    expect(t.asked).toEqual([]);
+    // A click that isn't a file input is nobody's.
+    t.proto.click.call(t.input("button"));
+    expect(t.clicked).toEqual(["button"]);
+    t.proto.click.call(t.input("file"));
+    expect(t.fed).toEqual([{ name: "library-backup.zip", bytes: 5 }]);
+    expect(t.s.armed).toBe(false);
+    // Used: a second confirm and a second input click go to the originals.
+    expect(t.win.confirm("again?")).toBe(false);
+    t.proto.click.call(t.input("file"));
+    expect(t.asked).toEqual(["again?"]);
+    expect(t.clicked).toEqual(["button", "file"]);
+    expect(t.s.used).toMatchObject({ confirm: 1, pick: 1 });
+  });
+
+  test("a file input before the restore's own confirm is not the restore's picker", () => {
+    const t = target();
+    t.s.arm(enc.encode("PK"), { answerConfirm: true });
+    t.proto.click.call(t.input("file"));
+    expect(t.fed).toEqual([]);
+    expect(t.clicked).toEqual(["file"]);
+    expect(t.s.armed).toBe(true);
+    t.s.disarm();
+  });
+
+  test("the person's own press: the confirm stays the editor's real one; only the picker is fed; a no ends the restore", () => {
+    const t = target();
+    t.s.arm(enc.encode("PK"), { answerConfirm: false });
+    // The real confirm (here: yes) is asked of the person.
+    t.win.confirm = (m?: string) => (t.asked.push(String(m)), true);
+    const s2 = target();
+    s2.s.arm(enc.encode("PK"), { answerConfirm: false });
+    expect(s2.win.confirm("Restore?")).toBe(false);
+    expect(s2.asked).toEqual(["Restore?"]);
+    expect(s2.s.armed).toBe(false);
+    s2.proto.click.call(s2.input("file"));
+    expect(s2.fed).toEqual([]);
+    t.s.disarm();
+    const yes = target();
+    (yes.win as { confirm: (m?: string) => boolean }).confirm = (m?: string) => (yes.asked.push(String(m)), true);
+    const s3 = new StandIns(yes.win, yes.proto as never, { feed: (_i, b, n) => void yes.fed.push({ name: n, bytes: b.length }) });
+    s3.arm(enc.encode("PK"), { answerConfirm: false });
+    expect(yes.win.confirm("Restore?")).toBe(true);
+    expect(yes.asked).toEqual(["Restore?"]);
+    expect(s3.used.confirm).toBe(0);
+    yes.proto.click.call(yes.input("file"));
+    expect(yes.fed).toHaveLength(1);
+    expect(s3.armed).toBe(false);
+  });
+
+  test("a second restore cannot be armed over one that waits; an armed one lets itself go after its time", async () => {
+    const t = target();
+    const s = new StandIns(t.win, t.proto as never, { armedMs: 20 });
+    s.arm(enc.encode("PK"), { answerConfirm: true });
+    expect(() => s.arm(enc.encode("PK"), { answerConfirm: true })).toThrow("already armed");
+    await sleep(40);
+    expect(s.armed).toBe(false);
+  });
+});
+
+describe("the library's backup in the plugin's data folder", () => {
+  test("several changes make one write after the quiet time, in pieces whole and in order", async () => {
+    const light = new FakeLight({ created: false });
+    light.backupSize = BACKUP_PIECE * 2 + 1000;
+    const w = await libraryWorld({ light, debounceMs: 60 });
+    // The startup's own dirty reports before anything was backed up are changes too: settle them first.
+    await sleep(150);
+    const before = light.backups;
+    light.changed();
+    await sleep(15);
+    light.changed();
+    await sleep(15);
+    light.changed();
+    await sleep(500);
+    expect(light.backups - before).toBe(1);
+    expect(w.ctl.view.library.backup).toBe("saved");
+    expect(w.ctl.view.library.backupBytes).toBe(BACKUP_PIECE * 2 + 1000);
+    const kept = Uint8Array.from(readFileSync(join(w.dir, BACKUP_FILE)));
+    expect(kept.length).toBe(BACKUP_PIECE * 2 + 1000);
+    expect(kept.subarray(0, 4)).toEqual(enc.encode("PK\x03\x04"));
+    expect(JSON.parse(readFileSync(join(w.dir, BACKUP_META), "utf8")).bytes).toBe(kept.length);
+    expect(existsSync(join(w.dir, `${BACKUP_FILE}.part`))).toBe(false);
+  });
+
+  test("LibraryStatus says it is backed up, its size and when; and the library comes back after a restart", async () => {
+    const w = await libraryWorld({ light: new FakeLight({ created: false }), debounceMs: 20 });
+    w.light.changed();
+    await sleep(300);
+    const s = (await w.tool("LibraryStatus", {})).text;
+    expect(s).toMatch(/backed up: yes, \d+ bytes, \d+ photos, at \d{4}-\d\d-\d\dT/);
+    expect(s).toContain("comes back after a restart");
+    expect(s).toContain("24 photos");
+  });
+
+  test("a failed write is said plainly in the panel and the status tool, never silent, and the kept file stays", async () => {
+    const dir = tmpDir();
+    mkdirSync(dir, { recursive: true });
+    const old = zipBytes(40);
+    writeFileSync(join(dir, BACKUP_FILE), old);
+    const light = new FakeLight({ created: false });
+    const w = await libraryWorld({ dir, light, debounceMs: 20 });
+    await sleep(100);
+    light.failBackup = "the editor was still writing its storage";
+    light.changed();
+    await sleep(300);
+    expect(w.ctl.view.library.backup).toBe("failed");
+    expect(w.ctl.view.note).toEqual({ text: "The library's backup could not be written: the editor was still writing its storage", error: true });
+    expect((await w.tool("LibraryStatus", {})).text).toContain("backup: NOT written: The library's backup could not be written: the editor was still writing its storage");
+    expect(Array.from(readFileSync(join(dir, BACKUP_FILE)))).toEqual(Array.from(old));
+  });
+});
+
+describe("a restore at open", () => {
+  const kept = (dir: string, photos = [{ id: 1, fileName: "kept.jpg" }, { id: 2, fileName: "kept2.png" }]) => {
+    mkdirSync(dir, { recursive: true });
+    const bytes = fakeZip(photos, 80);
+    writeFileSync(join(dir, BACKUP_FILE), bytes);
+    writeFileSync(join(dir, BACKUP_META), JSON.stringify({ bytes: bytes.length, at: 5, photos: photos.length }));
+    return bytes;
+  };
+
+  test("with a backup kept and a library the editor just made, the restore runs before the first photo is shown, answered by the plugin", async () => {
+    const dir = tmpDir();
+    const bytes = kept(dir);
+    const light = new FakeLight({ created: true });
+    const w = await libraryWorld({ dir, light });
+    expect(light.restores).toHaveLength(1);
+    expect(light.restores[0]!.answerConfirm).toBe(true);
+    expect(Array.from(light.restores[0]!.bytes)).toEqual(Array.from(bytes));
+    // Before the first photo is shown: no photos were listed before the restore ran.
+    expect(light.log.slice(0, light.log.indexOf("restore") + 1)).not.toContain("photos");
+    // The document is not reloaded in this test, so the wait for the editor's reload runs out and it is said; the flag is let go with it.
+    expect(w.ctl.view.library.restore).toBe("failed");
+    expect(w.ctl.view.library.restoreError).toContain("the editor did not reload after the restore");
+    expect(w.guard.has(GUARD_KEY)).toBe(false);
+  });
+
+  test("after the editor's reload the library is the person's: the guard is cleared, nothing is restored again, and writes are allowed", async () => {
+    const dir = tmpDir();
+    kept(dir);
+    const guard = new Map([[GUARD_KEY, "1"]]);
+    const light = new FakeLight({ photos: [{ id: 1, fileName: "kept.jpg" }], created: false });
+    const w = await libraryWorld({ dir, light, guard, debounceMs: 20 });
+    expect(light.restores).toHaveLength(0);
+    expect(guard.has(GUARD_KEY)).toBe(false);
+    expect(w.ctl.view.library.restore).toBe("none");
+    expect(w.ctl.view.shown).toBe(true);
+    light.changed();
+    await sleep(250);
+    expect(w.ctl.view.library.backup).toBe("saved");
+  });
+
+  test("with no backup kept it does nothing, and the first changes are backed up", async () => {
+    const light = new FakeLight({ created: true });
+    const w = await libraryWorld({ light, debounceMs: 20 });
+    expect(light.restores).toHaveLength(0);
+    expect(w.ctl.view.library.restore).toBe("none");
+    light.changed();
+    await sleep(250);
+    expect(existsSync(join(w.dir, BACKUP_FILE))).toBe(true);
+  });
+
+  test("a backup kept and a library that is not new (the person's) is left alone", async () => {
+    const dir = tmpDir();
+    kept(dir);
+    const light = new FakeLight({ created: false });
+    await libraryWorld({ dir, light });
+    expect(light.restores).toHaveLength(0);
+  });
+
+  test("a restore that fails says so plainly, keeps the old backup's bytes and blocks every automatic write after it", async () => {
+    const dir = tmpDir();
+    const bytes = kept(dir);
+    const light = new FakeLight({ created: true });
+    light.failRestore = "that isn't a LightCraft backup";
+    const w = await libraryWorld({ dir, light, debounceMs: 20 });
+    const lib = w.ctl.view.library;
+    expect(lib.restore).toBe("failed");
+    expect(lib.restoreError).toBe("The library could not be brought back from its backup: that isn't a LightCraft backup. The backup file is kept as it was.");
+    expect(lib.backup).toBe("held");
+    expect(w.ctl.view.note?.error).toBe(true);
+    // An empty (sample-only) library's changes never replace the kept file.
+    const before = light.backups;
+    light.changed();
+    await sleep(250);
+    expect(light.backups).toBe(before);
+    expect(Array.from(readFileSync(join(dir, BACKUP_FILE)))).toEqual(Array.from(bytes));
+    const s = (await w.tool("LibraryStatus", {})).text;
+    expect(s).toContain("restore: FAILED: The library could not be brought back from its backup");
+    expect(s).toContain("kept as it was; no new one is written until the library is restored again");
+    // The person can still press Restore… again: the editor's own question stays theirs.
+    light.failRestore = undefined;
+    w.picks.open = { grants: [{ token: "t", name: "mine.zip", kind: "file", access: "read" }] };
+    const real = globalThis.fetch;
+    (globalThis as { fetch: unknown }).fetch = async () => new Response(fakeZip([{ id: 1, fileName: "x.jpg" }], 20) as unknown as BodyInit);
+    try {
+      await w.ctl.restorePicked();
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(light.restores.at(-1)!.answerConfirm).toBe(false);
+  });
+
+  test("a kept backup that is not a zip is refused plainly and is not touched", async () => {
+    const dir = tmpDir();
+    mkdirSync(dir, { recursive: true });
+    const junk = enc.encode("this is not a zip file at all, just text");
+    writeFileSync(join(dir, BACKUP_FILE), junk);
+    const light = new FakeLight({ created: true });
+    const w = await libraryWorld({ dir, light, debounceMs: 20 });
+    expect(light.restores).toHaveLength(0);
+    expect(w.ctl.view.library.restoreError).toBe("The library could not be brought back from its backup: the kept backup isn't a zip file. The backup file is kept as it was.");
+    expect(Array.from(readFileSync(join(dir, BACKUP_FILE)))).toEqual(Array.from(junk));
+  });
+});
+
+describe("the bot's tools", () => {
+  test("the read-only ones answer honestly with no panel or no editor, and start nothing", async () => {
+    const none = await libraryWorld({ downloaded: false, waitReady: false });
+    const status = await none.tool("LibraryStatus", {});
+    expect(status.text).toContain("not downloaded yet");
+    expect(status.text).toContain("backed up: not yet");
+    expect(status.error).toBe(false);
+    const list = await none.tool("LibraryList", {});
+    expect(list.error).toBe(true);
+    expect(list.text).toMatch(/isn't downloaded yet|isn't open|still starting/);
+    expect((await none.tool("LibraryInspect", { id: 1 })).error).toBe(true);
+    // Nothing was fetched: the world's `fetch` of the download was never called (the status never asks).
+  });
+
+  test("LibraryAdd copies a photo in and says the file is unchanged; LibraryList and LibraryInspect answer short", async () => {
+    const files = { "home/me/Cat.jpg": Uint8Array.from([0xff, 0xd8, 0xff, 1, 2, 3]) };
+    const w = await libraryWorld({ light: new FakeLight({ created: false }), files });
+    const added = await w.tool("LibraryAdd", { path: "home/me/Cat.jpg" });
+    expect(added.error).toBe(false);
+    expect(added.text).toBe("Added Cat.jpg to the library as photo 100; the library holds 25 photos. The file on disk is unchanged.");
+    expect(w.sources.has("home/me/Cat.jpg")).toBe(true);
+    expect(w.fs.store.get("home/me/Cat.jpg")).toEqual(files["home/me/Cat.jpg"]!);
+    const list = await w.tool("LibraryList", { search: "cat" });
+    expect(list.text).toBe("1 of 25 photos matching \"cat\":\n100 Cat.jpg 640x480");
+    expect((await w.tool("LibraryList", {})).text.length).toBeLessThan(2000);
+    const edit = await w.tool("LibraryExecute", { command: "develop.set", params: { values: { "light.exposure": 0.8 }, ids: [100] } });
+    expect(edit.error).toBe(false);
+    expect((await w.tool("LibraryInspect", { id: 100 })).text).toBe("photo 100: Cat.jpg 640x480\nexposure 0.8\nedits: Exposure\ndeleted: false");
+    expect((await w.tool("LibraryList", { search: "cat" })).text).toContain("100 Cat.jpg 640x480 edited");
+    expect((await w.tool("LibraryAdd", { path: "home/me/notes.txt" })).text).toContain("takes .jpg, .png, .webp, .tif and RAW photos");
+    expect((await w.tool("LibraryAdd", { path: "home/me/shot.dng" })).text).not.toContain("RAW files have not been tried"); // refused earlier: the file doesn't exist
+  });
+
+  test("LibraryExport writes a NEW file and is refused over an existing one, the photo the library took in included, which stays byte-identical", async () => {
+    const photo = Uint8Array.from([0xff, 0xd8, 0xff, 9, 9, 9]);
+    const w = await libraryWorld({ light: new FakeLight({ created: false }), files: { "home/me/Cat.jpg": photo } });
+    await w.tool("LibraryAdd", { path: "home/me/Cat.jpg" });
+    for (const [ext, magic] of [["jpg", "jpg"], ["png", "png"], ["tif", "tif"], ["webp", "webp"]] as const) {
+      const r = await w.tool("LibraryExport", { id: 100, path: `home/me/out.${ext}` });
+      expect(r.error).toBe(false);
+      expect(magicOf(w.fs.store.get(`home/me/out.${ext}`)!)).toBe(magic);
+    }
+    const over = await w.tool("LibraryExport", { id: 100, path: "home/me/Cat.jpg" });
+    expect(over.error).toBe(true);
+    expect(over.text).toBe("Export writes a new file, never over an existing one (the photo the library took in included): Cat.jpg already exists. Choose another name.");
+    expect(w.fs.store.get("home/me/Cat.jpg")).toEqual(photo);
+    expect((await w.tool("LibraryExport", { id: 100, path: "home/me/out.avif" })).text).toContain("exports .jpg, .png, .tif or .webp files");
+    expect((await w.tool("LibraryExport", { id: 100, path: "home/me/out.jxl" })).error).toBe(true);
+  });
+
+  test("LibraryBackup writes a zip through MOSS's files to a new path only; LibraryRestore asks the person first, and a no restores nothing", async () => {
+    const w = await libraryWorld({ light: new FakeLight({ created: false }) });
+    const b = await w.tool("LibraryBackup", { path: "home/me/lib.zip" });
+    expect(b.error).toBe(false);
+    expect(magicOf(w.fs.store.get("home/me/lib.zip")!)).toBe("zip");
+    expect((await w.tool("LibraryBackup", { path: "home/me/lib.zip" })).text).toContain("already exists");
+    expect((await w.tool("LibraryBackup", { path: "home/me/lib.txt" })).text).toContain("ending .zip");
+    w.answer.confirm = false;
+    const no = await w.tool("LibraryRestore", { path: "home/me/lib.zip" });
+    expect(no.error).toBe(true);
+    expect(no.text).toBe("Not restored: the person said no.");
+    expect(w.confirms).toHaveLength(1);
+    expect(w.light.restores).toHaveLength(0);
+    w.answer.confirm = true;
+    const yes = await w.tool("LibraryRestore", { path: "home/me/lib.zip" });
+    expect(yes.error).toBe(false);
+    expect(w.confirms).toHaveLength(2);
+    // After the card, both stand-ins are for this restore.
+    expect(w.light.restores).toHaveLength(1);
+    expect(w.light.restores[0]!.answerConfirm).toBe(true);
+    w.fs.store.set("home/me/junk.zip", enc.encode("not a zip"));
+    expect((await w.tool("LibraryRestore", { path: "home/me/junk.zip" })).text).toContain("isn't a backup zip");
+    expect(w.confirms).toHaveLength(2);
+  });
+
+  test("the editor's own backup and restore commands are not run by LibraryExecute", async () => {
+    const w = await libraryWorld({ light: new FakeLight({ created: false }) });
+    expect((await w.tool("LibraryExecute", { command: "file.restoreLibrary" })).text).toContain("use LibraryRestore (it asks the person first)");
+    expect((await w.tool("LibraryExecute", { command: "file.backupLibrary" })).text).toContain("use LibraryBackup");
+  });
+});

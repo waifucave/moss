@@ -1,0 +1,535 @@
+// The Photo library panel's state and actions, apart from how it is drawn: the editor's download (fetched only on the person's press
+// of "Get the editor"), its start, the photos added and exported, and the library's own backup. The library lives in the editor's
+// browser storage, which MOSS's panel frames do not keep between runs of the app; so the plugin keeps a backup in its own data folder
+// (through the host half) and brings the library back from it.
+//
+// Two places carry that, and nothing else touches the backup:
+//   `changed()`     the one place that knows "the library changed" (the editor's `dirty` going from true to false): one write after a quiet time.
+//   `restoreAtOpen` the one place that runs at open, before the first photo is shown: a library that was just made, and a backup that is
+//                   kept, bring the backup back. No backup is written before it has finished well; after a failure none is written at all.
+import { openChannel } from "@waifucave/moss-plugin-sdk/ui";
+import type { Channel, FileGrant, PluginApi } from "@waifucave/moss-plugin-sdk";
+import { baseName, extOf } from "../shared/apps";
+import { BACKUP_DEBOUNCE_MS, BACKUP_PIECE, backupFailed, exportExists, exportFormat, HELD_NOTE, isAddable, LIBRARY, LIBRARY_EXPORTS, LIBRARY_OPENS, LIBRARY_RAW, looksLikeExport, magicOf, restoreFailed, type BackupInfo, type LibraryState } from "../shared/library";
+import { CHANNEL, WHO_EVENT, type PanelState, type ToPanel } from "../shared/wire";
+import { glueLoaderOf } from "./editor";
+import type { LightLike } from "./light";
+
+export interface LibraryView {
+  /** "checking": the download's status has not answered yet (what the panel shows is the same as for a start, never the button). */
+  fetched: PanelState["fetched"] | "checking";
+  got?: number;
+  size: number;
+  fetchError?: string;
+  editor: LightLike["status"];
+  editorError?: string;
+  /** The editor is up and the library is the person's (a restore at open has finished): the first photo may be shown. */
+  shown: boolean;
+  library: LibraryState;
+  /** The once-only sentence is on show now. */
+  notice: boolean;
+  note?: { text: string; error?: boolean };
+  busy?: string;
+}
+
+type Api = Pick<PluginApi, "downloads" | "host" | "streams"> & { readonly files?: PluginApi["files"] };
+
+export interface LibraryOptions {
+  api: Api;
+  editor: LightLike;
+  session?: string;
+  doc?: Pick<Document, "hidden" | "addEventListener" | "removeEventListener">;
+  pollMs?: number;
+  reconnectMs?: number;
+  /** The quiet time after the last change before the backup is written (tests shorten it). */
+  debounceMs?: number;
+  /** What survives the editor's reload inside this window (the once-only guard of a restore at open). */
+  guard?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
+  /** How long a restore at open waits for the editor's reload before it says it didn't come (tests shorten it). */
+  reloadWaitMs?: number;
+  now?: () => number;
+}
+
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 300);
+export const GUARD_KEY = "photo-library:restore-at-open";
+const IMAGE_FILTER = { name: "Photos", extensions: [...LIBRARY_OPENS, ...LIBRARY_RAW] };
+
+export class LibraryController {
+  view: LibraryView;
+  readonly #o: LibraryOptions;
+  readonly #listeners = new Set<() => void>();
+  #channel?: Channel;
+  #session?: string;
+  #disposed = false;
+  #activeAt: number;
+  #queue: Promise<unknown> = Promise.resolve();
+  readonly #undo: (() => void)[] = [];
+  #timer?: ReturnType<typeof setTimeout>;
+  #wasDirty = false;
+  #writing = false;
+  #again = false;
+  /** Writes of the backup are allowed once the restore at open has finished well (or had nothing to do). */
+  #mayWrite = false;
+  #restored?: Promise<void>;
+
+  constructor(o: LibraryOptions) {
+    this.#o = o;
+    this.#session = o.session;
+    this.#activeAt = (o.now ?? Date.now)();
+    this.view = { fetched: "checking", size: LIBRARY.size, editor: o.editor.status, shown: false, library: { backup: "none" }, notice: false };
+    this.#undo.push(o.editor.onChange(() => this.#fromEditor()));
+    this.#undo.push(o.editor.onDirty((d) => this.#onDirty(d)));
+    const doc = o.doc ?? (typeof document === "undefined" ? undefined : document);
+    if (doc !== undefined) {
+      const vis = () => {
+        this.#push();
+        if (!doc.hidden && this.#again) this.changed();
+      };
+      doc.addEventListener("visibilitychange", vis);
+      this.#undo.push(() => doc.removeEventListener("visibilitychange", vis));
+    }
+    this.#undo.push(o.api.host.on(WHO_EVENT, (data, call) => {
+      const d = data as { nonce?: unknown; app?: unknown } | null;
+      if (this.#session === undefined || call?.session !== this.#session || d?.app !== LIBRARY.id || typeof d.nonce !== "string") return;
+      void this.#channel?.send({ op: "mine", nonce: d.nonce }).catch(() => undefined);
+    }));
+  }
+
+  subscribe(fn: () => void): () => void {
+    this.#listeners.add(fn);
+    return () => this.#listeners.delete(fn);
+  }
+
+  #serial<T>(job: () => Promise<T>): Promise<T> {
+    const run = this.#queue.then(job, job);
+    this.#queue = run.catch(() => undefined);
+    return run;
+  }
+
+  #update(patch: Partial<LibraryView>): void {
+    this.view = { ...this.view, ...patch };
+    for (const fn of [...this.#listeners]) fn();
+    this.#push();
+  }
+
+  #lib(patch: Partial<LibraryState>): void {
+    this.#update({ library: { ...this.view.library, ...patch } });
+  }
+
+  #fromEditor(): void {
+    const e = this.#o.editor;
+    this.#update({ editor: e.status, ...(e.error !== undefined ? { editorError: e.error } : {}) });
+  }
+
+  state(): PanelState {
+    const v = this.view;
+    const hidden = (this.#o.doc ?? (typeof document === "undefined" ? undefined : document))?.hidden ?? false;
+    return {
+      app: LIBRARY.id, ...(this.#session !== undefined ? { session: this.#session } : {}),
+      fetched: v.fetched === "checking" ? "absent" : v.fetched, ready: v.editor === "ready" && v.shown, hidden, dirty: false,
+      activeAt: this.#activeAt, library: v.library,
+    };
+  }
+
+  #push(): void {
+    void this.#channel?.send({ op: "state", state: this.state() }).catch(() => undefined);
+  }
+
+  touched(): void {
+    this.#activeAt = (this.#o.now ?? Date.now)();
+    this.#push();
+  }
+
+  async init(): Promise<void> {
+    void this.#connect();
+    try {
+      const s = await this.#o.api.downloads.status(LIBRARY.id);
+      this.#update({ fetched: s.state, size: s.size || LIBRARY.size, ...(s.got !== undefined ? { got: s.got } : {}), ...(s.error !== undefined ? { fetchError: s.error } : {}) });
+      if (s.state === "ready" && s.base !== undefined) void this.#start(s.base);
+      else if (s.state === "fetching") void this.#follow();
+    } catch (e) {
+      this.#update({ fetched: "failed", fetchError: message(e) });
+    }
+  }
+
+  getEditor(): Promise<void> {
+    this.#update({ fetched: "fetching", got: 0, fetchError: undefined });
+    const fetching = this.#o.api.downloads.fetch(LIBRARY.id);
+    void this.#follow();
+    return fetching.then(
+      (r) => {
+        this.#update({ fetched: "ready", got: this.view.size });
+        void this.#start(r.base);
+      },
+      (e) => this.#update({ fetched: "failed", fetchError: message(e) }),
+    );
+  }
+
+  async #follow(): Promise<void> {
+    while (!this.#disposed && this.view.fetched === "fetching") {
+      await new Promise((r) => setTimeout(r, this.#o.pollMs ?? 500));
+      const s = await this.#o.api.downloads.status(LIBRARY.id).catch(() => undefined);
+      if (s === undefined || this.view.fetched !== "fetching") continue;
+      if (s.state === "fetching") this.#update({ got: s.got ?? 0 });
+      else if (s.state === "failed") this.#update({ fetched: "failed", fetchError: s.error ?? "the download failed" });
+      else if (s.state === "ready" && s.base !== undefined) {
+        this.#update({ fetched: "ready", got: this.view.size });
+        void this.#start(s.base);
+      }
+    }
+  }
+
+  async #start(base: string): Promise<void> {
+    const load = glueLoaderOf(this.#o.api, { id: LIBRARY.id } as never);
+    await (load === undefined ? this.#o.editor.start(base) : this.#o.editor.start(base, load));
+    if (this.#o.editor.status === "ready") await this.restoreAtOpen();
+  }
+
+  async #connect(): Promise<void> {
+    while (!this.#disposed && this.#channel === undefined) {
+      try {
+        await this.#o.api.host.call("hello", {});
+        const ch = await openChannel(this.#o.api, CHANNEL, { app: LIBRARY.id, ...(this.#session !== undefined ? { session: this.#session } : {}) });
+        if (this.#disposed) {
+          void ch.close("the panel closed");
+          return;
+        }
+        this.#channel = ch;
+        ch.on((msg, bytes, reply) => void this.#serve(msg as ToPanel, bytes, reply));
+        ch.onClose(() => {
+          if (this.#channel === ch) this.#channel = undefined;
+          if (!this.#disposed) setTimeout(() => void this.#connect(), this.#o.reconnectMs ?? 2000);
+        });
+        this.#push();
+        void this.#showNotice();
+        return;
+      } catch {
+        await new Promise((r) => setTimeout(r, this.#o.reconnectMs ?? 2000));
+      }
+    }
+  }
+
+  /** The once-only sentence: shown the first time this panel is up on this computer, and marked as shown at that moment. */
+  async #showNotice(): Promise<void> {
+    const ch = this.#channel;
+    if (ch === undefined) return;
+    try {
+      const seen = ((await ch.request({ op: "notice" })).msg as { seen?: unknown } | null)?.seen === true;
+      if (seen || this.#disposed) return;
+      this.#update({ notice: true });
+      await ch.request({ op: "notice", mark: true });
+    } catch {
+      // Not marked: it is shown again next time, never lost.
+    }
+  }
+
+  dismissNotice(): void {
+    this.#update({ notice: false });
+  }
+
+  // ---- the backup: read at open, written after a change ----
+
+  async #info(): Promise<BackupInfo | undefined> {
+    const ch = this.#channel;
+    if (ch === undefined) return undefined;
+    const r = (await ch.request({ op: "backup-info" })).msg as { exists?: unknown; bytes?: unknown; at?: unknown; photos?: unknown } | null;
+    return r?.exists === true && typeof r.bytes === "number" ? { bytes: r.bytes, at: typeof r.at === "number" ? r.at : 0, ...(typeof r.photos === "number" ? { photos: r.photos } : {}) } : undefined;
+  }
+
+  async #waitChannel(ms = 20_000): Promise<Channel> {
+    const until = Date.now() + ms;
+    while (this.#channel === undefined && Date.now() < until && !this.#disposed) await new Promise((r) => setTimeout(r, 50));
+    if (this.#channel === undefined) throw new Error("the panel isn't connected to the Creative plugin");
+    return this.#channel;
+  }
+
+  async #readBackup(total: number): Promise<Uint8Array> {
+    const ch = await this.#waitChannel();
+    const out = new Uint8Array(total);
+    let at = 0;
+    while (at < total) {
+      const got = (await ch.request({ op: "backup-read", offset: at, length: Math.min(BACKUP_PIECE, total - at) }, undefined, { timeoutMs: 60_000 })).bytes;
+      if (got === undefined || got.length === 0) throw new Error(`the kept backup ended after ${at} of ${total} bytes`);
+      out.set(got.subarray(0, Math.min(got.length, total - at)), at);
+      at += got.length;
+    }
+    return out;
+  }
+
+  /** At open, before the first photo is shown: a library the editor just made, with a backup kept, is brought back from it. The editor's
+   *  confirm() is answered here (nobody is asked: this only brings back the person's own library after a restart) and its file input is
+   *  given the backup. Once only: the frame reloads after it, and a flag kept across the reload stops a second try. */
+  restoreAtOpen(): Promise<void> {
+    return (this.#restored ??= this.#restoreAtOpen());
+  }
+
+  async #restoreAtOpen(): Promise<void> {
+    const guard = this.#o.guard ?? (typeof sessionStorage === "undefined" ? undefined : sessionStorage);
+    try {
+      await this.#waitChannel();
+      const info = await this.#info();
+      if (info !== undefined) this.#lib({ backup: "saved", backupBytes: info.bytes, backupAt: info.at });
+      const fresh = info !== undefined && (await this.#o.editor.isNew());
+      if (guard?.getItem(GUARD_KEY) !== null && guard?.getItem(GUARD_KEY) !== undefined) {
+        // This document is the one after a restore at open: it is the person's library when the editor didn't just make it.
+        guard.removeItem(GUARD_KEY);
+        if (fresh) throw new Error("the editor still made a new library after the restore");
+      } else if (fresh && info !== undefined) {
+        this.#lib({ restore: "running" });
+        this.#update({ busy: "Bringing your library back…" });
+        const bytes = await this.#readBackup(info.bytes);
+        if (magicOf(bytes) !== "zip") throw new Error("the kept backup isn't a zip file");
+        guard?.setItem(GUARD_KEY, "1");
+        await this.#o.editor.restore(bytes, { answerConfirm: true });
+        // The editor reloads this frame; nothing goes on from here but the wait.
+        await new Promise((r) => setTimeout(r, this.#o.reloadWaitMs ?? 30_000));
+        throw new Error("the editor did not reload after the restore");
+      }
+      this.#mayWrite = true;
+      this.#lib({ restore: "none" });
+    } catch (e) {
+      guard?.removeItem(GUARD_KEY);
+      const why = restoreFailed(message(e));
+      this.#lib({ restore: "failed", restoreError: why, backup: this.view.library.backup === "none" ? "none" : "held" });
+      this.#update({ note: { text: `${why} ${HELD_NOTE}`, error: true } });
+    } finally {
+      this.#update({ busy: undefined, shown: true });
+      await this.#photoCount();
+    }
+  }
+
+  async #photoCount(): Promise<void> {
+    try {
+      this.#lib({ photos: (await this.#o.editor.photos(1)).total });
+    } catch {
+      // Unknown for now.
+    }
+  }
+
+  #onDirty(dirty: boolean): void {
+    // The edge that says the editor has written what it holds to its storage: the library changed, and is settled.
+    if (this.#wasDirty && !dirty) this.changed();
+    this.#wasDirty = dirty;
+  }
+
+  /** The library changed: one backup is written after a quiet time, however many changes came. */
+  changed(): void {
+    if (this.#disposed) return;
+    void this.#photoCount();
+    if (!this.#mayWrite) return;
+    if (this.#timer !== undefined) clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => {
+      this.#timer = undefined;
+      void this.writeBackup();
+    }, this.#o.debounceMs ?? BACKUP_DEBOUNCE_MS);
+  }
+
+  /** Makes the backup now and keeps it in the plugin's data folder, in pieces. A failure is said, never silent; the file there stays as it was. */
+  async writeBackup(): Promise<void> {
+    if (!this.#mayWrite || this.#disposed) return;
+    const doc = this.#o.doc ?? (typeof document === "undefined" ? undefined : document);
+    if (doc?.hidden === true) {
+      this.#again = true;
+      return;
+    }
+    if (this.#writing) {
+      this.#again = true;
+      return;
+    }
+    this.#writing = true;
+    this.#again = false;
+    const was = this.view.library;
+    try {
+      this.#lib({ backup: "writing", backupError: undefined });
+      const bytes = await this.#serial(() => this.#o.editor.backup());
+      const ch = await this.#waitChannel();
+      await ch.request({ op: "backup-begin", total: bytes.length, ...(was.photos !== undefined ? { photos: was.photos } : {}) });
+      for (let at = 0; at < bytes.length; at += BACKUP_PIECE) await ch.request({ op: "backup-piece", offset: at }, bytes.subarray(at, Math.min(at + BACKUP_PIECE, bytes.length)), { timeoutMs: 60_000 });
+      await ch.request({ op: "backup-end" });
+      this.#lib({ backup: "saved", backupBytes: bytes.length, backupAt: (this.#o.now ?? Date.now)() });
+    } catch (e) {
+      const text = backupFailed(message(e));
+      this.#lib({ backup: "failed", backupError: text });
+      this.#update({ note: { text, error: true } });
+    } finally {
+      this.#writing = false;
+      if (this.#again) this.changed();
+    }
+  }
+
+  // ---- what the host half asks (a bot's tools) ----
+
+  async #serve(m: ToPanel, bytes: Uint8Array | undefined, reply: ((msg: unknown, bytes?: Uint8Array) => Promise<void>) & { fail?(t: string): Promise<void> } | undefined): Promise<void> {
+    if (reply === undefined) return;
+    const e = this.#o.editor;
+    try {
+      switch (m.op) {
+        case "lib-add": {
+          if (bytes === undefined) throw new Error("no photo came with the add");
+          const row = await this.#serial(() => e.add(m.name, bytes));
+          const total = (await e.photos(1)).total;
+          this.#lib({ photos: total });
+          return void (await reply({ photo: row, total }));
+        }
+        case "lib-call":
+          return void (await reply({ result: await this.#serial(() => e.command(m.command, m.params ?? {})) }));
+        case "lib-list":
+          return void (await reply(await this.#serial(() => e.photos(m.limit))));
+        case "lib-export": {
+          const got = await this.#serial(() => e.exportPhoto(m.id, m.ext));
+          return void (await reply({ name: `export.${m.ext}` }, got));
+        }
+        case "lib-backup": {
+          const got = await this.#serial(() => e.backup());
+          return void (await reply({ name: "library-backup.zip" }, got));
+        }
+        case "lib-restore": {
+          if (bytes === undefined) throw new Error("no backup came with the restore");
+          if (magicOf(bytes) !== "zip") throw new Error("that isn't a backup zip");
+          await this.#restoreFrom(bytes, m.answer);
+          return void (await reply({ started: true }));
+        }
+        default:
+          return;
+      }
+    } catch (err) {
+      await (reply.fail ?? ((t: string) => reply({ error: t })))(message(err));
+    }
+  }
+
+  /** A restore the person asked for or a bot's (after its card): the same editor restore; the frame reloads after it. */
+  async #restoreFrom(bytes: Uint8Array, answerConfirm: boolean): Promise<void> {
+    this.#lib({ restore: "running" });
+    try {
+      await this.#o.editor.restore(bytes, { answerConfirm });
+      // The restored library is the person's: its changes are backed up again from here on (the page reloads first).
+      this.#mayWrite = true;
+    } catch (e) {
+      this.#lib({ restore: "failed", restoreError: restoreFailed(message(e)) });
+      throw e;
+    }
+  }
+
+  // ---- the person's own buttons ----
+
+  /** Add photos…: the person picks (the pick first, inside their press); each is read through its media URL and added. */
+  async addPhotos(): Promise<void> {
+    const files = this.#o.api.files;
+    if (files?.pickOpen === undefined || files.url === undefined) return this.#update({ note: { text: "Add photos… isn't available here.", error: true } });
+    const picked = await files.pickOpen({ multiple: true, filters: [IMAGE_FILTER] });
+    if ("cancelled" in picked) return;
+    let added = 0;
+    const problems: string[] = [];
+    this.#update({ busy: "Adding photos…" });
+    try {
+      for (const g of picked.grants) {
+        try {
+          if (!isAddable(g.name).ok) throw new Error(`${g.name} isn't a photo format Photo library takes`);
+          const res = await fetch(files.url(g.token));
+          if (!res.ok) throw new Error(`reading ${g.name} failed (${res.status})`);
+          const bytes = new Uint8Array(await res.arrayBuffer());
+          await this.#serial(() => this.#o.editor.add(g.name, bytes));
+          added++;
+        } catch (e) {
+          problems.push(message(e));
+        }
+      }
+    } finally {
+      await this.#photoCount();
+      this.#update({ busy: undefined, note: { text: `${added === 0 ? "No photos added" : `Added ${added} photo${added === 1 ? "" : "s"}`}${problems.length > 0 ? `: ${problems.join("; ")}` : "."}`, ...(added === 0 && problems.length > 0 ? { error: true } : {}) } });
+    }
+  }
+
+  /** Export…: the photo shown now goes to a NEW file the person names. Never over a file that exists. */
+  async exportShown(): Promise<void> {
+    const files = this.#o.api.files;
+    const no = (text: string): void => this.#update({ note: { text, error: true } });
+    if (files?.pickSave === undefined) return no("Export… isn't available here.");
+    const active = await this.#o.editor.command("photo.inspect", {}).catch(() => undefined) as { id?: unknown; fileName?: unknown } | undefined;
+    if (typeof active?.id !== "number") return no("There is no photo to export: open one in the library first.");
+    const stem = baseName(typeof active.fileName === "string" && active.fileName !== "" ? active.fileName : "photo").replace(/\.[^.]*$/, "");
+    const picked = await files.pickSave({ suggestedName: `${stem}-export.jpg`, filters: [{ name: "Photo", extensions: [...LIBRARY_EXPORTS] }] });
+    if ("cancelled" in picked) return;
+    const g: FileGrant | undefined = picked.grants[0];
+    if (g === undefined) return;
+    const f = exportFormat(g.name);
+    if ("refused" in f) return no(f.refused);
+    try {
+      this.#update({ busy: "Exporting…" });
+      const st = files.stat === undefined ? null : await files.stat(g.token).catch(() => null);
+      if (st !== null && st.type === "file" && st.size > 0) return no(exportExists(g.name));
+      const bytes = await this.#serial(() => this.#o.editor.exportPhoto(active.id as number, f.ext));
+      if (!looksLikeExport(f.ext, bytes)) throw new Error(`the editor's file isn't a .${f.ext} file, so nothing was written`);
+      await this.#write(g.token, bytes);
+      this.#update({ note: { text: `Exported ${g.name}.` } });
+    } catch (e) {
+      no(`Not exported: ${message(e)}`);
+    } finally {
+      this.#update({ busy: undefined });
+    }
+  }
+
+  async #write(token: string, bytes: Uint8Array): Promise<void> {
+    const ch = await this.#waitChannel(5_000);
+    await ch.request({ op: "write", to: { kind: "grant", token } }, bytes, { timeoutMs: 40_000 });
+  }
+
+  /** Back up…: the library's backup to a file the person names (written through MOSS's files). */
+  async backupTo(): Promise<void> {
+    const files = this.#o.api.files;
+    const no = (text: string): void => this.#update({ note: { text, error: true } });
+    if (files?.pickSave === undefined) return no("Back up… isn't available here.");
+    const picked = await files.pickSave({ suggestedName: "photo-library-backup.zip", filters: [{ name: "Backup", extensions: ["zip"] }] });
+    if ("cancelled" in picked || picked.grants[0] === undefined) return;
+    const g = picked.grants[0];
+    if (extOf(g.name) !== "zip") return no("A backup is a .zip file: choose a name ending in .zip");
+    try {
+      this.#update({ busy: "Backing up…" });
+      const bytes = await this.#serial(() => this.#o.editor.backup());
+      await this.#write(g.token, bytes);
+      this.#update({ note: { text: `Backed up to ${g.name}.` } });
+    } catch (e) {
+      no(`Not backed up: ${message(e)}`);
+    } finally {
+      this.#update({ busy: undefined });
+    }
+  }
+
+  /** Restore…: the person picks a backup; the editor's own question (its confirm()) is asked of them, and only the file picker is fed. */
+  async restorePicked(): Promise<void> {
+    const files = this.#o.api.files;
+    if (files?.pickOpen === undefined || files.url === undefined) return this.#update({ note: { text: "Restore… isn't available here.", error: true } });
+    const picked = await files.pickOpen({ filters: [{ name: "Backup", extensions: ["zip"] }] });
+    if ("cancelled" in picked || picked.grants[0] === undefined) return;
+    const g = picked.grants[0];
+    try {
+      this.#update({ busy: "Restoring…" });
+      const res = await fetch(files.url(g.token));
+      if (!res.ok) throw new Error(`reading ${g.name} failed (${res.status})`);
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      if (magicOf(bytes) !== "zip") throw new Error(`${g.name} isn't a backup zip`);
+      await this.#restoreFrom(bytes, false);
+    } catch (e) {
+      this.#update({ note: { text: `Not restored: ${message(e)}`, error: true } });
+    } finally {
+      this.#update({ busy: undefined });
+    }
+  }
+
+  setSession(session: string | undefined): void {
+    if (session === this.#session || this.#disposed) return;
+    this.#session = session;
+    const old = this.#channel;
+    this.#channel = undefined;
+    void old?.close("the panel's session changed").catch(() => undefined);
+    void this.#connect();
+  }
+
+  dispose(): void {
+    this.#disposed = true;
+    if (this.#timer !== undefined) clearTimeout(this.#timer);
+    for (const u of this.#undo.splice(0)) u();
+    void this.#channel?.close("the panel closed").catch(() => undefined);
+    this.#channel = undefined;
+  }
+}
