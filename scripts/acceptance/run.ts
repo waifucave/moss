@@ -92,6 +92,7 @@ import { recordPluginEnds } from "./plugin-ends";
 import { MossClient, RpcError, hello, watchSlowRequests, watchTimeouts } from "./client";
 import { procState } from "./proc-state";
 import { writeOut } from "./write-out";
+import { describeEnd, installExitLine, lastLinesOf, noteWritten, stepDone, stepStarts } from "./exit-line";
 import { engineLogTailsIn } from "./log-tail";
 import { coreEndpoint, killTree } from "./win";
 import { BRIDGE_ECHO, CHILD_REPORT, netCommand, newestDirective as newestDirectiveOf, REVIEW_MARK, startFakeAnthropic, type FakeProvider } from "./fake-anthropic";
@@ -377,6 +378,7 @@ const record = (n: number, status: Status, detailIn: string): void => {
   const detail = status === "FAIL" && rows.at(-1)?.n === n - 1 && rows.at(-1)?.status === "FAIL" ? `(follows step ${n - 1}'s failure, so likely only a consequence of it) ${detailIn}` : detailIn;
   rows.push({ n, name: STEPS[n - 1]!, status, detail: detail.replace(/\s+/g, " ").trim().slice(0, 600), seconds: Math.round((now - lastRecordAt) / 100) / 10 });
   lastRecordAt = now;
+  stepDone(n, STEPS[n - 1]!);
   say(`step ${n}: ${status}: ${detail}`);
 };
 class StepFail extends Error {}
@@ -959,10 +961,12 @@ function leftoverProblem(r: ReapResult | undefined): string | undefined {
   if (r === undefined || r.leftovers.length === 0) return undefined;
   return `${r.leftovers.length} process(es) the run started outlived it (ended now): ${nameLeftovers(r.leftovers)}${r.survivors.length > 0 ? `; still alive after SIGKILL: ${nameLeftovers(r.survivors)}` : ""}`;
 }
-const onSignal = (sig: string) => { console.error(`acceptance: ${sig}: cleaning up`); void cleanup().then((r) => { const p = leftoverProblem(r); if (p !== undefined) console.error(`acceptance: FAIL: ${p}`); process.exit(130); }); };
+const onSignal = (sig: string) => { noteWritten(); console.error(`acceptance: ${sig}: cleaning up`); void cleanup().then((r) => { const p = leftoverProblem(r); if (p !== undefined) console.error(`acceptance: FAIL: ${p}`); process.exit(130); }); };
 process.on("SIGINT", () => onSignal("SIGINT"));
 process.on("SIGTERM", () => onSignal("SIGTERM"));
 process.on("SIGHUP", () => onSignal("SIGHUP"));
+// An unhandled rejection, an uncaught exception or an exit that wrote nothing says what it was and in which step (exit-line.ts).
+installExitLine({ cleanup: () => cleanup() });
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function until<T>(what: string, timeoutMs: number, probe: () => Promise<T | undefined> | T | undefined, everyMs = 300, why?: () => string): Promise<T> {
@@ -4569,6 +4573,7 @@ async function computersRun(): Promise<void> {
       if (!runs(name)) return;
       if (!liveExpected) { put(name, "PASS", `${LIVE_FOLDERS_NOT_SET_UP}: this job put no mount launcher or helper where a person's install has it`); return; }
       if (skipped(name)) return;
+      stepStarts(row(name), name); say(`step ${row(name)} starts: ${name.slice(0, 80)}`);
       try { put(name, "PASS", await body()); } catch (err) { put(name, statusOf(err), why(err)); }
     };
     /** One tool call of the bot on Alpha, as the unit's `callOn` below (the fake model asks for exactly it). */
@@ -4684,6 +4689,7 @@ async function computersRun(): Promise<void> {
     const step = async (name: string, body: () => Promise<string>) => {
       if (!runs(name)) return;
       if (skipped(name)) return;
+      stepStarts(row(name), name); say(`step ${row(name)} starts: ${name.slice(0, 80)}`);
       try {
         const detail = await body();
         const mis = noMisfile();
@@ -6010,11 +6016,14 @@ async function ownHomeRun(id: UnitId): Promise<void> {
   const args = [import.meta.path, ...(appBundle !== undefined ? ["--app", appBundle] : []), ...(mossBundle !== undefined ? ["--moss-app", mossBundle] : []), "--no-build", ...(verbose ? ["--verbose"] : []), ...(skipWebTurns ? ["--skip-web-turns"] : []), ...(pressing ? [] : ["--no-press"]), "--units", id, "--rows-out", out, ...(keepLogs !== undefined ? ["--keep-logs", join(keepLogs, `own-${id}`)] : [])];
   const child = spawn(process.execPath, args, { cwd: REPO, env: process.env, stdio: ["ignore", fd, fd], detached: true });
   children.push({ name: `own-home-${id}`, proc: child });
-  const code = await new Promise<number>((done) => child.on("exit", (c, s) => done(c ?? (s === null ? 1 : 128))));
+  const ended = await new Promise<{ c: number | null; s: NodeJS.Signals | null }>((done) => child.on("exit", (c, s) => done({ c, s })));
+  const code = ended.c ?? (ended.s === null ? 1 : 128);
   closeSync(fd);
   let got: TimedRow[] = [];
   try { got = JSON.parse(readFileSync(out, "utf8")) as TimedRow[]; } catch { /* never wrote its rows: they read "not reached" */ }
   say(`the ${id} unit's own run ended ${code}: ${got.filter((r) => r.status === "PASS").length}/${got.length} passed (logs/own-home-${id}.log)`);
+  // A run that ended non-zero or by a signal and left no rows says how, and what it wrote last.
+  if (got.length === 0 && (code !== 0 || ended.s !== null)) for (const l of describeEnd({ code: ended.c, signal: ended.s, last: lastLinesOf(readLog(log)) })) console.error(`acceptance: ${l.replace(/^the unit's own run/, `the ${id} unit's own run`)}`);
   for (const name of names) {
     const n = stepNumber(FULL_STEPS, name);
     const row = got.find((r) => r.name === name);
@@ -9076,4 +9085,5 @@ const slow = slowest(rows, 5);
 if (slow.length > 0) tableLines.push(`slowest: ${slow.map((r) => `${r.n} (${r.seconds!.toFixed(0)} s${r.shard !== undefined ? `, ${r.shard}` : ""}) ${r.name.slice(0, 50)}`).join("; ")}`);
 for (const line of shardSummary) tableLines.push(line);
 await writeOut(`${tableLines.join("\n")}\n`);
-process.exit(code !== 0 ? code : bad > 0 ? 1 : 0);
+noteWritten();
+process.exit(code !== 0 ? code : bad > 0 ? 1 : Number(process.exitCode ?? 0));
