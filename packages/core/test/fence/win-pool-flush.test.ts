@@ -1,5 +1,6 @@
-// The pool records' flush to disk is off the event loop: the lease's `.used` record and the reap requests are written by an awaited
-// dep (the real one flushes on the runtime's work pool), so a slow flush never holds the loop. Unit rows with fakes, on every OS.
+// The pool records are written off the event loop: the lease's `.used` record and the reap requests are written by an awaited dep
+// (the real one runs on the runtime's work pool), so a slow write never holds the loop. The `.used` record is flushed to disk before the lease
+// is handed out; the reap requests are written without a flush. Unit rows with fakes, on every OS.
 import { describe, expect, test } from "bun:test";
 import { win32 } from "node:path";
 import { leasePoolAccount, type WinFencedDeps } from "../../src/fence/win-fenced";
@@ -22,8 +23,8 @@ describe("a lease does not hold the event loop while its record is flushed", () 
       leasePollMs: 5,
       exec: async () => ({ code: 0, stdout: "", stderr: "" }),
       readFile: (p: string) => { log.push(`read ${win32.basename(p).split(".").pop()}`); return p === files.gen ? GEN : p === files.used ? (o.used ?? "") : null; },
-      writeFile: async (p: string, text: string) => {
-        log.push("write");
+      writeFile: async (p: string, text: string, flush: boolean) => {
+        log.push(flush ? "write" : "write unflushed");
         await sleep(o.flushMs);
         if (o.writes === false) { log.push("flush failed"); return false; }
         log.push("flush done");
@@ -49,6 +50,14 @@ describe("a lease does not hold the event loop while its record is flushed", () 
       expect(got.proof.heldNow()).toBe(true);
       got.release();
     }
+  });
+  test("the .used record is written with a flush", async () => {
+    const p = pool({ flushMs: 5 });
+    const got = await leasePoolAccount(p.deps, p.leases, p.marker, "S-1-5-21-1");
+    expect(got.ok).toBe(true);
+    expect(p.log).toContain("write"); // the stand-in logs "write" for a flushed write and "write unflushed" for the other
+    expect(p.log).not.toContain("write unflushed");
+    if (got.ok) got.release();
   });
   test("the member's lock is held through the flush", async () => {
     const p = pool({ flushMs: 300 });
@@ -80,13 +89,14 @@ describe("the engine's start asks every account's reap without holding the loop"
   function reaps(flushMs: number) {
     const files = new Map<string, string>();
     const log: string[] = [];
+    const flushes: boolean[] = [];
     const deps = {
       ownerSid: "S-1-5-21-1", leasesDir: "C:\\pool",
       exec: async () => { log.push(`exec after ${files.size} requests`); for (const [k, v] of [...files]) if (k.endsWith(".reap")) files.set(k.replace(/\.reap$/, ".reaped"), v); return { code: 0 }; },
       readFile: (f: string) => files.get(f) ?? null,
-      writeFile: async (f: string, t: string) => { log.push(`start ${win32.basename(f)}`); await sleep(flushMs); files.set(f, t); log.push(`flushed ${win32.basename(f)}`); return true; },
+      writeFile: async (f: string, t: string, flush: boolean) => { flushes.push(flush); log.push(`start ${win32.basename(f)}`); await sleep(flushMs); files.set(f, t); log.push(`flushed ${win32.basename(f)}`); return true; },
     };
-    return { deps, log, files };
+    return { deps, log, files, flushes };
   }
   test("a timer fires through the accounts' flushes, they run together, and the task is asked after every request is in", async () => {
     const r = reaps(500);
@@ -103,7 +113,7 @@ describe("the engine's start asks every account's reap without holding the loop"
   });
   test("an account whose request can't be written is left out of the ask", async () => {
     const r = reaps(10);
-    const deps = { ...r.deps, writeFile: async (f: string, t: string) => { if (f.includes("a-2")) return false; return r.deps.writeFile(f, t); } };
+    const deps = { ...r.deps, writeFile: async (f: string, t: string, flush: boolean) => { if (f.includes("a-2")) return false; return r.deps.writeFile(f, t, flush); } };
     expect([...(await reapAllConfirmed(deps, ["moss-sb-a-1", "moss-sb-a-2"], 1_000))]).toEqual(["moss-sb-a-1"]);
     expect(r.files.has(reapFile("C:\\pool", "moss-sb-a-2"))).toBe(false);
     expect(r.files.has(reapedFile("C:\\pool", "moss-sb-a-2"))).toBe(false);
@@ -115,5 +125,17 @@ describe("the engine's start asks every account's reap without holding the loop"
     try { expect(await reapConfirmed(r.deps, "moss-sb-a-1", 2_000)).toBe(true); } finally { clearInterval(timer); }
     expect(ticks).toBeGreaterThanOrEqual(5);
     expect(r.log).toEqual(["start moss-sb-a-1.reap", "flushed moss-sb-a-1.reap", "exec after 1 requests"]);
+  });
+  test("the requests are written whole and not flushed", async () => {
+    const r = reaps(5);
+    const confirmed = await reapAllConfirmed(r.deps, ["moss-sb-a-1", "moss-sb-a-2"], 1_000);
+    expect(r.flushes).toEqual([false, false]);
+    expect(r.files.get(reapFile("C:\\pool", "moss-sb-a-1"))).toMatch(/^\d+$/);
+    expect([...confirmed].sort()).toEqual(["moss-sb-a-1", "moss-sb-a-2"]);
+  });
+  test("the request after a command is written without a flush and still confirmed", async () => {
+    const r = reaps(5);
+    expect(await reapConfirmed(r.deps, "moss-sb-a-1", 1_000)).toBe(true);
+    expect(r.flushes).toEqual([false]);
   });
 });
