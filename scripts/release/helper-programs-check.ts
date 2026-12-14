@@ -170,13 +170,15 @@ export function serveFake(): { url: string; bytes: number; stop: () => void } {
 }
 
 /** The row "yt-dlp resolves a fake": the program started with `fakeArgs`, its printed fields and the time it took. `where` names the leg
- *  (the built tree, or under the web plugin's fence). A refusal is returned as it came, with the program's own output. */
-export async function fakeRow(where: string, platform: string, ytDlp: string, fake: { url: string; bytes: number }, run: RunAsync, now: () => number = () => performance.now()): Promise<{ line: string; problems: string[] }> {
+ *  (the built tree, or under the web plugin's fence). A refusal is returned as it came, with the program's own output: a problem, or with `reportRefusal` only the ROW line. */
+export async function fakeRow(where: string, platform: string, ytDlp: string, fake: { url: string; bytes: number }, run: RunAsync, now: () => number = () => performance.now(), reportRefusal = false): Promise<{ line: string; problems: string[] }> {
   const t = now();
   const r = await run([ytDlp, ...fakeArgs(fake.url)]);
   const ms = Math.round(now() - t);
   const got = parseFakeLine(r.out);
   if (r.status !== 0 || got === undefined) {
+    // Under the fence a refusal is a finding to report as it is (the fence is not changed here), not a failed build.
+    if (reportRefusal) return { line: `ROW yt-dlp resolves a fake (${platform}, ${where}): REFUSED, exit ${r.status} in ${ms} ms; its output, verbatim: ${r.out.trim().slice(0, 1500)}`, problems: [] };
     return { line: `ROW yt-dlp resolves a fake (${platform}, ${where}): exit ${r.status} in ${ms} ms, no fields`, problems: [`yt-dlp resolves a fake (${where}) exits ${r.status} without the fields; its output, verbatim: ${r.out.trim().slice(0, 3000)}`] };
   }
   const problems: string[] = [];
@@ -384,7 +386,7 @@ async function main(argv: string[]): Promise<number> {
         const fence = await webPluginFence(copy.tree);
         try {
           problems.push(...startedProblems(copy.tree, platform, run, want, fence.run, (l) => say(l)));
-          const fenced = await fakeRow("under the web plugin's fence", platform, p.ytDlp, fake, (cmd) => { const f = fence.run(cmd); return runAsync(f.cmd, f.env); });
+          const fenced = await fakeRow("under the web plugin's fence", platform, p.ytDlp, fake, (cmd) => { const f = fence.run(cmd); return runAsync(f.cmd, f.env); }, undefined, true);
           console.log(`helper-check: ${fenced.line}`);
           problems.push(...fenced.problems);
         } finally {

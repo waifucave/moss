@@ -67,7 +67,7 @@ httpx (BSD-3-Clause, <https://github.com/encode/httpx>), cffi (MIT-0, <https://g
 
 **macOS and Linux**: ncurses (X11-style licence, <https://invisible-island.net/ncurses/>).
 
-**macOS only (`yt-dlp_macos`)**: the `readline` module of Python links ***READLINE-MAC-ANSWER***
+**macOS only (`yt-dlp_macos`)**: the `readline` module of Python links **Apple's libedit** (`/usr/lib/libedit.3.dylib`, part of macOS; the module's strings read "EditLine" and "libedit", none "GNU Readline"), so GNU Readline is not in the macOS build. Read from the staged file on CI (run 49412840615, `scripts/release/yt-dlp-contents.sh`).
 
 **Linux only (`yt-dlp_linux`, `yt-dlp_linux_aarch64`)**
 
