@@ -48,7 +48,11 @@ export async function listProviders(client: PageClient, lang: string): Promise<P
   for (const id of ids) {
     const [detail, auth] = await Promise.all([
       client.request<{ plugin: { name: unknown; manifest: Record<string, unknown> } }>("plugin.get", { id }),
-      client.request<{ auth: PluginAuthView[]; local?: { running: boolean; models: number } }>("plugin.auth.list", { id }).catch(() => ({ auth: [] as PluginAuthView[] })),
+      client.request<{ auth: PluginAuthView[]; local?: { running: boolean; models: number } }>("plugin.auth.list", { id }).catch((err: unknown) => {
+        // No answer in time, or the connection dropped: not "no sign-ins" (that would count wrong), so the read fails and is asked again.
+        if (err instanceof RpcCallError && (err.code === CLIENT_ERR.TIMEOUT || err.code === CLIENT_ERR.CLOSED)) throw err;
+        return { auth: [] as PluginAuthView[] };
+      }),
     ]);
     const entries = ((detail.plugin.manifest.contributes as { models?: ModelEntry[] } | undefined)?.models ?? []) as ModelEntry[];
     const first = entries[0];

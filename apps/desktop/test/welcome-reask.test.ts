@@ -92,4 +92,22 @@ describe("main tells no answer in time from an engine's refusal", () => {
     expect(await pageCall("welcome.providers", {}, deps(new RpcCallError(CLIENT_ERR.CLOSED, "the connection closed")))).toMatchObject({ lost: true });
     await expect(pageCall("welcome.providers", {}, deps(new RpcCallError(-32601, "no such method")))).rejects.toThrow("no such method");
   });
+
+  const listing = (authErr: unknown) => ({
+    client: () => ({
+      request: async (m: string) => {
+        if (m === "point.list") return { points: [{ name: "models", occupants: [{ pluginId: "moss/model-x" }] }] };
+        if (m === "plugin.get") return { plugin: { name: "X", manifest: {} } };
+        if (m === "plugin.auth.list") throw authErr;
+        return {};
+      },
+    }),
+    lang: () => "en",
+  }) as never;
+  test("plugin.auth.list with no answer in time is a marked result, not a provider with no sign-ins", async () => {
+    expect(await pageCall("welcome.providers", {}, listing(new RpcCallError(CLIENT_ERR.TIMEOUT, "plugin.auth.list took longer than 10000 ms")))).toMatchObject({ lost: true });
+  });
+  test("plugin.auth.list answered with an engine error still gives the provider with empty auth", async () => {
+    expect(await pageCall("welcome.providers", {}, listing(new RpcCallError(-32601, "no such method")))).toMatchObject({ providers: [{ id: "moss/model-x", auth: [] }] });
+  });
 });
