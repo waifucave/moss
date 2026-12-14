@@ -1,0 +1,293 @@
+// A revocation and the keys and sign-ins the person's computers hold (lead L12's key sync): the computer the person
+// removes is named in ONE notice on the computer he removed it on, with what it held copies of (display names only);
+// and the removed computer, once it is told, removes the copies another computer wrote. Two computers, each with the
+// keys stream and the sign-in stream as the daemon wires them, a throwaway store each, dummy values only, nothing here
+// starts the engine. A row's evidence is a count or a yes/no, never a value.
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  createMemoryMcpOAuthStore,
+  encodeMcpOAuthClientRecord,
+  encodeMcpOAuthTokenRecord,
+} from "@waifucave/clover-agent-runtime/mcp-auth";
+import type { SecretStore as NamedSecretStore } from "../../auth/secret-store";
+import { SystemClock } from "../../clock/system-clock";
+import { ContractError, Listeners } from "../../contracts/common";
+import { MemorySecretStore } from "../../contracts/fakes/secret-store";
+import type { NoticeInput } from "../../engine-notices/store";
+import { startKeySync } from "../../links/node";
+import { makeLinkCluster, recordFor, type ClusterDevice } from "../../links/testing";
+import { oauthKeptRef } from "../../runtime-sdk/model-plugins/oauth-renewal";
+import { heldNames, sentenceWithNames } from "../key-items";
+import { notifyingSecretStore, type KeySync, type NotifyingSecretStore } from "../keys";
+import { startSignInSync, type SignInSync } from "../refresher";
+import { notifyingMcpStore } from "../sign-ins";
+
+const clock = new SystemClock();
+setDefaultTimeout(30_000);
+let stops: (() => unknown)[] = [];
+afterEach(async () => {
+  for (const s of stops.reverse()) await s();
+  stops = [];
+});
+
+const CODEX = "codex-oauth:default";
+const XAI = "xai-oauth:default";
+const PLUGIN = "acme/fish";
+const PLUGIN_SECRET = "FISH_TOKEN";
+const PLUGIN_ID = `plugin:${PLUGIN}:${PLUGIN_SECRET}`;
+const MCP_HEX = "0123456789abcdef";
+const MCP = `mcp-oauth:${MCP_HEX}`;
+const MCP_ID = `named:${MCP}`;
+const MCP_CLIENT = `mcp-oauth-client:${MCP_HEX}`;
+const MCP_SECRET = `mcp-oauth-client-secret:${MCP_HEX}`;
+const apiKey = (k: string) => JSON.stringify({ kind: "api-key", key: k });
+const DUMMIES = ["sk-dummy-1", "sk-dummy-2", "at-dummy-3-x7q", "rt-dummy-4-k3v", "at-dummy-5-x7q", "rt-dummy-6-k3v", "cs-dummy-7", "at-dummy-8-x7q"];
+const PLUGIN_NAME = "Fish Tracker";
+const MCP_NAME = "Mail Server";
+
+/** A row's evidence: a count or a yes/no, never a value. */
+function ev(what: string, v: number | boolean): void {
+  console.log(`[evidence] ${what}: ${v}`);
+}
+
+async function waitFor(cond: () => boolean | Promise<boolean>, ms = 5_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!(await cond())) {
+    if (Date.now() > end) throw new Error("timed out");
+    await Bun.sleep(10);
+  }
+}
+
+class MapNamed implements NamedSecretStore {
+  readonly items = new Map<string, string>();
+  locked = false;
+  #check(): void {
+    if (this.locked) throw new ContractError("locked", "locked by the test");
+  }
+  async get(name: string): Promise<string | null> {
+    this.#check();
+    return this.items.get(name) ?? null;
+  }
+  async set(name: string, value: string): Promise<void> {
+    this.#check();
+    this.items.set(name, value);
+  }
+  async delete(name: string): Promise<boolean> {
+    this.#check();
+    return this.items.delete(name);
+  }
+}
+
+interface Computer {
+  d: ClusterDevice;
+  home: string;
+  inner: MapNamed;
+  named: NotifyingSecretStore;
+  contract: MemorySecretStore;
+  mcp: ReturnType<typeof notifyingMcpStore>;
+  signIns: SignInSync;
+  keys: KeySync;
+  notices: NoticeInput[];
+  logs: string[];
+  /** The revoke door's own tell (`DeviceLinks.onRevokedHere`). */
+  door: Listeners<string>;
+}
+
+const pluginRef = (name: string) => ({ owner: { kind: "plugin" as const, pluginId: PLUGIN }, name });
+const isPluginSignIn = (pluginId: string, name: string) => pluginId === PLUGIN && name === PLUGIN_SECRET;
+
+async function world(names: string[], o: { pairAll?: boolean } = {}) {
+  const c = await makeLinkCluster(names, { clock, ...(o.pairAll === false ? { pairAll: false } : {}) });
+  stops.push(() => c.close());
+  let last = Date.now();
+  const now = () => (last = Math.max(Date.now(), last + 1));
+  const at = new Map<string, Computer>();
+  for (const n of names) {
+    const d = c.devices.get(n)!;
+    const home = mkdtempSync(join(tmpdir(), "moss-ks13-"));
+    stops.push(() => rmSync(home, { recursive: true, force: true }));
+    const inner = new MapNamed();
+    const named = notifyingSecretStore(inner);
+    const contract = new MemorySecretStore();
+    const mcp = notifyingMcpStore(createMemoryMcpOAuthStore());
+    const notices: NoticeInput[] = [];
+    const logs: string[] = [];
+    const door = new Listeners<string>();
+    const signIns = await startSignInSync({
+      home, self: d.id, key: d.key, stores: { named, contract, mcp }, transport: d.transport, registry: d.registry, now,
+      holdsLease: () => false, more: () => [PLUGIN_ID, MCP_ID], isPluginSignIn,
+      timeouts: { reachMs: 300, askMs: 3_000, waitMs: 2_000, catchUpMs: 2_000 },
+      log: (l) => logs.push(l),
+    });
+    stops.push(() => signIns.close());
+    const keys = await startKeySync({ key: d.key, transport: d.transport, registry: d.registry, clock: { now } as never, onRevokedHere: (fn) => door.add(fn) }, {
+      home, contract, named, notices: { add: (x) => notices.push(x) }, scanEveryMs: 0,
+      signIns: signIns.stream, renewsOn: { renewsOn: (item) => signIns.renewsOn(item), watch: (fn) => signIns.watch(fn) },
+      moreSignIns: () => [MCP], moreHeld: () => signIns.heldItems(),
+      isPluginSignIn, pluginName: (id) => (id === PLUGIN ? PLUGIN_NAME : undefined), mcpName: (a) => (a === MCP ? MCP_NAME : undefined),
+      log: (l) => logs.push(l),
+    });
+    stops.push(() => keys.close());
+    at.set(n, { d, home, inner, named, contract, mcp, signIns, keys, notices, logs, door });
+  }
+  const get = (n: string) => at.get(n)!;
+  const link = (a: string, b: string) => get(a).d.transport.connect(get(b).d.id);
+  /** The person revokes `target` on `by`: the registry, then the door's tell (what `devices.revoke` does). */
+  const revoke = async (by: string, target: string) => {
+    await get(by).d.registry.revoke(get(target).d.id);
+    get(by).door.emit(get(target).d.id);
+  };
+  return { c, get, link, revoke };
+}
+
+/** Every kind of sign-in on one computer, with dummy material: Codex, xAI, a plugin's (token and renewal material), an
+ *  MCP server's (token, registration, secret). */
+async function signInEverything(k: Computer): Promise<void> {
+  await k.named.set(CODEX, JSON.stringify({ kind: "oauth", accessToken: DUMMIES[2], refreshToken: DUMMIES[3], expiresAt: Date.now() + 3_600_000 }));
+  await k.named.set(XAI, JSON.stringify({ kind: "oauth", accessToken: DUMMIES[4], refreshToken: DUMMIES[5], expiresAt: Date.now() + 3_600_000 }));
+  await k.contract.set(pluginRef(PLUGIN_SECRET), DUMMIES[7]!);
+  await k.contract.set(oauthKeptRef(PLUGIN, PLUGIN_SECRET), JSON.stringify({ refreshToken: DUMMIES[5], expiresAt: Date.now() + 3_600_000, tokenUrl: "https://fish.example/token", clientId: "fish-client" }), { synced: false });
+  const serverUrl = "https://mcp.example/mcp";
+  const issuer = "https://auth.example";
+  await k.mcp.write(MCP_SECRET, DUMMIES[6]!);
+  await k.mcp.write(MCP_CLIENT, encodeMcpOAuthClientRecord({ v: 1, kind: "mcp-oauth-client", serverUrl, issuer, clientId: "client-dummy", registeredVia: "dcr", redirectUri: "http://127.0.0.1:4567/callback" }));
+  await k.mcp.write(MCP, encodeMcpOAuthTokenRecord({ v: 1, kind: "mcp-oauth", serverUrl, issuer, accessToken: DUMMIES[2]!, refreshToken: DUMMIES[3]!, expiresAt: Date.now() + 3_600_000, generation: 1 }));
+}
+
+const SIGN_IN_IDS = [`named:${CODEX}`, `named:${XAI}`, PLUGIN_ID, MCP_ID];
+const heldOn = (k: Computer) => SIGN_IN_IDS.every((id) => k.signIns.stream.meta(id) !== undefined);
+
+const HEAD = "You removed a computer from your devices. It held copies of these keys and sign-ins: ";
+const TAIL = ". If that computer is no longer yours, change these keys and sign out of these sign-ins at their providers.";
+const held = (k: Computer) => k.notices.filter((n) => n.kind === "keys-held-revoked");
+const SIGN_IN_NAMES = ["Codex sign-in", "xAI sign-in", `${PLUGIN_NAME} sign-in`, `${MCP_NAME} MCP sign-in`];
+
+describe("the person removes a computer: what it held is told once", () => {
+  test("the notice names each kind of sign-in and a key, by display name; the computer is in `where`, no id or value in the sentence", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const studio = w.get("Studio");
+    const laptop = w.get("Laptop");
+    await w.link("Studio", "Laptop");
+    await signInEverything(studio);
+    await studio.named.set("openai:default", apiKey(DUMMIES[0]!));
+    await waitFor(() => heldOn(studio) && heldOn(laptop));
+    await w.revoke("Studio", "Laptop");
+    expect(held(studio)).toHaveLength(1);
+    const n = held(studio)[0]!;
+    expect(n.where).toEqual({ computer: studio.d.registry.get(laptop.d.id)?.computer ?? "Laptop" });
+    // Order: keys, then the sign-ins (the slots, the plugin's, the MCP server's).
+    expect(n.text).toBe(`${HEAD}OpenAI API key, Codex sign-in, xAI sign-in, ${PLUGIN_NAME} sign-in, ${MCP_NAME} MCP sign-in${TAIL}`);
+    const leaks = [...DUMMIES, MCP_HEX, studio.d.id, laptop.d.id, "Laptop", PLUGIN].filter((v) => n.text.includes(v));
+    expect(leaks).toEqual([]);
+    expect([...n.text].length).toBeLessThanOrEqual(400);
+    ev("notices of the kind on the revoking computer", held(studio).length);
+    ev("names of the revoked computer, an id or a value in the sentence", leaks.length > 0);
+  });
+
+  test("with the stores locked at the revocation, the sign-ins and keys are still named (what the streams hold)", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const studio = w.get("Studio");
+    await w.link("Studio", "Laptop");
+    await signInEverything(studio);
+    await studio.named.set("openai:default", apiKey(DUMMIES[0]!));
+    await waitFor(() => heldOn(studio) && studio.keys.stream.meta("named:openai:default") !== undefined);
+    studio.inner.locked = true;
+    studio.contract.lock();
+    await w.revoke("Studio", "Laptop");
+    expect(held(studio)).toHaveLength(1);
+    const text = held(studio)[0]!.text;
+    for (const name of [...SIGN_IN_NAMES, "OpenAI API key"]) expect(text).toContain(name);
+    expect(text.startsWith(HEAD) && text.endsWith(TAIL)).toBe(true);
+    ev("names found with the stores locked", SIGN_IN_NAMES.length + 1);
+  });
+
+  test("an MCP sign-in whose server isn't known here is counted in plain words, never by its account", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const studio = w.get("Studio");
+    await w.link("Studio", "Laptop");
+    await signInEverything(studio);
+    await waitFor(() => heldOn(studio));
+    // A second sign-in of a server nothing here names: the two read as "an MCP sign-in" and the named one as before.
+    const other = "mcp-oauth:fedcba9876543210";
+    await studio.mcp.write(other, encodeMcpOAuthTokenRecord({ v: 1, kind: "mcp-oauth", serverUrl: "https://other.example/mcp", issuer: "https://auth.example", accessToken: DUMMIES[2]!, refreshToken: DUMMIES[3]!, expiresAt: Date.now() + 3_600_000, generation: 1 }));
+    await studio.signIns.stream.changed(`named:${other}`);
+    await w.revoke("Studio", "Laptop");
+    const text = held(studio)[0]!.text;
+    expect(text).toContain(`${MCP_NAME} MCP sign-in`);
+    expect(text).toContain("an MCP sign-in");
+    expect(text.includes("fedcba9876543210") || text.includes(MCP_HEX)).toBe(false);
+  });
+
+  test("a phone is removed: no notice (a phone holds no keys)", async () => {
+    const w = await world(["Studio", "Phone"], { pairAll: false });
+    const studio = w.get("Studio");
+    const phone = w.get("Phone");
+    await studio.d.registry.add({ ...recordFor(phone.d.key, "Phone"), kind: "phone", runsCore: false, computer: undefined }, { via: "terminal" });
+    await studio.named.set("openai:default", apiKey(DUMMIES[0]!));
+    await studio.keys.scan();
+    await w.revoke("Studio", "Phone");
+    // The registry records a list for any kind of device; the notice is only for a computer.
+    ev("rotation records kept for the phone", studio.d.registry.rotations().filter((r) => r.device === phone.d.id).length);
+    expect(held(studio)).toEqual([]);
+  });
+
+  test("nothing held: no notice", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.revoke("Studio", "Laptop");
+    expect(w.get("Studio").notices).toEqual([]);
+  });
+
+  test("the same revocation told twice is one notice", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const s = w.get("Studio");
+    await s.named.set("openai:default", apiKey(DUMMIES[0]!));
+    await w.revoke("Studio", "Laptop");
+    // The door tells even when the device was revoked already (the registry makes no second record).
+    await w.revoke("Studio", "Laptop");
+    expect(held(s)).toHaveLength(1);
+  });
+
+  test("more names than fit: as many as fit, then \"and N more\", the last sentence whole", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const s = w.get("Studio");
+    const total = 30;
+    for (let i = 1; i <= total; i++) await s.contract.set(pluginRef(`IMAP_PASSWORD_${String(i).padStart(2, "0")}`), DUMMIES[1]!);
+    await s.named.set(CODEX, JSON.stringify({ kind: "oauth", accessToken: DUMMIES[2] }));
+    await waitFor(() => s.keys.heldItems().length === total);
+    await w.revoke("Studio", "Laptop");
+    const text = held(s)[0]!.text;
+    expect([...text].length).toBeLessThanOrEqual(400);
+    expect(text.endsWith(TAIL)).toBe(true);
+    const more = /, and (\d+) more\./.exec(text);
+    expect(more).not.toBeNull();
+    const shown = text.slice(HEAD.length, text.length - TAIL.length).split(", ").filter((x) => !x.startsWith("and "));
+    // What is shown and what is counted are the whole list (keys and the Codex sign-in).
+    expect(shown.length + Number(more![1])).toBe(total + 1);
+    ev("names shown", shown.length);
+    ev("names counted in 'and N more'", Number(more![1]));
+  });
+});
+
+describe("the sentence helpers", () => {
+  test("names are given once, and an MCP sign-in is one name however many of its items are listed", () => {
+    const r = heldNames([
+      { store: "named", name: MCP }, { store: "named", name: MCP_CLIENT }, { store: "named", name: MCP_SECRET },
+      { store: "named", name: CODEX }, { store: "named", name: CODEX },
+    ], { mcpName: () => MCP_NAME });
+    expect(r.names).toEqual(["Codex sign-in", `${MCP_NAME} MCP sign-in`]);
+    expect(r.signIns).toBe(2);
+    const two = heldNames([{ store: "named", name: "mcp-oauth:aaaaaaaaaaaaaaaa" }, { store: "named", name: "mcp-oauth:bbbbbbbbbbbbbbbb" }]);
+    expect(two.names).toEqual(["2 MCP sign-ins"]);
+  });
+
+  test("the sentence fits its limit with its last words whole", () => {
+    const names = Array.from({ length: 50 }, (_, i) => `Name number ${i}`);
+    const s = sentenceWithNames("Head: ", names, " Tail.", 120);
+    expect([...s].length).toBeLessThanOrEqual(120);
+    expect(s.endsWith(", and 30 more Tail.") || /, and \d+ more Tail\.$/.test(s)).toBe(true);
+    expect(sentenceWithNames("Head: ", ["a", "b"], " Tail.", 120)).toBe("Head: a, b Tail.");
+  });
+});

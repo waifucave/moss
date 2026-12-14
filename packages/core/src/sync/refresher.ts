@@ -48,6 +48,7 @@ import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import { oauthKeptRef } from "../runtime-sdk/model-plugins/oauth-renewal";
 import type { KeyItemId, KeyRenewsOn } from "./key-origin";
 import { isSyncComputer, RecordStream, type RecordLimits, type RecordStreamOptions } from "./record-stream";
+import { keyItemOf } from "./key-items";
 import { NAMED_SIGN_INS, recordedRefresherOf, SIGN_IN_FILE, SIGN_IN_PREFIX, SignInRoles, SignInSource, signInIdOf, signInRecordId, signInRefOf, type SignInRef, type SignInStores, type SignInValue } from "./sign-ins";
 
 /** The link's own messages for the sign-ins (they never leave the link; not protocol methods). */
@@ -795,6 +796,9 @@ export interface SignInSync {
   /** For `KeyOrigins`: `renewsOn` and its watch (lane KS1's `RenewsOnSource`). */
   renewsOn(item: KeyItemId): KeyRenewsOn | undefined;
   watch(fn: () => void): Unsubscribe;
+  /** The sign-ins this computer holds through the stream (current, not removed), by name: for the rotation list, with no
+   *  store read. */
+  heldItems(): KeyItemId[];
   close(): void;
 }
 
@@ -876,6 +880,14 @@ export async function startSignInSync(deps: SignInSyncDeps): Promise<SignInSync>
         roleWatchers.delete(fn);
         off();
       };
+    },
+    heldItems() {
+      const out: KeyItemId[] = [];
+      for (const id of s.ids()) {
+        const item = keyItemOf(id);
+        if (item && signInRefOf(id) && s.meta(id)?.deleted === false) out.push(item);
+      }
+      return out;
     },
     close() {
       for (const off of offs.splice(0)) off();

@@ -498,7 +498,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
 }
 
 /** What the key sync takes beyond the links: the stores and what the daemon knows of plugins and notices. */
-export type KeySyncDeps = Pick<KeySyncOptions, "named" | "isPluginSignIn" | "pluginName" | "notices" | "signIns" | "renewsOn" | "scanEveryMs" | "firstScanInBackground" | "log"> & {
+export type KeySyncDeps = Pick<KeySyncOptions, "named" | "isPluginSignIn" | "pluginName" | "mcpName" | "notices" | "signIns" | "renewsOn" | "scanEveryMs" | "firstScanInBackground" | "log"> & {
   /** The MOSS home (the links' own). */
   home: string;
   /** The contract secret store (the links' own `store`). */
@@ -514,9 +514,10 @@ export type KeySyncDeps = Pick<KeySyncOptions, "named" | "isPluginSignIn" | "plu
  *  stamped by the shared clock. From then on a revocation's rotation list names the named store's keys and sign-ins
  *  too. (Lane KS2's sign-in stream starts beside it, from the same links and deps, and hands its records and refresher
  *  to `KeySync.origins` through `combineKeyOrigins`.) */
-export async function startKeySync(links: Pick<DeviceLinks, "key" | "transport" | "registry" | "clock">, o: KeySyncDeps): Promise<KeySync> {
+export async function startKeySync(links: Pick<DeviceLinks, "key" | "transport" | "registry" | "clock"> & Partial<Pick<DeviceLinks, "onRevokedHere">>, o: KeySyncDeps): Promise<KeySync> {
   const ks = await KeySync.start({
     ...o, self: links.key.id, key: links.key, transport: links.transport, registry: links.registry, now: () => links.clock.now(),
+    rotations: () => links.registry.rotations(), ...(links.onRevokedHere ? { onRevokedHere: (fn) => links.onRevokedHere!(fn) } : {}),
     revokedByPeer: (peer) => links.transport.link(peer).revokedByPeer,
   });
   // Every item the stream holds is named even while a store can't be read (a revocation made while it is locked).
