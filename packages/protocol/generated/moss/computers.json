@@ -7134,6 +7134,75 @@
         "additionalProperties": false
       }
     },
+    "tree.renew": {
+      "doc": "Extends a live command write grant whose command's background job still runs: asked by the computer and the session it was given to, it moves only the expiry, to now plus the holder's cap; the folder, the command and the level stay as granted, nothing is judged again and no card is shown. Any other grant (ended, expired, a file's, another computer's or session's) gets one refusal that doesn't say which. A computer whose MOSS predates it answers that it serves no `tree.renew`.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "peer"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "grant": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "fence": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "epoch": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "holder": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "scope",
+              "epoch",
+              "holder"
+            ]
+          }
+        },
+        "required": [
+          "grant",
+          "session"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "expiresAt": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      }
+    },
     "tree.walk": {
       "doc": "A folder's subtree, depth first in name order, to `depth`, paged: each entry's stat, and with `inlineMax` a small file's data. Every entry passes the read judge a single call would; one listed but not readable comes with `refused`, never data.",
       "owner": "J",

@@ -10,7 +10,8 @@
 //   * macOS (`macCommandSandboxFor`): the mount is the session's (the helper, started before the command), so the answer
 //     carries no launcher: the session's settings, and for a command holding a write grant on a live point that point
 //     re-opened for writes (`withWritesThrough`) and the helper's write lock opened while the command runs
-//     (`mount.writable`). Combined with the bot's socket disk into one answer (`combineCommandSandboxes`).
+//     (`mount.writable`), until the command's grants are let go (a background job it left running keeps them, and the
+//     lock with them). Combined with the bot's socket disk into one answer (`combineCommandSandboxes`).
 // EVERYTHING THE CALLBACK RECEIVES IS UNTRUSTED (the command text, the cwd the model moves with `cd`, `background`,
 // `attempt`; `toolUseId` comes from the provider): no authority is keyed on any of it. Which points get a stage is the
 // session's own state (`MountManager`), never the call's.
@@ -194,7 +195,12 @@ export interface CommandSandboxDeps {
   /** The write grants settled for exactly this call in the driver's PreToolUse (`mount/writes.ts`): taken here, they are
    *  live for its mount's requests. Keyed by the call's tool-use id and command text: they FIND the grants, they grant
    *  nothing (what was judged, on the holder, is that command text). */
-  writes?: { take(session: string, toolUseId: string | undefined, command: string): readonly { computer: string }[] };
+  writes?: {
+    take(session: string, toolUseId: string | undefined, command: string): readonly { computer: string }[];
+    /** `fn` once this call's grants are let go (its end, or its background tasks' end: `MountWrites.whenReleased`);
+     *  false when it holds none now. Absent: at the spawn's end, as before. */
+    whenReleased?(session: string, toolUseId: string | undefined, command: string, fn: () => void): boolean;
+  };
   /** Every recorded entry's `home/` now (`mount/entry-records.ts`, one literal each, from the engine's records and never from
    *  a listing), added to EVERY answer's `denyWrite` so an entry made after the turn's draw is held in the next command. The
    *  answer merges with the person's floor and denies only grow. */
@@ -278,6 +284,9 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
   const endedHere = new WeakSet<FormALink>();
   /** Each answer's re-opened points, by computer (the runtime's report, when it hands one, names them by path). */
   const reopenedBy = new WeakMap<object, Map<string, string>>();
+  /** Each answer's call (its tool-use id and command): a link of a call whose grants a background job keeps ends with
+   *  them, not with the spawn (a job its shell left running still writes through it). */
+  const callBy = new WeakMap<object, CommandCall>();
   /** `computer\0code` lines already told this session (each said once). */
   const told = new Set<string>();
   const tell = (computer: string, code: WriteClosedCode) => {
@@ -373,6 +382,7 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
     const net = networkStageFor(settings.launcher as CommandSandbox["launcher"], linux.bwrap, deps.dupFd ?? dupDescriptor, network, networkSaid);
     const answer: CommandSandbox = { ...settings, ...(fs === undefined ? {} : { filesystem: fs }), launcher: net === undefined ? { outer, bwrap: linux.bwrap, fdsOwned: true } : { outer: [...net, ...outer], bwrap: linux.bwrap, fdsOwned: true, networkNamespace: "joined" } };
     byAnswer.set(answer, mine);
+    if (granted.size > 0) callBy.set(answer, call);
     if (reopened.size > 0) reopenedBy.set(answer, reopened);
     return answer;
   };
@@ -386,11 +396,17 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
       reopenedBy.delete(settings);
       if (reopened !== undefined) for (const n of writeNotReopenedOf(report)) { const c = reopened.get(n.path); if (c !== undefined) tell(c, n.code); }
       const mine = byAnswer.get(settings);
+      const call = callBy.get(settings);
+      callBy.delete(settings);
       if (mine === undefined) return;
       byAnswer.delete(settings);
       // Only a link still open (one the session's end, or its own close, let go already is left alone).
       // A link whose launcher already ended by itself (a refusal) closed with its own reason, said to the place.
-      for (const l of mine) if (links.delete(l)) { if (l.failure() === undefined) endedHere.add(l); l.end("the command ended"); }
+      const endLinks = () => { for (const l of mine) if (links.delete(l)) { if (l.failure() === undefined) endedHere.add(l); l.end("the command ended"); } };
+      // A granted call's links end when its grants are let go: at its PostToolUse, or when the background job it left
+      // running ends (the session's end, `end`, ends any still open).
+      if (call !== undefined && deps.writes?.whenReleased?.(session.id, call.toolUseId, call.command, endLinks) === true) return;
+      endLinks();
     },
     /** The session stopped: every command's link still open ends. */
     end(reason: string): void { for (const l of links) { if (l.failure() === undefined) endedHere.add(l); l.end(reason); } links.clear(); },
@@ -403,7 +419,12 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
  *  call settled in its PreToolUse. */
 export interface MacCommandDeps {
   mounts: Pick<MountManager, "state" | "holdWritable" | "tell">;
-  writes: { take(session: string, toolUseId: string | undefined, command: string): readonly { computer: string }[] };
+  writes: {
+    take(session: string, toolUseId: string | undefined, command: string): readonly { computer: string }[];
+    /** `fn` once this call's grants are let go (its end, or its background tasks' end: `MountWrites.whenReleased`);
+     *  false when it holds none now. Absent: at the spawn's end, as before. */
+    whenReleased?(session: string, toolUseId: string | undefined, command: string, fn: () => void): boolean;
+  };
   /** Tests: whether a point is there now (otherwise an lstat, no link followed: a folder). */
   exists?: (path: string) => boolean;
 }
@@ -422,6 +443,8 @@ export function withoutOutside(s: SandboxSettingsConfig): SandboxSettingsConfig 
  *  point: then that point is re-opened (`withWritesThrough`) and the helper's write lock opened until the spawn ends. */
 export function macCommandSandboxFor(deps: MacCommandDeps, session: { id: string; scratch: string }, base: () => SandboxSettingsConfig) {
   const holdsBy = new WeakMap<object, (() => void)[]>();
+  /** Each answer's call: the write lock a granted call holds is let go with its grants (a background job keeps them). */
+  const callBy = new WeakMap<object, CommandCall>();
   const open = new Set<() => void>();
   const told = new Set<string>();
   const tell = (computer: string, code: WriteClosedCode) => {
@@ -448,13 +471,20 @@ export function macCommandSandboxFor(deps: MacCommandDeps, session: { id: string
     if (holds.length === 0) return settings;
     const answer = { ...settings, filesystem: w.fs } as SandboxSettingsConfig;
     holdsBy.set(answer, holds);
+    callBy.set(answer, call);
     return answer;
   };
   const release = (answer: object) => {
     const hs = holdsBy.get(answer);
     if (hs === undefined) return;
     holdsBy.delete(answer);
-    for (const h of hs) { open.delete(h); h(); }
+    const call = callBy.get(answer);
+    callBy.delete(answer);
+    const free = () => { for (const h of hs) if (open.delete(h)) h(); };
+    // Open until the call's grants are let go: its PostToolUse, or the end of the background job it left running (the
+    // last holder closes the helper's lock; the session's end, `end`, closes what is left).
+    if (call !== undefined && deps.writes.whenReleased?.(session.id, call.toolUseId, call.command, free) === true) return;
+    free();
   };
   return {
     sandboxFor: async (call: CommandCall): Promise<SandboxSettingsConfig> => answerOver(base(), call),

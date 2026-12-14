@@ -818,6 +818,7 @@
       "tree.readlink",
       "tree.receive",
       "tree.remove",
+      "tree.renew",
       "tree.sent",
       "tree.setattr",
       "tree.stat",

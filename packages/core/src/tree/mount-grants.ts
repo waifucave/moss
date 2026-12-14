@@ -20,7 +20,9 @@
 //   * the level it was judged at, and each request's own: the strictest of the holder's level (re-read at each use),
 //     the grant's and the level the request carries applies, so lowering either computer's level voids it at once;
 //   * a hard expiry (`MOUNT_GRANT_MAX_MS`), whatever the caller says; the caller's `tree.ungrant` at the command's end
-//     drops it sooner, and the link going down drops every grant of that device. Never on disk.
+//     drops it sooner, and the link going down drops every grant of that device. Never on disk. A command whose
+//     background job still runs asks `tree.renew` (`renew`) before the expiry: the same grant, its expiry moved to now
+//     plus the cap, never further; nothing else of it changes.
 // The fence, the peer floor and the hard-link refusal still judge every request before the grant is looked at.
 //
 // A FILE'S WRITE GRANT (tree 1.4, `tree.grant` with `file`): a plugin's pieced write to a file here
@@ -59,6 +61,9 @@ export const MOUNT_GRANTS_PER_DEVICE = 16;
 /** The most file write grants one device holds here at once, counted apart from its commands' (a plugin holds at most
  *  16 pieced writes open, and a computer runs several plugins). */
 export const MOUNT_FILE_GRANTS_PER_DEVICE = 64;
+/** `tree.renew`'s one refusal, for every grant it doesn't renew (its code, `refused`, is never an older holder's
+ *  unknown-method answer, `not_found`). */
+export const RENEW_REFUSED = "no write grant to renew";
 
 export interface MountGrant {
   id: string;
@@ -145,6 +150,23 @@ export class MountGrants {
     }
     this.#arm();
     await this.#removeAll(sets);
+  }
+
+  /** `tree.renew`: a live COMMAND grant's expiry moved to now + `MOUNT_GRANT_MAX_MS`, asked by the device AND the
+   *  session it was given to (a background job of that command still runs there). Nothing else of it changes (its
+   *  folder, command, level, device and session stay as granted), nothing is judged and no card is raised; what retires
+   *  a grant still retires a renewed one (`check` re-reads the level at each use, the link's end drops the device's
+   *  grants, `tree.ungrant` ends it). Anything else (ended, expired, unknown, a file's grant, another device's or
+   *  session's) gets ONE refusal that never says which. Returns the new expiry. */
+  renew(id: string, as: Caller): number {
+    this.#sweep();
+    const g = this.#grants.get(id);
+    const now = this.o.now();
+    const ok = g !== undefined && g.file === undefined && g.session !== undefined && now < g.expiresAt
+      && as.kind === "peer" && as.device === g.device && as.sessionId === g.session;
+    if (!ok) throw new ContractError("refused", RENEW_REFUSED);
+    g.expiresAt = now + MOUNT_GRANT_MAX_MS;
+    return g.expiresAt;
   }
 
   dropDevice(device: string): void {
