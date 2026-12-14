@@ -29,6 +29,7 @@ import { TOOLS as BUILDER_TOOLS, TOOL_NEW } from "../../plugins/moss/plugins/plu
 import { TOOLS as CREATIVE_TOOLS } from "../../plugins/creative/host/tools";
 import { TOOLS as OFFICE_TOOLS } from "../../plugins/office/host/tools";
 import { TOOLS as MEDIA_TOOLS } from "../../plugins/media/host/tools";
+import { bridgeShortName } from "../../packages/core/src/agents/plugin-reach";
 import { platformsOff } from "../../packages/core/src/contracts/plugin-registry-rules";
 import { thisPlatform } from "../../packages/core/src/registry/core";
 import { callTurn, type ExampleCtx } from "./example-steps";
@@ -189,8 +190,11 @@ function serverShapes(ctx: ExampleCtx): string {
 }
 
 /** One bundled MCP server, as `<plugin>/<server>`: why its plugin runs no server in this run (`notOffered`, undefined when it
- *  does), and whether its process starts a helper app at its first call (`startsHelper`: it names `${helperSocket}` or
- *  `${helperData}`), so a call to it is never made here. */
+ *  does), and whether the engine takes a helper lease at its first call (`startsHelper`), so a call to it is never made
+ *  here. That is the engine's own test (stdio-mcp.ts `pluginStdioPrepare`, which asks `guard.helper(pluginId)`, that is
+ *  `helperOwnerOf` in registry/plugin-helper.ts): a stdio server of a plugin that brings a helper app (`helper.bin` for
+ *  darwin-arm64, a top-level plugin's or a child of MOSS's own tree), or that uses another plugin's (`helper.of`, while
+ *  that owner lists it in `helper.clients`); or a server that names `${helperSocket}` or `${helperData}`. */
 export interface BundledServer { key: string; notOffered?: string; startsHelper?: true }
 
 /** Every bundled manifest's MCP servers, each with why its plugin runs no server in this run, or undefined when it does: it
@@ -200,40 +204,65 @@ export interface BundledServer { key: string; notOffered?: string; startsHelper?
  *  engine's: `roots.bundle` (a packaged run's copy of the bundle's plugins) for each top plugin it holds, else
  *  `roots.source` (the repository's `plugins/`). */
 export function bundledServers(platform: string = thisPlatform(), roots: { source?: string; bundle?: string } = {}): BundledServer[] {
-  type M = { availability?: { status?: string }; platforms?: unknown; helper?: { bin?: Record<string, unknown> }; contributes?: { mcpServers?: Record<string, { command?: unknown; args?: unknown; env?: unknown }> } };
+  type Entry = { type?: unknown; command?: unknown; args?: unknown; env?: unknown };
+  type M = { availability?: { status?: string }; platforms?: unknown; helper?: { bin?: Record<string, unknown>; clients?: unknown; of?: unknown }; contributes?: { mcpServers?: Record<string, Entry> } };
   const source = roots.source ?? PLUGINS;
-  const out: BundledServer[] = [];
   const names = (v: unknown): boolean => /\$\{helper(Socket|Data)\}/.test(JSON.stringify(v ?? null));
+  // Every plugin first, by its id (`moss/opensky`), so a client finds its owner's manifest.
+  const plugins = new Map<string, { folder: string; m: M; top: M | undefined }>();
   const visit = (folder: string, id: string, top: M | undefined) => {
     const file = join(folder, "moss.json");
     if (!existsSync(file)) return;
     const m = JSON.parse(readFileSync(file, "utf8")) as M;
+    plugins.set(id, { folder, m, top });
+    const children = join(folder, "plugins");
+    if (existsSync(children)) for (const d of readdirSync(children)) visit(join(children, d), `${id}/${d}`, top ?? m);
+  };
+  const tops = new Set([...readdirSync(source), ...(roots.bundle !== undefined && existsSync(roots.bundle) ? readdirSync(roots.bundle) : [])]);
+  for (const d of tops) visit(roots.bundle !== undefined && existsSync(join(roots.bundle, d, "moss.json")) ? join(roots.bundle, d) : join(source, d), basename(d), undefined);
+  // `helperBinOf`: the helper app of a top-level plugin or a child of MOSS's own tree.
+  const ownsHelper = (id: string): boolean => {
+    const parent = id.includes("/") ? id.slice(0, id.lastIndexOf("/")) : undefined;
+    if (parent !== undefined && parent !== "moss") return false;
+    return typeof plugins.get(id)?.m.helper?.bin?.["darwin-arm64"] === "string";
+  };
+  // `helperOwnerOf`: its own helper, or the one of the owner `helper.of` names while that owner lists it in `helper.clients`.
+  const hasHelper = (id: string): boolean => {
+    if (ownsHelper(id)) return true;
+    const of = plugins.get(id)?.m.helper?.of;
+    if (typeof of !== "string" || of === id || !ownsHelper(of)) return false;
+    const clients = plugins.get(of)?.m.helper?.clients;
+    return Array.isArray(clients) && clients.includes(id);
+  };
+  const out: BundledServer[] = [];
+  for (const [id, { folder, m, top }] of plugins) {
     const missingApp = Object.values(m.helper?.bin ?? {}).find((bin) => typeof bin === "string" && !existsSync(join(folder, bin)));
     const why = m.availability?.status === "not-yet" ? "not available yet"
       : platformsOff({ manifest: m as never }, top === undefined ? undefined : { manifest: top as never }, platform) !== undefined ? `not for this computer (${platform})`
       : missingApp !== undefined ? `its helper app ${String(missingApp)} isn't built in this run`
       : undefined;
     for (const [server, entry] of Object.entries(m.contributes?.mcpServers ?? {})) {
-      out.push({ key: `${id}/${server}`, ...(why === undefined ? {} : { notOffered: why }), ...(names([entry.command, entry.args, entry.env]) ? { startsHelper: true as const } : {}) });
+      const starts = (entry.type === "stdio" && hasHelper(id)) || names([entry.command, entry.args, entry.env]);
+      out.push({ key: `${id}/${server}`, ...(why === undefined ? {} : { notOffered: why }), ...(starts ? { startsHelper: true as const } : {}) });
     }
-    const children = join(folder, "plugins");
-    if (existsSync(children)) for (const d of readdirSync(children)) visit(join(children, d), `${id}/${d}`, top ?? m);
-  };
-  const tops = new Set([...readdirSync(source), ...(roots.bundle !== undefined && existsSync(roots.bundle) ? readdirSync(roots.bundle) : [])]);
-  for (const d of tops) visit(roots.bundle !== undefined && existsSync(join(roots.bundle, d, "moss.json")) ? join(roots.bundle, d) : join(source, d), basename(d), undefined);
+  }
   return out.sort((a, b) => (a.key < b.key ? -1 : 1));
 }
 
 /** Whether `name`, a tool as a session is offered it, is `tool` of `server`: `mcp__<server>__<tool>` as a bot has it, or
- *  `…__<server>__<tool>` through an agent session's bridge (`<server>__<tool>`, agents/plugin-reach.ts). A tool of another
- *  server that happens to share the tool's name is not it. */
+ *  `…__<server>__<tool>` through an agent session's bridge (`<server>__<tool>`), or the bridge's short form for a name
+ *  past its length cap (`bridgeShortName`, agents/plugin-reach.ts: tried for every digit count it may take). A tool of
+ *  another server that happens to share the tool's name is not it. */
 export function serverToolNamed(name: string, server: string, tool: string): boolean {
-  return name === `mcp__${server}__${tool}` || name.endsWith(`__${server}__${tool}`);
+  if (name === `mcp__${server}__${tool}` || name.endsWith(`__${server}__${tool}`)) return true;
+  for (let digits = 6; digits <= 16; digits += 2) if (name.endsWith(`__${bridgeShortName(server, tool, digits)}`)) return true;
+  return false;
 }
 
 const serverOf = (key: string): string => key.slice(key.lastIndexOf("/") + 1);
 
-/** The smoke, on a bot session that has every bundled tool (Alpha's: her stage's, and the moss tree's for every bot).
+/** The smoke, on the code session the run's window opens on (run.ts `uiRowRunners`): every bundled tool but Alpha's stage's,
+ *  which is a bot's own (BOTS_ONLY).
  *  `web` says whether the run's fake search backend is there (or why not). */
 export async function bundledToolsStep(ctx: ExampleCtx, session: string, web: true | string): Promise<string> {
   // A packaged run's engine loads the plugins of the bundle's copy (`packagedCore()` puts them at <run>/pkg/Resources/plugins).

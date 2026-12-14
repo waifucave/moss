@@ -7,6 +7,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { bridgeShortName } from "../../packages/core/src/agents/plugin-reach";
 import { bundledServers, serverToolNamed } from "./bundled-tools-step";
 
 const REPO_PLUGINS = join(import.meta.dir, "..", "..", "plugins");
@@ -59,6 +60,52 @@ describe("the bundled servers the step calls", () => {
     expect(keys).toContain(SKY);
   });
 
+  /** A plugins folder of `plugins` (id → manifest), each with one stdio server `tools` that names no helper placeholder. */
+  const folderOf = (plugins: Record<string, Record<string, unknown>>): string => {
+    const root = mkdtempSync(join(tmpdir(), "acc-helper-"));
+    temps.push(root);
+    for (const [id, manifest] of Object.entries(plugins)) {
+      mkdirSync(join(root, id), { recursive: true });
+      writeFileSync(join(root, id, "moss.json"), JSON.stringify({ manifest: 1, id, name: id, contributes: { mcpServers: { tools: { type: "stdio", command: "x" } } }, ...manifest }));
+    }
+    return root;
+  };
+  const startsOf = (source: string, key: string) => bundledServers("darwin-arm64", { source }).find((s) => s.key === key)?.startsHelper;
+  const app = { helper: { bin: { "darwin-arm64": "helper/A.app" } } };
+
+  test("the engine's rule: a stdio server of a plugin that has a helper starts it at its first call, naming no placeholder or not", () => {
+    // The owner's own helper app.
+    const owner = folderOf({ luna: { ...app, helper: { bin: { "darwin-arm64": "helper/A.app" }, clients: ["star", "comet"] } } });
+    mkdirSync(join(owner, "luna", "helper", "A.app"), { recursive: true });
+    expect(startsOf(owner, "luna/tools")).toBe(true);
+    // A client the owner lists (`helper.of`), one it doesn't, one whose `of` names no owner, and a plugin with no helper.
+    const all = folderOf({
+      luna: { helper: { bin: { "darwin-arm64": "helper/A.app" }, clients: ["star"] } },
+      star: { helper: { of: "luna" } },
+      comet: { helper: { of: "luna" } },
+      lost: { helper: { of: "nobody" } },
+      plain: {},
+    });
+    mkdirSync(join(all, "luna", "helper", "A.app"), { recursive: true });
+    expect(startsOf(all, "luna/tools")).toBe(true);
+    expect(startsOf(all, "star/tools")).toBe(true);
+    expect(startsOf(all, "comet/tools")).toBeUndefined();
+    expect(startsOf(all, "lost/tools")).toBeUndefined();
+    expect(startsOf(all, "plain/tools")).toBeUndefined();
+  });
+
+  test("a server that names the helper's placeholder starts it too, even with no helper in its manifest", () => {
+    const source = folderOf({ naming: { contributes: { mcpServers: { tools: { type: "stdio", command: "x", env: { SOCK: "${helperSocket}" } } } } } });
+    expect(startsOf(source, "naming/tools")).toBe(true);
+  });
+
+  test("a helper's owner that is a child of a plugin other than MOSS's own owns nothing, as the engine refuses it", () => {
+    const source = folderOf({ acme: {} });
+    mkdirSync(join(source, "acme", "plugins", "kid", "helper", "A.app"), { recursive: true });
+    writeFileSync(join(source, "acme", "plugins", "kid", "moss.json"), JSON.stringify({ manifest: 1, name: "kid", ...app, contributes: { mcpServers: { tools: { type: "stdio", command: "x" } } } }));
+    expect(startsOf(source, "acme/kid/tools")).toBeUndefined();
+  });
+
   for (const platform of ["linux-x64", "linux-arm64", "darwin-arm64", "windows-x64"]) {
     test(`the repository's own plugins on ${platform}: OpenSky follows the disk, and the other running bundled servers are called`, () => {
       const all = bundledServers(platform);
@@ -81,5 +128,11 @@ describe("the bundled servers the step calls", () => {
     expect(serverToolNamed("mcp__other__js", "opensky", "js")).toBe(false);
     expect(serverToolNamed("mcp__moss_a1b2__other__js", "opensky", "js")).toBe(false);
     expect(serverToolNamed("mcp__opensky__js_reset", "opensky", "js")).toBe(false);
+    // A name past the bridge's length cap takes its short form (`<server cut>__<tool>_<hex>`): found for that server and tool alone.
+    const server = "a-server-with-a-rather-long-name";
+    const short = bridgeShortName(server, "js");
+    expect(short).not.toBe(`${server}__js`);
+    expect(serverToolNamed(`mcp__moss_a1b2__${short}`, server, "js")).toBe(true);
+    expect(serverToolNamed(`mcp__moss_a1b2__${short}`, "another-server-with-a-rather-long-name", "js")).toBe(false);
   });
 });
