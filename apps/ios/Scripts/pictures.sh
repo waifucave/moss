@@ -78,6 +78,8 @@ for AP in light dark; do
   shoot $AP moss $MOSS visual-trip -screen conversation -scenario visualReply -scrollTo v2
   shoot $AP moss $MOSS visual-tip -screen conversation -scenario visualReply -scrollTo v4
   shoot $AP moss $MOSS visual-fallback -screen conversation -scenario visualReply -scrollTo v6
+  # Commands that waited for the person: allowed, finished (exit 0, exit 2, a long command cut), declined; in their words.
+  shoot $AP moss $MOSS approvals -screen conversation -scenario approvals
   # MOSS Code
   shoot $AP code $CODE sessions -screen sessions
   shoot $AP code $CODE sessions-unreachable -screen sessions -scenario unreachable

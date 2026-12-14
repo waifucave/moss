@@ -388,8 +388,9 @@ pub enum ItemKind {
     AgentFinished { agent: Option<String>, backend: Option<String>, end: AgentEnd, text: String },
     /// A routine's result (`routine_result`).
     Routine { name: Option<String>, text: String },
-    /// A note (`note`).
-    Note { label: Option<String>, text: String },
+    /// A note (`note`). `approval` is the structured outcome of a bot's command that waited for the person (the core's
+    /// "Command approval" note): the apps draw it in their own words and ignore `label` and `text` then.
+    Note { label: Option<String>, text: String, approval: Option<CommandApproval> },
     /// Something went wrong in the turn (`agent_error`).
     TurnError { text: String },
     /// A turn ended (`turn_completed`): `end_turn`, `aborted`, `error`.
@@ -401,6 +402,94 @@ pub enum ItemKind {
     /// (`engine-stopped`: the engine went away while it waited, not the person).
     QuestionResolved { call_id: String, by: Option<String>, skipped: bool, to_bot: bool, cause: Option<String>, end: QuestionEnd },
     Other { kind: String },
+}
+
+/// How a bot's command that waited for the person stands (`CommandApprovalNote.outcome`). One this phone doesn't know
+/// (a newer engine's) is kept as `Other`.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum ApprovalOutcome {
+    Allowed,
+    Declined,
+    Running,
+    Finished,
+    Stopped,
+    TimedOut,
+    CutOff,
+    NotRun,
+    Lapsed,
+    Other { value: String },
+}
+
+/// A "Command approval" note's structured outcome (`NoteEvent.approval`), as the protocol caps it: `command` is the
+/// command's first line (control characters turned into spaces, at most 200 UTF-16 units), `reason` at most 300.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct CommandApproval {
+    pub call_id: String,
+    /// `Bash` or `PowerShell`.
+    pub tool: String,
+    pub command: String,
+    pub outcome: ApprovalOutcome,
+    pub exit_code: Option<i64>,
+    /// `bot` (its TaskStop) or `pause` (the bots were paused).
+    pub stopped_by: Option<String>,
+    /// Why an allowed command didn't run (`not-run`), in the engine's own words.
+    pub reason: Option<String>,
+}
+
+impl CommandApproval {
+    fn size(&self) -> usize {
+        self.call_id.len() + self.tool.len() + self.command.len() + opt(&self.stopped_by) + opt(&self.reason) + 16
+    }
+}
+
+/// The first `max` UTF-16 units of `s`, never cutting a character.
+fn cap_units(s: &str, max: usize) -> String {
+    let mut n = 0;
+    s.chars().take_while(|c| { n += c.len_utf16(); n <= max }).collect()
+}
+
+/// A note's `approval`, or None when it has none or it isn't one the protocol writes: `callId`, `tool` (Bash or
+/// PowerShell), `command` and `outcome` must all be there. An optional field of the wrong kind is left out.
+fn command_approval(note: &Value) -> Option<CommandApproval> {
+    let a = get(note, "approval").filter(|a| a.is_object())?;
+    let call_id = call_id(a, "callId", 128)?;
+    let tool = raw_str(a, "tool").filter(|t| matches!(*t, "Bash" | "PowerShell"))?.to_string();
+    // The first line, as the desktop reads it: a control character is a space, anything else the phone can't show is sealed.
+    let first = raw_str(a, "command")?.split('\n').next().unwrap_or("");
+    // A run of control characters is one space (the desktop's `/[\u0000-\u001f\u007f]+/g`).
+    let mut flat = String::with_capacity(first.len());
+    let mut in_run = false;
+    for c in first.chars() {
+        if c < ' ' || c == '\u{7f}' {
+            if !in_run { flat.push(' '); }
+            in_run = true;
+        } else {
+            flat.push(c);
+            in_run = false;
+        }
+    }
+    let command = sealed_escape(&cap_units(&flat, 200), false).trim().to_string();
+    let outcome = match raw_str(a, "outcome").filter(|o| !o.is_empty())? {
+        "allowed" => ApprovalOutcome::Allowed,
+        "declined" => ApprovalOutcome::Declined,
+        "running" => ApprovalOutcome::Running,
+        "finished" => ApprovalOutcome::Finished,
+        "stopped" => ApprovalOutcome::Stopped,
+        "timed-out" => ApprovalOutcome::TimedOut,
+        "cut-off" => ApprovalOutcome::CutOff,
+        "not-run" => ApprovalOutcome::NotRun,
+        "lapsed" => ApprovalOutcome::Lapsed,
+        x => ApprovalOutcome::Other { value: other(x) },
+    };
+    Some(CommandApproval {
+        call_id,
+        tool,
+        command,
+        outcome,
+        exit_code: int(a, "exitCode"),
+        stopped_by: raw_str(a, "stoppedBy").filter(|s| matches!(*s, "bot" | "pause")).map(str::to_string),
+        reason: text(a, "reason", 300).filter(|r| !r.trim().is_empty()),
+    })
 }
 
 /// How a question closed, decided once here so every app draws it the same: from `by`, `skipped` and `cause`.
@@ -507,7 +596,7 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             text: msg("text").unwrap_or_default(),
         },
         "routine_result" => ItemKind::Routine { name: text(v, "name", 200), text: msg("text").unwrap_or_default() },
-        "note" => ItemKind::Note { label: text(v, "label", 200).filter(|l| !l.trim().is_empty()), text: msg("text").unwrap_or_default() },
+        "note" => ItemKind::Note { label: text(v, "label", 200).filter(|l| !l.trim().is_empty()), text: msg("text").unwrap_or_default(), approval: command_approval(v) },
         "agent_error" => ItemKind::TurnError { text: text(v, "message", 2000).unwrap_or_default() },
         "turn_completed" => ItemKind::TurnEnded { reason: raw_str(v, "stopReason").map(other).unwrap_or_default() },
         "question_asked" => ItemKind::QuestionAsked { question: ask(v, seq, int(v, "ts").unwrap_or(0))? },
@@ -1267,7 +1356,7 @@ impl SessionItem {
                 opt(agent) + opt(backend) + text.len() + if let AgentEnd::Other { value } = end { value.len() } else { 0 },
             ItemKind::FromBot { bot, text } => opt(bot) + text.len(),
             ItemKind::Routine { name, text } => opt(name) + text.len(),
-            ItemKind::Note { label, text } => opt(label) + text.len(),
+            ItemKind::Note { label, text, approval } => opt(label) + text.len() + approval.as_ref().map_or(0, CommandApproval::size),
             ItemKind::TurnEnded { reason } => reason.len(),
             ItemKind::QuestionAsked { question } => question.size(),
             ItemKind::QuestionResolved { call_id, by, cause, end, .. } =>

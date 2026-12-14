@@ -6,9 +6,9 @@ name: iOS apps
 on:
   push:
     branches: ["lane-int/**", "lane/ia-**", "lane/iw-**"]
-    paths: ["apps/ios/**", "packages/protocol/generated/**", "packages/plugin-sdk/src/ui/faces/**", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json", ".github/workflows/ios.yml"]
+    paths: ["apps/ios/**", "packages/protocol/generated/**", "packages/plugin-sdk/src/ui/faces/**", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json", "apps/moss/src/main/engine.ts", ".github/workflows/ios.yml"]
   pull_request:
-    paths: ["apps/ios/**", "packages/protocol/generated/**", "packages/plugin-sdk/src/ui/faces/**", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json", ".github/workflows/ios.yml"]
+    paths: ["apps/ios/**", "packages/protocol/generated/**", "packages/plugin-sdk/src/ui/faces/**", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json", "apps/moss/src/main/engine.ts", ".github/workflows/ios.yml"]
   workflow_dispatch:
     inputs:
       pictures:

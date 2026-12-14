@@ -267,8 +267,20 @@ struct MessageRow: View {
                 botReply
             }
         case .note:
-            Text(message.text).font(.footnote).foregroundStyle(.secondary)
+            if let approval = message.approval, let said = approval.sentence(who: botName) {
+                // A command that waited for the person: their own words for how it stands, and the command below in code.
+                VStack(spacing: 2) {
+                    Text(said).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    if let line = approval.commandLine {
+                        Text(verbatim: line).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary).lineLimit(2).truncationMode(.tail)
+                    }
+                }
                 .frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 4)
+                .accessibilityElement(children: .combine)
+            } else {
+                Text(message.text).font(.footnote).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 4)
+            }
         case .question:
             if let q = message.question { AskedQuestionRow(question: q, asker: botName) }
         }

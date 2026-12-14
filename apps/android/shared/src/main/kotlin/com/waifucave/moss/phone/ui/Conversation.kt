@@ -308,8 +308,20 @@ private fun MessageRow(message: ChatMessage, speaker: String, modifier: Modifier
                 message.file?.let { FileCard(it) }
             }
         }
-        MessageRole.note -> Text(message.text, style = MossType.footnote, color = c.secondary,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = modifier.fillMaxWidth().padding(vertical = 4.dp))
+        MessageRole.note -> {
+            val said = message.approval?.sentence(speaker)
+            if (message.approval != null && said != null) {
+                // A command that waited for the person: their own words for how it stands, and the command below in code.
+                Column(modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(said, style = MossType.footnote, color = c.secondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    message.approval.commandLine?.let {
+                        Text(it, style = MossType.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = c.secondary,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                }
+            } else Text(message.text, style = MossType.footnote, color = c.secondary,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = modifier.fillMaxWidth().padding(vertical = 4.dp))
+        }
         MessageRole.question -> message.question?.let { AskedQuestionRow(it, speaker, modifier) }
     }
 }

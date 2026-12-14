@@ -129,7 +129,11 @@ enum Records {
         // An agent's message names the agent (its backend isn't in the event: the plain name); its end says how it ended.
         case .agent(let agent, let text): return AgentReport.message(id: i.id, backend: nil, text: text, at: i.at, agent: agent).map { .message($0) } ?? .other
         case .agentFinished(let agent, let backend, let end, let text): return .message(AgentReport.finished(id: i.id, backend: backend, end: agentEnd(end), text: text, at: i.at, agent: agent))
-        case .fromBot(_, let text), .fromSession(let text), .fromPlugin(let text), .routine(_, let text), .note(_, let text), .turnError(let text): return m(.note, text)
+        case .fromBot(_, let text), .fromSession(let text), .fromPlugin(let text), .routine(_, let text), .turnError(let text): return m(.note, text)
+        // A command that waited for the person carries its outcome: the conversation says it in the person's words; the words stay for a note it can't read.
+        case .note(_, let text, let approval):
+            guard let a = approval else { return m(.note, text) }
+            return .message(ChatMessage(id: i.id, role: .note, text: text, at: i.at, approval: Self.approval(a)))
         case .turnEnded: return .turnEnded
         case .questionAsked(let q):
             // Where it was asked, as asked: every question of the call.
@@ -154,6 +158,22 @@ enum Records {
         }
     }
     static func page(_ p: MossPhoneCore.MessagePage) -> LinkPage { LinkPage(session: p.session, items: p.items.map { ($0.seq, item($0)) }, hasMore: p.hasMore) }
+    static func approval(_ a: MossPhoneCore.CommandApproval) -> MossPhoneKit.CommandApproval {
+        let outcome: MossPhoneKit.CommandApproval.Outcome
+        switch a.outcome {
+        case .allowed: outcome = .allowed
+        case .declined: outcome = .declined
+        case .running: outcome = .running
+        case .finished: outcome = .finished
+        case .stopped: outcome = .stopped
+        case .timedOut: outcome = .timedOut
+        case .cutOff: outcome = .cutOff
+        case .notRun: outcome = .notRun
+        case .lapsed: outcome = .lapsed
+        case .other(let value): outcome = .other(value)
+        }
+        return MossPhoneKit.CommandApproval(outcome: outcome, exitCode: a.exitCode.map { Int($0) }, stoppedBy: a.stoppedBy, command: a.command)
+    }
     static func agentEnd(_ e: MossPhoneCore.AgentEnd) -> MossPhoneKit.AgentEnd {
         switch e {
         case .endTurn: return .finished

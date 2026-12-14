@@ -75,6 +75,9 @@ jobs:
             -library target/aarch64-apple-ios-sim/release/libmoss_phone_core.a -headers "$RUNNER_TEMP/headers" \
             -library target/release/libmoss_phone_core.a -headers "$RUNNER_TEMP/headers" \
             -output apple/MossPhoneCoreFFI.xcframework
+      - name: The binding's own rows (the core's records as the screens' model)
+        working-directory: apps/ios/Packages/MossEngineCore
+        run: xcodebuild test -scheme MossEngineCore -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd-binding" CODE_SIGNING_ALLOWED=NO -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -skipPackagePluginValidation 2>&1 | grep -E "Test Case|error:|Executed|TEST (SUCC|FAIL)" | cut -c1-300 ; exit ${PIPESTATUS[0]}
       - name: Build moss-link
         run: cargo build --release --locked --manifest-path native/link/Cargo.toml
       - name: Install dependencies

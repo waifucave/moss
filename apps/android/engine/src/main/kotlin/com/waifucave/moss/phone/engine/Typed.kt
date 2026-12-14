@@ -5,6 +5,8 @@ import com.waifucave.moss.phonecore.ItemKind
 import com.waifucave.moss.phonecore.QuestionEnd
 import com.waifucave.moss.phonecore.SessionItem
 import com.waifucave.moss.phonecore.AgentBackend as CBackend
+import com.waifucave.moss.phonecore.ApprovalOutcome as COutcome
+import com.waifucave.moss.phonecore.CommandApproval as CApproval
 import com.waifucave.moss.phonecore.AgentEnd as CEnd
 import com.waifucave.moss.phonecore.VariantOf as CVariant
 import com.waifucave.moss.phonecore.AskQuestion as CQuestion
@@ -88,7 +90,11 @@ object Typed {
             is ItemKind.FromSession -> note(k.text)
             is ItemKind.FromPlugin -> note(k.text)
             is ItemKind.Routine -> note(listOfNotNull(k.name, k.text).joinToString(": "))
-            is ItemKind.Note -> note(listOfNotNull(k.label?.takeIf { it.isNotBlank() }, k.text).joinToString(": "))
+            // A command that waited for the person carries its outcome: the screen says it in the person's words; the label and words stay for a note it can't read.
+            is ItemKind.Note -> {
+                val words = listOfNotNull(k.label?.takeIf { it.isNotBlank() }, k.text).joinToString(": ")
+                k.approval?.let { ChatMessage(i.id, MessageRole.note, words, i.at, approval = approval(it)) } ?: note(words)
+            }
             is ItemKind.TurnError -> note("Something went wrong: ${k.text}")
             is ItemKind.TurnEnded -> if (k.reason == "aborted") note("Interrupted") else null
             // A question where it was asked, then how it closed (the core decided the ending once: `QuestionEnd`).
@@ -101,6 +107,23 @@ object Typed {
             else -> null
         }
     }
+
+    /** A command's approval note as the screens' model: the outcome, the exit code, who stopped it and the command's first line. */
+    fun approval(a: CApproval) = CommandApproval(
+        outcome = when (val o = a.outcome) {
+            is COutcome.Allowed -> CommandApproval.Outcome.Allowed
+            is COutcome.Declined -> CommandApproval.Outcome.Declined
+            is COutcome.Running -> CommandApproval.Outcome.Running
+            is COutcome.Finished -> CommandApproval.Outcome.Finished
+            is COutcome.Stopped -> CommandApproval.Outcome.Stopped
+            is COutcome.TimedOut -> CommandApproval.Outcome.TimedOut
+            is COutcome.CutOff -> CommandApproval.Outcome.CutOff
+            is COutcome.NotRun -> CommandApproval.Outcome.NotRun
+            is COutcome.Lapsed -> CommandApproval.Outcome.Lapsed
+            is COutcome.Other -> CommandApproval.Outcome.Other(o.value)
+        },
+        exitCode = a.exitCode?.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt(), stoppedBy = a.stoppedBy, command = a.command,
+    )
 
     /** How an agent ended, as the core read it; an end it didn't know reads "ended", never "finished". */
     fun agentEnd(e: CEnd): AgentEnd = when (e) {

@@ -200,6 +200,28 @@ public enum SampleData {
         ]
     }
 
+    // MARK: Commands that waited for the person (`-scenario approvals`)
+
+    /// Four "Command approval" notes as the engine's log has them (the structured `approval`; the label and words are the
+    /// ones written for the bot, which the phone doesn't show): allowed, finished with exit 0, finished with exit 2, declined.
+    public static func approvalConversation() -> [ChatMessage] {
+        func note(_ id: String, _ at: Int64, _ approval: CommandApproval) -> ChatMessage {
+            ChatMessage(id: id, role: .note, text: "Command approval: Approved: run it now; this approval is for exactly this command.", at: at, approval: approval)
+        }
+        return [
+            ChatMessage(id: "a1", role: .user, text: "Install ffmpeg, then build the site and push it.", at: ago(900)),
+            ChatMessage(id: "a2", role: .bot, text: "I need your OK to install ffmpeg first.", at: ago(890)),
+            note("a3", ago(850), CommandApproval(outcome: .allowed, command: "brew install ffmpeg")),
+            note("a4", ago(700), CommandApproval(outcome: .finished, exitCode: 0, command: "brew install ffmpeg")),
+            ChatMessage(id: "a5", role: .bot, text: "ffmpeg is in. Building the site now.", at: ago(690)),
+            note("a6", ago(500), CommandApproval(outcome: .finished, exitCode: 2,
+                command: "npm run build -- --config ./site/config.production.json --out ./dist --clean --minify --sourcemap --report ./reports/build-report.html")),
+            ChatMessage(id: "a7", role: .bot, text: "The build failed. I would like to push what is there anyway.", at: ago(480)),
+            note("a8", ago(300), CommandApproval(outcome: .declined, command: "git push --force origin main")),
+            ChatMessage(id: "a9", role: .bot, text: "Understood, I will leave it unpushed.", at: ago(290)),
+        ]
+    }
+
     public static func sessionMessages(for id: String) -> [ChatMessage] {
         switch id {
         case "c1":
