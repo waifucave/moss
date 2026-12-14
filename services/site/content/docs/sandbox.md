@@ -15,6 +15,8 @@ Every shell command a bot runs goes through a sandbox. It decides which folders 
 
 MOSS's own coding agent in MOSS Code runs its commands the same way, on Windows too.
 
+If setup stops at WinFsp with "MOSS's deny is on WinFsp's device class but there is no record of what was there before", run `moss-core sandbox setup` again as an administrator. Setup takes MOSS's own deny out of that value, and when what is left is exactly WinFsp's own, it records that and finishes; `moss-core sandbox remove` then puts WinFsp's own back. When the value holds anything else (another program's entry, an administrator's), setup leaves it as it is and says so. In builds before this change, the way out is by hand: an administrator deletes the value as SYSTEM, for example through a one-time scheduled task that runs `reg delete "HKLM\SYSTEM\CurrentControlSet\Control\Class\{6F9D25FA-6DEE-4A9D-80F5-E98E14F35E54}\Properties" /v Security /f`, and then runs setup again.
+
 ## What a command may write
 
 What a command may write depends on the computer's [approval level](/docs/approvals/):

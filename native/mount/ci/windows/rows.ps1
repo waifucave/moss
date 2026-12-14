@@ -16,7 +16,7 @@ $sectionsOf = @{
   launcher = @('install.core', 'close.tasks', 'close.setup', 'close.stampClass', 'install.developer', 'close.afterInstaller', 'R4.developer', 'close.b', 'close.d', 'close.remove', 'close.ctl.b', 'close.ctl.d')
   repair = @('install.core', 'close.tasks', 'close.setup', 'close.stampClass', 'close.repair')
   foreign = @('install.core', 'close.tasks', 'close.setup', 'close.foreign')
-  doors = @('doors.absent', 'doors.preSetup', 'close.tasks', 'doors.installAfter', 'doors.before', 'doors.setup', 'doors.loads', 'doors.remove', 'doors.foreign', 'doors.callback', 'doors.authz', 'doors.reinstall', 'doors.group', 'doors.cutoff.setup', 'doors.cutoff.remove', 'doors.cutoff.before', 'doors.cutoff.repair', 'doors.cutoff.byhand')
+  doors = @('doors.absent', 'doors.preSetup', 'close.tasks', 'doors.installAfter', 'doors.before', 'doors.setup', 'doors.loads', 'doors.remove', 'doors.foreign', 'doors.callback', 'doors.authz', 'doors.reinstall', 'doors.group', 'doors.cutoff.setup', 'doors.cutoff.remove', 'doors.cutoff.before', 'doors.cutoff.repair', 'doors.cutoff.byhand', 'doors.adopt.record', 'doors.adopt.more', 'doors.silence.late', 'doors.silence.task')
   custom = @('close.tasks', 'custom')
 }
 # A row's expectation: a failed one is printed and fails the job at the end (the evidence lines are printed either way).
@@ -2099,8 +2099,8 @@ Section 'doors.cutoff.repair' {
   $c1 = ClassB64 "$k.classBack"
   Expect 'doors.cutoff.repair: remove puts everything back' (($c1 -ceq $c0) -and ((SdShowNow) -ceq $sd0))
 }
-# MOSS's deny on WinFsp's class with the record gone: setup refuses it; the class value deleted as SYSTEM (one task, run
-# once), then setup works again and remove puts the class back as it was.
+# MOSS's deny on WinFsp's class with the record gone: the class value deleted as SYSTEM (one task, run once) still lets
+# setup run, and remove then leaves the class as it was (no value).
 Section 'doors.cutoff.byhand' {
   $k = 'doors.cutoff.byhand'
   $c0 = CutBase $k
@@ -2108,7 +2108,6 @@ Section 'doors.cutoff.byhand' {
   $cStamped = ClassB64 "$k.classStamped"
   Remove-Item -Force "$doorPool\winfsp.json"
   DropRepairTask
-  Fact "$k.refused" (Doors 'setup')
   $key = 'HKLM\SYSTEM\CurrentControlSet\Control\Class\{6F9D25FA-6DEE-4A9D-80F5-E98E14F35E54}\Properties'
   $tn = 'WM Class Delete By Hand'
   schtasks /create /f /tn $tn /sc once /st 00:00 /ru SYSTEM /rl HIGHEST /tr "reg delete $key /v Security /f" | Out-Null
@@ -2123,6 +2122,153 @@ Section 'doors.cutoff.byhand' {
   Fact "$k.remove" (Doors 'remove')
   $cEnd = ClassB64 "$k.classBack"
   Expect 'doors.cutoff: remove after the by-hand deletion leaves the class as it was (no value)' ($cEnd -ceq 'absent')
+}
+# MOSS's own deny on WinFsp's class and no usable record (gone, or empty): setup takes its deny out, finds exactly WinFsp's
+# own value left, records that as what was before, and goes on as a normal setup; remove puts WinFsp's own back.
+function ClassSet([string]$sddl) {
+  $fx = "$state\class-set.ps1"
+  Set-Content -Path $fx -Value @'
+$k = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{6F9D25FA-6DEE-4A9D-80F5-E98E14F35E54}\Properties'
+if (-not (Test-Path -LiteralPath $k)) { New-Item -Path $k -Force | Out-Null }
+$sd = [Security.AccessControl.RawSecurityDescriptor]::new($args[0])
+$b = New-Object byte[] $sd.BinaryLength; $sd.GetBinaryForm($b, 0)
+Set-ItemProperty -LiteralPath $k -Name Security -Value $b -Type Binary
+'@
+  $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$fx`" `"$sddl`""
+  Register-ScheduledTask -TaskName 'WM Class Set' -Action $action -Principal (New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest) -Force | Out-Null
+  Start-ScheduledTask -TaskName 'WM Class Set'; Start-Sleep -Seconds 5
+  Unregister-ScheduledTask -TaskName 'WM Class Set' -Confirm:$false -ErrorAction SilentlyContinue
+}
+Section 'doors.adopt.record' {
+  $k = 'doors.adopt.record'
+  $c0 = CutBase $k
+  $sd0 = SdShowNow
+  foreach ($how in @('gone', 'empty')) {
+    Fact "$k.$how.first" (Doors 'setup')
+    $cStamped = ClassB64 "$k.$how.classStamped"
+    if ($how -eq 'gone') { Remove-Item -Force "$doorPool\winfsp.json" } else { Set-Content -LiteralPath "$doorPool\winfsp.json" -Value '' -NoNewline }
+    DropRepairTask
+    $again = Doors 'setup'
+    Fact "$k.$how.again" $again
+    $rec = DoorRec
+    Fact "$k.$how.record" (Brief (Get-Content "$doorPool\winfsp.json" -Raw -ErrorAction SilentlyContinue) 1500)
+    $cNow = ClassB64 "$k.$how.classAfter"
+    $gate = Doors 'gate' $person.cred
+    Fact "$k.$how.gate" $gate
+    Expect "doors.adopt: setup finishes when MOSS's own deny is on the class and its record is $how" (("$($again.out)" -match '"ok":true') -and $rec.outcome -eq 'stamped' -and $rec.done -eq $true -and ($rec.adopted -eq $true) -and ($rec.class.previous -ceq $c0) -and ($rec.class.keyExisted -eq $true) -and ($rec.class.classKeyExisted -eq $true) -and ($cNow -ceq $cStamped) -and (RepairTaskThere) -and ("$($gate.out)" -match 'answer.{0,4}:null'))
+    Fact "$k.$how.remove" (Doors 'remove')
+    $c1 = ClassB64 "$k.$how.classBack"
+    Expect "doors.adopt: remove after that setup puts WinFsp's own value back ($how)" (($c1 -ceq $c0) -and ((SdShowNow) -ceq $sd0) -and (-not (Test-Path "$doorPool\winfsp.json")))
+  }
+}
+# The class holds more than WinFsp's own and MOSS's deny (another entry beside it): with no record setup refuses and
+# changes nothing.
+Section 'doors.adopt.more' {
+  $k = 'doors.adopt.more'
+  $c0 = CutBase $k
+  $sd0 = SdShowNow
+  Fact "$k.first" (Doors 'setup')
+  $Gnow = (New-Object System.Security.Principal.NTAccount('sandbox-runtime-users')).Translate([System.Security.Principal.SecurityIdentifier]).Value
+  $sdStamped = SdShowNow
+  # Two values that hold MOSS's deny with no record: another entry beside it, and a different owner and group.
+  foreach ($v in @(@('entry', "O:SYG:SYD:P(D;;FA;;;$Gnow)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GR;;;WD)(A;;GR;;;BU)", 'foreign'), @('owner', "O:BAG:BAD:P(D;;FA;;;$Gnow)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GR;;;WD)", 'unrecorded'))) {
+    $n = $v[0]
+    Remove-Item -Force "$doorPool\winfsp.json" -ErrorAction SilentlyContinue
+    DropRepairTask
+    ClassSet $v[1]
+    $cMore = ClassB64 "$k.$n.class"
+    $again = Doors 'setup'
+    Fact "$k.$n.again" $again
+    Fact "$k.$n.record" (Brief (Get-Content "$doorPool\winfsp.json" -Raw -ErrorAction SilentlyContinue) 600)
+    $cAfter = ClassB64 "$k.$n.classAfter"
+    Expect "doors.adopt: setup still refuses when the class holds more than WinFsp's own plus MOSS's deny ($n), and changes nothing" (("$($again.out)" -match '"ok":false') -and ((DoorRec).outcome -eq $v[2]) -and ($cAfter -ceq $cMore) -and ((SdShowNow) -ceq $sdStamped) -and (-not (RepairTaskThere)))
+  }
+  # Clean up: WinFsp's own value and the service as they were.
+  Remove-Item -Force "$doorPool\winfsp.json" -ErrorAction SilentlyContinue
+  Start-ScheduledTask -TaskName 'WM Class Default'; Start-Sleep -Seconds 4
+  sc.exe sdset (SvcNow) ($sd0 -replace '^\S+ ', '') | Out-Null
+  $cEnd = ClassB64 "$k.classEnd"
+  Expect 'doors.adopt: the row cleaned up WinFsp''s class and service' (($cEnd -ceq $c0) -and ((SdShowNow) -ceq $sd0))
+}
+# A setup whose script fails late (here after its record was saved: the last save of the record is made to throw, in a
+# harness that wraps the real script) says why at once, with the reason, and remove still puts everything back.
+Section 'doors.silence.late' {
+  $k = 'doors.silence.late'
+  $c0 = CutBase $k
+  $sd0 = SdShowNow
+  $repo = (Resolve-Path "$PSScriptRoot/../../../..").Path -replace '\\', '/'
+  Set-Content -LiteralPath "$bin\late.ts" -Encoding utf8 -Value @"
+import { winfspCliStep, winfspEditScript } from "$repo/packages/core/src/fence/win-winfsp.ts";
+const arg = (k: string): string => { const i = process.argv.indexOf(k); return process.argv[i + 1]!; };
+const run = async (argv: readonly string[], timeoutMs?: number): Promise<{ code: number; out: string }> => {
+  const p = Bun.spawn([...argv], { stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true });
+  const timer = timeoutMs === undefined ? null : setTimeout(() => { try { p.kill(); } catch { /* gone */ } }, timeoutMs);
+  const [o, e] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+  const code = await p.exited;
+  if (timer !== null) clearTimeout(timer);
+  return { code, out: o + e };
+};
+const anchor = "`$rec.done = `$true; Save `$recordPath `$rec; `$recFinal = `$true";
+const t0 = Date.now();
+const r = await winfspCliStep("add", {
+  run, poolDir: arg("--pool"), ownerSid: arg("--owner"), systemRoot: process.env.SystemRoot ?? "C:\\Windows",
+  editScript: (o) => {
+    const s = winfspEditScript(o);
+    if (!s.includes(anchor)) throw new Error("the script's last save is not where the row expects it");
+    return s.split(anchor).join("throw 'the record could not be saved (made to fail by the row)'");
+  },
+});
+console.log(JSON.stringify({ ...r, ms: Date.now() - t0 }));
+"@
+  $b = & bun build "$bin\late.ts" --target bun --outfile "$bin\late.js" 2>&1
+  Fact "$k.build" @{ rc = $LASTEXITCODE; out = (Brief $b 300) }
+  $o = & "$bin\bun.exe" "$bin\late.js" --pool $doorPool --owner "$($person.sid)" 2>&1
+  $res = Brief $o 2500
+  Fact "$k.setup" $res
+  $rec = DoorRec
+  Fact "$k.record" (Brief (Get-Content "$doorPool\winfsp.json" -Raw -ErrorAction SilentlyContinue) 1500)
+  $ms = if ("$res" -match '"ms":(\d+)') { [int]$matches[1] } else { 999999 }
+  Expect 'doors.silence: a setup whose script fails late says why' (("$res" -match '"ok":false') -and ("$res" -match 'the setup failed: the record could not be saved \(made to fail by the row\)') -and ("$res" -notmatch 'no result in') -and $ms -lt 100000 -and $rec.outcome -eq 'failed' -and $rec.done -eq $true -and ($rec.reason -match 'made to fail by the row'))
+  Fact "$k.remove" (Doors 'remove')
+  $c1 = ClassB64 "$k.classBack"
+  Fact "$k.afterRemove" @{ class = ($c1 -ceq $c0); service = ((SdShowNow) -ceq $sd0); recordGone = (-not (Test-Path "$doorPool\winfsp.json")); serviceNow = (SdShowNow); serviceBefore = $sd0 }
+  Expect 'doors.silence: remove after that failed setup puts everything back' (($c1 -ceq $c0) -and ((SdShowNow) -ceq $sd0) -and (-not (Test-Path "$doorPool\winfsp.json")))
+  Fact "$k.again" (Doors 'setup')
+  Expect 'doors.silence: setup run again after the failure finishes' ((DoorRec).outcome -eq 'stamped')
+  Fact "$k.removeEnd" (Doors 'remove')
+  $c2 = ClassB64 "$k.classEnd"
+  Fact "$k.afterRemoveEnd" @{ class = ($c2 -ceq $c0); service = ((SdShowNow) -ceq $sd0) }
+  Expect 'doors.silence: and remove puts the class back again' (($c2 -ceq $c0) -and ((SdShowNow) -ceq $sd0))
+}
+# What `schtasks /Delete /F` does to a task instance that is still running, and what `/End` does.
+Section 'doors.silence.task' {
+  $k = 'doors.silence.task'
+  $tn = 'WM Running Task'
+  $tag = [guid]::NewGuid().ToString('N').Substring(0, 8)
+  function MarkedPids([string]$mark) { @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object { $_.CommandLine -like "*$mark*" } | ForEach-Object { $_.ProcessId }) }
+  function RunningTask([string]$mark) {
+    $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -Command `"Start-Sleep -Seconds 120 # $mark`""
+    Register-ScheduledTask -TaskName $tn -Action $action -Principal (New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest) -Force | Out-Null
+    schtasks /Run /TN $tn | Out-Null
+    Start-Sleep -Seconds 4
+  }
+  $m1 = "moss-delete-$tag"; $m2 = "moss-end-$tag"
+  RunningTask $m1
+  $running = @(MarkedPids $m1).Count -gt 0
+  $del = (schtasks /Delete /F /TN $tn 2>&1 | Out-String)
+  Start-Sleep -Seconds 3
+  $afterDelete = @(MarkedPids $m1).Count -gt 0
+  Fact "$k.delete" @{ runningBefore = $running; out = (Brief $del 200); aliveAfterDelete = $afterDelete }
+  foreach ($id in @(MarkedPids $m1)) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+  RunningTask $m2
+  $running2 = @(MarkedPids $m2).Count -gt 0
+  $end = (schtasks /End /TN $tn 2>&1 | Out-String)
+  Start-Sleep -Seconds 3
+  $afterEnd = @(MarkedPids $m2).Count -gt 0
+  schtasks /Delete /F /TN $tn 2>&1 | Out-Null
+  foreach ($id in @(MarkedPids $m2)) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+  Fact "$k.end" @{ runningBefore = $running2; out = (Brief $end 200); aliveAfterEnd = $afterEnd }
+  Expect 'doors.silence: /End stops a task instance that is still running' ($running2 -and -not $afterEnd)
 }
 # A WinFsp installed in a folder of its own and with no install record of its own (as a product that bundles WinFsp
 # might leave it): found by its driver service; before setup every command is refused; setup denies it; a load raced
