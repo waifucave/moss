@@ -125,7 +125,7 @@ describe("a paired phone", () => {
   test("on a computer with no helper the list is empty with a reason and a watch is refused as not on this computer yet", async () => {
     const s = setup({ unavailable: "screen control isn't on Linux yet" });
     const conn = await s.phone();
-    expect(await s.server.handle(conn, "screen.displays", {})).toEqual({ displays: [], reason: "screen control isn't on Linux yet" });
+    expect(await s.server.handle(conn, "screen.displays", {})).toMatchObject({ displays: [], reason: "screen control isn't on Linux yet" });
     const refused = (await s.server.handle(conn, "screen.watch", { display: 1 }).catch((e: unknown) => e)) as Error;
     expect(refused.message).toContain("not on this computer yet");
     expect(s.helper.spawned).toBe(0);

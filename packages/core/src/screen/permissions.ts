@@ -11,6 +11,10 @@ export interface ScreenGrants {
 export interface ScreenPermissionsAnswer extends ScreenGrants {
   available: boolean;
   reason?: string;
+  /** Said only by a Windows or Linux computer (a Mac's answer has neither). */
+  os?: "windows" | "linux";
+  /** Linux: which desktop path the person is on. */
+  session?: "x11" | "wayland";
 }
 
 /** Why a display list or a watch is refused while Screen Recording is off. */

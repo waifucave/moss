@@ -201,8 +201,8 @@ describe("where the helper is", () => {
     expect("spawn" in screenHelperFor({ platform: "darwin", execPath: "/app/moss-core", realpath: (p) => p, exists: () => true })).toBe(true);
     const missing = screenHelperFor({ platform: "darwin", execPath: "/app/bun", realpath: (p) => p, exists: () => false });
     expect(missing).toEqual({ unavailable: "the screen helper isn't installed with this program" });
-    expect(screenHelperFor({ platform: "win32" })).toEqual({ unavailable: "screen control isn't on Windows yet" });
-    expect(screenHelperFor({ platform: "linux" })).toEqual({ unavailable: "screen control isn't on Linux yet" });
+    expect(screenHelperFor({ platform: "win32", execPath: "/app/bun", realpath: (p) => p, exists: () => false })).toEqual({ unavailable: "the screen helper isn't installed with this program" });
+    expect(screenHelperFor({ platform: "linux", execPath: "/app/bun", realpath: (p) => p, exists: () => false })).toEqual({ unavailable: "the screen helper isn't installed with this program" });
   });
 });
 

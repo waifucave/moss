@@ -31,6 +31,13 @@ function rig(over: Partial<Record<string, (params: any) => unknown>> = {}) {
 const b64 = (b: number[]) => Buffer.from(b).toString("base64");
 
 describe("another computer's displays", () => {
+  test("the computer's kind (os) goes with each display, and an answer without one is a Mac's", async () => {
+    const r = rig({ "screen.remote.displays": () => ({ displays: [DISPLAY], os: "windows" }) });
+    expect(await r.screens.displays("Studio")).toEqual({ ok: true, displays: [{ ...DISPLAY, os: "windows" }] });
+    const bad = rig({ "screen.remote.displays": () => ({ displays: [DISPLAY], os: "beos" }) });
+    expect(await bad.screens.displays("Studio")).toEqual({ ok: true, displays: [DISPLAY] });
+  });
+
   test("the displays come through, and one that is not a display is left out", async () => {
     const r = rig();
     expect(await r.screens.displays("Studio")).toEqual({ ok: true, displays: [DISPLAY] });

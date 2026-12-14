@@ -270,3 +270,13 @@ fn a_watchable_tab_decodes_and_one_the_phone_could_not_hand_back_is_dropped() {
     assert!(tab(json!({ "computer": "Studio", "owner": { "kind": "user" } })).is_none());
     assert!(matches!(tab(json!({ "id": "t4", "computer": "Studio", "owner": { "kind": "robot" } })).unwrap().owner, engine::WatchOwner::Other { .. }));
 }
+
+#[test]
+fn the_kind_of_computer_in_a_display_list_is_one_of_three_or_nothing() {
+    for os in ["macos", "windows", "linux"] {
+        assert_eq!(engine::screen_os(&json!({ "displays": [], "os": os })).as_deref(), Some(os));
+    }
+    assert_eq!(engine::screen_os(&json!({ "displays": [] })), None);
+    assert_eq!(engine::screen_os(&json!({ "os": "beos" })), None);
+    assert_eq!(engine::screen_os(&json!({ "os": 7 })), None);
+}

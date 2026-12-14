@@ -19,13 +19,14 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import {
   SCREEN_CONTROL_LINE_MAX, SCREEN_STREAM_LABEL, SCREEN_WINDOW_DEFAULT, SCREEN_WINDOW_MAX, ScreenControlEvent, type ScreenControlNotice, ScreenInput,
-  type ScreenDisplay, type ScreenEndReason,
+  type ScreenDisplay, type ScreenEndReason, type ScreenOs,
 } from "@waifucave/moss-protocol";
 import type { DeviceRegistry } from "../contracts/device-registry";
 import type { Link, LinkStream, LinkTransport } from "../contracts/link-transport";
 import { decodeStreamFrame, encodeStreamFrame } from "../browser/stream";
 import { ScreenAckReader } from "./ack";
-import { DEFAULT_HELPER_TIMEOUTS, HelperClient, type HelperTimeouts, type SpawnHelper } from "./helper";
+import { DEFAULT_HELPER_TIMEOUTS, HelperClient, type HelperTimeouts, type ScreenHelperStart } from "./helper";
+import { NO_DESKTOP_SESSION } from "./desktop-session";
 import { ACCESSIBILITY_OFF, PERMISSION_STOPPED, SCREEN_RECORDING_OFF, type ScreenGrants, type ScreenPermissionsAnswer } from "./permissions";
 import { FRAME_KIND, peekFrame, type FrameHead } from "./wire";
 
@@ -108,7 +109,9 @@ export const DEFAULT_SCREEN_TUNING: ScreenTuning = {
 
 export interface ScreenHostOptions {
   /** The helper to start when first needed, or why this computer has none. */
-  helper: { spawn: SpawnHelper } | { unavailable: string };
+  helper: ScreenHelperStart | { unavailable: string };
+  /** The platform this engine runs on (what `os` on the display list is read from); the process's own by default. */
+  platform?: NodeJS.Platform;
   /** The link to each viewer's device, the links going down, and the streams viewers open to this computer. */
   transport: Pick<LinkTransport, "connect" | "watch">;
   /** Device changes: a revoked device's sessions end. */
@@ -154,6 +157,8 @@ interface Control {
   ignored: number;
   /** The one line that says control needs Accessibility has been written to this stream. */
   noticed: boolean;
+  /** The helper's own notices written to this stream, by text, and when: the same text is not written again within `NOTICE_REPEAT_MS`. */
+  said: Map<string, number>;
 }
 
 interface Viewer {
@@ -228,10 +233,20 @@ function answerOf(v: Pick<Viewer, "id" | "display" | "window" | "relayed" | "mod
 }
 
 const utf8 = new TextEncoder();
+/** The most UTF-16 units a helper's note or notice may have (the helper's contract). */
+export const HELPER_NOTICE_MAX = 200;
+/** A helper's note as a notice line: plain text (control characters turned to spaces). Empty, not text, or over `HELPER_NOTICE_MAX` units is not a notice at all (`undefined`): it is dropped, never clipped. */
+export function helperNotice(note: unknown): string | undefined {
+  if (typeof note !== "string" || note.length > HELPER_NOTICE_MAX) return undefined;
+  const plain = note.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+  return plain === "" ? undefined : plain;
+}
 const MAX_SHAPES = 64;
 /** Input refused for want of Accessibility re-reads the grants at most this often, and holds at most this many inputs while it does. */
 export const GRANTS_REREAD_MS = 2000;
 const HELD_INPUT_MAX = 64;
+/** The same helper notice is not written again to one control stream within this long. */
+export const NOTICE_REPEAT_MS = 10_000;
 
 export class ScreenHost {
   private helper: HelperClient | undefined;
@@ -277,6 +292,12 @@ export class ScreenHost {
     return "unavailable" in this.opts.helper ? this.opts.helper.unavailable : undefined;
   }
 
+  /** The kind of computer this is, for `os` on the display list. */
+  get os(): ScreenOs {
+    const p = this.opts.platform ?? process.platform;
+    return p === "win32" ? "windows" : p === "linux" ? "linux" : "macos";
+  }
+
   /** `screen.displays`: the displays the helper lists; an empty list with a reason where there is none. */
   async displays(): Promise<{ displays: ScreenDisplay[]; reason?: string }> {
     const none = this.unavailable;
@@ -308,10 +329,30 @@ export class ScreenHost {
     return this.grantsAnswer(true);
   }
 
+  /** The answer, with the kind of computer (and, on Linux, which desktop path) added where it isn't a Mac: a Mac's answer is unchanged. */
   private async grantsAnswer(ask: boolean): Promise<ScreenPermissionsAnswer> {
+    const session: { type?: "x11" | "wayland" } = {};
+    const answer = await this.grantsAnswerOf(ask, session);
+    // What the helper choice says it is (a Windows or Linux one), not the platform: a Mac's answer, and a stand-in helper's, say neither.
+    const os = (this.opts.helper as { os?: "windows" | "linux" }).os;
+    if (os === undefined) return answer;
+    return { ...answer, os, ...(session.type !== undefined ? { session: session.type } : {}) };
+  }
+
+  private async grantsAnswerOf(ask: boolean, seen: { type?: "x11" | "wayland" }): Promise<ScreenPermissionsAnswer> {
     const off = { screenRecording: false, accessibility: false };
     const none = this.unavailable;
     if (none !== undefined) return { available: false, reason: none, ...off };
+    // Windows and an X11 desktop have no grants to hold: both are true at once, nothing is started and nothing is raised (`ask` included).
+    // A Wayland desktop's answer is the helper's own.
+    const choice = this.opts.helper as ScreenHelperStart;
+    if (choice.os === "windows") return { available: true, screenRecording: true, accessibility: true };
+    if (choice.os === "linux") {
+      const session = await choice.desktop?.().catch(() => undefined);
+      if (session === undefined) return { available: false, reason: NO_DESKTOP_SESSION, ...off };
+      seen.type = session.type;
+      if (session.type === "x11") return { available: true, screenRecording: true, accessibility: true };
+    }
     this.busy++;
     this.clearIdle();
     try {
@@ -378,7 +419,7 @@ export class ScreenHost {
     }
     const control: Control = {
       stream, backlog: 0, lines: new LineReader(SCREEN_CONTROL_LINE_MAX), offData: () => {}, offEnd: () => {},
-      buttons: new Map(), keys: new Map(), ignored: 0, noticed: false,
+      buttons: new Map(), keys: new Map(), ignored: 0, noticed: false, said: new Map(),
     };
     v.control = control;
     control.offData = stream.onData((bytes) => this.onControlData(v, control, bytes));
@@ -387,6 +428,13 @@ export class ScreenHost {
     for (const line of this.shapes.values()) this.writeLine(control, line);
     const cap = this.capture;
     if (cap !== undefined && this.lastCursor !== undefined) this.sendCursor(control, cap.display, this.lastCursor);
+    // The helper's own line about its video (stills for want of an encoder, and what to install), once on each control stream.
+    const raw = this.helper?.videoNote;
+    if (raw !== undefined) {
+      const note = helperNotice(raw);
+      if (note !== undefined) this.writeLine(control, JSON.stringify({ ev: "notice", text: note } satisfies ScreenControlNotice));
+      else this.noticeDropped();
+    }
   }
 
   sessions(): ScreenSessionInfo[] {
@@ -578,6 +626,8 @@ export class ScreenHost {
     if ("unavailable" in choice) return Promise.reject(new ScreenError("unavailable", choice.unavailable));
     const up = (async (): Promise<HelperClient> => {
       let client: HelperClient | undefined;
+      // Linux: the helper is started in the desktop session that is there now, and none is a plain refusal.
+      if (choice.desktop !== undefined && (await choice.desktop().catch(() => undefined)) === undefined) throw new ScreenError("unavailable", NO_DESKTOP_SESSION);
       try {
         client = new HelperClient(
           choice.spawn,
@@ -585,6 +635,7 @@ export class ScreenHost {
             video: (frame) => { if (this.helper === client) this.onVideo(frame); },
             event: (ev) => { if (this.helper === client) this.onEvent(ev); },
             closed: (why) => this.onHelperClosed(client, why),
+            log: (line) => this.opts.log?.(line),
             fault: (e) => this.opts.log?.(`helper: a handler threw: ${e instanceof Error ? e.message.slice(0, 200) : "an error"}`),
           },
           this.timeouts,
@@ -643,6 +694,15 @@ export class ScreenHost {
       case "cursorShape": {
         const shape = ScreenControlEvent.safeParse({ ev: "cursorShape", shapeId: ev.shapeId, png: ev.png, hotspot: ev.hotspot });
         if (shape.success && shape.data.ev === "cursorShape") this.onShape(shape.data);
+        return;
+      }
+      case "notice": {
+        // A line the helper has for the person while the watch goes on (this computer is locked; a window that can't be controlled).
+        const text = helperNotice(ev.text);
+        if (text === undefined) { this.noticeDropped(); return; }
+        const cap = this.capture;
+        if (cap === undefined) return;
+        for (const v of cap.viewers) if (v.control !== undefined) this.noticeTo(v.control, text);
         return;
       }
       case "error":
@@ -1073,6 +1133,24 @@ export class ScreenHost {
 
   private sendCursor(c: Control, d: ScreenDisplay, at: { x: number; y: number; shapeId: string }): void {
     this.writeLine(c, JSON.stringify({ ev: "cursor", x: at.x - d.x, y: at.y - d.y, shapeId: at.shapeId } satisfies ScreenControlEvent));
+  }
+
+  private noticeDroppedLogged = false;
+  /** A helper's note or notice that was empty, not text or too long is dropped; the log says so once. */
+  private noticeDropped(): void {
+    if (this.noticeDroppedLogged) return;
+    this.noticeDroppedLogged = true;
+    this.opts.log?.("helper notice dropped: too long, empty or not text");
+  }
+
+  /** A notice line on `c`, unless the same text went there in the last `NOTICE_REPEAT_MS` (a condition that flaps says itself once). */
+  private noticeTo(c: Control, text: string): void {
+    const now = this.now();
+    const last = c.said.get(text);
+    if (last !== undefined && now - last < NOTICE_REPEAT_MS) return;
+    c.said.set(text, now);
+    if (c.said.size > 16) c.said.delete(c.said.keys().next().value as string);
+    this.writeLine(c, JSON.stringify({ ev: "notice", text } satisfies ScreenControlNotice));
   }
 
   private writeLine(c: Control, line: string): void {

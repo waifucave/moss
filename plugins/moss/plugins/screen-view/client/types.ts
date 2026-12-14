@@ -12,6 +12,8 @@ export interface Display {
   pixelHeight: number;
   scale: number;
   main: boolean;
+  /** The kind of computer it is on (`os` of its display list); none: a Mac. */
+  os?: "macos" | "windows" | "linux";
 }
 export interface Core {
   call(method: string, params?: unknown): Promise<any>;

@@ -7,6 +7,12 @@ import UIKit
 // computer adds the display's origin, so the phone never needs the desktop's layout. The picture's own pixels never
 // matter (a still is half size, a Retina display has two pixels a point).
 
+/// The kind of computer a screen belongs to (`os` on `screen.displays`): the modifier keys are named, and ⌘ is sent, by it.
+public enum ComputerOs: String, Sendable, Hashable { case macos, windows, linux
+    /// A Windows or Linux computer: its keys are not a Mac's.
+    public var isPc: Bool { self != .macos }
+}
+
 /// One display of the computer (`ScreenDisplay`).
 public struct ComputerDisplay: Identifiable, Hashable, Sendable {
     /// The computer's id for it, handed back unchanged to watch it.
@@ -20,9 +26,11 @@ public struct ComputerDisplay: Identifiable, Hashable, Sendable {
     public var pixelHeight: Int
     public var scale: Double
     public var main: Bool
-    public init(id: UInt32, x: Double = 0, y: Double = 0, width: Double, height: Double, pixelWidth: Int = 0, pixelHeight: Int = 0, scale: Double = 1, main: Bool = false) {
+    /// The kind of computer it is on; nil when the computer didn't say (a Mac).
+    public var os: ComputerOs?
+    public init(id: UInt32, x: Double = 0, y: Double = 0, width: Double, height: Double, pixelWidth: Int = 0, pixelHeight: Int = 0, scale: Double = 1, main: Bool = false, os: ComputerOs? = nil) {
         self.id = id; self.x = x; self.y = y; self.width = width; self.height = height
-        self.pixelWidth = pixelWidth; self.pixelHeight = pixelHeight; self.scale = scale; self.main = main
+        self.pixelWidth = pixelWidth; self.pixelHeight = pixelHeight; self.scale = scale; self.main = main; self.os = os
     }
     /// The size input and the cursor are measured in.
     public var size: CGSize { CGSize(width: width, height: height) }
@@ -428,13 +436,42 @@ public enum ScreenKeys {
     /// The virtual key code of a hardware key's HID usage, or nil for a key with none.
     public static func code(hid: Int) -> UInt16? { byHID[hid] }
 
-    /// The modifiers held, as the input's `flags`: shift, control, option, command, in that order.
-    public static func flags(_ m: UIKeyModifierFlags) -> [ScreenModifier] {
+    /// The code to send to a computer of kind `os`: the codes stay a Mac's whatever the computer is (its helper maps them), but the
+    /// Command keys are the Control keys on a Windows or Linux computer, so ⌘C copies there.
+    public static func code(hid: Int, os: ComputerOs?) -> UInt16? {
+        guard let code = byHID[hid] else { return nil }
+        guard os?.isPc == true else { return code }
+        switch code {
+        case 55: return 59
+        case 54: return 62
+        default: return code
+        }
+    }
+
+    /// The modifiers held, as the input's `flags`: shift, control, option, command, in that order. For a Windows or Linux computer a held
+    /// ⌘ is sent as control (once, with the real Control too).
+    public static func flags(_ m: UIKeyModifierFlags, os: ComputerOs? = nil) -> [ScreenModifier] {
+        let pc = os?.isPc == true
         var out: [ScreenModifier] = []
         if m.contains(.shift) { out.append(.shift) }
-        if m.contains(.control) { out.append(.control) }
+        if m.contains(.control) || (pc && m.contains(.command)) { out.append(.control) }
         if m.contains(.alternate) { out.append(.option) }
-        if m.contains(.command) { out.append(.command) }
+        if m.contains(.command) && !pc { out.append(.command) }
         return out
+    }
+
+    /// The names of the modifier keys on a computer of kind `os`: Ctrl, Alt, Win or Super, Shift; ⌃ ⌥ ⌘ ⇧ on a Mac or one that doesn't say.
+    public static func label(_ m: ScreenModifier, os: ComputerOs?) -> String {
+        switch (os, m) {
+        case (.windows, .shift), (.linux, .shift): return "Shift"
+        case (.windows, .control), (.linux, .control): return "Ctrl"
+        case (.windows, .option), (.linux, .option): return "Alt"
+        case (.windows, .command): return "Win"
+        case (.linux, .command): return "Super"
+        case (_, .shift): return "⇧"
+        case (_, .control): return "⌃"
+        case (_, .option): return "⌥"
+        case (_, .command): return "⌘"
+        }
     }
 }

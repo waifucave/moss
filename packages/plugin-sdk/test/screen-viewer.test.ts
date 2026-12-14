@@ -4,7 +4,7 @@ import { cursorTransform } from "../src/screen-viewer/point";
 import { describe, expect, test } from "bun:test";
 import { SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_RELAY_NOTICE, SCREEN_TEXT_MAX } from "@waifucave/moss-protocol";
 import {
-  displayPoint, encodeAck, encodeInput, FRAME_KIND, FrameReader, RELAY_NOTICE, TEXT_MAX, macKeyCode, modifierFlags, ScreenViewer, wheelPixels,
+  displayPoint, encodeAck, encodeInput, FRAME_KIND, FrameReader, RELAY_NOTICE, TEXT_MAX, keyCodeFor, macKeyCode, modifierFlags, modifierLabels, ScreenViewer, wheelPixels,
   type Decoders, type Picture, type ViewerOptions, type ViewerState,
 } from "../src/screen-viewer";
 
@@ -390,6 +390,34 @@ describe("input", () => {
       { kind: "keyDown", code: 9, flags: ["command"] },
       { kind: "keyUp", code: 9, flags: ["command"] },
       { kind: "keyUp", code: 55 },
+    ]);
+  });
+
+  test("the modifier keys are named for the computer watched: Ctrl, Alt, Win or Super, Shift; a Mac, or one that doesn't say, gets the symbols", () => {
+    expect(modifierLabels("windows")).toEqual({ shift: "Shift", control: "Ctrl", option: "Alt", command: "Win" });
+    expect(modifierLabels("linux")).toEqual({ shift: "Shift", control: "Ctrl", option: "Alt", command: "Super" });
+    expect(modifierLabels("macos")).toEqual({ shift: "⇧", control: "⌃", option: "⌥", command: "⌘" });
+    expect(modifierLabels(undefined)).toEqual(modifierLabels("macos"));
+  });
+
+  test("for a Windows or Linux computer a held ⌘ goes as Control and the ⌘ key as the Control key, so ⌘C copies there; a Mac gets what it always did", async () => {
+    expect(modifierFlags({ shiftKey: false, ctrlKey: false, altKey: false, metaKey: true }, "windows")).toEqual(["control"]);
+    expect(modifierFlags({ shiftKey: true, ctrlKey: true, altKey: true, metaKey: true }, "linux")).toEqual(["shift", "control", "option"]);
+    expect(modifierFlags({ shiftKey: false, ctrlKey: false, altKey: false, metaKey: true }, "macos")).toEqual(["command"]);
+    expect([keyCodeFor("MetaLeft", "linux"), keyCodeFor("MetaRight", "windows"), keyCodeFor("MetaLeft", "macos"), keyCodeFor("MetaLeft")]).toEqual([59, 62, 55, 55]);
+    expect(keyCodeFor("KeyC", "windows")).toBe(8);
+    const r = rig({ os: "windows" });
+    const cmd = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: true };
+    r.viewer.keyDown("MetaLeft", { ...cmd });
+    r.viewer.keyDown("KeyC", cmd);
+    r.viewer.keyUp("KeyC", cmd);
+    r.viewer.keyUp("MetaLeft", { ...cmd, metaKey: false });
+    await r.viewer.settled();
+    expect(await r.inputs$()).toEqual([
+      { kind: "keyDown", code: 59, flags: ["control"] },
+      { kind: "keyDown", code: 8, flags: ["control"] },
+      { kind: "keyUp", code: 8, flags: ["control"] },
+      { kind: "keyUp", code: 59 },
     ]);
   });
 

@@ -36,7 +36,12 @@ data class ComputerDisplay(
     val pixelHeight: Int = 0,
     val scale: Double = 1.0,
     val main: Boolean = false,
+    /** The kind of computer it is on ("macos", "windows" or "linux"); null when the computer didn't say (a Mac). */
+    val os: String? = null,
 ) {
+    /** A Windows or Linux computer: its keys are not a Mac's. */
+    val isPc: Boolean get() = os == "windows" || os == "linux"
+
     /** The size input and the cursor are measured in. */
     val size: Dim get() = Dim(width, height)
     /** What a list names it by. */
@@ -432,6 +437,29 @@ object ScreenKeys {
 
     /** The virtual key code of a hardware key's Android key code, or `null` for a key with none. */
     fun code(androidKeyCode: Int): Int? = byAndroid[androidKeyCode]
+
+    /** The code to send to a computer of kind [os]: the codes stay a Mac's, but the Command (meta) keys are the Control keys on a Windows or Linux computer, so ⌘C copies there. */
+    fun code(androidKeyCode: Int, os: String?): Int? {
+        val code = byAndroid[androidKeyCode] ?: return null
+        if (os != "windows" && os != "linux") return code
+        return when (code) { 55 -> 59; 54 -> 62; else -> code }
+    }
+
+    /** The names of the modifier keys on a computer of kind [os]: Ctrl, Alt, Win or Super, Shift; the Mac's symbols on a Mac or one that doesn't say. */
+    fun label(m: ScreenModifier, os: String?): String = when (os) {
+        "windows", "linux" -> when (m) { ScreenModifier.shift -> "Shift"; ScreenModifier.control -> "Ctrl"; ScreenModifier.option -> "Alt"; ScreenModifier.command -> if (os == "windows") "Win" else "Super" }
+        else -> when (m) { ScreenModifier.shift -> "⇧"; ScreenModifier.control -> "⌃"; ScreenModifier.option -> "⌥"; ScreenModifier.command -> "⌘" }
+    }
+
+    /** As [flags], for a computer of kind [os]: on a Windows or Linux one a held meta (⌘) is sent as control, once. */
+    fun flags(metaState: Int, os: String?): List<ScreenModifier> {
+        if (os != "windows" && os != "linux") return flags(metaState)
+        val out = mutableListOf<ScreenModifier>()
+        if (metaState and KeyEvent.META_SHIFT_ON != 0) out.add(ScreenModifier.shift)
+        if (metaState and (KeyEvent.META_CTRL_ON or KeyEvent.META_META_ON) != 0) out.add(ScreenModifier.control)
+        if (metaState and KeyEvent.META_ALT_ON != 0) out.add(ScreenModifier.option)
+        return out
+    }
 
     /** The modifiers held (an Android `KeyEvent.getMetaState()`), as the input's `flags`: shift, control, option, command, in that order. Caps lock is not one. */
     fun flags(metaState: Int): List<ScreenModifier> {

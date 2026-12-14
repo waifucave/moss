@@ -237,8 +237,8 @@ class ScreenWatchModel(
      */
     fun hardwareKey(down: Boolean, androidKeyCode: Int, metaState: Int): Boolean {
         if (!canControl) return false
-        val code = ScreenKeys.code(androidKeyCode) ?: return false
-        val flags = ScreenKeys.flags(metaState)
+        val code = ScreenKeys.code(androidKeyCode, display.os) ?: return false
+        val flags = ScreenKeys.flags(metaState, display.os)
         if (down) {
             keysHeld[code] = flags
             send(listOf(ScreenInput.KeyDown(code, flags)))

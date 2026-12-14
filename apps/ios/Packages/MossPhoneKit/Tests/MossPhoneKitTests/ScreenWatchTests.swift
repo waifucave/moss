@@ -296,6 +296,35 @@ final class ScreenWatchTests: XCTestCase {
 
     // MARK: Keys
 
+    func testModifierKeysAreNamedForTheComputerWatched() {
+        XCTAssertEqual([ScreenModifier.shift, .control, .option, .command].map { ScreenKeys.label($0, os: .windows) }, ["Shift", "Ctrl", "Alt", "Win"])
+        XCTAssertEqual([ScreenModifier.shift, .control, .option, .command].map { ScreenKeys.label($0, os: .linux) }, ["Shift", "Ctrl", "Alt", "Super"])
+        XCTAssertEqual([ScreenModifier.shift, .control, .option, .command].map { ScreenKeys.label($0, os: .macos) }, ["⇧", "⌃", "⌥", "⌘"])
+        XCTAssertEqual([ScreenModifier.shift, .control, .option, .command].map { ScreenKeys.label($0, os: nil) }, ["⇧", "⌃", "⌥", "⌘"])
+    }
+
+    func testCommandIsSentAsControlToAWindowsOrLinuxComputerAndAMacKeepsItsOwn() async {
+        XCTAssertEqual(ScreenKeys.flags([.command], os: .windows), [.control])
+        XCTAssertEqual(ScreenKeys.flags([.shift, .control, .command], os: .linux), [.shift, .control])
+        XCTAssertEqual(ScreenKeys.flags([.command], os: .macos), [.command])
+        XCTAssertEqual(ScreenKeys.flags([.command]), [.command])
+        XCTAssertEqual(ScreenKeys.code(hid: 0xE3, os: .windows), 59)
+        XCTAssertEqual(ScreenKeys.code(hid: 0xE7, os: .linux), 62)
+        XCTAssertEqual(ScreenKeys.code(hid: 0xE3, os: .macos), 55)
+        XCTAssertEqual(ScreenKeys.code(hid: 0xE3, os: nil), 55)
+        var win = main
+        win.os = .windows
+        let c = fake()
+        let m = ScreenWatchModel(display: win, client: c)
+        m.start()
+        await until("pictures shown") { m.framesShown == 2 }
+        let w = (await c.screenWatches)[0]
+        XCTAssertTrue(m.hardwareKey(down: true, hid: 0xE3, modifiers: [.command]))
+        XCTAssertTrue(m.hardwareKey(down: true, hid: 0x06, modifiers: [.command]))
+        XCTAssertEqual(Array(w.inputs.suffix(2)), [.keyDown(code: 59, flags: [.control]), .keyDown(code: 8, flags: [.control])])
+        m.stop()
+    }
+
     func testHardwareKeysMapFromHIDUsageToVirtualKeyCodes() {
         XCTAssertEqual(ScreenKeys.code(hid: 0x04), 0, "A")
         XCTAssertEqual(ScreenKeys.code(hid: 0x1D), 6, "Z")

@@ -2,7 +2,8 @@
 // `ready`, sends control messages, hands its video frames and events to the host, and says when the helper is gone.
 // It knows nothing of viewers or links.
 import { z } from "zod";
-import { ScreenDisplay } from "@waifucave/moss-protocol";
+import { ScreenDisplay, type ScreenOs } from "@waifucave/moss-protocol";
+import type { DesktopSession } from "./desktop-session";
 import { PERMISSION_STOPPED, type ScreenGrants } from "./permissions";
 import { encodeControl, WIRE_CONTROL, WIRE_VIDEO, WireBroken, WireReader } from "./wire";
 
@@ -15,6 +16,8 @@ export interface HelperExit {
 export interface HelperIo {
   data(chunk: Uint8Array): void;
   exit(exit: HelperExit): void;
+  /** One line the helper wrote on its stderr (a helper started directly on Windows or Linux; the Mac's start drops it). */
+  stderr?(line: string): void;
 }
 
 export interface HelperProcess {
@@ -25,6 +28,16 @@ export interface HelperProcess {
 /** Starts a helper process (the real one is `spawnHelperProcess`; a test starts an in-memory one). */
 export type SpawnHelper = (io: HelperIo) => HelperProcess;
 
+/** What the engine knows of the helper it can start: how to start it, which kind of computer it is on, and (Linux) the desktop session it
+ *  is started in. */
+export interface ScreenHelperStart {
+  spawn: SpawnHelper;
+  /** The kind of computer; a choice without one is a Mac's. */
+  os?: ScreenOs;
+  /** Linux: reads the desktop session now (the helper is started in it); `undefined` when no one is signed in to a desktop. */
+  desktop?: () => Promise<DesktopSession | undefined>;
+}
+
 export interface HelperHandlers {
   /** One video message: exactly one stream frame, as the helper wrote it. */
   video(frame: Uint8Array): void;
@@ -34,6 +47,8 @@ export interface HelperHandlers {
   closed(why: string): void;
   /** A handler above threw on a message: the message is lost, the wire goes on. */
   fault?(error: unknown): void;
+  /** A line for the daemon log: what the helper wrote on its stderr, and what its `ready` said beyond the wire's own fields. */
+  log?(line: string): void;
 }
 
 export class HelperError extends Error {
@@ -75,16 +90,23 @@ export class HelperClient {
   private dead = false;
   private readonly readyWait: Promise<void>;
   private responsible: boolean | undefined;
+  private note: unknown;
 
   constructor(spawn: SpawnHelper, private readonly handlers: HelperHandlers, private readonly timeouts: HelperTimeouts = DEFAULT_HELPER_TIMEOUTS) {
     // Waiting for `ready` starts before anything can arrive.
     this.readyWait = this.wait((ev) => (ev.ev === "ready" ? { value: ev } : undefined), timeouts.readyMs, "the screen helper didn't start").then((ev) => {
       const said = (ev as { responsible?: unknown }).responsible;
       this.responsible = typeof said === "boolean" ? said : undefined;
+      // A field the engine doesn't act on (the encoder the helper offers, say) is logged, never refused.
+      const video = (ev as { video?: unknown }).video;
+      const note = typeof video === "object" && video !== null ? (video as { note?: unknown }).note : undefined;
+      this.note = note === undefined || note === null ? undefined : (note as string);
+      if (video !== undefined) this.handlers.log?.(`helper ready: video ${JSON.stringify(video).slice(0, 200)}`);
     });
     this.readyWait.catch(() => undefined);
     this.proc = spawn({
       data: (chunk) => this.onData(chunk),
+      stderr: (line) => this.handlers.log?.(`helper: ${line.slice(0, 300)}`),
       exit: (exit) => this.end(`the screen helper stopped${exit.code === null ? "" : ` (exit ${exit.code})`}${exit.signal !== undefined ? ` (${exit.signal})` : ""}`),
     });
   }
@@ -97,6 +119,11 @@ export class HelperClient {
    *  does. An older one is neither asked nor refused for want of a grant it cannot report. Known once `ready()` has resolved. */
   get knowsPermissions(): boolean {
     return this.responsible !== undefined;
+  }
+
+  /** The plain line the helper's `ready` carried about its video (`video.note`: stills for want of an encoder, and what gives video), if any. */
+  get videoNote(): unknown {
+    return this.note;
   }
 
   /** Whether the helper said it is its own TCC-responsible process (undefined: it did not say). */

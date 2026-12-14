@@ -364,7 +364,8 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func screenDisplays() async throws -> ComputerDisplays {
         try await mapped {
             let r = try await c.screenDisplays()
-            return ComputerDisplays(displays: r.displays.map(Records.display), reason: r.computersReason)
+            let os = r.os.flatMap(ComputerOs.init(rawValue:))
+            return ComputerDisplays(displays: r.displays.map { Records.display($0, os: os) }, reason: r.computersReason)
         }
     }
     func watchScreen(display: UInt32, maxKbps: Int?) async throws -> ScreenWatching {
@@ -436,8 +437,8 @@ final class TabWatchImpl: TabWatching, @unchecked Sendable {
 // MARK: Watching a display
 
 extension Records {
-    static func display(_ d: MossPhoneCore.ScreenDisplay) -> ComputerDisplay {
-        ComputerDisplay(id: d.id, x: d.x, y: d.y, width: d.width, height: d.height, pixelWidth: Int(d.pixelWidth), pixelHeight: Int(d.pixelHeight), scale: d.scale, main: d.main)
+    static func display(_ d: MossPhoneCore.ScreenDisplay, os: ComputerOs? = nil) -> ComputerDisplay {
+        ComputerDisplay(id: d.id, x: d.x, y: d.y, width: d.width, height: d.height, pixelWidth: Int(d.pixelWidth), pixelHeight: Int(d.pixelHeight), scale: d.scale, main: d.main, os: os)
     }
     /// The core's frame, in the screens' terms (a screen watch brings the same pieces a tab watch does).
     static func piece(_ f: TabFrame) -> TabPiece {

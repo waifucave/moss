@@ -62,6 +62,7 @@ export async function startRemoteView(port: RemoteScreenPort, computer: string, 
     window: w.window,
     relayed: w.relayed,
     stills: w.stills,
+    ...(display.os !== undefined ? { os: display.os } : {}),
     send: (bytes) => port.write(id, bytes),
     stop: () => port.stop(id),
   });

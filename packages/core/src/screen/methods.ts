@@ -33,7 +33,7 @@ async function run<T>(work: () => Promise<T> | T): Promise<T> {
 }
 
 /** The answer with its reason cut to the protocol's length. */
-function withReason(a: { available: boolean; reason?: string; screenRecording: boolean; accessibility: boolean }): { available: boolean; reason?: string; screenRecording: boolean; accessibility: boolean } {
+function withReason<T extends { reason?: string }>(a: T): T {
   return a.reason === undefined ? a : { ...a, reason: a.reason.slice(0, 256) };
 }
 
@@ -50,7 +50,7 @@ export function screenMethodHandlers(o: ScreenMethodOptions): Record<string, Met
     [M.screenDisplays.name]: handler(M.screenDisplays, async (_p, ctx) => {
       deviceOf(ctx);
       const out = await host.displays();
-      return out.reason === undefined ? { displays: out.displays } : { displays: out.displays, reason: out.reason.slice(0, 256) };
+      return { displays: out.displays, ...(out.reason !== undefined ? { reason: out.reason.slice(0, 256) } : {}), os: host.os };
     }),
     [M.screenWatch.name]: handler(M.screenWatch, async (p, ctx) => {
       const device = deviceOf(ctx);

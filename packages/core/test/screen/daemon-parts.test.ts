@@ -49,7 +49,7 @@ describe("startDaemonParts and the screen", () => {
     const { handlers } = await start({ helper: { unavailable: "screen control isn't on Linux yet" } });
     for (const name of ["screen.displays", "screen.watch", "screen.stop"]) expect([name, typeof handlers[name]]).toEqual([name, "function"]);
     const phone = "p".repeat(32);
-    expect(await handlers["screen.displays"]!(as(phone), {})).toEqual({ displays: [], reason: "screen control isn't on Linux yet" });
+    expect(await handlers["screen.displays"]!(as(phone), {})).toMatchObject({ displays: [], reason: "screen control isn't on Linux yet" });
     await expect(handlers["screen.watch"]!(as(phone), { display: 1 })).rejects.toThrow(/not on this computer yet/);
   });
 

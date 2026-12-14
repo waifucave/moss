@@ -2,10 +2,10 @@
 // window's bridge serves for it. The window (`window/panel/RemoteScreen.tsx`, the shared viewer of `@waifucave/moss-plugin-sdk/screen-viewer`)
 // decodes, draws and maps the person's input; main (`main/remote-screen.ts`) holds the connection to the engine, starts the session
 // and carries the stream bytes through the engine's window door (`stream.open`, `stream.write`, `stream.ack`, `stream.event`).
-import type { ScreenDisplay } from "@waifucave/moss-protocol";
+import type { ScreenDisplay, ScreenOs } from "@waifucave/moss-protocol";
 
-/** One display of another computer, as `screen.remote.displays` says. */
-export type RemoteDisplay = ScreenDisplay;
+/** One display of another computer, as `screen.remote.displays` says, with the kind of that computer (`os`; none: a Mac). */
+export type RemoteDisplay = ScreenDisplay & { os?: ScreenOs };
 
 export type RemoteDisplays = { ok: true; displays: RemoteDisplay[]; reason?: string } | { ok: false; why: string };
 

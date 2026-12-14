@@ -10,6 +10,9 @@ interface ScreenGrants {
   reason?: string;
   screenRecording: boolean;
   accessibility: boolean;
+  /** Said by a Windows or Linux computer, which has no macOS grants (a Mac says neither). */
+  os?: "windows" | "linux";
+  session?: "x11" | "wayland";
 }
 
 /** How often the grants are read again after a press, while macOS's prompt may still be waiting for the person, and how many times. */
@@ -18,6 +21,9 @@ export const SCREEN_POLL_MAX = 40;
 
 /** The state line for what is allowed. */
 export function screenStateLine(g: ScreenGrants): string {
+  if (g.os === "windows" && g.available) return S.screenWindows;
+  if (g.os === "linux" && g.available && g.session === "x11") return S.screenX11;
+  if (g.os === "linux" && g.session === "wayland") return S.screenWayland;
   if (!g.available) return S.screenUnavailable(g.reason);
   if (!g.screenRecording) return S.screenRecordingOff;
   if (!g.accessibility) return S.screenAccessibilityOff;
@@ -54,12 +60,12 @@ export function ScreenRow({ call: ask }: { call: (method: string) => Promise<unk
     <div className="cl-settings__row" role="group" aria-labelledby={id} data-item="screen" data-screen={allowed ? "allowed" : grants.available ? "needs" : "unavailable"}>
       <div className="cl-settings__text">
         <span className="cl-settings__label" id={id}>{S.screen}</span>
-        <span className="cl-settings__detail">{S.screenDetail}</span>
+        <span className="cl-settings__detail">{grants.os === undefined ? S.screenDetail : S.screenDetailPlain}</span>
         <span className="cl-settings__detail" data-screen-state>{screenStateLine(grants)}</span>
         {note !== undefined ? <span className="cl-settings__detail" role="status">{note}</span> : null}
       </div>
       <div className="cl-settings__control">
-        {grants.available && !allowed ? <button type="button" className="cl-settings__button" data-screen-button onClick={press}>{S.screenAllow}</button> : null}
+        {grants.available && !allowed && grants.os === undefined ? <button type="button" className="cl-settings__button" data-screen-button onClick={press}>{S.screenAllow}</button> : null}
       </div>
     </div>
   );

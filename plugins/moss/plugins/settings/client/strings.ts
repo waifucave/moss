@@ -32,6 +32,11 @@ export const S = {
   screenRecordingOff: "Screen Recording is off",
   screenAccessibilityOff: "Accessibility is off: viewing works, control doesn't",
   screenUnavailable: (reason: string | undefined) => (reason === undefined || reason === "" ? "Not available on this computer yet" : `Not available on this computer yet: ${reason}`),
+  // Windows and Linux have no macOS grants (provisional words; the final ones are L3's).
+  screenDetailPlain: "Lets your phone and your other computers watch and control this computer's screen.",
+  screenWindows: "Nothing to allow on Windows. Administrator windows and Windows' own security screens can be watched but not controlled.",
+  screenX11: "Nothing to allow: this desktop needs no permission.",
+  screenWayland: "Watching a Wayland desktop isn't in this version yet.",
   screenAllow: "Allow…",
   screenAskFailed: "The engine didn't answer. Try again in a moment.",
   sandbox: "Bash for bots",

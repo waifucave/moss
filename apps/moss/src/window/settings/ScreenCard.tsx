@@ -10,8 +10,22 @@ import { bridge } from "../bridge";
 export const SCREEN_POLL_MS = 3_000;
 export const SCREEN_POLL_MAX = 40;
 
+/** The plain lines for a Windows or Linux computer (provisional words; the Settings look and the final words are L3's). */
+export const SCREEN_LINE_WINDOWS = "Nothing to allow on Windows. Administrator windows and Windows' own security screens can be watched but not controlled.";
+export const SCREEN_LINE_X11 = "Nothing to allow: this desktop needs no permission.";
+export const SCREEN_LINE_WAYLAND = "Watching a Wayland desktop isn't in this version yet.";
+
+/** What the card says under its title: macOS's two permissions on a Mac, otherwise just what the card is for. */
+export function screenDetailLine(g: ScreenGrantsRow): string {
+  if (g.os === undefined) return "Lets your phone and your other computers watch and control this computer's screen. macOS asks for two permissions, both for MOSS Screen.";
+  return "Lets your phone and your other computers watch and control this computer's screen.";
+}
+
 /** The state line for what is allowed. */
 export function screenStateLine(g: ScreenGrantsRow): string {
+  if (g.os === "windows" && g.available) return SCREEN_LINE_WINDOWS;
+  if (g.os === "linux" && g.available && g.session === "x11") return SCREEN_LINE_X11;
+  if (g.os === "linux" && g.session === "wayland") return SCREEN_LINE_WAYLAND;
   if (!g.available) return g.reason === undefined || g.reason === "" ? "Not available on this computer yet" : `Not available on this computer yet: ${g.reason}`;
   if (!g.screenRecording) return "Screen Recording is off";
   if (!g.accessibility) return "Accessibility is off: viewing works, control doesn't";
@@ -50,9 +64,9 @@ export function ScreenCard() {
   return (
     <section className="settings-section" data-settings="screen" data-screen={allowed ? "allowed" : grants.available ? "needs" : "unavailable"}>
       <h2>Screen viewing</h2>
-      <p className="muted small ma2-note">Lets your phone and your other computers watch and control this computer's screen. macOS asks for two permissions, both for MOSS Screen.</p>
+      <p className="muted small ma2-note">{screenDetailLine(grants)}</p>
       <p data-screen-state>{screenStateLine(grants)}</p>
-      {grants.available && !allowed ? <div className="ma2-pair__row"><button type="button" className="text-button" onClick={() => void press()} data-screen-button>Allow…</button></div> : null}
+      {grants.available && !allowed && grants.os === undefined ? <div className="ma2-pair__row"><button type="button" className="text-button" onClick={() => void press()} data-screen-button>Allow…</button></div> : null}
       {note !== undefined ? <p className="add__note" role="status">{note}</p> : null}
     </section>
   );

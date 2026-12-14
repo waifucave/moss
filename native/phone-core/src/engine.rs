@@ -1299,6 +1299,13 @@ pub struct ScreenDisplay {
 pub struct ScreenDisplays {
     pub displays: Vec<ScreenDisplay>,
     pub computers_reason: Option<String>,
+    /// The kind of computer ("macos", "windows" or "linux"): the viewer names the modifier keys by it. None: the computer didn't say (a Mac).
+    pub os: Option<String>,
+}
+
+/// `os` of a `screen.displays` answer: one of the three kinds the protocol names, or None (anything else is not read).
+pub fn screen_os(r: &Value) -> Option<String> {
+    raw_str(r, "os").filter(|s| matches!(*s, "macos" | "windows" | "linux")).map(str::to_string)
 }
 
 pub fn screen_display(v: &Value) -> Option<ScreenDisplay> {
@@ -1326,6 +1333,7 @@ pub async fn screen_displays(c: &impl Caller) -> Result<ScreenDisplays, CoreErro
     Ok(ScreenDisplays {
         displays: arr(&r, "displays").iter().filter_map(screen_display).take(64).collect(),
         computers_reason: text(&r, "reason", 256),
+        os: screen_os(&r),
     })
 }
 

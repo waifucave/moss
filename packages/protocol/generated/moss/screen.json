@@ -80,6 +80,14 @@
           "reason": {
             "type": "string",
             "maxLength": 256
+          },
+          "os": {
+            "type": "string",
+            "enum": [
+              "macos",
+              "windows",
+              "linux"
+            ]
           }
         },
         "required": [
@@ -282,6 +290,14 @@
           "reason": {
             "type": "string",
             "maxLength": 256
+          },
+          "os": {
+            "type": "string",
+            "enum": [
+              "macos",
+              "windows",
+              "linux"
+            ]
           }
         },
         "required": [
@@ -449,6 +465,20 @@
           },
           "accessibility": {
             "type": "boolean"
+          },
+          "os": {
+            "type": "string",
+            "enum": [
+              "windows",
+              "linux"
+            ]
+          },
+          "session": {
+            "type": "string",
+            "enum": [
+              "x11",
+              "wayland"
+            ]
           }
         },
         "required": [
@@ -490,6 +520,20 @@
           },
           "accessibility": {
             "type": "boolean"
+          },
+          "os": {
+            "type": "string",
+            "enum": [
+              "windows",
+              "linux"
+            ]
+          },
+          "session": {
+            "type": "string",
+            "enum": [
+              "x11",
+              "wayland"
+            ]
           }
         },
         "required": [
