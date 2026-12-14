@@ -56,6 +56,13 @@ export const LINK_IDENTIFIER = { dist: "com.waifucave.moss.core.link", dev: "com
 export const MOUNT_FILE = "moss-mount";
 export const MOUNT_IDENTIFIER = { dist: "com.waifucave.moss.core.mount", dev: "com.waifucave.moss.core.mount.dev" } as const;
 
+/** The screen helper's app on macOS (native/screen/macos: the Swift helper `moss-screen`, wrapped as an app by `scripts/bundled-binaries.ts`):
+ *  a folder beside the core, `<engine's real folder>/MOSS Screen.app/Contents/MacOS/moss-screen`, which the engine starts through its spawn
+ *  trampoline (`screen/binary.ts`'s `SCREEN_APP_NAME`, which a test holds to this name). The one place the two macOS screen grants live. The same
+ *  folder name in both profiles; the app is signed as a bundle under this identifier by the release build (`RESOURCE_BINARIES`). */
+export const SCREEN_APP_FILE = "MOSS Screen.app";
+export const SCREEN_IDENTIFIER = { dist: "com.waifucave.moss.screen", dev: "com.waifucave.moss.screen.dev" } as const;
+
 /** The terminal's pseudo-console helper on Windows (native/conpty), beside the core: the engine starts the terminal panel's
  *  shell through it (`tree/conpty.ts`). Windows only; the identifier is the set's shape, no macOS build carries it. */
 export const CONPTY_FILE = "moss-conpty";
@@ -86,6 +93,9 @@ export function engineSidecars(platform: NodeJS.Platform = process.platform): Si
     // OPTIONAL for a copy (a dev build or a quick install has none: that Mac has no live folders of other computers, and
     // the engine says so); a release build can't be made without it (scripts/release/build.ts).
     ...(platform === "darwin" ? [{ file: MOUNT_FILE, identifier: MOUNT_IDENTIFIER, optional: true as const }] : []),
+    // OPTIONAL, and a FOLDER (a signed app placed as one, swapped with the set): a dev build or a quick install may carry none, and the screen calls
+    // then say the helper is unavailable; a release build can't be made without it (scripts/release/build.ts).
+    ...(platform === "darwin" ? [{ file: SCREEN_APP_FILE, identifier: SCREEN_IDENTIFIER, optional: true as const, folder: true as const }] : []),
     // OPTIONAL: carried when the bundle has it, never a reason to refuse one without it (a bundle built before it existed, a
     // quick install, a dev build). The terminal runs its shell on pipes without it.
     ...(platform === "win32" ? [{ file: `${CONPTY_FILE}.exe`, identifier: CONPTY_IDENTIFIER, optional: true as const }] : []),

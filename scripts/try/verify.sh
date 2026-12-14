@@ -85,15 +85,22 @@ codesign --verify -R="$SELF" "$R/daemon/moss-core" 2>/dev/null && note "appPeer:
 # beside it): the app's daemon/ folder holds exactly that set, and each file meets the requirement the copy asks of it on the
 # Mac (its own identifier, the team, Developer ID). A file shipped and not placed leaves the home's engine without it (the plugin
 # code, the process holder or the links do not run); one the copy asks for and the app lacks makes the copy refuse the bundle.
-# `set_check LABEL RESOURCES-DIR`; each file's line is `<name> <requirement>`, the requirement the copy's own functions give.
-SET_LINES=$(cd "$W" && scripts/pinned-bun -e 'const c = await import("./packages/core/src/update/engine-copy.ts"); const b = await import("./packages/core/src/bundled-identities.ts"); console.log("moss-core " + c.engineCopyRequirement("dist", true)); for (const s of b.engineSidecars("darwin")) console.log(s.file + " " + c.sidecarCopyRequirement("dist", true, s.file))')
+# `set_check LABEL RESOURCES-DIR`; each entry's line is `<name><TAB><requirement>` (a name can hold a space: "MOSS Screen.app"), the
+# requirement the copy's own functions give. A folder entry (a signed app) is verified whole by the same requirement, and held to the hardened
+# runtime and to no get-task-allow.
+SET_LINES=$(cd "$W" && scripts/pinned-bun -e 'const c = await import("./packages/core/src/update/engine-copy.ts"); const b = await import("./packages/core/src/bundled-identities.ts"); console.log("moss-core\t" + c.engineCopyRequirement("dist", true)); for (const s of b.engineSidecars("darwin")) console.log(s.file + "\t" + c.sidecarCopyRequirement("dist", true, s.file))')
 set_check() {
   local label="$1" dir="$2/daemon" want have name req
-  want=$(echo "$SET_LINES" | awk '{print $1}' | sort | tr '\n' ' '); have=$(ls -A "$dir" 2>/dev/null | grep -v '^\.' | sort | tr '\n' ' ')
+  want=$(echo "$SET_LINES" | cut -f1 | sort | tr '\n' ' '); have=$(ls -A "$dir" 2>/dev/null | grep -v '^\.' | sort | tr '\n' ' ')
   [ -n "$want" ] && [ "$want" = "$have" ] && note "set: $label's daemon/ holds exactly the set the engine copy places ($want)" || bad "set: $label's daemon/ holds [$have], the copy places [$want]"
-  while IFS= read -r line; do
-    name="${line%% *}"; req="${line#* }"
+  while IFS=$'\t' read -r name req; do
+    [ -n "$name" ] || continue
     codesign --verify --strict -R="$req" "$dir/$name" 2>/dev/null && note "set: $label's $name meets the copy's code requirement" || bad "set: $label's $name fails the copy's code requirement ($req)"
+    case "$name" in
+      *.app)
+        codesign -dvvv "$dir/$name" 2>&1 | grep -qE 'flags=0x[0-9a-f]+\([^)]*runtime' && note "set: $label's $name is hardened" || bad "set: $label's $name is not hardened"
+        [ "$(codesign -d --entitlements - --xml "$dir/$name" 2>/dev/null | grep -c 'get-task-allow')" = 0 ] && note "set: $label's $name has no get-task-allow" || bad "set: $label's $name carries get-task-allow" ;;
+    esac
   done <<< "$SET_LINES"
 }
 set_check "MOSS Code" "$R"

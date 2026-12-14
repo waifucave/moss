@@ -64,7 +64,7 @@ import { pluginBunDigest } from "../packages/core/src/registry/plugin-run";
 import { buildDevBundledPlugins, devBundledDir } from "../packages/core/src/registry/bundled-stage";
 import { resolvePlatformPackageWinter } from "../packages/core/src/runtime-sdk/executable";
 import { hostTarget, runScriptLine } from "./build-daemon";
-import { BUNDLED_IDENTIFIERS, buildHolder, HOLDER_FILE, holderSource, PLUGIN_BUN_ENTITLEMENTS, RESTRICTED_SIGN_OPTIONS } from "./bundled-binaries";
+import { BUNDLED_IDENTIFIERS, buildHolder, buildScreenApp, HOLDER_FILE, holderSource, PLUGIN_BUN_ENTITLEMENTS, RESTRICTED_SIGN_OPTIONS, SCREEN_APP_FILE, SCREEN_IDENTIFIER, screenDevSignArgs } from "./bundled-binaries";
 import { LINK_BUILD, LINK_OUTPUT } from "./build-packages";
 import { DYLD_ENTITLEMENT, sealFile } from "./seal-bun-doors";
 import { bunPinProblem } from "./bun-pin";
@@ -201,6 +201,7 @@ function stageDevPluginBun(home: string): void {
 async function buildBundled(dir: string, sign: boolean): Promise<void> {
   stageLinkSidecar(join(dir, "moss-core"), sign, true);
   if (hostTarget() !== "darwin-arm64") return;
+  stageScreenApp(dir, sign);
   if (holderSource(REPO_ROOT) === undefined) {
     console.error(`dev:daemon: no ${HOLDER_FILE} (the installed agent runtime has no native/process-holder.c before SDK 0.0.70): a bot's commands fall back to process-group tracking`);
     return;
@@ -213,6 +214,28 @@ async function buildBundled(dir: string, sign: boolean): Promise<void> {
     if (r.status !== 0) die(`codesign of ${holder} failed: ${r.stderr.trim()}`);
   }
   console.error(`dev:daemon: beside it ${holder}${sign ? ` (${BUNDLED_IDENTIFIERS[HOLDER_FILE].dev})` : ""}`);
+}
+
+/**
+ * The screen helper's app beside the dev core (macOS; scripts/bundled-binaries.ts): `MOSS Screen.app`, built with swift and wrapped under the
+ * dev identifier and name, ad hoc signed by the build and re-signed with the dev identity when the dev core is. Without swift (no developer
+ * tools) it says so in one line and goes on: screen control is then unavailable in the dev daemon, as in a plain `build:daemon`.
+ */
+function stageScreenApp(dir: string, sign: boolean): void {
+  const app = join(dir, SCREEN_APP_FILE);
+  console.error("dev:daemon: building the screen helper's app (swift)…");
+  const version = readFileSync(join(REPO_ROOT, "VERSION"), "utf8").trim();
+  const built = buildScreenApp({ root: REPO_ROOT, out: app, version, kind: "dev" });
+  if (!built.ok) {
+    console.error(`dev:daemon: no ${SCREEN_APP_FILE} beside the dev core (${built.reason}): screen control is unavailable in the dev daemon`);
+    return;
+  }
+  if (sign) {
+    const identity = devSigningIdentity();
+    const r = run("codesign", screenDevSignArgs(app, identity.hash).slice(1));
+    if (r.status !== 0) die(`codesign of ${app} failed: ${r.stderr.trim()}`);
+  }
+  console.error(`dev:daemon: beside it ${app}${sign ? ` (${SCREEN_IDENTIFIER.dev})` : ""}`);
 }
 
 /**

@@ -200,3 +200,23 @@ describe("MOSS's electron-builder config", () => {
     expect(moss.publish).toEqual(code.publish);
   });
 });
+
+describe("the screen app is part of the one payload", () => {
+  test("a file inside MOSS Screen.app that differs, or is in one app only, is named; identical apps pass", () => {
+    const resources = (name: string): string => {
+      const r = join(root, "screen-pair", name, "Resources");
+      for (const part of ["daemon", "plugins"]) { mkdirSync(join(r, part), { recursive: true }); writeFileSync(join(r, part, "moss-core"), `${part} bytes`); }
+      mkdirSync(join(r, "daemon", "MOSS Screen.app", "Contents", "MacOS"), { recursive: true });
+      writeFileSync(join(r, "daemon", "MOSS Screen.app", "Contents", "MacOS", "moss-screen"), "screen bytes");
+      writeFileSync(join(r, "daemon", "MOSS Screen.app", "Contents", "Info.plist"), "plist");
+      return r;
+    };
+    const o = { codeResources: resources("code"), mossResources: resources("moss") };
+    expect(samePayloadProblems(o)).toEqual([]);
+    writeFileSync(join(o.mossResources, "daemon", "MOSS Screen.app", "Contents", "MacOS", "moss-screen"), "other bytes");
+    expect(samePayloadProblems(o).join(" ")).toContain("MOSS Screen.app/Contents/MacOS/moss-screen differs");
+    writeFileSync(join(o.mossResources, "daemon", "MOSS Screen.app", "Contents", "MacOS", "moss-screen"), "screen bytes");
+    rmSync(join(o.mossResources, "daemon", "MOSS Screen.app"), { recursive: true });
+    expect(samePayloadProblems(o).join(" ")).toContain("MOSS Screen.app/Contents/Info.plist only in MOSS Code");
+  });
+});

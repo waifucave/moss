@@ -97,6 +97,7 @@ import { coreEndpoint, killTree } from "./win";
 import { BRIDGE_ECHO, CHILD_REPORT, netCommand, newestDirective as newestDirectiveOf, REVIEW_MARK, startFakeAnthropic, type FakeProvider } from "./fake-anthropic";
 import { Cdp } from "./cdp";
 import { foldNote } from "./fold-note";
+import { entryDifference } from "./entry-compare";
 import { holdCard } from "./hold-card";
 import { cardLogLines, loadNote, pressDiagnosisLine, recentIslandLines, sealedFrameLine, type PressSeen } from "./card-diagnosis";
 import { cardShownJs } from "./island-shown";
@@ -8115,7 +8116,8 @@ async function releaseSteps(app: { exe: string; args: string[] }): Promise<void>
       const bundled = readdirSync(bundleDaemon).filter((f) => !f.startsWith(".")).sort();
       const inHome = readdirSync(placed).filter((f) => !f.startsWith(".") && !f.endsWith(".new") && !f.endsWith(".old")).sort();
       if (bundled.join(",") !== inHome.join(",")) fail(`the home's daemon/ holds ${inHome.join(", ")}, the bundle's holds ${bundled.join(", ")}`);
-      for (const f of bundled) if (!readFileSync(join(placed, f)).equals(readFileSync(join(bundleDaemon, f)))) fail(`${f} in the home isn't the bundle's, byte for byte`);
+      // A folder entry (the screen helper's app) is compared file by file, its links by their target.
+      for (const f of bundled) { const d = entryDifference(join(placed, f), join(bundleDaemon, f), f); if (d !== undefined) fail(`${f} in the home isn't the bundle's, byte for byte (${d})`); }
       if (!existsSync(join(bin, "plugins")) || !existsSync(join(bin, "engine.json"))) fail("the bundled plugin tree or the install marker isn't beside the engine in the home");
       const marker = JSON.parse(readFileSync(join(bin, "engine.json"), "utf8")) as { build?: string };
       if (!/^\d{14}$/.test(marker.build ?? "")) fail(`the install marker carries no build stamp (${JSON.stringify(marker.build)}): a newer build of this release would never replace it`);

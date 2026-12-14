@@ -1,11 +1,12 @@
 // A stand-in for a signed app bundle placed beside the engine as a FOLDER entry (`SidecarSpec`'s `folder`): `<name>/Contents/MacOS/x`
-// (an executable) and `<name>/Contents/Info.plist`, both naming `tag`. The entries here are test specs: no real entry of
-// `engineSidecars` is a folder yet, so the engine-copy tests hand the spec list in.
+// (an executable) and `<name>/Contents/Info.plist`, both naming `tag`. The entries here are test specs under a name that is not
+// the real one ("MOSS Screen.app", `engineSidecars`' own folder entry), so the engine-copy tests hand the spec list in and the
+// real entry stays what the default list says.
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SidecarSpec } from "../../../src/bundled-identities";
 
-export const SCREEN_NAME = "MOSS Screen.app";
+export const SCREEN_NAME = "Stand-In.app";
 const IDENTIFIER = { dist: "com.waifucave.moss.core.screen", dev: "com.waifucave.moss.core.screen.dev" } as const;
 /** A required folder entry. */
 export const SCREEN: SidecarSpec = { file: SCREEN_NAME, identifier: IDENTIFIER, folder: true };
