@@ -5976,8 +5976,13 @@ async function computersRun(): Promise<void> {
       // for the old one's successor), Alpha's own is ended too. The row says which ended it.
       const betaPid = sidecar("Beta", betaProc.pid);
       process.kill(betaPid, "SIGKILL");
+      console.error(`acceptance: the link-drop row: ended Beta's link process (pid ${betaPid}) at ${new Date().toISOString()}; waiting up to ${scaled(40_000) / 1000} s for Alpha's engine to end Beta's live folder`);
       let by = `Beta's link process (pid ${betaPid})`;
       let seen = await until("Alpha's engine to end Beta's live folder", 40_000, () => (ended() ? true : undefined), 250).then(() => true, () => false);
+      {
+        const last = readLog(alpha.log).slice(from).split(/\r?\n/).filter((l) => /links:/.test(l)).slice(-3).map((l) => l.slice(0, 300)).join(" | ");
+        console.error(`acceptance: the link-drop row: the first wait ended at ${new Date().toISOString()}: ${seen ? "seen" : "not seen"}; Alpha's last links lines: ${last === "" ? "none" : last}`);
+      }
       if (!seen) {
         const alphaPid = sidecar("Alpha", alpha.proc.pid);
         process.kill(alphaPid, "SIGKILL");
