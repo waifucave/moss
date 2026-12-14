@@ -4,11 +4,12 @@
 // panel knows about the scene is in the graph (graph.ts), which this view only looks at.
 import {
   AmbientLight, Box3, BoxHelper, Color, DirectionalLight, GridHelper, HemisphereLight, Object3D, PerspectiveCamera, Raycaster, Scene,
-  MOUSE, SRGBColorSpace, TOUCH, Vector2, Vector3, WebGLRenderer,
+  MOUSE, SRGBColorSpace, TOUCH, Vector2, WebGLRenderer,
 } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { MAX_SNAPSHOT_BYTES } from "../shared/contract";
+import { FIT_MARGIN, frameBox, framePoints, worldPoints } from "./frame";
 import type { SceneGraph } from "./graph";
 
 export type Mode = "translate" | "rotate" | "scale";
@@ -210,15 +211,14 @@ export class SceneView {
   /** Frames the whole scene (or one node's object) from where the camera looks now. */
   fit(object: Object3D = this.graph.root): void {
     const box = new Box3().setFromObject(object, true);
-    const target = new Vector3(0, 0.5, 0);
-    let radius = 2.5;
-    if (!box.isEmpty()) {
-      box.getCenter(target);
-      radius = Math.max(box.getSize(new Vector3()).length() / 2, 0.05);
-    }
     const toCamera = this.camera.position.clone().sub(this.orbit.target);
     if (toCamera.lengthSq() < 1e-8) toCamera.set(1, 0.7, 1.2);
-    const distance = (radius / Math.sin((this.camera.fov * Math.PI) / 360)) * 1.15;
+    // The object's own vertices as drawn now, so the outline the person sees is what fills the view (the box's far corners don't);
+    // an object with no mesh (a light, a group with nothing in it) is framed by its box.
+    const points = worldPoints(object);
+    const { target, distance } = points.length > 0
+      ? framePoints(points, toCamera, this.camera.fov, this.camera.aspect, FIT_MARGIN)
+      : frameBox(box, toCamera, this.camera.fov, this.camera.aspect, FIT_MARGIN);
     this.camera.position.copy(target).add(toCamera.normalize().multiplyScalar(distance));
     this.camera.near = Math.max(distance / 1000, 0.001);
     this.camera.far = distance * 100 + 100;
@@ -275,7 +275,11 @@ export class SceneView {
     this.renderer.setClearColor(new Color(0xf2f2f2), 1);
     this.renderer.setPixelRatio(1);
     try {
-      if (focus !== undefined) this.fit(focus);
+      // The picture's own shape, so the fit frames what the picture will show (not the panel's).
+      if (focus !== undefined) {
+        this.camera.aspect = w / h;
+        this.fit(focus);
+      }
       for (;;) {
         this.renderer.setSize(w, h, false);
         this.camera.aspect = w / h;
