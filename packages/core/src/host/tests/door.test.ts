@@ -304,7 +304,10 @@ describe("the browser's views and frames", () => {
     // Not an image by its header, or a header that says another size, or larger than the tab's viewport.
     await expect(t.call(t.h.c, "host.tab.frame", frame(100, 80, Buffer.from("not an image at all!").toString("base64")))).rejects.toThrow("frame refused");
     await expect(t.call(t.h.c, "host.tab.frame", { ...frame(100, 80), width: 99 })).rejects.toThrow("frame refused");
-    await expect(t.call(t.h.c, "host.tab.frame", frame(1281, 800))).rejects.toThrow("frame refused");
+    // A picture over the picture limits is refused; one over the viewport but within them waits (below) and never reaches a reader at that size.
+    await expect(t.call(t.h.c, "host.tab.frame", frame(3841, 800))).rejects.toThrow("frame refused");
+    await t.call(t.h.c, "host.tab.frame", frame(1281, 800));
+    expect(t.code.notes.filter((n) => n.method === "picture.frame")).toHaveLength(0);
     await t.call(t.h.c, "host.tab.frame", frame(100, 80));
     const pictures = t.code.notes.filter((n) => n.method === "picture.frame");
     expect(pictures).toHaveLength(1);
@@ -322,6 +325,153 @@ describe("the browser's views and frames", () => {
     // The view closes: the last reader is gone, so the tab's stream stops at the host.
     await t.call(t.code.c, "browser.view.close", { stream: view.stream });
     expect(t.asked.filter((a) => a.method === "app.tab.command").at(-1)!.params).toMatchObject({ command: { kind: "stream", on: false } });
+  });
+});
+
+describe("a tab's pictures follow the panel's size", () => {
+  /** A stream on a tab whose viewport the test moves; the clock is the test's. */
+  function stream(start = { width: 800, height: 600 }) {
+    let vp: { width: number; height: number } | undefined = start;
+    let now = 1000;
+    const asked: { method: string; params: { command: { on: boolean; stream: string } } }[] = [];
+    const logs: string[] = [];
+    const host = conn("host", { features: ["browser"] }).c;
+    const frames = new EngineTabFrames({
+      connections: () => [host], ask: async (_c, method, p) => { asked.push({ method, params: p as never }); return { ok: true }; },
+      viewport: () => vp, now: () => now, log: (l) => logs.push(l),
+    });
+    const got: { seq: number; width: number; height: number }[] = [];
+    const off = frames.subscribe("t1", (f) => got.push({ seq: f.seq, width: f.width, height: f.height }));
+    const id = () => asked.filter((a) => a.params.command.on).at(-1)!.params.command.stream;
+    const send = (w: number, h: number) => frames.accept(host, { stream: id(), seq: 1, format: "jpeg", width: w, height: h, data: jpeg(w, h), at: 1 });
+    return { frames, host, got, logs, asked, off, send, id, setViewport: (v: typeof vp) => { vp = v; }, advance: (ms: number) => { now += ms; } };
+  }
+
+  test("a picture at the panel's larger size is accepted after its resize", () => {
+    const s = stream();
+    s.setViewport({ width: 618, height: 730 });
+    expect(s.send(618, 730)).toBe("taken");
+    expect(s.got).toEqual([{ seq: 1, width: 618, height: 730 }]);
+  });
+
+  test("a picture that arrives before the tab's record has its new size is held, then delivered once the record has it (the change told)", () => {
+    const s = stream();
+    expect(s.send(618, 730)).toBe("held");
+    expect(s.got).toEqual([]);
+    expect(s.logs.filter((l) => l.includes("held: 618x730 over its viewport's 800x600"))).toHaveLength(1);
+    s.setViewport({ width: 618, height: 730 });
+    s.frames.viewportChanged("t1");
+    expect(s.got).toEqual([{ seq: 1, width: 618, height: 730 }]);
+    expect(s.frames.latest("t1")?.width).toBe(618);
+    s.advance(500);
+    expect(s.got).toHaveLength(1);
+    expect(s.logs.some((l) => l.includes("a tab's held picture delivered (618x730)"))).toBe(true);
+  });
+
+  test("a held picture is delivered to a reader that subscribes after the size is reached", () => {
+    const s = stream();
+    expect(s.send(618, 730)).toBe("held");
+    s.setViewport({ width: 618, height: 730 });
+    const late: number[] = [];
+    s.frames.subscribe("t1", (f) => late.push(f.width));
+    expect(late).toEqual([618]);
+  });
+
+  test("a held picture is replaced by a newer one and never queued", () => {
+    const s = stream();
+    expect(s.send(618, 730)).toBe("held");
+    expect(s.send(620, 700)).toBe("held");
+    s.setViewport({ width: 620, height: 700 });
+    s.frames.viewportChanged("t1");
+    expect(s.got).toEqual([{ seq: 1, width: 620, height: 700 }]);
+    s.setViewport({ width: 618, height: 730 });
+    s.frames.viewportChanged("t1");
+    s.advance(500);
+    expect(s.got).toHaveLength(1);
+    // A picture that fits replaces what waits.
+    expect(s.send(900, 900)).toBe("held");
+    s.advance(100);
+    expect(s.send(100, 80)).toBe("taken");
+    s.setViewport({ width: 900, height: 900 });
+    s.frames.viewportChanged("t1");
+    expect(s.got.map((g) => g.width)).toEqual([620, 100]);
+  });
+
+  test("a fitting picture dropped by the rate limit does not discard the held one", () => {
+    const s = stream();
+    expect(s.send(100, 80)).toBe("taken");
+    expect(s.send(900, 900)).toBe("held");
+    expect(s.send(100, 80)).toBe("dropped");
+    s.advance(100);
+    s.setViewport({ width: 900, height: 900 });
+    s.frames.viewportChanged("t1");
+    expect(s.got.map((g) => g.width)).toEqual([100, 900]);
+  });
+
+  test("a held picture whose size the viewport never reaches is not delivered", () => {
+    const s = stream();
+    expect(s.send(618, 730)).toBe("held");
+    s.advance(60_000);
+    s.frames.viewportChanged("t1");
+    expect(s.got).toEqual([]);
+    expect(s.frames.latest("t1")).toBeUndefined();
+  });
+
+  test("a held picture waits as long as it takes: nothing times it out", () => {
+    const s = stream();
+    expect(s.send(618, 730)).toBe("held");
+    s.advance(10 * 60_000);
+    expect(s.got).toEqual([]);
+    s.setViewport({ width: 618, height: 730 });
+    s.frames.viewportChanged("t1");
+    expect(s.got).toEqual([{ seq: 1, width: 618, height: 730 }]);
+  });
+
+  test("after the panel shrinks, a picture at the old larger size is not delivered", () => {
+    const s = stream();
+    s.setViewport({ width: 618, height: 730 });
+    expect(s.send(800, 600)).toBe("held");
+    s.advance(5_000);
+    expect(s.got).toEqual([]);
+    // And what fits the smaller size is taken.
+    expect(s.send(600, 700)).toBe("taken");
+    expect(s.got).toEqual([{ seq: 1, width: 600, height: 700 }]);
+  });
+
+  test("a picture over the picture limits is refused, and so is one that is not the stream owner's", () => {
+    const s = stream({ width: 3840, height: 2400 });
+    expect(s.send(3841, 600)).toBe("refused");
+    expect(s.send(600, 2401)).toBe("refused");
+    const other = conn("host", { features: ["browser"] }).c;
+    expect(s.frames.accept(other, { stream: s.id(), seq: 1, format: "jpeg", width: 10, height: 10, data: jpeg(10, 10), at: 1 })).toBe("refused");
+    expect(s.got).toEqual([]);
+  });
+
+  test("with no viewport known the bound is the picture limits", () => {
+    const s = stream();
+    s.setViewport(undefined);
+    expect(s.send(2000, 1500)).toBe("taken");
+  });
+
+  test("stopping the stream drops a held picture", () => {
+    const s = stream();
+    expect(s.send(618, 730)).toBe("held");
+    s.off();
+    s.setViewport({ width: 618, height: 730 });
+    s.frames.viewportChanged("t1");
+    expect(s.got).toEqual([]);
+  });
+
+  test("the pages' owner going drops a held picture; a new owner's stream starts at the viewport now", () => {
+    const s = stream();
+    expect(s.send(618, 730)).toBe("held");
+    s.frames.ownerGone(s.host.connId);
+    s.setViewport({ width: 618, height: 730 });
+    s.frames.reown();
+    expect(s.logs.at(-1)).toContain("(618x730)");
+    s.frames.viewportChanged("t1");
+    expect(s.got).toEqual([]);
+    expect(s.frames.latest("t1")).toBeUndefined();
   });
 });
 
