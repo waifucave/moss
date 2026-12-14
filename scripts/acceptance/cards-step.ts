@@ -235,5 +235,43 @@ async function run(ctx: ExampleCtx): Promise<string> {
   if (strayDeny.length > 0) fail(`with Always block set in Settings a card was raised: ${strayDeny.join(", ")}`);
   await pickTool("ask");
   done.push("Settings -> Tools: Always allow pressed in the window, the next turn ran the tool with no card; Always block pressed, the next turn raised no card, the tool did not run and the model was told the user blocked it in Settings; Ask restored");
+  await noticesStripPictures(ctx);
   return done.join("; ");
+}
+
+/** A picture for the owner of the Notices strip (the in-flow `#moss-notices` under the stage) in the main window, light then dark,
+ *  printed into the job log in the pictures format (`@@BEGIN <label> <name> <bytes> <sha256>`, `@@D <base64>` lines, `@@END`), as a
+ *  JPEG (quality 85) from the window's own capture. It only looks and prints: nothing here fails the row. */
+async function noticesStripPictures(ctx: ExampleCtx): Promise<void> {
+  const { cdp } = ctx;
+  const label = "cards-notices-strip";
+  try {
+    await escape(cdp).catch(() => undefined);
+    await sleep(1_000);
+    const page = cdp.mainPage();
+    const visible = page === undefined ? false : (await cdp.evaluate(page, "(() => { const e = document.getElementById('moss-notices'); return e !== null && !e.hidden && e.getClientRects().length > 0; })()").catch(() => false)) === true;
+    if (page === undefined || !visible) {
+      console.error("notices strip picture: SKIPPED (no notice)");
+      return;
+    }
+    const { createHash } = await import("node:crypto");
+    const schemes = ctx.setAppearance !== undefined ? (["light", "dark"] as const) : (["light"] as const);
+    if (ctx.setAppearance === undefined) console.error("notices strip picture: light only (this build has no appearance seam)");
+    for (const scheme of schemes) {
+      ctx.setAppearance?.(scheme);
+      await sleep(1_500);
+      const r = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 85 }, page);
+      const bytes = Buffer.from(r.data, "base64");
+      const name = `notices-strip-${scheme}.jpg`;
+      const lines = [`@@BEGIN ${label} ${name} ${bytes.length} ${createHash("sha256").update(bytes).digest("hex")}`];
+      const b64 = bytes.toString("base64");
+      for (let i = 0; i < b64.length; i += 3000) lines.push(`@@D ${b64.slice(i, i + 3000)}`);
+      lines.push("", `@@END ${label} ${name}`);
+      console.error(lines.join("\n"));
+    }
+  } catch (e) {
+    console.error(`notices strip picture: SKIPPED (${String((e as Error)?.message ?? e).slice(0, 200)})`);
+  } finally {
+    ctx.setAppearance?.("system");
+  }
 }
