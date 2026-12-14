@@ -34,7 +34,11 @@
 //   computers that are never on together wait. Each change goes to every linked computer that passes the check above
 //   at send time; each computer passes on what it takes (with the original writer's signature), so a change crosses
 //   computers that aren't linked directly. When a link comes up each side asks the other's heads and pulls what it
-//   lacks. A pull or push from anything that isn't such a computer is refused, and its heads list nothing.
+//   lacks, and also asks the other side (`sync.askpull`, one request per stream, answered at once) to pull from it: the
+//   other side may hold that link as up all along (this computer was stopped and started inside its silence limit) and
+//   so never pulls by itself, and a version made here while no link was up is pushed to nobody. A request starts one
+//   pull on the receiver, which asks nothing back; requests for one computer are folded into the pull running or queued
+//   for it. A pull or push or request from anything that isn't such a computer is refused, and its heads list nothing.
 // * **A store that can't be written.** When `apply` throws (a locked store), the entry is not taken and nothing of it
 //   is kept: the next pull brings it again. `catchUp()` pulls from every linked computer now (call it on unlock).
 //   `list` and `read` must THROW while the source can't be read, never answer "nothing", or a scan would take every
@@ -206,6 +210,10 @@ export class RecordStream<V> {
   readonly #dirty = new Map<string, string | undefined>();
   readonly #up = new Set<string>();
   readonly #warned = new Set<string>();
+  /** The pull running from each computer (up, or asked for); `again`: another was asked for meanwhile and runs after it. */
+  readonly #pulls = new Map<string, { again: boolean }>();
+  /** Settles when the scan `start` runs is done: a request to pull from this computer waits for its versions. */
+  #firstScan: Promise<void> = Promise.resolve();
   #macKey: Buffer | undefined;
   #loaded = false;
   /** The scan `start` runs is under way: no second one is queued when it makes the stream ready. */
@@ -226,9 +234,14 @@ export class RecordStream<V> {
   /** Mounts the stream, scans the source once and catches up from every linked computer. */
   static async start<V>(o: RecordStreamOptions<V>): Promise<RecordStream<V>> {
     const s = new RecordStream(o);
+    let scanned!: () => void;
+    s.#firstScan = new Promise<void>((r) => { scanned = r; });
     s.#mount();
     s.#startScan = true;
-    const first = s.scan().finally(() => { s.#startScan = false; });
+    const first = s.scan().finally(() => {
+      s.#startScan = false;
+      scanned();
+    });
     if (o.firstScanInBackground !== true) await first;
     if (o.scanEveryMs !== undefined && o.scanEveryMs > 0) {
       s.#timer = setInterval(() => void s.scan(), o.scanEveryMs);
@@ -388,16 +401,68 @@ export class RecordStream<V> {
         return this.#serial(() => this.#take(raw.entries, from));
       },
     }));
+    // The same check as `pull` and `push`: only one of the user's computers starts a pull. The pull is folded into one
+    // already running or queued for that computer, and asks nothing back; the answer doesn't wait for it.
+    this.#offs.push(mountAskPull(t, this.stream, (from) => {
+      this.#mustBeComputer(from);
+      void this.#pullFrom(from);
+      return { ok: true };
+    }));
     this.#offs.push(t.watch((v) => {
       if (v.up && !this.#up.has(v.peer)) {
         this.#up.add(v.peer);
-        if (this.#isComputer(v.peer)) void this.catchUpFrom(v.peer).catch((e: unknown) => this.#log(`catching up from ${v.peer}: ${errCode(e)}`));
+        if (this.#isComputer(v.peer)) this.#linkedUp(v.peer);
       } else if (!v.up) this.#up.delete(v.peer);
     }));
     for (const l of t.links()) {
       if (!l.up || this.#up.has(l.peer)) continue;
       this.#up.add(l.peer);
-      if (this.#isComputer(l.peer)) void this.catchUpFrom(l.peer).catch(() => undefined);
+      if (this.#isComputer(l.peer)) this.#linkedUp(l.peer);
+    }
+  }
+
+  /** A link to `peer` came up on this side: pull from it, and ask it to pull from this computer. */
+  #linkedUp(peer: string): void {
+    void this.#pullFrom(peer);
+    void this.#askPull(peer);
+  }
+
+  /** Pulls from `peer` now, or once the pull already running from it ends: any number of calls meanwhile make one more. */
+  #pullFrom(peer: string): Promise<void> {
+    const running = this.#pulls.get(peer);
+    if (running) {
+      running.again = true;
+      return Promise.resolve();
+    }
+    const state = { again: false };
+    this.#pulls.set(peer, state);
+    return (async () => {
+      try {
+        do {
+          state.again = false;
+          await this.catchUpFrom(peer).catch((e: unknown) => this.#log(`catching up from ${peer}: ${errCode(e)}`));
+        } while (state.again && !this.#closed);
+      } finally {
+        this.#pulls.delete(peer);
+      }
+    })();
+  }
+
+  /** Asks `peer` (once per link-up, once the first scan has made this computer's versions) to pull this stream from this
+   *  computer. A build that doesn't know the request answers not-found: said once per computer, never retried. */
+  async #askPull(peer: string): Promise<void> {
+    try {
+      await this.#firstScan;
+      if (this.#closed || !this.#isComputer(peer) || !(await this.#serial(() => this.#ready()))) return;
+      const link = await this.#o.transport.connect(peer);
+      await link.request("sync.askpull", { stream: this.stream });
+    } catch (e) {
+      // One line per computer for every stream of this transport together (an older build answers not-found to each).
+      const said = askMounts.get(this.#o.transport)?.said;
+      if (said && !said.has(peer)) {
+        said.add(peer);
+        this.#log(`asking ${peer} to pull failed (${errCode(e)})`);
+      }
     }
   }
 
@@ -778,6 +843,42 @@ export class RecordStream<V> {
   #log(line: string): void {
     this.#o.log?.(`[${this.#o.prefix} sync] ${line}`);
   }
+}
+
+interface AskMount {
+  streams: Map<string, (from: string) => unknown>;
+  off: Unsubscribe;
+  /** Computers a failed request was said for (one line each, whatever the stream). */
+  said: Set<string>;
+}
+
+/** Streams share one transport and a transport keeps one handler per method: `sync.askpull` is mounted once per
+ *  transport and routed by the stream's name (`<prefix>all`) to the stream that asked to take it. */
+const askMounts = new WeakMap<object, AskMount>();
+
+function mountAskPull(t: Pick<LinkTransport, "handle">, stream: string, fn: (from: string) => unknown): Unsubscribe {
+  let m = askMounts.get(t);
+  if (!m) {
+    const streams = new Map<string, (from: string) => unknown>();
+    const off = t.handle("sync.askpull", (raw, from) => {
+      const name = (raw as { stream?: unknown } | undefined)?.stream;
+      const take = typeof name === "string" ? streams.get(name) : undefined;
+      if (!take) throw new ContractError("invalid", "sync.askpull: bad params");
+      return take(from);
+    });
+    m = { streams, off, said: new Set() };
+    askMounts.set(t, m);
+  }
+  const mount = m;
+  mount.streams.set(stream, fn);
+  return () => {
+    if (mount.streams.get(stream) !== fn) return;
+    mount.streams.delete(stream);
+    if (mount.streams.size === 0) {
+      mount.off();
+      if (askMounts.get(t) === mount) askMounts.delete(t);
+    }
+  };
 }
 
 /** What a version's writer signs: the stream, the id, the vector, the time, the writer and its value's SHA-256. */
