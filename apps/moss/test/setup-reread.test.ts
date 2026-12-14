@@ -28,7 +28,7 @@ const until = async (what: () => boolean, ms = 3_000): Promise<void> => {
   }
 };
 
-type Reply = SetupRow | Error | "late";
+type Reply = SetupRow | Error | "late" | "slow-timeout";
 /** The fake engine's client with `setup.state` made up from a script: one reply per read. */
 async function scripted(replies: Reply[], late: { release: (() => void)[] } = { release: [] }): Promise<{ client: EngineClient; reads: () => number }> {
   const h = mkdtempSync(join(tmpdir(), "sr-"));
@@ -45,6 +45,7 @@ async function scripted(replies: Reply[], late: { release: (() => void)[] } = { 
       if (method !== "setup.state") return real.request<T>(method, params, ms);
       const r = replies[Math.min(n++, replies.length - 1)]!;
       if (r instanceof Error) throw r;
+      if (r === "slow-timeout") { await new Promise<void>((res) => late.release.push(res)); throw timeout(); }
       if (r === "late") { await new Promise<void>((res) => late.release.push(res)); return row(["old"]) as T; }
       return r as T;
     },
@@ -118,6 +119,28 @@ describe("the setup read after a change is asked again when it got no answer", (
     await new Promise((r) => setTimeout(r, 80));
     expect(engine.view().setup?.providers).toEqual(["a", "b", "c"]);
     expect(countIn(told.at(-1))).toBe(3);
+  });
+
+  test("the window's own read superseding a try does not end the tries", async () => {
+    const late = { release: [] as (() => void)[] };
+    const s = await scripted([row(["a"]), "slow-timeout", timeout(), row(["a", "b"])], late);
+    const { engine, told } = await start(s.client);
+    engine.notification("core.event", { type: "plugin_auth_changed" });
+    await until(() => late.release.length === 1);
+    // The guide asks for the setup while the schedule's first read is out; both get no answer in time.
+    expect(await engine.setup()).toMatchObject({ providers: ["a"] });
+    late.release[0]!();
+    await until(() => countIn(told.at(-1)) === 2, 500).catch(() => undefined);
+    expect(countIn(told.at(-1))).toBe(2);
+    expect(s.reads()).toBe(4);
+  });
+
+  test("a refusal during the tries is not asked again", async () => {
+    const s = await scripted([row(["a"]), timeout(), refused()]);
+    const { engine } = await start(s.client);
+    engine.notification("core.event", { type: "plugin_auth_changed" });
+    await new Promise((r) => setTimeout(r, 150));
+    expect(s.reads()).toBe(3);
   });
 
   test("the tries stop when the connection changes", async () => {

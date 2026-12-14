@@ -1509,7 +1509,9 @@ export class MossEngine {
     const run = async (attempt: number): Promise<void> => {
       const how = await this.readSetup();
       if (this.setupToken !== token || this.client !== client) return;
-      if (how === "lost" && attempt < this.setupWaits.length) {
+      // `stale` here (the token and the connection are still this schedule's) means another read, the window's own, took the
+      // answer's place: that read may have got none either, so the tries go on like after a lost one, within the same bound.
+      if (client !== undefined && (how === "lost" || how === "stale") && attempt < this.setupWaits.length) {
         this.setupTimer = setTimeout(() => { this.setupTimer = undefined; void run(attempt + 1); }, this.setupWaits[attempt]);
         (this.setupTimer as { unref?: () => void }).unref?.();
         return;
