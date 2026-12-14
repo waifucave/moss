@@ -5305,7 +5305,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const sandboxOf = (ctx: BotSessionContext) => {
           const grantedWrite = blocking("bot sandbox: outside-folder rechecks", () => grants.folders(ctx.sessionId, ctx.botId, levelOfSession(ctx)));
           const pathFolders = blocking("bot sandbox: PATH and tool homes", () => hostShellHeldFolders(hostOs(), fence.home));
-          return blocking("bot sandbox: draw", () => botSandboxSettings(fence.forCaller(ctx.caller).policy(), {
+          return blocking("bot sandbox: draw", () => botSandboxSettings(blocking("bot sandbox: fence policy", () => fence.forCaller(ctx.caller).policy()), {
             mossHome: fence.mossHome, userHome: fence.home, level: levelOfSession(ctx),
             ...(process.platform === "win32" ? { windows: true } : {}),
             grantedWrite, ownFolders: [ctx.paths.scratch, ctx.paths.root],

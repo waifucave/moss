@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FileSecretStore } from "../src/auth/secret-store";
 import { startDaemon, type RunningDaemon } from "../src/daemon";
-import { realpathSync, mkdirSync, writeFileSync } from "node:fs";
+import { realpathSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { FakeApprovalBroker } from "../src/contracts/fakes/approval-broker";
 import { FakeClock } from "../src/contracts/fakes/clock";
 import { MemorySecretStore } from "../src/contracts/fakes/secret-store";
@@ -12,7 +12,8 @@ import { openPluginRegistry } from "../src/registry/open";
 import { PLUGIN_API_VERSION } from "@waifucave/moss-plugin-sdk";
 import { MossFence } from "../src/fence/fence";
 import { botSandboxSettings } from "../src/fence/sandbox-settings";
-import { createLoopWatch, loopWatchRunning, observeNamedSteps, startLoopWatch } from "../src/loop-watch";
+import { createLoopWatch, loopWatchRunning, observeCounts, observeNamedSteps, startLoopWatch } from "../src/loop-watch";
+import { windowsShellTools } from "../src/fence/win-shell-tools";
 import { writeJsonFile } from "../src/devices/json-file";
 import { syncFile } from "../src/sessions/durable-io";
 import { processStartSecondsViaPs } from "../src/auth/credential-migration-lock";
@@ -183,7 +184,92 @@ describe("loop watch", () => {
     const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
     w.blocking("step a", () => { k.c.t += 300; });
     for (let i = 0; i < 300; i++) { k.c.t += 250; w.tick(); }
-    expect(said).toEqual(["[loop] the start's named steps of 200 ms or more: step a 0.3 s (0.0 s CPU)"]);
+    expect(said.filter((l) => l.includes("named steps of 200 ms"))).toEqual(["[loop] the start's named steps of 200 ms or more: step a 0.3 s (0.0 s CPU)"]);
+  });
+
+  const ticks = (w: { tick(): void }, k: ReturnType<typeof clock>, seconds: number): void => { for (let i = 0; i < seconds * 4; i++) { k.c.t += 250; w.tick(); } };
+  const totalsOf = (said: string[]): string[] => said.filter((l) => l.includes("named step totals"));
+
+  test("the totals line is also said from the tick every 30 s when something was tallied, worded as since the last one", () => {
+    const k = clock();
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+    w.blocking("bot sandbox: draw", () => { k.c.t += 40; });
+    w.count("bot turn started");
+    ticks(w, k, 29);
+    expect(totalsOf(said)).toEqual([]);
+    ticks(w, k, 2);
+    expect(totalsOf(said)).toEqual(["[loop] named step totals since the last totals line (30.0 s): bot sandbox: draw ×1 (0.04 s, max 0.04 s, 0.00 s CPU); counts: bot turn started ×1"]);
+  });
+
+  test("nothing is said at the interval when nothing was tallied, and the tallies start again after a line", () => {
+    const k = clock();
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+    ticks(w, k, 100);
+    expect(totalsOf(said)).toEqual([]);
+    w.blocking("step a", () => { k.c.t += 5; });
+    ticks(w, k, 31);
+    expect(totalsOf(said).length).toBe(1);
+    ticks(w, k, 100);
+    expect(totalsOf(said).length).toBe(1);
+    w.blocking("step b", () => { k.c.t += 5; });
+    ticks(w, k, 31);
+    const lines = totalsOf(said);
+    expect(lines.length).toBe(2);
+    expect(lines[1]).toContain("step b ×1");
+    expect(lines[1]).not.toContain("step a");
+  });
+
+  test("the stop still says its line, of what was tallied since the last interval line", () => {
+    const k = clock();
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+    w.count("folders", 3);
+    ticks(w, k, 31);
+    w.count("folders", 2);
+    w.stopSummary();
+    expect(totalsOf(said)).toEqual([
+      "[loop] named step totals since the last totals line (30.0 s): none; counts: folders ×3",
+      "[loop] named step totals: none; counts: folders ×2",
+    ]);
+  });
+
+  test("the interval widens after the first 20 lines to 10 minutes, and nothing tallied in between is lost", () => {
+    const k = clock();
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+    for (let i = 0; i < 20; i++) { w.count("x"); ticks(w, k, 30); }
+    expect(totalsOf(said).length).toBe(20);
+    for (let i = 0; i < 9; i++) { w.count("x", 2); ticks(w, k, 60); }
+    expect(totalsOf(said).length).toBe(20);
+    w.count("x", 2);
+    ticks(w, k, 60);
+    expect(totalsOf(said).length).toBe(21);
+    expect(totalsOf(said)[20]).toBe("[loop] named step totals since the last totals line (600.0 s): none; counts: x ×20");
+    w.count("x");
+    w.stopSummary();
+    expect(totalsOf(said).at(-1)).toBe("[loop] named step totals: none; counts: x ×1");
+  });
+
+  test("the draw's names and counts survive the cut to the biggest 40", () => {
+    const k = clock();
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+    for (let i = 0; i < 100; i++) { w.blocking(`step ${i}`, () => { k.c.t += 1000; }); w.count(`event ${i}`, 1000); }
+    w.blocking("bot sandbox: path resolved", () => { k.c.t += 1; });
+    w.count("bot turn started");
+    w.count("bot command started (Windows)");
+    w.count("bot sandbox: folders read");
+    w.stopSummary();
+    const line = said.at(-1)!;
+    expect(line).toContain("bot sandbox: path resolved ×1");
+    expect(line).toContain("bot turn started ×1");
+    expect(line).toContain("bot command started (Windows) ×1");
+    expect(line).toContain("bot sandbox: folders read ×1");
+    const [steps, counts] = line.split("; counts: ") as [string, string];
+    expect(steps.split(" ×").length - 1).toBe(41);
+    expect(counts.split(" ×").length - 1).toBe(43);
   });
 });
 
@@ -210,6 +296,50 @@ describe("the start's wiring", () => {
     expect(names).toContain("bot sandbox: repository look");
     expect(names).toContain("bot sandbox: repository walk");
     expect(names).toContain("bot sandbox: link chains");
+  });
+  test.skipIf(process.platform === "win32")("the rest of a draw is named and counted: secret places, other homes, home entries, hook and pin folders, run-later names, PATH folders, roots against denies; folders listed, entries checked, paths resolved, and what the run-later denies and link chains walk", () => {
+    const names: string[] = [];
+    const counts: string[] = [];
+    const stop = observeNamedSteps((n) => names.push(n));
+    const stopCounts = observeCounts((n) => counts.push(n));
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "moss-loopdraw2-")));
+    try {
+      const moss = join(home, ".moss");
+      const proj = join(home, "proj");
+      mkdirSync(join(moss, "scratch", "b"), { recursive: true });
+      mkdirSync(join(proj, "r", "sub"), { recursive: true });
+      writeFileSync(join(home, "zshrc-real"), "x");
+      symlinkSync(join(home, "zshrc-real"), join(home, ".zshrc"));
+      const fence = new MossFence({ os: "linux", home, mossHome: moss, temp: join(home, "tmp") });
+      const policy = fence.forCaller({ kind: "session", sessionId: "s", sessionKind: "bot", bot: "b" } as never).policy();
+      botSandboxSettings(policy, { mossHome: moss, userHome: home, os: "linux", level: "automatic", grantedWrite: [proj], ownFolders: [], pathFolders: [join(home, "bin")] });
+    } finally {
+      stop();
+      stopCounts();
+      rmSync(home, { recursive: true, force: true });
+    }
+    const want = ["secret places", "other MOSS homes", "home entries drawn", "hook folders", "kept folder pins", "run-later names", "PATH folders against roots", "roots against denies"];
+    expect(want.filter((n) => !names.includes(`bot sandbox: ${n}`))).toEqual([]);
+    for (const n of ["folders listed", "entries checked plain", "entries checked as file", "paths resolved"]) expect(counts).toContain(`bot sandbox: ${n}`);
+    // What the run-later denies and the link chains walk, counted: the roots each is handed, the entries and folders the
+    // repository walk looks at, the lookups and the links resolved.
+    for (const n of ["link lookups", "links resolved", "run-later roots", "link roots", "walk roots", "walk folders entered", "walk entries looked at"]) expect(counts).toContain(`bot sandbox: ${n}`);
+  });
+  test("a Windows command's start is counted, before its sandbox is drawn", async () => {
+    const seen: string[] = [];
+    const stop = observeNamedSteps((n) => seen.push(`step ${n}`));
+    const stopCounts = observeCounts((n) => seen.push(`count ${n}`));
+    try {
+      const tools = windowsShellTools({
+        spawner: { run: async () => { throw new Error("not reached"); } } as never, caller: { kind: "session", sessionId: "s", sessionKind: "bot", bot: "b" } as never, kind: "bot",
+        cwd: () => "C:\\x", sandbox: () => { throw new Error("stop at the draw"); }, userHome: "C:\\h", temp: "C:\\t", mossHome: "C:\\h\\.moss",
+      } as never);
+      await tools.find((t) => t.name === "Bash")!.run({ command: "echo hi" }).catch(() => undefined);
+    } finally {
+      stop();
+      stopCounts();
+    }
+    expect(seen).toEqual(["count bot command started (Windows)", "step bot sandbox: drawn for a Windows command"]);
   });
   test("opening a registry names its reads and its put in the engine's watch", async () => {
     const names: string[] = [];

@@ -38,7 +38,7 @@ import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import { LEVELS, type Caller, type Level, type SessionKind } from "@waifucave/moss-protocol";
 import type { CoreToolDef, CoreToolResult } from "../runtime-sdk/turn-loop/servers";
 import type { FencedSpawner } from "./spawn";
-import { blocking } from "../loop-watch";
+import { blocking, count } from "../loop-watch";
 import { SANDBOX_POOL_SIZE } from "./win-sandbox";
 import { NO_PERSON_READ_RULES, personReadDenies, personReadRulesNotice, type PersonReadRulesFor } from "./win-read-rules";
 
@@ -292,6 +292,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       // PreToolUse hook sends it there); anywhere else the flag is refused, whatever it says.
       if (escape && o.kind !== "bot") return { text: `${name}: this session's commands never leave the sandbox`, isError: true };
       const asked = typeof i.timeout === "number" && Number.isFinite(i.timeout) && i.timeout > 0 ? Math.floor(i.timeout) : WIN_SHELL_DEFAULT_TIMEOUT_MS;
+      count("bot command started (Windows)"); // draws per command = "bot sandbox: drawn for a Windows command" over this
       const base = blocking("bot sandbox: drawn for a Windows command", () => o.sandbox());
       const sandbox = escape ? escapedSandbox(base, o) : base;
       const cwd = o.cwd();

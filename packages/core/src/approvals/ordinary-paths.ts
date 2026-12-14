@@ -312,7 +312,13 @@ function trimListings(now: number): void {
  *  includes. `complete` is false when the look stopped at a bound, or a config couldn't be read:
  *  what it found is still given. */
 export function gitRunLaterPlaces(root: string, o: OrdinaryPathsOptions, budget: { left: number } = { left: SCAN_DIRS_MAX }): { places: string[]; complete: boolean } {
-  return blocking("bot sandbox: repository walk", () => walkRoot(root, o, budget));
+  return blocking("bot sandbox: repository walk", () => {
+    const before = budget.left;
+    count("bot sandbox: walk roots");
+    try { return walkRoot(root, o, budget); }
+    // The entries this root's walk looked at (each one takes one of the shared budget), never a path.
+    finally { const n = before - budget.left; if (n > 0) count("bot sandbox: walk entries looked at", n); }
+  });
 }
 
 function walkRoot(root: string, o: OrdinaryPathsOptions, budget: { left: number }): { places: string[]; complete: boolean } {
@@ -339,6 +345,7 @@ function walkRoot(root: string, o: OrdinaryPathsOptions, budget: { left: number 
   const walk = (dir: string, depth: number) => {
     if (depth > SCAN_DEPTH_MAX) { complete = false; return; }
     if (placeOf(dir) !== undefined) return;
+    count("bot sandbox: walk folders entered");
     let listing = listingOf(dir, now);
     if (listing === undefined) return;
     // Past the kept entries of a very big folder (a budget bigger than any look's): read whole, as before.
@@ -418,7 +425,7 @@ function repoConfigPaths(gitDir: string, worktree: string, o: OrdinaryPathsOptio
   for (const own of new Set([p.join(gitDir, "config.worktree"), p.join(common, "config.worktree")])) visit(own, 0);
   if (unreadable) return undefined;
   // As the paths they are compared with: each with its links followed where it is there.
-  return out.flatMap((x) => { try { const r = realpathSync.native(x); return r === x ? [x] : [x, r]; } catch { return [x]; } });
+  return out.flatMap((x) => { try { count("bot sandbox: links resolved"); const r = realpathSync.native(x); return r === x ? [x] : [x, r]; } catch { return [x]; } });
 }
 
 /** Each `core.hooksPath` a config text sets, as a path (`~/` expanded; a relative one is the working tree's). */
