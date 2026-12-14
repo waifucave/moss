@@ -13,9 +13,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.EngineNotice
 import com.waifucave.moss.phone.model.NoticeWords
@@ -27,9 +26,8 @@ import kotlinx.coroutines.launch
 fun NoticesRow(model: NoticesModel, onOpen: () -> Unit) {
     val c = MossTheme.colors
     val unseen = model.unseen
-    val label = NoticeWords.row + if (unseen > 0) ", " + NoticeWords.unseen(unseen) else ""
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onOpen).clearAndSetSemantics { contentDescription = label; role = Role.Button }
+        Modifier.fillMaxWidth().clickable(onClick = onOpen).semantics(mergeDescendants = true) { role = Role.Button }
             .padding(horizontal = 20.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

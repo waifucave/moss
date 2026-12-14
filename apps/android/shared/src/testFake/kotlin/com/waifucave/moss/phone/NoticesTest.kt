@@ -20,7 +20,7 @@ class NoticesTest {
         var file: File? = null
         while (dir != null && file == null) { File(dir, "apps/moss/src/shared/view.ts").takeIf { it.isFile }?.let { file = it }; dir = dir.parentFile }
         val ts = (file ?: error("view.ts not found")).readText()
-        val block = Regex("""NOTICE_WORDS\s*=\s*\{([^}]*)\}""").find(ts)?.groupValues?.get(1) ?: error("NOTICE_WORDS not found in view.ts")
+        val block = Regex("""NOTICE_WORDS\s*=\s*\{(.*?)\}\s*as const""", RegexOption.DOT_MATCHES_ALL).find(ts)?.groupValues?.get(1) ?: error("NOTICE_WORDS not found in view.ts")
         fun word(key: String) = Regex("""\b$key:\s*"([^"]*)"""").find(block)?.groupValues?.get(1) ?: error("$key not in NOTICE_WORDS")
         println("NOTICE_WORDS read from ${file}: $block")
         assertEquals(word("row"), NoticeWords.row)
