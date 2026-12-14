@@ -1217,10 +1217,15 @@ export async function creativeLibraryRestartStep(ctx: ExampleCtx): Promise<strin
     const idPng = await libId(ctx, LIB_PNG);
     const seen = (await tool(ctx, "LibraryInspect", { id: idJpg })).text;
     out(`library after_restart ready_ms=${ms} ids=${idJpg},${idPng} inspect=${seen.replace(/\n/g, " | ")}`);
+    // The editor's own active library: a restored one (`library-restored-<ms>`) proves the restore at open ran, not only that the photos are listed.
+    const stats = (await tool(ctx, "LibraryExecute", { command: "web.stats" })).text;
+    const active = /"library":"([^"]+)"/.exec(stats)?.[1] ?? "unknown";
+    out(`library active_library=${active} photo=${LIB_JPG} found_again=${idJpg}`);
+    if (!/^library-restored-\d+$/.test(active)) fail(`the editor's active library is ${active}, not a restored one`);
     if (!/exposure 0\.8/.test(seen)) fail(`the edit didn't come back: ${seen}`);
     const problem = await libProblem(ctx);
     if (problem !== "") fail(`the panel says: ${problem}`);
-    return `creative ${osName()}: the backup file (${before.length} bytes) was still in the plugin's data folder after the app was quit and started again, and the Photo library panel opened holds ${LIB_JPG} with its exposure edit (0.8) and ${LIB_PNG}, brought back from it`;
+    return `creative ${osName()}: the backup file (${before.length} bytes) was still in the plugin's data folder after the app was quit and started again, and the Photo library panel opened holds ${LIB_JPG} with its exposure edit (0.8) and ${LIB_PNG}, brought back from it (the editor reports its active library as ${active})`;
   })();
 }
 
