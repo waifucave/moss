@@ -518,7 +518,7 @@ export interface IpcHooks {
   /** A sealed frame's page reports its own visibility (IOv2), so the main process can disarm the fallback once all of
    *  a card's buttons show (§5.5's fallback rule). Checked like the answer: the sender must be the sealed frame its
    *  token was served to. */
-  sealedVisible(token: string, visible: boolean): void;
+  sealedVisible(token: string, visible: boolean, terms?: unknown): void;
   /** The report a press asked for: the button showed whole and uncovered at the press (`seen`), after `ms`. */
   sealedFresh(token: string, seen: boolean, ms: number, press: PressRef): void;
   /** A press the sealed page saw and what it did with it (one of `SEALED_PRESS_WORDS`). */
@@ -1095,7 +1095,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       : `m:${f.processId}:${f.routingId}`;
     const bound = runtime.boundOf(token);
     if (bound === undefined || bound !== key) throw new LayerError("bad sealed visibility");
-    return hooks.sealedVisible(token, visible);
+    return hooks.sealedVisible(token, visible, a.terms);
   });
   // The report a press asked for: a new observer the page made at the press says whether the button shows whole and uncovered right
   // now. Checked like the visibility report: the sender is the sealed frame its token was served to, on the channel the mint bound.

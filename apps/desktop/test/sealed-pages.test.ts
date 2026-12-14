@@ -64,6 +64,28 @@ describe("a sealed button's page", () => {
     expect(p).toContain("new ResizeObserver(send).observe(r)");
   });
 
+  test("the page passes the terms it read as the second word of its visibility report, and the verdict's own function is unchanged", () => {
+    const p = buttonPage({ cardId: "card_x", token: TOKEN, option: "allow_once", label: "Allow", kind: "approve" });
+    expect(p).toContain("b.visible?.(seen, termsOf(e));");
+    const call = p.slice(p.indexOf("const termsOf = (e) =>"), p.indexOf("const io = new IntersectionObserver"));
+    for (const name of ["ratio:", "vis:", "bw:", "bh:", "iw:", "ih:", "fw:", "fh:", "dpr:"]) expect(call).toContain(name);
+    expect(call).toContain("e.intersectionRatio");
+    expect(call).toContain("e.isVisible === true");
+    expect(call).toContain("e.boundingClientRect");
+    expect(call).toContain("e.intersectionRect");
+    expect(call).toContain("innerWidth");
+    expect(call).toContain("devicePixelRatio");
+    const start = p.indexOf("const readOf = (e) => {");
+    const body = p.slice(start, p.indexOf("};", start) + 2);
+    // readOf as it was at 2bc7345311.
+    expect(body).toBe(`const readOf = (e) => {
+    const whole = e.intersectionRatio >= 1;
+    const enough = e.target instanceof HTMLElement && e.target.getBoundingClientRect().width >= 24 && e.target.getBoundingClientRect().height >= 24;
+    return whole === true && e.isVisible === true && enough === true;
+  };`);
+    expect(p).toContain("{ threshold: [0, 0.25, 0.5, 0.75, 1], trackVisibility: true, delay: 200 }");
+  });
+
   test("a deny button takes the deny's own colours, not the approve's", () => {
     const p = buttonPage({ cardId: "card_x", token: TOKEN, option: "deny", label: "Deny", kind: "deny" });
     expect(p).toContain("seal-deny");
