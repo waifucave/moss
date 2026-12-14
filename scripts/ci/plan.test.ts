@@ -82,10 +82,10 @@ describe("planFor: the checks and macOS runners a run starts", () => {
     expect(planForFiles(["scripts/ci/weston.sh"]).macos).toBe(0);
     expect(planForFiles(["scripts/acceptance/sealed-press.test.ts"]).macos).toBe(0);
     // ...except the one file the workspaces' file-log test loads (the evidence list, which the driver loads too): the workspaces' macOS leg
-    // and every acceptance unit's (the 28 units, the computers unit's packaged form and that one leg)
+    // and every acceptance unit's (the 29 units, the computers unit's packaged form and that one leg)
     const evidence = planForFiles(["scripts/acceptance/evidence-lines.ts"]);
-    expect(evidence.units.length).toBe(28);
-    expect(evidence.macos).toBe(30);
+    expect(evidence.units.length).toBe(29);
+    expect(evidence.macos).toBe(31);
     const p = planForFiles(["scripts/acceptance/canvas-step.ts"]);
     expect(p.jobs.find((j) => j.id === "acceptance")!.checks).toBe(1);
     expect(p.macos).toBe(1);
