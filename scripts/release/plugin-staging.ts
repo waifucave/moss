@@ -219,16 +219,46 @@ export function firstSymlink(dir: string, rel = ""): string | undefined {
   return undefined;
 }
 
-/** A pinned download, checked against its SHA-256 before anything uses it. Public URLs only: no token, no
- *  credentials of any kind. */
-export async function downloadPinned(decl: Pick<FetchDecl, "url" | "sha256">, get: typeof fetch = fetch): Promise<Buffer> {
-  const res = await get(decl.url, { redirect: "follow", headers: { "user-agent": "moss-release-fetch" } });
-  if (!res.ok) throw new Error(`${decl.url}: HTTP ${res.status}`);
-  const bytes = Buffer.from(await res.arrayBuffer());
-  const got = createHash("sha256").update(bytes).digest("hex");
-  if (got !== decl.sha256) throw new Error(`${decl.url}: SHA-256 ${got}, but the build file says ${decl.sha256}`);
-  return bytes;
+/** The pauses before the second and the third try of a download (milliseconds): 2 s, then 5 s. */
+export const DOWNLOAD_PAUSES_MS: readonly number[] = [2000, 5000];
+
+export interface DownloadOptions {
+  /** The pause between tries (default: a real wait). */
+  sleep?: (ms: number) => Promise<void>;
+  /** One line for a failed try that will be tried again. */
+  log?: (line: string) => void;
 }
+
+/** A pinned download, checked against its SHA-256 before anything uses it. Public URLs only: no token, no
+ *  credentials of any kind. Three tries at most, with a pause between: a response that is not ok and a request that
+ *  throws are tried again. Bytes that arrive ok are checked once: a wrong SHA-256 is refused at once, never fetched again. */
+export async function downloadPinned(decl: Pick<FetchDecl, "url" | "sha256">, get: typeof fetch = fetch, o: DownloadOptions = {}): Promise<Buffer> {
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+  const tries = DOWNLOAD_PAUSES_MS.length + 1;
+  let last = "";
+  for (let n = 1; n <= tries; n++) {
+    try {
+      const res = await get(decl.url, { redirect: "follow", headers: { "user-agent": "moss-release-fetch" } });
+      if (res.ok) {
+        const bytes = Buffer.from(await res.arrayBuffer());
+        const got = createHash("sha256").update(bytes).digest("hex");
+        if (got !== decl.sha256) throw new HashRefused(`${decl.url}: SHA-256 ${got}, but the build file says ${decl.sha256}`);
+        return bytes;
+      }
+      last = `HTTP ${res.status}`;
+    } catch (e) {
+      if (e instanceof HashRefused) throw new Error(e.message);
+      last = e instanceof Error ? e.message : String(e);
+    }
+    if (n < tries) {
+      o.log?.(`${decl.url}: ${last} (try ${n} of ${tries}), trying again`);
+      await sleep(DOWNLOAD_PAUSES_MS[n - 1]!);
+    }
+  }
+  throw new Error(`${decl.url}: ${last}, after ${tries} tries`);
+}
+
+class HashRefused extends Error {}
 
 /**
  * The tar to run. Windows' own bsdtar by full path: under a bash on the PATH (CI's) `tar` is GNU tar, which reads
@@ -311,8 +341,8 @@ export function unpackFetched(bytes: Uint8Array, decl: FetchDecl, dest: string, 
 }
 
 /** Downloads a declared fetch, checks it, and puts it into its folder of `unitDir`. */
-export async function fetchDeclared(unitDir: string, decl: FetchDecl, get?: typeof fetch): Promise<string> {
-  const bytes = await downloadPinned(decl, get);
+export async function fetchDeclared(unitDir: string, decl: FetchDecl, get?: typeof fetch, download: DownloadOptions = {}): Promise<string> {
+  const bytes = await downloadPinned(decl, get, download);
   const dest = join(unitDir, ...decl.into.split("/"));
   unpackFetched(bytes, decl, dest, { stamp: { url: decl.url, sha256: decl.sha256 } });
   return dest;
@@ -335,6 +365,8 @@ export interface StagedPlugin {
 export interface StageOptions {
   /** The download (default `fetch`). */
   get?: typeof fetch;
+  /** The pause between a download's tries (default: a real wait). */
+  sleep?: (ms: number) => Promise<void>;
   /** Runs a helper build's command in a folder; throws when it fails. */
   run?: (command: readonly string[], cwd: string) => void;
   log?: (line: string) => void;
@@ -372,7 +404,7 @@ export async function stagePluginArtifacts(dir: string, target: ShipTarget, o: S
     const unitDir = join(dir, ...unit.base.split("/").filter(Boolean));
     for (const decl of unit.fetches) {
       o.log?.(`fetch ${decl.url} into ${unit.base}${decl.into} (SHA-256 ${decl.sha256.slice(0, 12)}…)`);
-      await fetchDeclared(unitDir, decl, o.get);
+      await fetchDeclared(unitDir, decl, o.get, { ...(o.sleep !== undefined ? { sleep: o.sleep } : {}), ...(o.log !== undefined ? { log: o.log } : {}) });
       staged.push({ folder: `${unit.base}${decl.into}`, kind: "fetch" });
       for (const [p, e] of Object.entries(decl.executables ?? {})) executables.push(declaredExecutable(`${unit.base}${decl.into}/${p}`, e));
     }

@@ -164,6 +164,84 @@ describe("a pinned fetch", () => {
   });
 });
 
+describe("a pinned download is tried again", () => {
+  const URL_ = "https://example.com/upstream.tar.gz";
+  const decl = (bytes: Uint8Array, extra: Partial<FetchDecl> = {}): FetchDecl => ({ url: URL_, sha256: sha(bytes), into: "runtime", format: "tar.gz", include: ["src", "package.json", "LICENSE"], exclude: ["src/browser"], ...extra });
+  /** A download that answers the given steps in turn (a status number, "throw", or "ok"), counting its calls and refusing any credential. */
+  function steps(bytes: Uint8Array, plan: (number | "throw" | "ok")[]): { get: typeof fetch; calls: () => number } {
+    let n = 0;
+    const get = (async (_url: string | URL | Request, init?: RequestInit) => {
+      const h = new Headers(init?.headers);
+      if (h.has("authorization") || h.has("cookie")) throw new Error("a credential was sent");
+      const step = plan[Math.min(n++, plan.length - 1)]!;
+      if (step === "throw") throw new Error("socket hang up");
+      if (step === "ok") return new Response(new Uint8Array(bytes).buffer as ArrayBuffer);
+      return new Response("no", { status: step });
+    }) as typeof fetch;
+    return { get, calls: () => n };
+  }
+  const pauses = (): { sleep: (ms: number) => Promise<void>; waited: number[] } => {
+    const waited: number[] = [];
+    return { waited, sleep: async (ms) => { waited.push(ms); } };
+  };
+
+  test("a 403 then a 200 stages the file", async () => {
+    const bytes = archive(UPSTREAM);
+    const unit = temp("moss-unit-");
+    const d = steps(bytes, [403, "ok"]);
+    const p = pauses();
+    const lines: string[] = [];
+    const dest = await fetchDeclared(unit, decl(bytes), d.get, { sleep: p.sleep, log: (l) => lines.push(l) });
+    expect(readdirSync(dest).sort()).toEqual([FETCH_STAMP, "LICENSE", "package.json", "src"]);
+    expect(d.calls()).toBe(2);
+    expect(p.waited).toEqual([2000]);
+    expect(lines).toEqual([`${URL_}: HTTP 403 (try 1 of 3), trying again`]);
+  });
+
+  test("three failures name the URL and the status", async () => {
+    const bytes = archive(UPSTREAM);
+    const unit = temp("moss-unit-");
+    const d = steps(bytes, [403, 403, 503]);
+    const p = pauses();
+    const e = await fetchDeclared(unit, decl(bytes), d.get, { sleep: p.sleep }).then(() => new Error("no refusal"), (x: unknown) => x as Error);
+    expect(e.message).toBe(`${URL_}: HTTP 503, after 3 tries`);
+    expect(d.calls()).toBe(3);
+    expect(p.waited).toEqual([2000, 5000]);
+    expect(existsSync(join(unit, "runtime"))).toBe(false);
+  });
+
+  test("a network error then a 200 stages the file", async () => {
+    const bytes = archive(UPSTREAM);
+    const unit = temp("moss-unit-");
+    const d = steps(bytes, ["throw", "ok"]);
+    const p = pauses();
+    const dest = await fetchDeclared(unit, decl(bytes), d.get, { sleep: p.sleep });
+    expect(readdirSync(dest).sort()).toEqual([FETCH_STAMP, "LICENSE", "package.json", "src"]);
+    expect(d.calls()).toBe(2);
+    expect(p.waited).toEqual([2000]);
+  });
+
+  test("three network errors name the URL and the last error", async () => {
+    const bytes = archive(UPSTREAM);
+    const d = steps(bytes, ["throw"]);
+    const e = await fetchDeclared(temp("moss-unit-"), decl(bytes), d.get, { sleep: pauses().sleep }).then(() => new Error("no refusal"), (x: unknown) => x as Error);
+    expect(e.message).toBe(`${URL_}: socket hang up, after 3 tries`);
+    expect(d.calls()).toBe(3);
+  });
+
+  test("a wrong SHA-256 is refused at once and not fetched again", async () => {
+    const bytes = archive(UPSTREAM);
+    const unit = temp("moss-unit-");
+    const d = steps(bytes, ["ok"]);
+    const p = pauses();
+    const e = await fetchDeclared(unit, { ...decl(bytes), sha256: "0".repeat(64) }, d.get, { sleep: p.sleep }).then(() => new Error("no refusal"), (x: unknown) => x as Error);
+    expect(e.message).toBe(`${URL_}: SHA-256 ${sha(bytes)}, but the build file says ${"0".repeat(64)}`);
+    expect(d.calls()).toBe(1);
+    expect(p.waited).toEqual([]);
+    expect(existsSync(join(unit, "runtime"))).toBe(false);
+  });
+});
+
 describe("botCode folders come from committed files or a pinned fetch", () => {
   test("a fetch's folder and a committed folder pass; one that is neither, or one a helper build writes, is refused", () => {
     const dir = temp("moss-bc-");
