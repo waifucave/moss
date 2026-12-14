@@ -36,6 +36,23 @@ export interface MountRequestDeps {
 /** The most files whose attributes a mount keeps for its reads at once (past it, the aged ones go first, then all). */
 const KEPT_MAX = 256;
 
+/** The attributes a computer's mounts keep for their reads (see `mountRequests`), and the count of changes begun and
+ *  ended through any of them. */
+interface KeptAttrs { files: Map<string, { st: FileStat; at: number }>; changes: number }
+
+// Kept per engine (its wiring's `grants`, one per engine) and per computer, outside any one `mountRequests`: a Mac's
+// helper has its handler made afresh for each request (daemon.ts), and what one request kept must reach the next. Every
+// mount of that computer in this engine shares them, so a change through any of them drops them all.
+const KEPT = new WeakMap<object, Map<string, KeptAttrs>>();
+
+function keptFor(engine: object, computer: string): KeptAttrs {
+  let byComputer = KEPT.get(engine);
+  if (byComputer === undefined) KEPT.set(engine, (byComputer = new Map()));
+  let k = byComputer.get(computer);
+  if (k === undefined) byComputer.set(computer, (k = { files: new Map(), changes: 0 }));
+  return k;
+}
+
 export function attrOf(st: FileStat | TreeWalkEntry): MountAttr {
   if (st.id === undefined) throw new MountError("EIO", "the other computer gives no file ids now");
   if (st.type === "other") throw new MountError("EPERM", "not a file, folder or link");
@@ -50,10 +67,11 @@ export function mountRequests(d: MountRequestDeps): MountRequests {
   const now = d.now ?? Date.now;
   // A file's attributes from a read's stat, reused by the next reads of it for up to `MOUNT_CACHE.attrTtlMs` (the bound
   // the helper already keeps attributes for) in place of a tree.stat beside every piece. Aged from the moment its stat
-  // was asked. Any change through this mount drops them all at once, and a stat that began before a change is never kept
-  // (`changes` counts changes begun and ended). A read at the file's end, or a short one, always asks a fresh stat.
-  const kept = new Map<string, { st: FileStat; at: number }>();
-  let changes = 0;
+  // was asked. Any change through a mount of this computer drops them all at once, and a stat that began before a change
+  // is never kept (`state.changes` counts changes begun and ended). A read at the file's end, or a short one, always asks
+  // a fresh stat. Shared by every `mountRequests` of this computer in this engine (`keptFor`).
+  const state = keptFor(d.grants, d.computer);
+  const kept = state.files;
   const keep = (path: string, st: FileStat, at: number) => {
     if (!kept.has(path) && kept.size >= KEPT_MAX) {
       for (const [k, v] of kept) if (now() - v.at >= MOUNT_CACHE.attrTtlMs) kept.delete(k);
@@ -136,9 +154,9 @@ export function mountRequests(d: MountRequestDeps): MountRequests {
           const path = tree(p["path"] as string);
           const length = p["length"] as number;
           const stat = () => {
-            const at = now(), before = changes;
+            const at = now(), before = state.changes;
             return timed(holder.stat(path, call), (ms) => { statMs = ms; }).then((st) => {
-              if (st !== null && changes === before) keep(path, st, at);
+              if (st !== null && state.changes === before) keep(path, st, at);
               else kept.delete(path);
               return st;
             });
@@ -169,7 +187,7 @@ export function mountRequests(d: MountRequestDeps): MountRequests {
       }
       if (!CHANGES.has(method)) throw new MountError("ENOTSUP", "no such request");
       // A change through this mount: every kept attribute goes now, and none asked before it ends is kept.
-      changes++;
+      state.changes++;
       kept.clear();
       const c0 = mountTraceOn && method === "mount.write" ? performance.now() : 0;
       const c = change(paths, signal, typeof p["as"] === "string" ? (p["as"] as string) : undefined);
@@ -212,7 +230,7 @@ export function mountRequests(d: MountRequestDeps): MountRequests {
       throw e;
     } finally {
       if (CHANGES.has(method)) {
-        changes++;
+        state.changes++;
         kept.clear();
       }
     }
