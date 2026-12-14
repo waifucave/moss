@@ -400,10 +400,15 @@ describe("the removed computer removes the sign-in copies another computer wrote
     // A sign-in made here and never written elsewhere: this computer is its refresher, and it is kept.
     await laptop.named.set(CODEX, JSON.stringify({ kind: "oauth", accessToken: DUMMIES[2], refreshToken: DUMMIES[3], expiresAt: Date.now() + 3_600_000 }));
     await waitFor(() => laptop.signIns.stream.meta(`named:${CODEX}`) !== undefined);
+    // And one made on the other computer, which is removed here: its going tells the removal has run.
+    await studio.named.set(XAI, JSON.stringify({ kind: "oauth", accessToken: DUMMIES[4] }));
     await w.link("Studio", "Laptop");
     await w.link("Laptop", "Third");
+    await waitFor(async () => (await laptop.named.get(XAI)) !== null);
     await w.revoke("Studio", "Laptop");
-    expect(await laptop.keys.revokedBy(studio.d.id)).toEqual([]);
+    // The link's own trigger runs it; wait until it is done (the removed sign-in gone, its renewal "none").
+    await waitFor(async () => (await laptop.named.get(XAI)) === null);
+    expect(await laptop.signIns.router.renew(`named:${XAI}`, { force: true })).toBe("none");
     const rolesFile = join(laptop.home, "sync", "sign-in-roles.json");
     const before = await Bun.file(rolesFile).text();
     expect(before.includes(laptop.d.id)).toBe(true);
@@ -423,6 +428,7 @@ describe("the removed computer removes the sign-in copies another computer wrote
     await waitFor(async () => JSON.stringify(await present(laptop)) === JSON.stringify(ALL));
     await w.revoke("Studio", "Laptop");
     await waitFor(async () => JSON.stringify(await present(laptop)) === JSON.stringify(NONE));
+    await waitFor(() => removedNotice(laptop).length === 1);
     expect(await laptop.signIns.revokedBy()).toEqual([]);
     expect(await laptop.keys.revokedBy(studio.d.id)).toEqual([]);
     expect(removedNotice(laptop)).toHaveLength(1);
