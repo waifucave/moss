@@ -303,6 +303,10 @@ sealed class EngineEvent {
     data class CardRequested(val card: Card) : EngineEvent()
     data class CardResolved(val id: String) : EngineEvent()
     data class Connection(val state: ConnectionState) : EngineEvent()
+    /** The engine's notices changed (`notice_changed`): each as it is now, or `gone`: removed. */
+    data class NoticesChanged(val notices: List<EngineNotice>, val gone: Boolean) : EngineEvent()
+    /** The whole list as it stands, read again after a connect (`notices.list`). */
+    data class NoticesListed(val notices: List<EngineNotice>) : EngineEvent()
 }
 
 // Link state, apps, starting a session

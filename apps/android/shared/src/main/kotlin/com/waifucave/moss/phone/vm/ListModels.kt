@@ -176,3 +176,47 @@ class SessionsListModel(private val client: EngineClient) {
         }
     }
 }
+
+/**
+ * The engine's notices ("From MOSS"): read when the list opens and after every reconnect, kept current by `notice_changed`.
+ * Seen and dismiss are the engine's one list, shared with the desktop; the phone marks its own screen at once and tells the engine.
+ */
+class NoticesModel(private val client: EngineClient) {
+    var notices by mutableStateOf<List<EngineNotice>>(emptyList())
+        private set
+    var loaded by mutableStateOf(false)
+        private set
+    val unseen: Int get() = notices.count { !it.seen }
+    private val listener = Listener()
+
+    suspend fun load() {
+        try { notices = client.notices().take(NOTICES_MAX) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { /* keeps what it has */ }
+        loaded = true
+    }
+    suspend fun run() = listener.run(client, ::load) { apply(it) }
+
+    fun apply(event: EngineEvent) {
+        when (event) {
+            is EngineEvent.NoticesChanged -> notices = notices.applying(event.notices, event.gone)
+            is EngineEvent.NoticesListed -> notices = event.notices.take(NOTICES_MAX)
+            else -> {}
+        }
+    }
+
+    /** The person opened the list: every notice is seen (as the desktop does). */
+    suspend fun openedList() {
+        if (unseen == 0) return
+        notices = notices.map { it.copy(seen = true) }
+        try { client.noticesSeen(null) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { /* the engine's list stays; the next read shows it */ }
+    }
+
+    suspend fun dismiss(id: String) {
+        notices = notices.filter { it.id != id }
+        try { client.noticesDismiss(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { load() }
+    }
+
+    suspend fun dismissAll() {
+        notices = emptyList()
+        try { client.noticesDismiss(null) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { load() }
+    }
+}

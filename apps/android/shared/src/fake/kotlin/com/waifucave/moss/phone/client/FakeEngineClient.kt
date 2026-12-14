@@ -62,6 +62,8 @@ class FakeEngineClient(
         approvals,
         /** Paired; Alpha's and the coding session c2's conversations hold a Queued message, a Not delivered one and a Not run one. */
         delivery,
+        /** Paired; the engine has three notices for the person (one with where names, one said 3 times, one with "and 2 more"). */
+        notices,
     }
 
     class Failure(message: String) : Exception(message)
@@ -79,6 +81,7 @@ class FakeEngineClient(
     private val conversations = mutableMapOf<String, MutableList<ChatMessage>>()
     private val sessionList = SampleData.sessions.toMutableList()
     private var cardList = SampleData.cards.toMutableList()
+    private var noticeList = emptyList<EngineNotice>()
     private val statusLines = linkedMapOf<String, String>()
     private val subscribers = mutableListOf<SendChannel<EngineEvent>>()
     private var connection: ConnectionState = ConnectionState.Connected
@@ -132,6 +135,7 @@ class FakeEngineClient(
                 conversations["s_alpha"] = SampleData.deliveryConversation(MessageRole.bot).toMutableList()
                 conversations["c2"] = SampleData.deliveryConversation(MessageRole.agent).toMutableList()
             }
+            Scenario.notices -> noticeList = SampleData.notices
             Scenario.cardStates -> {
                 // The first card ran out of time; the third one is answered on another device.
                 val i = cardList.indexOfFirst { it.id == "card_0a1b2c3d" }
@@ -183,6 +187,20 @@ class FakeEngineClient(
             summaryList[i] = summaryList[i].copy(unread = false)
             emit(EngineEvent.BotSummaryChanged(summaryList[i]))
         }
+    }
+
+    // Notices
+
+    /** What the client was asked to do to the engine's notices: tests read it. */
+    val noticeCalls = mutableListOf<Pair<String, String?>>()
+    override suspend fun notices(): List<EngineNotice> { maybeFail(); return noticeList.toList() }
+    override suspend fun noticesSeen(id: String?) {
+        noticeCalls.add("seen" to id)
+        noticeList = noticeList.map { if (id == null || it.id == id) it.copy(seen = true) else it }
+    }
+    override suspend fun noticesDismiss(id: String?) {
+        noticeCalls.add("dismiss" to id)
+        noticeList = if (id == null) emptyList() else noticeList.filter { it.id != id }
     }
 
     // Sessions
