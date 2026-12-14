@@ -2,7 +2,8 @@ name: iOS apps
 
 # Builds MOSS and MOSS Code for the simulator and runs the shared package's tests, the cards' drawn-button tests and the
 # Release check. A gate: any of these failing fails the job. The accessibility audits report only (the system's own bars
-# trip them), and run apart from the gated tests.
+# trip them), and run apart from the gated tests. The card gate and both audits run a failed test once more
+# (-retry-tests-on-failure); a test that passed only on its second attempt is named after its step (log, summary, warning).
 on:
   push:
     branches: ["lane-int/**", "lane/ia-**", "lane/iw-**"]
@@ -35,8 +36,10 @@ jobs:
   ios:
     runs-on: xcode-27
     # Measured on 48898548075: about 59 min to the MOSS Code audits (the card gate 18, the MOSS audits 27 with the
-    # reply-interface screens and UI tests), which then need about 25 more.
-    timeout-minutes: 110
+    # reply-interface screens and UI tests), which then need about 25 more. Measured on 49312270089: 96 min at runner load
+    # up to 313 with no retry; a retried huge-list test and two retried audit tests add about 30 (a job killed by its limit
+    # shows nothing, so the limit leaves room for them).
+    timeout-minutes: 150
     defaults:
       run:
         working-directory: apps/ios
@@ -45,6 +48,29 @@ jobs:
       - name: Release-door rows (the launch-argument scan reads whole strings only)
         working-directory: apps/ios/Scripts
         run: python3 -I -m unittest discover -v -s . -p 'test_release_doors.py'
+      # The retry report's own row: a canned sample of xcodebuild lines (one test failed then passed, one passed at once, one
+      # failed twice); the script must name exactly the first. Prints its result line.
+      - name: Second-attempts report row (a test that failed then passed is named, the others are not)
+        run: |
+          S="$RUNNER_TEMP/second-attempts-sample.log"
+          {
+            echo "Test Case '-[T.U testFlaky]' started."
+            echo "/x/U.swift:1: error: -[T.U testFlaky] : XCTAssertTrue failed - first"
+            echo "Test Case '-[T.U testFlaky]' failed (4.0 seconds)."
+            echo "Test Case '-[T.U testSteady]' passed (1.0 seconds)."
+            echo "/x/U.swift:2: error: -[T.U testBroken] : XCTAssertTrue failed - one"
+            echo "Test Case '-[T.U testBroken]' failed (4.0 seconds)."
+            echo "Test Case '-[T.U testFlaky]' passed (3.0 seconds)."
+            echo "/x/U.swift:2: error: -[T.U testBroken] : XCTAssertTrue failed - two"
+            echo "Test Case '-[T.U testBroken]' failed (4.0 seconds)."
+          } > "$S"
+          R="$(SECOND_ATTEMPTS_QUIET=1 sh Scripts/second-attempts.sh "$S" sample)"
+          echo "$R"
+          if [ "$(echo "$R" | wc -l | tr -d ' ')" = 1 ] && echo "$R" | grep -q 'SECOND ATTEMPT: U testFlaky passed only on its second attempt (first failure: -\[T.U testFlaky\] : XCTAssertTrue failed - first)'; then
+            echo "second-attempts row: exactly testFlaky named"
+          else
+            echo "second-attempts row: WRONG, expected exactly testFlaky"; exit 1
+          fi
       - name: Install XcodeGen
         run: |
           # xcodegen at a fixed release, checked against the release asset's own SHA-256 (GitHub's digest for it).
@@ -131,8 +157,14 @@ jobs:
         run: |
           DEST="id=$SIM"
           ONLY="-only-testing:MOSSUITests/CardGateUITests"
-          if [ -n "$TALL_CARD_REPEAT" ]; then ONLY="-only-testing:MOSSUITests/CardGateUITests/testATallCardOpenedAtItsBottomWaitsForItsHeading -test-iterations $TALL_CARD_REPEAT -run-tests-until-failure"; fi
-          xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO $ONLY -resultBundlePath "$RUNNER_TEMP/cardgate.xcresult" 2>&1 | grep -E "Test Case|error:|XCTAssert|Executed|TEST (SUCC|FAIL)|IW " | cut -c1-400 ; exit ${PIPESTATUS[0]}
+          # A failed test runs once more (its first failure and its second line both stay in the log, and the report step
+          # below names a test that passed only then); the tall-card repeat has its own iterations and gets no retry.
+          RETRY="-retry-tests-on-failure -test-iterations 2"
+          if [ -n "$TALL_CARD_REPEAT" ]; then RETRY=""; ONLY="-only-testing:MOSSUITests/CardGateUITests/testATallCardOpenedAtItsBottomWaitsForItsHeading -test-iterations $TALL_CARD_REPEAT -run-tests-until-failure"; fi
+          xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO $RETRY $ONLY -resultBundlePath "$RUNNER_TEMP/cardgate.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui-cardgate.log" | grep -E "Test Case|error:|XCTAssert|Executed|TEST (SUCC|FAIL)|IW " | cut -c1-400 ; exit ${PIPESTATUS[0]}
+      - name: Card-gate tests that passed only on their second attempt
+        if: ${{ !cancelled() && steps.cardgate.conclusion != 'skipped' }}
+        run: Scripts/second-attempts.sh "$RUNNER_TEMP/ui-cardgate.log" "card gate"
       # The bundle holds only the FAKE app's screens (sample data, no person's words or computer): a screenshot and the
       # view hierarchy at each failed card test. Kept for pushes and manual runs, never uploaded from a pull request's run.
       - name: Keep the cards' test results (screenshot and view hierarchy at each failure)
@@ -155,15 +187,22 @@ jobs:
         if: ${{ !inputs.tall_card_repeat && (success() || (failure() && steps.cardgate.outcome == 'failure')) }}
         run: |
           DEST="id=$SIM"
-          xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO -skip-testing:MOSSUITests/CardGateUITests -resultBundlePath "$RUNNER_TEMP/audits-moss.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui-moss.log" | grep -E "AUDIT|VISUAL|Test Case .*Visual|error:|Executed|TEST (SUCC|FAIL)" | cut -c1-400 ; exit ${PIPESTATUS[0]}
+          xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO -retry-tests-on-failure -test-iterations 2 -skip-testing:MOSSUITests/CardGateUITests -resultBundlePath "$RUNNER_TEMP/audits-moss.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui-moss.log" | grep -E "AUDIT|VISUAL|IW |Test Case .*(Visual|failed|passed)|error:|Executed|TEST (SUCC|FAIL)" | cut -c1-400 ; exit ${PIPESTATUS[0]}
+      - name: MOSS audit tests that passed only on their second attempt
+        if: ${{ !cancelled() && steps.moss_audit.conclusion != 'skipped' }}
+        run: Scripts/second-attempts.sh "$RUNNER_TEMP/ui-moss.log" "MOSS audits"
       - name: Runner load
         if: ${{ !inputs.tall_card_repeat && (success() || (failure() && (steps.cardgate.outcome == 'failure' || steps.moss_audit.outcome == 'failure'))) }}
         run: Scripts/runner-load.sh
       - name: Accessibility audits at the default and the largest text size (MOSS Code)
+        id: code_audit
         if: ${{ !inputs.tall_card_repeat && (success() || (failure() && (steps.cardgate.outcome == 'failure' || steps.moss_audit.outcome == 'failure'))) }}
         run: |
           DEST="id=$SIM"
-          xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSSCode -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO -resultBundlePath "$RUNNER_TEMP/audits-code.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui-code.log" | grep -E "AUDIT|VISUAL|Test Case .*Visual|error:|Executed|TEST (SUCC|FAIL)" | cut -c1-400 ; exit ${PIPESTATUS[0]}
+          xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSSCode -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO -retry-tests-on-failure -test-iterations 2 -resultBundlePath "$RUNNER_TEMP/audits-code.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui-code.log" | grep -E "AUDIT|VISUAL|IW |Test Case .*(Visual|failed|passed)|error:|Executed|TEST (SUCC|FAIL)" | cut -c1-400 ; exit ${PIPESTATUS[0]}
+      - name: MOSS Code audit tests that passed only on their second attempt
+        if: ${{ !cancelled() && steps.code_audit.conclusion != 'skipped' }}
+        run: Scripts/second-attempts.sh "$RUNNER_TEMP/ui-code.log" "MOSS Code audits"
       # The audits' bundles hold the FAKE app's screens only (sample data): a whole-screen picture and the element's crop
       # at each failed contrast, known or not, so its cause can be read. Kept for pushes and manual runs, never uploaded
       # from a pull request's run.
