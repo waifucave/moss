@@ -244,7 +244,8 @@ async function codingTab(ctx: ExampleCtx): Promise<string> {
   const codeId = run.codeId ?? (await ensureCodingSession(ctx)) ?? fail("this run could not start a coding session");
   run.codeId = codeId;
   if (run.bundledOff !== true) {
-    await ctx.rpc.request("plugin.setEnabled", { id: "preview", enabled: false }, 30_000).catch(() => undefined);
+    const off = await ctx.rpc.request("plugin.setEnabled", { id: "preview", enabled: false }, 30_000).then(() => "switched off", (e: unknown) => `not switched off: ${String((e as Error).message ?? e).slice(0, 200)}`);
+    row(`bundled preview plugin ${off}`);
     run.bundledOff = true;
   }
   const press: Pressed = (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms);
@@ -269,17 +270,47 @@ export async function previewDownloadStep(ctx: ExampleCtx): Promise<string> {
   }
 }
 
+/** What is drawn and what the engine says, for a failure that must name why the panel never showed: every document's address, the toggles the window offers
+ *  for panels, both plugins' state, and the engine's and the app's lines that name the plugin. */
+async function diagnose(ctx: ExampleCtx): Promise<string> {
+  const docs = (await ctx.cdp.documents().catch(() => [])).map((d) => d.url.slice(0, 90)).join(" | ");
+  const toggles: string[] = [];
+  for (const d of await treeDocs(ctx.cdp)) toggles.push(String(await ctx.cdp.evaluate(d.session, "[...document.querySelectorAll('[data-own-panel],[data-view]')].map((e) => (e.getAttribute('data-own-panel') || 'view:' + e.getAttribute('data-view')) + '=' + (e.getAttribute('aria-pressed') || '')).join(',')").catch(() => "?")));
+  const plugin = async (id: string) => JSON.stringify(await ctx.rpc.request("plugin.get", { id }).catch((e: unknown) => String((e as Error).message ?? e))).slice(0, 260);
+  const lines = `${ctx.daemonLog?.() ?? ""}\n${ctx.appLog()}`.split("\n").filter((l) => l.includes(COPY_ID) || /preview/i.test(l)).slice(-14).map((l) => l.slice(0, 260));
+  return `documents: ${docs}; toggles: ${toggles.join(" // ")}; plugin ${COPY_ID}: ${await plugin(COPY_ID)}; plugin preview: ${await plugin("preview")}; lines naming it: ${lines.join(" ## ")}`;
+}
+
+/** The panel open in the coding session's tab: its toggle by the exact id (the bar's button or the menu's item), else by its title; the plugin's own document is the proof. */
+async function openPanel(ctx: ExampleCtx, title: string, key: string): Promise<PanelState> {
+  const toggle = `[data-own-panel="${COPY_ID}#${key}"]`;
+  const view = `[data-view="${COPY_ID}#${key}"]`;
+  const inTree = async (sel: string): Promise<boolean> => {
+    for (const d of await treeDocs(ctx.cdp)) if ((await ctx.cdp.evaluate(d.session, `!!document.querySelector(${JSON.stringify(sel)})`).catch(() => false)) === true) return true;
+    return false;
+  };
+  if (!(await inTree(view))) {
+    let how = "its toggle by id";
+    await pressInTree(ctx, `the ${title} panel's toggle (${COPY_ID}#${key})`, toggle, undefined, 20_000).catch(async () => {
+      how = `its title (${await openOwnPanel(ctx.cdp, title, 45_000).catch((e: unknown) => `failed: ${String((e as Error).message ?? e).slice(0, 200)}`)})`;
+    });
+    row(`panel opened_by=${how}`);
+  }
+  return until("the preview panel's own document, showing a state", 90_000, async () => {
+    const s = await panelState(ctx);
+    return s === undefined || s.state === "loading" ? undefined : s;
+  }, async () => {
+    const why = await diagnose(ctx);
+    row(`panel diagnosis ${why}`);
+    return why.slice(0, 1500);
+  });
+}
+
 async function fetchAndRead(ctx: ExampleCtx, parsed: { name: string; path: string }, d: PreviewManifest["downloads"][string], title: string): Promise<string> {
   await codingTab(ctx);
-  let first: PanelState | undefined;
-  for (let attempt = 0; attempt < 4 && first === undefined; attempt++) {
-    row(`panel toggled_from=${await openOwnPanel(ctx.cdp, title, attempt === 0 ? 45_000 : 15_000).catch((e: unknown) => `failed: ${String((e as Error).message ?? e).slice(0, 160)}`)}`);
-    first = await until("the preview panel's document", 20_000, async () => {
-      const s = await panelState(ctx);
-      return s === undefined || s.state === "loading" ? undefined : s;
-    }).catch(() => undefined);
-  }
-  const before: PanelState = first ?? fail(`the preview panel never showed a state (frames: ${await dumpFrames(ctx.cdp)})`);
+  const key = readManifest().contributes.ui[0]?.key ?? fail("the manifest names no panel key");
+  const first = await openPanel(ctx, title, key);
+  const before: PanelState = first;
   if (before.state !== "needs-tool") fail(`the panel did not offer the tool before it was fetched: it said ${JSON.stringify(before)}`);
   row(`panel state_before=${before.state} note="${before.note}"`);
 
