@@ -39,7 +39,7 @@ const place = (home: string, dir: string, copy: { release: string; build?: strin
 const read = (p: string): string => readFileSync(p, "utf8");
 /** The list's FILE entries (a folder entry has no content to read as one: the folder rows below read it). */
 const fileSpecs = (platform: NodeJS.Platform): SidecarSpec[] => engineSidecars(platform).filter((s) => s.folder !== true);
-/** Linux's placed set: the engine, each sidecar and the tree's one file. */
+/** Linux's placed set: the engine, each sidecar and the tree's one file (the explicit file-name list in the first row, "the set a copy places", is what pins the count). */
 const LINUX_SET_SIZE = fileSpecs("linux").length + 2;
 /** Every file of the placed set, by name, as `[name, content]`: the engine, each sidecar and the tree's one file. */
 const setOf = (home: string, platform: NodeJS.Platform = "linux"): [string, string][] => [
