@@ -157,6 +157,16 @@ export async function buildCopy(dir: string, source = PLUGIN_DIR): Promise<strin
   const m = JSON.parse(readFileSync(join(to, "moss.json"), "utf8")) as Record<string, unknown>;
   m.id = COPY_ID;
   writeFileSync(join(to, "moss.json"), `${JSON.stringify(m, null, 2)}\n`);
+  // A document reads only the strings whose keys start with its plugin's id and a dot (apps/desktop/src/main/ui/strings.ts `stringTable`): the plugin's
+  // keys are `preview.*`, so the copy's keys, and every place its code names one, take the copy's id. The same text change in each file, nothing else.
+  const rename = (dirPath: string): void => {
+    for (const e of readdirSync(dirPath, { withFileTypes: true })) {
+      const f = join(dirPath, e.name);
+      if (e.isDirectory()) rename(f);
+      else if (/\.(js|json)$/.test(e.name) && e.name !== "moss.json") writeFileSync(f, readFileSync(f, "utf8").replace(/(["'`])preview\./g, `$1${COPY_ID}.`));
+    }
+  };
+  rename(to);
   return to;
 }
 

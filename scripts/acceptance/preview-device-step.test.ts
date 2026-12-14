@@ -95,6 +95,11 @@ describe("the preview-device unit's checks", () => {
       expect(existsSync(join(at, m.client.entry))).toBe(true);
       expect(existsSync(join(at, "node_modules"))).toBe(false);
       expect(existsSync(join(at, "test"))).toBe(false);
+      // its strings and the keys its client asks for carry the copy's id, so the window finds them
+      const keys = Object.keys((JSON.parse(readFileSync(join(at, "locales", "en.json"), "utf8")) as { strings: Record<string, string> }).strings);
+      expect(keys.length).toBeGreaterThan(5);
+      for (const k of keys) expect(k.startsWith(`${COPY_ID}.`)).toBe(true);
+      expect(readFileSync(join(at, m.client.entry), "utf8")).toContain(`"${COPY_ID}.getTool"`);
       // the client carries the SDK's screen viewer inside it: nothing is left to resolve
       expect(readFileSync(join(at, m.client.entry), "utf8")).not.toContain("@waifucave/moss-plugin-sdk/screen-viewer");
       expect(existsSync(join(at, "locales", "en.json"))).toBe(true);
