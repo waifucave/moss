@@ -7,7 +7,7 @@ import { join, relative, sep } from "node:path";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 const ROOTS = ["apps/moss", "apps/desktop", "plugins/moss/plugins", "packages/plugin-sdk"];
-const EXT = /\.(ts|tsx|css|html|mjs)$/;
+const EXT = /\.(ts|tsx|css|html|mjs|json|svg)$/;
 const SKIP_DIRS = new Set(["node_modules", "test", "tests", "gallery", "fixtures", "generated", "dist", "out", "build", "scripts", "e2e"]);
 /** The hue band that reads as blue, in degrees, and the least saturation and spread that counts as a colour. */
 const BLUE = { from: 190, to: 250 };
@@ -15,6 +15,13 @@ const MIN_SATURATION = 0.15;
 
 /** Galleries are test pictures, not what a person sees. */
 const SKIP_FILES = /(^|\/)gallery\.tsx$/;
+
+/** Files whose blues are a third party's own brand: the agent plugins' manifests (brand fields), quirks and logos. */
+const THIRD_PARTY_BRAND = /^plugins\/moss\/plugins\/agent-[a-z0-9-]+\/(moss\.json|quirks\.json|[^/]+\.svg)$/;
+/** One value in one file, with the reason. */
+const ALLOWED_VALUES: Record<string, string> = {
+  "plugins/moss/plugins/base-theme/theme.json #161A33": "plugin.moss.mark: MOSS's own mark, Night on light (docs/moss-brand.md), kept on the owner's word",
+};
 
 /** A file allowed to hold blues, with the reason. Add a line only with a reason. */
 const ALLOWED: Record<string, string> = {
@@ -80,7 +87,7 @@ describe("no blue anywhere a person can see", () => {
         const rel = relative(ROOT, path).split(sep).join("/");
         const lines = readFileSync(path, "utf8").split("\n");
         lines.forEach((line, i) => {
-          for (const hit of blues(line)) if (ALLOWED[rel] === undefined) found.push(`${rel}:${i + 1} ${hit}`);
+          for (const hit of blues(line)) if (ALLOWED[rel] === undefined && !THIRD_PARTY_BRAND.test(rel) && ALLOWED_VALUES[`${rel} ${hit.toUpperCase()}`] === undefined) found.push(`${rel}:${i + 1} ${hit}`);
         });
       }
     }
