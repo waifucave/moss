@@ -859,6 +859,8 @@ export async function run(ctx: Ctx): Promise<void> {
     await until("the card's sealed frames in the window", 30_000, async () => (await cdp.documents()).some((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`)) ? true : undefined).catch(() => say("05: no sealed frame of the card was found in the window"));
     await sleep(2_000);
     await shoot(cdp, "05", "approval-card");
+    // The pill while this session works and waits on the card: its plume, if the turn is showing it.
+    await shootSurface(cdp, "06", "pill-working", "pill");
     await islandWith("06", "island-approval-card", card.id);
     await answerCard(rpc, cdp, card).catch((e: unknown) => say(`05: the approval card was not answered: ${why(e)}`));
   });
