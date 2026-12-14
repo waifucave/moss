@@ -52,8 +52,8 @@ const SERVERS: Record<string, readonly string[]> = {
   "office/office": OFFICE_TOOLS.map((t) => t.name),
   "creative/creative": CREATIVE_TOOLS.map((t) => t.name),
   "media/media": MEDIA_TOOLS.map((t) => t.name),
-  // Named so a tool of a plugin that isn't run here (see `bundledServers`) is checked never to reach the bot; it takes a
-  // harmless call in INPUTS the day this run builds its helper app and the plugin runs.
+  // Named so its tools are checked: never offered where its plugin isn't run, and offered but never called where it is (a
+  // call would start its helper app; see `bundledServers` and `startsHelper`). It gets no entry in INPUTS.
   "moss/opensky/opensky": ["js", "js_reset"],
 };
 const WEB: ReadonlySet<string> = new Set(WEB_TOOLS.map((t) => t.name));
