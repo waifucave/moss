@@ -19,6 +19,9 @@ import (
 
 const lineMax = 8 << 20
 
+// traceAnswerMin: the smallest line from the engine whose parse is traced (a read's piece).
+const traceAnswerMin = 256 << 10
+
 type rpcError struct {
 	Data struct {
 		Errno string `json:"errno"`
@@ -140,8 +143,15 @@ func (l *link) read(r *bufio.Reader) {
 			return
 		}
 		var m message
+		p0 := time.Time{}
+		if traceOn && len(raw) >= traceAnswerMin {
+			p0 = time.Now()
+		}
 		if json.Unmarshal(raw, &m) != nil {
 			continue
+		}
+		if !p0.IsZero() {
+			traceLine("link answer parse %dus bytes %d", time.Since(p0).Microseconds(), len(raw))
 		}
 		if m.ID != nil {
 			l.pmu.Lock()
@@ -178,6 +188,23 @@ func (l *link) call(method string, params any, out any) error {
 		return syscall.EIO
 	}
 	defer func() { <-l.slots }()
+	// The trace (`--trace`, CI's rows only): this call's slot wait, its line made, written, the wait for its answer and
+	// the answer's unmarshal, printed when it ends.
+	var tr struct {
+		slot, made, sent, answered time.Time
+		size, answer               int
+	}
+	if traceOn {
+		tr.slot = time.Now()
+		defer func() {
+			if tr.answered.IsZero() {
+				return
+			}
+			traceLine("link %s end %d slot %dus marshal %dus write %dus wait %dus unmarshal %dus bytes %d answer %d", method, time.Now().UnixMilli(),
+				tr.slot.Sub(asked).Microseconds(), tr.made.Sub(tr.slot).Microseconds(), tr.sent.Sub(tr.made).Microseconds(),
+				tr.answered.Sub(tr.sent).Microseconds(), time.Since(tr.answered).Microseconds(), tr.size, tr.answer)
+		}()
+	}
 	if statsOn {
 		statsSlotWait(time.Since(asked))
 		began := statsCallBegin()
@@ -193,6 +220,9 @@ func (l *link) call(method string, params any, out any) error {
 		return syscall.EINVAL
 	}
 	line, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": json.RawMessage(p)})
+	if traceOn {
+		tr.made, tr.size = time.Now(), len(line)+1
+	}
 	l.wmu.Lock()
 	_ = l.c.SetWriteDeadline(until)
 	_, werr := l.c.Write(append(line, '\n'))
@@ -202,8 +232,14 @@ func (l *link) call(method string, params any, out any) error {
 		l.c.Close()
 		return syscall.EIO
 	}
+	if traceOn {
+		tr.sent = time.Now()
+	}
 	select {
 	case a := <-ch:
+		if traceOn {
+			tr.answered, tr.answer = time.Now(), len(a.result)
+		}
 		if a.err != nil {
 			return a.err
 		}

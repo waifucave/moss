@@ -5068,25 +5068,6 @@ async function computersRun(): Promise<void> {
         }
         return `Alpha's engine per request (most in flight ${inflight}): ${[...eng].map(([m, xs]) => `${m} ${stat(xs)}`).join("; ") || "none"} | Beta's holder per call: ${[...ans].map(([m, xs]) => `${m} ${stat(xs)} (its slot after ${stat(slot.get(m) ?? [])})`).join("; ") || "none"}`;
       };
-      // The helper's own counts (a line every 30 s while they change), as numbers per procedure: count and total ms.
-      const servedNow = (): Map<string, [number, number]> => {
-        const last = readLog(alpha.log).split("\n").filter((l) => l.includes(" served: ")).pop() ?? "";
-        const out = new Map<string, [number, number]>();
-        for (const m of last.matchAll(/(\w+) (\d+) x (\d+) ms/g)) out.set(m[1]!, [Number(m[2]), Number(m[2]) * Number(m[3])]);
-        return out;
-      };
-      /** The helper's counts once a line newer than now has come (it says them every 30 s while they change), or, when
-       *  none comes within 35 s (nothing changed), the last line's. */
-      const servedFresh = async (): Promise<Map<string, [number, number]>> => {
-        const from = readLog(alpha.log).length;
-        for (let i = 0; i < 35; i++) {
-          if (readLog(alpha.log).slice(from).includes(" served: ")) break;
-          await sleep(1_000);
-        }
-        return servedNow();
-      };
-      const servedDelta = (a: Map<string, [number, number]>, b: Map<string, [number, number]>): Map<string, [number, number]> =>
-        new Map([...b].map(([p, [n, tot]]) => [p, [n - (a.get(p)?.[0] ?? 0), tot - (a.get(p)?.[1] ?? 0)]] as [string, [number, number]]).filter(([, [n]]) => n > 0));
       /** One command's own times, as the run saw them: its steps before the call (from `start`), the call's ends, the fake
        *  model's asks during the call, the card(s) answered and, for the write, the run's step after (`end`). */
       type CommandTimes = { start: number; call: number; called: number; end?: number; asks: { at?: number; toolResult?: unknown; lastUserText: string }[]; cards?: { issued?: number; seen: number; answered: number }[] };
@@ -5132,11 +5113,28 @@ async function computersRun(): Promise<void> {
       const engineIvs = (lines: TraceLine[]): { method: string; iv: Iv }[] => lines.flatMap((l) => { const m = /^engine #\S+ (mount\.\w+) answered after (\d+) ms/.exec(l.text); return m === null ? [] : [{ method: m[1]!, iv: [l.t - Number(m[2]), l.t] as Iv }]; });
       /** Beta's holder calls (`holder tree.<x>: … slot after S ms, answered after N ms`) as intervals, with their slot waits. */
       const holderIvs = (lines: TraceLine[]): { method: string; iv: Iv; slot: number }[] => lines.flatMap((l) => { const m = /^holder (tree\.\w+): delay \d+ ms, slot after (\d+) ms, (?:answered|refused) after (\d+) ms/.exec(l.text); return m === null ? [] : [{ method: m[1]!, iv: [l.t - Number(m[3]), l.t] as Iv, slot: Number(m[2]) }]; });
+      /** The Mac helper's own lines (its `--trace`, forwarded by the engine): each NFS procedure (its end, whole and handled
+       *  times) and each mount-link call (its slot wait, its line made and written, the wait for its answer, the unmarshal). */
+      const helperNfs = (lines: TraceLine[], a: number, b: number) => lines.flatMap((l) => { const m = /^helper nfs (\w+) end (\d+) whole (\d+)us handled (\d+)us/.exec(l.text); if (m === null) return []; const end = Number(m[2]), whole = Number(m[3]) / 1000; return end - whole >= a && end <= b ? [{ proc: m[1]!, iv: [end - whole, end] as Iv, whole, handled: Number(m[4]) / 1000 }] : []; });
+      const helperLink = (lines: TraceLine[], method: string, a: number, b: number) => lines.flatMap((l) => { const m = /^helper link (mount\.\w+) end (\d+) slot (\d+)us marshal (\d+)us write (\d+)us wait (\d+)us unmarshal (\d+)us/.exec(l.text); if (m === null || m[1] !== method || Number(m[2]) < a || Number(m[2]) > b) return []; const [slot, made, sent, wait, un] = [3, 4, 5, 6, 7].map((k) => Number(m[k]) / 1000); return [{ slot: slot!, made: made!, sent: sent!, wait: wait!, un: un! }]; });
+      const helperUs = (lines: TraceLine[], re: RegExp, a: number, b: number) => mean(lines.flatMap((l) => { const m = re.exec(l.text); return m === null || l.t < a || l.t > b ? [] : [Number(m[1]) / 1000]; }));
+      /** The helper's procedures in [a, b] (its own trace): count, mean whole and mean handled; and its overlap (the kernel's view). */
+      const helperProcs = (lines: TraceLine[], a: number, b: number): string => {
+        const ps = helperNfs(lines, a, b);
+        if (ps.length === 0) return "not traced";
+        const by = new Map<string, { whole: number[]; handled: number[] }>();
+        for (const p2 of ps) { const x = by.get(p2.proc) ?? { whole: [], handled: [] }; x.whole.push(p2.whole); x.handled.push(p2.handled); by.set(p2.proc, x); }
+        const ivs = ps.map((p2) => p2.iv);
+        const busy = len(ivs);
+        let most = 0;
+        for (const [x] of ivs) most = Math.max(most, ivs.filter(([p2, q]) => p2 <= x && q > x).length);
+        return `${[...by].map(([k, v]) => `${k} ${v.whole.length} x whole ${f1(mean(v.whole))} ms, handled ${f1(mean(v.handled))} ms`).join("; ")}; at least one in flight ${Math.round(busy)} ms, mean in flight ${(ivs.reduce((acc, [x, y]) => acc + y - x, 0) / (busy || 1)).toFixed(2)}, most ${most}`;
+      };
       /** Where one command's wall time went, in named parts that add up to it (the rest named `unaccounted`), and where one
        *  mean 1 MiB piece's time went hop by hop: the kernel's client to the helper and back (a Mac: the helper's own NFS
        *  procedure time, from its counts; Linux: its trace in the command's output, minus the engine's), the engine, the
        *  link to Beta and back, and Beta's holder (its slot and its phases). Printed only; never judged. */
-      const commandSplit = (kind: "read" | "write", t: CommandTimes, text: string, al: TraceLine[], bl: TraceLine[], helper: Map<string, [number, number]> | undefined): string[] => {
+      const commandSplit = (kind: "read" | "write", t: CommandTimes, text: string, al: TraceLine[], bl: TraceLine[]): string[] => {
         const wallEnd = t.end ?? t.called;
         const wall = wallEnd - t.start;
         const ask = t.asks.find((q) => q.toolResult === undefined && q.at !== undefined && q.lastUserText.startsWith("ACCEPTANCE-CALL"));
@@ -5162,7 +5160,7 @@ async function computersRun(): Promise<void> {
             const inFlight = eng.reduce((acc, [x, y]) => acc + y - x, 0) / (busy || 1);
             let most = 0;
             for (const [x] of eng) most = Math.max(most, eng.filter(([p, q]) => p <= x && q > x).length);
-            parts.push([`the file requests [at least one in flight ${busy}, none in flight ${last - first - busy}; ${eng.length} requests, mean in flight ${inFlight.toFixed(2)}, most ${most}]`, last - first]);
+            parts.push([`the file requests [at the engine: at least one in flight ${busy}, none in flight ${last - first - busy}; ${eng.length} requests, mean in flight ${inFlight.toFixed(2)}, most ${most}; at the helper (the kernel's calls): ${helperProcs(al, a, b)}]`, last - first]);
             const betaAfter = len(clip(hold, last, b));
             parts.push([`after the last answer [Beta's calls ${betaAfter} (the grant let go), here ${b - last - betaAfter} (the command's end, the sandbox, the hooks, the result)]`, b - last]);
           } else parts.push(["the tool call (no file request seen)", b - a]);
@@ -5181,12 +5179,23 @@ async function computersRun(): Promise<void> {
         const g = (x: { m: Map<string, number> }, k: string) => x.m.get(k);
         const sum = (...xs: (number | undefined)[]) => (xs.some((x) => x === undefined) ? undefined : xs.reduce((acc: number, x) => acc + x!, 0));
         const minusOf = (x: number | undefined, ...ys: (number | undefined)[]) => { const s2 = sum(...ys); return x === undefined || s2 === undefined ? undefined : x - s2; };
-        const nfs = helper?.get(kind === "read" ? "Read" : "Write");
+        // The helper: a Mac's from its own trace (the kernel's NFS call whole, its slot, the link call's parts, the data's
+        // decode or encode); Linux's from its trace in the command's output (its own wait on the engine only).
+        const nfsOf = helperNfs(al, a, b).filter((x) => x.proc === (kind === "read" ? "Read" : "Write"));
+        const lk = helperLink(al, method, a, b);
         const linuxHelper = mean([...text.matchAll(new RegExp(`moss-mount trace: #\\S+ ${method.replace(".", "\\.")} asked \\S+ answered after (\\d+) ms`, "g"))].map((m) => Number(m[1])));
-        const helperMs = nfs !== undefined ? nfs[1] / nfs[0] : Number.isFinite(linuxHelper) ? linuxHelper : undefined;
-        const helperName = nfs !== undefined ? `the helper's NFS ${kind === "read" ? "Read" : "Write"}` : Number.isFinite(linuxHelper) ? "the helper's own wait for its request" : "the helper (not measured here)";
-        // A Mac's helper times the kernel's NFS call whole; Linux's helper only its own wait on the engine (no kernel part).
-        const hop = nfs === undefined && Number.isFinite(linuxHelper) ? "helper to engine and back" : "kernel to helper to engine and back";
+        const helperHop = (whole: number | undefined): string => {
+          if (nfsOf.length > 0) {
+            const W = mean(nfsOf.map((x) => x.whole)), H = mean(nfsOf.map((x) => x.handled));
+            const sl = mean(lk.map((x) => x.slot)), mk = mean(lk.map((x) => x.made)), wr2 = mean(lk.map((x) => x.sent)), wt = mean(lk.map((x) => x.wait)), un = mean(lk.map((x) => x.un));
+            const call = sl + mk + wr2 + wt + un;
+            const data = kind === "read" ? helperUs(al, /^helper readData decode (\d+)us/, a, b) : helperUs(al, /^helper writeData encode (\d+)us/, a, b);
+            const parse = helperUs(al, /^helper link answer parse (\d+)us/, a, b);
+            return `the kernel's NFS ${kind === "read" ? "Read" : "Write"} at the helper ${f1(W)} over ${nfsOf.length} = its wait for a slot ${f1(W - H)} + handled ${f1(H)} [the link call ${f1(call)} over ${lk.length} (its slot ${f1(sl)}, its line made ${f1(mk)}, written ${f1(wr2)}, the wait for its answer ${f1(wt)}, the answer unmarshalled ${f1(un)}), the data ${kind === "read" ? "decoded" : "encoded"} ${f1(data)}, the rest of the handler ${f1(H - call - (Number.isFinite(data) ? data : 0))}] | helper to engine and back ${f1(minusOf(wt, whole))} (the wait for its answer minus the engine's whole ${f1(whole)}; the answer's line parsed in it ${f1(parse)})`;
+          }
+          if (Number.isFinite(linuxHelper)) return `helper to engine and back ${f1(minusOf(linuxHelper, whole))} (the helper's own wait for its request ${f1(linuxHelper)} minus the engine's whole ${f1(whole)})`;
+          return "the helper: not traced";
+        };
         const hb = holderIvs(bl).filter((h) => h.method === (kind === "read" ? "tree.read" : "tree.writeAt") && h.iv[0] >= a && h.iv[1] <= b);
         const svc = mean(hb.map((h) => h.iv[1] - h.iv[0])), slot = mean(hb.map((h) => h.slot));
         if (kind === "read") {
@@ -5194,12 +5203,12 @@ async function computersRun(): Promise<void> {
           const lineIn = sum(g(e, "assemble"), g(e, "push"), g(e, "parse"), g(e, "schema"));
           const whole = sum(lineIn, g(e, "handle"), g(e, "reply"));
           const stats = holderIvs(bl).filter((h) => h.method === "tree.stat" && h.iv[0] >= a && h.iv[1] <= b);
-          return [line1, `1 MiB read by hop (mean ms over ${e.n} pieces; the engine's answered-after ${f1(answered)}): ${hop} ${f1(minusOf(helperMs, whole))} (${helperName} ${f1(helperMs)} minus the engine's whole ${f1(whole)}) | the engine ${f1(whole)}: its line in ${f1(lineIn)}, the two holder calls side by side ${f1(g(c, "both"))} (tree.read alone ${f1(g(c, "read"))}, tree.stat alone ${f1(g(c, "stat"))}), the answer's data ${f1(g(c, "data"))}, the answer made and sent ${f1(g(e, "reply"))}, unaccounted ${f1(minusOf(g(e, "handle"), g(c, "both"), g(c, "data")))} | tree.read on the link: Alpha's call ${f1(g(o, "request"))} = to Beta and back ${f1(minusOf(g(o, "request"), g(i, "serve"), g(i, "reply")))} + Beta's serve ${f1(g(i, "serve"))} + Beta's answer made and sent ${f1(g(i, "reply"))}; its decode here ${f1(g(d, "decode"))} (inside the to-and-back) | Beta's tree.read: ${f1(svc)} (its slot ${f1(slot)}), phases ${phaseMeans(bl, "read", a, b)} | tree.stat beside it (${stats.length}): Alpha's call ${f1(g(os, "request"))} = to Beta and back ${f1(minusOf(g(os, "request"), g(is, "serve"), g(is, "reply")))} + Beta's serve ${f1(g(is, "serve"))} + answer ${f1(g(is, "reply"))}; Beta's phases ${phaseMeans(bl, "stat", a, b)}`];
+          return [line1, `1 MiB read by hop (mean ms over ${e.n} pieces; the engine's answered-after ${f1(answered)}): ${helperHop(whole)} | the engine ${f1(whole)}: its line in ${f1(lineIn)}, the two holder calls side by side ${f1(g(c, "both"))} (tree.read alone ${f1(g(c, "read"))}, tree.stat alone ${f1(g(c, "stat"))}), the answer's data ${f1(g(c, "data"))}, the answer made and sent ${f1(g(e, "reply"))}, unaccounted ${f1(minusOf(g(e, "handle"), g(c, "both"), g(c, "data")))} | tree.read on the link: Alpha's call ${f1(g(o, "request"))} = to Beta and back ${f1(minusOf(g(o, "request"), g(i, "serve"), g(i, "reply")))} + Beta's serve ${f1(g(i, "serve"))} + Beta's answer made and sent ${f1(g(i, "reply"))}; its decode here ${f1(g(d, "decode"))} (inside the to-and-back) | Beta's tree.read: ${f1(svc)} (its slot ${f1(slot)}), phases ${phaseMeans(bl, "read", a, b)} | tree.stat beside it (${stats.length}): Alpha's call ${f1(g(os, "request"))} = to Beta and back ${f1(minusOf(g(os, "request"), g(is, "serve"), g(is, "reply")))} + Beta's serve ${f1(g(is, "serve"))} + answer ${f1(g(is, "reply"))}; Beta's phases ${phaseMeans(bl, "stat", a, b)}`];
         }
         const e = sp("engineWrite"), o = sp("linkOut"), i = sp("linkIn");
         const lineIn = sum(g(e, "assemble"), g(e, "push"), g(e, "parse"), g(e, "schema"));
         const whole = sum(lineIn, g(e, "handle"), g(e, "reply"));
-        return [line1, `1 MiB write by hop (mean ms over ${hb.length} pieces; the engine's answered-after ${f1(answered)}): ${hop} ${f1(minusOf(helperMs, whole))} (${helperName} ${f1(helperMs)} minus the engine's whole ${f1(whole)}) | the engine ${f1(whole)}: its line in ${f1(lineIn)} (assemble ${f1(g(e, "assemble"))} over ${f1(g(e, "chunks"))} chunks, parse ${f1(g(e, "parse"))}, schema ${f1(g(e, "schema"))}), the grant ${f1(g(e, "grant"))}, the holder call ${f1(g(e, "holderCall"))}, the answer made and sent ${f1(g(e, "reply"))}, unaccounted ${f1(minusOf(g(e, "handle"), g(e, "grant"), g(e, "holderCall")))} | tree.writeAt on the link: Alpha's call ${f1(g(o, "request"))} (its encode ${f1(g(o, "encode"))}, the connection ${f1(g(o, "ready"))}, framed ${f1(g(o, "frame"))}, the lane's write ${f1(g(o, "laneWrite"))}) = to Beta and back ${f1(minusOf(g(o, "request"), g(i, "serve"), g(i, "reply")))} (Beta's decode ${f1(g(i, "decode"))} in it) + Beta's serve ${f1(g(i, "serve"))} + Beta's answer ${f1(g(i, "reply"))} | Beta's tree.writeAt: ${f1(svc)} (its slot ${f1(slot)}; schema ${f1(g(i, "schema"))}, handler ${f1(g(i, "handler"))}), phases ${phaseMeans(bl, "writeAt", a, b)}`];
+        return [line1, `1 MiB write by hop (mean ms over ${hb.length} pieces; the engine's answered-after ${f1(answered)}): ${helperHop(whole)} | the engine ${f1(whole)}: its line in ${f1(lineIn)} (assemble ${f1(g(e, "assemble"))} over ${f1(g(e, "chunks"))} chunks, parse ${f1(g(e, "parse"))}, schema ${f1(g(e, "schema"))}), the grant ${f1(g(e, "grant"))}, the holder call ${f1(g(e, "holderCall"))}, the answer made and sent ${f1(g(e, "reply"))}, unaccounted ${f1(minusOf(g(e, "handle"), g(e, "grant"), g(e, "holderCall")))} | tree.writeAt on the link: Alpha's call ${f1(g(o, "request"))} (its encode ${f1(g(o, "encode"))}, the connection ${f1(g(o, "ready"))}, framed ${f1(g(o, "frame"))}, the lane's write ${f1(g(o, "laneWrite"))}) = to Beta and back ${f1(minusOf(g(o, "request"), g(i, "serve"), g(i, "reply")))} (Beta's decode ${f1(g(i, "decode"))} in it) + Beta's serve ${f1(g(i, "serve"))} + Beta's answer ${f1(g(i, "reply"))} | Beta's tree.writeAt: ${f1(svc)} (its slot ${f1(slot)}; schema ${f1(g(i, "schema"))}, handler ${f1(g(i, "handler"))}), phases ${phaseMeans(bl, "writeAt", a, b)}`];
       };
       // Each case: Beta's delay before each tree call, and the file's size. The bot's command reads Beta's file whole (its
       // sha256 against the file's own) and writes one of the same size back in 1 MiB writes (its bytes on Beta's disk
@@ -5216,11 +5225,6 @@ async function computersRun(): Promise<void> {
         if (ms > 0) writeFileSync(betaSlowFile, String(ms));
         const alphaFrom = readLog(alpha.log).length;
         const betaFrom = beta === undefined ? 0 : readLog(beta.log).length;
-        // The 0 ms cases on a Mac: the helper's counts as of just before the read, between the two commands and after the
-        // write (its line comes every 30 s while they change; each wait is outside the commands' times), for its own share.
-        const helperCase = mac && ms === 0;
-        const servedBefore = helperCase ? await servedFresh() : undefined;
-        let servedMid: Map<string, [number, number]> | undefined;
         const t0 = Date.now();
         let tRead = t0, tWrite = t0;
         // What each command's split needs (`commandSplit`): the run's own steps before it, the call's ends, the fake model's
@@ -5235,7 +5239,6 @@ async function computersRun(): Promise<void> {
           rd = await callOn("Bash", { command: `{ TIMEFORMAT='%R s'; echo "read:"; time (${hashCmd(`home/Beta/project/${big}`)}) 2>&1; } 2>&1`, description: "read a large file through home/Beta", timeout: cmdMs }, cmdMs + 100_000).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
           tRead = Date.now();
           timing.read = { start: t0, call: c0, called: tRead, asks: fake!.requests.slice(asked0) };
-          if (helperCase) servedMid = await servedFresh();
           tWrite = Date.now();
           await bothAt(DEFAULT_LEVEL);
           await mossInFront();
@@ -5264,19 +5267,14 @@ async function computersRun(): Promise<void> {
         console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, THE WRITE (${((tEnd - tWrite) / 1000).toFixed(1)} s): ${traceSummary(tWrite, tEnd, alphaFrom, betaFrom)}`);
         // Where each command's seconds went and where one mean 1 MiB piece's milliseconds went, hop by hop (the 0 ms cases;
         // printed, never judged).
-        const servedAfter = helperCase ? await servedFresh() : undefined;
         if (ms === 0) {
           const al = traceLines(alpha.log, alphaFrom), bl = beta === undefined ? [] : traceLines(beta.log, betaFrom);
-          for (const [what, t, out, before, after] of [["THE READ", timing.read, rd, servedBefore, servedMid], ["THE WRITE", timing.write, wr, servedMid, servedAfter]] as const) {
+          for (const [what, t, out] of [["THE READ", timing.read, rd], ["THE WRITE", timing.write, wr]] as const) {
             if (t === undefined) continue;
-            const helper = before !== undefined && after !== undefined ? servedDelta(before, after) : undefined;
-            if (helper !== undefined) console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, the helper's procedures in ${what} alone: ${[...helper].map(([p, [n, tot]]) => `${p} ${n} x ${Math.round(tot / n)} ms`).join(", ") || "none"}`);
-            for (const l of commandSplit(what === "THE READ" ? "read" : "write", t, out?.text ?? "", al, bl, helper)) console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, ${what}: ${l}`);
+            for (const l of commandSplit(what === "THE READ" ? "read" : "write", t, out?.text ?? "", al, bl)) console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, ${what}: ${l}`);
           }
-        }
-        if (mib === 100 && servedBefore !== undefined && servedAfter !== undefined) {
-          const delta = servedDelta(servedBefore, servedAfter);
-          console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, the helper's procedures in this case alone (read and write): ${[...delta].map(([p, [n, tot]]) => `${p} ${n} x ${Math.round(tot / n)} ms`).join(", ") || "none"}`);
+          // The helper's procedures over the case (a Mac; its own trace), as the counts line printed them before.
+          if (mac) console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, the helper's procedures in this case alone (read and write): ${helperProcs(al, t0, tEnd)}`);
         }
         const onDisk = existsSync(onBeta(back)) ? readFileSync(onBeta(back)) : undefined;
         const bad = [
