@@ -59,13 +59,16 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: v
 .moss-page, .moss-notices__panel { accent-color: var(--moss-color-accent, CanvasText); }
 .moss-page :focus-visible, .moss-notices__panel :focus-visible, .moss-notices__pill:focus-visible { outline: 2px solid var(--moss-color-focus, CanvasText); outline-offset: 2px; }
 
-/* The engine's notices (notices.ts): a small quiet pill in the window's lower corner while there are notices, a short list above it. */
-#moss-notices { position: fixed; right: 12px; bottom: 12px; z-index: 25; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: min(360px, calc(100vw - 24px)); -webkit-app-region: no-drag; }
+/* The engine's notices (notices.ts): a small quiet pill while there are notices, a short list above it. They live in a strip of their own
+   BELOW the stage, in the flow: the stage gives up the strip's height while it shows and takes the whole window again when it is
+   hidden, so nothing in this document is ever drawn over the shell's frame (anything over a frame makes the browser read every sealed
+   button inside it as not visible, and a card could not be pressed). The list opens inside the strip and the stage shrinks for it. */
+#moss-notices { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding: 4px 12px 10px; -webkit-app-region: no-drag; }
 #moss-notices[hidden] { display: none; }
 .moss-notices__pill { display: inline-flex; align-items: center; gap: 6px; font: inherit; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--moss-color-hairline, color-mix(in srgb, CanvasText 18%, transparent)); background: var(--moss-color-float, Canvas); color: var(--moss-color-text-muted, GrayText); cursor: default; }
 .moss-notices__pill:hover { color: var(--moss-color-text, CanvasText); }
 .moss-notices__count { min-width: 16px; padding: 0 5px; border-radius: 8px; background: var(--moss-color-text, CanvasText); color: var(--moss-color-canvas, Canvas); font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
-.moss-notices__panel { width: 100%; max-height: 50vh; overflow: auto; padding: 8px; border-radius: 12px; border: 1px solid var(--moss-color-hairline, color-mix(in srgb, CanvasText 15%, transparent)); background: var(--moss-color-float, Canvas); color: var(--moss-color-text, CanvasText); box-shadow: 0 8px 28px rgb(0 0 0 / 0.16); }
+.moss-notices__panel { box-sizing: border-box; width: min(360px, 100%); max-height: min(240px, 30vh); overflow: auto; padding: 8px; border-radius: 12px; border: 1px solid var(--moss-color-hairline, color-mix(in srgb, CanvasText 15%, transparent)); background: var(--moss-color-float, Canvas); color: var(--moss-color-text, CanvasText); box-shadow: 0 8px 28px rgb(0 0 0 / 0.16); }
 .moss-notices__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 8px; }
 .moss-notices__head h2 { margin: 0; font-size: 13px; font-weight: 600; }
 .moss-notices__head button { font: inherit; padding: 3px 9px; border-radius: 6px; border: 1px solid var(--moss-color-hairline, GrayText); background: transparent; color: inherit; cursor: default; }

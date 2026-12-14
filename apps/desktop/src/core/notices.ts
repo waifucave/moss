@@ -1,5 +1,5 @@
 // The engine's notices in MOSS Code's window (the engine has things to tell the person that are neither a card nor a
-// message): one small quiet pill in the window's lower corner, only while there are notices, with a count while some are
+// message): one small quiet pill in a strip under the stage (never over the shell's frame), only while there are notices, with a count while some are
 // unseen. It opens a short list: each notice's sentence, where it is about and when, a dismiss for one and for all. Opening
 // it marks them seen. Core code, plain DOM and no inline styles (the root's CSP); no colour of its own; every word is set as
 // text, never as markup. Draws in the main window only, never a surface's: the island is for when no window is in front.
