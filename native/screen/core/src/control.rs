@@ -100,6 +100,19 @@ fn parse_start(m: &Map<String, Value>) -> Result<StartOp, String> {
     })
 }
 
+/// The most bytes a restore token may have (a portal's are a UUID; anything longer is not one).
+pub const RESTORE_TOKEN_MAX: usize = 4096;
+
+/// The Wayland portal's restore token the engine sends on `start`, `ask` and `permissions` (`restoreToken`), when it holds one. It is
+/// additive: the macOS and Windows helpers never read it, and the ops parse as they always did. Only printable ASCII without spaces,
+/// 1 to `RESTORE_TOKEN_MAX` bytes; anything else is no token at all.
+pub fn restore_token(payload: &[u8]) -> Option<String> {
+    let value: Value = serde_json::from_slice(payload).ok()?;
+    let t = value.as_object()?.get("restoreToken")?.as_str()?;
+    let ok = !t.is_empty() && t.len() <= RESTORE_TOKEN_MAX && t.bytes().all(|b| (0x21..=0x7e).contains(&b));
+    ok.then(|| t.to_string())
+}
+
 /// One control message's payload. The error is the reason, as the helper reports it in an `error` event.
 pub fn parse_op(payload: &[u8]) -> Result<Op, String> {
     let needs_op = || "a control message needs an op".to_string();
@@ -212,6 +225,25 @@ mod tests {
         // A mistyped optional field takes its default.
         let Ok(Op::Start(s)) = op(json!({"op": "start", "window": "x", "fps": null})) else { panic!("not a start") };
         assert_eq!((s.window, s.fps), (2, None));
+    }
+
+    #[test]
+    fn the_restore_token_is_read_beside_the_op_and_changes_nothing_else() {
+        let start = json!({"op": "start", "restoreToken": "7b0c3c1e-91aa-4f6e-8d5c-0123456789ab"}).to_string();
+        assert_eq!(restore_token(start.as_bytes()).as_deref(), Some("7b0c3c1e-91aa-4f6e-8d5c-0123456789ab"));
+        assert!(matches!(parse_op(start.as_bytes()), Ok(Op::Start(_))));
+        let ask = json!({"op": "ask", "restoreToken": "abc"}).to_string();
+        assert_eq!(parse_op(ask.as_bytes()), Ok(Op::Ask));
+        assert_eq!(restore_token(ask.as_bytes()).as_deref(), Some("abc"));
+        let perms = json!({"op": "permissions", "restoreToken": "abc"}).to_string();
+        assert_eq!(parse_op(perms.as_bytes()), Ok(Op::Permissions));
+        for bad in [json!({"op": "ask"}), json!({"op": "ask", "restoreToken": ""}), json!({"op": "ask", "restoreToken": 7}),
+            json!({"op": "ask", "restoreToken": "has space"}), json!({"op": "ask", "restoreToken": "x".repeat(RESTORE_TOKEN_MAX + 1)}),
+            json!({"op": "ask", "restoreToken": "caf\u{e9}"})] {
+            assert_eq!(restore_token(bad.to_string().as_bytes()), None, "{bad}");
+        }
+        assert_eq!(restore_token(json!({"op": "ask", "restoreToken": "x".repeat(RESTORE_TOKEN_MAX)}).to_string().as_bytes()).map(|t| t.len()), Some(RESTORE_TOKEN_MAX));
+        assert_eq!(restore_token(b"not json"), None);
     }
 
     #[test]

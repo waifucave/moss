@@ -17,6 +17,8 @@ pub enum Event {
     Stats(Stats),
     Error(ErrorMessage),
     Notice(Notice),
+    Waiting(Waiting),
+    RestoreToken(RestoreToken),
 }
 
 impl Event {
@@ -233,8 +235,8 @@ impl ErrorMessage {
     }
 }
 
-/// A line for the person, sent when a condition starts (at most 200 characters, only the helper's own fixed text). The macOS and
-/// Linux helpers do not send it.
+/// A line for the person, sent when a condition starts (at most 200 characters, only the helper's own fixed text). The macOS helper
+/// does not send it; the Linux helper sends it on a Wayland desktop.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Notice {
     pub text: String,
@@ -243,6 +245,33 @@ pub struct Notice {
 impl Notice {
     pub fn event(text: impl Into<String>) -> Event {
         Event::Notice(Notice { text: text.into() })
+    }
+}
+
+/// A `start` that waits on someone at the computer (a Wayland desktop's own dialog): sent once, before `started` or the start's
+/// error. `text` is the helper's own fixed line (at most 200 UTF-16 units). Only the Linux helper sends it; an engine that doesn't know
+/// it ignores it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Waiting {
+    pub text: String,
+}
+
+impl Waiting {
+    pub fn event(text: impl Into<String>) -> Event {
+        Event::Waiting(Waiting { text: text.into() })
+    }
+}
+
+/// A Wayland portal's new restore token, sent after a portal session started (and after `ask`): the engine keeps it in its home and
+/// sends it back on the next `start`, `ask` and `permissions`. The helper writes no file. Only the Linux helper sends it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreToken {
+    pub token: String,
+}
+
+impl RestoreToken {
+    pub fn event(token: impl Into<String>) -> Event {
+        Event::RestoreToken(RestoreToken { token: token.into() })
     }
 }
 
@@ -260,6 +289,14 @@ mod tests {
         assert_eq!(as_json(&Notice::event("hello")), json!({"ev": "notice", "text": "hello"}));
         let back: Event = serde_json::from_value(json!({"ev": "notice", "text": "x"})).unwrap();
         assert_eq!(back, Notice::event("x"));
+    }
+
+    #[test]
+    fn waiting_and_restore_token_names() {
+        assert_eq!(as_json(&Waiting::event("w")), json!({"ev": "waiting", "text": "w"}));
+        assert_eq!(as_json(&RestoreToken::event("t-1")), json!({"ev": "restoreToken", "token": "t-1"}));
+        let back: Event = serde_json::from_value(json!({"ev": "restoreToken", "token": "t"})).unwrap();
+        assert_eq!(back, RestoreToken::event("t"));
     }
 
     #[test]

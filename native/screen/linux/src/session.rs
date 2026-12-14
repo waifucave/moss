@@ -4,13 +4,12 @@
 pub enum Session {
     /// An X11 session: `DISPLAY` is set and the session is not Wayland.
     X11,
-    /// A Wayland desktop (or XWayland of one): refused in this version, never captured through XWayland.
+    /// A Wayland desktop (or XWayland of one): watched through the desktop's portal and PipeWire (`wayland`), never through XWayland.
     Wayland,
     /// No display at all.
     NoDesktop,
 }
 
-pub const WAYLAND_LINE: &str = "watching a Wayland desktop isn't in this version yet";
 pub const NO_DESKTOP_LINE: &str = "no one is signed in to a desktop on this computer";
 
 /// `get` reads one environment variable (an empty value counts as unset).
@@ -32,8 +31,7 @@ impl Session {
     /// The plain line a watch is refused with, when it is refused.
     pub fn refusal(self) -> Option<&'static str> {
         match self {
-            Session::X11 => None,
-            Session::Wayland => Some(WAYLAND_LINE),
+            Session::X11 | Session::Wayland => None,
             Session::NoDesktop => Some(NO_DESKTOP_LINE),
         }
     }
@@ -55,7 +53,7 @@ mod tests {
     }
 
     #[test]
-    fn wayland_is_refused_even_with_xwayland() {
+    fn wayland_is_wayland_even_with_xwayland() {
         assert_eq!(detect(env(&[("XDG_SESSION_TYPE", "wayland")])), Session::Wayland);
         assert_eq!(detect(env(&[("XDG_SESSION_TYPE", "Wayland"), ("DISPLAY", ":0")])), Session::Wayland);
         assert_eq!(detect(env(&[("WAYLAND_DISPLAY", "wayland-0")])), Session::Wayland);
@@ -72,5 +70,6 @@ mod tests {
         assert_eq!(detect(env(&[("DISPLAY", ""), ("XDG_SESSION_TYPE", "tty")])), Session::NoDesktop);
         assert_eq!(Session::NoDesktop.refusal(), Some(NO_DESKTOP_LINE));
         assert_eq!(Session::X11.refusal(), None);
+        assert_eq!(Session::Wayland.refusal(), None);
     }
 }
