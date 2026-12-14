@@ -16,9 +16,9 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "all: every job. acceptance: only the acceptance run (and the names and layout checks), to run it again alone. acceptance-linux: only the Linux acceptance (lane LX), which no other choice but `all` and `acceptance` runs. acceptance-windows: only the Windows acceptance (lane WA), likewise. computers-windows: only the `computers` unit with both engines on one Windows runner (lane XC, owed item 7), likewise. win-peer-probe: only the Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0), likewise"
+        description: "all: every job. acceptance: only the acceptance run (and the names and layout checks), to run it again alone. acceptance-linux: only the Linux acceptance (lane LX), which no other choice but `all` and `acceptance` runs. acceptance-windows: only the Windows acceptance (lane WA), likewise. computers-windows: only the `computers` unit with both engines on one Windows runner (lane XC, owed item 7), likewise. win-peer-probe: only the Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0), likewise. preview-device: only the device preview plugin against the real tool (its OK card and the engine's fetch of baguette), one macOS job on macos-26; a change to plugins/preview or the plugin host's outside code starts it in a scoped run too"
         type: choice
-        options: [all, acceptance, acceptance-linux, acceptance-windows, computers-windows, win-peer-probe]
+        options: [all, acceptance, acceptance-linux, acceptance-windows, computers-windows, win-peer-probe, preview-device]
         default: all
       units:
         description: "with only=acceptance or acceptance-linux: just these acceptance units (comma list, e.g. surface-copy-host,browser-host); empty runs every unit"
@@ -125,6 +125,7 @@ jobs:
       windows: ${{ steps.areas.outputs.windows }}
       fenceguard: ${{ steps.areas.outputs.fenceguard }}
       corelinux: ${{ steps.areas.outputs.corelinux }}
+      previewdevice: ${{ steps.areas.outputs.previewdevice }}
       # The acceptance units this run starts (a JSON list: the matrix of `acceptance` and `acceptance-linux`) and what the run says
       # about its own size (printed by `lane gate`, so a green gate is never mistaken for a full run).
       acceptance_units: ${{ steps.areas.outputs.acceptance_units }}
@@ -161,7 +162,9 @@ jobs:
             # A push to an integration branch is the tip: every area.
             push) bun scripts/ci-changes.ts --all --why "a push to an integration branch runs everything" ;;
             # A manual run of the acceptance alone: no change, so no area but the acceptance run (every unit of it).
-            *) if [ "$ONLY" = acceptance ] || [ "$ONLY" = acceptance-linux ] || [ "$ONLY" = acceptance-windows ] || [ "$ONLY" = computers-windows ] || [ "$ONLY" = win-peer-probe ]; then
+            *) if [ "$ONLY" = preview-device ]; then
+                 bun scripts/ci-changes.ts --only-area previewdevice --why "a manual run of only: $ONLY"
+               elif [ "$ONLY" = acceptance ] || [ "$ONLY" = acceptance-linux ] || [ "$ONLY" = acceptance-windows ] || [ "$ONLY" = computers-windows ] || [ "$ONLY" = win-peer-probe ]; then
                  bun scripts/ci-changes.ts --only-acceptance --why "a manual run of only: $ONLY"
                elif [ "$SCOPE" = scoped ] && [ -n "$BASE" ]; then
                  # The lane's own changes since its merge-base with the integration branch; a base this runner cannot fetch runs everything.
@@ -2649,6 +2652,96 @@ jobs:
         shell: bash
         env:
           ARTIFACT: acceptance-windows-${{ matrix.unit }}${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
+        run: |
+          echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
+          { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
+
+  # The device preview plugin against the REAL tool (the `preview-device` unit, scripts/acceptance/preview-device-step.ts): the plugin installs behind its
+  # OK card, whose text is read against its manifest, and the panel's own "Get the tool" makes the engine fetch baguette from its pinned address, check
+  # the pinned size and SHA-256 and unpack it. Printed as `ROW ...` lines in this job's log. The tool is fetched here and nowhere else: the unit refuses
+  # anything but a GitHub-hosted runner. Not a part of either gate and not of any acceptance matrix: by hand with `only=preview-device`, and in a scoped run
+  # that changes the plugin, the plugin host's outside code or the unit's step file (the `previewdevice` area, scripts/ci-changes.ts, a parked one).
+  preview-device:
+    name: preview-device (macos-26, Xcode 26.6)
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' && (github.event.inputs.only == 'preview-device' || needs.changes.outputs.previewdevice == 'true')
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      MOSS_PINNED_BUN: "0"
+      MOSS_ACCEPT_TICK_MIN: "10"
+      MOSS_ACCEPT_TIME_SCALE: "3"
+      MOSS_ACCEPT_MEASURE: "mac-only"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # Xcode 26.6 with the iOS 26.5 Simulator runtime is the pair the earlier trial ran the tool on (spikes/sim-trial). What the runner has is printed,
+      # read only; a runner without 26.6 is said in a warning and the run goes on with the Xcode it has (the card and the download need none).
+      - name: The runner's Xcode and Simulator runtimes
+        run: |
+          [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] || { echo "refusing: not a GitHub-hosted runner"; exit 1; }
+          ls -d /Applications/Xcode*.app || true
+          if [ -d /Applications/Xcode_26.6.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
+          else
+            echo "::warning title=Xcode 26.6 is not on this image::the runner keeps the Xcode it has selected"
+          fi
+          echo "ROW xcode path=$(xcode-select -p)"
+          xcodebuild -version | sed 's/^/ROW xcode /'
+          xcrun simctl list runtimes | sed 's/^/ROW runtime /'
+
+      - name: The runner's own start-up work (Spotlight off)
+        run: scripts/ci/mac-quiet.sh
+        env:
+          MOSS_QUIET_MDUTIL: "1"
+          MOSS_QUIET_MAX_S: "0"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        id: electron
+        with:
+          path: ~/Library/Caches/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+          restore-keys: electron-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install dependencies
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Acceptance · preview-device
+        run: bun scripts/ci/acceptance-unit.ts preview-device "$RUNNER_TEMP/acceptance-preview-device"
+
+      # The unit's evidence again, together, for a reader of the log: its ROW lines (the progress file holds every line the unit printed).
+      - name: The unit's ROW lines
+        if: ${{ !cancelled() }}
+        run: grep -h "^ROW " "$RUNNER_TEMP/acceptance-preview-device/progress.txt" || echo "no ROW line was printed"
+
+      - uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        if: ${{ !cancelled() && steps.electron.outputs.cache-hit != 'true' }}
+        with:
+          path: ~/Library/Caches/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        id: upload
+        continue-on-error: true
+        if: ${{ !cancelled() }}
+        with:
+          name: acceptance-preview-device${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
+          path: ${{ runner.temp }}/acceptance-preview-device
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Say so when the artifact was not kept
+        if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
+        shell: bash
+        env:
+          ARTIFACT: acceptance-preview-device${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
         run: |
           echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
           { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"

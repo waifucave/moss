@@ -26,7 +26,7 @@ import { ON_GITHUB } from "./ci/acceptance-units";
 export type CiArea =
   | "workspaces" | "daemon" | "app" | "packages" | "installers" | "gallery" | "typecheck" | "lockfiles"
   | "extension" | "core" | "cli" | "scripts" | "scriptsmac" | "codegen" | "swift" | "verify" | "tree" | "link" | "linuxrepo" | "adapters"
-  | "acceptance" | "cowork" | "windows" | "corelinux" | "fenceguard" | "mount";
+  | "acceptance" | "cowork" | "windows" | "corelinux" | "fenceguard" | "mount" | "previewdevice";
 
 /** A path pattern: `dir/` is a prefix, a `*` matches within one segment, `**` across segments, else an exact path. A `!` in front
  *  takes the paths it matches back out of the patterns before it in the same list (an area's list only). */
@@ -189,13 +189,16 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
   cowork: ["apple/Cowork/", "packages/core/src/cowork/"],
   // the cross-computer mount helper's own unit tests: `cargo test` for the Linux launcher and `go test` for the macOS helper (the `mount` job); what both read is native/mount/ itself
   mount: ["native/mount/"],
+  // PARKED: the device preview plugin against the real tool (the `preview-device` job, a macOS runner that downloads baguette and boots nothing yet): the plugin's own folder, the
+  // plugin host's outside/spawn code and the download store it runs on, and the unit's step file. It runs when one of them changes, and by hand with `only=preview-device`.
+  previewdevice: ["plugins/preview/", "packages/core/src/plugin-host/api/outside.ts", "packages/core/src/plugin-host/api/outside-process.ts", "packages/core/src/plugin-host/api/outside-spawns.ts", "packages/core/src/plugin-downloads/", "scripts/acceptance/preview-device-step.ts"],
 };
 
 /** Areas that build parts the first release does not ship, on a macOS runner (the old Chrome extension's native host, Cowork's launcher):
  *  they run ONLY when their own sources change (CI_AREAS), never for CI's own definition, the toolchain, a lockfile, an unmapped path
  *  or `--all` (a lane's `--all` and a no-diff run leave them out; `--parked` and `lane start --parked` run them). Nothing is deleted:
  *  the jobs, the workflows and the sources stay, and the gate treats a skipped one as passed. */
-export const PARKED: readonly CiArea[] = ["swift", "cowork"];
+export const PARKED: readonly CiArea[] = ["swift", "cowork", "previewdevice"];
 
 export const CI_AREA_NAMES = Object.keys(CI_AREAS) as CiArea[];
 
@@ -228,7 +231,7 @@ export function matches(path: string, pattern: Pattern): boolean {
 /** Areas CI_GLOBAL turns on only through these of its files: the installers' release build (a macOS and a Windows machine for a
  *  quarter of an hour) through none, so a change keeps to three macOS jobs, and the parked areas through none either. A push to
  *  main still runs every other area. */
-export const NARROW_GLOBAL: Readonly<Partial<Record<CiArea, readonly Pattern[]>>> = { swift: [], installers: [], cowork: [] };
+export const NARROW_GLOBAL: Readonly<Partial<Record<CiArea, readonly Pattern[]>>> = { swift: [], installers: [], cowork: [], previewdevice: [] };
 
 /** Whether a path is in any list of this file (an area, CI_GLOBAL, CI_INERT): the ones that are not run every area. */
 export function isKnown(path: string): boolean {
@@ -326,12 +329,15 @@ if (import.meta.main) {
   const argv = process.argv.slice(2);
   const flag = (name: string): string | undefined => { const at = argv.indexOf(name); return at === -1 ? undefined : (argv[at + 1] ?? ""); };
   const onlyAcceptance = argv.includes("--only-acceptance");
+  // `--only-area <name>`: no area but that one (a manual `only: preview-device`), no acceptance unit.
+  const onlyArea = flag("--only-area") as CiArea | undefined;
+  if (onlyArea !== undefined && !CI_AREA_NAMES.includes(onlyArea)) { console.error(`ci-changes: --only-area takes an area (${CI_AREA_NAMES.join(", ")}), not ${onlyArea}`); process.exit(2); }
   const base = flag("--base");
   const parkedBase = flag("--parked-base");
-  let changed = onlyAcceptance ? [] : argv.includes("--all") || base === undefined ? undefined : changedSince(base);
+  let changed = onlyAcceptance || onlyArea !== undefined ? [] : argv.includes("--all") || base === undefined ? undefined : changedSince(base);
   // `--refuse-empty` (a lane's scoped run): a base that counts NO changed file is not a scope, it is a mistake (the base is HEAD, or the lane has
   // nothing of its own): the run starts every job (the parked ones too: not knowing is not a reason to skip) rather than a green over nothing.
-  const emptyDiff = changed !== undefined && !onlyAcceptance && changed.length === 0 && argv.includes("--refuse-empty");
+  const emptyDiff = changed !== undefined && !onlyAcceptance && onlyArea === undefined && changed.length === 0 && argv.includes("--refuse-empty");
   if (emptyDiff) changed = undefined;
   // The parked areas (PARKED): their own sources in the diff, else nothing. A forced run (`--parked`), or a diff that could not be read
   // (a base this runner cannot fetch), runs them: not knowing is not a reason to skip.
@@ -340,7 +346,9 @@ if (import.meta.main) {
   const parked = argv.includes("--parked") || unreadable ? "all" : parkedDiff;
   // `--queue`: a pull request or a merge-queue group takes the old map too (queueAreasFor)
   const areaMap = argv.includes("--queue") ? queueAreasFor : areasFor;
-  const areas: Record<CiArea, boolean> = onlyAcceptance ? { ...(Object.fromEntries(CI_AREA_NAMES.map((a) => [a, false])) as Record<CiArea, boolean>), acceptance: true } : areaMap(changed, parked);
+  const areas: Record<CiArea, boolean> = onlyAcceptance ? { ...(Object.fromEntries(CI_AREA_NAMES.map((a) => [a, false])) as Record<CiArea, boolean>), acceptance: true }
+    : onlyArea !== undefined ? { ...(Object.fromEntries(CI_AREA_NAMES.map((a) => [a, false])) as Record<CiArea, boolean>), [onlyArea]: true }
+    : areaMap(changed, parked);
   // A manual run of the acceptance alone may name its units (the `units` input, as ACCEPT_UNITS): a diagnostic of one row costs two jobs, not the whole matrix.
   const pick = (process.env.ACCEPT_UNITS ?? "").split(",").map((u) => u.trim()).filter((u) => u !== "");
   const units = onlyAcceptance ? ON_GITHUB.filter((u) => pick.length === 0 || pick.includes(u)) : areas.acceptance ? acceptanceUnits(changed) : [];

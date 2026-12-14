@@ -17,6 +17,7 @@ export const NOT_ON_LINUX_ROWS: readonly { prefix: string; reason: string }[] = 
   { prefix: "the 3D panel draws in the real app:", reason: "the window capture does not answer on the Linux runner, so the canvas's pixels, the figure drawn and the pose's change on screen are not read there; the panel, the box in its list, the WebGL renderer, the figure added and posed by the session's tools, and the Pose bar are still checked" },
   { prefix: "live folders: a Mac's live folder is in its mount table", reason: "a Mac's live folder is the session's own mount, in the system's mount table while the session has it; on Linux it lives only in its own command's namespace, never in a table this run can read (the life row checks nothing is left mounted there)" },
   { prefix: "live folders: the engine itself never opens a path inside a live folder", reason: "it is judged on a Mac and on Linux; on Windows the row is not judged yet (the trace is still printed at the unit's end)" },
+  { prefix: "preview-device:", reason: "the Simulator's streaming and touch tool is a macOS program (its download is for darwin-arm64), and the unit runs in its own macOS job only" },
   { prefix: "the background host (lane HS)", reason: "a restarted engine adopts a running host by the host's OS lock, which only macOS has (Linux's host holds none; its service manager's start of a running unit does nothing); the rest of the row ran, with the host's pid taken from the harness's own record of the process it started" },
 ];
 
