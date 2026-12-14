@@ -24,6 +24,8 @@ use std::time::{Duration, Instant};
 
 pub const STILLS_MAX_FPS: f64 = 10.0;
 const TICK: Duration = Duration::from_millis(4);
+/// How long after a picture that did not go out the same screen is offered again (as the X11 watch does).
+const RETRY_AFTER: Duration = Duration::from_millis(200);
 /// How long the first picture may take once the session started.
 const FIRST_PICTURE: Duration = Duration::from_secs(10);
 
@@ -253,7 +255,7 @@ fn watch(op: &StartOp, opened: super::portal::Opened, portal: &mut Portal, annou
     // Cursor positions go out on the display the helper listed.
     let to_listed = (f64::from(announced.0.max(1)) / f64::from(size.0.max(1)), f64::from(announced.1.max(1)) / f64::from(size.1.max(1)));
     let start = Instant::now();
-    let mut s = Sender { ctl: ctl.clone(), out_w, out_h, config_sent: false, first: true, have_last: false, i420: Vec::new(), bgra: Vec::new(), pic_w: pw_w, pic_h: pw_h };
+    let mut s = Sender { ctl: ctl.clone(), out_w, out_h, config_sent: false, first: true, have_last: false, retry: false, i420: Vec::new(), bgra: Vec::new(), pic_w: pw_w, pic_h: pw_h };
     let mut last_capture: Option<Instant> = None;
     let mut next_stats = Instant::now() + Duration::from_secs(1);
     let mut seen_shapes: HashSet<String> = HashSet::new();
@@ -343,6 +345,8 @@ struct Sender {
     config_sent: bool,
     first: bool,
     have_last: bool,
+    /// A picture did not go out (the encoder skipped it, or the pacer held it): it is offered again after `RETRY_AFTER`.
+    retry: bool,
     i420: Vec<u8>,
     bgra: Vec<u8>,
     pic_w: u32,
@@ -353,7 +357,7 @@ impl Sender {
     fn video_tick(&mut self, enc: &mut dyn H264Encoder, t0: Instant, now: Instant, changed: bool, last_capture: &mut Option<Instant>, fps: u32) -> Result<(), String> {
         let key_req = self.ctl.want_key.swap(false, Ordering::SeqCst);
         let interval = Duration::from_micros(1_000_000 / u64::from(fps.max(1)));
-        let due = self.first || (changed && last_capture.is_none_or(|t| now.duration_since(t) >= interval));
+        let due = self.first || ((changed || self.retry) && last_capture.is_none_or(|t| now.saturating_duration_since(t) >= interval));
         if !due && !(key_req && self.have_last) {
             if key_req {
                 self.ctl.want_key.store(true, Ordering::SeqCst);
@@ -361,6 +365,7 @@ impl Sender {
             return Ok(());
         }
         if due {
+            self.retry = false;
             *last_capture = Some(now);
             let (w, h) = (self.pic_w as usize, self.pic_h as usize);
             bgra_to_i420(&self.bgra, w, h, w * 4, self.out_w as usize, self.out_h as usize, &mut self.i420);
@@ -376,6 +381,7 @@ impl Sender {
                 if force {
                     self.ctl.want_key.store(true, Ordering::SeqCst);
                 }
+                self.offer_again(last_capture, now);
                 return Ok(());
             }
             Err(e) => return Err(format!("the encoder failed: {e}")),
@@ -389,6 +395,7 @@ impl Sender {
             if !self.config_sent {
                 self.ctl.want_key.store(true, Ordering::SeqCst);
             }
+            self.offer_again(last_capture, now);
             return Ok(());
         }
         let mut frames = Vec::new();
@@ -403,6 +410,12 @@ impl Sender {
         out::videos(&frames);
         self.ctl.counters.lock().unwrap_or_else(|e| e.into_inner()).record_sent(frame.annexb.len(), frame.key);
         Ok(())
+    }
+
+    /// Keeps the picture as changed after it did not go out, and holds the next capture back by `RETRY_AFTER`.
+    fn offer_again(&mut self, last_capture: &mut Option<Instant>, now: Instant) {
+        self.retry = true;
+        *last_capture = Some(now + RETRY_AFTER);
     }
 
     fn stills_tick(&mut self, plan: &mut StillsPlan, quality: f64, t0: Instant, changed: bool) {
