@@ -133,7 +133,10 @@ enum AuditRunner {
             // chrome: content scrolled up there is under it too. The region is everything from the screen's top to the
             // bar's bottom edge; the numbers are printed so the measurement can be read from the log.
             if name == "header" {
-                fade = CGRect(x: -10_000, y: -10_000, width: 20_000, height: 10_000 + bar.frame.maxY)
+                // A bot's own top (`bot-top`) blurs and fades what passes under it for 24 points below its frame (BotTop.swift):
+                // that soft edge is part of the bar, as the composer's fade is.
+                let softEdge: CGFloat = bar.identifier == "bot-top" ? 28 : 0
+                fade = CGRect(x: -10_000, y: -10_000, width: 20_000, height: 10_000 + bar.frame.maxY + softEdge)
                 if overlaps(fade) && !overlaps(bar.frame) { print("AUDIT HEADER REGION bar frame \(bar.frame); element frame \(frame): above the bar, in the zone from the screen's top to the bar's bottom edge") }
             }
             guard overlaps(bar.frame) || overlaps(fade) else { continue }
