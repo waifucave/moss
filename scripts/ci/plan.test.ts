@@ -73,6 +73,24 @@ describe("planFor: the checks and macOS runners a run starts", () => {
     expect(planForFiles(["plugins/preview/host/index.ts"]).jobs.map((j) => j.id)).toContain("preview-device");
   });
 
+  test("acceptance-upgrade runs only when named", () => {
+    const has = (p: { jobs: { id: string }[] }): boolean => p.jobs.some((j) => j.id === "acceptance-upgrade");
+    // Named: one macOS runner, and none of the acceptance matrices beside it.
+    const named = planForFiles(undefined, "workflow_dispatch", "acceptance-upgrade");
+    expect(named.jobs.find((j) => j.id === "acceptance-upgrade")).toMatchObject({ checks: 1, macos: 1 });
+    for (const id of ["acceptance", "acceptance-packaged", "acceptance-linux", "acceptance-linux-packaged", "acceptance-windows"]) expect([id, named.jobs.some((j) => j.id === id)]).toEqual([id, false]);
+    // Not named: every other `only`, a full, scoped or own run, a push, a pull request and a merge-queue group never start it.
+    const ci = Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", "..", ".github", "workflows", "ci.yml"), "utf8")) as { on: { workflow_dispatch: { inputs: { only: { options: string[] } } } } };
+    const others = ci.on.workflow_dispatch.inputs.only.options.filter((o) => o !== "acceptance-upgrade");
+    expect(others).toContain("all");
+    for (const only of others) expect([only, has(planForFiles(undefined, "workflow_dispatch", only, undefined, "all"))]).toEqual([only, false]);
+    expect(has(planForFiles(["scripts/acceptance/upgrade-kept-step.ts"], "workflow_dispatch"))).toBe(false);
+    expect(has(planForOwn(["scripts/acceptance/upgrade-kept-step.ts"], { parked: "all" }))).toBe(false);
+    for (const event of ["push", "pull_request", "merge_group"] as const) expect([event, has(planForFiles(undefined, event))]).toEqual([event, false]);
+    // The twice-a-day workflow dispatches its own list of runs, and this is not one of them.
+    expect(readFileSync(join(import.meta.dir, "..", "..", ".github", "workflows", "nightly-lane-int.yml"), "utf8")).not.toContain("acceptance-upgrade");
+  });
+
   test("a document starts the names-and-layout check and the gates, and no runner but Linux's", () => {
     const p = planForFiles(["docs/moss-spec.md"]);
     expect(p.jobs.map((j) => j.id)).toEqual(["changes", "names", "lane-gate", "gate"]);
