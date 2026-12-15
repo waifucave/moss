@@ -92,6 +92,10 @@ if [ "$(uname -m)" = x86_64 ]; then
     d="/opt/$app/resources/daemon"
     check "$app: moss-screen is installed, executable and root's, with its notices beside it" '[ -x "$d/moss-screen" ] && [ "$(stat -c %U "$d/moss-screen")" = root ] && [ -f "$d/moss-screen-THIRD-PARTY-NOTICES.txt" ]'
     echo "installer-smoke: [screen] installed $d/moss-screen: $(stat -c '%a %U %G' "$d/moss-screen" 2>&1), notices $(stat -c '%a %U %G' "$d/moss-screen-THIRD-PARTY-NOTICES.txt" 2>&1)"
+    # The desktop entry the Wayland portal names MOSS Screen from (one file for both apps, written by the packages' scripts): hidden, named, and its Exec is an installed helper.
+    e=/usr/share/applications/com.waifucave.moss.screen.desktop
+    check "$app: the desktop entry $e is NoDisplay=true, named MOSS Screen, and runs an installed moss-screen" 'grep -qx "NoDisplay=true" "$e" && grep -qx "Name=MOSS Screen" "$e" && [ -x "$(sed -n "s/^Exec=//p" "$e")" ] && [ "$(basename "$(sed -n "s/^Exec=//p" "$e")")" = moss-screen ]'
+    echo "installer-smoke: [screen] desktop entry $e ($app installed): $(grep -x 'Exec=.*' "$e" 2>&1), $(grep -x 'NoDisplay=.*' "$e" 2>&1), $(stat -c '%a %U %G' "$e" 2>&1)"
   done
 else
   echo "installer-smoke: [screen] not asked for on $(uname -m): the arm64 packages carry no screen helper yet"
@@ -155,20 +159,28 @@ for app in moss-code:/opt/moss-code/moss-code moss:/opt/moss/moss-app; do
 done
 
 # ---- the engine and the display stopped; both packages removed one at a time (MOSS first: MOSS Code stays working)
+# The screen helper's desktop entry through the removals (x64): with MOSS gone it names MOSS Code's helper, with both gone it is gone.
+screen_entry=/usr/share/applications/com.waifucave.moss.screen.desktop
+entry_after_moss() { [ "$(uname -m)" = x86_64 ] || return 0; check "the desktop entry names MOSS Code's moss-screen once MOSS is removed" '[ "$(sed -n "s/^Exec=//p" "$screen_entry")" = /opt/moss-code/resources/daemon/moss-screen ]'; echo "installer-smoke: [screen] desktop entry $screen_entry (MOSS removed): $(grep -x 'Exec=.*' "$screen_entry" 2>&1)"; }
+entry_after_all() { [ "$(uname -m)" = x86_64 ] || return 0; check "the desktop entry is removed with the last package" '[ ! -e "$screen_entry" ]'; echo "installer-smoke: [screen] desktop entry $screen_entry (both removed): $([ -e "$screen_entry" ] && echo present || echo gone)"; }
 end engine; check "the engine is stopped" '! alive engine'
 end xvfb
 if [ "$kind" = deb ]; then
   as_root apt-get remove -y -qq moss >/dev/null 2>&1; rc1=$?
   check "moss (MOSS) is removed" '[ "$rc1" = 0 ] && ! dpkg -l moss 2>/dev/null | grep -q "^ii" && [ ! -e /opt/moss/moss-app ]'
   check "moss-code's engine still answers --version after MOSS is gone" '[ "$(as_user env HOME="$H" MOSS_HOME="$(mktemp -d)" moss --version)" = "moss $version" ]'
+  entry_after_moss
   as_root apt-get remove -y -qq moss-code >/dev/null 2>&1; rc2=$?
   check "moss-code is removed" '[ "$rc2" = 0 ] && ! dpkg -l moss-code 2>/dev/null | grep -q "^ii" && [ ! -e /opt/moss-code/moss-code ]'
+  entry_after_all
 else
   as_root rpm -e moss; rc1=$?
   check "moss (MOSS) is removed" '[ "$rc1" = 0 ] && ! rpm -q moss >/dev/null 2>&1 && [ ! -e /opt/moss/moss-app ]'
   check "moss-code's engine still answers --version after MOSS is gone" '[ "$(as_user env HOME="$H" MOSS_HOME="$(mktemp -d)" moss --version)" = "moss $version" ]'
+  entry_after_moss
   as_root rpm -e moss-code; rc2=$?
   check "moss-code is removed" '[ "$rc2" = 0 ] && ! rpm -q moss-code >/dev/null 2>&1 && [ ! -e /opt/moss-code/moss-code ]'
+  entry_after_all
 fi
 
 # ---- what is left (facts; a disposable runner, and nothing here fails the smoke)

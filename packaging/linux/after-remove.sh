@@ -77,3 +77,17 @@ if [ -f "$BROWSER_PROFILE_DEST" ]; then
     rm -f "$BROWSER_PROFILE_DEST"
   fi
 fi
+
+# The screen helper's desktop entry (after-install.sh): pointed at the other app's helper while that app is installed, removed with the last.
+SCREEN_ENTRY='/usr/share/applications/com.waifucave.moss.screen.desktop'
+if [ -f "$SCREEN_ENTRY" ]; then
+  OTHER_HELPER=
+  for OTHER in /opt/moss-code/resources/daemon /opt/moss/resources/daemon; do
+    if [ "$OTHER/moss-core" != "$CLI" ] && [ -x "$OTHER/moss-screen" ]; then OTHER_HELPER="$OTHER/moss-screen"; break; fi
+  done
+  if [ -n "$OTHER_HELPER" ]; then
+    printf '[Desktop Entry]\nType=Application\nName=MOSS Screen\nExec=%s\nNoDisplay=true\n' "$OTHER_HELPER" > "$SCREEN_ENTRY.new" && chmod 644 "$SCREEN_ENTRY.new" && mv -f "$SCREEN_ENTRY.new" "$SCREEN_ENTRY" || rm -f "$SCREEN_ENTRY.new"
+  else
+    rm -f "$SCREEN_ENTRY"
+  fi
+fi
