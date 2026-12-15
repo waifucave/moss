@@ -7,7 +7,8 @@ import { buildSite, type BuildResult } from "../src/build";
 import { checkSite, pairingProblems, placeholderProblems } from "../src/check";
 import { configProblem, readConfig, REPO_ROOT, SITE_DIR, withSwitches } from "../src/config";
 import { docFile, readOutline, sourcePath } from "../src/docs";
-import { appleAppSiteAssociation, AASA_PATH, ASSETLINKS_PATH, assetLinks, PHONE_APPS, placeholdersIn } from "../src/pairing";
+import { appleAppSiteAssociation, AASA_PATH, ASSETLINKS_PATH, assetLinks, PAIR_HOST, PHONE_APPS, placeholdersIn } from "../src/pairing";
+import { PAIR_APPS, PAIR_LINK_BASE } from "../../../packages/plugin-sdk/src/pair-link";
 import { serveSite } from "../src/serve";
 import { MOSS_TEAM_ID } from "../../../packages/core/src/bundled-identities";
 import { allInstallerNames, downloads, releaseUrl } from "../src/downloads";
@@ -359,6 +360,12 @@ describe("pairing links: the files a phone's Camera needs", () => {
     }
     expect(assetLinks(filled)).toEqual(links.map((l: { target: object }) => ({ ...l, target: { ...l.target, sha256_cert_fingerprints: [REAL] } })));
   }, 60_000);
+
+  test("the QR the computers show points at this site, at each app's own path (the computer's and the site's lists agree)", () => {
+    expect(PAIR_LINK_BASE).toBe(`https://${PAIR_HOST}/pair/`);
+    expect(PAIR_APPS.map((a) => a.app)).toEqual(PHONE_APPS.map((a) => a.key));
+    expect(PAIR_APPS.map((a) => a.name)).toEqual(PHONE_APPS.map((a) => a.name));
+  });
 
   test("the Apple team is the one MOSS's Mac apps are signed by", () => {
     expect(base.phones.appleTeamId).toBe(MOSS_TEAM_ID);

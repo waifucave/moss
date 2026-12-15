@@ -19,6 +19,7 @@
     "./plain": "./src/plain-text.ts",
     "./session-words": "./src/session-words.ts",
     "./qr": "./src/qr.ts",
+    "./pair-link": "./src/pair-link.ts",
     "./templates": "./src/templates/index.ts",
     "./schemas/*": "./generated/*"
   },
