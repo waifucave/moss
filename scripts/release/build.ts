@@ -393,6 +393,17 @@ export function nativeIdentifier(rel: string): string {
   return `com.waifucave.moss.core.plugin.${rel.replace(/[^A-Za-z0-9]+/g, ".").replace(/^\.+|\.+$/g, "")}`;
 }
 
+const LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+/** An app unzipped for a check is unregistered from Launch Services before its folder goes (it carries the real bundle ids, and macOS registers a
+ *  bundle it finds in a temp folder and keeps the entry after the folder is gone). Whatever the check found. */
+function unregisterApps(folder: string): void {
+  if (process.platform !== "darwin") return;
+  for (const name of ["MOSS Code.app", "MOSS.app"]) {
+    const app = join(folder, name);
+    if (existsSync(app)) spawnSync(LSREGISTER, ["-u", app]);
+  }
+}
+
 /** `codesign --verify` of a signed app in the engine's folder against the requirement the engine copy asks of it (`engine-copy.ts`'s
  *  `sidecarCopyRequirement`: the screen app's identifier, Apple's chain, MOSS's team, a Developer ID leaf unless `dev`-signed). */
 export function folderEntryVerifyArgs(path: string, dev: boolean): string[] {
@@ -485,6 +496,7 @@ function verifyMac(outDir: string, version: string, teamId: string, root: string
       if (run(["ditto", "-x", "-k", join(outDir, `${app.artifact}-${version}-mac.zip`), unzipped], outDir).status !== 0) problems.push(`${app.product}'s update zip doesn't unpack`);
       else problems.push(...verifyMacApp(`the update zip's ${app.product}.app`, join(unzipped, `${app.product}.app`), teamId, root, outDir, false, true, requirementOf(app, false)));
     } finally {
+      unregisterApps(unzipped);
       rmSync(unzipped, { recursive: true, force: true });
     }
     const dmgSig = parseCodesignDisplay(run(["codesign", "-dvvv", dmg], outDir).out);
@@ -509,6 +521,7 @@ function verifyMacTest(outDir: string, version: string, teamId: string, root: st
       if (run(["ditto", "-x", "-k", join(outDir, zip), unzipped], outDir).status !== 0) problems.push(`${zip} doesn't unpack`);
       else problems.push(...verifyMacApp(`the zip's ${app.product}.app`, join(unzipped, `${app.product}.app`), teamId, root, outDir, false, false, requirementOf(app, false), !signOnly));
     } finally {
+      unregisterApps(unzipped);
       rmSync(unzipped, { recursive: true, force: true });
     }
   }
@@ -525,6 +538,7 @@ function verifyMacDev(outDir: string, version: string, teamId: string, root: str
       if (run(["ditto", "-x", "-k", join(outDir, `${app.artifact}-${version}-mac.zip`), unzipped], outDir).status !== 0) problems.push(`${app.product}'s update zip doesn't unpack`);
       else problems.push(...verifyMacApp(`the update zip's ${app.product}.app`, join(unzipped, `${app.product}.app`), teamId, root, outDir, true, false, requirementOf(app, true)));
     } finally {
+      unregisterApps(unzipped);
       rmSync(unzipped, { recursive: true, force: true });
     }
   }

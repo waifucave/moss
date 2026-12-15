@@ -223,6 +223,17 @@ describe("scripts/try", () => {
     }
   });
 
+  test("run.sh and verify.sh count every registered MOSS copy beyond their folders, through ls-leftovers.ts, and the leftover count feeds the exit", () => {
+    const run = read("run.sh");
+    expect(run).toContain("scripts/try/ls-leftovers.ts --unregister");
+    expect(run).toContain("LEFT=$((LEFT + OTHERLEFT))");
+    expect(run.indexOf("ls-leftovers.ts")).toBeLessThan(run.indexOf("FAILED+=(\"Launch Services:"));
+    expect(read("verify.sh")).toContain("scripts/try/ls-leftovers.ts");
+    // The release build unregisters each unzipped app before its folder goes, in a finally, at all three zip checks.
+    const build = readFileSync(join(DIR, "..", "release", "build.ts"), "utf8");
+    expect(build.split("      unregisterApps(unzipped);\n      rmSync(unzipped").length - 1).toBe(3);
+  });
+
   test("watch.sh: runs the packaged acceptance on a copy, stops on a keychain prompt, and unregisters the copy", () => {
     const w = read("watch.sh");
     expect(w).toContain("scripts/acceptance/run.ts --app \"$COPY\"");
