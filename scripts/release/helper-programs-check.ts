@@ -3,15 +3,17 @@
 //
 //   bun scripts/release/helper-programs-check.ts <the built app's plugins folder>
 //
-// yt-dlp is not in any installer yet (the owner has not ruled on how its source is made available): its pins wait in
-// scripts/release/yt-dlp-pending.json, which the release's staging never reads. So the built tree is checked to carry deno and
-// ffmpeg and NOT yt-dlp, and every row that needs yt-dlp runs on a COPY of the built tree into which this script fetches yt-dlp
-// from those pins (checked against their SHA-256, unpacked as the staging would), so the whole proof stands without it shipping.
+// yt-dlp is staged with the others (plugins/moss/moss.build.json pins it, with its licence texts): the built tree is checked to
+// carry it, byte for byte the pinned file (its SHA-256), with the licence texts that travel with it, and every row that needs
+// a program runs on the built tree itself (the signing rows on a COPY of its bin/, as they sign it again).
 //
 //   - every helper is there where `programs()` looks for it (plugins/moss/plugins/web/src/extract/programs.ts), and each
 //     starts: `yt-dlp --version` prints the pinned release, `deno --version` the pinned one, `ffmpeg -version` and
 //     `ffprobe -version` run;
 //   - the size each helper's folder adds to the tree;
+//   - yt-dlp resolves a fake: the staged yt-dlp is run against a tiny media file this script serves on 127.0.0.1 (the generic
+//     extractor; `--simulate --print` of the title, the extension and the size, no network beyond the loopback), once from the
+//     built tree and, on macOS, again under the fence the web plugin's host process runs in; one `ROW` line each;
 //   - macOS: deno keeps its publisher's signature, so it is held to what notarization asks (a Developer ID Application
 //     authority, a timestamp, the hardened runtime, the declared team) with `codesign --verify --strict` (no dump is printed:
 //     the packaged apps' line below is what the log shows); every other Mach-O is signed again on a COPY of the tree, ad hoc, as the release signs the
@@ -30,7 +32,8 @@
 // version-exit0=<bool>`, and fails when the team is not the one moss.build.json declares or either value is false: MOSS's own
 // packaging and signing pass must have left the nested publisher-signed deno alone (electron-builder.yml's signIgnore and
 // build.ts's publisherSigned filter are what leave it alone). It reads the packaged app, never a copy.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -38,7 +41,7 @@ import { helperPaths, type Programs } from "../../plugins/moss/plugins/web/src/e
 import { walkTree } from "./bundled-plugins";
 import { machOFiles, nativeIdentifier } from "./build";
 import { codesignArgs, parseCodesignDisplay, parseEntitlementKeys } from "./lib";
-import { declaredExecutable, declaredFor, fetchDeclared, parseBuildFile, type DeclaredExecutable, type FetchDecl } from "./plugin-staging";
+import { declaredFor, fetchDeclared, type DeclaredExecutable, type FetchDecl } from "./plugin-staging";
 import { declaredExecutables, executableEntitlementProblems, publisherDisplayProblems, publisherSigned, signPluginTree } from "./plugin-signing";
 import type { ShipTarget } from "../../packages/core/src/registry/ship";
 
@@ -106,20 +109,87 @@ function adHoc(path: string, identifier: string, entitlements: string | undefine
   if (r.status !== 0) throw new Error(`${args.join(" ")}: ${r.stderr}`);
 }
 
-/** yt-dlp's pinned fetches for `target` (and the licence texts that go with it), from scripts/release/yt-dlp-pending.json. */
-export function pendingFetches(repoRoot: string, target: ShipTarget): FetchDecl[] {
-  const bf = parseBuildFile(readFileSync(join(repoRoot, "scripts", "release", "yt-dlp-pending.json"), "utf8"), "yt-dlp-pending.json");
-  return [...(bf.fetch.all ?? []), ...(bf.fetch[target] ?? [])];
+/** The staged yt-dlp's pinned file for `target` (the build file's fetch that puts it at bin/yt-dlp), and the licence texts that travel with it. */
+export function ytDlpPins(repoRoot: string, target: ShipTarget): { program: FetchDecl | undefined; licences: FetchDecl[] } {
+  const all = declaredFor(join(repoRoot, "plugins", "moss"), target).filter((u) => u.base === "").flatMap((u) => u.fetches);
+  return { program: all.find((f) => f.into === "bin/yt-dlp"), licences: all.filter((f) => f.into.startsWith("licenses/")) };
 }
 
-/** The programs those fetches declare, as the tree's signing plan names them (`moss/<into>/<path>`). */
-export function pendingExecutables(decls: readonly FetchDecl[]): DeclaredExecutable[] {
-  return decls.flatMap((d) => Object.entries(d.executables ?? {}).map(([p, e]) => declaredExecutable(`moss/${d.into}/${p}`, e)));
+/** The SHA-256 of a file, hex. */
+export function sha256File(path: string): string {
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
-/** A copy of the built tree's `bin/` in a throwaway folder (`<work>/moss/bin`), with `decls` fetched into it as the staging would
- *  fetch them (`fetchDeclared`: the download checked against its SHA-256, the programs made runnable). */
-export async function composeTree(builtTree: string, decls: readonly FetchDecl[], get?: typeof fetch): Promise<{ work: string; tree: string; done: () => void }> {
+/** The problems with the staged yt-dlp file and the licence texts that travel with it, in a built tree: the file there, its bytes the pinned
+ *  ones (a `format: "file"` fetch is stored as downloaded), each licence text there with its pinned bytes. */
+export function stagedYtDlpProblems(treeRoot: string, pins: { program: FetchDecl | undefined; licences: readonly FetchDecl[] }, ytDlp: string, log: (line: string) => void): string[] {
+  const problems: string[] = [];
+  const check = (label: string, path: string, want: string | undefined) => {
+    if (!existsSync(path)) { problems.push(`the built tree carries no ${label}`); return; }
+    const got = sha256File(path);
+    log(`${label}: present, ${statSync(path).size} bytes, sha256 ${got}${want === undefined ? " (no pin found)" : got === want ? " = the pinned one" : ` (pinned ${want})`}`);
+    if (want === undefined) problems.push(`moss.build.json pins nothing for ${label}`);
+    else if (got !== want) problems.push(`${label} has sha256 ${got}, not the pinned ${want}`);
+  };
+  check(`bin/yt-dlp/${basename(ytDlp)}`, ytDlp, pins.program?.sha256);
+  for (const l of pins.licences) {
+    const name = l.name ?? basename(l.url);
+    check(`${l.into}/${name}`, join(treeRoot, ...l.into.split("/"), name), l.sha256);
+  }
+  for (const rel of ["licenses/GPL-3.0.txt"]) if (!existsSync(join(treeRoot, ...rel.split("/")))) problems.push(`the built tree carries no ${rel}`);
+  return problems;
+}
+
+/** What the fake's title, extension and size are, read from the line yt-dlp printed (`MOSSFAKE:<title>|<ext>|<filesize>`). */
+export function parseFakeLine(out: string): { title: string; ext: string; filesize: string } | undefined {
+  const line = out.split(/\r?\n/).find((l) => l.startsWith("MOSSFAKE:"));
+  if (line === undefined) return undefined;
+  const [title = "", ext = "", filesize = ""] = line.slice("MOSSFAKE:".length).split("|");
+  return { title, ext, filesize };
+}
+
+/** The arguments that make yt-dlp resolve one address through its generic extractor and print the fields, with no config, no cache, no proxy. */
+export function fakeArgs(url: string): string[] {
+  return ["--ignore-config", "--no-cache-dir", "--no-update", "--no-warnings", "--proxy", "", "--simulate", "--print", "MOSSFAKE:%(title)s|%(ext)s|%(filesize)s", url];
+}
+
+export type RunAsync = (cmd: readonly string[], env?: Record<string, string>) => Promise<{ status: number; out: string }>;
+
+/** A tiny media file served on 127.0.0.1 (a random port) by this process: the fake yt-dlp resolves. */
+export function serveFake(): { url: string; bytes: number; stop: () => void } {
+  const body = new Uint8Array(2048);
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: (req) => {
+      const headers = { "content-type": "video/mp4", "content-length": String(body.length), "accept-ranges": "bytes" };
+      return new Response(req.method === "HEAD" ? null : body, { headers });
+    },
+  });
+  return { url: `http://127.0.0.1:${server.port}/clip.mp4`, bytes: body.length, stop: () => void server.stop(true) };
+}
+
+/** The row "yt-dlp resolves a fake": the program started with `fakeArgs`, its printed fields and the time it took. `where` names the leg
+ *  (the built tree, or under the web plugin's fence). A refusal is returned as it came, with the program's own output: a problem, or, with `reportRefusal`, only the ROW line when the output shows the fence's refusal (errno 1, \"Operation not permitted\"); any other failure is still a problem. */
+export async function fakeRow(where: string, platform: string, ytDlp: string, fake: { url: string; bytes: number }, run: RunAsync, now: () => number = () => performance.now(), reportRefusal = false): Promise<{ line: string; problems: string[] }> {
+  const t = now();
+  const r = await run([ytDlp, ...fakeArgs(fake.url)]);
+  const ms = Math.round(now() - t);
+  const got = parseFakeLine(r.out);
+  if (r.status !== 0 || got === undefined) {
+    // Under the fence a refusal is a finding to report as it is (the fence is not changed here), not a failed build.
+    if (reportRefusal && /Operation not permitted|\[Errno 1\]/.test(r.out)) return { line: `ROW yt-dlp resolves a fake (${platform}, ${where}): REFUSED, exit ${r.status} in ${ms} ms; its output, verbatim: ${r.out.trim().slice(0, 1500)}`, problems: [] };
+    return { line: `ROW yt-dlp resolves a fake (${platform}, ${where}): exit ${r.status} in ${ms} ms, no fields`, problems: [`yt-dlp resolves a fake (${where}) exits ${r.status} without the fields; its output, verbatim: ${r.out.trim().slice(0, 3000)}`] };
+  }
+  const problems: string[] = [];
+  if (got.title !== "clip") problems.push(`yt-dlp resolves a fake (${where}): the title is ${JSON.stringify(got.title)}, not "clip"`);
+  if (got.ext !== "mp4") problems.push(`yt-dlp resolves a fake (${where}): the extension is ${JSON.stringify(got.ext)}, not "mp4"`);
+  return { line: `ROW yt-dlp resolves a fake (${platform}, ${where}): title=${got.title} ext=${got.ext} filesize=${got.filesize} (served ${fake.bytes}) in ${ms} ms`, problems };
+}
+
+/** A copy of the built tree's `bin/` in a throwaway folder (`<work>/moss/bin`), with `decls` (none, for the signing rows) fetched into it as the
+ *  staging would fetch them (`fetchDeclared`: the download checked against its SHA-256, the programs made runnable). */
+export async function composeTree(builtTree: string, decls: readonly FetchDecl[] = [], get?: typeof fetch): Promise<{ work: string; tree: string; done: () => void }> {
   const work = realpathSync(mkdtempSync(join(tmpdir(), "moss-helper-check-")));
   try {
     cpSync(join(builtTree, "bin"), join(work, "moss", "bin"), { recursive: true, verbatimSymlinks: true });
@@ -151,7 +221,7 @@ export function startCost(cmd: readonly string[], run: Run, n = 5, now: () => nu
 const oneLine = (out: string): string => out.split("\n").find((l) => l.trim() !== "")?.trim().slice(0, 200) ?? "(no output)";
 
 /** macOS: every Mach-O under bin/ of the composed copy but the ones that keep their publisher's signature, signed again as the release
- *  signs the tree (ad hoc here), then checked. `executables` is what the build file and the pending file declare. */
+ *  signs the tree (ad hoc here), then checked. `executables` is what the build file declares. */
 export function resignedProblems(work: string, executables: readonly DeclaredExecutable[], run: Run, log: (line: string) => void): string[] {
   const problems: string[] = [];
   const all = machOFiles(work);
@@ -226,6 +296,16 @@ const run: Run = (cmd, env) => {
   return { status: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
 };
 
+/** As `run`, without blocking this process (the fake's server runs in it). */
+const runAsync: RunAsync = (cmd, env) => new Promise((resolveRun) => {
+  const child = spawn(cmd[0]!, cmd.slice(1), { ...(env !== undefined ? { env } : {}), stdio: ["ignore", "pipe", "pipe"], timeout: 120_000 });
+  let out = "";
+  child.stdout.on("data", (d) => { if (out.length < 16 * 1024 * 1024) out += d; });
+  child.stderr.on("data", (d) => { if (out.length < 16 * 1024 * 1024) out += d; });
+  child.on("error", (e) => resolveRun({ status: 1, out: `${out}${e.message}` }));
+  child.on("close", (code) => resolveRun({ status: code ?? 1, out }));
+});
+
 function packagedMain(apps: string[]): number {
   if (process.platform !== "darwin") { console.error("helper-check: --packaged is for macOS apps"); return 2; }
   const repoRoot = resolve(import.meta.dir, "..", "..");
@@ -239,10 +319,10 @@ function packagedMain(apps: string[]): number {
   return failed === 0 && apps.length > 0 ? 0 : 1;
 }
 
-/** The fetching mode (a plugins folder as the argument) downloads yt-dlp from GitHub into a copy, so it runs on a CI runner only. */
+/** The checking mode (a plugins folder as the argument) starts the staged programs, builds the web plugin's real fence and installs PyInstaller from PyPI to read yt-dlp's archive, so it runs on a CI runner only. */
 export function fetchModeRefusal(env: Record<string, string | undefined>): string | undefined {
   return env.GITHUB_ACTIONS === undefined || env.GITHUB_ACTIONS === ""
-    ? "refused: this mode downloads yt-dlp from its pins into a copy of the tree, so it runs on a CI runner only (GITHUB_ACTIONS is not set); --packaged fetches nothing and runs anywhere"
+    ? "refused: this mode installs PyInstaller from PyPI and builds the real fence, so it runs on a CI runner only (GITHUB_ACTIONS is not set); --packaged fetches nothing and runs anywhere"
     : undefined;
 }
 
@@ -259,55 +339,65 @@ async function main(argv: string[]): Promise<number> {
   const target: ShipTarget = platform === "darwin" ? "darwin-arm64" : platform === "win32" ? "windows-x64" : process.arch === "arm64" ? "linux-arm64" : "linux-x64";
   const built = helperPaths(treeRoot, platform);
   const problems: string[] = [];
-  // What the built tree carries: deno and ffmpeg, and no yt-dlp (nor its licence folders) until the owner rules.
-  const missing = built.files.filter((f) => f !== built.ytDlp && !existsSync(f));
+  // What the built tree carries: yt-dlp (the pinned file), deno, ffmpeg and ffprobe, and the licence texts that travel with yt-dlp.
+  const missing = built.files.filter((f) => !existsSync(f));
   if (missing.length > 0) { console.error(`helper-check: missing from ${treeRoot}: ${missing.map((f) => f.slice(treeRoot.length + 1)).join(", ")}`); return 1; }
-  for (const rel of ["bin/yt-dlp", "licenses/yt-dlp", "licenses/pyinstaller"]) if (existsSync(join(treeRoot, ...rel.split("/")))) problems.push(`the built tree carries ${rel}, which no installer carries until the owner rules on yt-dlp's source`);
-  say(`${built.files.length - 1} programs found under ${join(treeRoot, "bin")} (${target}); yt-dlp is ${existsSync(built.ytDlp) ? "THERE (it should not be)" : "not in the tree, as ruled"}`);
+  say(`${built.files.length} programs found under ${join(treeRoot, "bin")} (${target})`);
+  const pins = ytDlpPins(repoRoot, target);
   const fetches = declaredFor(join(repoRoot, "plugins", "moss"), target).filter((u) => u.base === "").flatMap((u) => u.fetches);
-  const pending = pendingFetches(repoRoot, target);
-  const want = pinnedVersions([...fetches, ...pending].map((f) => f.url));
-  say(`pinned: yt-dlp ${want.ytDlp ?? "?"} (pending), deno ${want.deno ?? "?"}`);
+  const want = pinnedVersions(fetches.map((f) => f.url));
+  say(`pinned: yt-dlp ${want.ytDlp ?? "?"}, deno ${want.deno ?? "?"}`);
+  problems.push(...stagedYtDlpProblems(treeRoot, pins, built.ytDlp, (l) => say(l)));
   let total = 0;
-  for (const folder of ["deno", "ffmpeg"]) {
+  for (const folder of ["yt-dlp", "deno", "ffmpeg"]) {
     const n = folderBytes(join(treeRoot, "bin", folder));
     total += n;
     say(`size bin/${folder}: ${n} bytes (${mib(n)}) unpacked, in the built tree`);
   }
-  say(`size of what the installer carries under bin/: ${total} bytes (${mib(total)}) unpacked`);
-  // The copy: the built tree's bin/ and yt-dlp fetched into it from the pending pins.
-  let copy: Awaited<ReturnType<typeof composeTree>>;
-  try {
-    copy = await composeTree(treeRoot, pending);
-  } catch (e) {
-    console.error(`helper-check: FAIL: yt-dlp could not be fetched from its pins into the copy: ${e instanceof Error ? e.message : String(e)}`);
-    return 1;
+  say(`size of what the installer carries under bin/: ${total} bytes (${mib(total)}) unpacked, with yt-dlp in it`);
+  problems.push(...versionProblems({ ytDlp: built.ytDlp, jsRuntime: built.jsRuntime, ffmpegDir: built.ffmpegDir }, platform, run, want, (l) => say(l)));
+  // For the licence review: what yt-dlp's single file bundles, beside what its licence text covers (information; not on Windows).
+  const lic = join(treeRoot, "licenses", "yt-dlp", "THIRD_PARTY_LICENSES.txt");
+  if (platform !== "win32" && existsSync(lic)) {
+    const r = spawnSync("bash", [join(repoRoot, "scripts", "release", "yt-dlp-contents.sh"), built.ytDlp, lic], { encoding: "utf8", timeout: 600_000, maxBuffer: 64 * 1024 * 1024 });
+    console.log(`${r.stdout ?? ""}${r.stderr ?? ""}`);
   }
+  // yt-dlp resolves a fake: the built tree's own file, against a tiny media file served here on 127.0.0.1.
+  const fake = serveFake();
   try {
-    const ytBytes = folderBytes(join(copy.tree, "bin", "yt-dlp"));
-    say(`yt-dlp fetched from its pins into a copy of the built tree: ${ytBytes} bytes (${mib(ytBytes)}) unpacked; it would add that to the installer if staged`);
-    const p = helperPaths(copy.tree, platform);
-    problems.push(...versionProblems({ ytDlp: p.ytDlp, jsRuntime: p.jsRuntime, ffmpegDir: p.ffmpegDir }, platform, run, want, (l) => say(l)));
-    // For the licence review: what yt-dlp's single file bundles, beside what its licence text covers (information; not on Windows; before the copy is signed again, which appends to the file).
-    const lic = join(copy.tree, "licenses", "yt-dlp", "THIRD_PARTY_LICENSES.txt");
-    if (platform !== "win32" && existsSync(lic)) {
-      const r = spawnSync("bash", [join(repoRoot, "scripts", "release", "yt-dlp-contents.sh"), p.ytDlp, lic], { encoding: "utf8", timeout: 600_000, maxBuffer: 64 * 1024 * 1024 });
-      console.log(`${r.stdout ?? ""}${r.stderr ?? ""}`);
-    }
+    const row = await fakeRow("the built tree", platform, built.ytDlp, fake, runAsync);
+    console.log(`helper-check: ${row.line}`);
+    problems.push(...row.problems);
     if (platform === "darwin") {
-      const team = declaredExecutables(join(repoRoot, "plugins"), "darwin-arm64").find((e) => e.file === "moss/bin/deno/deno")?.publisher;
-      problems.push(...denoProblems(treeRoot, run, team, (l) => say(l)));
-      const executables = [...declaredExecutables(join(repoRoot, "plugins"), "darwin-arm64").filter((e) => e.file.startsWith("moss/bin/")), ...pendingExecutables(pending)];
-      problems.push(...resignedProblems(copy.work, executables, run, (l) => say(l)));
-      const fence = await webPluginFence(copy.tree);
+      // The signing rows and the fence rows run on a copy of the built tree's bin/ (signed again, ad hoc, as the release signs it).
+      let copy: Awaited<ReturnType<typeof composeTree>>;
       try {
-        problems.push(...startedProblems(copy.tree, platform, run, want, fence.run, (l) => say(l)));
+        copy = await composeTree(treeRoot);
+      } catch (e) {
+        console.error(`helper-check: FAIL: the built tree could not be copied: ${e instanceof Error ? e.message : String(e)}`);
+        return 1;
+      }
+      try {
+        const p = helperPaths(copy.tree, platform);
+        const team = declaredExecutables(join(repoRoot, "plugins"), "darwin-arm64").find((e) => e.file === "moss/bin/deno/deno")?.publisher;
+        problems.push(...denoProblems(treeRoot, run, team, (l) => say(l)));
+        const executables = declaredExecutables(join(repoRoot, "plugins"), "darwin-arm64").filter((e) => e.file.startsWith("moss/bin/"));
+        problems.push(...resignedProblems(copy.work, executables, run, (l) => say(l)));
+        const fence = await webPluginFence(copy.tree);
+        try {
+          problems.push(...startedProblems(copy.tree, platform, run, want, fence.run, (l) => say(l)));
+          const fenced = await fakeRow("under the web plugin's fence", platform, p.ytDlp, fake, (cmd) => { const f = fence.run(cmd); return runAsync(f.cmd, f.env); }, undefined, true);
+          console.log(`helper-check: ${fenced.line}`);
+          problems.push(...fenced.problems);
+        } finally {
+          fence.done();
+        }
       } finally {
-        fence.done();
+        copy.done();
       }
     }
   } finally {
-    copy.done();
+    fake.stop();
   }
   for (const problem of problems) console.error(`helper-check: FAIL: ${problem}`);
   say(problems.length === 0 ? "all rows passed" : `${problems.length} row(s) failed`);

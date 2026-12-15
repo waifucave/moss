@@ -701,9 +701,9 @@ jobs:
           version=$(bun -e 'console.log(require("./apps/desktop/package.json").version)')
           bun scripts/release/check-plugins-tarball.ts "$(ls apps/desktop/out/dist/moss-core-"$version"-linux-*)" "$(ls apps/desktop/out/dist/moss-plugins-"$version"-linux-*.tar.gz)"
 
-      # The media helpers staged at MOSS's tree top (plugins/moss/bin/: deno, ffmpeg, ffprobe) are in the unpacked app this package
-      # holds and yt-dlp is not (its pins wait in scripts/release/yt-dlp-pending.json); with yt-dlp fetched from them into a copy,
-      # each starts on this architecture and answers its pinned version, and the sizes are printed.
+      # The media helpers staged at MOSS's tree top (plugins/moss/bin/: yt-dlp, deno, ffmpeg, ffprobe) are in the unpacked app this
+      # package holds, yt-dlp byte for byte its pinned file with its licence texts; each starts on this architecture and answers its
+      # pinned version, yt-dlp resolves a fake media file served on 127.0.0.1, and the sizes are printed.
       - name: The media helpers in the built tree start and answer their versions
         run: |
           dir=apps/desktop/out/dist/linux-unpacked
@@ -1092,12 +1092,12 @@ jobs:
           version=$(bun -e 'console.log(require("./apps/desktop/package.json").version)')
           bun scripts/release/check-plugins-tarball.ts "$(ls apps/desktop/out/dist/moss-core-"$version"-*)" "$(ls apps/desktop/out/dist/moss-plugins-"$version"-*.tar.gz)"
 
-      # The media helpers staged at MOSS's tree top (plugins/moss/bin/: deno, ffmpeg, ffprobe) are in the built app and yt-dlp is NOT
-      # (its pins wait in scripts/release/yt-dlp-pending.json until the owner rules); yt-dlp is fetched from those pins into a copy of
-      # the built tree, where every helper starts and answers its pinned version, and the sizes are printed; on macOS also deno's
-      # publisher signature and the re-signing of every other Mach-O (scripts/release/helper-programs-check.ts). The build is unsigned: the signing rows
+      # The media helpers staged at MOSS's tree top (plugins/moss/bin/: yt-dlp, deno, ffmpeg, ffprobe) are in the built app, yt-dlp byte
+      # for byte its pinned file with its licence texts; every helper starts and answers its pinned version, yt-dlp resolves a fake media
+      # file served on 127.0.0.1, and the sizes are printed; on macOS also deno's publisher signature, the re-signing of every other
+      # Mach-O (scripts/release/helper-programs-check.ts) and which library yt-dlp's bundled `readline` links. The build is unsigned: the signing rows
       # run on a copy, ad hoc, with the entitlements moss.build.json declares; the copy's programs are started unfenced and
-      # under the web plugin's real fence (a build of a real fence: CI only), and yt-dlp's start cost is printed.
+      # under the web plugin's real fence (a build of a real fence: CI only), yt-dlp resolves the fake under it too, and yt-dlp's start cost is printed.
       - name: The media helpers in the built tree start and answer their versions (and, on macOS, their signing)
         shell: bash
         run: |

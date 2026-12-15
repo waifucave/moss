@@ -63,11 +63,10 @@ a folder of its own; the host builds the paths; there is no run-time path field;
 `bin/yt-dlp/yt-dlp_macos` on macOS (the single-file build; it unpacks its own Python libraries into the process's temp folder when it starts) and `bin/yt-dlp/yt-dlp` elsewhere, deno at `bin/deno/deno`, and
 `bin/ffmpeg/` holding `ffmpeg` and `ffprobe` (moss-ffmpeg's flat archive). The sign-in child runs the same yt-dlp
 outside its sandbox (`staged:`), where the engine checks every file of its folder against the build's digests at each
-start. The release stages deno and ffmpeg for every installer and package (`plugins/moss/moss.build.json`, read by `scripts/release/plugin-staging.ts`: each program a
-pinned, SHA-256-checked download per target, deno's macOS signature kept as its publisher made it). **yt-dlp is not staged yet**: its pins wait in
-`scripts/release/yt-dlp-pending.json` until the owner rules how its source is made available (THIRD-PARTY.md, "yt-dlp"), so no installer carries it, and
-`scripts/release/helper-programs-check.ts` runs every row for it on a copy of the built tree into which it fetches yt-dlp from those pins. Until a build carries
-all four programs, `programs()` answers `undefined` (a source checkout has no `bin/` either: it is never committed), and WebFetch says plainly that the
+start. The release stages yt-dlp, deno and ffmpeg for every installer and package (`plugins/moss/moss.build.json`, read by `scripts/release/plugin-staging.ts`: each program a
+pinned, SHA-256-checked download per target, deno's macOS signature kept as its publisher made it; yt-dlp is GPLv3+ as a whole, so its source is pointed to
+beside the download, in the release page's "Source of bundled programs" and in THIRD-PARTY.md). `scripts/release/helper-programs-check.ts` runs every row on the built tree.
+A build that carries all four programs answers `programs()` with their paths; a source checkout has no `bin/` (it is never committed), so there `programs()` answers `undefined`, and WebFetch says plainly that the
 video tools aren't installed in this build yet and falls back to the page path. A test
 can hand it paths (`setProgramsForTest`). Each helper is a separate program started by command line; none is linked
 into MOSS. `THIRD-PARTY.md` says what each is licensed under.

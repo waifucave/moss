@@ -194,12 +194,29 @@ export function signFeeds(plan: ReleasePlan, read: (dir: string, name: string) =
   });
 }
 
+/** The release page's fixed section next to the download: where the source of each program MOSS bundles is, for the GPL's sake (yt-dlp) and as a courtesy
+ *  (deno, ffmpeg). The versions are the ones plugins/moss/moss.build.json pins (a test holds them together). */
+export const BUNDLED_SOURCES = { ytDlp: "2026.12.06", deno: "2.9.9", ffmpeg: "v9.1-moss.1" } as const;
+export function sourceOfBundledPrograms(version: string): string {
+  const doc = `https://github.com/waifucave/moss/blob/v${version}/plugins/moss/plugins/web/src/extract/THIRD-PARTY.md`;
+  return [
+    "## Source of bundled programs",
+    "",
+    `- yt-dlp ${BUNDLED_SOURCES.ytDlp}: source https://github.com/yt-dlp/yt-dlp/tree/${BUNDLED_SOURCES.ytDlp}, release https://github.com/yt-dlp/yt-dlp/releases/tag/${BUNDLED_SOURCES.ytDlp}. The standalone builds are GPLv3+ as a whole; the GPL text is in the app (licenses/GPL-3.0.txt). yt-dlp is a separate program that MOSS starts by command line; MOSS's own licence is unchanged. Each library packed into it, with its licence and source page, is named in ${doc}`,
+    `- deno ${BUNDLED_SOURCES.deno} (MIT): source https://github.com/denoland/deno/tree/v${BUNDLED_SOURCES.deno}; its crates' and V8's notices are in the app (licenses/deno-notices.txt).`,
+    `- ffmpeg and ffprobe, moss-ffmpeg ${BUNDLED_SOURCES.ffmpeg} (LGPL-2.1-or-later): source and build files https://github.com/waifucave/moss-ffmpeg/releases/tag/${BUNDLED_SOURCES.ffmpeg}.`,
+  ].join("\n");
+}
+
+/** The release's notes: its name line, then the section above. */
+export const releaseNotes = (version: string, channel: string): string => `MOSS ${version}${channel === "beta" ? " (beta)" : ""}.\n\n${sourceOfBundledPrograms(version)}\n`;
+
 /** `gh release create` for the plan: tagged at the builds' commit, a draft, a pre-release on beta, never marked latest
  *  until the owner publishes. */
 export function draftReleaseArgs(plan: ReleasePlan, repo: string): string[] {
   if (plan.commit === undefined) throw new Error("the plan has no commit to tag");
   return ["gh", "release", "create", `v${plan.version}`, "--repo", repo, "--target", plan.commit, "--draft", ...(plan.channel === "beta" ? ["--prerelease"] : []),
-    "--title", `MOSS ${plan.version}`, "--notes", `MOSS ${plan.version}${plan.channel === "beta" ? " (beta)" : ""}.`,
+    "--title", `MOSS ${plan.version}`, "--notes", releaseNotes(plan.version, plan.channel),
     ...plan.assets.map((a) => join(a.dir, a.name))];
 }
 
@@ -332,7 +349,7 @@ export function planListing(plan: ReleasePlan): string[] {
  * (`--create-draft`); the rest are the owner's steps, each named with the command or the place, so a dry run shows the whole release.
  */
 /** The full release's notes once a beta is promoted: no "(beta)". */
-export const promotedNotes = (version: string): string => `MOSS ${version}.`;
+export const promotedNotes = (version: string): string => releaseNotes(version, "latest");
 
 /** What the owner does next for the apt and dnf repositories after `--promote` (this script touches no repository): the beta tree is the
  *  release run's own `moss-linux-repo-beta`, which the owner already has. */

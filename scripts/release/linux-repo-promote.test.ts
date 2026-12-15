@@ -113,7 +113,8 @@ describe("what publish.ts --promote tells the owner", () => {
     expect(steps).toContain("--version 1.2.3");
     expect(steps).toContain("linux-repo.ts sign --dir");
     expect(steps).toContain("linux-repo.ts upload --dir");
-    expect(promotedNotes("1.2.3")).toBe("MOSS 1.2.3.");
+    expect(promotedNotes("1.2.3").startsWith("MOSS 1.2.3.\n")).toBe(true);
     expect(promotedNotes("1.2.3")).not.toContain("beta");
+    expect(promotedNotes("1.2.3")).toContain("## Source of bundled programs");
   });
 });

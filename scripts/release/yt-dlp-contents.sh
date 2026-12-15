@@ -23,4 +23,49 @@ echo "--- Python packages in it (.dist-info)"
 grep -oE '[A-Za-z0-9_.+-]+\.dist-info' "$list" | sort -u | sed -n 1,200p
 echo "--- components THIRD_PARTY_LICENSES.txt covers (name | licence)"
 awk '/^-{20,}$/{n++; next} {if(n%2==1 && $0 ~ / \| /) print}' "$lic" | sort -u
+# macOS only: which library the bundled `readline` module links, Apple's libedit or GNU Readline (the licence credits depend on it). The module's
+# file is read out of the PyInstaller archive (its own reader, from the pip install above) into a throwaway folder and judged from its load
+# commands (`otool -L`) and, if the library is linked statically, from the version strings in it.
+if [ "$(uname)" = Darwin ]; then
+  echo "--- readline in the macOS build"
+  "$venv/bin/python" - "$bin" <<'PY'
+import os, re, subprocess, sys, tempfile
+try:
+    from PyInstaller.archive.readers import CArchiveReader
+    reader = CArchiveReader(sys.argv[1])
+    names = list(reader.toc.keys())
+    cands = [n for n in names if re.search(r"readline", n, re.I) or re.search(r"(^|/)lib(edit|readline)[^/]*$", n, re.I)]
+    print("archive entries naming readline or libedit:", cands or "(none)")
+    mods = [n for n in cands if re.search(r"readline[^/]*\.(so|dylib)$", n)]
+    if not mods:
+        print("yt-dlp macOS readline links: <other> (evidence: no readline extension module in the archive; entries: %s)" % (cands or "none"))
+        sys.exit(0)
+    out = tempfile.mkdtemp()
+    path = os.path.join(out, "readline.so")
+    with open(path, "wb") as f:
+        f.write(reader.extract(mods[0]))
+    otool = subprocess.run(["otool", "-L", path], capture_output=True, text=True).stdout
+    print(otool.strip())
+    deps = [l.split()[0] for l in otool.splitlines()[1:] if l.strip()]
+    data = open(path, "rb").read()
+    strings = {k: bool(re.search(k.encode(), data)) for k in ("GNU Readline", "EditLine", "libedit", "libreadline")}
+    print("strings in the module:", strings)
+    dyn = [d for d in deps if re.search(r"libedit|libreadline", d)]
+    if any("libedit" in d for d in dyn):
+        verdict = "libedit"
+    elif any("libreadline" in d for d in dyn):
+        verdict = "GNU Readline"
+    elif strings["GNU Readline"] and not strings["EditLine"]:
+        verdict = "GNU Readline"
+    elif strings["EditLine"] or strings["libedit"]:
+        verdict = "libedit"
+    else:
+        verdict = "<other>"
+    print("yt-dlp macOS readline links: %s (evidence: %s; dependencies %s; strings %s)" % (verdict, mods[0], dyn or deps, [k for k, v in strings.items() if v] or "none"))
+except SystemExit:
+    raise
+except Exception as e:
+    print("yt-dlp macOS readline links: <other> (evidence: could not be read: %s: %s)" % (type(e).__name__, e))
+PY
+fi
 rm -rf "$list" "$venv"

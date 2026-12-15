@@ -6,28 +6,37 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { declaredFor } from "./plugin-staging";
-import { composeTree, denoProblems, fetchModeRefusal, folderBytes, median, packagedDeno, pendingExecutables, pendingFetches, pinnedVersions, startCost, startedProblems, versionProblems, type Run } from "./helper-programs-check";
+import { declaredExecutables } from "./plugin-signing";
+import { BUNDLED_SOURCES, releaseNotes, sourceOfBundledPrograms } from "./publish";
+import { composeTree, denoProblems, fetchModeRefusal, folderBytes, fakeArgs, fakeRow, median, packagedDeno, parseFakeLine, pinnedVersions, serveFake, sha256File, stagedYtDlpProblems, startCost, startedProblems, versionProblems, ytDlpPins, type Run } from "./helper-programs-check";
 import { helperPaths } from "../../plugins/moss/plugins/web/src/extract/programs";
 
 // MOSS's tree top only: the child plugins' own build files (opensky's runtime) are not the helpers'.
 const top = (t: Parameters<typeof declaredFor>[1]) => declaredFor(resolve(import.meta.dir, "..", "..", "plugins", "moss"), t).filter((u) => u.base === "");
 
 describe("the build file's pins, as the check reads them", () => {
-  test("plugins/moss/moss.build.json stages deno and ffmpeg for every target, each in its own folder under bin/, and yt-dlp not at all", () => {
+  test("plugins/moss/moss.build.json stages yt-dlp, deno and ffmpeg for every target, each in its own folder under bin/, with yt-dlp's licence texts for all", () => {
     const into = (t: Parameters<typeof declaredFor>[1]) => top(t).flatMap((u) => u.fetches.map((f) => `${u.base}${f.into}`));
-    for (const t of ["darwin-arm64", "linux-x64", "linux-arm64", "windows-x64"] as const) expect(into(t)).toEqual(["bin/deno", "bin/ffmpeg"]);
+    for (const t of ["darwin-arm64", "linux-x64", "linux-arm64", "windows-x64"] as const) expect(into(t)).toEqual(["licenses/yt-dlp", "licenses/pyinstaller", "bin/deno", "bin/ffmpeg", "bin/yt-dlp"]);
   });
 
-  test("yt-dlp's pins wait in scripts/release/yt-dlp-pending.json: the same four targets, its licence texts for all, and the macOS entitlement", () => {
+  test("yt-dlp's pins: the same four targets, its licence texts, and the macOS entitlement on that file only", () => {
     const root = resolve(import.meta.dir, "..", "..");
-    const names = (t: Parameters<typeof pendingFetches>[1]) => pendingFetches(root, t).map((d) => `${d.into}/${d.name}`);
+    const names = (t: Parameters<typeof ytDlpPins>[1]) => top(t).flatMap((u) => u.fetches).filter((d) => d.into.startsWith("licenses/") || d.into === "bin/yt-dlp").map((d) => `${d.into}/${d.name}`);
     expect(names("darwin-arm64")).toEqual(["licenses/yt-dlp/THIRD_PARTY_LICENSES.txt", "licenses/pyinstaller/COPYING.txt", "bin/yt-dlp/yt-dlp_macos"]);
     expect(names("linux-x64")).toEqual(["licenses/yt-dlp/THIRD_PARTY_LICENSES.txt", "licenses/pyinstaller/COPYING.txt", "bin/yt-dlp/yt-dlp"]);
     expect(names("linux-arm64").at(-1)).toBe("bin/yt-dlp/yt-dlp");
     expect(names("windows-x64").at(-1)).toBe("bin/yt-dlp/yt-dlp.exe");
-    expect(pendingExecutables(pendingFetches(root, "darwin-arm64"))).toEqual([{ file: "moss/bin/yt-dlp/yt-dlp_macos", entitlements: ["com.apple.security.cs.disable-library-validation"] }]);
-    // Every pin is a pinned release's asset: yt-dlp's tag, the PyInstaller tag its build list names.
-    expect(pinnedVersions(pendingFetches(root, "linux-x64").map((d) => d.url)).ytDlp).toBe("2026.12.06");
+    const execs = declaredExecutables(resolve(root, "plugins"), "darwin-arm64").filter((e) => e.file.includes("yt-dlp"));
+    expect(execs).toEqual([{ file: "moss/bin/yt-dlp/yt-dlp_macos", entitlements: ["com.apple.security.cs.disable-library-validation"] }]);
+    expect(ytDlpPins(root, "linux-x64").licences.map((l) => l.into)).toEqual(["licenses/yt-dlp", "licenses/pyinstaller"]);
+    expect(pinnedVersions(top("linux-x64").flatMap((u) => u.fetches.map((f) => f.url))).ytDlp).toBe("2026.12.06");
+    // The old pending file is gone: nothing reads a second place for the pins.
+    expect(existsSync(resolve(root, "scripts", "release", "yt-dlp-pending.json"))).toBe(false);
+    // The licence folders are fetched, never committed.
+    const ignore = readFileSync(resolve(root, "plugins", "moss", ".gitignore"), "utf8").split("\n");
+    expect(ignore).toContain("/licenses/yt-dlp/");
+    expect(ignore).toContain("/licenses/pyinstaller/");
   });
 
   test("composeTree copies the built tree's bin/ and fetches the pins into the copy as the staging does, checking each digest", async () => {
@@ -61,8 +70,8 @@ describe("the build file's pins, as the check reads them", () => {
 
   test("the pinned yt-dlp and deno releases come from the URLs", () => {
     const urls = top("linux-x64").flatMap((u) => u.fetches.map((f) => f.url));
-    expect(pinnedVersions(urls)).toEqual({ deno: "2.9.9" });
-    expect(pinnedVersions([...urls, "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp_linux"])).toEqual({ ytDlp: "2026.12.06", deno: "2.9.9" });
+    expect(pinnedVersions(urls)).toEqual({ ytDlp: "2026.12.06", deno: "2.9.9" });
+    expect(pinnedVersions(["https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp_linux"])).toEqual({ ytDlp: "2026.12.06" });
     expect(pinnedVersions([])).toEqual({});
   });
 });
@@ -200,5 +209,102 @@ describe("the start cost and the started rows", () => {
     expect(lines.some((l) => l.startsWith("start cost of yt-dlp --version, under the fence"))).toBe(true);
     const refused = startedProblems("/t/moss", "darwin", (cmd) => (cmd[0] === "/fenced" ? { status: 1, out: "sandbox-exec: deny file-map-executable /tmp/_MEI1/libpython.dylib\n" } : answer(cmd)), {}, (cmd) => ({ cmd: ["/fenced", ...cmd], env: {} }), () => {});
     expect(refused[0]).toBe(`yt-dlp --version under the web plugin's fence exits 1; its output, verbatim: sandbox-exec: deny file-map-executable /tmp/_MEI1/libpython.dylib`);
+  });
+});
+
+describe("the staged yt-dlp in a built tree", () => {
+  const tree = (bytes: string | undefined) => {
+    const root = mkdtempSync(join(tmpdir(), "moss-staged-yt-"));
+    mkdirSync(join(root, "bin", "yt-dlp"), { recursive: true });
+    mkdirSync(join(root, "licenses", "yt-dlp"), { recursive: true });
+    if (bytes !== undefined) writeFileSync(join(root, "bin", "yt-dlp", "yt-dlp"), bytes);
+    writeFileSync(join(root, "licenses", "yt-dlp", "THIRD_PARTY_LICENSES.txt"), "third party");
+    return root;
+  };
+  const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+  const decl = (into: string, name: string, content: string) => ({ url: "https://example.invalid/x", sha256: sha(content), into, format: "file" as const, name });
+
+  test("the pinned file and licence texts are there with their pinned digests; the licence folder's missing files and a changed file are each named", () => {
+    const root = tree("yt-dlp bytes");
+    try {
+      const pins = { program: decl("bin/yt-dlp", "yt-dlp", "yt-dlp bytes"), licences: [decl("licenses/yt-dlp", "THIRD_PARTY_LICENSES.txt", "third party")] };
+      const lines: string[] = [];
+      const problems = stagedYtDlpProblems(root, pins, join(root, "bin", "yt-dlp", "yt-dlp"), (l) => lines.push(l));
+      expect(problems).toEqual(["the built tree carries no licenses/GPL-3.0.txt"]);
+      expect(lines[0]).toContain(`sha256 ${sha("yt-dlp bytes")} = the pinned one`);
+      expect(stagedYtDlpProblems(root, { ...pins, program: decl("bin/yt-dlp", "yt-dlp", "other") }, join(root, "bin", "yt-dlp", "yt-dlp"), () => {})[0]).toContain("not the pinned");
+      expect(stagedYtDlpProblems(root, pins, join(root, "bin", "yt-dlp", "gone"), () => {})[0]).toBe("the built tree carries no bin/yt-dlp/gone");
+      expect(sha256File(join(root, "bin", "yt-dlp", "yt-dlp"))).toBe(sha("yt-dlp bytes"));
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  test("the committed GPL-3.0 text is the licence's text", () => {
+    const text = readFileSync(resolve(import.meta.dir, "..", "..", "plugins", "moss", "licenses", "GPL-3.0.txt"), "utf8");
+    expect(text).toContain("GNU GENERAL PUBLIC LICENSE");
+    expect(text).toContain("Version 3, 29 June 2007");
+  });
+});
+
+describe("yt-dlp resolves a fake", () => {
+  test("the printed line is read into title, extension and size; no line is no fields", () => {
+    expect(parseFakeLine("[generic] x\nMOSSFAKE:clip|mp4|2048\n")).toEqual({ title: "clip", ext: "mp4", filesize: "2048" });
+    expect(parseFakeLine("nothing")).toBeUndefined();
+    const args = fakeArgs("http://127.0.0.1:1/clip.mp4");
+    expect(args).toContain("--simulate");
+    expect(args.at(-1)).toBe("http://127.0.0.1:1/clip.mp4");
+  });
+
+  test("a resolved fake is one ROW line with the fields and the time; a wrong field or a refusal is a problem with the program's own words", async () => {
+    let t = 0;
+    const now = () => t;
+    const ok = async () => { t += 250; return { status: 0, out: "MOSSFAKE:clip|mp4|NA\n" }; };
+    const good = await fakeRow("the built tree", "linux", "/t/yt-dlp", { url: "http://127.0.0.1:1/clip.mp4", bytes: 2048 }, ok, now);
+    expect(good).toEqual({ line: "ROW yt-dlp resolves a fake (linux, the built tree): title=clip ext=mp4 filesize=NA (served 2048) in 250 ms", problems: [] });
+    const odd = await fakeRow("the built tree", "linux", "/t/yt-dlp", { url: "u", bytes: 1 }, async () => ({ status: 0, out: "MOSSFAKE:x|webm|NA\n" }), now);
+    expect(odd.problems.length).toBe(2);
+    const refused = await fakeRow("under the web plugin's fence", "darwin", "/t/yt-dlp", { url: "u", bytes: 1 }, async () => ({ status: 1, out: "ERROR: Unable to connect: Operation not permitted\n" }), now);
+    const reported = await fakeRow("under the web plugin's fence", "darwin", "/t/yt-dlp", { url: "u", bytes: 1 }, async () => ({ status: 1, out: "ERROR: Operation not permitted\n" }), now, true);
+    expect(reported).toEqual({ line: "ROW yt-dlp resolves a fake (darwin, under the web plugin's fence): REFUSED, exit 1 in 0 ms; its output, verbatim: ERROR: Operation not permitted", problems: [] });
+    const otherExit = await fakeRow("under the web plugin's fence", "darwin", "/t/yt-dlp", { url: "u", bytes: 1 }, async () => ({ status: 2, out: "ERROR: HTTP Error 500\n" }), now, true);
+    expect(otherExit.problems).toEqual(["yt-dlp resolves a fake (under the web plugin's fence) exits 2 without the fields; its output, verbatim: ERROR: HTTP Error 500"]);
+    const noFields = await fakeRow("under the web plugin's fence", "darwin", "/t/yt-dlp", { url: "u", bytes: 1 }, async () => ({ status: 0, out: "nothing printed\n" }), now, true);
+    expect(noFields.problems.length).toBe(1);
+    expect(refused.problems).toEqual(["yt-dlp resolves a fake (under the web plugin's fence) exits 1 without the fields; its output, verbatim: ERROR: Unable to connect: Operation not permitted"]);
+  });
+
+  test("the served fake answers GET and HEAD as a video of the stated size on 127.0.0.1", async () => {
+    const fake = serveFake();
+    try {
+      expect(fake.url.startsWith("http://127.0.0.1:")).toBe(true);
+      const head = await fetch(fake.url, { method: "HEAD" });
+      expect([head.status, head.headers.get("content-type"), head.headers.get("content-length")]).toEqual([200, "video/mp4", String(fake.bytes)]);
+      expect((await (await fetch(fake.url)).arrayBuffer()).byteLength).toBe(fake.bytes);
+    } finally { fake.stop(); }
+  });
+});
+
+describe("the release page's Source of bundled programs", () => {
+  test("it names each bundled program's version as moss.build.json pins it, with its source link, the GPL note and the credits file", () => {
+    const urls = top("linux-x64").flatMap((u) => u.fetches.map((f) => f.url));
+    const pinned = pinnedVersions(urls);
+    expect(pinned.ytDlp).toBe(BUNDLED_SOURCES.ytDlp);
+    expect(pinned.deno).toBe(BUNDLED_SOURCES.deno);
+    expect(urls.some((u) => u.includes(`/moss-ffmpeg/releases/download/${BUNDLED_SOURCES.ffmpeg}/`))).toBe(true);
+    const text = sourceOfBundledPrograms("1.2.3");
+    expect(text).toContain("## Source of bundled programs");
+    expect(text).toContain("https://github.com/yt-dlp/yt-dlp/tree/2026.12.06");
+    expect(text).toContain("GPLv3+");
+    expect(text).toContain("separate program that MOSS starts by command line");
+    expect(text).toContain("https://github.com/waifucave/moss/blob/v1.2.3/plugins/moss/plugins/web/src/extract/THIRD-PARTY.md");
+    expect(text).toContain("https://github.com/denoland/deno/tree/v2.9.9");
+    expect(text).toContain("https://github.com/waifucave/moss-ffmpeg/releases/tag/v9.1-moss.1");
+    // The credits file it points to is there.
+    expect(existsSync(resolve(import.meta.dir, "..", "..", "plugins", "moss", "plugins", "web", "src", "extract", "THIRD-PARTY.md"))).toBe(true);
+  });
+
+  test("the draft's notes and the promoted release's both carry it; only the draft of a beta says (beta)", () => {
+    expect(releaseNotes("1.2.3", "beta").startsWith("MOSS 1.2.3 (beta).\n")).toBe(true);
+    expect(releaseNotes("1.2.3", "latest").startsWith("MOSS 1.2.3.\n")).toBe(true);
+    for (const c of ["beta", "latest"]) expect(releaseNotes("1.2.3", c)).toContain("## Source of bundled programs");
   });
 });

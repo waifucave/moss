@@ -106,6 +106,18 @@ describe("the helper seam", () => {
     }
   });
 
+  test("a tree staged as the installer stages it (all four programs on disk) is answered, so WebFetch's 'not installed' line does not show for it", async () => {
+    const root = mkdtempSync(join(tmpdir(), "web-staged-tree-"));
+    try {
+      for (const f of helperPaths(root, process.platform).files) { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, "x"); }
+      const found = stagedPrograms(root);
+      expect(found).toBeDefined();
+      const t = webTools({ fetch: async () => page("<p>just text</p>"), search: noSearch, tmpDir: () => tmp, freeBytes: async () => 100 * GiB, video: { programs: () => stagedPrograms(root), env: {} } });
+      const r = await t.call("WebFetch", { url: "https://blog.example/post" }, plain);
+      expect(textOf(r)).not.toContain("aren't installed");
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
   test("with no helpers a video address falls back to the page and says the tools aren't installed", async () => {
     const { t, fetched } = tools({}, { [YT]: () => page("<p>watch this</p>") }, {}, false);
     const r = await t.call("WebFetch", { url: YT }, plain);

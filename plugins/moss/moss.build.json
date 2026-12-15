@@ -1,7 +1,23 @@
 {
-  "$comment": "What the release stages for MOSS's whole tree, at its top (plugins/moss/bin/, one folder per helper; scripts/release/plugin-staging.ts): the programs the web plugin's video tools run (plugins/moss/plugins/web/src/extract/programs.ts says where each is looked for; THIRD-PARTY.md there says what each is licensed under; licenses/deno-notices.txt is committed, made by .github/workflows/deno-notices.yml). yt-dlp is NOT staged yet: its pins wait in scripts/release/yt-dlp-pending.json, which only CI's check reads. Read only by the release and build scripts, never by the engine.",
+  "$comment": "What the release stages for MOSS's whole tree, at its top (plugins/moss/bin/, one folder per helper; scripts/release/plugin-staging.ts): the programs the web plugin's video tools run (plugins/moss/plugins/web/src/extract/programs.ts says where each is looked for; THIRD-PARTY.md there says what each is licensed under; licenses/deno-notices.txt is committed, made by .github/workflows/deno-notices.yml). yt-dlp 2026.12.06 is staged beside them (a single PyInstaller file per system, GPLv3+ as a whole; its source and each packed library's are pointed to in plugins/moss/plugins/web/src/extract/THIRD-PARTY.md and in the release page's \"Source of bundled programs\"; its licence texts land in licenses/yt-dlp/ and licenses/pyinstaller/). Read only by the release and build scripts, never by the engine.",
   "build": 1,
   "fetch": {
+    "all": [
+      {
+        "url": "https://raw.githubusercontent.com/yt-dlp/yt-dlp/2026.12.06/THIRD_PARTY_LICENSES.txt",
+        "sha256": "510233b06ab5222b087d3384ac82ee3f369fde9991fb71e08175d88b72383584",
+        "into": "licenses/yt-dlp",
+        "format": "file",
+        "name": "THIRD_PARTY_LICENSES.txt"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/pyinstaller/pyinstaller/v6.22.3/COPYING.txt",
+        "sha256": "0598064c7d2718e38d7914a7d08343b2fa008e3bea9ebba2aa7a6ffa5900dd64",
+        "into": "licenses/pyinstaller",
+        "format": "file",
+        "name": "COPYING.txt"
+      }
+    ],
     "darwin-arm64": [
       {
         "url": "https://github.com/denoland/deno/releases/download/v2.9.9/deno-aarch64-apple-darwin.zip",
@@ -26,6 +42,20 @@
           "ffmpeg": {},
           "ffprobe": {}
         }
+      },
+      {
+        "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp_macos",
+        "sha256": "4cc85940e10e5d7f8705d1461dba87fda6d9f703fc3ea3de978349c4492c1417",
+        "into": "bin/yt-dlp",
+        "format": "file",
+        "name": "yt-dlp_macos",
+        "executables": {
+          "yt-dlp_macos": {
+            "entitlements": [
+              "com.apple.security.cs.disable-library-validation"
+            ]
+          }
+        }
       }
     ],
     "linux-x64": [
@@ -48,6 +78,16 @@
         "executables": {
           "ffmpeg": {},
           "ffprobe": {}
+        }
+      },
+      {
+        "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp_linux",
+        "sha256": "babeaad74de6d6457ea026b3934fff8de57e0d65a353d93895957af07c427046",
+        "into": "bin/yt-dlp",
+        "format": "file",
+        "name": "yt-dlp",
+        "executables": {
+          "yt-dlp": {}
         }
       }
     ],
@@ -72,6 +112,16 @@
           "ffmpeg": {},
           "ffprobe": {}
         }
+      },
+      {
+        "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp_linux_aarch64",
+        "sha256": "08f4e51c5b8ed97db1a9ee4b0a30d4865472223f8ebb8684dc343f726e2cac31",
+        "into": "bin/yt-dlp",
+        "format": "file",
+        "name": "yt-dlp",
+        "executables": {
+          "yt-dlp": {}
+        }
       }
     ],
     "windows-x64": [
@@ -88,6 +138,13 @@
         "into": "bin/ffmpeg",
         "format": "tar.gz",
         "strip": 0
+      },
+      {
+        "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp.exe",
+        "sha256": "ac8abef21e2c2a6a341cff7969b05497aad40390b22beb5ab1bd1cdcf8792df5",
+        "into": "bin/yt-dlp",
+        "format": "file",
+        "name": "yt-dlp.exe"
       }
     ]
   }
