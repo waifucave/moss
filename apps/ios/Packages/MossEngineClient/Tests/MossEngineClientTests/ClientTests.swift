@@ -221,10 +221,15 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         if createTimesOut { throw LinkError.timeout("no answer") }
         throw notOffered()
     }
-    func sessions() async throws -> [SessionRow] { [] }
+    func sessions() async throws -> [SessionRow] { lock.withLock { sessionRows } }
     func history(session: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage { LinkPage(session: session, items: [], hasMore: false) }
     func stop(session: String) async throws {}
     func setModel(session: String, model: String, effort: String?) async throws {}
+    /// The sessions the engine lists; an icon set on one shows on its row, `nil` clears it.
+    var sessionRows: [SessionRow] = []
+    func setSessionIcon(session: String, icon: String?) async throws {
+        lock.withLock { if let i = sessionRows.firstIndex(where: { $0.id == session }) { sessionRows[i].icon = icon } }
+    }
     func composerOffers(session: String) async throws -> ComposerOffers {
         if offersOffered { return ComposerOffers(pictures: true) }
         throw notOffered()
@@ -490,6 +495,26 @@ final class ClientTests: XCTestCase {
         let detached = conn.calls.filter { $0.0 == "session.detach" }.map(\.1)
         XCTAssertEqual(detached.count, 1)
         XCTAssertTrue(detached[0].contains("\"s2\""), "s2 was the oldest not used again; s1 stayed")
+    }
+
+    /// An icon the person picks goes to the engine and shows on the session's row; clearing it leaves none, and a phone
+    /// draws its own default pick for a session without one (or with an id it doesn't know).
+    func testSettingAnIconShowsOnTheSessionsRowAndClearingFallsBackToTheDefault() async throws {
+        let conn = FakeConnection()
+        conn.sessionRows = [SessionRow(id: "s9", computer: "Studio", title: "Work", status: .idle, startedAt: 1, updatedAt: 1)]
+        let (c, _) = client(conn)
+        try await c.setSessionIcon(session: "s9", icon: "rocket")
+        let withIcon = try await c.sessions().first
+        XCTAssertEqual(withIcon?.icon, "rocket")
+        XCTAssertEqual(SessionIcons.shown(icon: withIcon?.icon, session: "s9"), "rocket")
+        try await c.setSessionIcon(session: "s9", icon: nil)
+        let cleared = try await c.sessions().first
+        XCTAssertNil(cleared?.icon)
+        XCTAssertEqual(SessionIcons.shown(icon: cleared?.icon, session: "s9"), SessionIcons.defaultID(for: "s9"))
+        try await c.setSessionIcon(session: "s9", icon: "from-a-newer-app")
+        let unknown = try await c.sessions().first
+        XCTAssertEqual(unknown?.icon, "from-a-newer-app", "the engine keeps what the person's other app chose")
+        XCTAssertEqual(SessionIcons.shown(icon: unknown?.icon, session: "s9"), SessionIcons.defaultID(for: "s9"), "an id this phone doesn't have draws its default")
     }
 
     func testTheEnginesReasonsAreToldApart() {
