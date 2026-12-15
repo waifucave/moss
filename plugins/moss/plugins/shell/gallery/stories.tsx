@@ -3,6 +3,7 @@ import { useState } from "react";
 import { PanelHost } from "../client/PanelHost";
 import { PanelToggles, toggleView } from "../client/PanelToggles";
 import type { SessionKind } from "../client/panel-types";
+import { sidePanelMockStories } from "./side-panel-mock";
 import type { Story } from "./story";
 
 function Toggles({ kind, initial }: { kind: SessionKind; initial: string[] }) {
@@ -55,4 +56,6 @@ export const shellStories: Story[] = [
     height: 360,
     render: () => <PanelHost kind="coding" views={[{ id: "browser", title: "Browser" }]} onClose={() => undefined} onFindPlugin={() => undefined} />,
   },
+  // MOCK for the side-panel plan (gallery only; nothing in ../client uses it).
+  ...sidePanelMockStories,
 ];
