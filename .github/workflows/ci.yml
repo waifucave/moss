@@ -3121,7 +3121,8 @@ jobs:
     needs: changes
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'acceptance-upgrade'
     runs-on: macos-latest
-    timeout-minutes: 150
+    # run 49640649976: the old half (a full unsharded run) took 123 minutes and the job 129; the kept rows add about 15
+    timeout-minutes: 180
     env:
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TICK_MIN: "10"

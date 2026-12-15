@@ -9364,7 +9364,13 @@ async function keepForUpgrade(botSession: string | undefined, turnsWork: boolean
   const opened: MossClient[] = [];
   let peerEngine: { proc: ChildProcess; log: string } | undefined;
   try {
-    if (lastDaemon === undefined || !alive(lastDaemon.proc)) await startDaemonProc();
+    // An engine of its own: the one the chain's last rows left may be running with no app token any more (the app's quit takes
+    // it; CI run 49640649976: ENOENT on run/app.token), and a fresh start writes one and waits for it.
+    if (lastDaemon !== undefined && alive(lastDaemon.proc)) {
+      stoppingDaemon = true;
+      try { await endChild(lastDaemon.proc, 20_000); } finally { stoppingDaemon = false; }
+    }
+    await startDaemonProc();
     await connect();
 
     // A note in the default bot's memory, with Write, through its tree's home/memory.
