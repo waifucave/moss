@@ -93,6 +93,8 @@ export interface Scene {
   account?: "signed-out";
   /** A refusal line under this card, as main sends one when a press is refused. */
   said?: { card: string; words: string };
+  /** A line is drawn under the top bar and the picture of the bar is read: nothing of it may show through (see BAR_PROBE). */
+  barProbe?: boolean;
 }
 
 /** The scenes for the owner's renders (the brief's list). */
@@ -128,10 +130,77 @@ const README_APPROVAL = `(async () => {
   await new Promise((r) => setTimeout(r, 1200));
 })()`;
 
+/** The strip's layer rules, read off the drawn window (it throws, and the render fails, when one breaks): its height is its cards'
+ *  up to 60% of the column and never covers the conversation under it; each card's frame can be brought wholly inside the strip's
+ *  visible box (so its buttons are reachable: a strip that scrolls inside itself shows the frame's foot at its end); and its
+ *  bottom edge is a rule in the line token with a short fade under it. */
+const STRIP_CHECK = `(async () => {
+  await new Promise((r) => setTimeout(r, 800));
+  const strip = document.querySelector(".strip");
+  if (!strip) throw new Error("no strip");
+  const col = strip.parentElement.getBoundingClientRect();
+  const box = strip.getBoundingClientRect();
+  if (box.height > col.height * 0.6 + 1) throw new Error("the strip is " + box.height + " px of a " + col.height + " px column (at most 60%)");
+  const frames = [...strip.querySelectorAll("iframe[data-card-frame]")];
+  if (frames.length === 0) throw new Error("the strip holds no card frame");
+  strip.scrollTop = 0;
+  for (const f of frames) {
+    f.scrollIntoView({ block: "end" });
+    const r = f.getBoundingClientRect();
+    const s = strip.getBoundingClientRect();
+    if (r.bottom > s.bottom + 1) throw new Error("a card's foot (" + r.bottom + ") is below the strip's visible box (" + s.bottom + ") even scrolled to it");
+  }
+  strip.scrollTop = 0;
+  const list = document.querySelector(".messages");
+  if (list && list.getBoundingClientRect().top < box.bottom - 1) throw new Error("the strip covers the conversation under it: its bottom is " + box.bottom + ", the list starts at " + list.getBoundingClientRect().top);
+  const cs = getComputedStyle(strip);
+  const probe = document.createElement("i");
+  probe.style.cssText = "position:absolute;visibility:hidden;border-bottom:1px solid var(--line-strong)";
+  document.body.append(probe);
+  const rule = getComputedStyle(probe).borderBottomColor;
+  probe.remove();
+  if (cs.borderBottomWidth !== "1px" || cs.borderBottomColor !== rule) throw new Error("the strip's edge is not a 1px rule in the line token: " + cs.borderBottomWidth + " " + cs.borderBottomColor + " vs " + rule);
+  if (cs.boxShadow === "none") throw new Error("the strip has no fade under its edge");
+})()`;
+
+/** Before the bar is read: a heavy line (ink, 14 px tall) is laid just under the bar, across the middle of it, where nothing else of
+ *  the bar is. Returns where the line is (CSS px) and where the bar's own fill is read beside it. */
+const BAR_PROBE_ON = `(() => {
+  const bar = [...document.querySelectorAll(".conversation__head, .page__head")].find((e) => getComputedStyle(e).position === "absolute");
+  if (!bar) throw new Error("no floating bar to probe");
+  const b = bar.getBoundingClientRect();
+  const ink = getComputedStyle(document.body).color;
+  const line = document.createElement("div");
+  line.id = "__bar_probe";
+  const x = b.left + b.width * 0.45, w = b.width * 0.25;
+  line.style.cssText = "position:fixed;z-index:1;pointer-events:none;left:" + x + "px;width:" + w + "px;top:" + (b.top + 8) + "px;height:14px;background:" + ink;
+  document.body.append(line);
+  return { x, w, y: b.top + 8, h: 14, refY: b.top + 36, refH: 14 };
+})()`;
+const BAR_PROBE_OFF = `(() => { document.getElementById("__bar_probe")?.remove(); })()`;
+/** The most a ink line under the bar may change the bar's own fill, per channel (of 255): it is only a trace, never a readable line. */
+export const BAR_PROBE_TOLERANCE = 12;
+
+/** The mean of a rectangle (CSS px) of a picture, per channel. */
+export function meanOf(image: { toBitmap(): Buffer; getSize(): { width: number; height: number } }, scale: number, r: { x: number; y: number; w: number; h: number }): number[] {
+  const { width, height } = image.getSize();
+  const bmp = image.toBitmap();
+  const x0 = Math.max(0, Math.round(r.x * scale)), x1 = Math.min(width, Math.round((r.x + r.w) * scale));
+  const y0 = Math.max(0, Math.round(r.y * scale)), y1 = Math.min(height, Math.round((r.y + r.h) * scale));
+  let c0 = 0, c1 = 0, c2 = 0, n = 0;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * width + x) * 4; c0 += bmp[i] ?? 0; c1 += bmp[i + 1] ?? 0; c2 += bmp[i + 2] ?? 0; n++; }
+  return n === 0 ? [0, 0, 0] : [c0 / n, c1 / n, c2 / n];
+}
+
 export const SCENES: readonly Scene[] = [
   // The conversation with its file and its own card whole (the strip has a scene of its own).
   { name: "conversation", go: { bot: "juniper", panel: false, strip: false } },
-  { name: "strip", go: { bot: "kite", panel: false } },
+  { name: "strip", go: { bot: "kite", panel: false }, run: STRIP_CHECK },
+  // Two cards in the strip at once (a bot with none of its own: Maple), the strip at its fullest.
+  { name: "strip-two", go: { bot: "maple", panel: false }, run: STRIP_CHECK },
+  // The top bar's backing: a heavy line laid under it must not read through (BAR_PROBE_TOLERANCE), on a conversation and on a page.
+  { name: "bar-backing", go: { bot: "maple", panel: false, strip: false }, barProbe: true },
+  { name: "bar-backing-page", go: { page: "settings", strip: false }, barProbe: true },
   // A reply in Markdown, and a question the bot waits on, in her conversation (no strip: the question is the conversation's own).
   { name: "question", go: { bot: "kite", panel: false, strip: false } },
   { name: "question-answered", go: { bot: "cobalt", panel: false, strip: false } },
@@ -270,6 +339,21 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             measured.push({ scene: scene.name, theme, size: size.name, ...m });
             await reset(scene);
             continue;
+          }
+          if (scene.barProbe === true) {
+            // The line under the bar and the bar's pixels there, against the bar's own fill beside it.
+            const at = await win.webContents.executeJavaScript(BAR_PROBE_ON).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} bar probe failed: ${String(err)}`); return undefined; }) as { x: number; w: number; y: number; h: number; refY: number; refH: number } | undefined;
+            if (at !== undefined) {
+              await sleep(400);
+              const shot = await win.webContents.capturePage();
+              const scale = shot.getSize().width / size.width;
+              const under = meanOf(shot, scale, { x: at.x, y: at.y, w: at.w, h: at.h });
+              const fill = meanOf(shot, scale, { x: at.x, y: at.refY, w: at.w, h: at.refH });
+              const worst = Math.max(...under.map((v, i) => Math.abs(v - fill[i]!)));
+              o.log(`render: ${scene.name} ${theme} ${size.name}: a line under the bar shows ${worst.toFixed(1)} of 255 over its own fill (at most ${BAR_PROBE_TOLERANCE})`);
+              if (worst > BAR_PROBE_TOLERANCE) { scriptFailed = true; o.log(`render: ${scene.name} ${theme} ${size.name}: text under the bar is readable through it (${worst.toFixed(1)} of 255)`); }
+              await win.webContents.executeJavaScript(BAR_PROBE_OFF).catch(() => undefined);
+            }
           }
           const image = await win.webContents.capturePage();
           const file = join(o.dir, sceneFile(scene.name, theme, size.name));

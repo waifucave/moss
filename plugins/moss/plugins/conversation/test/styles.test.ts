@@ -148,6 +148,15 @@ describe("the window's title bar over the view", () => {
     // bar's top: the inset is on the column, never on the viewport.
     expect(decl(".cl-conv__viewport", "padding-top")).toBe("");
   });
+  test("a pinned card's height is its content's up to what the view has room for, it scrolls inside itself past that, and its edge fades into the content plane", () => {
+    expect(decl(".cl-conv__viewport", "container-type")).toBe("size");
+    expect(decl(".cl-conv__unit[data-pending]", "max-height")).toBe("calc(100cqh - var(--cl-inset-top, 0px) - var(--moss-space-xs) - var(--moss-space-xs))");
+    expect(decl(".cl-conv__unit[data-pending]", "overflow-y")).toBe("auto");
+    // The fade is a shadow of the unit's own box in the surface token: nothing lies over the card or its frames, and no filter, opacity or transform is used.
+    const shadow = decl(".cl-conv__unit[data-pending]", "box-shadow") ?? "";
+    expect(shadow).toContain("var(--moss-color-surface)");
+    expect(shadow).not.toMatch(/#[0-9a-f]{3,8}|rgb/i);
+  });
   test("a long transcript costs what shows: every row but an approval row stays out of layout off screen, keeping its last height", () => {
     const rules = parseCss(css).filter((r) => r.declarations.some((d) => d.property === "content-visibility"));
     expect(rules.map((r) => r.prelude.trim())).toEqual(['.cl-conv__unit:not([data-unit="approval"])']);

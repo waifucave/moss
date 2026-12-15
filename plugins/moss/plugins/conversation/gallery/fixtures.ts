@@ -205,6 +205,9 @@ export const APPROVAL_PENDING: ConversationItem[] = [
   }),
 ];
 
+/** A second waiting card, the longest one the stock card draws (many words in every part): the gallery's worst case for a pinned card's height. */
+export const LONG_CARD = "card-long";
+
 export const AGENT_CARD = "card-agent";
 
 /** A coding agent's edit (`agent-permission`): a tool card's shape, so the app says it in a line and a preview, the rest one press away. */
@@ -261,6 +264,17 @@ export const SEALED_CARDS: Record<string, SealedCardData> = {
     computer: "Studio",
     risk: "Rewrites a remote branch",
     reason: "The safety reviewer asks because a force push can drop other people's commits.",
+    expires: "Waits for your answer",
+  },
+  [LONG_CARD]: {
+    title: "Run a command on Studio",
+    summary: "Alpha wants to run a long command on Studio that lists, moves and deletes files in several folders",
+    preview: "find ~/projects/garden-planner -name '*.orig' -not -path '*/node_modules/*' -print0 | xargs -0 rm -v && rsync -a --delete ~/projects/garden-planner/build/ ~/backups/garden-planner/build/",
+    command: "find ~/projects/garden-planner -name '*.orig' -not -path '*/node_modules/*' -print0 | xargs -0 rm -v && rsync -a --delete ~/projects/garden-planner/build/ ~/backups/garden-planner/build/ && git -C ~/projects/garden-planner gc --prune=now && du -sh ~/projects/garden-planner ~/backups/garden-planner",
+    always: "Always allow: find and rsync for Alpha on Studio only, inside ~/projects/garden-planner and ~/backups/garden-planner.",
+    computer: "Studio",
+    risk: "Deletes files in two folders and rewrites a backup folder: anything in the backup that is not in the build folder is removed",
+    reason: "The safety reviewer asks because the command removes files and a delete in the backup folder cannot be undone. It touches every folder under the project except node_modules, so it may remove files you keep there on purpose, such as notes, exports and a local copy of the data. Review the paths before you allow it.",
     expires: "Waits for your answer",
   },
   [AGENT_CARD]: {

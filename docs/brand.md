@@ -8,10 +8,10 @@ The look has one source: `plugins/moss/plugins/base-theme/theme.json` (light val
 
 | # | Rule | Checked by |
 | --- | --- | --- |
-| 1 | One source: `theme.json`. Shipped code writes no colour, radius, font size or control metric that a token covers. | Colours: `packages/plugin-sdk/test/no-blue.test.ts` (blue only). The rest: not checked yet (comes with the gallery rows). |
+| 1 | One source: `theme.json`. Shipped code writes no colour, radius, font size or control metric that a token covers. | Colours: `packages/plugin-sdk/test/no-blue.test.ts` (blue only). The layers over a scrolling list (the bar's backing and a pinned card's edge are `color.surface` and `color.hairline` values): `base-theme/test/layers.test.ts`. The rest: not checked yet (comes with the gallery rows). |
 | 2 | No blue anywhere a person sees: no hex, `rgb()`, `hsl()` or 0-1 float colour with a hue from 190 to 250 degrees. The allowed list in that test names each exception and why (a character's artwork, a third party's brand). | `no-blue.test.ts`, over `apps/moss`, `apps/desktop`, every plugin under `plugins/` and the SDK. |
 | 3 | Neutral accent: the accent, the focus ring and the selected row are ink on paper, never a hue. | `base-theme/test/theme.test.ts` (contrast floors, neutral defaults), `packages/plugin-sdk/test/catalogs.test.ts`. |
-| 4 | Radii come from the radius scale (`radius.small` 6, `medium` 8, `large` 12, `huge` 24, `round`), or a `control.*` radius. | Not checked yet. |
+| 4 | Radii come from the radius scale (`radius.small` 6, `medium` 8, `large` 12, `huge` 24, `round`), or a `control.*` radius. | The layers over a scrolling list (the bar's backing, a pinned card's edge): `base-theme/test/layers.test.ts`. The rest: not checked yet. |
 | 5 | Type is the theme's font stack and sizes (`font.*`). MOSS ships no font files: the faces are each system's own. | Not checked yet. |
 | 6 | Icons sit on a 24 px grid at stroke 2 (`icon.size`, `icon.stroke`), drawn in `currentColor`, with no fill colours. The bar draws them at 18 px and stroke 1.75 (`icon.size.bar`, `icon.stroke.bar`). Bar glyphs are drawn as ink masks. | Not checked yet. |
 | 7 | Controls: a button, an input, a tab and a toolbar use `control.*` for height, padding and corner, `state.*` for hover, pressed and selected, and `focus.ring.*` for the keyboard ring. Once the SDK components land they are the way to draw them. | Values and contrast: `base-theme/test/theme.test.ts`, `catalogs.test.ts`. Use: not checked yet. |
@@ -37,3 +37,14 @@ Focus ring: 2 px line, 1 px off the control, in the ink (`focus.ring.*`). Hover 
 ## Changing the look
 
 Edit `theme.json` (and the catalogue entry beside it), run `bun scripts/resolve.ts` in `plugins/moss/plugins/base-theme`, and commit both files: the resolved-file row fails when they drift. A new colour that is blue-hued fails rule 2 until it is removed or given an allowed-list line with a reason.
+
+## Layers over a scrolling list
+
+A card pinned over the transcript, the strip of waiting cards, the top bar: each keeps four rules.
+
+1. Its height is its content's, up to a maximum. Past it, it scrolls inside itself, and a card's buttons are inside the box it shows.
+2. It has a defined edge against the list under it: a hairline (`color.hairline`) or a short fade in `color.surface`. Never a bare cut through a line of text.
+3. The list under a layer that takes room is laid out below it (the strip) or never hides what is behind it at rest.
+4. The bar's backing hides what scrolls under it: `color.surface` at 95% under a 24 px blur (`plugin.moss.bar.tint`, `plugin.moss.bar.blur`), in light and dark. The glass look stays; a line under the bar does not read through it.
+
+The galleries fail when a pinned card's buttons fall outside its box, when its edge is not the fade token, or when a heavy line laid under the bar shows through it (`shell/gallery/shoot.mjs`); MOSS's own renders do the same for the strip and the bars (`apps/moss/src/main/test-runs.ts`, scenes `strip`, `strip-two`, `bar-backing`, `bar-backing-page`).

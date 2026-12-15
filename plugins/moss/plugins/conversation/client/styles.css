@@ -50,6 +50,8 @@
      still gets a scroller half the window tall. No paint containment: it clips nothing it didn't already. */
   contain: size layout;
   contain-intrinsic-block-size: 50vh;
+  /* The view is the container a pinned card measures its largest height against (`cqh`, below). */
+  container-type: size;
 }
 
 .cl-conv__viewport:focus-visible {
@@ -75,6 +77,15 @@
   top: calc(var(--cl-inset-top, 0px) + var(--moss-space-xs));
   z-index: 1;
   scroll-margin-top: var(--moss-space-s);
+  /* Its height is its content's, up to what the view has room for under the bar. A card taller than that scrolls inside
+     itself (its sealed frames keep their own heights), so its buttons are always reachable inside the box it shows and
+     it never grows past the view. */
+  max-height: calc(100cqh - var(--cl-inset-top, 0px) - var(--moss-space-xs) - var(--moss-space-xs));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Its edge against the transcript under it: a short fade into the content plane below the box (a shadow in
+     `color.surface`, outside the card and its frames), so a line passing under it fades out, never a hard cut. */
+  box-shadow: 0 var(--moss-space-m) var(--moss-space-m) calc(var(--moss-space-s) * -1) var(--moss-color-surface);
 }
 
 /* A long transcript costs what shows, not its length: a row off screen is left out of layout and paint and keeps

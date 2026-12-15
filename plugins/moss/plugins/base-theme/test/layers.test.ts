@@ -1,0 +1,35 @@
+// The layers over a scrolling list (docs/brand.md, "Layers over a scrolling list"): the top bar's backing is the content plane's token at a high
+// alpha under a heavy blur, so a line scrolled under it is not readable, and a pinned card's edge is a fade in the same plane's token.
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { THEME_FILE } from "../scripts/resolve";
+
+const theme = JSON.parse(readFileSync(THEME_FILE, "utf8")) as { tokens: Record<string, string>; dark: { tokens: Record<string, string> } };
+const light = theme.tokens;
+const dark = { ...theme.tokens, ...theme.dark.tokens };
+
+describe("the bar's backing", () => {
+  for (const [name, set] of [["light", light], ["dark", dark]] as const) {
+    test(`${name}: the content plane (color.surface) at 90% or more`, () => {
+      const tint = /^#([0-9a-f]{6})([0-9a-f]{2})$/i.exec(set["plugin.moss.bar.tint"] ?? "");
+      expect(tint, "plugin.moss.bar.tint is #rrggbbaa").not.toBeNull();
+      expect(`#${tint![1]}`.toLowerCase()).toBe(set["color.surface"]!.toLowerCase());
+      expect(parseInt(tint![2]!, 16) / 255).toBeGreaterThanOrEqual(0.9);
+    });
+    test(`${name}: the blur is at least 20px`, () => {
+      expect(Number.parseInt(set["plugin.moss.bar.blur"] ?? "0", 10)).toBeGreaterThanOrEqual(20);
+    });
+  }
+});
+
+describe("the conversation's pinned card", () => {
+  test("its fade is a shadow in the surface token, from tokens only, and its height has a maximum", () => {
+    const css = readFileSync(join(import.meta.dir, "../../conversation/client/styles.css"), "utf8");
+    const at = css.indexOf(".cl-conv__unit[data-pending] {");
+    const rule = css.slice(at, css.indexOf("}", at));
+    expect(rule).toMatch(/box-shadow: [^;]*var\(--moss-color-surface\)/);
+    expect(rule).toMatch(/max-height: calc\(100cqh /);
+    expect(rule).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgb/);
+  });
+});
