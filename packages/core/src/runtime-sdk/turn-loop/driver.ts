@@ -1453,6 +1453,8 @@ export class BotSessionDriver implements SessionDriver {
           this.#router?.settled(route, r.cwd);
           const after = this.#router?.treeCwd;
           if (after !== before) text = `${after !== undefined ? `now on ${r.computer}: ${after} (the commands after this run there; file tools need the full path: ${after}/…)` : `back on ${ctx.computer}: the commands after this run here`}\n${text}`;
+          // Only the folder the command started in is kept: a `cd` of its own inside it moved the shell, which is not tracked.
+          if (r.movedInside === true && r.cwd !== undefined) text = `the command changed folder inside it: only the folder it started in, ${r.cwd}, is kept; the next command starts there\n${text}`;
           // It failed and names another computer's path: where that path is, and how to use it.
           const hint = r.isError || treeBashFailed(r.output) ? this.#elsewhereHint(input.tool_input, r.computer) : undefined;
           if (hint !== undefined) text = `${text}\n${hint}`;
@@ -1863,7 +1865,8 @@ export class BotSessionDriver implements SessionDriver {
       }
       // The dropped-roots line reaches the model once: in the added context, unless a plugin's replacement already holds it.
       const lineInContext = droppedLine !== undefined && !(typeof replaced === "string" && replaced.includes(droppedLine)) ? droppedLine : undefined;
-      const lines = input.tool_name === "Bash" ? [lineInContext, this.#elsewhereHint(input.tool_input, this.#ctx.computer), typeof said === "string" ? noNetworkHint(input.tool_input, said, true, this.#ctx.kind === "bot", remote) : undefined].filter((l): l is string => l !== undefined) : [];
+      // A command another computer ran says where it ran once, in its own result (`#handOff`): never "ran on <this computer>" too.
+      const lines = input.tool_name === "Bash" ? [lineInContext, remote ? undefined : this.#elsewhereHint(input.tool_input, this.#ctx.computer), typeof said === "string" ? noNetworkHint(input.tool_input, said, true, this.#ctx.kind === "bot", remote) : undefined].filter((l): l is string => l !== undefined) : [];
       if (!remote && (input.tool_name === "Bash" || input.tool_name === "PowerShell") && this.#d.mounts !== undefined) lines.push(...this.#d.mounts.notes(this.#ctx.sessionId));
       if (!remote && (input.tool_name === "Bash" || input.tool_name === "PowerShell") && this.#d.mountWrites !== undefined) {
         const command = (input.tool_input as { command?: unknown } | null)?.command;
