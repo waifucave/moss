@@ -4,9 +4,12 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { buildSite, type BuildResult } from "../src/build";
-import { checkSite } from "../src/check";
+import { checkSite, pairingProblems, placeholderProblems } from "../src/check";
 import { configProblem, readConfig, REPO_ROOT, SITE_DIR, withSwitches } from "../src/config";
 import { docFile, readOutline, sourcePath } from "../src/docs";
+import { appleAppSiteAssociation, AASA_PATH, ASSETLINKS_PATH, assetLinks, PHONE_APPS, placeholdersIn } from "../src/pairing";
+import { serveSite } from "../src/serve";
+import { MOSS_TEAM_ID } from "../../../packages/core/src/bundled-identities";
 import { allInstallerNames, downloads, releaseUrl } from "../src/downloads";
 import { pendingMarks, PENDING_KINDS, renderDoc } from "../src/markdown";
 import { templateFiles } from "../../../packages/plugin-sdk/src/templates/index";
@@ -324,6 +327,116 @@ describe("the macOS floor", () => {
     const mac = downloads("1.0.0", base.repository)[0]!.systems.find((s) => s.key === "mac")!;
     expect(mac.detail).toBe("macOS 26 or later, Apple silicon");
     expect(readFileSync(join(SITE_DIR, "content", "docs", "install.md"), "utf8")).toContain("You need macOS 26 or later on a Mac with Apple silicon.");
+  });
+});
+
+describe("pairing links: the files a phone's Camera needs", () => {
+  const REAL = "AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89";
+  const filled = { ...base, phones: { appleTeamId: MOSS_TEAM_ID, androidSha256: [REAL] } };
+
+  test("the Apple file is JSON that gives each iPhone app its own path and no other", async () => {
+    const r = await build("unreleased", { state: "unreleased" });
+    const aasa = JSON.parse(readFileSync(join(r.out, ".well-known", "apple-app-site-association"), "utf8"));
+    expect(aasa).toEqual({
+      applinks: {
+        details: [
+          { appIDs: [`${base.phones.appleTeamId}.com.waifucave.moss.ios`], components: [{ "/": "/pair/moss" }, { "/": "/pair/moss/" }] },
+          { appIDs: [`${base.phones.appleTeamId}.com.waifucave.moss.code.ios`], components: [{ "/": "/pair/code" }, { "/": "/pair/code/" }] },
+        ],
+      },
+    });
+    expect(appleAppSiteAssociation(base)).toEqual(aasa);
+  }, 60_000);
+
+  test("the Android file is JSON that names both packages with their certificate fingerprints", async () => {
+    const r = await build("unreleased", { state: "unreleased" });
+    const links = JSON.parse(readFileSync(join(r.out, ".well-known", "assetlinks.json"), "utf8"));
+    expect(links.map((l: { target: { package_name: string } }) => l.target.package_name)).toEqual(["com.waifucave.moss.android", "com.waifucave.moss.code.android"]);
+    for (const l of links) {
+      expect(l.relation).toEqual(["delegate_permission/common.handle_all_urls"]);
+      expect(l.target.namespace).toBe("android_app");
+      expect(l.target.sha256_cert_fingerprints).toEqual(base.phones.androidSha256);
+    }
+    expect(assetLinks(filled)).toEqual(links.map((l: { target: object }) => ({ ...l, target: { ...l.target, sha256_cert_fingerprints: [REAL] } })));
+  }, 60_000);
+
+  test("the Apple team is the one MOSS's Mac apps are signed by", () => {
+    expect(base.phones.appleTeamId).toBe(MOSS_TEAM_ID);
+  });
+
+  test("both pairing pages have no script at all, name their own app, and are left out of search", async () => {
+    for (const key of ["unreleased", "released"] as const) {
+      const r = await build(key, { state: key });
+      for (const app of PHONE_APPS) {
+        const page = read(r, `/pair/${app.key}/`);
+        expect(page.toLowerCase()).not.toContain("<script");
+        expect(page).toContain(`<h1>Pair this phone with ${app.name}</h1>`);
+        expect(page).toContain('<meta name="robots" content="noindex">');
+        // Nothing here reads the address's fragment: no code, no handler, no form.
+        expect(page).not.toMatch(/location|hash|\bon[a-z]+=|<form|clover-pair/i);
+      }
+      expect(checkSite(r.out).problems).toEqual([]);
+    }
+  }, 60_000);
+
+  test("served as the Worker serves them: the two files as application/json, the page behind its trailing slash", async () => {
+    const r = await build("unreleased", { state: "unreleased" });
+    const s = serveSite(r.out);
+    try {
+      for (const path of ["/.well-known/apple-app-site-association", "/.well-known/assetlinks.json"]) {
+        const res = await fetch(s.url + path);
+        expect([path, res.status, res.headers.get("content-type")]).toEqual([path, 200, "application/json"]);
+        expect(() => JSON.parse(readFileSync(join(r.out, ...path.split("/").filter(Boolean)), "utf8"))).not.toThrow();
+        expect(await res.json()).toBeTruthy();
+      }
+      const bare = await fetch(`${s.url}/pair/moss`, { redirect: "manual" });
+      expect([bare.status, bare.headers.get("location")]).toEqual([307, "/pair/moss/"]);
+      const page = await fetch(`${s.url}/pair/code/`);
+      expect(page.status).toBe(200);
+      expect(await page.text()).toContain("Pair this phone with MOSS Code");
+    } finally {
+      s.stop();
+    }
+  }, 60_000);
+
+  test("a file that claims the other app's path, a missing file or a script in a pairing page is refused", async () => {
+    const r = await build("unreleased", { state: "unreleased" });
+    const dir = join(root, "pairing-refused");
+    const { cpSync } = await import("node:fs");
+    cpSync(r.out, dir, { recursive: true });
+    expect(pairingProblems(dir)).toEqual([]);
+    const aasaFile = join(dir, ".well-known", "apple-app-site-association");
+    const good = readFileSync(aasaFile, "utf8");
+    writeFileSync(aasaFile, good.replace('"/pair/moss/"', '"/pair/code/"'));
+    expect(pairingProblems(dir).join("\n")).toContain("claims");
+    writeFileSync(aasaFile, "{ not json");
+    expect(pairingProblems(dir).join("\n")).toContain("not valid JSON");
+    writeFileSync(aasaFile, good);
+    rmSync(join(dir, ".well-known", "assetlinks.json"));
+    expect(pairingProblems(dir).join("\n")).toContain("assetlinks.json is missing");
+    const pageFile = join(dir, "pair", "moss", "index.html");
+    writeFileSync(pageFile, readFileSync(pageFile, "utf8").replace("</main>", "<script>1</script></main>"));
+    expect(pairingProblems(dir).join("\n")).toContain("has a <script>");
+    writeFileSync(join(dir, "_headers"), "/*\n  Referrer-Policy: no-referrer\n");
+    expect(pairingProblems(dir).join("\n")).toContain("isn't served as application/json");
+  }, 60_000);
+
+  test("a released build is refused while a placeholder is left, and passes with the real values", async () => {
+    expect(placeholdersIn(base).length).toBeGreaterThan(0);
+    const released = await build("released", { state: "released" });
+    const left = placeholderProblems(released.out);
+    expect(left.join("\n")).toContain("REPLACE_WITH_ANDROID_SIGNING_SHA256");
+    const filledBuild = await buildSite({ out: join(root, "filled"), config: withSwitches(filled, { state: "released" }) });
+    expect(placeholdersIn(filled)).toEqual([]);
+    expect(placeholderProblems(filledBuild.out)).toEqual([]);
+    expect(checkSite(filledBuild.out).problems).toEqual([]);
+  }, 60_000);
+
+  test("site.json's phones: a team id that isn't ten characters or a fingerprint that isn't 32 bytes is named", () => {
+    expect(configProblem({ ...base, phones: { ...base.phones, appleTeamId: "abc" } })).toContain("phones.appleTeamId");
+    expect(configProblem({ ...base, phones: { ...base.phones, androidSha256: ["AB:CD"] } })).toContain("phones.androidSha256");
+    expect(configProblem({ ...base, phones: { ...base.phones, androidSha256: [] } })).toContain("phones.androidSha256");
+    expect(configProblem(filled)).toBeUndefined();
   });
 });
 

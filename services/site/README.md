@@ -35,6 +35,20 @@ Run from this folder with the repository's Bun (`../../scripts/pinned-bun`):
 * `public/pictures/`: pictures of the apps with sample data, light and dark ([SOURCES.md](public/pictures/SOURCES.md)).
 * The faces are the app's own: `packages/plugin-sdk/src/ui/faces/living-bots.js`, bundled in.
 
+## Pairing links (a phone's own Camera)
+
+The computer's pairing QR is `https://moss.waifucave.com/pair/moss#<code>` (`/pair/code#<code>` for MOSS Code). The code is in
+the fragment, which no server sees. This site holds what makes the phone open it in the right app, and what it shows when the
+app isn't there ([`src/pairing.ts`](src/pairing.ts); the built files are in `dist/`):
+
+* `/.well-known/apple-app-site-association` (iPhone) and `/.well-known/assetlinks.json` (Android), made from `site.json`'s
+  `phones` (the Apple team id and the Android signing certificate's SHA-256). `_headers` serves both as `application/json`.
+* `/pair/moss/` and `/pair/code/`: a page with no script, for a phone that opened the link without the app.
+* `bun run check` fails a build whose `site.json` says `"released"` while a `REPLACE_WITH_...` placeholder is left in `phones`
+  (nothing signs the Android apps for release yet, so the fingerprint is one), or `bun src/check.ts dist --release` on any build.
+* After a deploy: `curl -sI https://moss.waifucave.com/.well-known/apple-app-site-association` must answer 200 with
+  `content-type: application/json` (the same for `assetlinks.json`): Cloudflare serves a file with no extension as it is told.
+
 ## Sentences that wait on other work
 
 A docs sentence that describes work not merged yet ends with a mark in its Markdown, `<!-- pending: <what> -->`, where

@@ -6,5 +6,10 @@
     "homebrew": false,
     "winget": false
   },
-  "repository": "https://github.com/waifucave/moss"
+  "repository": "https://github.com/waifucave/moss",
+  "phones": {
+    "$comment": "What /.well-known/ says about the phone apps, so a phone's own Camera opens a pairing link in the right app. appleTeamId: the Apple team that signs the iPhone apps (the Mac apps' team, packages/core/src/bundled-identities.ts; the owner confirms it is the iPhone team too, Xcode > Settings > Accounts). androidSha256: the SHA-256 fingerprint(s) of the certificate that signs the Android apps people install, as 32 colon-separated hex bytes. Nothing signs a release APK yet, so it is a placeholder (REPLACE_WITH_...): `bun run check` fails a released build while one is left. Where to find it: Play Console > the app > Test and release > App integrity > App signing > 'App signing key certificate' SHA-256 (once the apps are on Google Play), plus the SHA-256 of the owner's own release key for APKs shared outside Play.",
+    "appleTeamId": "37N77U9RSZ",
+    "androidSha256": ["REPLACE_WITH_ANDROID_SIGNING_SHA256"]
+  }
 }

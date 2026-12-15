@@ -12,9 +12,14 @@
 //   * every script: no address of another host at all, and no use of what could reach one (fetch, XMLHttpRequest,
 //     WebSocket, EventSource, sendBeacon, import()) except the docs' own search index, fetched by its path;
 //   * _headers: a Content-Security-Policy that allows 'self' and nothing else;
-//   * the size of each page with what it loads, against a budget.
+//   * the size of each page with what it loads, against a budget;
+//   * the pairing links' files (pairing.ts): the two /.well-known/ files are JSON that names each phone app with its own
+//     path only, `_headers` serves them as application/json, and the two /pair/ pages have no script;
+//   * with --release (or when site.json says "released"): that no placeholder is left in them (`placeholderProblems`).
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, posix, relative, sep } from "node:path";
+import { isPlaceholder, readConfig } from "./config";
+import { AASA_PATH, ASSETLINKS_PATH, PHONE_APPS, pairPath } from "./pairing";
 
 export interface CheckResult {
   problems: string[];
@@ -90,6 +95,65 @@ const isOther = (u: string) => /^[a-z][a-z0-9+.-]*:/i.test(u) || u.startsWith("/
 
 /** Whether a reference is a navigation a person makes (a link), not a load the browser makes by itself. */
 const isNavigation = (r: Ref) => (r.tag === "a" || r.tag === "area") && r.attr === "href";
+
+const readJson = (dist: string, urlPath: string): unknown => {
+  const file = join(dist, ...urlPath.split("/").filter(Boolean));
+  if (!existsSync(file)) return undefined;
+  try { return JSON.parse(readFileSync(file, "utf8")); } catch { return null; }
+};
+
+/** What the pairing links need from a built site (pairing.ts): both files are JSON that names each phone app and only its
+ *  own path, `_headers` serves them as JSON, and the two pages have no script. A placeholder is not a problem here. */
+export function pairingProblems(dist: string): string[] {
+  const problems: string[] = [];
+  const aasa = readJson(dist, AASA_PATH) as { applinks?: { details?: { appIDs?: string[]; components?: Record<string, string>[] }[] } } | null | undefined;
+  if (aasa === undefined || aasa === null) problems.push(`${AASA_PATH} is ${aasa === null ? "not valid JSON" : "missing"}`);
+  else {
+    const details = aasa.applinks?.details ?? [];
+    if (details.length !== PHONE_APPS.length) problems.push(`${AASA_PATH}: ${details.length} apps, ${PHONE_APPS.length} expected`);
+    for (const app of PHONE_APPS) {
+      const d = details.find((x) => (x.appIDs ?? []).some((id) => id.endsWith(`.${app.ios}`)));
+      if (d === undefined) { problems.push(`${AASA_PATH}: no entry for ${app.ios}`); continue; }
+      const paths = (d.components ?? []).map((c) => c["/"]).sort();
+      const want = [pairPath(app), `${pairPath(app)}/`].sort();
+      if (JSON.stringify(paths) !== JSON.stringify(want)) problems.push(`${AASA_PATH}: ${app.ios} claims ${JSON.stringify(paths)}, only ${JSON.stringify(want)} is its own`);
+    }
+  }
+  const links = readJson(dist, ASSETLINKS_PATH) as { target?: { package_name?: string; sha256_cert_fingerprints?: string[] } }[] | null | undefined;
+  if (links === undefined || links === null || !Array.isArray(links)) problems.push(`${ASSETLINKS_PATH} is ${links === undefined ? "missing" : "not a JSON list"}`);
+  else {
+    if (links.length !== PHONE_APPS.length) problems.push(`${ASSETLINKS_PATH}: ${links.length} apps, ${PHONE_APPS.length} expected`);
+    for (const app of PHONE_APPS) {
+      const l = links.find((x) => x.target?.package_name === app.android);
+      if (l === undefined) problems.push(`${ASSETLINKS_PATH}: no entry for ${app.android}`);
+      else if ((l.target?.sha256_cert_fingerprints ?? []).length === 0) problems.push(`${ASSETLINKS_PATH}: ${app.android} has no fingerprint`);
+    }
+  }
+  const headers = existsSync(join(dist, "_headers")) ? readFileSync(join(dist, "_headers"), "utf8") : "";
+  for (const p of [AASA_PATH, ASSETLINKS_PATH]) {
+    const i = headers.indexOf(`\n${p}\n`);
+    if (i === -1 || !/^\s+Content-Type:\s*application\/json\s*$/m.test(headers.slice(i + p.length + 2).split(/\n(?=\S)/)[0]!)) problems.push(`_headers: ${p} isn't served as application/json`);
+  }
+  for (const app of PHONE_APPS) {
+    const file = join(dist, "pair", app.key, "index.html");
+    if (!existsSync(file)) problems.push(`${pairPath(app)}/ is missing`);
+    else if (/<script/i.test(readFileSync(file, "utf8"))) problems.push(`${pairPath(app)}/ has a <script>: a pairing page must run no code, so it can't read the address's fragment`);
+  }
+  return problems;
+}
+
+/** For a released build: the values in the pairing files that are still a placeholder for the owner's own (the Apple team,
+ *  the Android signing certificate's fingerprint). A phone that can't verify the site's files won't open pairing links. */
+export function placeholderProblems(dist: string): string[] {
+  const problems: string[] = [];
+  for (const p of [AASA_PATH, ASSETLINKS_PATH]) {
+    const file = join(dist, ...p.split("/").filter(Boolean));
+    if (!existsSync(file)) continue;
+    const left = [...new Set([...readFileSync(file, "utf8").matchAll(/REPLACE_WITH_[A-Z0-9_]+/g)].map((m) => m[0]))].filter(isPlaceholder);
+    for (const v of left) problems.push(`${p} still holds ${v}: put the real value in site.json's phones before a release`);
+  }
+  return problems;
+}
 
 export function checkSite(dist: string): CheckResult {
   const problems: string[] = [];
@@ -185,14 +249,17 @@ export function checkSite(dist: string): CheckResult {
     }
   }
   for (const want of ["index.html", "404.html", "favicon.svg", join("docs", "index.html")]) if (!existsSync(join(dist, want))) problems.push(`${want} is missing`);
+  problems.push(...pairingProblems(dist));
 
   return { problems, loads, outbound: [...outbound].sort(), weight };
 }
 
 if (import.meta.main) {
   const dist = process.argv[2];
-  if (dist === undefined) throw new Error("usage: bun src/check.ts <dist>");
+  if (dist === undefined) throw new Error("usage: bun src/check.ts <dist> [--release]");
   const r = checkSite(dist);
+  // A released build must carry no placeholder: the state is site.json's, unless --release asks for the stricter check.
+  if (process.argv.includes("--release") || readConfig().release.state === "released") r.problems.push(...placeholderProblems(dist));
   const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`;
   for (const [page, w] of Object.entries(r.weight)) console.log(`${page}  html ${kb(w.html)}  css ${kb(w.css)}  js ${kb(w.js)}  pictures ${kb(w.images)}`);
   console.log(`\nlinks out (followed by a person, never loaded): ${r.outbound.length}`);
