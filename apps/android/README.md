@@ -49,8 +49,8 @@ icon, move, remove, edit bar); "Edit bar" has a search, because there can be hun
 `scripts/gen_session_icons.py`; `SessionIconsParityTest` fails when the two differ. A session's default icon is
 `ids[fnv1a32(session id) % 24]`, the same on every platform.
 
-Every session on the bar is followed live (`session.attach`; the client holds up to 32 followed sessions and a bar session
-takes the newest place in the order the oldest is let go in), and coming back to the front dials the computer at once and
+Every session on the bar is followed live (`session.attach`; the client holds up to 32 followed sessions, the bar's are pinned
+and never let go for another conversation, and a conversation the bar drops is detached), and coming back to the front dials the computer at once and
 follows each again from its last event, in one pass.
 
 When the app leaves the front with something on the bar, `KeepCurrentService` (a foreground service of type `remoteMessaging`,
@@ -60,8 +60,8 @@ is empty. Permissions: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_REMOTE_MESSAGIN
 bar first has an item; if it is refused the service still runs, only its line is hidden). If Android refuses to start it
 (`ForegroundServiceStartNotAllowedException`), the app logs it once and carries on.
 
-Setting a session's icon is stubbed until the computer's MOSS keeps icons (lane S1): the real client shows the default pick and
-answers "This computer's MOSS can't keep icons yet." (`// S1:` in `CoreEngineClient.kt` and `Typed.kt`).
+A session's icon is the engine's (`SessionView.icon`, set with `session.setIcon` through phone-core's `set_session_icon`; `null`
+clears it; it syncs to every device as the session's own change). An id the phone does not draw shows the default pick.
 
 ### Play Console: foreground-service declaration (MOSS Code)
 

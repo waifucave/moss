@@ -484,7 +484,7 @@ class FakeEngineClient(
     private val missed = mutableListOf<Triple<String, Long, EngineEvent>>()
 
     private fun followSession(session: String) {
-        follow.follow(session, seqs[session] ?: 0L)?.let { letGo.add(it) }
+        letGo.addAll(follow.follow(session, seqs[session] ?: 0L))
     }
 
     override suspend fun setSessionIcon(session: String, icon: String?) {
@@ -543,11 +543,15 @@ class FakeEngineClient(
         missed.clear()
         emit(EngineEvent.Connection(ConnectionState.Connected))
     }
-    /** What the tab bar asked to keep, in order. */
+    /** What the tab bar asked to keep (each call's list), and the sessions it let go of, in order. */
     val kept = mutableListOf<List<String>>()
+    val stoppedFollowing = mutableListOf<String>()
     override fun keepFollowing(sessions: List<String>) {
         kept.add(sessions)
-        for (s in sessions) follow.touch(s)
+        follow.pin(sessions)
+    }
+    override suspend fun stopFollowing(session: String) {
+        if (follow.stop(session)) stoppedFollowing.add(session)
     }
 
     // Link

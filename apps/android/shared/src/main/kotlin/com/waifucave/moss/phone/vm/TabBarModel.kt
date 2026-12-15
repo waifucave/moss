@@ -69,18 +69,15 @@ class TabBarModel(
         fun slotWidth(count: Int, width: Float): Float = if (count > VISIBLE_SLOTS) width / (VISIBLE_SLOTS + 0.5f) else width / VISIBLE_SLOTS
 
         /**
-         * The list the person keeps after a change to what he sees: `old` is the stored list, `visibleOld` the ids of it that are
-         * shown now, `newVisible` the shown list after the change. A stored id that is not shown now (a session the computer has not
-         * listed, an archived one) keeps its place in the list; the shown ones take the shown places in order.
+         * `order` (the shown ids in their new order) put into the places the shown ids hold in the stored list: a stored id that is
+         * not shown now (a session the computer has not listed, an archived one) keeps its place.
          */
-        fun merge(old: List<String>, visibleOld: Set<String>, newVisible: List<String>): List<String> {
-            val out = ArrayList<String>()
-            var v = 0
-            for (id in old) {
-                if (id in visibleOld) { if (v < newVisible.size) out += newVisible[v++] } else out += id
-            }
-            while (v < newVisible.size) out += newVisible[v++]
-            return out
+        fun place(stored: List<String>, order: List<String>): List<String> {
+            val shown = order.toSet()
+            val next = stored.toMutableList()
+            val slots = next.indices.filter { next[it] in shown }
+            for ((slot, id) in slots.zip(order)) next[slot] = id
+            return next
         }
     }
 
@@ -105,6 +102,7 @@ class TabBarModel(
     private class Kept(val model: ConversationModel, val events: Channel<EngineEvent>, val job: Job)
     private val kept = LinkedHashMap<String, Kept>()
     private var requested: String? = null
+    private var lastKept: List<String> = emptyList()
     /** Icons the computer accepted whose `SessionChanged` has not come yet. */
     private val iconConfirmed = HashSet<String>()
     private var loop: Job? = null
@@ -147,27 +145,28 @@ class TabBarModel(
 
     private fun visibleIds(): List<String> = barRows.map { it.id }
 
-    /** Applies a change to the shown list and keeps what is not shown where it was. */
-    private fun change(newVisible: List<String>) {
-        val shown = visibleIds()
-        val base = if (edited) storedIDs else shown
+    /** The first edit makes the bar the person's own: what is shown now is his list. */
+    private fun materialize() {
+        if (edited) return
+        storedIDs = visibleIds()
         edited = true
-        storedIDs = merge(base, shown.toSet(), newVisible)
-        persist()
-        reconcile()
     }
+    private fun setStored(ids: List<String>) { storedIDs = ids; persist(); reconcile() }
 
     fun add(id: String) {
         if (isOnBar(id) || eligible.none { it.id == id }) return
-        val visible = visibleIds()
-        if (visible.size >= MAX_ITEMS) return
-        change(visible + id)
+        materialize()
+        if (visibleIds().size >= MAX_ITEMS) return
+        setStored(storedIDs.filter { it != id } + id)
     }
-    fun remove(id: String) { change(visibleIds().filter { it != id }) }
+    fun remove(id: String) {
+        materialize()
+        setStored(storedIDs.filter { it != id })
+    }
     fun removeAt(index: Int) {
         val ids = visibleIds()
         if (index !in ids.indices) return
-        change(ids.filterIndexed { i, _ -> i != index })
+        remove(ids[index])
     }
     fun canMove(id: String, step: Int): Boolean {
         val i = visibleIds().indexOf(id)
@@ -175,17 +174,19 @@ class TabBarModel(
     }
     fun move(id: String, step: Int) {
         if (!canMove(id, step)) return
+        materialize()
         val ids = visibleIds().toMutableList()
         val i = ids.indexOf(id)
         ids[i] = ids[i + step].also { ids[i + step] = ids[i] }
-        change(ids)
+        setStored(place(storedIDs, ids))
     }
     /** The editor's list: the item at `from` goes to `to` (both places in the shown list). */
     fun moveTo(from: Int, to: Int) {
         val ids = visibleIds().toMutableList()
         if (from !in ids.indices || to !in ids.indices || from == to) return
+        materialize()
         ids.add(to, ids.removeAt(from))
-        change(ids)
+        setStored(place(storedIDs, ids))
     }
 
     // The picker (hundreds of sessions across the person's computers)
@@ -268,10 +269,16 @@ class TabBarModel(
         val keep = bar.map { it.id }.toMutableSet()
         shownID?.let { keep.add(it) }
         requested?.let { keep.add(it) }
-        for (id in kept.keys.toList()) if (id !in keep) kept.remove(id)?.let { it.events.close(); it.job.cancel(); it.model.blocks.close() }
+        val dropped = kept.keys.filter { it !in keep }
+        for (id in dropped) kept.remove(id)?.let { it.events.close(); it.job.cancel(); it.model.blocks.close() }
         for (row in bar) if (row.id !in kept) makeModel(row)
-        // The bar's sessions stay in the follow order's newest places, oldest bar session first.
-        client.keepFollowing(bar.map { it.id })
+        // The client keeps the bar's sessions followed whatever else is opened, and lets go of what was dropped.
+        val barIds = bar.map { it.id }
+        if (barIds != lastKept || dropped.isNotEmpty()) {
+            lastKept = barIds
+            client.keepFollowing(barIds)
+            for (id in dropped) scope.launch { client.stopFollowing(id) }
+        }
     }
 
     /** A session that is gone from the computer's list drops out of the person's own bar (never while the list is not read). */

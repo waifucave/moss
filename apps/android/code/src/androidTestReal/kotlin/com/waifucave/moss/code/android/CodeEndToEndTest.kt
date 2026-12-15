@@ -101,6 +101,13 @@ class CodeEndToEndTest {
             val row = list.sessions.first { it.id == sessionId }
             Log.i(TAG, "listed ${row.title}")
 
+            // The person's icon for a session (`session.setIcon` through the core): set, read back on the session's row, then cleared.
+            client.setSessionIcon(sessionId, "rocket")
+            eventually("the icon on the row") { client.sessions().first { it.id == sessionId }.icon == "rocket" }
+            client.setSessionIcon(sessionId, null)
+            eventually("the icon cleared") { client.sessions().first { it.id == sessionId }.icon == null }
+            Log.i(TAG, "the icon was set and cleared")
+
             val conv = ConversationModel(ConversationModel.Source.OfSession(row), client)
             val listening = launch(Dispatchers.Default) { conv.run() }
             eventually("the session loaded") { conv.errorText == null && conv.offers != null }

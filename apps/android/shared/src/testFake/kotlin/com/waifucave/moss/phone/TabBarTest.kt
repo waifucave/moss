@@ -118,10 +118,16 @@ class TabBarTest {
         assertEquals(listOf("b", "x", "a", "c"), ids(r.bar))
     }
 
-    @Test fun mergeIsPlain() {
-        assertEquals(listOf("b", "x", "a", "c"), TabBarModel.merge(listOf("a", "x", "b", "c"), setOf("a", "b", "c"), listOf("b", "a", "c")))
-        assertEquals(listOf("x", "a"), TabBarModel.merge(listOf("a", "x", "b"), setOf("a", "b"), listOf("a")))
-        assertEquals(listOf("a", "x", "b", "n"), TabBarModel.merge(listOf("a", "x", "b"), setOf("a", "b"), listOf("a", "b", "n")))
+    @Test fun placeKeepsWhatIsNotShownWhereItWas() {
+        assertEquals(listOf("b", "x", "a", "c"), TabBarModel.place(listOf("a", "x", "b", "c"), listOf("b", "a", "c")))
+        assertEquals(listOf("x", "b", "a"), TabBarModel.place(listOf("x", "a", "b"), listOf("b", "a")))
+    }
+
+    @Test fun removingKeepsTheRelativeOrderOfWhatIsNotShown() = runTest {
+        val store = MemoryBarStore(mutableMapOf(SampleData.computerName to listOf("a", "x", "b", "c")))
+        val r = rig(rows = listOf(row("a"), row("x", archived = true), row("b"), row("c")), store = store)
+        r.bar.remove("a")
+        assertEquals(listOf("x", "b", "c"), store.lists[SampleData.computerName])
     }
 
     @Test fun aDeletedSessionDropsOutOfHisBarButNeverWhileTheListIsNotRead() = runTest {
@@ -213,8 +219,13 @@ class TabBarTest {
         assertFalse("c2 is let go", r.bar.hasConversation("c2"))
         assertTrue("c1 is on screen", r.bar.hasConversation("c1"))
         r.bar.show(null)
+        advanceUntilIdle()
         assertFalse(r.bar.hasConversation("c1"))
         assertTrue(r.bar.hasConversation("c3"))
+        // The client was told which to keep and which to let go of: c1 and c2 are no longer followed, c3 and c4 stay.
+        assertEquals(listOf("c3", "c4"), r.fake.kept.last())
+        assertEquals(listOf("c2", "c1"), r.fake.stoppedFollowing)
+        assertTrue("c3" in r.fake.follow && "c4" in r.fake.follow)
     }
 
     @Test fun aSessionOffTheBarIsKeptWhileItIsShown() = runTest {

@@ -119,7 +119,7 @@ interface EngineClient {
 
     /**
      * `session.setIcon`: the icon the person gives a session (an id of the icon set), or `null` for none. A change comes back to
-     * every device as that session's `SessionChanged`. Throws [IconsNotKept] on a computer whose MOSS doesn't keep icons yet.
+     * every device as that session's `SessionChanged`. Throws [IconsNotKept] on a client that cannot keep icons (the default).
      */
     suspend fun setSessionIcon(session: String, icon: String?) { throw IconsNotKept() }
 
@@ -130,11 +130,14 @@ interface EngineClient {
     suspend fun networkChanged() {}
 
     /**
-     * The tab bar keeps these sessions followed, in this order (the last is the newest): each takes a newer place in the order
-     * the oldest are let go in, without its history being read again.
+     * The sessions the tab bar keeps live, in order: the client never lets one of them go to make room for another conversation,
+     * and each takes a newer place in the order the others are let go in. Nothing is read or attached again here.
      */
     fun keepFollowing(sessions: List<String>) {}
+
+    /** A conversation that is neither on the bar nor on screen any more: no longer followed live (never one the bar keeps). */
+    suspend fun stopFollowing(session: String) {}
 }
 
-/** A computer whose MOSS does not keep session icons yet. */
+/** A client that cannot keep session icons. */
 class IconsNotKept : Exception("This computer's MOSS can't keep icons yet.")
