@@ -421,7 +421,7 @@ export async function fetchDeclared(unitDir: string, decl: FetchDecl, get?: type
 
 /** A CI artifact as the API gives it: the zip, and the path of the workflow file the run belongs to
  *  (`.github/workflows/<name>.yml`, as the run reports it). Throws `CiArtifactGone` for an artifact that expired or was removed. */
-export interface CiArtifactDownload { workflowPath: string; zip: Uint8Array }
+export interface CiArtifactDownload { workflowPath: string; /** Fetches the zip; called only once the run is known to belong to the workflow. */ zip: () => Promise<Uint8Array> }
 export class CiArtifactGone extends Error {}
 
 /** The message for an artifact that is no longer there. */
@@ -462,15 +462,25 @@ export async function downloadCiArtifact(decl: CiArtifactDecl, o: { repo: string
   };
   const run = await json(`${api}/runs/${decl.run}`);
   const workflowPath = typeof run.path === "string" ? run.path : "";
-  const list = await json(`${api}/runs/${decl.run}/artifacts?per_page=100`);
-  const found = (Array.isArray(list.artifacts) ? list.artifacts : []).find((a): a is Json => isObject(a) && a.name === decl.artifact && a.expired !== true);
+  // The run's artifacts, 100 to a page, at most 10 pages.
+  let found: Json | undefined;
+  for (let page = 1; page <= 10 && found === undefined; page++) {
+    const list = await json(`${api}/runs/${decl.run}/artifacts?per_page=100&page=${page}`);
+    const items = Array.isArray(list.artifacts) ? list.artifacts : [];
+    found = items.find((a): a is Json => isObject(a) && a.name === decl.artifact && a.expired !== true);
+    if (items.length < 100) break;
+  }
   if (found === undefined || typeof found.archive_download_url !== "string") throw new CiArtifactGone(ciArtifactGone(decl));
-  let res = await get(found.archive_download_url, { headers, redirect: "manual" });
-  const next = res.headers.get("location");
-  if (res.status >= 300 && res.status < 400 && next !== null) res = await get(next, { headers: { "user-agent": "moss-release-fetch" } });
-  if (res.status === 404 || res.status === 410) throw new CiArtifactGone(ciArtifactGone(decl));
-  if (!res.ok) throw new Error(`the artifact ${decl.artifact}: HTTP ${res.status}`);
-  return { workflowPath, zip: new Uint8Array(await res.arrayBuffer()) };
+  const url = found.archive_download_url;
+  const zip = async (): Promise<Uint8Array> => {
+    let res = await get(url, { headers, redirect: "manual" });
+    const next = res.headers.get("location");
+    if (res.status >= 300 && res.status < 400 && next !== null) res = await get(next, { headers: { "user-agent": "moss-release-fetch" } });
+    if (res.status === 404 || res.status === 410) throw new CiArtifactGone(ciArtifactGone(decl));
+    if (!res.ok) throw new Error(`the artifact ${decl.artifact}: HTTP ${res.status}`);
+    return new Uint8Array(await res.arrayBuffer());
+  };
+  return { workflowPath, zip };
 }
 
 /** The file name of the workflow a run's `path` names (`.github/workflows/ci.yml`, or `….yml@refs/heads/x`). */
@@ -488,12 +498,13 @@ export async function fetchCiArtifact(unitDir: string, decl: CiArtifactDecl, dow
   const dest = join(unitDir, ...decl.into.split("/"));
   const got = await download(decl);
   if (workflowFileOf(got.workflowPath) !== decl.workflow) throw new Error(`run ${decl.run} is not a run of ${decl.workflow} (it is ${got.workflowPath === "" ? "unknown" : got.workflowPath}): pin a run of ${decl.workflow}`);
+  const zipBytes = await got.zip();
   mkdirSync(dirname(dest), { recursive: true });
   const work = mkdtempSync(join(dirname(dest), ".moss-fetch-"));
   try {
     const raw = join(work, "raw");
     mkdirSync(raw);
-    unzipInto(got.zip, work, raw);
+    unzipInto(zipBytes, work, raw);
     const link = firstSymlink(raw);
     if (link !== undefined) throw new Error(`the artifact ${decl.artifact} holds a symlink, ${link}: it is refused, and nothing was unpacked`);
     const present = new Set<string>();
@@ -520,8 +531,16 @@ export async function fetchCiArtifact(unitDir: string, decl: CiArtifactDecl, dow
     }
     const stamp = { source: "ci-artifact", workflow: decl.workflow, run: decl.run, artifact: decl.artifact, files: decl.files };
     writeFileSync(join(raw, FETCH_STAMP), `${JSON.stringify(stamp, null, 2)}\n`);
-    rmSync(dest, { recursive: true, force: true });
-    renameSync(raw, dest);
+    // The old folder moves aside, the new one in, then the old one goes; a failed move puts the old one back.
+    const aside = join(work, "old");
+    const had = lstatSync(dest, { throwIfNoEntry: false }) !== undefined;
+    if (had) renameSync(dest, aside);
+    try {
+      renameSync(raw, dest);
+    } catch (e) {
+      if (had) renameSync(aside, dest);
+      throw e;
+    }
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

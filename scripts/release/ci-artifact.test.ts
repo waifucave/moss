@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { parseBuildPackagesArgs } from "../build-packages";
 import { allowsCiArtifacts, parseReleaseBuildArgs } from "./build";
 import { botCodeSourceProblems, BUILD_FILE, CiArtifactGone, downloadCiArtifact, FETCH_STAMP, parseBuildFile, stagePluginArtifacts, type CiArtifactDecl, type CiArtifactDownload } from "./plugin-staging";
 
@@ -38,7 +39,7 @@ function plugin(d: unknown): string {
 /** A stand-in download answering `zipBytes` for a run of `path`; counts its calls. */
 function standIn(zipBytes: Uint8Array, path = ".github/workflows/editor.yml") {
   const calls: CiArtifactDecl[] = [];
-  const download = async (d: CiArtifactDecl): Promise<CiArtifactDownload> => { calls.push(d); return { workflowPath: path, zip: zipBytes }; };
+  const download = async (d: CiArtifactDecl): Promise<CiArtifactDownload> => { calls.push(d); return { workflowPath: path, zip: async () => zipBytes }; };
   return { calls, download };
 }
 const allFiles = (root: string, rel = ""): string[] => readdirSync(join(root, rel)).flatMap((n) => { const r = rel === "" ? n : `${rel}/${n}`; return statSync(join(root, r)).isDirectory() ? allFiles(root, r) : [r]; }).sort();
@@ -160,15 +161,31 @@ describe("the real release", () => {
     expect(calls.length).toBe(1);
   });
 
-  test("release/build allows it for every build but --sign (and --sign for another OS's target is the same real release)", () => {
+  test("release/build allows it for a test build, sign-only and dev-signed, never --sign", () => {
     const allows = (...argv: string[]) => allowsCiArtifacts(parseReleaseBuildArgs(argv, "darwin", "arm64"));
     expect(allows("--sign")).toBe(false);
     expect(allows("--sign", "--channel", "beta")).toBe(false);
     expect(allows("--test-build")).toBe(true);
     expect(allows("--sign", "--no-notarize")).toBe(true);
-    expect(allows()).toBe(true);
-    expect(allows("--dry-run")).toBe(true);
+    expect(allows()).toBe(false);
+    expect(allows("--dry-run")).toBe(false);
     expect(allows("--sign", "--dry-run")).toBe(false);
+    expect(allows("--sign-dev", "--channel", "beta")).toBe(true);
+  });
+  test("a plain unsigned build refuses without --allow-ci-artifacts and accepts with it", () => {
+    const allows = (...argv: string[]) => allowsCiArtifacts(parseReleaseBuildArgs(argv, "darwin", "arm64"));
+    expect(allows("--channel", "beta")).toBe(false);
+    expect(allows()).toBe(false);
+    expect(allows("--allow-ci-artifacts")).toBe(true);
+  });
+  test("--sign refuses even with --allow-ci-artifacts", () => {
+    const allows = (...argv: string[]) => allowsCiArtifacts(parseReleaseBuildArgs(argv, "darwin", "arm64"));
+    expect(allows("--sign", "--allow-ci-artifacts")).toBe(false);
+    expect(allows("--sign", "--no-notarize", "--allow-ci-artifacts")).toBe(true);
+  });
+  test("build-packages refuses by default and allows with the flag", () => {
+    expect(parseBuildPackagesArgs(["--arch", "x64"], "x64").allowCiArtifacts).not.toBe(true);
+    expect(parseBuildPackagesArgs(["--arch", "x64", "--allow-ci-artifacts"], "x64").allowCiArtifacts).toBe(true);
   });
 });
 
@@ -208,8 +225,30 @@ describe("the download through the API", () => {
     }, seen);
     const got = await downloadCiArtifact(d, { repo: "o/r", token: "dummy-token", get });
     expect(got.workflowPath).toBe(".github/workflows/editor.yml");
-    expect(sha(got.zip)).toBe(sha(bytes));
-    expect(seen.map((s) => [s.url.replace(api, ""), s.auth])).toEqual([["/runs/4242", true], ["/runs/4242/artifacts?per_page=100", true], ["/artifacts/9/zip", true], ["https://storage.example/blob", false]]);
+    expect(seen.length).toBe(2); // the zip is not asked for until the workflow has been checked
+    expect(sha(await got.zip())).toBe(sha(bytes));
+    expect(seen.map((s) => [s.url.replace(api, ""), s.auth])).toEqual([["/runs/4242", true], ["/runs/4242/artifacts?per_page=100&page=1", true], ["/artifacts/9/zip", true], ["https://storage.example/blob", false]]);
+  });
+  test("pages through the run's artifacts to find it", async () => {
+    const filler = Array.from({ length: 100 }, (_, i) => ({ name: `f${i}`, expired: false, archive_download_url: "x" }));
+    const seen: { url: string; auth: boolean }[] = [];
+    const get = ((url: string | URL | Request) => {
+      const u = String(url);
+      seen.push({ url: u, auth: true });
+      if (u.endsWith("/runs/4242")) return Promise.resolve(Response.json({ path: ".github/workflows/editor.yml" }));
+      if (u.endsWith("page=1")) return Promise.resolve(Response.json({ artifacts: filler }));
+      if (u.endsWith("page=2")) return Promise.resolve(Response.json(found));
+      return Promise.resolve(new Response("no", { status: 404 }));
+    }) as typeof fetch;
+    await downloadCiArtifact(d, { repo: "o/r", token: "t", get });
+    expect(seen.length).toBe(3);
+  });
+  test("a run of another workflow is refused before the zip is downloaded", async () => {
+    const dir = plugin(decl());
+    let zipAsked = 0;
+    const download = async (): Promise<CiArtifactDownload> => ({ workflowPath: ".github/workflows/ci.yml", zip: async () => { zipAsked++; return zip(FILES); } });
+    await expect(stagePluginArtifacts(dir, "darwin-arm64", { allowCiArtifacts: true, ciArtifact: download })).rejects.toThrow("is not a run of editor.yml");
+    expect(zipAsked).toBe(0);
   });
   test("a missing, expired or 410 artifact is the plain gone error", async () => {
     const plain = "the artifact editor-build of run 4242 (editor.yml) is expired or gone: dispatch editor.yml again and pin the new run";
