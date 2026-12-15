@@ -19,7 +19,7 @@ import {
   BUNDLED_MANIFEST_FILE, bundledPluginIds, formatBundledManifest, measureBundledTree, parseBundledManifest, readBundledPlugin, readBundledPluginAsync,
   type BundledManifest,
 } from "../bundled-plugins-dir";
-import { buildPluginForShipping, hostShipTarget } from "./ship";
+import { buildPluginForShipping, hostShipTarget, type StagedFolder } from "./ship";
 import { parseJsonc } from "@waifucave/moss-plugin-sdk";
 
 /** The private copy of the verified bundled plugins (the registry's `bundledDirs`). */
@@ -128,7 +128,7 @@ export function devBundledSource(mossHome: string): { root: string; manifest: Bu
 /** Builds the dev stage from the repository's `plugins/`: each of `ids` built for this computer as a release would
  *  build it (`dev: true` lets it copy natives from this checkout), then measured into the manifest beside them.
  *  Replaces the stage whole, or leaves the old one when a build fails. Returns how long it took and what it built. */
-export async function buildDevBundledPlugins(o: { sources: string; ids: readonly string[]; mossHome: string }): Promise<{ ms: number; built: string[] }> {
+export async function buildDevBundledPlugins(o: { sources: string; ids: readonly string[]; mossHome: string; /** Folders a plugin's source has that the release would have staged (a pinned fetch's output), by plugin id: copied as they are. */ staged?: Readonly<Record<string, readonly StagedFolder[]>> }): Promise<{ ms: number; built: string[] }> {
   const started = performance.now();
   const target = hostShipTarget();
   if (target === undefined) throw new Error(`no release target builds for ${process.platform}-${process.arch}`);
@@ -138,7 +138,7 @@ export async function buildDevBundledPlugins(o: { sources: string; ids: readonly
   mkdirSync(join(tmp, "plugins"), { recursive: true, mode: 0o700 });
   try {
     for (const id of o.ids) {
-      await buildPluginForShipping(join(o.sources, id), { target, out: join(tmp, "plugins", id), dev: true, bundled: true });
+      await buildPluginForShipping(join(o.sources, id), { target, out: join(tmp, "plugins", id), dev: true, bundled: true, ...(o.staged?.[id] !== undefined ? { staged: o.staged[id]! } : {}) });
     }
     writeFileSync(join(tmp, BUNDLED_MANIFEST_FILE), formatBundledManifest(measureBundledTree(join(tmp, "plugins"))), { mode: 0o600 });
     rmSync(dir, { recursive: true, force: true });

@@ -136,6 +136,7 @@ import { BUILDER_EXAMPLES_STEP, builderExamplesStep } from "./builder-examples-s
 import { WORKSHOP_POINTS_STEP, workshopPointsStep } from "./workshop-points-step";
 import { OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, officeHeadlessNoStep, officeHeadlessSheetsStep, officeHeadlessDocsDeckStep } from "./office-step";
 import { CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_BROKEN_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_RESTART_STEP, creativeLibraryAddStep, creativeLibraryBackupStep, creativeLibraryBrokenStep, creativeLibraryCloseStep, creativeLibraryExportStep, creativeLibraryOpenStep, creativeLibraryRestartStep, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, creativePhotoAskStep, creativePhotoInvertStep, creativePhotoConvertStep, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
+import { EDITOR_FOLDER_STEP, EDITOR_OPEN_STEP, editorFolderStep, editorOpenStep } from "./editor-step";
 import { MEDIA_DISCARD_STEP, MEDIA_EXPORT_STEP, MEDIA_FENCE_STEP, MEDIA_MOTION_DISCARD_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_OPEN_SAVE_STEP, mediaDiscardStep, mediaExportStep, mediaFenceStep, mediaMotionDiscardStep, mediaMotionGuardStep, mediaMotionOpenStep, mediaMotionRenderStep, mediaOpenSaveStep } from "./media-step";
 import { PREVIEW_CARD_STEP, PREVIEW_DOWNLOAD_STEP, previewCardStep, previewDownloadStep } from "./preview-device-step";
 import { callText, WORKSHOP_STEP, workshopStep } from "./workshop-step";
@@ -1077,7 +1078,15 @@ async function buildBundledPlugins(): Promise<void> {
     const { join } = await import("node:path");
     const sources = ${JSON.stringify(join(REPO, "plugins"))};
     const ids = readdirSync(sources).filter((id) => existsSync(join(sources, id, "moss.json"))).sort();
-    const built = await buildDevBundledPlugins({ sources, ids, mossHome: ${JSON.stringify(home)} });
+    // MOSS Editor's server is what the release stages (plugins/vscode/moss.build.json): a source run stages it here, pinned and checked, as a release would.
+    const { stagePluginArtifacts } = await import(${JSON.stringify(join(REPO, "scripts/release/plugin-staging.ts"))});
+    const { hostShipTarget } = await import(${JSON.stringify(join(REPO, "packages/core/src/registry/ship.ts"))});
+    const stagedFolders = {};
+    for (const id of ids) {
+      if (!existsSync(join(sources, id, "moss.build.json")) || id !== "vscode" || !${JSON.stringify(shardUnits === undefined || shardUnits.includes("editor"))}) continue;
+      stagedFolders[id] = (await stagePluginArtifacts(join(sources, id), hostShipTarget(), { log: (l) => console.log(l) })).staged;
+    }
+    const built = await buildDevBundledPlugins({ sources, ids, mossHome: ${JSON.stringify(home)}, staged: stagedFolders });
     console.log("built " + built.built.join(","));
   `], { cwd: REPO, env: baseEnv(), encoding: "utf8", timeout: 600_000 });
   writeFileSync(join(logs, "bundled-build.log"), `${r.stdout ?? ""}${r.stderr ?? ""}`);
@@ -6550,7 +6559,7 @@ async function otherUnitsRun(app: { exe: string; args: string[] }, ids: readonly
       await uiPhase(app, true, session, pressing, new Set(windowIds.flatMap((id) => windowIndexes(id)!)), bot);
     }
   }
-  const windowed = ids.filter((id) => id === "examples" || id === "bundled-tools" || id === "cards" || id === "workshop" || id === "arrivals" || id === "addons" || id === "archive" || id === "acp" || id === "builder-examples" || id === "workshop-points" || id === "browser" || id === "plugin-app" || id === "canvas" || id === "office" || id === "creative" || id === "media" || id === "preview-device");
+  const windowed = ids.filter((id) => id === "examples" || id === "bundled-tools" || id === "cards" || id === "workshop" || id === "arrivals" || id === "addons" || id === "archive" || id === "acp" || id === "builder-examples" || id === "workshop-points" || id === "browser" || id === "plugin-app" || id === "canvas" || id === "office" || id === "creative" || id === "media" || id === "editor" || id === "preview-device");
   if (windowed.length > 0) await unitWindow(app, windowed, session, undefined, bot);
   if (ids.includes("release")) await releaseSteps(app);
   if (ids.includes("cold")) await coldStartStep(app, 1);
@@ -6835,6 +6844,9 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [MEDIA_MOTION_GUARD_STEP, () => mediaMotionGuardStep(ctx)],
     [MEDIA_MOTION_RENDER_STEP, () => mediaMotionRenderStep(ctx)],
     [MEDIA_MOTION_DISCARD_STEP, () => mediaMotionDiscardStep(ctx)],
+    // MOSS Editor: opened with the server the build ships (no fetch), a file edited and saved; the server's folder unchanged.
+    [EDITOR_OPEN_STEP, () => editorOpenStep(ctx)],
+    [EDITOR_FOLDER_STEP, () => editorFolderStep(ctx)],
     [CREATIVE_LIBRARY_ADD_STEP, () => creativeLibraryAddStep(ctx)],
     [CREATIVE_LIBRARY_CLOSE_STEP, () => creativeLibraryCloseStep(ctx)],
     [CREATIVE_LIBRARY_EXPORT_STEP, () => creativeLibraryExportStep(ctx)],

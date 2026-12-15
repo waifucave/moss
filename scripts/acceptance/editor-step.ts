@@ -1,0 +1,214 @@
+// MOSS Editor (plugins/vscode) in the real headless app, on a coding session's tab. The editor's server is a file MOSS ships
+// inside the app (`staged:server/node`, staged by the release from moss.build.json), so the panel opens with no fetch: the
+// first row opens it, times the open from the press to the workbench being drawn (cold: the server starts; warm: the panel
+// closed and opened again while the server runs), opens a file of the session's folder, edits it as a person does (a click on
+// its name, text typed in the editor, Save) and reads the file back from disk. The second row checks the server's own folder
+// is exactly what it was: the server writes nothing in the signed app (its data, extensions and logs go to the plugin's data
+// folder).
+//
+// Runs on every runner OS (a source run stages the plugin's server first: run.ts's buildBundledPlugins). Every fact is
+// printed as an evidence line, `editor <os> <fact>=<value>`; the open times are `cold_open_ms` and `warm_open_ms`.
+import { createHash } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { closeOwnPanel, fail, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
+
+export const EDITOR_OPEN_STEP = "editor: MOSS Editor opens in the coding session's panel with no fetch (no download of the plugin's, its server a file MOSS ships), the workbench is drawn (cold, then warm: the open times are printed), a file of the session's folder is opened in it, edited and saved, and the new text is on disk";
+export const EDITOR_FOLDER_STEP = "editor: after the open, the edit and the panel's close, the editor server's own folder in MOSS's build holds the same files: the same names, sizes and SHA-256 as before it was opened";
+export const EDITOR_STEPS = [EDITOR_OPEN_STEP, EDITOR_FOLDER_STEP] as const;
+
+export const PLUGIN_ID = "vscode";
+const TITLE = "MOSS Editor";
+const VIEW = `[data-view="${PLUGIN_ID}#${PLUGIN_ID}"]`;
+export const EDITOR_FILE = "editor-row.txt";
+export const EDITOR_MARK = "EDITOR-ROW-77";
+/** The slowest a person should wait for the editor on a runner (a cold start, the server starting and the workbench loading). */
+const OPEN_LIMIT_MS = 120_000;
+
+const osName = (platform: NodeJS.Platform = process.platform): string => (platform === "win32" ? "windows" : platform === "darwin" ? "macos" : "linux");
+const out = (line: string): void => console.error(`editor ${osName()} ${line.replace(/\s+/g, " ").slice(0, 600)}`);
+
+/** The unit's state, kept between its rows. */
+const run: { folder?: string; before?: string; failed?: string } = {};
+
+/** A folder's files as `<path>:<size>:<sha256>` lines, sorted: what "unchanged" is compared on. A link in it is a line of its own. */
+export function listing(dir: string): string[] {
+  const lines: string[] = [];
+  const walk = (d: string, rel: string): void => {
+    for (const name of readdirSync(d).sort()) {
+      const p = join(d, name);
+      const r = rel === "" ? name : `${rel}/${name}`;
+      const st = lstatSync(p);
+      if (st.isDirectory()) { lines.push(`${r}/`); walk(p, r); }
+      else if (st.isFile()) lines.push(`${r}:${st.size}:${createHash("sha256").update(readFileSync(p)).digest("hex")}`);
+      else lines.push(`${r}:link-or-special`);
+    }
+  };
+  walk(dir, "");
+  return lines;
+}
+
+/** The first difference of two listings, in words, or undefined when they are the same. */
+export function firstDifference(before: readonly string[], after: readonly string[]): string | undefined {
+  const a = new Set(before);
+  const b = new Set(after);
+  const gone = before.find((l) => !b.has(l));
+  const added = after.find((l) => !a.has(l));
+  if (gone === undefined && added === undefined) return undefined;
+  return `${gone !== undefined ? `changed or gone: ${gone.slice(0, 160)}` : ""}${gone !== undefined && added !== undefined ? "; " : ""}${added !== undefined ? `new or changed: ${added.slice(0, 160)}` : ""} (${before.length} entries before, ${after.length} after)`;
+}
+
+const serverFolder = (ctx: ExampleCtx): string => join(ctx.home, "run", "bundled-plugins", PLUGIN_ID, "server");
+
+const inTreeHas = async (ctx: ExampleCtx, sel: string): Promise<boolean> => {
+  for (const d of await treeDocs(ctx.cdp)) if ((await ctx.cdp.evaluate(d.session, `!!document.querySelector(${JSON.stringify(sel)})`).catch(() => false)) === true) return true;
+  return false;
+};
+
+/** A press on the first element of the window's tree that matches, as a person's click. */
+async function pressInTree(ctx: ExampleCtx, what: string, selector: string, text?: string, ms = 30_000): Promise<void> {
+  const at = await until(what, ms, async () => {
+    for (const d of await treeDocs(ctx.cdp)) {
+      const c = await ctx.cdp.centerOf(d.session, selector, text).catch(() => undefined);
+      if (c !== undefined) return { session: d.session, c };
+    }
+    return undefined;
+  });
+  await ctx.cdp.click(at.session, at.c.x, at.c.y);
+  await sleep(700);
+}
+
+/** The workbench's own document: a frame on the loopback server that holds `.monaco-workbench` (a webview of the editor is on the
+ *  same origin but holds none). */
+async function workbench(ctx: ExampleCtx): Promise<string | undefined> {
+  for (const f of ctx.cdp.frames.values()) {
+    if (f.type !== "iframe" && f.type !== "page") continue;
+    if (!/^http:\/\/127\.0\.0\.1:\d+\//.test(f.url)) continue;
+    const drawn = await ctx.cdp.evaluate(f.session, "!!document.querySelector('.monaco-workbench .part.editor, .monaco-workbench .editor-group-container')").catch(() => false);
+    if (drawn === true) return f.session;
+  }
+  return undefined;
+}
+
+/** The panel opened and timed: from the press to the workbench drawn. */
+async function openTimed(ctx: ExampleCtx): Promise<{ session: string; ms: number }> {
+  const t0 = Date.now();
+  if (!(await inTreeHas(ctx, VIEW))) await openOwnPanel(ctx.cdp, TITLE, 60_000);
+  const session = await until("the editor's workbench drawn in the panel", OPEN_LIMIT_MS, () => workbench(ctx), async () => {
+    const frames = [...ctx.cdp.frames.values()].map((f) => `${f.type}:${f.url.replace(/[?#].*$/, "").slice(0, 80)}`).join(" | ");
+    return `the panel is ${(await inTreeHas(ctx, VIEW)) ? "open" : "not open"}; frames: ${frames.slice(0, 600)}`;
+  });
+  return { session, ms: Date.now() - t0 };
+}
+
+/** The Workspace Trust question a folder opened for the first time may ask: answered yes, as a person does. */
+async function answerTrust(ctx: ExampleCtx, session: string): Promise<void> {
+  for (let i = 0; i < 8; i++) {
+    const c = await ctx.cdp.centerOf(session, ".monaco-dialog-box button, .monaco-dialog-modal-block button", "trust").catch(() => undefined);
+    if (c === undefined) { await sleep(500); continue; }
+    out("trust_question=answered yes");
+    await ctx.cdp.click(session, c.x, c.y);
+    await sleep(800);
+    return;
+  }
+}
+
+/** A key press as the page's own shortcuts see it (Cmd on a Mac, Ctrl elsewhere). */
+async function chord(ctx: ExampleCtx, session: string, key: string, code: string, vk: number): Promise<void> {
+  const modifiers = process.platform === "darwin" ? 4 : 2;
+  const base = { key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers };
+  await ctx.cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...base }, session);
+  await ctx.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...base }, session);
+}
+
+/** Opens `EDITOR_FILE` in the editor: its row in the Explorer pressed, or, when the Explorer shows no such row, Quick Open (the
+ *  shortcut and the name). */
+async function openFile(ctx: ExampleCtx, session: string): Promise<string> {
+  const row = await until("the file's row in the Explorer", 30_000, async () => ctx.cdp.centerOf(session, ".monaco-list-row", `=${EDITOR_FILE}`), async () => "no row of that name").catch(() => undefined);
+  if (row !== undefined) {
+    await ctx.cdp.click(session, row.x, row.y);
+    return "explorer";
+  }
+  await chord(ctx, session, "p", "KeyP", 80);
+  await sleep(500);
+  await ctx.cdp.send("Input.insertText", { text: EDITOR_FILE }, session);
+  await sleep(700);
+  await ctx.cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, session);
+  await ctx.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, session);
+  return "quick-open";
+}
+
+/** The text typed at the end of the open file, then Save. */
+async function typeAndSave(ctx: ExampleCtx, session: string): Promise<void> {
+  const text = await until("the file's text in the editor", 30_000, async () => ctx.cdp.centerOf(session, ".editor-instance .monaco-editor .view-lines"));
+  await ctx.cdp.click(session, text.x, text.y);
+  await sleep(300);
+  await chord(ctx, session, "End", "End", 35);
+  await ctx.cdp.send("Input.insertText", { text: `\n${EDITOR_MARK}\n` }, session);
+  await sleep(500);
+  await chord(ctx, session, "s", "KeyS", 83);
+}
+
+/** The server's own folder is not the editor's to write in, and nothing of the plugin's was downloaded. */
+async function noFetch(ctx: ExampleCtx): Promise<void> {
+  const plugin = (await ctx.rpc.request<{ plugin: { manifest?: { downloads?: unknown } } }>("plugin.get", { id: PLUGIN_ID }).catch(() => undefined))?.plugin;
+  if (plugin === undefined) return fail("the bundled MOSS Editor plugin isn't there (plugin.get answered nothing)");
+  if (plugin.manifest?.downloads !== undefined) fail("MOSS Editor's manifest still names a download: it should fetch nothing");
+  const placed = join(ctx.home, "plugin-downloads", PLUGIN_ID);
+  out(`download_folder_exists=${existsSync(placed)}`);
+  if (existsSync(placed)) fail(`the plugin has a downloads folder (${placed}): something was fetched`);
+}
+
+export async function editorOpenStep(ctx: ExampleCtx): Promise<string> {
+  try {
+    const state = (await ctx.rpc.request<{ plugin: { state: string } }>("plugin.get", { id: PLUGIN_ID }).catch(() => undefined))?.plugin.state;
+    out(`plugin_state=${state}`);
+    if (state !== "running") fail(`the bundled MOSS Editor plugin is ${state ?? "not installed"}, not running`);
+    const server = serverFolder(ctx);
+    if (!existsSync(join(server, process.platform === "win32" ? "node.exe" : "node"))) fail(`the release's server isn't in the build (${server} has no node): the run's build staged nothing for MOSS Editor`);
+    run.before = JSON.stringify(listing(server));
+    await noFetch(ctx);
+
+    const code = (await ensureCodingSession(ctx, { withFile: true })) ?? fail("this run could not start a coding session");
+    const folder = join(dirname(ctx.home), FILES_FOLDER);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, EDITOR_FILE), "first line\n");
+    run.folder = folder;
+    await toCodingSession(ctx.cdp, code, (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms));
+
+    const cold = await openTimed(ctx);
+    out(`cold_open_ms=${cold.ms}`);
+    await answerTrust(ctx, cold.session);
+    if (cold.ms > OPEN_LIMIT_MS) fail(`the cold open took ${cold.ms} ms (limit ${OPEN_LIMIT_MS})`);
+
+    // Warm: the panel closed and opened again while the server runs.
+    await closeOwnPanel(ctx.cdp, TITLE, 30_000);
+    await until("the panel closed", 20_000, async () => ((await inTreeHas(ctx, VIEW)) ? undefined : true));
+    const warm = await openTimed(ctx);
+    out(`warm_open_ms=${warm.ms}`);
+
+    await answerTrust(ctx, warm.session);
+    out(`file_opened_by=${await openFile(ctx, warm.session)}`);
+    await typeAndSave(ctx, warm.session);
+    const file = join(folder, EDITOR_FILE);
+    const onDisk = await until(`${EDITOR_MARK} on disk`, 30_000, async () => (readFileSync(file, "utf8").includes(EDITOR_MARK) ? readFileSync(file, "utf8") : undefined), async () => `the file holds ${JSON.stringify(readFileSync(file, "utf8").slice(0, 200))}`);
+    out(`saved_bytes=${onDisk.length}`);
+    if (!onDisk.startsWith("first line")) fail(`the saved file lost its first line: ${JSON.stringify(onDisk.slice(0, 120))}`);
+    return `editor ${osName()}: MOSS Editor opened with no fetch (cold ${cold.ms} ms, warm ${warm.ms} ms, press to workbench drawn), ${EDITOR_FILE} of the session's folder was opened, edited and saved in it, and the file on disk holds ${EDITOR_MARK}`;
+  } catch (e) {
+    run.failed = "open";
+    throw e;
+  }
+}
+
+export async function editorFolderStep(ctx: ExampleCtx): Promise<string> {
+  if (run.failed !== undefined || run.before === undefined) fail(`needs the row before (${run.failed ?? "not run"})`);
+  // The panel closed, as a person leaves it; the server may still run (it stops 15 minutes after the last panel).
+  await closeOwnPanel(ctx.cdp, TITLE, 30_000).catch(() => undefined);
+  const after = listing(serverFolder(ctx));
+  const diff = firstDifference(JSON.parse(run.before!) as string[], after);
+  out(`server_folder_entries=${after.length} unchanged=${diff === undefined}`);
+  if (diff !== undefined) fail(`the editor server wrote in its own folder in the build: ${diff}`);
+  return `editor ${osName()}: after the open, the edit and the close, the server's folder holds the same ${after.length} entries with the same sizes and SHA-256`;
+}
