@@ -400,8 +400,8 @@ describe("CI for the lanes", () => {
         expect(say.run).toContain('>> "$GITHUB_STEP_SUMMARY"');
       });
     }
-    // Twelve upload steps in the file; machine-windows runs machine's steps (a YAML alias), so its two count again.
-    expect(uploads).toBe(14);
+    // Thirteen upload steps in the file; machine-windows runs machine's steps (a YAML alias), so its two count again.
+    expect(uploads).toBe(15);
   });
 
   test("the parity workflow and its scripts start the parity job (it runs on the core's Linux area)", () => {

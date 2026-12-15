@@ -3040,7 +3040,9 @@ jobs:
         with:
           node-version: 22
       - name: Stand-ins' unit tests
-        run: bun test spikes/codex-measure/measure.test.ts
+        # From the spike's own folder: the root bunfig preloads the core's test setup, which needs the installed workspace.
+        working-directory: spikes/codex-measure
+        run: bun test measure.test.ts
       - name: Install Codex and its adapter into a folder of their own
         run: |
           mkdir -p "$RUNNER_TEMP/codex"
@@ -3057,13 +3059,24 @@ jobs:
           ls -la "$ACP_ENTRY"
           bun spikes/codex-measure/run.ts
       - name: Results
-        if: always()
+        id: upload-results
+        if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: codex-measure-${{ matrix.os }}
           path: ${{ runner.temp }}/codex-measure-results
           retention-days: 14
           if-no-files-found: warn
+
+      - name: Say so when the artifact was not kept
+        if: ${{ !cancelled() && steps.upload-results.outcome == 'failure' }}
+        shell: bash
+        env:
+          ARTIFACT: codex-measure-${{ matrix.os }}
+        run: |
+          echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
+          { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
 
   # The Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0): the facts the design rests on (file
   # identity by bigint lstat, links read as links, what a pool account can make in its write root, the quarantine's
