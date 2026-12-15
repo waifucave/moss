@@ -2675,6 +2675,12 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      - name: The runner's own start-up work (Spotlight off)
+        run: scripts/ci/mac-quiet.sh
+        env:
+          MOSS_QUIET_MDUTIL: "1"
+          MOSS_QUIET_MAX_S: "0"
+
       # Xcode 26.6 with the iOS 26.5 Simulator runtime is the pair the earlier trial ran the tool on (spikes/sim-trial). What the runner has is printed,
       # read only; a runner without 26.6 is said in a warning and the run goes on with the Xcode it has (the card and the download need none).
       - name: The runner's Xcode and Simulator runtimes
@@ -2689,12 +2695,6 @@ jobs:
           echo "ROW xcode path=$(xcode-select -p)"
           xcodebuild -version | sed 's/^/ROW xcode /'
           xcrun simctl list runtimes | sed 's/^/ROW runtime /'
-
-      - name: The runner's own start-up work (Spotlight off)
-        run: scripts/ci/mac-quiet.sh
-        env:
-          MOSS_QUIET_MDUTIL: "1"
-          MOSS_QUIET_MAX_S: "0"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
