@@ -37,6 +37,7 @@ class FakeExec implements MossExecTools {
     this.#record("write_stdin", s, input);
     return { text: "", isError: false };
   }
+  async close(): Promise<void> {}
   /** A stand-in patch: `WRITE <path>\n<text>`. */
   async apply_patch(s: ExecSession, input: ApplyPatchInput, signal: AbortSignal): Promise<ExecToolResult> {
     this.#record("apply_patch", s, input);

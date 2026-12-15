@@ -57,6 +57,7 @@ const SCHEMAS: Readonly<Record<"exec_command" | "write_stdin" | "apply_patch" | 
     properties: {
       session_id: { type: "number", description: "The running command's session id, from exec_command." },
       chars: { type: "string", description: "What to write to its input; empty to only read new output." },
+      eof: { type: "boolean", description: "End its input after chars, so a command that reads until the end of its input (sort, cat) can finish." },
       yield_time_ms: { type: "number" }, max_output_tokens: { type: "number" },
     },
     required: ["session_id"], additionalProperties: false,
@@ -141,7 +142,14 @@ export class HarnessGroup {
     const a = computer === undefined || computer === "" ? this.#o.routing.attached() : computer === this.#o.self ? undefined : { computer, folder: `home/${computer}` };
     return {
       id: this.#o.session, folder: this.#o.folder,
-      ...(a === undefined ? {} : { attached: { computer: a.computer, folder: a.folder, run: (call, signal) => door.dispatchRoutedCall({ ...call, ...(computer === undefined || computer === "" ? {} : { computer }) }, signal) } }),
+      ...(a === undefined ? {} : {
+        attached: {
+          computer: a.computer, folder: a.folder,
+          run: (call, signal) => door.dispatchRoutedCall({ ...call, ...(computer === undefined || computer === "" ? {} : { computer }) }, signal),
+          start: (call, opts) => door.startRoutedCall({ ...call, ...(computer === undefined || computer === "" ? {} : { computer }) }, opts),
+          files: (callId, signal) => door.patchFiles({ callId, computer: a.computer, folder: a.folder }, signal),
+        },
+      }),
     };
   }
 

@@ -12,10 +12,12 @@ import type { HookSession, TurnHooks } from "../runtime-sdk/turn-loop/hooks";
 import { type AttachmentBook, computerTools, runtimeComputerHints, type RuntimeComputerHintsSink } from "./computer-tools";
 import type { HereJudge } from "./here-judge";
 import { treeBashFailed, type TreeRoute, type TreeRouteDeps, type TreeRouter } from "./route";
-import type { TreeToolResult, TreeTools } from "./tools";
+import { ContractError } from "../contracts/common";
+import type { TreeFiles, TreeToolResult, TreeTools } from "./tools";
+import { TOOL_INPUT_CLOSED } from "./tool-input";
 
 /** The tree tools the door uses. */
-export type TreeHandOffTools = Pick<TreeTools, "run"> & Partial<Pick<TreeTools, "fetchShownLocally" | "transferFiles" | "checkFolder">>;
+export type TreeHandOffTools = Pick<TreeTools, "run"> & Partial<Pick<TreeTools, "fetchShownLocally" | "transferFiles" | "checkFolder" | "input" | "files">>;
 
 /** What a session gives the door about the tree (`BotDriverDeps.tree` is this plus the driver's own). */
 export type DoorTreeDeps = TreeRouteDeps & {
@@ -42,10 +44,31 @@ export interface RoutedCall {
 
 /** What the door answers. */
 export type RoutedOutcome =
-  | { kind: "answered"; text: string; isError: boolean }
+  | { kind: "answered"; text: string; isError: boolean; /** A command that was started with `run` (`startRoutedCall`): the holder's own answer, `{ stdout, stderr, code, timedOut, aborted }`. */ raw?: unknown }
   | { kind: "denied"; reason: string; held?: true }
   | { kind: "copied"; updatedInput: Record<string, unknown>; path: string; original: string }
   | { kind: "local"; input?: unknown };
+
+/** What a Bash call started to keep its input open and run until it ends (`startRoutedCall`): its output as it comes. */
+export interface RoutedRun {
+  onOutput(chunk: string, stream: "stdout" | "stderr"): void;
+}
+
+/** A command started through the door that keeps running: its output goes to the sink given at the start. */
+export interface RoutedStart {
+  /** More input for the command, in order (pieces of at most `TOOL_INPUT_MAX_BYTES` go out); `eof` closes its input after them. Refused
+   *  with `TOOL_INPUT_CLOSED` once the command has ended or its input was closed. */
+  input(data: Uint8Array | string, eof?: boolean): Promise<void>;
+  /** How it ended: what the door answers for any call. A link that dropped under it is an `answered` error that says so; this never hangs. */
+  done: Promise<RoutedOutcome>;
+}
+
+/** What `patchFiles` gives `apply_patch` for the computer a session is attached to. */
+export type RoutedFiles =
+  | { kind: "files"; computer: string; folder: string; files: TreeFiles }
+  | { kind: "denied"; reason: string }
+  /** The path is on this computer: the caller works on its own disk. */
+  | { kind: "local" };
 
 /** The session behind the door. */
 const READ_TOOLS: ReadonlySet<string> = new Set(["Read", "Glob", "Grep"]);
@@ -160,6 +183,7 @@ export class TreeDoor {
     pre: { ask?: string; askBy?: string },
     signal: AbortSignal,
     allowCopy: boolean,
+    run?: RoutedRun,
   ): Promise<RoutedOutcome> {
     const { name, callId } = call;
     // The input as it runs there: a path the router read as the attached computer's is its tree path now.
@@ -205,8 +229,11 @@ export class TreeDoor {
     }
     let r: TreeToolResult;
     try {
-      r = await tools.run(name, input, treeCtx);
+      // A command that keeps its input open and has no time limit of its own (`startRoutedCall`).
+      r = await tools.run(name, input, run === undefined ? treeCtx : { ...treeCtx, stdin: true, background: true, onOutput: run.onOutput });
     } catch (e) {
+      // The link dropped under a command already running there: its own plain line (the holder stopped it).
+      if (run !== undefined && e instanceof ContractError && (e.detail as { lost?: unknown } | undefined)?.lost === true) return { kind: "answered", text: e.message, isError: true };
       return { kind: "answered", text: `Error: ${route.computer}: ${e instanceof Error ? e.message : String(e)}`, isError: true };
     }
     let text = treeResultText(name, r.output);
@@ -232,7 +259,7 @@ export class TreeDoor {
       }
     }
     if (r.isError && typeof r.output === "object" && r.output !== null && (r.output as { error?: unknown }).error === "refused") return { kind: "denied", reason: text, held: true };
-    return { kind: "answered", text, isError: r.isError };
+    return { kind: "answered", text, isError: r.isError, ...(run === undefined ? {} : { raw: r.output }) };
   }
 
   /** THE DOOR for a call that is not the runtime's own hook: one entry for a direct call and for a nested one (a script
@@ -244,7 +271,7 @@ export class TreeDoor {
    *  `answered`: it ran on another computer; `denied`: it was refused before anything ran there (or the holder refused it);
    *  `local`: it runs on THIS computer: the caller runs its own tool, on `input` when the router rewrote a tree path of this
    *  computer to its real path. Only Bash, Read, Write, Edit, Glob and Grep go through the tree. */
-  async dispatchRoutedCall(call: RoutedCall, signal: AbortSignal): Promise<RoutedOutcome> {
+  async dispatchRoutedCall(call: RoutedCall, signal: AbortSignal, run?: RoutedRun): Promise<RoutedOutcome> {
     if (this.#tree.tools === undefined) return { kind: "local" };
     const { name, callId } = call;
     const before = await this.#h.hooks.toolBefore(this.#h.hookSession, { name, callId }, call.input, signal);
@@ -254,13 +281,74 @@ export class TreeDoor {
     if (route.kind === "refused") return { kind: "denied", reason: route.reason };
     if (route.kind === "local") return { kind: "local", input };
     if (route.kind === "here") return { kind: "local", input: route.input };
-    const out = await this.runOnOther({ name, input, callId }, route, { ...(before.ask === undefined ? {} : { ask: before.ask }), ...(before.askBy === undefined ? {} : { askBy: before.askBy }) }, signal, false);
+    const out = await this.runOnOther({ name, input, callId }, route, { ...(before.ask === undefined ? {} : { ask: before.ask }), ...(before.askBy === undefined ? {} : { askBy: before.askBy }) }, signal, false, run);
     if (out.kind !== "answered") return out;
     try {
       const changed = await this.#h.hooks.toolAfter(this.#h.hookSession, { name, callId }, input, out.text, signal);
       if (typeof changed === "string") return { ...out, text: changed };
     } catch { /* a hook never fails the call */ }
     return out;
+  }
+
+  /** A Bash call through the door that stays open: it runs with `stdin: true` and no time limit of its own (the carrier's `tool.run`),
+   *  its output comes to `opts.onOutput` as it arrives, and `input` feeds it (`tool.input`). It goes exactly where `dispatchRoutedCall`
+   *  sends the same call (the plugins' hooks, the router, this computer's floor, the pause and the lease, the level, the holder's own
+   *  judgement and cards, the read rules there), and the card flow is the same: `done` settles after the person's answer. `opts.signal`
+   *  aborted cancels it there (`tool.cancel`). Nothing here waits on the engine's main thread. */
+  async startRoutedCall(call: RoutedCall, opts: { onOutput(chunk: Uint8Array, stream: "stdout" | "stderr"): void; signal: AbortSignal }): Promise<RoutedStart> {
+    const enc = new TextEncoder();
+    const done: Promise<RoutedOutcome> = this.dispatchRoutedCall(call, opts.signal, {
+      onOutput: (chunk, stream) => { try { opts.onOutput(enc.encode(chunk), stream); } catch { /* a listener never fails the command */ } },
+    }).catch((e: unknown): RoutedOutcome => ({ kind: "answered", text: `Error: ${e instanceof Error ? e.message : String(e)}`, isError: true }));
+    let settled = false;
+    void done.then(() => { settled = true; });
+    const tools = this.#tree.tools;
+    const session = this.#h.sessionId;
+    let closed = false;
+    return {
+      done,
+      input: async (data, eof = false) => {
+        if (closed || settled) throw new ContractError("refused", TOOL_INPUT_CLOSED);
+        if (tools?.input === undefined) throw new ContractError("refused", "this computer can't send input to a command on another computer");
+        // The command registers with its link a moment after it starts (hooks, a card, the connection come first): input sent in
+        // that moment waits for it, a little, rather than being refused.
+        for (let tries = 0; ; tries++) {
+          try {
+            await tools.input(session, call.callId, data, eof);
+            if (eof) closed = true;
+            return;
+          } catch (e) {
+            const notYet = e instanceof ContractError && e.code === "refused" && e.message === TOOL_INPUT_CLOSED && !settled && tries < 60;
+            if (!notYet) throw e;
+            await new Promise<void>((r) => setTimeout(r, 50));
+          }
+        }
+      },
+    };
+  }
+
+  /** The files of the computer a session is attached to, for `apply_patch`: the tree's own file calls with this call's options
+   *  (`TreeTools.files`), after the router's look at that computer and folder, this computer's floor for a write there (per path), the
+   *  pause and the lease, and the level. `denied`: why nothing may go there; `local`: that computer is this one. */
+  async patchFiles(spec: { callId: string; computer: string; folder: string }, signal: AbortSignal): Promise<RoutedFiles> {
+    const tools = this.#tree.tools;
+    if (tools?.files === undefined) return { kind: "denied", reason: "this computer can't reach another's files here" };
+    const route = this.#router.route("Write", { file_path: `${spec.folder.replace(/\/+$/, "")}/.patch`, content: "" }, { computer: spec.computer });
+    if (route.kind === "refused") return { kind: "denied", reason: route.reason };
+    if (route.kind === "local" || route.kind === "here") return { kind: "local" };
+    if (!route.online) return { kind: "denied", reason: `Error: computer offline: ${route.computer} is offline` };
+    const held = await this.#h.gate(signal);
+    if (held !== undefined) return { kind: "denied", reason: held };
+    const ctx = this.#treeCtxFor({ callId: spec.callId, judged: "apply_patch", cwd: spec.folder, level: this.#levelFor([route.computer]), signal });
+    const files = tools.files(ctx);
+    const floor = (path: string): void => {
+      const refused = this.#tree.remoteFloor?.("Write", { file_path: path }, route.cwd);
+      if (refused !== undefined) throw new Error(refused);
+    };
+    return {
+      kind: "files", computer: route.computer, folder: spec.folder,
+      files: { ...files, writeText: async (path, text) => { floor(path); await files.writeText(path, text); }, remove: async (path) => { floor(path); await files.remove(path); } },
+    };
   }
 
   /** An attached session's own tools (`list_computers`, `attach_computer`, `transfer_files`): none in a by-folder one. */

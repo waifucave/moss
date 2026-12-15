@@ -1121,6 +1121,8 @@ export class AgentManager {
         rmSync(this.setupDir(id), { recursive: true, force: true });
         // Every way a session ends takes its cards with it (rule 7, review 3).
         this.#o.approvals.cancelSession(id);
+        // Its exec tools' commands end with it, here and on other computers.
+        void this.#o.group?.exec?.close(id);
         if (this.#entries.get(id) === entry) {
           this.#entries.delete(id);
           this.#groups.delete(id);
@@ -1958,6 +1960,8 @@ export class AgentManager {
       e.unwatch?.();
       this.#o.tokens.revoke(e.id);
       this.#o.approvals.cancelSession(e.id);
+      // The exec tools' commands end with the engine, here and on other computers.
+      await this.#o.group?.exec?.close(e.id);
       await e.driver.detach();
     }));
   }

@@ -105,6 +105,20 @@ export interface TreeToolsOptions {
 /** What a caller says when an older holder's default timeout ended a command that asked to run in the background. */
 export const TIMED_OUT_OLDER_HOLDER = "this command was ended by the other computer's default time limit: its MOSS is older and runs a background command under it";
 
+/** A call's files (`TreeTools.files`): the tree's own file calls, bound to the call's options. Every method may throw a `ContractError`. */
+export interface TreeFiles {
+  /** The computer a tree path is on. */
+  computerOf(path: string): string;
+  stat(path: string): Promise<import("@waifucave/moss-protocol").FileStat | null>;
+  /** `stat` without following a link at the end of the path. */
+  statNoFollow(path: string): Promise<import("@waifucave/moss-protocol").FileStat | null>;
+  /** The whole file as UTF-8 text, a leading byte-order mark kept as U+FEFF; a file that is not text is refused. */
+  readText(path: string): Promise<string>;
+  /** The whole file replaced (made, with its folders, when missing). */
+  writeText(path: string, text: string): Promise<void>;
+  remove(path: string): Promise<void>;
+}
+
 /** A call running on another computer, for `TreeTools.input`. */
 interface RemoteCall {
   link: Awaited<ReturnType<LinkTransport["connect"]>>;
@@ -352,8 +366,8 @@ export class TreeTools {
     return isTreePath(path) || (typeof path === "string" && cwd !== undefined && isTreePath(cwd) && !path.startsWith("/"));
   }
 
-  async run(tool: string, input: unknown, ctx: TreeToolContext): Promise<TreeToolResult> {
-    const i = (input ?? {}) as Record<string, unknown>;
+  /** The call options every tree call of `ctx` carries (as, level, the signed answer, origin, signal, `afterAnswer`, `here`). */
+  #callOpts(ctx: TreeToolContext) {
     const as: Caller = { kind: "session", sessionId: ctx.session, sessionKind: ctx.sessionKind, ...(ctx.bot === undefined ? {} : { bot: ctx.bot }) };
     const opts = {
       as, ...(ctx.level === undefined ? {} : { level: ctx.level }), ...(ctx.answer === undefined ? {} : { answer: ctx.answer }),
@@ -363,6 +377,32 @@ export class TreeTools {
       // In-process only: this computer's judgement for what the call does on this disk (never sent to a holder elsewhere).
       ...(ctx.here === undefined ? {} : { here: ctx.here }),
     };
+    return { as, opts };
+  }
+
+  /** The files of one call, for a tool that changes several (`apply_patch`, `exec-tools/patch-io.ts`): the same tree calls and
+   *  the same options a `Read`, `Write` or `Edit` of that call makes, so the holder's own fence, level and cards apply. A file
+   *  is read as strict UTF-8 text with its byte-order mark kept (`editableText`), and written whole (the holder makes the
+   *  folders above it). Nothing is judged here. */
+  files(ctx: TreeToolContext): TreeFiles {
+    const { opts } = this.#callOpts(ctx);
+    const tree = this.#o.tree;
+    return {
+      computerOf: (path) => tree.computersFor([path])[0]!,
+      stat: (path) => tree.stat(path, opts),
+      statNoFollow: (path) => tree.stat(path, { ...opts, noFollow: true }),
+      readText: async (path) => editableText(await tree.readPart(path, { ...opts, encoding: "base64" }), path),
+      writeText: async (path, body) => {
+        this.#fitsOneMessage(path, body);
+        await tree.write(path, { encoding: "utf8", text: body }, opts);
+      },
+      remove: (path) => tree.remove(path, opts),
+    };
+  }
+
+  async run(tool: string, input: unknown, ctx: TreeToolContext): Promise<TreeToolResult> {
+    const i = (input ?? {}) as Record<string, unknown>;
+    const { as, opts } = this.#callOpts(ctx);
     const tree = this.#o.tree;
     const where = (p: string) => tree.computersFor([p])[0]!;
     try {

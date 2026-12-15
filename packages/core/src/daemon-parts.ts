@@ -680,7 +680,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               routing: agentRouting({
                 tree: {
                   directory: n.peers.directory(), resolve: (p: string, as: Caller) => n.tree.resolve(p, as), names: () => n.registry.list().map((c) => c.name),
-                  tools: { run: (tool, input, rc) => n.tools.run(tool, input, rc), transferFiles: (i, c) => n.tools.transferFiles(i, c), checkFolder: (f, c) => n.tools.checkFolder(f, c) },
+                  tools: { run: (tool, input, rc) => n.tools.run(tool, input, rc), transferFiles: (i, c) => n.tools.transferFiles(i, c), checkFolder: (f, c) => n.tools.checkFolder(f, c), input: (session, callId, data, eof) => n.tools.input(session, callId, data, eof), files: (c) => n.tools.files(c) },
                   deviceOf: (name: string) => n.registry.get(name)?.device, nameOfDevice: (device: string) => n.registry.byDevice(device)?.name,
                   toTreePath: (computer: string, real: string) => n.tree.toTreePath(computer, real),
                   attachments,

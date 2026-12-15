@@ -2,11 +2,11 @@
 // (G4's `MossExecTools`, E1d), which the bridge's tool group calls and nothing else reimplements: no second patch parser and
 // no second process table.
 //
-// THIS FILE IS A TYPED STUB written ahead of E1d: the shapes below are what the bridge needs from it, and G4 sends the exact types
-// when E1d starts. Underneath, a run on this computer uses the runtime's shell-task kit with MOSS's fenced spawner in the
-// session's folder; a run on an attached computer goes through THE DOOR (`tree/door.ts`) as `tool.run` with `tool.input`
-// (`ExecSession.attached.run`).
-import type { RoutedCall, RoutedOutcome } from "../tree/door";
+// The implementation is `exec-tools/` (E1d): a command run on this computer goes through MOSS's fenced spawn in the session's
+// folder; a command run on an attached computer goes through THE DOOR (`tree/door.ts`) as `tool.run` with `tool.input`
+// (`ExecSession.attached.start`); a patch is the agent runtime's `applyPatchOps` over this computer's files or the door's tree
+// files (`ExecSession.attached.files`). Nothing here judges: the group (`agents/bridge/group.ts`) judges before it calls.
+import type { RoutedCall, RoutedFiles, RoutedOutcome, RoutedStart } from "../tree/door";
 
 /** The session a call is for, and where it acts. */
 export interface ExecSession {
@@ -14,12 +14,18 @@ export interface ExecSession {
   id: string;
   /** The session's folder on this computer (a real path): where a run here starts, and what a relative path means here. */
   folder: string;
-  /** Present while the session is attached to another computer: that computer, the folder a command starts in there (a tree
-   *  path), and how to run a call there through the door (the same door a MOSS Code or bot call meets). Absent: this computer. */
+  /** Present while the call acts on another computer: that computer, the folder a command starts in there (a tree path), and how to
+   *  reach it through the door (the same door a MOSS Code or bot call meets). Absent: this computer. */
   attached?: {
     computer: string;
     folder: string;
+    /** One call, run to its end (a one-shot call through the door). */
     run(call: RoutedCall, signal: AbortSignal): Promise<RoutedOutcome>;
+    /** A Bash call that stays open: its output as it comes, its input fed, and how it ended (`TreeDoor.startRoutedCall`). `signal`
+     *  aborted cancels the command there. */
+    start(call: RoutedCall, opts: { onOutput(chunk: Uint8Array, stream: "stdout" | "stderr"): void; signal: AbortSignal }): Promise<RoutedStart>;
+    /** The files of that computer for a patch (`TreeDoor.patchFiles`): through the tree, so its holder's own fence and cards apply. */
+    files(callId: string, signal: AbortSignal): Promise<RoutedFiles>;
   };
 }
 
@@ -38,6 +44,8 @@ export interface ExecCommandInput {
 export interface WriteStdinInput {
   session_id: number | string;
   chars?: string;
+  /** End the command's input after `chars` (so a command like `sort` or `cat` can finish); a later write is refused. */
+  eof?: boolean;
   yield_time_ms?: number;
   max_output_tokens?: number;
 }
@@ -57,4 +65,7 @@ export interface MossExecTools {
   exec_command(session: ExecSession, input: ExecCommandInput, signal: AbortSignal): Promise<ExecToolResult>;
   write_stdin(session: ExecSession, input: WriteStdinInput, signal: AbortSignal): Promise<ExecToolResult>;
   apply_patch(session: ExecSession, input: ApplyPatchInput, signal: AbortSignal): Promise<ExecToolResult>;
+  /** Stops every command of a MOSS session, here and on other computers (a cancel through the door). The bridge calls it when the
+   *  harness session ends, and for every session when the engine shuts down. Never throws. */
+  close(sessionId: string): Promise<void>;
 }
