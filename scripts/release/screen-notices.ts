@@ -70,9 +70,6 @@ export function authorsField(manifest: string): string[] {
   return [...m[1]!.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((x) => x[1]!.replace(/\\(.)/g, "$1"));
 }
 
-/** The standard text for a crate with no licence file, with the crate's authors as the copyright line. Every licence id of the expression
- *  must have a text here (a missing one is `undefined`, a problem the maker reports and fails on, never a placeholder). Where the crate
- *  offers a choice (`OR`) the first licence named is used; where it asks for all of them (`AND`) every text is printed. */
 /** The ids of a licence expression made only of ids and OR (parentheses allowed), in order; `undefined` for any other expression. */
 export function pureOrIds(expression: string): string[] | undefined {
   const tokens = expression.replace(/[()]/g, " ").split(/\s+/).filter((t) => t !== "");
@@ -90,6 +87,9 @@ export function chosenLicence(expression: string | undefined): string | undefine
 
 const STANDARD_IDS = ["MIT", "ISC", "0BSD", "Apache-2.0"];
 
+/** The standard text for a crate with no licence file, with the crate's authors as the copyright line. A pure OR expression is a choice:
+ *  the first licence with a text here is used (none: `undefined`). Any other expression needs a text for every licence id (a missing one is
+ *  `undefined`, a problem the maker reports and fails on, never a placeholder); where it asks for all of them (`AND`) every text is printed. */
 export function spdxText(expression: string | undefined, authors: string[]): string | undefined {
   const holder = authors.length > 0 ? authors.join(", ") : undefined;
   if (holder === undefined || expression === undefined) return undefined;
