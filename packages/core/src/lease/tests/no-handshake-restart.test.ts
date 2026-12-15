@@ -144,4 +144,31 @@ describe("a paired pair with no handshake service", () => {
     expect(choice.acceptClaim(other, 1_000)).toBe(false);
     expect(choice.acceptClaim(other, 1_001)).toBe(true);
   });
+
+  test("no main was chosen: the computer that ran the bots restarts and runs them again, though it is not the automatic main; with no memory of it, the automatic main does", async () => {
+    const w = await pair();
+    // Which one the automatic choice names, read before anything is chosen or remembered.
+    w.start("Alpha");
+    const auto = w.live.get("Alpha")!.choice.expected()!;
+    w.stop("Alpha");
+    const [auto_, other] = auto === w.id("Alpha") ? (["Alpha", "Beta"] as const) : (["Beta", "Alpha"] as const);
+    // Without a memory of where the bots ran, the computer that is not the automatic main leaves them to it.
+    w.start(other);
+    await Bun.sleep(1_500);
+    expect(w.holds(other)).toBe(false);
+    w.stop(other);
+    // The other computer ran the bots before (the field `lastRunner` in its main.json): after the restart they start there again.
+    mkdirSync(join(w.homes[other], "lease"), { recursive: true });
+    writeFileSync(join(w.homes[other], "lease", "main.json"), JSON.stringify({ lastRunner: w.id(other) }));
+    w.start(other);
+    await waitFor(() => w.holds(other), 10_000);
+    expect(w.holds(auto_)).toBe(false);
+    // What it remembers is written beside a choice and an older reader's fields: a record in the file still reads as the choice.
+    w.stop(other);
+    writeFileSync(join(w.homes[other], "lease", "main.json"), JSON.stringify({ device: w.id(auto_), at: 5, via: "claim", lastRunner: w.id(other) }));
+    w.start(other);
+    expect(w.live.get(other)!.choice.record()).toEqual({ device: w.id(auto_), at: 5, via: "claim" });
+    expect(w.live.get(other)!.choice.expected()).toBe(w.id(auto_));
+    expect(w.live.get(other)!.choice.lastRunner()).toBe(w.id(other));
+  }, 30_000);
 });

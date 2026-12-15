@@ -620,7 +620,11 @@ export class BotService {
     const runner = this.#remoteRunner();
     // No computer runs the bots at this moment (this one is the main but has not started them yet, or the main is not known): said in words
     // that tell the person what to do, never a refusal naming a code.
-    if (runner === undefined && !this.#o.gate.main.runsHere()) throw new ContractError("not_main", `No computer is running ${id} right now: this one is starting it, or the main computer is off. Try again in a moment, or open MOSS on the main computer; to run it here, choose this computer as the main one.`);
+    if (runner === undefined && !this.#o.gate.main.runsHere()) {
+      const next = this.#o.gate.main.expectedRunner?.();
+      const what = next === undefined ? `no computer is set to start it: open MOSS on the computer that runs it, or press "Make this computer the main computer" on the one that should` : next === this.#o.computer ? "this computer is starting it now; send the message again in a moment" : `${next} is starting it; send the message again in a moment, or if ${next} is off, press "Make this computer the main computer" here`;
+      throw new ContractError("not_main", `No computer is running ${id} right now: ${what}.`);
+    }
     if (runner === undefined) return this.#o.host.sendUser(live.mainSession, input);
     if (!this.#o.relay) throw new ContractError("bot_asleep", `can't reach ${runner}, the computer running ${id}; the draft is kept`);
     return this.#o.relay.sendUser(runner, live.mainSession, { message: { ...message, sentAt: input.sentAt }, device: input.device, sentAt: input.sentAt });

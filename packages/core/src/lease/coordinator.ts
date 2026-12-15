@@ -145,6 +145,8 @@ export class LeaseCoordinator {
     const t = o.transport;
     for (const l of t.links()) if (l.up) this.#upSince.set(l.peer, o.clock.monotonic());
     this.#offs.push(this.lease.watch((s) => {
+      // Where the bots run is remembered (main-choice.ts `lastRunner`): this computer when it holds the lease, another when it is known to.
+      if (s.holder !== null && s.state !== "handing-over" && s.state !== "lapsed" && s.state !== "unreachable") this.choice.noteRunner(s.holder);
       this.#announceLearned();
       this.#events.emit(s);
       this.#kick();
@@ -192,7 +194,7 @@ export class LeaseCoordinator {
     }));
     this.#offs.push(t.handle(LEASE_LINK.handBack, (p, from) => {
       const at = (p as { at?: unknown } | undefined)?.at;
-      if (typeof at === "number" && this.#isComputer(from)) this.choice.acceptClaim(from, at);
+      if (typeof at === "number" && this.#isComputer(from) && this.choice.acceptClaim(from, at)) this.choice.noteRunner(from);
       if (!this.#isComputer(from) || from !== this.choice.current()) throw new ContractError("refused", "only the main computer asks for the bots back");
       if (!this.lease.holds()) return { ok: false };
       void this.#handBackTo(from);
@@ -200,7 +202,7 @@ export class LeaseCoordinator {
     }));
     this.#offs.push(t.onNotify(LEASE_LINK.main, (p, from) => {
       const at = (p as { at?: unknown } | undefined)?.at;
-      if (typeof at === "number") this.choice.acceptClaim(from, at);
+      if (typeof at === "number" && this.choice.acceptClaim(from, at)) this.choice.noteRunner(from);
     }));
   }
 
@@ -455,11 +457,11 @@ export class LeaseCoordinator {
     const readEvery = this.#o.readEveryMs ?? 15_000;
     if (!lease.holds()) {
       if (others.length === 0) await lease.acquire({ byUser: true }).catch(() => undefined);
-      else if (this.choice.current() === this.#o.self) {
+      else if (this.choice.expected() === this.#o.self) {
         const grace = this.#o.noScopeGraceMs ?? NO_SCOPE_GRACE_MS;
         const waited = this.#o.clock.monotonic() - this.#startedAt;
         if (waited < grace) return Math.min(readEvery, grace - waited + 50);
-        this.#log("no handshake to ask, and this computer is the main: it starts the bots by itself");
+        this.#log("no handshake to ask, and this computer is where the bots run (the person's choice, else where they ran last, else the automatic main): it starts them by itself");
         await lease.acquire({ byUser: true }).catch(() => undefined);
       }
     } else if (others.length > 0 && this.choice.chosen() && this.choice.current() !== this.#o.self && !this.#handingBack) {

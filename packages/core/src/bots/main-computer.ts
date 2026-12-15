@@ -23,6 +23,8 @@ export interface MainComputer {
   runner(): string | undefined;
   /** The computer the user chose as main (or that was chosen automatically), by name. */
   main(): string | undefined;
+  /** The computer that should run the bots while nobody does (the person's choice, else where they ran last, else the automatic main), by name. */
+  expectedRunner?(): string | undefined;
   /** Whether this computer runs the bots now. */
   runsHere(): boolean;
   /** The lease epoch every record carries (§6.4 "Events carry their lease epoch"); none without a lease. */
@@ -51,6 +53,8 @@ export interface LeaseMainComputerOptions {
   self: string;
   /** A device's computer name (lane H's `DeviceRecord.computer`); undefined for one that runs no core. */
   computerOf(device: string): string | undefined;
+  /** The device that should run the bots while nobody holds the lease (the main choice's `expected`). */
+  expected?(): string | null;
 }
 
 /** The runner, read from lane H's lease. */
@@ -84,6 +88,11 @@ export class LeaseMainComputer implements MainComputer {
 
   main(): string | undefined {
     return this.#name(this.#state().main);
+  }
+
+  expectedRunner(): string | undefined {
+    const device = this.#o.expected?.() ?? null;
+    return this.#name(device) ?? undefined;
   }
 
   /** `canAct` alone: it holds only for this computer's own lease (the last record names it), and past the record's end
