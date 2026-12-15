@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RpcError, RpcPeer, type JsonRpcMessage } from "@waifucave/clover-agent-sdk/acp";
 import { UserSelections } from "../acp/selections";
-import { AGENT_TOOL_OUTPUT_MAX, MAX_RAW_INPUT_CHARS, capRawInput, onceOnly, toolOutputOf } from "../acp/session";
+import { AGENT_TOOL_OUTPUT_MAX, MAX_RAW_INPUT_CHARS, capRawInput, onceOnly, rawOutputText, toolOutputOf } from "../acp/session";
 import { isAuthRequired, pathsOf, readCaps, readConfigOptions } from "@waifucave/clover-agent-sdk/acp";
 import { AcpAgentBackend, versionSatisfies } from "../backend";
 import { BridgeTokens } from "../bridge/tokens";
@@ -676,6 +676,17 @@ describe("the MOSS home is out of agents' reach", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("a tool's rawOutput, read only when its content held no text (rawOutputText)", () => {
+  test("a string, an MCP result's text parts, a plain output field, or its structured content; nothing otherwise", () => {
+    expect(rawOutputText("plain")).toBe("plain");
+    expect(rawOutputText({ content: [{ type: "text", text: "a" }, { type: "image" }, { type: "text", text: "b" }] })).toBe("ab");
+    expect(rawOutputText({ stdout: "out" })).toBe("out");
+    expect(rawOutputText({ structuredContent: { n: 1 } })).toBe('{"n":1}');
+    expect([rawOutputText(""), rawOutputText(undefined), rawOutputText(5), rawOutputText({}), rawOutputText({ content: [] })]).toEqual([undefined, undefined, undefined, undefined, undefined]);
+    expect(rawOutputText("x".repeat(AGENT_TOOL_OUTPUT_MAX + 5))!.length).toBe(AGENT_TOOL_OUTPUT_MAX);
   });
 });
 

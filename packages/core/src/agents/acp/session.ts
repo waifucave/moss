@@ -800,7 +800,7 @@ export class AcpAgentSession implements AgentSession {
         if (status && status !== before) {
           const ended = status === "completed" || status === "failed";
           const refused = r.decision === "refused" && ended;
-          const output = ended ? toolOutputOf(r.fields["content"]) : undefined;
+          const output = ended ? (toolOutputOf(r.fields["content"]) ?? rawOutputText(r.fields["rawOutput"])) : undefined;
           this.#emit({ type: "tool_call_update", id, status, ...(refused ? { refused: true } : {}), ...(output ? { output } : {}) });
         }
         return;
@@ -843,7 +843,7 @@ export class AcpAgentSession implements AgentSession {
     const status = readToolStatus(src["status"]);
     if (status) r.status = status;
     if (src["rawInput"] !== undefined && !(isEmptyObject(src["rawInput"]) && r.rawInput !== undefined)) r.rawInput = capRawInput(src["rawInput"]);
-    for (const key of ["locations", "content"]) if (src[key] !== undefined) r.fields[key] = src[key];
+    for (const key of ["locations", "content", "rawOutput"]) if (src[key] !== undefined) r.fields[key] = src[key];
     const toolName = metaToolName(this.#quirks.subagents, src);
     if (toolName !== undefined) r.toolName = toolName;
     return r;
@@ -930,6 +930,22 @@ export function onceOnly(answer: AgentPermissionAnswer, options: readonly AgentP
 
 /** The most of an agent's tool output kept for the conversation (an outside agent's update is not ours to bound). */
 export const AGENT_TOOL_OUTPUT_MAX = 200_000;
+
+/** The text of a tool's `rawOutput` when its `content` held none (an MCP tool's result: a string, or `{content: [{type: "text", text}]}`, or a
+ *  `structuredContent`/`stdout`/`output` field), cut at `AGENT_TOOL_OUTPUT_MAX`. Only read when the update's content gave no text. */
+export function rawOutputText(raw: unknown): string | undefined {
+  const cut = (t: string) => (t === "" ? undefined : t.slice(0, AGENT_TOOL_OUTPUT_MAX));
+  if (typeof raw === "string") return cut(raw);
+  if (raw === null || typeof raw !== "object") return undefined;
+  const o = raw as Record<string, unknown>;
+  if (Array.isArray(o["content"])) {
+    const t = (o["content"] as unknown[]).map((c) => (c !== null && typeof c === "object" && (c as { type?: unknown }).type === "text" && typeof (c as { text?: unknown }).text === "string" ? (c as { text: string }).text : "")).join("");
+    if (t !== "") return cut(t);
+  }
+  for (const k of ["output", "stdout", "text"]) if (typeof o[k] === "string" && o[k] !== "") return cut(o[k] as string);
+  if (o["structuredContent"] !== undefined && o["structuredContent"] !== null) { try { return cut(JSON.stringify(o["structuredContent"])); } catch { return undefined; } }
+  return undefined;
+}
 
 /** A tool call's text output from its ACP `content` (`{type:"content", content:{type:"text", text}}` items; a diff or a
  *  terminal shows as its kind), cut at `AGENT_TOOL_OUTPUT_MAX`. */
