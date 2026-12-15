@@ -140,7 +140,7 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
   // (`windows-fence-guard`, lane WS11), so a change that weakens the fence or its share refusal never reaches the integration branch green
   // (and the guard's own test file: weakening the test weakens the guard)
   fenceguard: ["packages/core/src/fence/", "packages/core/src/approvals/", "packages/core/test/fence/win-fenced.e2e.test.ts", ".github/workflows/windows-fence.yml", "scripts/build-srt-win.ps1", "vendor/srt-win/patches/",
-    "scripts/ci/windows-fence/build-launcher.ps1"],
+    "scripts/ci/windows-fence/build-launcher.ps1", "scripts/ci/windows-fence/pinned-msvc.ps1"],
   cli: [...CORE, "packages/cli/"],
   // the repo scripts' tests read the core, the CLI, the app, the release inputs and the workflows; its job also runs the
   // repo-wide source scans (the native channel's anti-wiring test reads every package's src/ and scripts/), so any
