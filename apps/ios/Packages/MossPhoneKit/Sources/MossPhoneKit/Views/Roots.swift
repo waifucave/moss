@@ -285,50 +285,70 @@ public struct MossCodeRoot: View {
         }
     }
 
+    /// The paired app: the stack and, under it, the tab bar (under the composer in a conversation, and under the list).
+    private func pairedBody(_ paired: PairedComputer) -> some View {
+        VStack(spacing: 0) {
+            NavigationStack(path: $path) {
+                SessionsScreen(model: sessions, cards: cards, computer: paired.name, onSettings: { showSettings = true }, onBell: { showCards = true }, onNew: { showNew = true },
+                               notices: notices, onNotices: { showNotices = true }, bar: bar)
+                    .navigationDestination(for: SessionRow.self) { s in
+                        SessionConversationView(session: s, model: bar.conversation(for: s, autoSend: launch.sendsOnOpen), cards: cards)
+                            .id(s.id)
+                    }
+            }
+            if !keyboardUp { tabBar }
+        }
+        .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+    }
+
+    private var tabBar: some View {
+        TabBarView(model: bar, selected: path.last?.id,
+                   onSelect: { row in if path.last?.id != row.id { path = [row] } },
+                   onChangeIcon: { iconRow = $0 }, onEdit: { showEditor = true })
+    }
+
+    /// What follows the app's own life: the shown session, the keyboard, the app put away and brought back, the bar's start.
+    private func living<V: View>(_ v: V, _ paired: PairedComputer) -> some View {
+        v
+            .onChange(of: path) { _, p in bar.show(p.last?.id) }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
+            .onChange(of: scenePhase) { _, phase in sceneChanged(phase) }
+            .task { bar.computer = paired.name; await bar.start() }
+    }
+
+    private func sceneChanged(_ phase: ScenePhase) {
+        switch phase {
+        // Put away: ask iOS for the short time it grants so the link keeps working; no background mode is used.
+        case .background: grace.begin()
+        // Back: give the time back and dial at once; the core follows every bar session again from its last event.
+        case .active: grace.end(); Task { await bar.returnedToFront() }
+        default: break
+        }
+    }
+
+    /// The bar's own sheets.
+    private func barSheets<V: View>(_ v: V) -> some View {
+        v
+            .sheet(item: $iconRow) { row in
+                IconPickerSheet(row: row, current: bar.shownIcon(row),
+                                onPick: { id in iconRow = nil; Task { await bar.setIcon(row.id, to: id) } },
+                                onDefault: { iconRow = nil; Task { await bar.setIcon(row.id, to: nil) } },
+                                onDone: { iconRow = nil })
+            }
+            .sheet(isPresented: $showEditor) {
+                BarEditorSheet(model: bar, query: launch.screen == .barEdit ? "test" : "", onDone: { showEditor = false })
+            }
+    }
+
+    private var cardsCovered: Bool { showCards || showSettings || showNew || showNotices || iconRow != nil || showEditor }
+
     public var body: some View {
         Group {
             if let paired {
-              // The tab bar sits under the whole stack: under the composer in a conversation, and under the list.
-              VStack(spacing: 0) {
-                NavigationStack(path: $path) {
-                    SessionsScreen(model: sessions, cards: cards, computer: paired.name, onSettings: { showSettings = true }, onBell: { showCards = true }, onNew: { showNew = true },
-                                   notices: notices, onNotices: { showNotices = true }, bar: bar)
-                        .navigationDestination(for: SessionRow.self) { s in
-                            SessionConversationView(session: s, model: bar.conversation(for: s, autoSend: launch.sendsOnOpen), cards: cards)
-                                .id(s.id)
-                        }
-                }
-                if !keyboardUp {
-                    TabBarView(model: bar, selected: path.last?.id,
-                               onSelect: { row in if path.last?.id != row.id { path = [row] } },
-                               onChangeIcon: { iconRow = $0 }, onEdit: { showEditor = true })
-                }
-              }
-                .background(Color(uiColor: .systemBackground).ignoresSafeArea())
-                .onChange(of: path) { _, p in bar.show(p.last?.id) }
-                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
-                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
-                .onChange(of: scenePhase) { _, phase in
-                    switch phase {
-                    // Put away: ask iOS for the short time it grants so the link keeps working; no background mode is used.
-                    case .background: grace.begin()
-                    // Back: give the time back and dial at once; the core follows every bar session again from its last event.
-                    case .active: grace.end(); Task { await bar.returnedToFront() }
-                    default: break
-                    }
-                }
-                .task { bar.computer = paired.name; await bar.start() }
+                barSheets(living(pairedBody(paired), paired))
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
-                .environment(\.cardsCovered, showCards || showSettings || showNew || showNotices || iconRow != nil || showEditor)
-                .sheet(item: $iconRow) { row in
-                    IconPickerSheet(row: row, current: bar.shownIcon(row),
-                                    onPick: { id in iconRow = nil; Task { await bar.setIcon(row.id, to: id) } },
-                                    onDefault: { iconRow = nil; Task { await bar.setIcon(row.id, to: nil) } },
-                                    onDone: { iconRow = nil })
-                }
-                .sheet(isPresented: $showEditor) {
-                    BarEditorSheet(model: bar, query: launch.screen == .barEdit ? "test" : "", onDone: { showEditor = false })
-                }
+                .environment(\.cardsCovered, cardsCovered)
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
                 .sheet(isPresented: $showCards) {
                     NeedsYouSheet(cards: cards, who: { c in c.session.flatMap { id in (real ? sessions.sessions : Fake.sessions).first { $0.id == id }?.title } ?? "A session" }, onDone: { showCards = false })
