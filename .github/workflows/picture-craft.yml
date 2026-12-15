@@ -16,6 +16,14 @@ name: picture-craft
 # The job fails when a picture is missing, an editor never answered ready, a document never showed in its panel, or a picture is blank
 # (one colour). The artifact `craft-pictures` (30 days) holds the pictures, index.md (each picture with its editor's version) and result.json.
 on:
+  # TEMPORARY, removed before the hand-over: GitHub dispatches a workflow only when its file is on the default branch, so until it is merged
+  # the lane's own branch (and nothing else) runs it on a push that touches it or its driver.
+  push:
+    branches: [lane/g6-ce1-craft-pictures]
+    paths:
+      - .github/workflows/picture-craft.yml
+      - scripts/acceptance/craft-pictures.ts
+      - scripts/acceptance/craft-pictures-lib.ts
   workflow_dispatch:
     inputs:
       editors:
