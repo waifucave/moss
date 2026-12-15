@@ -79,6 +79,7 @@ object Typed {
         startedAt = r.startedAt, updatedAt = r.updatedAt, backend = r.backend, model = r.model, root = r.root, branch = r.branch,
         changes = r.changes?.toInt(), needsYou = r.needsYou?.let { NeedsYou(it.cards.toInt(), it.questions.toInt()) },
         waiting = r.waiting?.let { SessionWaiting(it.tasks.toInt(), it.children.toInt()) }, archived = r.archived,
+        icon = null, // S1: r.icon, once phone-core's SessionRow carries it (lane S1); the default pick shows until then.
     )
 
     /**

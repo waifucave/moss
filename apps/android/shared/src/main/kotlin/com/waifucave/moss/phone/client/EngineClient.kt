@@ -116,4 +116,25 @@ interface EngineClient {
 
     /** `events.subscribe`: what happens next, until the collector stops. */
     fun events(): Flow<EngineEvent>
+
+    /**
+     * `session.setIcon`: the icon the person gives a session (an id of the icon set), or `null` for none. A change comes back to
+     * every device as that session's `SessionChanged`. Throws [IconsNotKept] on a computer whose MOSS doesn't keep icons yet.
+     */
+    suspend fun setSessionIcon(session: String, icon: String?) { throw IconsNotKept() }
+
+    /**
+     * The phone came back to the front (or the network changed): dial the computer again now. The client then follows every
+     * session it was following again from the last event it heard in each, in one pass. A client with no link does nothing.
+     */
+    suspend fun networkChanged() {}
+
+    /**
+     * The tab bar keeps these sessions followed, in this order (the last is the newest): each takes a newer place in the order
+     * the oldest are let go in, without its history being read again.
+     */
+    fun keepFollowing(sessions: List<String>) {}
 }
+
+/** A computer whose MOSS does not keep session icons yet. */
+class IconsNotKept : Exception("This computer's MOSS can't keep icons yet.")

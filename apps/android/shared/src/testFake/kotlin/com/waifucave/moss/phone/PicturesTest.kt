@@ -112,6 +112,14 @@ val PICTURES = listOf(
     code("23-notices-row", FakeLaunch.of(scenario = Scenario.notices), waitFor = "Notices"),
     code("24-notices", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), waitFor = "Dismiss all"),
     code("19-plugin-ok-checkboxes", FakeLaunch.of(Screen.cards, scenario = Scenario.pluginOk)),
+    // MOSS Code's tab bar: four running sessions; seven on a bar the person made (the last one shown, so the bar is scrolled to it);
+    // the icon picker; Edit bar with a search; and the session list with the bar under it.
+    code("30-bar-four", FakeLaunch.of(Screen.session, scenario = Scenario.tabBar)),
+    code("31-bar-seven-scrolled", FakeLaunch.of(Screen.session, scenario = Scenario.tabBarMany, openID = "m2")),
+    code("32-bar-icons", FakeLaunch.of(Screen.barIcons, scenario = Scenario.tabBar)),
+    code("33-bar-edit", FakeLaunch.of(Screen.barEdit, scenario = Scenario.tabBarMany)),
+    code("34-bar-home", FakeLaunch.of(scenario = Scenario.tabBar)),
+    code("35-bar-four-largest", FakeLaunch.of(Screen.session, scenario = Scenario.tabBar), fontScale = 2f),
 )
 
 /**

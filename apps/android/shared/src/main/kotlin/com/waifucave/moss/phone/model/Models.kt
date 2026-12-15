@@ -209,6 +209,8 @@ data class SessionRow(
     val needsYou: NeedsYou? = null,
     val waiting: SessionWaiting? = null,
     val archived: Boolean? = null,
+    /** The icon the person gave this session (an id of [SessionIcons]); `null` shows the default pick. */
+    val icon: String? = null,
 ) {
     val motion: SessionMotion get() = sessionMotion(status, waiting)
     /** The project the desktop's sidebar groups it under: its root folder's own name. */

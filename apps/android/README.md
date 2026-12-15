@@ -31,11 +31,55 @@ the soft keyboard sends text and Return, Backspace, Tab, Escape and the arrows a
 computer's key codes with their modifiers. Input is in the display's own points. A cancelled touch, lost keyboard focus and
 leaving the screen let go of every button and key held before the watch stops.
 
-The one permission is the camera (`android.permission.CAMERA`, not required: `android.hardware.camera.any` is optional). It is asked
+MOSS asks for the camera (`android.permission.CAMERA`, not required: `android.hardware.camera.any` is optional). It is asked
 for once, when the pairing screen shows its scanner and after a line saying what it is for, to read the QR code on the computer
 (CameraX and ZXing's own reader; no Google Play services). Nothing is recorded or kept. If it is refused, or the phone has no
 camera, the pairing code can be pasted into the field that is always under the scanner. The composer's Camera row (a picture
 for a message) asks for the same permission the first time it is used.
+MOSS Code also declares the foreground-service permissions and the notification permission of its tab bar's keep-current service
+(below).
+
+## MOSS Code's tab bar and the keep-current service
+
+MOSS Code has an icon-only bar under the composer and under the session list (MOSS has none). Until the person first edits it,
+it shows the running sessions across all his computers, up to four; after that it is his own list, kept per computer on this
+phone (up to 16). Past four it scrolls. A tap switches the shown conversation (no stacking); a long press opens a menu (change
+icon, move, remove, edit bar); "Edit bar" has a search, because there can be hundreds of sessions. The 24 icons are
+`packages/plugin-sdk/src/ui/session-icons/session-icons.json`'s, copied into `SessionIconData.kt` by
+`scripts/gen_session_icons.py`; `SessionIconsParityTest` fails when the two differ. A session's default icon is
+`ids[fnv1a32(session id) % 24]`, the same on every platform.
+
+Every session on the bar is followed live (`session.attach`; the client holds up to 32 followed sessions and a bar session
+takes the newest place in the order the oldest is let go in), and coming back to the front dials the computer at once and
+follows each again from its last event, in one pass.
+
+When the app leaves the front with something on the bar, `KeepCurrentService` (a foreground service of type `remoteMessaging`,
+started from `onStop` while the app is still visible) keeps the link and the bar's sessions current for up to 10 minutes, with a
+low-importance notification "Keeping N sessions current". It stops at 10 minutes, when the app is back in front, or when the bar
+is empty. Permissions: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_REMOTE_MESSAGING` and `POST_NOTIFICATIONS` (asked once, when the
+bar first has an item; if it is refused the service still runs, only its line is hidden). If Android refuses to start it
+(`ForegroundServiceStartNotAllowedException`), the app logs it once and carries on.
+
+Setting a session's icon is stubbed until the computer's MOSS keeps icons (lane S1): the real client shows the default pick and
+answers "This computer's MOSS can't keep icons yet." (`// S1:` in `CoreEngineClient.kt` and `Typed.kt`).
+
+### Play Console: foreground-service declaration (MOSS Code)
+
+- Foreground service type: `remoteMessaging` (`android:foregroundServiceType="remoteMessaging"`, permission
+  `FOREGROUND_SERVICE_REMOTE_MESSAGING`).
+- What it does for the user: MOSS Code is a remote control for coding sessions running on the person's own computers. When the
+  person puts the app away, the service keeps the app's connection to those computers open, and the sessions on the tab bar
+  receive their new messages, for at most 10 minutes, so that coming back to the app shows each session current and the person
+  can move between them at once.
+- Why a foreground service and nothing lighter: the connection is a live, two-way link to the person's computer that must stay
+  open while the app is not visible; scheduled or deferred work would let it close and every session would then have to be read
+  again from the start. The person sees it at all times: a notification, "Keeping N sessions current".
+- Limits: it starts only from the visible app (the activity's `onStop`), never at boot or from a broadcast; it stops itself
+  after 10 minutes, as soon as the app is in front again, and when the bar is empty. It collects nothing and sends nothing but
+  the link the app already has with the person's own computer.
+- Demonstration for review: open MOSS Code with a computer paired and a session running, press Home; the notification appears
+  and disappears after 10 minutes or on return.
+
 
 ## Building
 

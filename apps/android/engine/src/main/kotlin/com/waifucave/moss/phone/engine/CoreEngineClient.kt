@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.util.Log
 import com.waifucave.moss.phone.client.EngineClient
+import com.waifucave.moss.phone.client.IconsNotKept
 import com.waifucave.moss.phone.client.MessagePage
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.drawable
@@ -99,8 +100,12 @@ class CoreEngineClient(
     private val sessionKinds = HashMap<String, String>()     // session id -> kind
     private val sessionModels = HashMap<String, String>()    // session id -> model
     private var devices: List<Decode.Device>? = null
-    /** The sessions followed live (`session.attach`), most recent last, with the last seq heard of each. */
-    private val followed = LinkedHashMap<String, Long>()
+    /**
+     * The sessions followed live (`session.attach`), the least recently touched first, with the last seq heard of each. MOSS Code's
+     * tab bar keeps up to 16 of them followed; the set holds [FollowSet.MAX_FOLLOWED] and a session the bar keeps is touched, so
+     * it is never the one let go while older ones are there.
+     */
+    private val followed = FollowSet()
     /** Per session: a message's time -> the smallest seq at that time (the screens page back by a message's time). */
     private val seqAt = HashMap<String, TreeMap<Long, Long>>()
 
@@ -236,7 +241,8 @@ class CoreEngineClient(
         try {
             treeName = calls.selfComputerName() ?: treeName
             synchronized(this) { devices = null }
-            val follow = synchronized(this) { followed.toMap() }
+            // Every followed session again, from the last event heard in it, in one pass.
+            val follow = synchronized(this) { followed.catchUp() }
             for ((id, last) in follow) runCatching { calls.sessionAttach(id, last) }
             val conn = c()
             for (b in conn.bots()) { val m = Typed.bot(b); remember(m); events.tryEmit(EngineEvent.BotChanged(m)) }
@@ -259,7 +265,7 @@ class CoreEngineClient(
     private fun isBot(session: String) = synchronized(this) { sessionKinds[session] } == "bot"
 
     private fun sessionItem(i: SessionItem) {
-        synchronized(this) { if (i.session in followed) followed[i.session] = maxOf(followed[i.session] ?: 0, i.seq.toLong()) }
+        synchronized(this) { followed.heard(i.session, i.seq.toLong()) }
         if (i.kind is ItemKind.TurnEnded) events.tryEmit(EngineEvent.StatusLine(i.session, null))
         val changes = observe(i)
         message(i)?.let { events.tryEmit(EngineEvent.Message(i.session, it)) }
@@ -291,13 +297,9 @@ class CoreEngineClient(
         return synchronized(this) { devices }?.firstOrNull { it.id == id }?.name ?: "another device"
     }
 
-    /** Follows a session live, before its page is handed over; at most a few at once (the oldest let go). */
+    /** Follows a session live, before its page is handed over; at most [FollowSet.MAX_FOLLOWED] at once (the least recently touched let go). */
     private suspend fun follow(session: String, lastSeq: Long?) {
-        val drop = synchronized(this) {
-            val known = followed.remove(session)
-            followed[session] = maxOf(known ?: 0, lastSeq ?: 0)
-            if (followed.size > 8) followed.keys.first().also { followed.remove(it) } else null
-        }
+        val drop = synchronized(this) { followed.follow(session, lastSeq) }
         try { calls.sessionAttach(session, null) } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w(tag, "following a session failed: ${e.javaClass.simpleName}") }
         if (drop != null) scope.launch { runCatching { calls.sessionDetach(drop) } }
     }
@@ -651,6 +653,15 @@ class CoreEngineClient(
         treeName = null; lastUp = null
         state = ConnectionState.Connected
     }
+
+    /** The app came back to the front: the core dials at once (it follows each session again from its last seq in `afterUp`). */
+    override suspend fun networkChanged() { conn?.networkChanged() }
+
+    /** The tab bar's sessions take the newest places in the follow order, oldest first; none is attached again here. */
+    override fun keepFollowing(sessions: List<String>) { synchronized(this) { for (s in sessions) followed.touch(s) } }
+
+    // S1: `session.setIcon` through the core's connection once phone-core has it (lane S1); until then this computer's MOSS can't keep icons.
+    override suspend fun setSessionIcon(session: String, icon: String?) { throw IconsNotKept() }
 
     override fun events(): Flow<EngineEvent> = flow {
         val s = state
