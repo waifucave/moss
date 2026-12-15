@@ -12,7 +12,7 @@ import { Spot } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryComponent } from "../client/local";
 import { useEffect, useRef, useState } from "react";
 import type { ConversationItem } from "../../conversation/client/types";
-import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
+import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, approval, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
 import type { ShellStart } from "../client/Shell";
 import type { Story } from "./story";
 import { TestLayer, computerView } from "@waifucave/moss-plugin-sdk/ui/testing";
@@ -66,6 +66,14 @@ const AGENT_ITEMS: ConversationItem[] = [
     at(0, 10, 5),
     "Found it. The export wrote each date with `toISOString()`, which turns local midnight into the day before for anyone east of UTC. It now writes the date as it was entered:\n\n- `src/export/csv.ts` formats dates in the planner's own time zone\n- a new test covers a date entered in Tokyo\n\nThe export's tests pass. I'm checking the import side for the same mistake next.",
   ),
+];
+
+/** The approval story after the answer: the same ask, the card answered (Allow), the command run, and the agent's reply. */
+const APPROVAL_ANSWERED: ConversationItem[] = [
+  ...APPROVAL_PENDING.slice(0, 3),
+  tool(at(0, 16, 2), { name: "Bash", detail: "git push origin main --force-with-lease", computer: "Studio", output: "To origin main\n + c2002b2...c2002b2 main -> main (forced update)" }),
+  approval(at(0, 16, 3), { cardId: "card-push-answered", state: "approved", answeredOn: "Studio" }),
+  bot(at(0, 16, 4), "Pushed. main now points at c2002b2, and the remote branch was only moved forward from what I had fetched."),
 ];
 
 /** A long session with a card waiting in it and more after it, so the transcript scrolls past the card. */
@@ -224,6 +232,7 @@ const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig 
     config: { start: { route: { route: "settings", params: {} }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: APPROVAL_PENDING, running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels")] } },
   },
   { id: "languages", title: "The language chooser", notes: "Each language in itself and in English; the current one checked.", config: { start: { route: { route: "settings", params: { section: "languages" } }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
+  { id: "approval-answered", title: "The approval answered", notes: "The same conversation after the answer: the card reads as answered, and the status line is back over the composer (it is not drawn while a card waits).", config: { start: { route: CODE_TAB }, world: { transcripts: { "session-panels": { items: APPROVAL_ANSWERED } } } } },
   {
     id: "approval",
     title: "A pending approval",
