@@ -58,6 +58,10 @@ public actor FakeEngineClient: EngineClient {
         case screenShare
         /// Paired; the engine has three notices for the person (one with where names, one said 3 times, one with "and 2 more").
         case notices
+        /// Paired; MOSS Code's tab bar: four sessions running (two with an icon of their own).
+        case tabBar
+        /// Paired; MOSS Code's tab bar the person made his own, seven long, and sixty more sessions on three computers.
+        case tabBarMany
     }
 
     public struct Failure: Error, Equatable, Sendable { public var message: String; public init(_ m: String) { message = m } }
@@ -179,6 +183,15 @@ public actor FakeEngineClient: EngineClient {
         case .notices:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             noticeList = SampleData.notices
+        case .tabBar:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            sessionList = SampleData.tabBarSessions
+        case .tabBarMany:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            sessionList = SampleData.tabBarSessions + SampleData.manySessions(60)
+            for r in sessionList where conversations[r.id] == nil { conversations[r.id] = SampleData.sessionMessages(for: r.id) }
         }
         if paired != nil, scenario != .unreachable, scenario != .empty { paired?.lastSeen = SampleData.now - 20_000 }
     }
@@ -245,6 +258,9 @@ public actor FakeEngineClient: EngineClient {
     public func sessions() async throws -> [SessionRow] { try await maybeFail(); return sessionList }
     public func history(session: String, before: Int64?, limit: Int) async throws -> MessagePage {
         try await maybeFail()
+        historyCalls.append(session)
+        // Reading a conversation's newest page follows it live, as the real client does.
+        if before == nil, followedSeq[session] == nil { followedSeq[session] = seqs[session] ?? 0; followOrder.append(session) }
         return page(session, before: before, limit: limit)
     }
 
@@ -555,6 +571,90 @@ public actor FakeEngineClient: EngineClient {
         recent.roots.insert(root, at: 0)
         emit(.sessionChanged(row))
         return id
+    }
+
+    // MARK: Tab bar: icons, live sessions, the link dropping and coming back
+
+    /// `setSessionIcon` calls, in order.
+    public private(set) var iconCalls: [(session: String, icon: String?)] = []
+    /// The sessions whose newest page was read (`history`), in order: a conversation read once is not read again.
+    public private(set) var historyCalls: [String] = []
+    /// Each time the link came back: the sessions followed again, each from the last event the phone had seen in it.
+    public private(set) var attachPasses: [[(session: String, since: Int)]] = []
+    public private(set) var networkChangedCount = 0
+    private var seqs: [String: Int] = [:]
+    private var followedSeq: [String: Int] = [:]
+    private var followOrder: [String] = []
+    private var linkDown = false
+    private var missed: [(session: String, seq: Int, event: EngineEvent)] = []
+
+    /// What the bar asked to keep live (the last list), and the sessions it let go of.
+    public private(set) var kept: [String] = []
+    public private(set) var stoppedFollowing: [String] = []
+    public func keepFollowing(_ sessions: [String]) async { kept = sessions }
+    public func stopFollowing(session: String) async {
+        guard !kept.contains(session) else { return }
+        stoppedFollowing.append(session)
+        followOrder.removeAll { $0 == session }
+        followedSeq[session] = nil
+    }
+
+    public func setSessionIcon(session: String, icon: String?) async throws {
+        try await maybeFail()
+        iconCalls.append((session, icon))
+        guard let i = sessionList.firstIndex(where: { $0.id == session }) else { return }
+        sessionList[i].icon = icon
+        emit(.sessionChanged(sessionList[i]))
+    }
+    /// Another device gave the session an icon: only the event comes.
+    public func setIconElsewhere(session: String, icon: String?) {
+        guard let i = sessionList.firstIndex(where: { $0.id == session }) else { return }
+        sessionList[i].icon = icon
+        emit(.sessionChanged(sessionList[i]))
+    }
+    /// Replaces the sessions (a test's many sessions on several computers); each gets an empty conversation.
+    public func setSessions(_ rows: [SessionRow]) {
+        sessionList = rows
+        for r in rows where conversations[r.id] == nil { conversations[r.id] = [] }
+    }
+    /// A session changed on the computer (it started running, finished): the list and the event.
+    public func changeSession(_ row: SessionRow) {
+        if let i = sessionList.firstIndex(where: { $0.id == row.id }) { sessionList[i] = row } else { sessionList.append(row); conversations[row.id] = conversations[row.id] ?? [] }
+        emit(.sessionChanged(row))
+    }
+    /// A message happens in a session (the agent's reply, say). While the link is down it is kept until the phone is back.
+    public func inject(session: String, text: String, id: String) {
+        let m = ChatMessage(id: id, role: .agent, text: text, at: clock())
+        conversations[session, default: []].append(m)
+        seqs[session, default: 0] += 1
+        let seq = seqs[session] ?? 0
+        if linkDown { missed.append((session, seq, .message(subject: session, m))); return }
+        emit(.message(subject: session, m))
+        if followedSeq[session] != nil { followedSeq[session] = seq }
+    }
+    /// The link goes (the app was put away): events still happen on the computer but are not heard.
+    public func dropLink() {
+        linkDown = true
+        connection = .unreachable(since: clock())
+        emit(.connection(connection))
+    }
+    /// The phone is back and dials again: every followed session is followed again from the last event the phone had
+    /// seen in it, in one pass, and what was missed is replayed in order.
+    public func networkChanged() async {
+        networkChangedCount += 1
+        guard linkDown else { return }
+        linkDown = false
+        connection = .connected
+        var pass: [(session: String, since: Int)] = []
+        for s in followOrder {
+            let since = followedSeq[s] ?? 0
+            pass.append((s, since))
+            for m in missed where m.session == s && m.seq > since { emit(m.event) }
+            followedSeq[s] = seqs[s] ?? since
+        }
+        attachPasses.append(pass)
+        missed = []
+        emit(.connection(.connected))
     }
 
     // MARK: Link

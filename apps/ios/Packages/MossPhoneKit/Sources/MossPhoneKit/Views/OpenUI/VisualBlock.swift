@@ -23,25 +23,36 @@ struct VisualBlock<Fallback: View>: View {
     @State private var state = OpenUIState([:])
     @Environment(\.openURL) private var openURL
 
+    @Environment(\.replyStyle) private var style
+
     var body: some View {
         if VisualLibrary.drawable(code) {
             let gate = self.gate
             let _ = configure(gate)
-            OpenUIView(code, isStreaming: false, state: $state)
-                .openUILibrary(VisualLibrary.library)
-                .onOpenUIAction { gate.handle($0) }
-                .environment(\.visualAccent, accent)
-                .environment(\.visualBlock, VisualBlockAPI(
-                    live: live || sent,
-                    canSend: canSend,
-                    canOpen: true,
-                    press: { text, run in gate.press(text, run) }))
-                .onChange(of: live) { gate.turnChanged() }
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel(VisualStrings.region)
+            let width = style == .fullWidth ? VisualWidth.of(code) : .fill
+            switch width {
+            case .fill: drawn(gate)
+            case .readable: drawn(gate).frame(maxWidth: VisualWidth.readableMax, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
+            case .content: HugWidth(minimum: VisualWidth.contentMin) { drawn(gate) }.frame(maxWidth: .infinity, alignment: .leading)
+            }
         } else {
             fallback()
         }
+    }
+
+    private func drawn(_ gate: VisualPressGate) -> some View {
+        OpenUIView(code, isStreaming: false, state: $state)
+            .openUILibrary(VisualLibrary.library)
+            .onOpenUIAction { gate.handle($0) }
+            .environment(\.visualAccent, accent)
+            .environment(\.visualBlock, VisualBlockAPI(
+                live: live || sent,
+                canSend: canSend,
+                canOpen: true,
+                press: { text, run in gate.press(text, run) }))
+            .onChange(of: live) { gate.turnChanged() }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(VisualStrings.region)
     }
 
     /// The gate's latest send and open (a redraw brings new closures), and how it tells this view a send went.
@@ -79,5 +90,50 @@ func visualSlot(code: String, block: MarkdownBlock, messageID: String, context: 
                 send: context.send,
                 accent: context.accent) {
         MarkdownBlockView(block: block)
+    }
+}
+
+
+/// How wide an interactive block is drawn in MOSS Code's reading column (the desktop's rule): a block with a table or a chart
+/// takes the whole column, one with a form keeps a readable width, any other is as wide as its content. In a bubble
+/// (MOSS) every block fills the bubble's column.
+enum VisualWidth: Equatable {
+    case fill, readable, content
+    static let readableMax: CGFloat = 560
+    static let contentMin: CGFloat = 240
+
+    /// Read from the program's own components (a table or chart wins over a form).
+    static func of(_ code: String) -> VisualWidth {
+        if uses(code, ["Table", "BarChart", "LineChart"]) { return .fill }
+        if uses(code, ["Form"]) { return .readable }
+        return .content
+    }
+    /// A component is used where its name stands alone before an opening bracket (`t = Table(`, `[Table(`), not as part of a longer name.
+    private static func uses(_ code: String, _ names: [String]) -> Bool {
+        let chars = Array(code)
+        for name in names {
+            let n = Array(name + "(")
+            guard chars.count >= n.count else { continue }
+            for i in 0...(chars.count - n.count) where Array(chars[i..<i + n.count]) == n {
+                if i == 0 || !(chars[i - 1].isLetter || chars[i - 1].isNumber || chars[i - 1] == "_") { return true }
+            }
+        }
+        return false
+    }
+}
+
+/// As wide as the content wants, never wider than offered, and not narrower than `minimum` (or what is offered): CSS's
+/// `fit-content`.
+struct HugWidth: Layout {
+    var minimum: CGFloat = 0
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let v = subviews.first else { return .zero }
+        let ideal = v.sizeThatFits(.unspecified).width
+        let offered = proposal.width ?? ideal
+        let w = min(offered, max(ideal, minimum))
+        return v.sizeThatFits(ProposedViewSize(width: w, height: proposal.height))
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
     }
 }

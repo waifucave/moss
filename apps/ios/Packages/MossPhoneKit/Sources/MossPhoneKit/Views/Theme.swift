@@ -40,6 +40,8 @@ public enum Theme {
     /// Quiet text that still reads (labels, headers, times, small notes): a neutral grey past 4.5:1 on the canvas, the
     /// grouped background and the card, where the system's secondary falls short on the smaller sizes.
     public static let subtle = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.68, alpha: 1) : UIColor(white: 0.36, alpha: 1) })
+    /// The pill under the selected item of the tab bar: a neutral grey that reads on the canvas in light and dark.
+    public static let barPill = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.22, alpha: 1) : UIColor(white: 0.925, alpha: 1) })
     /// A soft round button's fill.
     public static let softButton = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.17, alpha: 1) : UIColor(white: 0.955, alpha: 1) })
     public static let ink = Color(red: 0x1B / 255, green: 0x1D / 255, blue: 0x2B / 255)

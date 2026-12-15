@@ -221,10 +221,15 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         if createTimesOut { throw LinkError.timeout("no answer") }
         throw notOffered()
     }
-    func sessions() async throws -> [SessionRow] { [] }
+    func sessions() async throws -> [SessionRow] { lock.withLock { sessionRows } }
     func history(session: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage { LinkPage(session: session, items: [], hasMore: false) }
     func stop(session: String) async throws {}
     func setModel(session: String, model: String, effort: String?) async throws {}
+    /// The sessions the engine lists; an icon set on one shows on its row, `nil` clears it.
+    var sessionRows: [SessionRow] = []
+    func setSessionIcon(session: String, icon: String?) async throws {
+        lock.withLock { if let i = sessionRows.firstIndex(where: { $0.id == session }) { sessionRows[i].icon = icon } }
+    }
     func composerOffers(session: String) async throws -> ComposerOffers {
         if offersOffered { return ComposerOffers(pictures: true) }
         throw notOffered()
@@ -435,6 +440,81 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(conn.attachSince, [nil, 12], "followed again from the last seq seen")
         XCTAssertFalse(seen.contains { if case .message = $0 { return true }; return false }, "no page read over the replay: no message twice")
         XCTAssertEqual(conn.pagesRead, [nil], "only the first page, read when the conversation opened")
+    }
+
+    /// MOSS Code's tab bar follows several sessions at once. When the app comes back and the link is dialled again, every
+    /// followed session is followed again, each from the last event seen in it, in one pass (none twice, none left out).
+    func testAReconnectFollowsEverySessionAgainFromItsOwnLastEventInOnePass() async throws {
+        let conn = FakeConnection()
+        conn.answers["session.attach"] = #"{"lastSeq":10}"#
+        let (c, _) = client(conn)
+        let stream = await c.events()
+        for s in ["s1", "s2", "s3"] { _ = try await c.history(session: s, before: nil, limit: 60) }
+        XCTAssertEqual(conn.attachSince, [nil, nil, nil], "each followed from now when first read")
+        conn.push(.sessionItem(session: "s1", seq: 12, item: .other))
+        conn.push(.sessionItem(session: "s3", seq: 11, item: .other))
+        conn.push(.up)
+        var lines = 0
+        var it = stream.makeAsyncIterator()
+        while lines < 3, let e = await it.next() { if case .statusLine = e { lines += 1 } }
+        XCTAssertEqual(conn.attachSince, [nil, nil, nil, 12, 10, 11], "one pass, in the order followed, each from its own last seq")
+    }
+
+    /// The bar's 16 sessions stay followed when more conversations are opened beside them, and are all in the reconnect pass.
+    func testTheBarsSessionsStayFollowedWhileOthersAreOpened() async throws {
+        let conn = FakeConnection()
+        conn.answers["session.attach"] = #"{"lastSeq":10}"#
+        let (c, _) = client(conn)
+        let stream = await c.events()
+        let bar = (1...16).map { "b\($0)" }
+        for s in bar { _ = try await c.history(session: s, before: nil, limit: 60) }
+        await c.keepFollowing(bar)
+        for i in 1...20 { _ = try await c.history(session: "o\(i)", before: nil, limit: 60) }
+        let detached = conn.calls.filter { $0.0 == "session.detach" }.map(\.1)
+        XCTAssertEqual(detached.count, 4, "room was made from the oldest conversations that are not the bar's (o1 to o4)")
+        XCTAssertFalse(detached.contains { $0.contains("\"b") }, "no bar session was detached; detached: \(detached)")
+        // The link drops and comes back: every bar session is followed again.
+        let before = conn.calls.count
+        conn.push(.up)
+        var lines = 0
+        var it = stream.makeAsyncIterator()
+        while lines < 32, let e = await it.next() { if case .statusLine = e { lines += 1 } }
+        let again = conn.calls.dropFirst(before).filter { $0.0 == "session.attach" }.map(\.1)
+        for s in bar { XCTAssertTrue(again.contains { $0.contains("\"\(s)\"") }, "\(s) is in the reconnect pass; pass: \(again)") }
+        XCTAssertEqual(again.count, 32)
+    }
+
+    /// A conversation used again goes to the back of the line, so the most recently used stay followed.
+    func testAConversationUsedAgainIsTheLastToBeLetGo() async throws {
+        let conn = FakeConnection()
+        conn.answers["session.attach"] = #"{"lastSeq":10}"#
+        let (c, _) = client(conn)
+        for i in 1...32 { _ = try await c.history(session: "s\(i)", before: nil, limit: 60) }
+        _ = try await c.history(session: "s1", before: nil, limit: 60)   // used again
+        _ = try await c.history(session: "s33", before: nil, limit: 60)  // one more than there is room for
+        let detached = conn.calls.filter { $0.0 == "session.detach" }.map(\.1)
+        XCTAssertEqual(detached.count, 1)
+        XCTAssertTrue(detached[0].contains("\"s2\""), "s2 was the oldest not used again; s1 stayed")
+    }
+
+    /// An icon the person picks goes to the engine and shows on the session's row; clearing it leaves none, and a phone
+    /// draws its own default pick for a session without one (or with an id it doesn't know).
+    func testSettingAnIconShowsOnTheSessionsRowAndClearingFallsBackToTheDefault() async throws {
+        let conn = FakeConnection()
+        conn.sessionRows = [SessionRow(id: "s9", computer: "Studio", title: "Work", status: .idle, startedAt: 1, updatedAt: 1)]
+        let (c, _) = client(conn)
+        try await c.setSessionIcon(session: "s9", icon: "rocket")
+        let withIcon = try await c.sessions().first
+        XCTAssertEqual(withIcon?.icon, "rocket")
+        XCTAssertEqual(SessionIcons.shown(icon: withIcon?.icon, session: "s9"), "rocket")
+        try await c.setSessionIcon(session: "s9", icon: nil)
+        let cleared = try await c.sessions().first
+        XCTAssertNil(cleared?.icon)
+        XCTAssertEqual(SessionIcons.shown(icon: cleared?.icon, session: "s9"), SessionIcons.defaultID(for: "s9"))
+        try await c.setSessionIcon(session: "s9", icon: "from-a-newer-app")
+        let unknown = try await c.sessions().first
+        XCTAssertEqual(unknown?.icon, "from-a-newer-app", "the engine keeps what the person's other app chose")
+        XCTAssertEqual(SessionIcons.shown(icon: unknown?.icon, session: "s9"), SessionIcons.defaultID(for: "s9"), "an id this phone doesn't have draws its default")
     }
 
     func testTheEnginesReasonsAreToldApart() {

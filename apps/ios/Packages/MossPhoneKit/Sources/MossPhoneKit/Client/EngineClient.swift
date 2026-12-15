@@ -104,9 +104,30 @@ public protocol EngineClient: AnyObject, Sendable {
 
     /// `events.subscribe`: what happens next, until the stream is dropped.
     func events() async -> AsyncStream<EngineEvent>
+
+    /// `session.setIcon`: the icon the person gives a session (an id of the icon set), or `nil` for none. A change comes back
+    /// to every device as that session's `sessionChanged`.
+    func setSessionIcon(session: String, icon: String?) async throws
+    /// The phone came back to the front (or the network changed): dial the computer again now. The core then follows every
+    /// session it was following again from the last event it saw in each, in one pass. A client with no link does nothing.
+    func networkChanged() async
+    /// The sessions the tab bar keeps live: the client never drops one of them to make room for another conversation.
+    func keepFollowing(_ sessions: [String]) async
+    /// A conversation that is neither on the bar nor on screen any more: no longer followed live.
+    func stopFollowing(session: String) async
+}
+
+/// A computer whose MOSS does not keep session icons yet.
+public struct IconsNotKept: Error, LocalizedError, Equatable, Sendable {
+    public init() {}
+    public var errorDescription: String? { "This computer's MOSS can't keep icons yet." }
 }
 
 public extension EngineClient {
+    func setSessionIcon(session: String, icon: String?) async throws { throw IconsNotKept() }
+    func networkChanged() async {}
+    func keepFollowing(_ sessions: [String]) async {}
+    func stopFollowing(session: String) async {}
     func send(session: String, text: String, clientMessageId: String) async throws {
         try await send(session: session, text: text, clientMessageId: clientMessageId, images: [], files: [])
     }
