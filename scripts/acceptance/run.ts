@@ -3374,6 +3374,18 @@ async function main(): Promise<void> {
   // list): the restart, the window's Settings row and the kept-state rows are what is left of them. Every other row is the
   // build under test's, which an old build need not have, and the pair is not about them (about 2 h of a runner's time).
   if (oldHalf) {
+    // A reply in the default bot's own conversation, which the new half's conversation row reads (the window's composer is
+    // MOSS Code's, run 49673196713): a turn there, its reply the fake's plain one. It belongs to step 3's state.
+    if (botSession !== undefined && turnsWork) {
+      try {
+        const seen = fake.requests.length;
+        await turn(c, botSession, "ACCEPTANCE: a reply kept for the upgrade", 150_000);
+        if (fake.requests.length === seen) fail("the turn reached no model");
+      } catch (err) {
+        const three = rows.find((x) => x.n === 3);
+        if (three !== undefined) { three.status = "FAIL"; three.detail = `${three.detail}; but the default bot's own turn (for the upgrade) failed: ${why(err)}`.slice(0, 600); }
+      }
+    }
     c.close();
     const restarted = await restartStep(daemon, appProc.proc, session);
     await uiPhase(app, restarted, session, pressing && pluginOk && turnsWork, new Set(OLD_HALF_UI_STEPS.map((x) => (UI_STEPS as readonly string[]).indexOf(x))), botSession);

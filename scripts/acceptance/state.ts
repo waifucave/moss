@@ -191,11 +191,10 @@ export type KeptThing =
 export const OLD_HALF_PLAN: readonly { step: string; makes: readonly KeptThing[]; why: string }[] = [
   { step: "first start: the app pairs and finishes setup", makes: ["home", "answerKey", "deviceKey"], why: "the home, the app's pairing and answer key and the engine's device key: every upgrade row starts on them" },
   { step: "a model key added through the app's methods", makes: ["key"], why: "the key the new build must use with no re-entry, and every turn of both halves" },
-  { step: "a bot turn gets the fake provider's reply", makes: ["session"], why: "the conversation the new build lists and opens, and the bot session the kept-state rows write through" },
+  { step: "a bot turn gets the fake provider's reply", makes: ["session", "botReply"], why: "the conversation the new build lists and opens, a reply in the default bot's own conversation (the old half adds that turn: the window's composer is MOSS Code's, not the bot's), and the bot session the kept-state rows write through" },
   { step: "a plugin installs from a folder, its OK card approved; a plugin whose host.start says each starts at once with no call; a plugin trigger arms a routine and fires it", makes: ["plugin"], why: "the approved plugin the new build must keep with no new OK card, whose signed registry entry it must trust" },
   { step: "the bot calls the plugin's MCP tool", makes: ["always"], why: "its card answered \"Always allow\": the rule the new build is asked about" },
   { step: "the daemon restarts on the same home and boots", makes: [], why: "the restarted engine the window's rows run on (as in the full run)" },
-  { step: "window: a message typed in the composer is sent, and the bot's reply is shown", makes: ["botReply"], why: "a reply in the default bot's conversation, which the new build must draw" },
   { step: "window: Settings opens with no part stopped", makes: [], why: "it opens the Settings page the next row's switch is on" },
   { step: "window: a setting changed in Settings is still there when it is opened again", makes: ["setting"], why: "the setting the new build must still hold" },
   // The old half's parts of the memory, schedule and pairing rows (upgrade-kept-step.ts).
