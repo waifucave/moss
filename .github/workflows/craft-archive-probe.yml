@@ -1,0 +1,56 @@
+name: craft-archive-probe
+
+# TEMPORARY (lane CE4): what each pinned upstream archive holds (its top folders, its biggest files, its licence and notice files) so
+# moss.build.json keeps only what MOSS's plugins use. Read on a runner; the archives are the ones the manifests pin (checked by SHA-256).
+on:
+  push:
+    branches: [lane/g6-ce4-editors-in-box]
+    paths:
+      - .github/workflows/craft-archive-probe.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: what the pinned archives hold
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: List every pinned archive
+        shell: python
+        run: |
+          import json, hashlib, os, subprocess, sys, tarfile, zipfile, urllib.request, tempfile
+          want = [("office", ["linux-x64", "windows-x64", "darwin-arm64"]), ("creative", ["linux-x64", "windows-x64", "darwin-arm64"]), ("media", [None]), ("mochi-maker", [None])]
+          for plugin in ["office", "creative", "media", "mochi-maker"]:
+              m = json.load(open(f"plugins/{plugin}/moss.json"))
+              for name, d in m["downloads"].items():
+                  plat = d.get("platform")
+                  if plat not in (None, "linux-x64", "windows-x64", "darwin-arm64"):
+                      continue
+                  f = os.path.join(tempfile.gettempdir(), name + ".bin")
+                  urllib.request.urlretrieve(d["url"], f)
+                  got = hashlib.sha256(open(f, "rb").read()).hexdigest()
+                  print(f"=== {plugin}/{name} {d['url'].rsplit('/', 1)[1]} size={os.path.getsize(f)} sha_match={got == d['sha256']} root={d.get('root')}", flush=True)
+                  if d["unpack"] == "zip":
+                      z = zipfile.ZipFile(f)
+                      items = [(i.filename, i.file_size) for i in z.infolist() if not i.is_dir()]
+                  else:
+                      t = tarfile.open(f)
+                      items = [(i.name, i.size) for i in t.getmembers() if i.isfile()]
+                  total = sum(s for _, s in items)
+                  print(f"files={len(items)} unpacked={total}")
+                  tops = {}
+                  for n, s in items:
+                      parts = n.split("/")
+                      k = "/".join(parts[:3])
+                      tops[k] = tops.get(k, 0) + s
+                  for k, s in sorted(tops.items(), key=lambda x: -x[1])[:14]:
+                      print(f"   {s:>12}  {k}")
+                  for n, s in items:
+                      b = n.rsplit("/", 1)[-1].upper()
+                      if b.startswith(("LICENSE", "LICENCE", "NOTICE", "COPYING", "THIRD")) or "THIRD-PARTY" in b or "THIRD_PARTY" in b:
+                          print(f"   LICENCE-FILE {s:>9}  {n}")
+                  os.remove(f)
