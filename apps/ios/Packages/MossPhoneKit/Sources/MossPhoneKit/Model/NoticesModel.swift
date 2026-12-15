@@ -41,7 +41,9 @@ public final class NoticesModel {
     public func openedList() async {
         guard unseen > 0 else { return }
         notices = notices.map { var n = $0; n.seen = true; return n }
-        try? await client.noticesSeen(id: nil)
+        // An unstructured task: the engine gets it even when the sheet closes meanwhile.
+        let c = client
+        await Task { try? await c.noticesSeen(id: nil) }.value
     }
 
     public func dismiss(_ id: String) async {

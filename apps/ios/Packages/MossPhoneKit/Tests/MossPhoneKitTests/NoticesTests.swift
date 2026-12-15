@@ -14,7 +14,7 @@ final class NoticesTests: XCTestCase {
         url.appendPathComponent("apps/moss/src/shared/view.ts")
         guard FileManager.default.fileExists(atPath: url.path) else { XCTFail("NOTICES view.ts is missing at \(url.path)"); return }
         let whole = try String(contentsOf: url, encoding: .utf8)
-        guard let start = whole.range(of: "NOTICE_WORDS = {"), let end = whole.range(of: "}", range: start.upperBound..<whole.endIndex) else {
+        guard let start = whole.range(of: "NOTICE_WORDS = {"), let end = whole.range(of: "} as const", range: start.upperBound..<whole.endIndex) else {
             XCTFail("NOTICES NOTICE_WORDS was not found in view.ts"); return
         }
         let block = String(whole[start.upperBound..<end.lowerBound])
