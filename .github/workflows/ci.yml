@@ -672,7 +672,7 @@ jobs:
     # Not on a pull request: the merge queue and a manual run.
     if: github.event_name != 'pull_request' && needs.changes.outputs.packages == 'true'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 50 # measured: 33 min at most, p90 31, over 36 finished jobs (two architectures); was 40
     # One job per architecture, on that architecture's machine: the link sidecar, moss-link, is Rust (with ring's C),
     # and builds for the machine it is on (scripts/build-packages.ts).
     strategy:
@@ -1549,6 +1549,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.extension == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10 # measured: 0.5 min at most over 7 runs
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -2099,6 +2100,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.codegen == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10 # measured: 0.4 min at most over 7 runs
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -3169,6 +3171,7 @@ jobs:
     # (scripts/ci-changes.ts PARKED) or the run asked for the parked areas (`parked: true`): the first release does not ship the old Chrome extension's host.
     if: github.event_name == 'workflow_dispatch' && needs.changes.outputs.swift == 'true'
     runs-on: macos-latest
+    timeout-minutes: 30 # not measured: it runs on demand only and no recent run had it
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -3187,6 +3190,7 @@ jobs:
     # (apple/Cowork, packages/core/src/cowork: scripts/ci-changes.ts PARKED) or the run asked for the parked areas (`parked: true`). Not for CI's own edits, not for `all`.
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.only != 'acceptance' && github.event.inputs.only != 'acceptance-linux' && github.event.inputs.only != 'acceptance-windows' && needs.changes.outputs.cowork == 'true'
     runs-on: macos-latest
+    timeout-minutes: 30 # not measured: it runs on demand only and no recent run had it
     permissions:
       contents: read
     steps:
