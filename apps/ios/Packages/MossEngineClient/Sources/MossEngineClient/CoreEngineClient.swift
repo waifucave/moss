@@ -325,7 +325,7 @@ public actor CoreEngineClient: EngineClient {
     }
 
     /// The tab bar's sessions: followed whatever else is opened.
-    public func keepFollowing(_ sessions: [String]) { pinned = Set(sessions) }
+    public func keepFollowing(_ sessions: [String]) async { pinned = Set(sessions) }
     /// A conversation the bar let go of: no longer followed (never one the bar keeps).
     public func stopFollowing(session: String) async {
         guard attached[session] != nil, !pinned.contains(session), let c = conn else { return }

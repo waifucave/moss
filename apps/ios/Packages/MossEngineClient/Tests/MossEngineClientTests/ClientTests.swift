@@ -472,7 +472,7 @@ final class ClientTests: XCTestCase {
         for i in 1...20 { _ = try await c.history(session: "o\(i)", before: nil, limit: 60) }
         let detached = conn.calls.filter { $0.0 == "session.detach" }.map(\.1)
         XCTAssertEqual(detached.count, 4, "room was made from the oldest conversations that are not the bar's (o1 to o4)")
-        XCTAssertFalse(detached.contains { $0.contains("\"b") }, "no bar session was detached")
+        XCTAssertFalse(detached.contains { $0.contains("\"b") }, "no bar session was detached; detached: \(detached)")
         // The link drops and comes back: every bar session is followed again.
         let before = conn.calls.count
         conn.push(.up)
@@ -480,7 +480,7 @@ final class ClientTests: XCTestCase {
         var it = stream.makeAsyncIterator()
         while lines < 32, let e = await it.next() { if case .statusLine = e { lines += 1 } }
         let again = conn.calls.dropFirst(before).filter { $0.0 == "session.attach" }.map(\.1)
-        for s in bar { XCTAssertTrue(again.contains { $0.contains("\"\(s)\"") }, "\(s) is in the reconnect pass") }
+        for s in bar { XCTAssertTrue(again.contains { $0.contains("\"\(s)\"") }, "\(s) is in the reconnect pass; pass: \(again)") }
         XCTAssertEqual(again.count, 32)
     }
 
