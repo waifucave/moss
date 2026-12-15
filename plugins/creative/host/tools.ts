@@ -1,7 +1,6 @@
 // The Creative tools a bot calls (`mcp__creative__*`): each one is relayed to the panel frame of the editor it names, over
 // that frame's channel, and answered with what the editor said, or plainly with why it couldn't be (no panel open, the
-// panel not showing, the editor not downloaded or not started). A save is reported only once it was written.
-import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
+// panel not showing, the editor not there or not started). A save is reported only once it was written.
 import { APPS, appForFile, appNamed, baseName, extOf, samePath, type CreativeApp } from "../shared/apps";
 import { copyFormat, inPlaceRefusal, looksLike, SVG_NOTE } from "../shared/save";
 import type { SaveAnswer, ToPanel } from "../shared/wire";
@@ -17,7 +16,6 @@ export interface ToolResult { content: ToolContent[]; isError?: boolean }
 export interface ToolDeps {
   frames: Frames;
   files: FileCalls;
-  downloads: { status(name: string): Promise<DownloadStatus> };
   /** The Photo tools (photo.ts): PhotoCraft's command-line program, with no panel. */
   photo?: Photo;
   /** The Photo library's tools (library.ts): its backup store and the ordinary card that asks the person. */
@@ -44,7 +42,7 @@ const PHOTO_PATH = { type: "string", description: "The picture the program works
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length > 0 ? { required } : {}), additionalProperties: false });
 
 export const TOOLS: readonly ToolDef[] = [
-  { name: "CreativeStatus", description: "Which Creative editors (Vector, PDF, Design) are downloaded, which panels are open and showing, and each one's open file and unsaved state.", inputSchema: obj({}), annotations: { readOnlyHint: true } },
+  { name: "CreativeStatus", description: "Which Creative editors (Vector, PDF, Design) are there (they come with MOSS), which panels are open and showing, and each one's open file and unsaved state.", inputSchema: obj({}), annotations: { readOnlyHint: true } },
   { name: "CreativeOpen", description: "Opens a .svg, .ai, .eps, .pdf or .vectorcraft file in Vector, a .pdf file in PDF (the default for .pdf), or a .figcraft, .fig or .json file in Design, in its editor's panel. If the panel isn't open, the file waits there and the answer says to ask the person to open the panel.", inputSchema: obj({ path: { type: "string", description: "The file's path." }, app: APP_PARAM, discard: { type: "boolean", description: "Replace a document with unsaved changes (they are lost; the replaced one is closed in the editor)." } }, ["path"]) },
   { name: "CreativeCommands", description: "The editor's commands (ids, titles and parameters), optionally only those matching `search`. Use them with CreativeExecute.", inputSchema: obj({ app: APP_PARAM, search: { type: "string" } }, ["app"]), annotations: { readOnlyHint: true } },
   { name: "CreativeInspect", description: "The open document's structure (`what: \"document\"`, the default) or the editor's interface state (`\"ui\"`), as JSON.", inputSchema: obj({ app: APP_PARAM, what: { type: "string", enum: ["document", "ui"] }, params: { type: "object" } }, ["app"]), annotations: { readOnlyHint: true } },
@@ -53,14 +51,14 @@ export const TOOLS: readonly ToolDef[] = [
   { name: "CreativeScreenshot", description: "A picture of the editor as it is drawn now.", inputSchema: obj({ app: APP_PARAM }, ["app"]), annotations: { readOnlyHint: true } },
   { name: "CreativeSave", description: "Saves the open document. PDF and Design with no path: to the document's own .pdf or .figcraft. Vector never saves in place: a path ending .svg is always needed (a Save as; an .ai, .eps, .pdf or .vectorcraft is saved as .svg only). Design never writes a .fig or a .json in place: save a .figcraft, or export a .fig, .png, .jpg, .webp, .svg or .pdf under another name. With a path: the file there, in the format its extension names (it may be the file that was opened).", inputSchema: obj({ app: APP_PARAM, path: { type: "string" } }, ["app"]) },
   // Photo: PhotoCraft's own command-line program on a copy of a picture, one process per call. No panel (yet).
-  { name: "PhotoStatus", description: "Whether PhotoCraft's command-line program is downloaded, and the picture open in it (and whether it has unsaved edits). Never asks for the download.", inputSchema: obj({}), annotations: { readOnlyHint: true } },
-  { name: "PhotoOpen", description: "Opens a .png, .jpg, .webp, .tif, .bmp, .gif, .psd or .pcraft file for editing without a panel: PhotoCraft's command-line program works on a copy. The first PhotoOpen or PhotoExecute asks the person to download the program.", inputSchema: obj({ path: { type: "string", description: "The picture's path." }, discard: { type: "boolean", description: "Replace a picture with unsaved edits (they are lost)." } }, ["path"]) },
-  { name: "PhotoCommands", description: "PhotoCraft's commands (ids, titles), optionally only those matching `search`. Use them with PhotoExecute. Never asks for the download.", inputSchema: obj({ search: { type: "string" }, path: PHOTO_PATH }), annotations: { readOnlyHint: true } },
-  { name: "PhotoInspect", description: "The open picture's size, mode and layers, as JSON. Never asks for the download.", inputSchema: obj({ path: PHOTO_PATH }), annotations: { readOnlyHint: true } },
+  { name: "PhotoStatus", description: "Whether PhotoCraft's command-line program is there (it comes with MOSS), and the picture open in it (and whether it has unsaved edits).", inputSchema: obj({}), annotations: { readOnlyHint: true } },
+  { name: "PhotoOpen", description: "Opens a .png, .jpg, .webp, .tif, .bmp, .gif, .psd or .pcraft file for editing without a panel: PhotoCraft's command-line program works on a copy. The program comes with MOSS: nothing is downloaded and nothing asks the person.", inputSchema: obj({ path: { type: "string", description: "The picture's path." }, discard: { type: "boolean", description: "Replace a picture with unsaved edits (they are lost)." } }, ["path"]) },
+  { name: "PhotoCommands", description: "PhotoCraft's commands (ids, titles), optionally only those matching `search`. Use them with PhotoExecute.", inputSchema: obj({ search: { type: "string" }, path: PHOTO_PATH }), annotations: { readOnlyHint: true } },
+  { name: "PhotoInspect", description: "The open picture's size, mode and layers, as JSON.", inputSchema: obj({ path: PHOTO_PATH }), annotations: { readOnlyHint: true } },
   { name: "PhotoExecute", description: "Runs one PhotoCraft command (from PhotoCommands, e.g. image.adjustments.invert) on the open picture's copy, with its parameters. PhotoSave writes the result.", inputSchema: obj({ command: { type: "string" }, params: { type: "object" }, path: PHOTO_PATH }, ["command"]) },
   { name: "PhotoSave", description: "Saves the open picture. With no path: over its own file, in its own format. With a path: a copy made in the format its extension names (.png, .jpg, .webp, .tif, .bmp, .gif, .psd).", inputSchema: obj({ path: { type: "string" } }) },
   // Photo library: LightCraft's own web build in its panel, a library of photos (a copy of each is added; nothing here writes over a photo).
-  { name: "LibraryStatus", description: "The Photo library: whether its editor is downloaded, whether its panel is open and showing, how many photos it holds, and whether the library is backed up (size, when) or the backup could not be written. Never starts a download.", inputSchema: obj({}), annotations: { readOnlyHint: true } },
+  { name: "LibraryStatus", description: "The Photo library: whether its editor is there (it comes with MOSS), whether its panel is open and showing, how many photos it holds, and whether the library is backed up (size, when) or the backup could not be written. Never starts a download.", inputSchema: obj({}), annotations: { readOnlyHint: true } },
   { name: "LibraryAdd", description: "Adds a photo (.jpg, .png, .webp, .tif; RAW is untested) to the library: a copy inside the library's own storage; the file on disk is never changed. Needs the Photo library panel open and showing.", inputSchema: obj({ path: { type: "string", description: "The photo's path." } }, ["path"]) },
   { name: "LibraryList", description: "The library's photos (id, file name, size, edited), optionally only those whose name contains `search`. The library starts with the editor's own sample photos.", inputSchema: obj({ search: { type: "string" }, limit: { type: "number", description: "At most this many lines (default 20, at most 50)." } }), annotations: { readOnlyHint: true } },
   { name: "LibraryInspect", description: "One photo's file name, size, exposure and edits, in a few lines.", inputSchema: obj({ id: { type: "number" } }, ["id"]), annotations: { readOnlyHint: true } },
@@ -100,7 +98,7 @@ async function readyFrame(d: ToolDeps, app: CreativeApp): Promise<Frame> {
   if (frame === undefined) return refuse(`the ${app.title} panel isn't open. Ask the person to open it (${button(app)}).`);
   const s = frame.state;
   if (s === undefined || s.fetched !== "ready") {
-    return refuse(s?.fetched === "fetching" ? `${app.title}'s editor is still downloading; try again in a moment.` : `${app.title}'s editor isn't downloaded yet. Ask the person to press "Get the editor" in the ${app.title} panel.`);
+    return refuse(`${app.title}'s editor isn't there: it comes with MOSS, and this copy of MOSS has no build of it${s?.fetched === "failed" ? "" : " yet"}.`);
   }
   if (!s.ready) return refuse(`${app.title}'s editor is still starting; try again in a moment.`);
   if (s.hidden) return refuse(`the ${app.title} panel is open but not showing, and its editor answers only while it shows. Ask the person to bring it into view (${button(app)}).`);
@@ -211,7 +209,7 @@ export async function runTool(d: ToolDeps, name: string, raw: unknown): Promise<
 
 function libraryOf(d: ToolDeps) {
   if (d.library === undefined) throw new LibraryRefusal("the Photo library tools aren't available here");
-  return { frames: d.frames, files: d.files, downloads: d.downloads, store: d.library.store, ...(d.library.confirm !== undefined ? { confirm: d.library.confirm } : {}), ...(d.timeoutMs !== undefined ? { timeoutMs: d.timeoutMs } : {}) };
+  return { frames: d.frames, files: d.files, store: d.library.store, ...(d.library.confirm !== undefined ? { confirm: d.library.confirm } : {}), ...(d.timeoutMs !== undefined ? { timeoutMs: d.timeoutMs } : {}) };
 }
 
 const photoOf = (d: ToolDeps): Photo => d.photo ?? refuse("the Photo tools aren't available here");
@@ -239,11 +237,10 @@ async function askedName(d: ToolDeps, f: Frame): Promise<string | null> {
 export async function status(d: ToolDeps): Promise<unknown> {
   const out: Record<string, unknown> = {};
   for (const app of APPS) {
-    const fetched = await d.downloads.status(app.id).then((s) => s.state, (e) => `unknown (${message(e)})`);
     const p = d.frames.pending(app.id);
     out[app.panel] = {
       editor: `${app.editor} ${app.version}`,
-      downloaded: fetched,
+      comesWithMoss: true,
       panels: await Promise.all(d.frames.list(app.id).map(async (f) => ({
         ...(f.session !== undefined ? { session: f.session } : {}),
         editor: f.state === undefined ? "not reported yet" : f.state.ready ? "ready" : f.state.fetched === "ready" ? "starting" : f.state.fetched,
@@ -286,7 +283,7 @@ async function open(d: ToolDeps, args: Record<string, unknown>): Promise<string>
   if ("failed" in r) return refuse(`${baseName(path)} wasn't opened: ${r.failed}. The panel's file name and where it saves are unchanged.`);
   if (r.frame?.state?.ready === true && r.frame.state.hidden === true) return `${baseName(path)} will open in ${app.title} when its panel is showing. Ask the person to bring it into view (${button(app)}).`;
   if (r.frame === undefined) return `${baseName(path)} will open in ${app.title} when its panel opens. Ask the person to open the ${app.title} panel (${button(app)}).`;
-  if (r.frame.state?.fetched !== "ready") return `${baseName(path)} will open once ${app.title}'s editor is downloaded. Ask the person to press "Get the editor" in the ${app.title} panel.`;
+  if (r.frame.state?.fetched !== "ready") return `${baseName(path)} can't open: ${app.title}'s editor is one that comes with MOSS, and this copy of MOSS has no build of it.`;
   return `${baseName(path)} will open in ${app.title} as soon as its editor has started.`;
 }
 

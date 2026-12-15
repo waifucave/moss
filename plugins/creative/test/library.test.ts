@@ -591,14 +591,14 @@ describe("holds, late reloads, a no, and two writers", () => {
 
 describe("the bot's tools", () => {
   test("the read-only ones answer honestly with no panel or no editor, and start nothing", async () => {
-    const none = await libraryWorld({ downloaded: false, waitReady: false });
+    const none = await libraryWorld({ bundled: false, waitReady: false });
     const status = await none.tool("LibraryStatus", {});
-    expect(status.text).toContain("not downloaded yet");
+    expect(status.text).toContain("comes with MOSS");
     expect(status.text).toContain("backed up: not yet");
     expect(status.error).toBe(false);
     const list = await none.tool("LibraryList", {});
     expect(list.error).toBe(true);
-    expect(list.text).toMatch(/isn't downloaded yet|isn't open|still starting/);
+    expect(list.text).toMatch(/has no build of it|isn't open|still starting/);
     expect((await none.tool("LibraryInspect", { id: 1 })).error).toBe(true);
     // Nothing was fetched: the world's `fetch` of the download was never called (the status never asks).
   });

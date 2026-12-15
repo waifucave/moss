@@ -7,13 +7,13 @@
 // saved only over itself in its own format; a layered document (.psd, .pcraft) only over itself too; any other format is a copy
 // made by the program's `convert` at a path of its own.
 //
-// The program is asked for on first use: a sealed card (`api.confirm`) names it and its size, and only a yes starts the
-// engine's download (`api.downloads.fetch`). A no refuses plainly and downloads nothing. A read-only call never asks.
+// The program comes with MOSS: the unmodified upstream release's program, staged at `bin/photocraft-cli/` and named in the manifest's
+// `host.outside.programs`; there is nothing to download and no card. It runs through `outside.run` (the engine runs a staged program
+// only from MOSS's verified copy, as the person, outside the sandbox), on the copy's folder alone.
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
-import { baseName, extOf, PHOTO, PHOTO_SIZES, samePath } from "../shared/apps";
+import { baseName, extOf, PHOTO, samePath } from "../shared/apps";
 import { readWhole, writeDocument, type FileCalls } from "./files";
 
 /** What one run of the program came to. */
@@ -26,21 +26,12 @@ export const OUTPUT_CAP = 4 * 1024 * 1024;
 /** After the polite stop at a time limit, how long before the process is killed outright. */
 export const KILL_GRACE_MS = 2_000;
 
-export interface PhotoDownloads {
-  list(): Promise<string[]>;
-  status(name: string): Promise<DownloadStatus>;
-  fetch(name: string): Promise<{ base: string }>;
-  program(name: string, path: string): Promise<{ path: string; dir: string }>;
-}
-
 export interface PhotoDeps {
   files: FileCalls;
-  downloads: PhotoDownloads;
-  /** `api.confirm`: a sealed card from this plugin; the person's answer. */
-  confirm(text: string): Promise<boolean>;
   /** The files a panel holds (any editor): a file one holds is never worked on here. */
   held?: () => readonly string[];
-  run?: Runner;
+  /** Starts a program (the engine's `outside.run`; tests give their own). */
+  run: Runner;
   /** How the copy's bytes are written (a test's seam: a write that throws). */
   writeFile?: (path: string, bytes: Uint8Array) => void;
   /** Where the copies live (the plugin's own temp folder). */
@@ -50,17 +41,16 @@ export interface PhotoDeps {
   timeoutMs?: number;
 }
 
-/** The program's file in its download, by platform. */
+/** The program's file in the folder MOSS stages for it (`bin/photocraft-cli/`, the upstream release's own layout), by platform. */
 export function programPath(platform: NodeJS.Platform): string {
   return platform === "win32" ? "photocraft-cli.exe" : platform === "darwin" ? "photocraft-cli" : "bin/photocraft-cli";
 }
 
-export const sizeText = (bytes: number): string => `${Math.round(bytes / 1_000_000)} MB`;
+/** What the manifest's `host.outside.programs` names for the program: `staged:` and its path from the plugin's top folder. */
+export const stagedProgram = (platform: NodeJS.Platform): string => `staged:bin/photocraft-cli/${programPath(platform)}`;
 
-/** The card's words. */
-export function cardText(bytes: number): string {
-  return `PhotoCraft's command-line program, ${sizeText(bytes)} from github.com. Creative would download it so a bot can edit pictures (.png, .jpg, .psd and more) without a Photo panel, and run it on this computer (no window opens). Download it now?`;
-}
+/** The systems the program is staged for (the release's targets). */
+export const PROGRAM_PLATFORMS: readonly NodeJS.Platform[] = ["darwin", "linux", "win32"];
 
 /** Whether two paths name the same file: the same spelling (as `samePath` folds it), or (a link, a hard link) the files API's own id for the file. */
 async function sameFile(files: FileCalls, a: string, b: string): Promise<boolean> {
@@ -142,44 +132,18 @@ interface Copy { dir: string; file: string; target: string; dirty: boolean }
 
 export class Photo {
   #copy: Copy | undefined;
-  #ready: string | undefined;
-  #asking: Promise<boolean> | undefined;
   #seq = 0;
 
   constructor(private readonly d: PhotoDeps) {}
 
-  #run = (program: string, args: string[], cwd: string) => (this.d.run ?? spawnProgram)(program, args, cwd, this.d.timeoutMs ?? 120_000);
+  #run = (program: string, args: string[], cwd: string) => this.d.run(program, args, cwd, this.d.timeoutMs ?? 120_000);
   #platform = () => this.d.platform ?? process.platform;
 
-  /** The program's name among this computer's downloads. */
-  async #nameOf(): Promise<string> {
-    const name = (await this.d.downloads.list()).find((n) => n.startsWith("photocraft-cli"));
-    return name ?? refuse("PhotoCraft's command-line program isn't offered for this computer, so pictures can't be edited here yet.");
-  }
-
-  /** The program's file, asking the person (once, with a sealed card) before it is downloaded. */
-  async program(mayAsk = true): Promise<string> {
-    if (this.#ready !== undefined) return this.#ready;
-    const name = await this.#nameOf();
-    const st = await this.d.downloads.status(name);
-    if (st.state !== "ready") {
-      // A read-only call never raises the card: the program is asked for at the first call that reads or edits a picture.
-      if (!mayAsk) refuse("PhotoCraft's command-line program isn't downloaded yet; it is asked for at the first PhotoOpen or PhotoExecute.");
-      let ask = this.#asking;
-      if (ask === undefined) {
-        ask = this.d.confirm(cardText(PHOTO_SIZES[name] ?? 0)).finally(() => { this.#asking = undefined; });
-        this.#asking = ask;
-      }
-      if (!(await ask)) return refuse("Not downloaded: you said no to PhotoCraft's command-line program. Nothing was downloaded. Don't ask again unless the person wants it: pictures can't be edited without it.");
-      try {
-        await this.d.downloads.fetch(name);
-      } catch (e) {
-        return refuse(`PhotoCraft's command-line program couldn't be downloaded: ${e instanceof Error ? e.message : String(e)}`);
-      }
-    }
-    const placed = await this.d.downloads.program(name, programPath(this.#platform()));
-    this.#ready = placed.path;
-    return placed.path;
+  /** The program, as the engine names it to run it. MOSS stages it for the systems it ships for. */
+  async program(): Promise<string> {
+    const platform = this.#platform();
+    if (!PROGRAM_PLATFORMS.includes(platform)) refuse("PhotoCraft's command-line program isn't offered for this computer, so pictures can't be edited here yet.");
+    return stagedProgram(platform);
   }
 
   /** One run of the program in `dir`; refuses with the program's own words when it fails. */
@@ -203,10 +167,10 @@ export class Photo {
     }
   }
 
-  async #copyFor(path: unknown, ask = true): Promise<Copy> {
+  async #copyFor(path: unknown): Promise<Copy> {
     if (typeof path === "string" && path !== "") {
       const have = this.#copy;
-      if (have === undefined || !(samePath(have.target, path) || (await sameFile(this.d.files, have.target, path)))) await this.open(path, false, ask);
+      if (have === undefined || !(samePath(have.target, path) || (await sameFile(this.d.files, have.target, path)))) await this.open(path, false);
     }
     return this.#copy ?? refuse("no picture is open: pass the file's path (or PhotoOpen it first).");
   }
@@ -219,16 +183,16 @@ export class Photo {
     rmSync(c.dir, { recursive: true, force: true });
   }
 
-  async open(path: string, discard: boolean, ask = true): Promise<string> {
+  async open(path: string, discard: boolean): Promise<string> {
     const e = extOf(path);
     if (!(PHOTO.opens as readonly string[]).includes(e)) refuse(`PhotoCraft's command-line program doesn't open .${e || "(no extension)"} files (it opens ${PHOTO.opens.map((x) => `.${x}`).join(", ")})`);
     await this.#notHeld(path);
     const old = this.#copy;
     if (old?.dirty === true && discard !== true && !samePath(old.target, path)) refuse(`${baseName(old.target)} has changes that aren't saved. Save it first, or pass discard: true to replace it.`);
-    // The file is read before the program is asked for: a path that isn't a file is refused without a card.
+    // The file is read first: a path that isn't a file is refused before anything runs.
     const data = await readWhole(this.d.files, path);
-    // The picture is read and the program is there (asked for on this first read or edit) before anything is kept.
-    await this.program(ask);
+    // The picture is read and the program is known before anything is kept.
+    await this.program();
     const root = this.d.tmpRoot ?? tmpdir();
     mkdirSync(root, { recursive: true });
     const dir = mkdtempSync(join(root, "photo-"));
@@ -263,14 +227,14 @@ export class Photo {
   }
 
   async inspect(path: unknown): Promise<string> {
-    const c = await this.#copyFor(path, false);
-    const prog = await this.program(false);
+    const c = await this.#copyFor(path);
+    const prog = await this.program();
     return this.#exec(prog, ["info", c.file], c.dir);
   }
 
   async commands(search: string, path: unknown): Promise<string> {
-    const have = typeof path === "string" && path !== "" ? await this.#copyFor(path, false) : this.#copy;
-    const prog = await this.program(false);
+    const have = typeof path === "string" && path !== "" ? await this.#copyFor(path) : this.#copy;
+    const prog = await this.program();
     const root = this.d.tmpRoot ?? tmpdir();
     mkdirSync(root, { recursive: true });
     const own = have === undefined ? mkdtempSync(join(root, "photo-cmds-")) : undefined;
@@ -322,12 +286,8 @@ export class Photo {
 
   /** For PhotoStatus: where the program stands and the copy that is open. */
   async status(): Promise<Record<string, unknown>> {
-    let program = "unknown";
-    try {
-      program = (await this.d.downloads.status(await this.#nameOf())).state;
-    } catch {
-      program = "not offered for this computer";
-    }
+    // The program comes with MOSS: it is there on the systems MOSS ships for.
+    const program = PROGRAM_PLATFORMS.includes(this.#platform()) ? "bundled" : "not offered for this computer";
     const c = this.#copy;
     return { editor: `PhotoCraft ${PHOTO.version}`, program, ...(c !== undefined ? { file: c.target, unsaved: c.dirty } : {}) };
   }

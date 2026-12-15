@@ -398,23 +398,17 @@ export async function world(appId: AppId, files: Record<string, Uint8Array>, o: 
   if (craft instanceof FakePdf && o.needsInput === true) craft.needsInput = true;
   const api = fakeApi({
     pluginId: "creative",
-    downloads: {
-      status: async () => ({ state: "ready", size: app.size, base: `http://localhost/_x/creative/${appId}/` }),
-      list: async () => [], fetch: async () => ({ base: "x" }),
-      read: (async () => { throw new Error("no read"); }) as never,
-      program: (async () => { throw new Error("no program"); }) as never,
-      import: (async () => ({ default: async () => void (appId !== "vectorcraft" ? editor.canvas.dispatchEvent(new Event(`${appId}:ready`)) : undefined) })) as never,
-    },
     host: { call: async () => ({ ok: true }) as never, on: () => () => undefined },
     streams: streams.frame(),
     files: fakeSdkFiles({ pickSave: async () => picks.save ?? { cancelled: true }, pickOpen: async () => (picks.open === undefined ? { cancelled: true } : ({ grants: [picks.open] } as never)), url: (t) => `https://files.invalid/${t}` }),
   });
-  const ctl = new PanelController({ api, app, session: "s1", editor, reconnectMs: 5 });
+  const bundle = async () => ({ base: `http://localhost/_p/creative/editors/${appId}-web/`, load: (async () => ({ default: async () => void (appId !== "vectorcraft" ? editor.canvas.dispatchEvent(new Event(`${appId}:ready`)) : undefined) })) as never });
+  const ctl = new PanelController({ api, app, session: "s1", editor, reconnectMs: 5, bundle });
   live.push(ctl);
   await ctl.init();
   for (let i = 0; i < 400 && frames.list(appId)[0]?.state?.ready !== true; i++) await new Promise((r) => setTimeout(r, 5));
   if (frames.list(appId)[0]?.state?.ready !== true) throw new Error("the panel never became ready");
-  const deps: ToolDeps = { frames, files: fs, downloads: { status: async () => ({ state: "ready", size: 1 }) }, timeoutMs: 3_000, saveTimeoutMs: 3_000 };
+  const deps: ToolDeps = { frames, files: fs, timeoutMs: 3_000, saveTimeoutMs: 3_000 };
   const tool = async (name: string, args: Record<string, unknown>) => {
     const r = await runTool(deps, name, args);
     return { text: (r.content[0] as { text: string }).text, error: r.isError === true };

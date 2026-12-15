@@ -1,0 +1,86 @@
+{
+  "$comment": "What the release stages for this plugin (scripts/release/plugin-staging.ts): the unmodified upstream release files its panels and tools use, each pinned by url and SHA-256 (the same pins the manifest's `downloads` held before MOSS shipped them): the web builds in editors/<name>-web/ (served to the panel from the plugin's own folder; plugins/creative/editors/<name>-boot.js loads their glue) and the command-line programs in bin/<name>-cli/ (named in host.outside.programs as `staged:`; the macOS ones keep their publisher's Developer ID signature, team DJ6XS33FX8, read on a CI runner: hardened runtime, timestamped, verified; the GUI program in each Linux and Windows archive is left out). Each archive's own LICENSE, NOTICE and ATTRIBUTION files stay with it. Read only by the release and build scripts, never by the engine.",
+  "build": 1,
+  "fetch": {
+    "all": [
+      {
+        "url": "https://github.com/storytold/vectorcraft/releases/download/v0.25.3/vectorcraft-web-0.25.3.zip",
+        "sha256": "5b51e4b63f54f1e624beba2a65ed7570eac5d14998849bddfdf9d2ca398e4e24",
+        "into": "editors/vectorcraft-web",
+        "format": "zip"
+      },
+      {
+        "url": "https://github.com/storytold/pdfcraft/releases/download/v0.23.2/pdfcraft-web-0.23.2.zip",
+        "sha256": "b5e754838b000e4ad1633cfe9f73b268a3a1dc905ffcfbfdbadd530c9358dedb",
+        "into": "editors/pdfcraft-web",
+        "format": "zip"
+      },
+      {
+        "url": "https://github.com/storytold/figcraft/releases/download/v0.20.0/figcraft-web-0.20.0.zip",
+        "sha256": "cc35a8151ceaf5ebd8651069c8d02279d88e1f6d577175eddf48afd4b77577d8",
+        "into": "editors/figcraft-web",
+        "format": "zip"
+      },
+      {
+        "url": "https://github.com/storytold/lightcraft/releases/download/v0.22.0/lightcraft-web-0.22.0.zip",
+        "sha256": "396e1bc37c89a9066aa11ecc7362aea3842fd9c4cb85c9f8d6e1f2143cd23d28",
+        "into": "editors/lightcraft-web",
+        "format": "zip"
+      }
+    ],
+    "darwin-arm64": [
+      {
+        "url": "https://github.com/storytold/photocraft/releases/download/v0.24.6/photocraft-cli-0.24.6-macos-universal.zip",
+        "sha256": "5550efeeae6c8998746de67816a5ad5d350a0ac9db20456f6da773810fbf530a",
+        "into": "bin/photocraft-cli",
+        "format": "zip",
+        "executables": {
+          "photocraft-cli": {
+            "sign": "publisher",
+            "team": "DJ6XS33FX8"
+          }
+        }
+      }
+    ],
+    "linux-x64": [
+      {
+        "url": "https://github.com/storytold/photocraft/releases/download/v0.24.6/photocraft-0.24.6-linux-x86_64.tar.gz",
+        "sha256": "b4fe2594df1481a3c24348ecfaab2611e8594f757373b70975f5802635a27859",
+        "into": "bin/photocraft-cli",
+        "format": "tar.gz",
+        "exclude": [
+          "bin/photocraft"
+        ],
+        "executables": {
+          "bin/photocraft-cli": {}
+        }
+      }
+    ],
+    "linux-arm64": [
+      {
+        "url": "https://github.com/storytold/photocraft/releases/download/v0.24.6/photocraft-0.24.6-linux-aarch64.tar.gz",
+        "sha256": "329099cdee20a8bb7938d80e80cf1d19c0b70be1ba359d653aaeb598bad44e7f",
+        "into": "bin/photocraft-cli",
+        "format": "tar.gz",
+        "exclude": [
+          "bin/photocraft"
+        ],
+        "executables": {
+          "bin/photocraft-cli": {}
+        }
+      }
+    ],
+    "windows-x64": [
+      {
+        "url": "https://github.com/storytold/photocraft/releases/download/v0.24.6/photocraft-0.24.6-windows-x64-portable.zip",
+        "sha256": "1ea07afe59fc0e750f3d6bc529fce1834fe36f7985e214e160e84cbe6300b5eb",
+        "into": "bin/photocraft-cli",
+        "format": "zip",
+        "strip": 0,
+        "exclude": [
+          "photocraft.exe"
+        ]
+      }
+    ]
+  }
+}

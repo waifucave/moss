@@ -4,7 +4,7 @@
 import { baseName, extOf } from "./apps";
 
 export const LIBRARY = {
-  /** The editor's own id: its download's name, its global (`window.lightcraft`) and its events' prefix. Also the channel's `app`. */
+  /** The editor's own id: its build's folder prefix, its global (`window.lightcraft`) and its events' prefix. Also the channel's `app`. */
   id: "lightcraft",
   /** The panel's key in the manifest and what `shell.openPanel` takes. */
   panel: "photos",
@@ -13,7 +13,6 @@ export const LIBRARY = {
   kind: "a photo library and developer",
   source: "github.com/storytold/lightcraft",
   version: "0.22.0",
-  size: 79720557,
   glue: "lightcraft_web.js",
   wasm: "lightcraft_web_bg.wasm",
   font: "lightcraft_zh_hans.otf",
@@ -32,7 +31,7 @@ export const LIBRARY_EXPORTS = ["jpg", "png", "tif", "webp"] as const;
 /** Said to the person once, in the panel: where the photos live. */
 export const LIBRARY_NOTICE = "Adding a photo copies it into Photo library's own storage inside MOSS; the files on your disk are never changed, and Export writes a new file.";
 
-export const libraryCredit = (): string => `Based on ${LIBRARY.editor} ${LIBRARY.version} by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from its GitHub release.`;
+export const libraryCredit = (): string => `Based on ${LIBRARY.editor} ${LIBRARY.version} by the ArtCraft team (MIT or Apache-2.0), shipped unmodified from its GitHub release (it comes with MOSS).`;
 
 /** The photo's file name when it came from a path: every addable extension, case aside. */
 export const isAddable = (name: string): { ok: true; raw: boolean } | { ok: false } => {

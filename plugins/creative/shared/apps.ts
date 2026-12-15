@@ -1,12 +1,12 @@
 // The editors the Creative panels run, one per panel: Vector (VectorCraft), PDF (PdfCraft) and Design (FigCraft), each an
-// unmodified web build from its GitHub release (the manifest's `downloads`, fetched by the engine on the person's press). The
+// unmodified web build of its GitHub release, which MOSS ships inside the plugin (moss.build.json pins it by url and SHA-256; the release stages it into `editors/<id>-web/`). The
 // panels' titles are plain words; the editors' own names appear only in the credit line.
 
 export type AppId = "vectorcraft" | "pdfcraft" | "figcraft";
 export type PanelKey = "vector" | "pdf" | "design";
 
 export interface CreativeApp {
-  /** The editor's own id: its download's name, its global (`window.<id>`) and its events' prefix. */
+  /** The editor's own id: its build's folder prefix, its global (`window.<id>`) and its events' prefix. */
   id: AppId;
   /** The panel's key in the manifest and what `shell.openPanel` takes. */
   panel: PanelKey;
@@ -17,9 +17,7 @@ export interface CreativeApp {
   kind: string;
   source: string;
   version: string;
-  /** The download's size in bytes (the manifest's `size`). */
-  size: number;
-  /** The glue module and wasm of the pinned build, by their path inside the download. */
+  /** The glue module and wasm of the pinned build, by their path inside the build's folder. */
   glue: string;
   wasm: string;
   /** The canvas's id the editor looks up. */
@@ -54,21 +52,21 @@ export const JSON_READ_ONLY = "a .json is opened read-only; save as .figcraft";
 export const APPS: readonly CreativeApp[] = [
   {
     id: "vectorcraft", panel: "vector", title: "Vector", editor: "VectorCraft", kind: "a vector drawing editor",
-    source: "github.com/storytold/vectorcraft", version: "0.25.3", size: 74095340,
+    source: "github.com/storytold/vectorcraft", version: "0.25.3",
     glue: "vectorcraft-web-1d9588aa1f0d0535.js", wasm: "vectorcraft-web-1d9588aa1f0d0535_bg.wasm", canvasId: "vectorcraft_canvas",
     opens: ["svg", "ai", "eps", "pdf", "vectorcraft"], inPlace: [], copies: ["svg"], exports: [], refusals: {},
     mediaTypes: [], untitled: "Drawing",
   },
   {
     id: "pdfcraft", panel: "pdf", title: "PDF", editor: "PdfCraft", kind: "a PDF editor",
-    source: "github.com/storytold/pdfcraft", version: "0.23.2", size: 49477450,
+    source: "github.com/storytold/pdfcraft", version: "0.23.2",
     glue: "pdfcraft-web-4f567adfec4b02d7.js", wasm: "pdfcraft-web-4f567adfec4b02d7_bg.wasm", canvasId: "pdfcraft",
     opens: ["pdf"], inPlace: ["pdf"], copies: ["pdf"], exports: [], refusals: {},
     mediaTypes: [MEDIA.pdf], untitled: "Document",
   },
   {
     id: "figcraft", panel: "design", title: "Design", editor: "FigCraft", kind: "a design editor",
-    source: "github.com/storytold/figcraft", version: "0.20.0", size: 13022548,
+    source: "github.com/storytold/figcraft", version: "0.20.0",
     glue: "figcraft-web-e8e5f40d18135c1b.js", wasm: "figcraft-web-e8e5f40d18135c1b_bg.wasm", canvasId: "figcraft_canvas",
     opens: ["figcraft", "fig", "json"], inPlace: ["figcraft"], copies: ["figcraft"], exports: ["fig", "png", "jpg", "webp", "svg", "pdf"],
     refusals: { fig: FIG_COPY, json: JSON_READ_ONLY },
@@ -125,9 +123,8 @@ export function appForFile(name: string): CreativeApp | undefined {
 
 export const appForMediaType = (mediaType: string): CreativeApp | undefined => APPS.find((a) => a.mediaTypes.includes(mediaType));
 
-export const aboutSize = (bytes: number): string => `about ${Math.round(bytes / 1_000_000)} MB`;
 
-export const creditOf = (app: CreativeApp): string => `Based on ${app.editor} ${app.version} by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from its GitHub release.`;
+export const creditOf = (app: CreativeApp): string => `Based on ${app.editor} ${app.version} by the ArtCraft team (MIT or Apache-2.0), shipped unmodified from its GitHub release (it comes with MOSS).`;
 
 export const OPEN_MAX = 128 * 1024 * 1024 - 64 * 1024;
 export const PENDING_OPEN_MS = 10 * 60_000;
@@ -141,9 +138,3 @@ export const PHOTO = {
   layered: ["psd", "pcraft"],
   copies: ["png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif", "psd"],
 } as const;
-
-/** The program's downloads (the manifest's `photocraft-cli-<platform>`), by name: their archives' sizes in bytes, for the card that
- *  asks before one is fetched. A test holds them equal to the manifest's. */
-export const PHOTO_SIZES: Record<string, number> = {
-  "photocraft-cli-darwin-arm64": 142933916, "photocraft-cli-linux-x64": 208252657, "photocraft-cli-linux-arm64": 199586125, "photocraft-cli-windows-x64": 216408913,
-};

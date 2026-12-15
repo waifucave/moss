@@ -3,7 +3,6 @@
 // its canvas). A module starts once per document, so each editor and its canvas are kept for the document's life and moved
 // into whichever element shows them. Opens, saves and copies run one at a time; an open is known from the editor's own
 // report of its documents (identity.ts), never from the call that handed the file over.
-import type { DownloadsApi } from "@waifucave/moss-plugin-sdk";
 import { nameKey, withExt, type CreativeApp } from "../shared/apps";
 import { looksLike, routeSaveEvent, type SaveEvent } from "../shared/save";
 import { bind, describeSnapshot, DIFFERENT_DOCUMENT, isBound, isFresh, judgeOpen, refOf, shownName, unsavedReason, type Bound, type DocRef, type Snapshot } from "./identity";
@@ -104,15 +103,51 @@ export function toBytes(x: unknown, depth = 0): Uint8Array | undefined {
   return undefined;
 }
 
-/** Loads the editor's glue module by its path inside the download (the layer runtime's `downloads.import`). */
+/** Loads the editor's glue module by its file name inside the build's folder. */
 export type GlueLoader = (glueFile: string) => Promise<{ default(o: { module_or_path: string }): Promise<unknown> }>;
 
-export function glueLoaderOf(api: { readonly downloads?: Partial<Pick<DownloadsApi, "import">> }, app: CreativeApp): GlueLoader | undefined {
-  const downloads = api.downloads;
-  if (typeof downloads?.import !== "function") return undefined;
-  return async (glueFile) => (await downloads.import!(app.id, glueFile)) as unknown as Awaited<ReturnType<GlueLoader>>;
+export const NO_LOADER = "this editor has no loader for its build's glue module";
+
+/** Where MOSS's build of an editor is served from: the plugin's own files (`/_p/<plugin id>/editors/<id>-web/`). */
+export function bundledBase(pluginId: string, id: string): string {
+  return `/_p/${encodeURIComponent(pluginId)}/editors/${encodeURIComponent(id)}-web/`;
 }
-export const NO_LOADER = "this version of MOSS can't load a downloaded editor into a plugin's panel (it has no downloads.import)";
+
+/** A build found: where it is and the loader of its glue. */
+export interface Bundled { base: string; load: GlueLoader }
+
+/** MOSS's build of the editor `app` (its id, its wasm and its title) in the plugin's folder, or undefined when this MOSS doesn't ship it
+ *  (its wasm isn't there). The build is upstream's unmodified release, staged by the release; its glue is loaded by the plugin's own
+ *  committed boot module `editors/<id>-boot.js`, a module script of the plugin's own origin (the layer's script policy allows no other),
+ *  which leaves it on `globalThis.__mossCraftGlue[<id>]`. */
+export async function findBundled(app: { id: string; wasm: string; title: string }, pluginId: string, o: { fetch?: typeof fetch; doc?: Document } = {}): Promise<Bundled | undefined> {
+  const base = bundledBase(pluginId, app.id);
+  try {
+    const r = await (o.fetch ?? fetch)(`${base}${encodeURIComponent(app.wasm)}`, { method: "HEAD" });
+    if (!r.ok) return undefined;
+  } catch {
+    return undefined;
+  }
+  const doc = o.doc ?? document;
+  const boot = `/_p/${encodeURIComponent(pluginId)}/editors/${encodeURIComponent(app.id)}-boot.js`;
+  const load: GlueLoader = async () => {
+    const globals = globalThis as { __mossCraftGlue?: Record<string, unknown> };
+    if (globals.__mossCraftGlue?.[app.id] === undefined) {
+      await new Promise<void>((resolve, reject) => {
+        const script = doc.createElement("script");
+        script.type = "module";
+        script.addEventListener("load", () => resolve(), { once: true });
+        script.addEventListener("error", () => reject(new Error(`${app.title}'s editor (${boot}) didn't load`)), { once: true });
+        script.src = boot;
+        (doc.head ?? doc.documentElement).appendChild(script);
+      });
+    }
+    const glue = globals.__mossCraftGlue?.[app.id] as Awaited<ReturnType<GlueLoader>> | undefined;
+    if (typeof glue?.default !== "function") throw new Error(`${app.title}'s editor loaded without its start function`);
+    return glue;
+  };
+  return { base, load };
+}
 
 /** VectorCraft fetches its fonts by a relative `fonts/…` URL, which the plugin's page resolves against its own address (not
  *  the download's): without this, every font fetch fails. Only a relative `fonts/` URL is rewritten, once per document. */

@@ -2,7 +2,7 @@
 // showing or its editor isn't there, which frame a call goes to, and a file that waits for its panel.
 import { describe, expect, test } from "bun:test";
 import { channelPair, fakePiecedWrites } from "@waifucave/moss-plugin-sdk/ui/testing";
-import type { Channel, DownloadStatus, FileStat } from "@waifucave/moss-plugin-sdk";
+import type { Channel, FileStat } from "@waifucave/moss-plugin-sdk";
 import { Frames } from "../host/frames";
 import { runTool, TOOLS, type ToolDeps, type ToolResult } from "../host/tools";
 import { type AppId } from "../shared/apps";
@@ -44,9 +44,8 @@ async function panel(frames: Frames, app: AppId, o: { session?: string; state?: 
   return { ui: pair.ui as Channel, asked };
 }
 
-const downloads = (states: Partial<Record<AppId, DownloadStatus["state"]>> = {}) => ({ status: async (name: string): Promise<DownloadStatus> => ({ state: states[name as AppId] ?? "absent", size: 1 }) });
 const textOf = (r: ToolResult) => (r.content[0] as { text: string }).text;
-const deps = (frames: Frames, files = fakeFiles(), extra: Partial<ToolDeps> = {}): ToolDeps => ({ frames, files, downloads: downloads({ pdfcraft: "ready" }), ...extra });
+const deps = (frames: Frames, files = fakeFiles(), extra: Partial<ToolDeps> = {}): ToolDeps => ({ frames, files, ...extra });
 
 describe("the creative tools", () => {
   test("every tool is listed once, named for Creative; the read-only ones are marked", () => {
@@ -54,22 +53,22 @@ describe("the creative tools", () => {
     for (const t of TOOLS) expect(t.name).toMatch(/^(Creative|Photo|Library)/);
   });
 
-  test("CreativeStatus: what is downloaded, which panels are open, their file and unsaved state", async () => {
+  test("CreativeStatus: the editors come with MOSS, which panels are open, their file and unsaved state", async () => {
     const frames = new Frames();
     await panel(frames, "pdfcraft", { session: "s1", state: { name: "A.pdf", target: "home/S/A.pdf", dirty: true } });
     const s = JSON.parse(textOf(await runTool(deps(frames), "CreativeStatus", {})));
-    expect(s.pdf.downloaded).toBe("ready");
+    expect(s.pdf.comesWithMoss).toBe(true);
     expect(s.pdf.panels).toEqual([{ session: "s1", editor: "ready", showing: true, file: "A.pdf", savesTo: "home/S/A.pdf", unsaved: true }]);
-    expect(s.vector).toMatchObject({ downloaded: "absent", panels: [] });
+    expect(s.vector).toMatchObject({ comesWithMoss: true, panels: [] });
   });
 
-  test("no panel open, editor not downloaded, still starting, not showing: each said plainly; a tool is refused before it reaches anything", async () => {
+  test("no panel open, editor this MOSS has no build of, still starting, not showing: each said plainly; a tool is refused before it reaches anything", async () => {
     const frames = new Frames();
     const none = await runTool(deps(frames), "CreativeCommands", { app: "pdf" });
     expect(none.isError).toBe(true);
     expect(textOf(none)).toContain("panel isn't open");
     await panel(frames, "pdfcraft", { state: { fetched: "absent", ready: false } });
-    expect(textOf(await runTool(deps(frames), "CreativeInspect", { app: "pdf" }))).toContain("isn't downloaded yet");
+    expect(textOf(await runTool(deps(frames), "CreativeInspect", { app: "pdf" }))).toContain("has no build of it");
     const f2 = new Frames();
     await panel(f2, "vectorcraft", { state: { ready: false } });
     expect(textOf(await runTool(deps(f2), "CreativeInspect", { app: "vector" }))).toContain("still starting");
@@ -132,7 +131,7 @@ describe("the creative tools", () => {
       const files = fakeFiles();
       const frames = new Frames();
       await panel(frames, "vectorcraft", { state: { name: opened, target: undefined }, answer: (m) => (m.op === "copy" ? svg : m.op === "adopt" ? { ok: true } : undefined) });
-      const r = await runTool(deps(frames, files, { downloads: downloads({ vectorcraft: "ready" }) }), "CreativeSave", { app: "vector", path: "home/S/Out.svg" });
+      const r = await runTool(deps(frames, files), "CreativeSave", { app: "vector", path: "home/S/Out.svg" });
       expect(r.isError).toBeUndefined();
       expect(textOf(r)).toContain(`${SVG_NOTE}.`);
       expect(files.store.has("home/S/Out.svg")).toBe(true);

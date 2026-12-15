@@ -158,7 +158,7 @@ export interface LibraryWorld {
 
 export const live: LibraryController[] = [];
 
-export async function libraryWorld(o: { dir?: string; light?: FakeLight; files?: Record<string, Uint8Array>; debounceMs?: number; guard?: Map<string, string>; reloadWaitMs?: number; downloaded?: boolean; waitReady?: boolean; existing?: Set<string> } = {}): Promise<LibraryWorld> {
+export async function libraryWorld(o: { dir?: string; light?: FakeLight; files?: Record<string, Uint8Array>; debounceMs?: number; guard?: Map<string, string>; reloadWaitMs?: number; bundled?: boolean; waitReady?: boolean; existing?: Set<string> } = {}): Promise<LibraryWorld> {
   const dir = o.dir ?? tmpDir();
   const light = o.light ?? new FakeLight();
   const streams = fakeStreams();
@@ -172,22 +172,16 @@ export async function libraryWorld(o: { dir?: string; light?: FakeLight; files?:
   const guard = o.guard ?? new Map<string, string>();
   const api = fakeApi({
     pluginId: "creative",
-    downloads: {
-      status: async () => (o.downloaded === false ? { state: "absent", size: LIBRARY.size } : { state: "ready", size: LIBRARY.size, base: `http://localhost/_x/creative/${LIBRARY.id}/` }),
-      list: async () => [], fetch: async () => ({ base: `http://localhost/_x/creative/${LIBRARY.id}/` }),
-      read: (async () => { throw new Error("no read"); }) as never,
-      program: (async () => { throw new Error("no program"); }) as never,
-      import: (async () => ({ default: async () => undefined })) as never,
-    },
     host: { call: async () => ({ ok: true }) as never, on: () => () => undefined },
     streams: streams.frame(),
     files: fakeSdkFiles({ stat: (async (t: string) => (o.existing?.has(t) ? { path: t, type: "file", size: 5, modifiedAt: 0, executable: false } : null)) as never, pickSave: async () => (picks.save ?? { cancelled: true }) as never, pickOpen: async () => (picks.open ?? { cancelled: true }) as never, url: (t) => `https://files.invalid/${t}` }),
   });
-  const ctl = new LibraryController({ api, editor: light, session: "s1", reconnectMs: 5, debounceMs: o.debounceMs ?? 40, reloadWaitMs: o.reloadWaitMs ?? 30, readAgainMs: 5, guard: { getItem: (k) => guard.get(k) ?? null, setItem: (k, v) => void guard.set(k, v), removeItem: (k) => void guard.delete(k) } });
+  const bundle = async () => (o.bundled === false ? undefined : { base: `http://localhost/_p/creative/editors/${LIBRARY.id}-web/`, load: (async () => ({ default: async () => undefined })) as never });
+  const ctl = new LibraryController({ api, editor: light, bundle, session: "s1", reconnectMs: 5, debounceMs: o.debounceMs ?? 40, reloadWaitMs: o.reloadWaitMs ?? 30, readAgainMs: 5, guard: { getItem: (k) => guard.get(k) ?? null, setItem: (k, v) => void guard.set(k, v), removeItem: (k) => void guard.delete(k) } });
   live.push(ctl);
   const confirms: string[] = [];
   const answer = { confirm: true };
-  const deps: ToolDeps = { frames, files: fs, downloads: { status: async () => ({ state: o.downloaded === false ? "absent" : "ready", size: 1 }) as never }, timeoutMs: 3_000, saveTimeoutMs: 3_000, library: { store, confirm: async (t) => { confirms.push(t); return answer.confirm; } } };
+  const deps: ToolDeps = { frames, files: fs, timeoutMs: 3_000, saveTimeoutMs: 3_000, library: { store, confirm: async (t) => { confirms.push(t); return answer.confirm; } } };
   const tool = async (name: string, args: Record<string, unknown>) => {
     const r = await runTool(deps, name, args);
     return { text: (r.content[0] as { text: string }).text, error: r.isError === true };

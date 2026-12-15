@@ -12,15 +12,13 @@ import type { Channel, FileGrant, PluginApi } from "@waifucave/moss-plugin-sdk";
 import { baseName, extOf } from "../shared/apps";
 import { BACKUP_DEBOUNCE_MS, BACKUP_PIECE, backupFailed, exportExists, exportFormat, HELD_NOTE, isAddable, LIBRARY, LIBRARY_EXPORTS, LIBRARY_OPENS, LIBRARY_RAW, looksLikeExport, magicOf, restoredSince, restoreFailed, type BackupInfo, type LibraryState } from "../shared/library";
 import { CHANNEL, WHO_EVENT, type PanelState, type ToPanel } from "../shared/wire";
-import { glueLoaderOf } from "./editor";
+import type { Bundled } from "./editor";
 import { RestoreNotStarted, type LightLike } from "./light";
 
 export interface LibraryView {
-  /** "checking": the download's status has not answered yet (what the panel shows is the same as for a start, never the button). */
-  fetched: PanelState["fetched"] | "checking";
-  got?: number;
-  size: number;
-  fetchError?: string;
+  /** "checking": MOSS's build of the editor is being looked for (the panel shows the same as for a start).
+   *  "unbundled": this MOSS has no build of it (a development tree before the release staged it). */
+  fetched: PanelState["fetched"] | "checking" | "unbundled";
   editor: LightLike["status"];
   editorError?: string;
   /** The editor is up and the library is the person's (a restore at open has finished): the first photo may be shown. */
@@ -32,14 +30,15 @@ export interface LibraryView {
   busy?: string;
 }
 
-type Api = Pick<PluginApi, "downloads" | "host" | "streams"> & { readonly files?: PluginApi["files"] };
+type Api = Pick<PluginApi, "host" | "streams"> & { readonly files?: PluginApi["files"] };
 
 export interface LibraryOptions {
   api: Api;
   editor: LightLike;
   session?: string;
   doc?: Pick<Document, "hidden" | "addEventListener" | "removeEventListener">;
-  pollMs?: number;
+  /** MOSS's build of the editor in the plugin's own folder: found, the editor starts from it; none, the panel says so. */
+  bundle: () => Promise<Bundled | undefined>;
   reconnectMs?: number;
   /** The quiet time after the last change before the backup is written (tests shorten it). */
   debounceMs?: number;
@@ -87,7 +86,7 @@ export class LibraryController {
     this.#o = o;
     this.#session = o.session;
     this.#activeAt = (o.now ?? Date.now)();
-    this.view = { fetched: "checking", size: LIBRARY.size, editor: o.editor.status, shown: false, library: { backup: "none" }, notice: false };
+    this.view = { fetched: "checking", editor: o.editor.status, shown: false, library: { backup: "none" }, notice: false };
     this.#undo.push(o.editor.onChange(() => this.#fromEditor()));
     this.#undo.push(o.editor.onDirty((d) => this.#onDirty(d)));
     const doc = o.doc ?? (typeof document === "undefined" ? undefined : document);
@@ -137,7 +136,7 @@ export class LibraryController {
     const hidden = (this.#o.doc ?? (typeof document === "undefined" ? undefined : document))?.hidden ?? false;
     return {
       app: LIBRARY.id, ...(this.#session !== undefined ? { session: this.#session } : {}),
-      fetched: v.fetched === "checking" ? "absent" : v.fetched, ready: v.editor === "ready" && v.shown, hidden, dirty: false,
+      fetched: v.fetched === "checking" ? "absent" : v.fetched === "unbundled" ? "failed" : v.fetched, ready: v.editor === "ready" && v.shown, hidden, dirty: false,
       activeAt: this.#activeAt, library: v.library,
     };
   }
@@ -151,48 +150,22 @@ export class LibraryController {
     this.#push();
   }
 
+  /** Looks for MOSS's build of the editor and starts it; connects to the host half. */
   async init(): Promise<void> {
     void this.#connect();
     try {
-      const s = await this.#o.api.downloads.status(LIBRARY.id);
-      this.#update({ fetched: s.state, size: s.size || LIBRARY.size, ...(s.got !== undefined ? { got: s.got } : {}), ...(s.error !== undefined ? { fetchError: s.error } : {}) });
-      if (s.state === "ready" && s.base !== undefined) void this.#start(s.base);
-      else if (s.state === "fetching") void this.#follow();
+      const b = await this.#o.bundle();
+      if (this.#disposed) return;
+      if (b === undefined) return this.#update({ fetched: "unbundled" });
+      this.#update({ fetched: "ready" });
+      void this.#start(b);
     } catch (e) {
-      this.#update({ fetched: "failed", fetchError: message(e) });
+      this.#update({ fetched: "failed", editorError: message(e) });
     }
   }
 
-  getEditor(): Promise<void> {
-    this.#update({ fetched: "fetching", got: 0, fetchError: undefined });
-    const fetching = this.#o.api.downloads.fetch(LIBRARY.id);
-    void this.#follow();
-    return fetching.then(
-      (r) => {
-        this.#update({ fetched: "ready", got: this.view.size });
-        void this.#start(r.base);
-      },
-      (e) => this.#update({ fetched: "failed", fetchError: message(e) }),
-    );
-  }
-
-  async #follow(): Promise<void> {
-    while (!this.#disposed && this.view.fetched === "fetching") {
-      await new Promise((r) => setTimeout(r, this.#o.pollMs ?? 500));
-      const s = await this.#o.api.downloads.status(LIBRARY.id).catch(() => undefined);
-      if (s === undefined || this.view.fetched !== "fetching") continue;
-      if (s.state === "fetching") this.#update({ got: s.got ?? 0 });
-      else if (s.state === "failed") this.#update({ fetched: "failed", fetchError: s.error ?? "the download failed" });
-      else if (s.state === "ready" && s.base !== undefined) {
-        this.#update({ fetched: "ready", got: this.view.size });
-        void this.#start(s.base);
-      }
-    }
-  }
-
-  async #start(base: string): Promise<void> {
-    const load = glueLoaderOf(this.#o.api, { id: LIBRARY.id } as never);
-    await (load === undefined ? this.#o.editor.start(base) : this.#o.editor.start(base, load));
+  async #start(b: Bundled): Promise<void> {
+    await this.#o.editor.start(b.base, b.load);
     if (this.#o.editor.status === "ready") await this.restoreAtOpen();
   }
 

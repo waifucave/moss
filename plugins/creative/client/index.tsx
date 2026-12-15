@@ -1,23 +1,22 @@
 // The Creative plugin's components: the three panels (Vector, PDF, Design), each one editor parameterised by its app, and the Files
 // panel's preview of a file the plugin opens, which opens it in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useHoldAwake, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
-import { aboutSize, appById, appForMediaType, baseName, creditOf, type AppId, type CreativeApp } from "../shared/apps";
+import { useEntry, useHoldAwake, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { appById, appForMediaType, baseName, creditOf, type AppId, type CreativeApp } from "../shared/apps";
 import { PanelController, type PanelView } from "./controller";
-import { editorFor, type EditorLike } from "./editor";
+import { editorFor, findBundled, type Bundled, type EditorLike } from "./editor";
 import { LibraryController, type LibraryView } from "./library";
 import { lightEditor, type LightLike } from "./light";
 import { LIBRARY, LIBRARY_NOTICE, libraryCredit } from "../shared/library";
 
 type PanelProps = { props?: { app?: string; session?: string; bot?: string } };
 
-const mb = (n: number) => (n / 1_000_000).toFixed(1);
-
-/** One panel: the download card until its editor is there, then a slim header above the editor's canvas. */
-export function CreativePanel({ app, session, editor }: { app: CreativeApp; session?: string; editor?: EditorLike }) {
+/** One panel: a line while its editor (the build MOSS ships) starts, then a slim header above the editor's canvas. */
+export function CreativePanel({ app, session, editor, bundle }: { app: CreativeApp; session?: string; editor?: EditorLike; /** Tests: where the build is found. */ bundle?: () => Promise<Bundled | undefined> }) {
   const api = usePluginApi();
+  const pluginId = useEntry()?.pluginId ?? "creative";
   const ed = useMemo(() => editor ?? editorFor(app), [editor, app]);
-  const ctl = useMemo(() => new PanelController({ api, app, ...(session !== undefined ? { session } : {}), editor: ed }), [api, app, ed]);
+  const ctl = useMemo(() => new PanelController({ api, app, ...(session !== undefined ? { session } : {}), editor: ed, bundle: bundle ?? (() => findBundled(app, pluginId)) }), [api, app, ed]);
   useEffect(() => ctl.setSession(session), [ctl, session]);
   const [view, setView] = useState<PanelView>(ctl.view);
   const stage = useRef<HTMLDivElement | null>(null);
@@ -39,8 +38,8 @@ export function CreativePanel({ app, session, editor }: { app: CreativeApp; sess
 
   const started = view.fetched === "ready" && view.editor !== "idle";
   return (
-    <div className="creative" data-creative-panel={app.id} data-creative-state={started ? view.editor : `download-${view.fetched}`} onPointerDown={() => ctl.touched()}>
-      {started ? <Header app={app} view={view} ctl={ctl} /> : <DownloadCard app={app} view={view} ctl={ctl} />}
+    <div className="creative" data-creative-panel={app.id} data-creative-state={started ? view.editor : view.fetched === "unbundled" ? "unbundled" : "starting"} onPointerDown={() => ctl.touched()}>
+      {started ? <Header app={app} view={view} ctl={ctl} /> : view.fetched === "unbundled" ? <Unbundled title={app.title} kind={app.kind} credit={creditOf(app)} /> : null}
       {view.sheet !== undefined ? (
         <div className="creative__sheet" role="dialog" aria-label="Save as…" data-creative-sheet="">
           <p>{view.sheet.text}</p>
@@ -55,27 +54,13 @@ export function CreativePanel({ app, session, editor }: { app: CreativeApp; sess
   );
 }
 
-function DownloadCard({ app, view, ctl }: { app: CreativeApp; view: PanelView; ctl: PanelController }) {
+/** An editor MOSS ships that this MOSS doesn't have (a development tree before the release staged it). */
+function Unbundled({ title, kind, credit }: { title: string; kind: string; credit: string }) {
   return (
-    <section className="creative__card" aria-label={`${app.title}: get the editor`}>
-      <h2 className="creative__title">{app.title}</h2>
-      <p>{app.title} runs {app.kind} in this panel. It downloads once, {aboutSize(view.size)}, from {app.source}.</p>
-      <p className="creative__credit">{creditOf(app)}</p>
-      {view.fetched === "fetching" ? (
-        <div className="creative__progress" data-creative-progress="">
-          <progress max={view.size} value={view.got ?? 0} />
-          <span>Downloading… {mb(view.got ?? 0)} of {mb(view.size)} MB</span>
-        </div>
-      ) : view.fetched === "failed" ? (
-        <>
-          <p className="creative__line creative__line--error" role="alert">The download failed: {view.fetchError ?? "no reason given"}</p>
-          <button type="button" className="creative__primary" onClick={() => void ctl.getEditor()}>Try again</button>
-        </>
-      ) : view.fetched === "absent" ? (
-        <button type="button" className="creative__primary" onClick={() => void ctl.getEditor()}>Get the editor</button>
-      ) : (
-        <p className="creative__line">Starting {app.title}…</p>
-      )}
+    <section className="creative__card" aria-label={title} data-creative-unbundled="">
+      <h2 className="creative__title">{title}</h2>
+      <p>{title} runs {kind} that comes with MOSS, and this copy of MOSS doesn't have it.</p>
+      <p className="creative__credit">{credit}</p>
     </section>
   );
 }
@@ -179,12 +164,12 @@ function OpenIn({ app, path, mediaType, wayIn }: { app: CreativeApp | undefined;
 
 // ---- the Photo library ----
 
-/** The Photo library panel: the download card until its editor is there, then a slim header above the editor's canvas. Its first state
- *  is "checking" (the download's status unanswered), which draws as a start, never as the button. */
-export function LibraryPanel({ session, editor }: { session?: string; editor?: LightLike }) {
+/** The Photo library panel: a line while its editor (the build MOSS ships) starts, then a slim header above the editor's canvas. */
+export function LibraryPanel({ session, editor, bundle }: { session?: string; editor?: LightLike; /** Tests: where the build is found. */ bundle?: () => Promise<Bundled | undefined> }) {
   const api = usePluginApi();
+  const pluginId = useEntry()?.pluginId ?? "creative";
   const ed = useMemo(() => editor ?? lightEditor(), [editor]);
-  const ctl = useMemo(() => new LibraryController({ api, editor: ed, ...(session !== undefined ? { session } : {}) }), [api, ed]);
+  const ctl = useMemo(() => new LibraryController({ api, editor: ed, ...(session !== undefined ? { session } : {}), bundle: bundle ?? (() => findBundled({ id: LIBRARY.id, wasm: LIBRARY.wasm, title: LIBRARY.title }, pluginId)) }), [api, ed]);
   useEffect(() => ctl.setSession(session), [ctl, session]);
   const [view, setView] = useState<LibraryView>(ctl.view);
   const stage = useRef<HTMLDivElement | null>(null);
@@ -205,7 +190,7 @@ export function LibraryPanel({ session, editor }: { session?: string; editor?: L
   const idle = view.editor === "ready" && view.busy === undefined;
   const lib = view.library;
   return (
-    <div className="creative" data-creative-panel={LIBRARY.id} data-creative-state={started ? (view.editor === "ready" && !view.shown ? "restoring" : view.editor) : `download-${view.fetched}`} data-library-photos={lib.photos ?? ""} data-library-backup={lib.backup} onPointerDown={() => ctl.touched()}>
+    <div className="creative" data-creative-panel={LIBRARY.id} data-creative-state={started ? (view.editor === "ready" && !view.shown ? "restoring" : view.editor) : (view.fetched === "unbundled" ? "unbundled" : "starting")} data-library-photos={lib.photos ?? ""} data-library-backup={lib.backup} onPointerDown={() => ctl.touched()}>
       {started ? (
         <header className="creative__bar">
           <div className="creative__file"><span className="creative__name">{LIBRARY.title}{lib.photos !== undefined ? ` · ${lib.photos} photos` : ""}</span></div>
@@ -217,28 +202,9 @@ export function LibraryPanel({ session, editor }: { session?: string; editor?: L
           </div>
           {view.busy !== undefined || view.note !== undefined ? <p className={`creative__note${view.note?.error === true ? " creative__note--error" : ""}`} role="status" data-creative-note="">{view.busy ?? view.note?.text}</p> : null}
         </header>
-      ) : (
-        <section className="creative__card" aria-label={`${LIBRARY.title}: get the editor`}>
-          <h2 className="creative__title">{LIBRARY.title}</h2>
-          <p>{LIBRARY.title} is {LIBRARY.kind}, in this panel. It downloads once, {aboutSize(view.size)}, from {LIBRARY.source}.</p>
-          <p className="creative__credit">{libraryCredit()}</p>
-          {view.fetched === "fetching" ? (
-            <div className="creative__progress" data-creative-progress="">
-              <progress max={view.size} value={view.got ?? 0} />
-              <span>Downloading… {mb(view.got ?? 0)} of {mb(view.size)} MB</span>
-            </div>
-          ) : view.fetched === "failed" ? (
-            <>
-              <p className="creative__line creative__line--error" role="alert">The download failed: {view.fetchError ?? "no reason given"}</p>
-              <button type="button" className="creative__primary" onClick={() => void ctl.getEditor()}>Try again</button>
-            </>
-          ) : view.fetched === "absent" ? (
-            <button type="button" className="creative__primary" onClick={() => void ctl.getEditor()}>Get the editor</button>
-          ) : (
-            <p className="creative__line">Starting {LIBRARY.title}…</p>
-          )}
-        </section>
-      )}
+      ) : view.fetched === "unbundled" ? (
+        <Unbundled title={LIBRARY.title} kind={LIBRARY.kind} credit={libraryCredit()} />
+      ) : null}
       {view.notice ? (
         <p className="creative__line" role="status" data-library-notice="">{LIBRARY_NOTICE} <button type="button" className="creative__quiet" onClick={() => ctl.dismissNotice()}>Got it</button></p>
       ) : null}
