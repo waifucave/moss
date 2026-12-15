@@ -1,0 +1,92 @@
+// scripts/ci/lane-runs.ts: a newer head cancels the lane's queued runs on older heads, and the workflow a lane's own run covers is dispatched.
+// Nothing here reaches GitHub: `gh` is a stand-in that answers from a list and records what it was asked to cancel.
+import { describe, expect, test } from "bun:test";
+import { cancelOlder, coveredFor, dispatchCovered, isLaneRef, supersededRuns, type RunInfo } from "./lane-runs";
+
+const run = (id: number, status: string, sha: string, created: string, name = "CI", branch = "lane/x"): RunInfo => ({ id, name, status, head_sha: sha, head_branch: branch, created_at: created });
+const NEW = "bbbbbbbbbbbb";
+const OLD = "aaaaaaaaaaaa";
+const cur = { ref: "lane/x", sha: NEW, createdAt: "2026-12-15T21:40:00Z" };
+
+describe("which runs a newer head supersedes", () => {
+  const runs = [
+    run(1, "queued", OLD, "2026-12-15T21:00:00Z", "CI"),
+    run(2, "waiting", OLD, "2026-12-15T21:01:00Z", "deno notices"),
+    run(3, "pending", OLD, "2026-12-15T21:02:00Z", "local-ports-apparmor"),
+    run(4, "in_progress", OLD, "2026-12-15T21:03:00Z"),
+    run(5, "queued", NEW, "2026-12-15T21:04:00Z"),
+    run(6, "queued", OLD, "2026-12-15T21:50:00Z"),
+    run(7, "completed", OLD, "2026-12-15T21:05:00Z"),
+  ];
+  test("a lane ref cancels older-head queued runs of every workflow and every kind; the same head, a started run and a later run are kept", () => {
+    expect(supersededRuns(runs, cur).map((r) => r.id)).toEqual([1, 2, 3]);
+  });
+  test("main, lane-int, the merge queue and a schedule cancel nothing", () => {
+    for (const ref of ["main", "lane-int/moss", "gh-readonly-queue/main/pr-4-abc"]) expect([ref, supersededRuns(runs, { ...cur, ref })]).toEqual([ref, []]);
+    for (const event of ["merge_group", "schedule"]) expect([event, supersededRuns(runs, { ...cur, event })]).toEqual([event, []]);
+    expect(isLaneRef("lane/l1-run-pileup")).toBe(true);
+    expect(isLaneRef("lane-int/moss")).toBe(false);
+  });
+  test("a run of another branch is not touched", () => {
+    expect(supersededRuns([run(9, "queued", OLD, "2026-12-15T21:00:00Z", "CI", "lane/y")], cur)).toEqual([]);
+  });
+});
+
+describe("cancelOlder", () => {
+  const fake = (runs: RunInfo[], failCancel = new Set<number>(), failList = false) => {
+    const calls: string[] = [];
+    const gh = (args: string[]): string => {
+      calls.push(args.join(" "));
+      if (args.includes("POST")) { const id = Number(args.find((a) => a.endsWith("/cancel"))!.match(/runs\/(\d+)\/cancel/)![1]); if (failCancel.has(id)) throw new Error("HTTP 409"); return ""; }
+      if (failList) throw new Error("HTTP 502");
+      const status = args[args.indexOf("-f", args.indexOf(`branch=lane/x`) + 1) + 1]!.replace("status=", "");
+      return runs.filter((r) => r.status === status).map((r) => JSON.stringify(r)).join("\n");
+    };
+    return { gh, calls };
+  };
+  const runs = [run(1, "queued", OLD, "2026-12-15T21:00:00Z", "CI"), run(2, "waiting", OLD, "2026-12-15T21:01:00Z", "acceptance-windows"), run(3, "queued", NEW, "2026-12-15T21:02:00Z"), run(4, "in_progress", OLD, "2026-12-15T21:03:00Z")];
+  test("cancels the older-head queued runs of other workflows, one line each, and keeps the same head and the started run", () => {
+    const { gh, calls } = fake(runs);
+    const said: string[] = [];
+    expect(cancelOlder(gh, cur, (l) => said.push(l))).toBe(2);
+    expect(calls.filter((c) => c.includes("POST")).map((c) => c.match(/runs\/(\d+)\/cancel/)![1])).toEqual(["1", "2"]);
+    expect(said).toEqual([`cancelled run 1 (CI, head ${OLD.slice(0, 9)}, queued): superseded by ${NEW.slice(0, 9)}`, `cancelled run 2 (acceptance-windows, head ${OLD.slice(0, 9)}, waiting): superseded by ${NEW.slice(0, 9)}`]);
+  });
+  test("main, lane-int, a merge group and a schedule make no call at all", () => {
+    for (const c of [{ ...cur, ref: "main" }, { ...cur, ref: "lane-int/moss" }, { ...cur, ref: "gh-readonly-queue/main/pr-1-a" }, { ...cur, event: "merge_group" }, { ...cur, event: "schedule" }]) {
+      const { gh, calls } = fake(runs);
+      expect(cancelOlder(gh, c, () => {})).toBe(0);
+      expect(calls).toEqual([]);
+    }
+  });
+  test("a failure to list or to cancel only warns and goes on", () => {
+    const said: string[] = [];
+    const failing = fake(runs, new Set([1]));
+    expect(cancelOlder(failing.gh, cur, (l) => said.push(l))).toBe(1);
+    expect(said.some((l) => l.includes("warning: could not cancel run 1"))).toBe(true);
+    const down = fake(runs, new Set(), true);
+    expect(cancelOlder(down.gh, cur, (l) => said.push(l))).toBe(0);
+    expect(said.some((l) => l.includes("could not list the queued runs"))).toBe(true);
+  });
+});
+
+describe("the workflow a lane's own run covers", () => {
+  test("a diff that touches its merge-queue paths dispatches it once per head; one that does not, does not", () => {
+    expect(coveredFor(["packaging/linux/after-install.sh"])).toEqual(["local-ports-apparmor.yml"]);
+    expect(coveredFor(["bun.lock"])).toEqual(["local-ports-apparmor.yml"]);
+    expect(coveredFor([".github/workflows/local-ports-apparmor.yml"])).toEqual(["local-ports-apparmor.yml"]);
+    expect(coveredFor(["docs/moss-plan.md", "packages/core/src/other.ts"])).toEqual([]);
+    const calls: string[] = [];
+    let have = "0";
+    const gh = (args: string[]): string => { calls.push(args.join(" ")); return args.includes("POST") ? "" : have; };
+    const said: string[] = [];
+    expect(dispatchCovered(gh, { ref: "lane/x", sha: NEW, changed: ["bun.lock"] }, (l) => said.push(l))).toEqual(["local-ports-apparmor.yml"]);
+    expect(calls.some((c) => c.includes("workflows/local-ports-apparmor.yml/dispatches") && c.includes("ref=lane/x"))).toBe(true);
+    have = "1";
+    calls.length = 0;
+    expect(dispatchCovered(gh, { ref: "lane/x", sha: NEW, changed: ["bun.lock"] }, () => {})).toEqual([]);
+    expect(calls.some((c) => c.includes("dispatches"))).toBe(false);
+    // not on a branch that is not a lane's
+    expect(dispatchCovered(gh, { ref: "lane-int/moss", sha: NEW, changed: ["bun.lock"] }, () => {})).toEqual([]);
+  });
+});
