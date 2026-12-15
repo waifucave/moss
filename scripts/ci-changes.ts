@@ -411,7 +411,7 @@ export type ReadFile = (path: string) => string | undefined;
 
 /** A `bun test` a workflow step runs: the job (the ci.yml job that starts it), the systems it runs on, and the paths it names
  *  (repo paths: an exact file, a folder ending in `/`, or a glob). */
-export interface StepTests { job: string; env: string[]; os: Array<"linux" | "macos" | "windows">; exact: string[]; prefixes: string[] }
+export interface StepTests { job: string; env: string[]; cond: string; os: Array<"linux" | "macos" | "windows">; exact: string[]; prefixes: string[] }
 
 type WfStep = { run?: string; if?: string; "working-directory"?: string };
 type WfJob = { "runs-on"?: string; uses?: string; if?: string; defaults?: { run?: { "working-directory"?: string } }; strategy?: { matrix?: Record<string, unknown> }; steps?: WfStep[] };
@@ -473,7 +473,7 @@ export function workflowTests(root: string = resolve(import.meta.dir, "..")): St
         if (/\.(?:[cm]?[jt]sx?)$/.test(p) && !p.includes("*")) exact.push(p);
         else prefixes.push(p.includes("*") ? p : p.replace(/\/?$/, "/"));
       }
-      out.push({ job: ci, env, os, exact, prefixes });
+      out.push({ job: ci, env, cond, os, exact, prefixes });
     }
   };
   const ci = read("ci.yml");
@@ -523,6 +523,15 @@ export function testHomes(path: string, named: { mac: boolean; windows: boolean 
     if (s.job === "macos") {
       if (!named.mac) continue;
       homes.push("macos_legs", ...s.env.flatMap((e) => (MACOS_ENV[e] === undefined ? [] : [MACOS_ENV[e]!])));
+      continue;
+    }
+    if (s.job === "machine" || s.job === "machine-windows") {
+      // The machines build: a test is at home there only when no other job can run it, the app's UI tests over the built app
+      // and the daemon's headless browser test over its pinned install (the CLI's Windows rows there run in cli-windows too).
+      if (!ran(s)) continue;
+      const app = /\bAPP\b|app-build|moss-build/.test(s.cond);
+      if (!app && !path.startsWith("packages/core/test/browser/headless")) continue;
+      homes.push(app ? "app" : "daemon", ...(s.job === "machine-windows" ? ["windows_legs" as const] : []));
       continue;
     }
     const set = HOME_JOBS[s.job];

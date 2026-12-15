@@ -191,6 +191,11 @@ describe("own: a lane's own checks", () => {
     expect(planForFiles(["packages/core/src/links/tests/session-delivery-hosts.test.ts"]).checks).toBe(49);
     // A core test with no other home: the Linux shards alone.
     expect(jobIds(own(["packages/core/test/sessions/rename.test.ts"])).filter((id) => !["changes", "names", "typecheck", "lockfiles", "protocol-codegen", "lane-gate", "gate"].includes(id)).sort()).toEqual(["core-linux", "core-linux-old-bwrap"]);
+    // The app's UI test runs over the built app, on the machines only: that is its own job (a stand-in text that names no system: Linux and macOS legs).
+    const ui = own(["apps/desktop/test/ui-smoke.test.ts"]);
+    expect(jobIds(ui)).toEqual(expect.arrayContaining(["machine", "workspaces-pr"]));
+    expect(ui.own.areas.app).toBe(true);
+    expect(jobIds(ui)).not.toContain("packages");
     // A workspace package's test: the workspaces' tests on linux-x64 alone.
     const ws = own(["plugins/moss/plugins/shell/test/styles.test.ts"]);
     expect(jobIds(ws)).toContain("workspaces-pr");
