@@ -213,7 +213,6 @@ import { botCoreTools } from "./runtime-sdk/turn-loop/wiring";
 import { defaultTreeRoot } from "./tree/root";
 import { hostOs } from "./tree/names";
 import { treePathFor } from "./tree/tools";
-import { AttachmentBook } from "./tree/computer-tools";
 import { homedir, hostname } from "node:os";
 import { SystemClock } from "./clock/system-clock";
 import { DispatchChildren } from "./agent/dispatch-children";
@@ -5290,7 +5289,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         userEndpoint: (provider) => providerBaseUrlFor(settings, provider) !== undefined,
       }),
       assetUrl: (pluginId, path) => `/_t/${encodeURIComponent(pluginId)}/${path.split("/").map(encodeURIComponent).join("/")}`,
-      drivers: ({ side, node, main, broker, fence, agents }) => {
+      drivers: ({ side, node, main, broker, fence, agents, attachments }) => {
         sessionsOf = () => side()?.host;
         // The bots' Agent tool (the controller's ruling): lane K's manager, its starts judged by `agentStartPolicy`
         // (MOSS's own sandboxed agents with no card, any other by the level: no card at fully automatic, a card with
@@ -5725,7 +5724,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             // A computer's device id and back (this computer's included): an attached session records the device.
             deviceOf: (name: string) => node.registry.get(name)?.device, nameOfDevice: (device: string) => node.registry.byDevice(device)?.name,
             // The attached computer of each session, for a side thread to begin on its bot conversation's.
-            attachments: new AttachmentBook(),
+            attachments,
             // A file tool given a live mount's real path goes to the computer that holds it (fence/live-mounts.ts).
             mountTreePath: (path: string) => windowsMountTreePath(liveMounts, hostOs(), path),
             // This computer's floor before a call goes to another (lane XC): a file tool's write to a place that runs

@@ -475,13 +475,24 @@ export class TreeTools {
   }
 
   async #bash(i: Record<string, unknown>, ctx: TreeToolContext, as: Caller): Promise<TreeToolResult> {
+    const written = str(i.command, "command");
     const target = ctx.attached === true
-      ? attachedPlan(str(i.command, "command"), ctx.cwd)
-      : bashPlan(withWorkdir(str(i.command, "command"), i.workdir), ctx.cwd);
+      ? attachedPlan(written, ctx.cwd)
+      : bashPlan(withWorkdir(written, i.workdir), ctx.cwd);
     const { cwd, command } = target;
     const loc = { computer: this.#o.tree.computersFor([cwd])[0]! };
     const c = this.#o.directory.get(loc.computer);
     if (!c?.online) throw new ContractError("computer_offline", `${loc.computer} is offline`, { computer: loc.computer });
+    // A call's `workdir` that is not a folder there: the runtime's own words, so the model reads the same on either computer.
+    const workdir = typeof i.workdir === "string" && i.workdir !== "" && (ctx.attached === true || withWorkdir(written, i.workdir) !== written) ? i.workdir : undefined;
+    if (workdir !== undefined) {
+      try {
+        await this.#folderIsThere(cwd, ctx, as);
+      } catch (e) {
+        if (!isContractError(e)) throw e;
+        return { output: e.code === "not_found" || e.code === "invalid" ? `cd to '${workdir}' failed: no such folder` : `cd to '${workdir}' was refused: ${e.message}`, isError: true, computer: this.#o.tree.computersFor([cwd])[0]!, cwd: cwd };
+      }
+    }
     if (command === null) {
       // Only a `cd`: check the folder is there, and move the session's folder.
       await this.#o.tree.list(cwd, { as, ...(ctx.level === undefined ? {} : { level: ctx.level }) });

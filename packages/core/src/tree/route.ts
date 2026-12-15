@@ -68,6 +68,8 @@ export type TreeRoute =
     kind: "other"; computer: string; online: boolean;
     /** Bash only: the session's tree folder the call runs in (its leading `cd` may move it). */
     cwd?: string;
+    /** Bash only: the folder came from the call's `workdir`, which never changes the session's remembered folder. */
+    transient?: true;
   }
   | { kind: "refused"; reason: string };
 
@@ -260,14 +262,14 @@ export class TreeRouter {
     if (typeof workdir === "string" && workdir !== "") {
       if (splitTreePath(workdir) !== null) {
         const p = this.#place(workdir);
-        if (p === null || "refused" in p) return { kind: "refused", reason: p === null ? `${workdir} isn't in the folder tree` : p.refused };
+        if (p === null || "refused" in p) return { kind: "refused", reason: `cd to '${workdir}' was refused: ${p === null ? "it isn't in the folder tree" : p.refused}` };
         const on = "other" in p ? p.other : this.#d.directory.self();
-        if (on !== at) return { kind: "refused", reason: `workdir ${workdir} is on ${on}, and this call runs on ${at}: a workdir is a folder of the computer the call runs on and never moves it (attach to ${on}, or name that computer for this call).` };
+        if (on !== at) return { kind: "refused", reason: `cd to '${workdir}' was refused: it is on ${on}, and this call runs on ${at}; a workdir is a folder of the computer the call runs on and never moves it (attach to ${on}, or name that computer for this call)` };
         cwd = workdir.replace(/\/+$/, "");
       } else if (workdir.startsWith("/") || workdir.startsWith("~") || workdir.startsWith("\\") || /^[A-Za-z]:[\\/]/.test(workdir)) {
-        return { kind: "refused", reason: `workdir ${workdir}: on ${at} name the folder as home/${at}/… or relative to ${base}.` };
+        return { kind: "refused", reason: `cd to '${workdir}' was refused: on ${at} name the folder as home/${at}/… or relative to ${base}` };
       } else {
-        try { cwd = treePathFor(workdir, base); } catch (e) { return { kind: "refused", reason: `workdir ${workdir}: ${e instanceof Error ? e.message : String(e)}` }; }
+        try { cwd = treePathFor(workdir, base); } catch (e) { return { kind: "refused", reason: `cd to '${workdir}' was refused: ${e instanceof Error ? e.message : String(e)}` }; }
       }
     }
     return { kind: "other", computer: at, online: this.#d.directory.get(at)?.online === true, cwd };
@@ -348,7 +350,20 @@ export class TreeRouter {
     // A `workdir` that is a tree path routes exactly like a leading `cd` (`withWorkdir`); the input the runtime's own shell
     // gets then has no `workdir`.
     const command = withWorkdir(input.command, input.workdir);
-    const i: Record<string, unknown> = command === input.command ? input : (({ workdir: _w, ...rest }) => rest)(input);
+    if (command !== input.command) {
+      // A routed `workdir` never changes the session's remembered folder: the call is routed on a copy of this router.
+      const i = (({ workdir: _w, ...rest }) => rest)(input);
+      const r = this.#clone().#bashCore(i, command);
+      const wd = String(input.workdir);
+      if (r.kind === "refused") return { kind: "refused", reason: `cd to '${wd}' was refused: ${r.reason}` };
+      if (r.kind === "other") return { ...r, transient: true };
+      if (r.kind === "here") return { ...r, keepsFolder: true };
+      return r;
+    }
+    return this.#bashCore(input, command);
+  }
+
+  #bashCore(i: Record<string, unknown>, command: string): TreeRoute {
     const m = parseLeadingCd(command);
     if (m) {
       const folder = m.folder;
@@ -457,6 +472,8 @@ export class TreeRouter {
   settled(route: TreeRoute, cwd?: string, command?: string): void {
     // Attached: the attached computer is the session's one folder state; no call changes it (only `attach`).
     if (this.#shell === "attached") return;
+    // A routed `workdir` moves nothing.
+    if (route.kind === "other" && route.transient === true) return;
     if (route.kind === "other" && cwd !== undefined) {
       this.#keptHere = undefined;
       const p = this.#place(cwd);

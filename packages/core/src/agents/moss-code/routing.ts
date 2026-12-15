@@ -1,0 +1,157 @@
+// A coding session attached to a computer (`tree/route.ts` `ShellMode`): the same door a bot's calls go through
+// (`tree/door.ts`), given to MOSS's coding agent as two `PreToolUse` hooks and a few tools.
+//
+// * `hooks.route` (before the fence's): a tree path of this computer becomes its real path (the fence then judges the real
+//   path, as it judges any), a refused one is denied, a call that goes to another computer is marked.
+// * `hooks.handOff` (the last hook): a marked call that still goes to another computer runs there through the door and is
+//   ANSWERED (`toolResult`): the runtime's own tool never runs, so nothing of it touches this disk. `answered(id)` tells the
+//   backend's permission check to let that call through once, as the bots' driver does (`#gatedCanUseTool`).
+// * `tools`: `list_computers`, `attach_computer`, `transfer_files` (`tree/computer-tools.ts`).
+//
+// Only a session recorded as `attached` gets any of it: a coding session in by-folder mode is what it was, with no routing
+// and none of these tools. Never anything that waits on a disk, a link or a process on the engine's main thread.
+import type { HookCallbackMatcher } from "@waifucave/clover-agent-sdk";
+import type { Level } from "@waifucave/moss-protocol";
+import { otherComputersLine } from "../../bots/prompt";
+import { NO_HOOKS, type TurnHooks } from "../../runtime-sdk/turn-loop/hooks";
+import type { CoreToolDef } from "../../runtime-sdk/turn-loop/servers";
+import { TreeDoor, type DoorTreeDeps } from "../../tree/door";
+import { TreeRouter, shellModeOf } from "../../tree/route";
+import type { AgentPauseGate } from "../manager";
+
+/** The tools whose calls go through the tree. */
+const TREE_CALLS: ReadonlySet<string> = new Set(["Bash", "Read", "Write", "Edit", "Glob", "Grep"]);
+/** The longest answer a hook-answered call gives (the runtime's own bound for a tool's answer). */
+const ANSWER_MAX = 100_000;
+const HOOK_TIMEOUT_S = 86_400;
+
+export interface AgentRoutingSession {
+  sessionId: string;
+  kind: "coding" | "agent";
+  bot?: string;
+  /** The computer the session runs on (its name). */
+  computer: string;
+  /** How its calls pick their computer, as recorded (`SessionView.shellMode`). */
+  shellMode?: string;
+  /** The device it acts on, as recorded (`SessionView.attachedComputer`): a delegation's, its parent's current one. */
+  attachedComputer?: string;
+  level?: Level;
+  /** The pause the session answers to. */
+  gate: AgentPauseGate;
+  /** Waits while the pause holds; true when the call may go on (the backend's `holdWhilePaused`). */
+  hold(signal: AbortSignal): Promise<boolean>;
+  attachedChanged?(device: string): void;
+}
+
+export interface AgentRouting {
+  hooks: { route: HookCallbackMatcher[]; handOff: HookCallbackMatcher[] };
+  /** MOSS's own tools of an attached session, served beside the runtime's. */
+  tools: readonly CoreToolDef[];
+  /** A call the hand-off answered: the permission check lets it through once. */
+  answered(callId: string): boolean;
+  /** One of this session's own tools (`list_computers`…): no card of its own (what it carries is judged where it lands). */
+  ownTool(name: string): boolean;
+  /** What the agent is told: how its computers work, and where it starts when that isn't where it was. */
+  instructions: string;
+  door: TreeDoor;
+}
+
+export interface AgentRoutingDeps {
+  tree: DoorTreeDeps;
+  /** The plugins' hooks for a direct call through the door; none without them. */
+  hooks?: TurnHooks;
+  log?(line: string): void;
+}
+
+export type AgentRoutingFactory = (s: AgentRoutingSession) => AgentRouting | undefined;
+
+const PAUSED = "Stopped: the user paused bots and their agents.";
+
+export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
+  return (s) => {
+    if (shellModeOf(s.shellMode) !== "attached") return undefined;
+    const tree = d.tree;
+    // Where it starts: the device recorded for it, looked up again by device. One no computer here has (unpaired) is not
+    // followed: it starts on its own computer, and is told so.
+    let attached: string | undefined;
+    let lost = false;
+    if (s.attachedComputer !== undefined && tree.nameOfDevice !== undefined) {
+      attached = tree.nameOfDevice(s.attachedComputer);
+      lost = attached === undefined;
+    }
+    const caller = { kind: "session" as const, sessionId: s.sessionId, sessionKind: s.kind, ...(s.bot === undefined ? {} : { bot: s.bot }) };
+    const router = new TreeRouter(tree, caller, { shell: "attached", ...(attached === undefined ? {} : { attached }) });
+    const door = new TreeDoor({
+      sessionId: s.sessionId, sessionKind: s.kind, ...(s.bot === undefined ? {} : { bot: s.bot }), computer: s.computer, ...(s.level === undefined ? {} : { level: s.level }),
+      gate: async (signal) => ((await s.hold(signal)) ? undefined : PAUSED),
+      // This computer's judgement of what a call does on its own disk is not given to a coding session yet: a transfer that
+      // would read or write this disk is refused with that reason, one between other computers goes.
+      here: () => undefined,
+      origin: () => undefined,
+      log: (line) => d.log?.(line),
+      hooks: d.hooks ?? NO_HOOKS,
+      hookSession: { id: s.sessionId, kind: s.kind, caller, ...(s.bot === undefined ? {} : { bot: s.bot }), computer: s.computer },
+      ...(s.attachedChanged === undefined ? {} : { attachedChanged: s.attachedChanged }),
+    }, router, tree);
+    const marked = new Set<string>();
+    const done = new Set<string>();
+    const deny = (why: string) => ({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } });
+    type Call = { tool_name?: unknown; tool_input?: unknown; tool_use_id?: unknown };
+
+    const route: HookCallbackMatcher[] = [{
+      failClosed: true,
+      hooks: [async (raw) => {
+        const c = raw as Call;
+        const name = typeof c.tool_name === "string" ? c.tool_name : "";
+        if (!TREE_CALLS.has(name)) return {};
+        const id = typeof c.tool_use_id === "string" ? c.tool_use_id : "";
+        let r;
+        try { r = router.route(name, c.tool_input); } catch (e) { return deny(`MOSS couldn't tell which computer this call runs on: ${e instanceof Error ? e.message : String(e)}`); }
+        if (r.kind === "refused") return deny(r.reason);
+        if (r.kind === "other") {
+          if (id === "") return deny(`${r.computer} holds that path, and this call has no id to run it there by; try it again`);
+          marked.add(id);
+          return {};
+        }
+        if (r.kind === "here") return { hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: r.input } };
+        return {};
+      }],
+    }];
+
+    const handOff: HookCallbackMatcher[] = [{
+      failClosed: true,
+      timeout: HOOK_TIMEOUT_S,
+      hooks: [async (raw, toolUseId, { signal }) => {
+        const c = raw as Call;
+        const name = typeof c.tool_name === "string" ? c.tool_name : "";
+        if (!TREE_CALLS.has(name)) return {};
+        const id = typeof c.tool_use_id === "string" ? c.tool_use_id : (toolUseId ?? "");
+        let r;
+        try { r = router.route(name, c.tool_input); } catch (e) { return deny(`MOSS couldn't tell which computer this call runs on: ${e instanceof Error ? e.message : String(e)}`); }
+        // Not marked, yet on another computer's path (a path a later hook made): never left to the runtime's own tool.
+        if (!marked.has(id)) return r.kind === "other" ? deny(`${r.computer} holds that path, and this call wasn't set to run there; try it again`) : {};
+        marked.delete(id);
+        if (r.kind !== "other") return deny("this call no longer names another computer's path; run it again");
+        const out = await door.runOnOther({ name, input: c.tool_input, callId: id }, r, {}, signal, false);
+        if (out.kind === "answered") {
+          done.add(id);
+          const content = out.text.length > ANSWER_MAX ? `${out.text.slice(0, ANSWER_MAX - 40)}\n… (cut at ${ANSWER_MAX} characters)` : out.text;
+          return { hookSpecificOutput: { hookEventName: "PreToolUse", toolResult: { content, isError: out.isError } } };
+        }
+        return deny(out.kind === "denied" ? out.reason : "this call no longer names another computer's path; run it again");
+      }],
+    }];
+
+    const tools = door.computerTools();
+    const names = new Set(tools.map((t) => t.name));
+    const note = lost ? ` The computer you were attached to is no longer one of the user's paired computers, so you are attached to ${s.computer}, the computer you run on.` : "";
+    return {
+      hooks: { route, handOff },
+      tools,
+      answered: (id) => done.delete(id),
+      ownTool: (name) => names.has(name),
+      instructions: `${otherComputersLine({ computer: s.computer, scratch: "", shell: "attached" })}${note}`,
+      door,
+    };
+  };
+}

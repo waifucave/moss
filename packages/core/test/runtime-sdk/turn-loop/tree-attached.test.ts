@@ -601,3 +601,44 @@ test("workdir: by-folder, a tree path routes exactly like a leading cd; attached
     await attached.stop();
   }
 }, 60_000);
+
+test("a routed workdir says what the runtime says: `cd to '<path>' failed: no such folder` and `cd to '<path>' was refused: …`; it never changes the remembered folder", async () => {
+  if (process.platform === "win32") return;
+  const { alpha, ran } = await threeComputers();
+  // By-folder.
+  const byFolder = driverOn(alpha, { shell: "by-folder" });
+  const f = session(byFolder);
+  try {
+    await f.bash("cd home/Beta/proj && cat who"); // the session's folder is Beta's proj now
+    const before = ran.Gamma.length;
+    const missing = await f.call("Bash", { command: "cat who", workdir: "home/Gamma/nope" });
+    expect(missing).toEqual({ kind: "ran", isError: true, text: "cd to 'home/Gamma/nope' failed: no such folder" });
+    expect(ran.Gamma).toHaveLength(before);
+    const refused = await f.call("Bash", { command: "cat who", workdir: "home/Nobody/x" });
+    expect(refused.kind).toBe("refused");
+    expect((refused as { reason: string }).reason).toMatch(/^cd to 'home\/Nobody\/x' was refused: /);
+    // A workdir that works runs there and leaves the remembered folder where it was: the next plain command is still Beta's.
+    expect(textOf(await f.call("Bash", { command: "cat who", workdir: "home/Gamma/proj" }))).toContain("Gamma");
+    expect(textOf(await f.bash("cat who"))).toContain("Beta");
+    expect(ran.Beta.at(-1)!.command).toBe("cat who");
+  } finally {
+    await byFolder.stop();
+  }
+  // Attached.
+  const attached = driverOn(alpha, { shell: "attached", sessionId: "b_luna_wm" });
+  const a = session(attached);
+  try {
+    await a.tool("attach_computer", { computer: "Beta" });
+    expect(await a.call("Bash", { command: "cat who", workdir: "nope" })).toEqual({ kind: "ran", isError: true, text: "cd to 'nope' failed: no such folder" });
+    const other = await a.call("Bash", { command: "cat who", workdir: "home/Gamma/proj" });
+    expect(other.kind).toBe("refused");
+    expect((other as { reason: string }).reason).toMatch(/^cd to 'home\/Gamma\/proj' was refused: /);
+    const absolute = await a.call("Bash", { command: "cat who", workdir: "/etc" });
+    expect((absolute as { reason: string }).reason).toMatch(/^cd to '\/etc' was refused: /);
+    // A workdir that works leaves the attached computer's starting folder where it was.
+    expect(textOf(await a.call("Bash", { command: "cat who", workdir: "proj/sub" }))).toContain("Beta/sub");
+    expect(textOf(await a.bash("cat proj/who"))).toBe("Beta");
+  } finally {
+    await attached.stop();
+  }
+}, 60_000);
