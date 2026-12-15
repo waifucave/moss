@@ -439,6 +439,8 @@ export async function main(argv: readonly string[], root: string, deps: { proveS
   }
   if (a.mode === "promote") {
     const tag = `v${a.version}`;
+    // The release page's notes are replaced by the promote: without the owner's file they would lose his text, so there is no promote.
+    if (ownerNotes(root, a.version) === undefined) { console.error(`release/publish: ${noNotesReason(notesPath(root, a.version))}`); return 1; }
     const view = gh(["gh", "release", "view", tag, "--repo", REPO, "--json", "isPrerelease,isDraft,assets"]);
     if (view.status !== 0) { console.error(`release/publish: no release ${tag}: ${view.out.trim()}`); return 1; }
     const info = JSON.parse(view.out) as { isPrerelease: boolean; isDraft: boolean; assets: Array<{ name: string }> };

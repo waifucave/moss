@@ -204,6 +204,25 @@ describe("scripts/try", () => {
     for (const w of ["where:", "unregistered:", "deleted:"]) expect(run).toContain(`#     ${w}`);
   });
 
+  // looks_kept_twin itself, in bash on temp folders: only a folder holding a BUILD-COMMIT or a MOSS*.app is deleted by the try that uses it.
+  test("run.sh: a --kept-twin folder is deleted only when it looks like a kept twin", () => {
+    const run = read("run.sh");
+    const fn = /^looks_kept_twin\(\) .*$/m.exec(run)?.[0];
+    expect(fn).toBeDefined();
+    expect(run).toContain('if looks_kept_twin "$KEPTTWIN"; then unregister_under "$KEPTTWIN"; rm -rf "$KEPTTWIN"');
+    const root = mkdtempSync(join(tmpdir(), "moss-kept-looks-"));
+    try {
+      const probe = (dir: string) => spawnSync("bash", ["-c", `${fn}\nlooks_kept_twin "$1"`, "_", dir]).status;
+      const empty = join(root, "empty"), other = join(root, "docs"), withCommit = join(root, "c"), withApp = join(root, "a");
+      for (const d of [empty, other, withCommit, join(withApp, "MOSS Code.app")]) mkdirSync(d, { recursive: true });
+      writeFileSync(join(other, "notes.txt"), "x");
+      writeFileSync(join(withCommit, "BUILD-COMMIT"), "abc\n");
+      expect([probe(empty), probe(other), probe(withCommit), probe(withApp)]).toEqual([1, 1, 0, 0]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("watch.sh: runs the packaged acceptance on a copy, stops on a keychain prompt, and unregisters the copy", () => {
     const w = read("watch.sh");
     expect(w).toContain("scripts/acceptance/run.ts --app \"$COPY\"");

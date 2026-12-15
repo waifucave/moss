@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writeReleaseFixture } from "./fixture";
-import { main, noNotesReason, notesPath, ownerNotes, releaseNotes, sourceOfBundledPrograms } from "./publish";
+import { main, noNotesReason, notesPath, ownerNotes, promotedNotes, releaseNotes, sourceOfBundledPrograms } from "./publish";
 
 const VERSION = "1.2.3";
 const made: string[] = [];
@@ -55,6 +55,29 @@ describe("the release's notes file (scripts/release/publish.ts)", () => {
       expect(r.err).toContain(noNotesReason(notesPath(root, VERSION)));
       expect(r.err).toContain("no release notes file");
     }
+  });
+
+  test("--promote is refused with no notes file (nothing is edited on the release), and with one it goes on to the release itself", async () => {
+    const path = process.env.PATH;
+    process.env.PATH = ""; // no gh: a promote that passes the notes check stops at the release lookup, never reaching GitHub
+    try {
+      for (const notes of [undefined, " \n"]) {
+        const { root } = setup(notes);
+        const r = await run(["--promote", VERSION, "--yes"], root);
+        expect(r.code).toBe(1);
+        expect(r.err).toContain(noNotesReason(notesPath(root, VERSION)));
+      }
+      const { root } = setup("## What's in it\n\nthe owner's words\n");
+      const r = await run(["--promote", VERSION, "--yes"], root);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain(`no release v${VERSION}`);
+      expect(r.err).not.toContain("no release notes file");
+    } finally {
+      if (path === undefined) delete process.env.PATH; else process.env.PATH = path;
+    }
+    // What the promote writes onto the release: the whole file, between the name line and the bundled programs.
+    expect(promotedNotes(VERSION, "## What's in it\n\nthe owner's words\n")).toBe(releaseNotes(VERSION, "latest", "## What's in it\n\nthe owner's words\n"));
+    expect(promotedNotes(VERSION, "the owner's words")).toContain("the owner's words");
   });
 
   test("--dry-run with no file prints a plain line and goes on; with a file it prints the whole notes it would use", async () => {

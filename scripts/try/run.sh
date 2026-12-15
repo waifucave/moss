@@ -169,6 +169,8 @@ build() {
 unregister_under() { while IFS= read -r p; do $LSR -u "$p" 2>/dev/null; done < <($LSR -dump 2>/dev/null | grep -E '^path:' | grep -F "$1/" | sed -E 's/^path: *//; s/ \(0x[0-9a-f]+\)$//'); }
 registered_under() { $LSR -dump 2>/dev/null | grep -E '^path:' | grep -cF "$1/"; }
 UPSTATE=""
+# Whether a folder is a kept twin: it holds the BUILD-COMMIT the keeping try wrote, or one of the two apps.
+looks_kept_twin() { [ -f "$1/BUILD-COMMIT" ] || compgen -G "$1/MOSS*.app" >/dev/null; }
 # Launch Services registers a bundle it comes across in a folder Spotlight indexes by itself (a checkout outside the
 # temp folders), and keeps the entry after the bundle is gone. A build leaves bundles in both apps' out folders (MOSS's
 # own before it is moved beside MOSS Code's, and the host helper's stash): every entry under them goes after each
@@ -315,7 +317,9 @@ fi
 # The kept twin this try was given is deleted once its upgrade pair is done (it passed or not), after being unregistered; a pair that didn't start
 # (a keychain prompt in the runs before it) leaves it for the next try that asks for it.
 if [ -n "$KEPTTWIN" ] && [ -n "$UPFROM" ] && [ "$PROMPT" = false ]; then
-  unregister_under "$KEPTTWIN"; rm -rf "$KEPTTWIN" && echo "try: the kept test twin $KEPTTWIN is deleted"
+  # Only a folder that is a kept twin (a BUILD-COMMIT or a MOSS*.app in it) is deleted; anything else is left alone.
+  if looks_kept_twin "$KEPTTWIN"; then unregister_under "$KEPTTWIN"; rm -rf "$KEPTTWIN" && echo "try: the kept test twin $KEPTTWIN is deleted"
+  else echo "try: $KEPTTWIN holds no BUILD-COMMIT and no MOSS*.app, so it is not a kept twin: left alone"; fi
 fi
 
 # ── 6. the table, the times ──────────────────────────────────────────────────────────────────────────────────────
