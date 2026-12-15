@@ -144,6 +144,29 @@ async function workbenchFacts(ctx: ExampleCtx): Promise<string> {
       ctx.cdp.listeners.splice(ctx.cdp.listeners.indexOf(listen), 1);
       seen.push(`reloaded: ${events.slice(0, 14).join(" ; ")}`);
     }
+    // What the app says about this frame, from its own log: a navigation or a request it refused.
+    const logged = ctx.appLog().split("\n").filter((l) => /tried to leave|refused a request|cancelled|127\.0\.0\.1|server page/i.test(l)).slice(-6).map((l) => l.replace(/tkn=[^&\s]*/g, "tkn=…").slice(0, 200));
+    seen.push(`the app's log: ${logged.join(" ; ") || "nothing about it"}`);
+    // The frame navigated again with the network watched (Network is switched on for each target as it attaches): what it asked for, what
+    // answered, and every cookie the browser set aside and why (reasons only; a cookie's value is never printed).
+    const events: string[] = [];
+    const listen = (m: { method: string; params: any; sessionId?: string }): void => {
+      const p = m.params;
+      if (m.method === "Target.attachedToTarget" && /^http:\/\/127\.0\.0\.1:/.test(p.targetInfo?.url ?? "")) void ctx.cdp.send("Network.enable", {}, p.sessionId).catch(() => undefined);
+      const short = (u: unknown) => String(u).replace(/^https?:\/\/[^/]+/, "").replace(/tkn=[^&]*/, "tkn=…").replace(/folder=[^&]*/, "folder=…").slice(0, 60);
+      if (m.method === "Network.requestWillBeSent") events.push(`ask ${p.request?.method} ${short(p.request?.url)}${p.redirectResponse ? ` (after a ${p.redirectResponse.status})` : ""}`);
+      else if (m.method === "Network.requestWillBeSentExtraInfo") events.push(`  its cookies sent=${(p.associatedCookies ?? []).filter((c: any) => (c.blockedReasons ?? []).length === 0).length} set aside=[${(p.associatedCookies ?? []).flatMap((c: any) => c.blockedReasons ?? []).join(",")}] has_vscode-tkn=${(p.associatedCookies ?? []).some((c: any) => c.cookie?.name === "vscode-tkn" && (c.blockedReasons ?? []).length === 0)}`);
+      else if (m.method === "Network.responseReceived") events.push(`got ${p.response?.status} ${short(p.response?.url)} ${p.response?.mimeType}`);
+      else if (m.method === "Network.responseReceivedExtraInfo") events.push(`  its cookies blocked=[${(p.blockedCookies ?? []).flatMap((c: any) => c.blockedReasons ?? []).join(",")}] status=${p.statusCode} set-cookie-attributes=${String((p.headers ?? {})["set-cookie"] ?? (p.headers ?? {})["Set-Cookie"] ?? "").replace(/vscode-tkn=[^;]*/, "vscode-tkn=…").slice(0, 160)}`);
+      else if (m.method === "Network.loadingFailed") events.push(`failed ${p.errorText} ${p.blockedReason ?? ""}`);
+    };
+    ctx.cdp.listeners.push(listen);
+    for (const d of await layerDocs(ctx.cdp, PLUGIN_ID)) {
+      await ctx.cdp.evaluate(d.session, "(() => { const f = document.querySelector('iframe[data-vscode=frame]'); if (!f) return false; const s = f.src; f.src = 'about:blank'; setTimeout(() => { f.src = s; }, 400); return true; })()").catch(() => undefined);
+    }
+    await sleep(8_000);
+    ctx.cdp.listeners.splice(ctx.cdp.listeners.indexOf(listen), 1);
+    seen.push(`navigated again: ${events.slice(0, 24).join(" ; ") || "no network event came"}`);
     return `the panel is ${(await inTreeHas(ctx, VIEW)) ? "open" : "not open"}; the server's frames: ${seen.join(" || ") || "none"}; the last console errors: ${errs.join(" || ") || "none"}`;
 }
 
