@@ -2,7 +2,7 @@
 // restart of the computer that ran the bots, it starts them again by itself, a computer the person made the main later keeps them, and a
 // computer that cannot be reached holds nothing back. What it remembers is `<home>/lease/main.json`, which the person's choice already keeps.
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SystemClock } from "../../clock/system-clock";
@@ -50,7 +50,7 @@ async function pair() {
     const at = live.get(from)!.choice.record()!.at;
     await (await c.devices.get(from)!.transport.connect(id(to))).notify("link.lease.main", { at });
   };
-  return { c, start, stop, id, cut, claim, live, holds: (n: string) => live.get(n)?.lease.canAct() === true };
+  return { c, start, stop, id, cut, claim, live, homes, holds: (n: string) => live.get(n)?.lease.canAct() === true };
 }
 
 describe("a paired pair with no handshake service", () => {
@@ -114,4 +114,34 @@ describe("a paired pair with no handshake service", () => {
     await w.claim("Beta", "Alpha");
     await waitFor(() => !w.holds("Alpha") && w.holds("Beta"), 10_000);
   }, 20_000);
+
+  test("two computers made the main in the same millisecond: exactly one runs the bots, the lower device id, whichever side asks", async () => {
+    const w = await pair();
+    const at = Date.now();
+    for (const n of ["Alpha", "Beta"] as const) {
+      mkdirSync(join(w.homes[n], "lease"), { recursive: true });
+      writeFileSync(join(w.homes[n], "lease", "main.json"), JSON.stringify({ device: w.id(n), at, via: "user" }));
+    }
+    w.start("Alpha"); w.start("Beta");
+    await w.claim("Alpha", "Beta");
+    await w.claim("Beta", "Alpha");
+    const lower = w.id("Alpha") < w.id("Beta") ? "Alpha" : "Beta";
+    const higher = lower === "Alpha" ? "Beta" : "Alpha";
+    await waitFor(() => w.holds(lower) && !w.holds(higher), 10_000);
+    await Bun.sleep(1_000);
+    expect({ lower: w.holds(lower), higher: w.holds(higher) }).toEqual({ lower: true, higher: false });
+    expect(w.live.get("Alpha")!.choice.current()).toBe(w.id(lower));
+    expect(w.live.get("Beta")!.choice.current()).toBe(w.id(lower));
+  }, 20_000);
+
+  test("a later choice still wins over an earlier one, and an earlier claim never replaces a later choice, whatever the ids", async () => {
+    const w = await pair();
+    w.start("Alpha");
+    const choice = w.live.get("Alpha")!.choice;
+    const other = w.id("Beta");
+    expect(choice.acceptClaim(other, 1_000)).toBe(true);
+    expect(choice.acceptClaim(other, 999)).toBe(false);
+    expect(choice.acceptClaim(other, 1_000)).toBe(false);
+    expect(choice.acceptClaim(other, 1_001)).toBe(true);
+  });
 });

@@ -84,11 +84,12 @@ export class MainChoice {
   }
 
   /** A peer says it is the main one. Taken only about the sender itself, from a paired computer, and only when later
- *   than the choice this computer has. */
+ *   than the choice this computer has. Two choices made in the same millisecond are decided by the device id, the same
+ *   way on both computers (the lower id is the main), so exactly one of the two keeps the bots. */
   acceptClaim(from: string, at: number): boolean {
     if (!Number.isFinite(at) || from === this.#o.self) return false;
     if (!this.#o.devices().some((d) => d.id === from && d.runsCore && d.revokedAt === undefined)) return false;
-    if (this.#record && this.#record.at >= at) return false;
+    if (this.#record && (this.#record.at > at || (this.#record.at === at && !(from < this.#record.device)))) return false;
     this.#set({ device: from, at, via: "claim" });
     return true;
   }
