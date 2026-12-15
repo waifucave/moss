@@ -56,9 +56,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # TEMPORARY with the push trigger: a push has no inputs, so a commit message with [os:windows] or [os:macos] picks the system.
+  which:
+    name: which system
+    runs-on: ubuntu-24.04
+    outputs:
+      os: ${{ steps.os.outputs.os }}
+    steps:
+      - id: os
+        env:
+          INPUT: ${{ inputs.os }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          os="${INPUT:-linux}"
+          case "$MESSAGE" in *"[os:windows]"*) os=windows;; *"[os:macos]"*) os=macos;; esac
+          echo "os=$os" >> "$GITHUB_OUTPUT"
+
   pictures:
-    name: picture-craft · the panels beside the Files panel · ${{ inputs.os || 'linux' }}
-    runs-on: ${{ inputs.os == 'windows' && 'windows-latest' || inputs.os == 'macos' && 'macos-latest' || 'ubuntu-24.04' }}
+    needs: which
+    name: picture-craft · the panels beside the Files panel · ${{ needs.which.outputs.os }}
+    runs-on: ${{ needs.which.outputs.os == 'windows' && 'windows-latest' || needs.which.outputs.os == 'macos' && 'macos-latest' || 'ubuntu-24.04' }}
     timeout-minutes: 150
     defaults:
       run:
@@ -165,7 +182,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with:
-          name: craft-pictures${{ inputs.os != '' && inputs.os != 'linux' && format('-{0}', inputs.os) || '' }}
+          name: craft-pictures${{ needs.which.outputs.os != 'linux' && format('-{0}', needs.which.outputs.os) || '' }}
           path: ${{ runner.temp }}/craft-pictures
           retention-days: 30
           if-no-files-found: warn
@@ -174,7 +191,7 @@ jobs:
         if: ${{ !cancelled() }}
         continue-on-error: true
         with:
-          name: craft-pictures-logs${{ inputs.os != '' && inputs.os != 'linux' && format('-{0}', inputs.os) || '' }}
+          name: craft-pictures-logs${{ needs.which.outputs.os != 'linux' && format('-{0}', needs.which.outputs.os) || '' }}
           path: ${{ runner.temp }}/craft-pictures-logs
           retention-days: 7
           if-no-files-found: warn
