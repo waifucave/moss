@@ -1074,10 +1074,15 @@
 }
 
 .cl-conv-thinking[data-running] .cl-conv-thinking__glyph,
-.cl-conv-thinking[data-running] .cl-conv-thinking__label,
 .cl-conv-working__glyph,
 .cl-conv-working__text {
   animation: cl-conv-breathe 2s ease-in-out infinite;
+}
+
+/* A running thinking label breathes and keeps its fade (two animations, each on its own timeline). */
+.cl-conv-thinking[data-running] .cl-conv-thinking__label {
+  animation: cl-conv-breathe 2s ease-in-out infinite, cl-fade-end linear both;
+  animation-timeline: auto, scroll(self inline);
 }
 
 @keyframes cl-conv-breathe {
@@ -1830,6 +1835,15 @@ button.cl-conv-diff:hover {
   .cl-conv *::after {
     animation: none !important;
     transition: none !important;
+  }
+
+  /* The fade is not motion: it follows the text's own overflow (its scroll timeline), so it stays. */
+  .cl-conv .cl-conv-thinking__label,
+  .cl-conv .cl-conv-tools__sentence,
+  .cl-conv .cl-conv-call__detail,
+  .cl-conv .cl-conv-call__path {
+    animation: cl-fade-end linear both !important;
+    animation-timeline: scroll(self inline) !important;
   }
 }
 

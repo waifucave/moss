@@ -13,7 +13,7 @@ import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
-import { actOf, checkFloat, checkHandle, frames, perform, pillBoxes, readStill } from "./polish-checks.mjs";
+import { actOf, checkFloat, checkHandle, frames, keepFades, perform, pillBoxes, readStill } from "./polish-checks.mjs";
 
 const [siteArg, outArg] = process.argv.slice(2);
 if (!siteArg || !outArg) {
@@ -325,6 +325,8 @@ for (const theme of ["light", "dark"]) {
     // A story whose panel edge is focused, or that something was done to, is shot as a clip of the page (the focus and the pointer stay where they
     // were put), and says whether the edge still held it.
     const frameBox = focusEdges.has(id) || act ? await frame.boundingBox() : null;
+    // The fades drawn now are kept for the picture (the screenshot's "animations disabled" would cancel them: they run on scroll timelines).
+    await keepFades(page, id);
     const shot = frameBox
       ? await page.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), clip: frameBox, animations: "disabled", caret: "hide" })
       : await frame.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), animations: "disabled", caret: "hide" });

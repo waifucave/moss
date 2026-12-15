@@ -8,7 +8,7 @@ const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
 
 /** Leaves that may move or fade: they never hold a sealed frame. */
 // A name's fade (a mask over its end) is on text, which holds nothing.
-const LEAVES: string[] = [".cl-sidebar-icon", ".cl-sidebar__title", ".cl-sidebar__project-name"];
+const LEAVES: string[] = [".cl-sidebar-icon", ".cl-sidebar__title", ".cl-sidebar__project-name", ".cl-sidebar__account-detail"];
 
 /** Nothing in the sidebar leaves the flow. */
 const POSITIONED: string[] = [];
@@ -49,5 +49,17 @@ describe("names fade, never an ellipsis (docs/brand.md, the fade)", () => {
     expect(rules.filter((r) => r.declarations.some((d) => d.value.includes("ellipsis"))).map((r) => r.prelude)).toEqual([]);
     const fade = rules.find((r) => r.prelude.includes(".cl-sidebar__title[data-cut]"));
     expect(fade?.declarations.find((d) => d.property === "mask-image")?.value).toBe("linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent)");
+  });
+});
+
+describe("the account row keeps the gear in view", () => {
+  test("this computer's name takes the room left, gives way first and fades; the gear keeps its size", () => {
+    const rules = parseCss(css);
+    const decl = (selector: string, property: string) =>
+      rules.find((r) => r.context.length === 0 && r.prelude.split(",").map((x) => x.trim()).includes(selector))?.declarations.find((d) => d.property === property)?.value;
+    expect([decl(".cl-sidebar__account-detail", "flex"), decl(".cl-sidebar__account-detail", "min-width"), decl(".cl-sidebar__account-detail", "overflow")]).toEqual(["0 100 auto", "0", "hidden"]);
+    expect(decl(".cl-sidebar__account", "min-width")).toBe("0");
+    expect(decl(".cl-sidebar__icon-button", "flex")).toBe("none");
+    expect(rules.some((r) => r.prelude.split(",").map((x) => x.trim()).includes(".cl-sidebar__account-detail[data-cut]"))).toBe(true);
   });
 });

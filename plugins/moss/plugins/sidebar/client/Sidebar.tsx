@@ -385,7 +385,7 @@ export function Sidebar(props: SidebarProps) {
           {!collapsed && (
             <span className="cl-sidebar__account-names">
               <Fade className="cl-sidebar__title">{props.account.name}</Fade>
-              {props.account.detail && <span className="cl-sidebar__account-detail">· {props.account.detail}</span>}
+              {props.account.detail && <Fade className="cl-sidebar__account-detail">· {props.account.detail}</Fade>}
               <IconChevronDown />
             </span>
           )}

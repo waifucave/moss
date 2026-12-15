@@ -327,21 +327,24 @@ export function Composer(props: ComposerProps) {
   // The footer is one line. When its words do not fit, whole parts give way before anything is cut: the effort word first, then the
   // computer's name (both stay in the pills' tooltips); only then do the mode and the model fade (docs/brand.md, the fade).
   const footerRow = useRef<HTMLDivElement | null>(null);
-  const footerKey = [model?.model, model?.effort, level?.level, level?.computer, options.map((o) => `${o.id}=${o.value}`).join(",")].join("|");
+  const footerKey = [model?.model, model?.effort, model?.models.map((m) => m.label).join(","), level?.level, level?.computer, level?.levels.map((l) => l.label).join(","), options.map((o) => `${o.id}=${o.value}`).join(",")].join("|");
   useLayoutEffect(() => {
     const row = footerRow.current;
     if (!row) return;
     const fit = () => {
-      const cut = () => [...row.querySelectorAll<HTMLElement>(".cl-composer__pill-label, .cl-composer__pill-detail")].some((el) => el.offsetParent !== null && el.scrollWidth > el.clientWidth + 1);
+      const cut = () => [...row.querySelectorAll<HTMLElement>(".cl-composer__pill-label, .cl-composer__pill-detail")].some((el) => el.getClientRects().length > 0 && el.scrollWidth > el.clientWidth + 1);
       let drop = 0;
       row.dataset.drop = "0";
       while (drop < FOOTER_DROPS && cut()) row.dataset.drop = String(++drop);
     };
     fit();
-    if (typeof ResizeObserver === "undefined") return;
+    // Again once the faces have loaded (a word's width changes with them, the row's does not).
+    let live = true;
+    void document.fonts?.ready.then(() => { if (live) fit(); });
+    if (typeof ResizeObserver === "undefined") return () => { live = false; };
     const watch = new ResizeObserver(fit);
     watch.observe(row);
-    return () => watch.disconnect();
+    return () => { live = false; watch.disconnect(); };
   }, [footerKey, controlsInside]);
 
   const modelLabel = model ? (model.models.find((m) => m.id === model.model)?.label ?? model.model) || S.defaultModel : "";

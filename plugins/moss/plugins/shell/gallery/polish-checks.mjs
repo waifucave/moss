@@ -123,17 +123,27 @@ export async function readStill(page, id) {
       }
       if (seen.size > 1) out.notes.push(`row shows ${[...seen.keys()].map((k) => JSON.stringify(k)).join(", ")}`);
     }
-    // 6. No text in the window is cut with an "…" (text-overflow), and none is cut at all while its row has more than 40 px free: the text takes
-    // the room first, and fades only when the row is really full (docs/brand.md, the fade).
+    // 6. No text is cut with an "…" (text-overflow), none is cut while its row has more than 40 px free (the text takes the room first), and
+    // every text that is cut fades (docs/brand.md, the fade). A text hidden for screen readers only (a 1 px clipped box) is not drawn.
     const seenCut = new Set();
     for (const el of story.querySelectorAll("*")) {
       const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim() !== "");
       if (!own || el.closest("[aria-hidden=true]")) continue;
+      const box = el.getBoundingClientRect();
+      if (box.width <= 2 || box.height <= 2) continue;
       const cs = getComputedStyle(el);
-      if (cs.overflowX !== "hidden" && cs.overflowX !== "clip") continue;
-      if (el.scrollWidth <= el.clientWidth + 1) continue;
+      if (cs.clipPath !== "none" || (cs.clip && cs.clip !== "auto")) continue;
+      const hidesX = cs.overflowX === "hidden" || cs.overflowX === "clip";
+      const cutX = hidesX && el.scrollWidth > el.clientWidth + 1;
+      const cutY = (cs.overflowY === "hidden" || cs.overflowY === "clip") && cs.whiteSpace !== "nowrap" && el.scrollHeight > el.clientHeight + 1;
+      if (!cutX && !cutY) continue;
       const what = `${el.tagName.toLowerCase()}.${[...el.classList].join(".")} "${(el.textContent ?? "").trim().slice(0, 40)}"`;
-      if (cs.textOverflow === "ellipsis") { if (!seenCut.has(`e${what}`)) out.problems.push(`a text is cut with an ellipsis: ${what}`); seenCut.add(`e${what}`); }
+      if (seenCut.has(what)) continue;
+      seenCut.add(what);
+      if (cs.textOverflow === "ellipsis") out.problems.push(`a text is cut with an ellipsis: ${what}`);
+      const masked = (cs.maskImage || cs.webkitMaskImage || "none") !== "none" || el.hasAttribute("data-cut");
+      if (!masked) out.problems.push(`a text is cut with no fade: ${what}`);
+      if (!cutX) continue;
       let row = el.parentElement;
       while (row && !(getComputedStyle(row).display.includes("flex") && !getComputedStyle(row).flexDirection.startsWith("column"))) row = row.parentElement === story ? null : row.parentElement;
       if (!row) continue;
@@ -142,7 +152,13 @@ export async function readStill(page, id) {
       const used = kids.reduce((n, k) => { const c = getComputedStyle(k); return n + k.offsetWidth + (Number.parseFloat(c.marginLeft) || 0) + (Number.parseFloat(c.marginRight) || 0); }, 0);
       const gaps = (Number.parseFloat(rs.columnGap) || 0) * Math.max(0, kids.length - 1);
       const free = row.clientWidth - (Number.parseFloat(rs.paddingLeft) || 0) - (Number.parseFloat(rs.paddingRight) || 0) - used - gaps;
-      if (free > 40 && !seenCut.has(what)) { out.problems.push(`a text is cut while its row has ${Math.round(free)} px free: ${what} (row ${row.tagName.toLowerCase()}.${[...row.classList].join(".")})`); seenCut.add(what); }
+      if (free > 40) out.problems.push(`a text is cut while its row has ${Math.round(free)} px free: ${what} (row ${row.tagName.toLowerCase()}.${[...row.classList].join(".")})`);
+    }
+    // 7. The composer's footer drops whole parts (the effort word, then the computer's name) before its mode or model is cut.
+    for (const row of story.querySelectorAll(".cl-composer__under")) {
+      const cut = [...row.querySelectorAll(".cl-composer__pill-label, .cl-composer__pill-detail")].filter((e) => e.getClientRects().length > 0 && e.scrollWidth > e.clientWidth + 1);
+      const shown = [...row.querySelectorAll("[data-drop-order]")].filter((e) => e.getClientRects().length > 0);
+      if (cut.length > 0 && shown.length > 0) out.problems.push(`the footer cuts "${cut[0].textContent}" while "${shown.map((e) => e.textContent).join('", "')}" still shows (drop ${row.getAttribute("data-drop")})`);
     }
     return out;
   }, id);
@@ -277,4 +293,21 @@ export async function frames(page, id, frameLocator, out) {
   await page.mouse.up();
   await page.mouse.move(0, 0);
   return [];
+}
+
+/** Keeps the fades drawn now for the picture: a fade runs on its text's scroll timeline, which the screenshot's "animations disabled" cancels,
+ *  so each text that is masked right now gets that mask written on it (what is drawn does not change). */
+export async function keepFades(page, id) {
+  await page.evaluate((id) => {
+    const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+    if (!story) return;
+    for (const a of story.getAnimations({ subtree: true })) {
+      if (typeof ScrollTimeline !== "function" || !(a.timeline instanceof ScrollTimeline)) continue;
+      const el = a.effect?.target;
+      if (!(el instanceof HTMLElement)) continue;
+      const cs = getComputedStyle(el);
+      const mask = cs.maskImage || cs.webkitMaskImage || "none";
+      if (mask !== "none") { el.style.maskImage = mask; el.style.webkitMaskImage = mask; }
+    }
+  }, id);
 }
