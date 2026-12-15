@@ -130,6 +130,8 @@ describe("ci-changes", () => {
     type Event = "pull_request" | "merge_group" | "workflow_dispatch" | "push";
     const can = (j: Job, event: Event): boolean => {
       const cond = j.if ?? "";
+      // The job that cancels a lane's run after a failed typecheck starts only then, and only on a lane/** ref: in no run listed here.
+      if (cond.includes("needs.typecheck.result == 'failure'")) return false;
       // The acceptance run and the lane gate: a push to an integration branch and a manual run only; with `|| merge_group`, a queue group too.
       if (cond.includes("github.event_name == 'push' || github.event_name == 'workflow_dispatch'")) {
         const queue = cond.includes("github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group'");
@@ -144,8 +146,8 @@ describe("ci-changes", () => {
     const on = (event: Event): string[] => Object.keys(jobs).filter((id) => id !== "gate" && can(jobs[id]!, event)).sort();
     // What the merge queue takes besides what a pull request does: the acceptance runs, the CLI's and the mount's suites and the computers unit on Windows (the queue is the full run).
     const QUEUE_FULL = ["cli-linux", "cli-windows", "mount-tests", "acceptance", "acceptance-packaged", "acceptance-linux", "acceptance-linux-packaged", "computers-windows", "computers-windows-packaged"];
-    // What a queue group never runs: the lane gate (a push's and a manual run's), the Windows acceptance, the peer probe and the device preview (manual runs by design).
-    const LANE_ONLY = ["lane-gate", "acceptance-windows", "win-peer-probe", "preview-device"];
+    // What a queue group never runs: the lane gate (a push's and a manual run's), the Windows acceptance, the peer probe and the device preview (manual runs by design), and the typecheck-failure canceller (a lane ref only).
+    const LANE_ONLY = ["lane-gate", "acceptance-windows", "win-peer-probe", "preview-device", "typecheck-failed-cancel"];
     expect(on("pull_request")).toEqual(["changes", "core-linux", "lockfiles", "names", "protocol-codegen", "scripts", "test-extension", "typecheck", "workspaces-pr"]);
     for (const id of on("pull_request")) expect([id, runners(jobs[id]!).every((r) => r.startsWith("ubuntu-24.04") && !r.endsWith("-arm"))]).toEqual([id, true]);
     // The merge queue: every job a change can take, but the PR-only one, the dispatch-only ones and the lane's two.
@@ -291,7 +293,7 @@ describe("ci-changes", () => {
     expect([...new Set(gated)].sort()).toEqual([...CI_AREA_NAMES, "workspaceslinux", "parity_rows"].sort());
     const gateNeeds = jobs.gate?.needs;
     // (computers-windows and its packaged twin: out of `gate` until lane LS is merged, see the comment above `gate` in ci.yml)
-    const all = Object.keys(jobs).filter((id) => !["gate", "acceptance-windows", "win-peer-probe", "lane-gate", "swift-cowork-launcher", "libkrun-queue", "preview-device", "computers-windows", "computers-windows-packaged"].includes(id));
+    const all = Object.keys(jobs).filter((id) => !["gate", "acceptance-windows", "win-peer-probe", "lane-gate", "swift-cowork-launcher", "libkrun-queue", "preview-device", "computers-windows", "computers-windows-packaged", "typecheck-failed-cancel"].includes(id));
     expect([...(Array.isArray(gateNeeds) ? gateNeeds : [])].sort()).toEqual(all.sort());
   });
 });
@@ -323,6 +325,42 @@ describe("CI on a merge-queue group", () => {
     expect(step?.run).toContain('merge_group)');
     // The group is the full run: every area, the parked ones only for their own sources changed since the group's base.
     expect(step?.run).toContain('--all --queue --parked-base "$GROUP_BASE"');
+  });
+});
+
+// A head that does not typecheck uses no Mac or Windows machine: its own small job cancels the run, on a lane's own branch only.
+describe("a failed typecheck cancels a lane's run", () => {
+  type Step = { run?: string; uses?: string };
+  type Job = { if?: string; needs?: string | string[]; permissions?: Record<string, string>; steps?: Step[] };
+  const jobs = (Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", ".github", "workflows", "ci.yml"), "utf8")) as { jobs: Record<string, Job> }).jobs;
+  const cancel = jobs["typecheck-failed-cancel"]!;
+
+  test("the cancel job waits on typecheck alone, runs on its failure, and only on a ref named lane/", () => {
+    expect(cancel.needs).toBe("typecheck");
+    expect(cancel.if).toContain("always()");
+    expect(cancel.if).toContain("needs.typecheck.result == 'failure'");
+    expect(cancel.if).toContain("startsWith(github.ref_name, 'lane/')");
+    expect(cancel.if).toContain("github.event_name != 'merge_group'");
+  });
+
+  test("it checks nothing out and installs nothing: one step that annotates, writes the summary line and cancels the run", () => {
+    expect(cancel.steps?.length).toBe(1);
+    const step = cancel.steps![0]!;
+    expect(step.uses).toBeUndefined();
+    expect(step.run).toContain("::error");
+    expect(step.run).toContain("GITHUB_STEP_SUMMARY");
+    expect(step.run).toContain("typecheck failed: the rest of this run was cancelled so it uses no Mac or Windows machine");
+    expect(step.run).toContain('gh run cancel "$RUN_ID"');
+  });
+
+  test("the write permission is on that job and `changes` (which already had it) alone; typecheck keeps the workflow's read-only token and nothing needs the cancel job", () => {
+    expect(cancel.permissions).toEqual({ actions: "write" });
+    for (const [id, j] of Object.entries(jobs)) {
+      if (id !== "typecheck-failed-cancel" && id !== "changes") expect(JSON.stringify(j.permissions ?? {}), id).not.toContain("write");
+      const needs = Array.isArray(j.needs) ? j.needs : j.needs === undefined ? [] : [j.needs];
+      expect(needs, id).not.toContain("typecheck-failed-cancel");
+    }
+    expect(jobs.typecheck?.permissions).toBeUndefined();
   });
 });
 
@@ -861,11 +899,12 @@ describe("the shape of the full run", () => {
     for (const f of STILL_PUSH_ON_LANE) expect([f, onLane(f)]).toEqual([f, true]);
   });
 
-  test("ci.yml's `changes` job alone can cancel and dispatch runs (actions: write), and the starter's reason is an input", () => {
+  test("ci.yml's `changes` job (and the typecheck-failure canceller) alone can cancel and dispatch runs (actions: write), and the starter's reason is an input", () => {
     const ci = Bun.YAML.parse(text("ci.yml")) as { permissions: Record<string, string>; on: { workflow_dispatch: { inputs: Record<string, { type: string; default: unknown }> } }; jobs: Record<string, { permissions?: Record<string, string>; steps?: Array<{ name?: string; if?: string; "continue-on-error"?: boolean; run?: string }> }> };
     expect(ci.permissions).toEqual({ contents: "read", packages: "read", actions: "read" });
     expect(ci.jobs.changes!.permissions).toEqual({ contents: "read", packages: "read", actions: "write" });
-    for (const [id, j] of Object.entries(ci.jobs)) if (id !== "changes") expect([id, j.permissions?.actions === "write"]).toEqual([id, false]);
+    // (and the small job that cancels a lane's run after a failed typecheck: its own test, "a failed typecheck cancels a lane's run")
+    for (const [id, j] of Object.entries(ci.jobs)) if (id !== "changes" && id !== "typecheck-failed-cancel") expect([id, j.permissions?.actions === "write"]).toEqual([id, false]);
     expect(ci.on.workflow_dispatch.inputs.why).toEqual(expect.objectContaining({ type: "string", default: "" }));
     const step = ci.jobs.changes!.steps!.find((st) => (st.name ?? "").startsWith("Older heads"))!;
     expect(step["continue-on-error"]).toBe(true);

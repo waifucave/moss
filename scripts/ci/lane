@@ -39,6 +39,18 @@
 #   scripts/ci/lane failures [run]              each failed job's failing steps and the error lines of their logs
 #   scripts/ci/lane rerun [run]                 run only the failed jobs of a finished run again, ONCE (a second rerun is refused: find the
 #                                               cause); then scripts/ci/lane wait
+#   scripts/ci/lane gate [--why "<reason>"] <branch>
+#                                               the check before a lane lands (the controller runs it before every merge, a lead before it hands
+#                                               over): for the branch's CURRENT head (origin/<branch>) it prints the branch's own run on that head
+#                                               ("CI · all · own", a manual ci.yml run whose head is the head: another kind of run, a push, a
+#                                               scoped or full or acceptance run, is never taken as it; the newest finished one if there are
+#                                               several, else the newest): its id, address and state; each red job and each job that was cancelled or
+#                                               never started (skipped ones are normal and not listed); the run's scope line; the commits made after
+#                                               the last GREEN own run of the branch (or "no green own run"). An own run on an older head is named,
+#                                               with how many commits since. A run whose typecheck failed reads "cancelled: typecheck failed".
+#                                               Exit 0 when the own run on the head FINISHED (red or green: reds are printed for you to judge);
+#                                               non-zero when there is none, or it is queued, in progress or cancelled.
+#                                               --why "<reason>"  passes anyway (exit 0) and prints the reason in its first line.
 #   scripts/ci/lane result [sha]                the gate and every check that is not green, from the commit's check-runs (the run's job
 #                                               list often answers HTTP 502; this does not need it); default: HEAD
 #
@@ -115,6 +127,12 @@ print_scope() {
   else
     echo "scope: not reported by this run (it ran before scoped starts, or the annotation is not readable): read it as a full run only if it was started with --all"
   fi
+}
+
+# Did the run's typecheck job fail? (args: jobs_tsv's lines.) A failed typecheck on a lane's branch cancels the rest of its run (ci.yml's
+# typecheck-failed-cancel job), so a cancelled run with a red typecheck is that, not a newer run or a hand cancel.
+is_typecheck_failed() {
+  printf '%s\n' "$1" | awk -F'\t' '$3 == "typecheck" && $1 == "failure" {f = 1} END {exit !f}'
 }
 
 cmd="${1:-}"; [ $# -gt 0 ] && shift
@@ -264,6 +282,10 @@ case "$cmd" in
       exit 1
     fi
     printf '%s\n' "$rows" | awk -F'\t' '$1 != "skipped" {print $1 "\t" $2 "\t" $3}' | sort -t$'\t' -k3,3
+    if [ "$conclusion" = cancelled ] && is_typecheck_failed "$rows"; then
+      echo "lane gate: cancelled: typecheck failed (the rest of the run was cancelled so it uses no Mac or Windows machine; fix the types and start a new run: scripts/ci/lane start)"
+      exit 1
+    fi
     if [ "$conclusion" = cancelled ]; then
       echo "lane gate: cancelled (a newer run on this branch superseded it, or it was cancelled by hand): wait for the newer run: scripts/ci/lane wait"
       exit 1
@@ -295,6 +317,77 @@ case "$cmd" in
     gh run rerun "$run" --failed >&2 || die "could not start the rerun of run $run's failed jobs"
     say "run $run: its failed jobs run again (attempt 2), with the jobs that wait on them (the gates). Report both results; an acceptance unit that failed is a fault until proven otherwise."
     say "now: scripts/ci/lane wait $run" ;;
+  gate)
+    why=""; gbranch=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --why) why="${2:-}"; [ -n "${why//[[:space:]]/}" ] || die "--why takes the reason the gate is passed anyway (free text)"; shift 2 ;;
+        -*) die "unknown option $1 (scripts/ci/lane with no arguments prints the usage)" ;;
+        *) [ -z "$gbranch" ] || die "gate takes one branch"; gbranch="${1#origin/}"; shift ;;
+      esac
+    done
+    [ -n "$gbranch" ] || die "gate takes the branch to check: scripts/ci/lane gate <branch>"
+    [ -z "$why" ] || echo "lane gate PASSED ANYWAY: $why"
+    git fetch -q origin "+refs/heads/$gbranch:refs/remotes/origin/$gbranch" 2>/dev/null || true
+    ghead="$(git rev-parse --verify --quiet "origin/$gbranch^{commit}")" || die "no branch $gbranch on origin"
+    # The branch's own runs, newest first: a manual ci.yml run titled "CI · all · own". A push run, a scoped or full run, an acceptance run
+    # is never one of them.
+    own="$(gh run list --workflow ci.yml --branch "$gbranch" --limit 100 --json databaseId,headSha,status,conclusion,event,displayTitle,createdAt,url \
+      --jq '[.[] | select(.event == "workflow_dispatch" and .displayTitle == "CI · all · own")] | sort_by(.createdAt) | reverse | .[] | [.databaseId, .headSha, .status, (.conclusion // ""), .url] | @tsv' 2>/dev/null)" \
+      || die "the run list of $gbranch did not answer (rate limit? gh api rate_limit --jq .resources.core)"
+    echo "branch: $gbranch  head: ${ghead:0:10}"
+    on_head="$(printf '%s\n' "$own" | awk -F'\t' -v h="$ghead" '$2 == h')"
+    finished="$(printf '%s\n' "$on_head" | awk -F'\t' '$3 == "completed" && $4 != "cancelled" {print; exit}')"
+    rc=1
+    if [ -z "$on_head" ]; then
+      echo "own run: NONE on this head (${ghead:0:10})"
+      older="$(printf '%s\n' "$own" | awk -F'\t' 'NF {print; exit}')"
+      if [ -n "$older" ]; then
+        IFS=$'\t' read -r orid osha ost ocon ourl <<<"$older"
+        n="$(git rev-list --count "$osha..$ghead" 2>/dev/null || echo "?")"
+        echo "own run on an older head: $orid on ${osha:0:10} ($n commit(s) since), $ost${ocon:+ / $ocon}  $ourl"
+      else
+        echo "no own run of this branch at all: scripts/ci/lane start"
+      fi
+    elif [ -z "$finished" ]; then
+      IFS=$'\t' read -r rid _ rst rcon rurl <<<"$(printf '%s\n' "$on_head" | head -1)"
+      if [ "$rst" = completed ] && [ "$rcon" = cancelled ]; then
+        rrows="$(jobs_tsv "$rid" 2>/dev/null)" || rrows=""
+        if is_typecheck_failed "$rrows"; then echo "own run $rid: cancelled: typecheck failed  $rurl"
+        else echo "own run $rid: cancelled  $rurl"; fi
+      else
+        echo "own run $rid: $rst (not finished)  $rurl"
+      fi
+      echo "no finished own run on this head: scripts/ci/lane wait $rid"
+    else
+      IFS=$'\t' read -r rid _ rst rcon rurl <<<"$finished"
+      echo "own run $rid: $rst / $rcon  $rurl"
+      rc=0
+      if rrows="$(jobs_tsv "$rid")"; then
+        reds="$(printf '%s\n' "$rrows" | awk -F'\t' '$1 == "failure" || $1 == "timed_out" || $1 == "action_required" {print "  red: " $3 "  (job " $4 ")"}')"
+        notrun="$(printf '%s\n' "$rrows" | awk -F'\t' '$1 == "cancelled" || $1 == "queued" || $1 == "in_progress" || $1 == "waiting" || $1 == "pending" || $1 == "requested" {print "  did not run (" $1 "): " $3 "  (job " $4 ")"}')"
+        [ -z "$reds" ] || printf '%s\n' "$reds"
+        [ -z "$notrun" ] || printf '%s\n' "$notrun"
+        [ -n "$reds$notrun" ] || echo "  no red job, none cancelled or never started"
+        print_scope "$rrows"
+      else
+        echo "  (the run's job list did not answer: scripts/ci/lane result ${ghead:0:9} later)"
+      fi
+    fi
+    green="$(printf '%s\n' "$own" | awk -F'\t' '$3 == "completed" && $4 == "success" {print; exit}')"
+    if [ -z "$green" ]; then
+      echo "commits after the last green own run: no green own run"
+    else
+      IFS=$'\t' read -r grid gsha _ <<<"$green"
+      if [ "$gsha" = "$ghead" ]; then echo "commits after the last green own run ($grid): none, it is on this head"
+      else
+        echo "commits after the last green own run ($grid on ${gsha:0:10}):"
+        git log --oneline "$gsha..$ghead" 2>/dev/null | sed 's/^/  /' || true
+        git cat-file -e "$gsha^{commit}" 2>/dev/null || echo "  (that head is not in this clone)"
+      fi
+    fi
+    [ -z "$why" ] || rc=0
+    exit "$rc" ;;
   result)
     target="${1:-$sha}"
     full="$(git rev-parse --verify --quiet "${target}^{commit}" 2>/dev/null)" && target="$full"

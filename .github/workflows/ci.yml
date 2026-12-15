@@ -1591,6 +1591,31 @@ jobs:
           # The workspaces' typechecks four at a time (the runner's four cores): one at a time took 10 to 15 minutes.
           WORKSPACES_JOBS: "4"
 
+  # A lane's head that does not typecheck uses no Mac or Windows machine: when the typecheck job FAILS (not cancelled, not skipped)
+  # on a lane/** branch, this job cancels the rest of the run. It is its own job so the typecheck job, which installs and runs
+  # dependency code, keeps its read-only token: this one checks nothing out, installs nothing, and holds `actions: write` alone.
+  # On a green run it is skipped (nothing needs it, so no gate waits on it). Never on main, lane-int/**, a merge queue group or the
+  # twice-a-day run: only a ref named lane/<...>. `scripts/ci/lane gate|wait` read the run as "cancelled: typecheck failed".
+  typecheck-failed-cancel:
+    name: cancel run after typecheck failure
+    needs: typecheck
+    if: ${{ always() && needs.typecheck.result == 'failure' && github.event_name != 'merge_group' && startsWith(github.ref_name, 'lane/') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          msg="typecheck failed: the rest of this run was cancelled so it uses no Mac or Windows machine; fix the types and start a new run"
+          echo "::error title=typecheck failed::$msg"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+          gh run cancel "$RUN_ID"
+
   # The two lockfiles agree with the manifests: bun.lock (the install above every job fails on drift) and
   # pnpm-lock.yaml, which the pnpm scripts and the browser extension use. Resolution only: nothing installed.
   lockfiles:

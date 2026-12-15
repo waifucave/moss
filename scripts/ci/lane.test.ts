@@ -366,3 +366,133 @@ describe("lane rerun", () => {
     expect(lane(["rerun"]).err).toContain("is in_progress");
   });
 });
+
+describe("lane gate", () => {
+  const OWN = "CI · all · own";
+  const run = (id: number, headSha: string, status: string, conclusion: string | null, over: { event?: string; title?: string; createdAt?: string } = {}) => ({
+    databaseId: id, headSha, status, conclusion, event: over.event ?? "workflow_dispatch", displayTitle: over.title ?? OWN,
+    createdAt: over.createdAt ?? `2026-12-15T10:${String(id % 60).padStart(2, "0")}:00Z`, url: `https://github.com/o/r/actions/runs/${id}`,
+  });
+  const put = (runs: unknown[]) => writeFileSync(join(fixDir, "runlist.json"), JSON.stringify(runs));
+  let base: string;
+  beforeAll(() => {
+    sh(["git", "push", "-f", "origin", "lane/x"], repo);
+    base = sh(["git", "merge-base", "HEAD", "origin/lane-int/moss"], repo);
+  });
+  const gate = (args: string[] = []) => lane(["gate", ...args, "lane/x"]);
+
+  test("no own run at all: non-zero, and it says so", () => {
+    fixtures({}); put([]);
+    const r = gate();
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain("own run: NONE on this head");
+    expect(r.out).toContain("no green own run");
+  });
+
+  test("a queued, an in-progress and a cancelled own run are not a finished run: non-zero", () => {
+    fixtures({});
+    for (const [st, con] of [["queued", null], ["in_progress", null], ["completed", "cancelled"]] as const) {
+      put([run(100, sha, st, con)]);
+      const r = gate();
+      expect(r.code, st).not.toBe(0);
+      expect(r.out, st).toContain("no finished own run on this head");
+    }
+  });
+
+  test("an own run on an older head is named with the commits since, and is not taken as the run of the head", () => {
+    fixtures({}); put([run(90, base, "completed", "success")]);
+    const r = gate();
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain(`own run on an older head: 90 on ${base.slice(0, 10)} (1 commit(s) since)`);
+    expect(r.out).toContain("lane change"); // the commits after the last green own run
+  });
+
+  test("an own run finished red: exit 0, the red jobs and the scope are listed, skipped jobs are not", () => {
+    fixtures({ conclusion: "failure", scope: SCOPE }); put([run(100, sha, "completed", "failure")]);
+    const r = gate();
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("own run 100: completed / failure");
+    expect(r.out).toContain("red: acceptance · examples  (job 4)");
+    expect(r.out).toContain("red: lane gate  (job 7)");
+    expect(r.out).not.toContain("swift (WinterBrowserHost)");
+    expect(r.out).toContain("scope: SCOPED RUN");
+    expect(r.out).toContain("no green own run");
+  });
+
+  test("a finished green own run on the head: exit 0 and nothing after it", () => {
+    fixtures({ conclusion: "success" }); put([run(100, sha, "completed", "success")]);
+    const r = gate();
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("no red job, none cancelled or never started");
+    expect(r.out).toContain("none, it is on this head");
+  });
+
+  test("cancelled and never-started jobs are listed; the commits after the last green own run are listed", () => {
+    fixtures({ conclusion: "failure" });
+    const jobs = [check("100", 1, "typecheck", "success"), check("100", 2, "macos", "cancelled"), check("100", 3, "link", null, "queued")];
+    writeFileSync(join(fixDir, "jobs.json"), JSON.stringify({ jobs }));
+    put([run(100, sha, "completed", "failure", { createdAt: "2026-12-15T11:00:00Z" }), run(90, base, "completed", "success", { createdAt: "2026-12-15T09:00:00Z" })]);
+    const r = gate();
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("did not run (cancelled): macos  (job 2)");
+    expect(r.out).toContain("did not run (queued): link  (job 3)");
+    expect(r.out).toContain(`commits after the last green own run (90 on ${base.slice(0, 10)})`);
+    expect(r.out).toContain("lane change");
+  });
+
+  test("a push run, a scoped or full run and an acceptance run on the head are never taken as the own run", () => {
+    fixtures({ conclusion: "success" });
+    put([run(100, sha, "completed", "success", { event: "push", title: "" }), run(101, sha, "completed", "success", { title: "CI · all · scoped" }),
+      run(102, sha, "completed", "success", { title: "CI · all · all" }), run(103, sha, "completed", "success", { title: "CI · acceptance-windows · all" })]);
+    const r = gate();
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain("own run: NONE on this head");
+    expect(r.out).not.toContain("own run 10");
+  });
+
+  test("the newest finished own run of the head is the one read", () => {
+    fixtures({ conclusion: "success" });
+    put([run(105, sha, "completed", "cancelled", { createdAt: "2026-12-15T12:00:00Z" }), run(104, sha, "completed", "success", { createdAt: "2026-12-15T11:00:00Z" }), run(103, sha, "completed", "failure", { createdAt: "2026-12-15T10:00:00Z" })]);
+    const r = gate();
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("own run 104: completed / success");
+  });
+
+  test("a run cancelled after its typecheck failed reads cancelled: typecheck failed, here and in wait", () => {
+    fixtures({ conclusion: "cancelled" });
+    const jobs = [check("100", 1, "typecheck", "failure"), check("100", 2, "macos", "cancelled"), check("100", 3, "lane gate", "cancelled")];
+    writeFileSync(join(fixDir, "jobs.json"), JSON.stringify({ jobs }));
+    put([run(100, sha, "completed", "cancelled")]);
+    const g = gate();
+    expect(g.code).not.toBe(0);
+    expect(g.out).toContain("own run 100: cancelled: typecheck failed");
+    const w = lane(["wait", "100"]);
+    expect(w.code).toBe(1);
+    expect(w.out).toContain("lane gate: cancelled: typecheck failed");
+  });
+
+  test("a run cancelled with a green typecheck is a plain cancel", () => {
+    fixtures({ conclusion: "cancelled" });
+    put([run(100, sha, "completed", "cancelled")]);
+    expect(gate().out).toContain("own run 100: cancelled  ");
+    expect(gate().out).not.toContain("typecheck failed");
+    expect(lane(["wait", "100"]).out).toContain("lane gate: cancelled (a newer");
+  });
+
+  test("--why passes anyway with the reason in the first line", () => {
+    fixtures({}); put([]);
+    const r = gate(["--why", "docs only, no run needed"]);
+    expect(r.code).toBe(0);
+    expect(r.out.split("\n")[0]).toContain("docs only, no run needed");
+  });
+
+  test("a branch that is not on origin, and no branch at all, are refused", () => {
+    fixtures({});
+    expect(lane(["gate", "lane/none"]).code).not.toBe(0);
+    expect(lane(["gate"]).code).not.toBe(0);
+  });
+
+  test("the usage names gate", () => {
+    expect(lane([]).err).toContain("scripts/ci/lane gate");
+  });
+});
