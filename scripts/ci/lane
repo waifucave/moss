@@ -22,9 +22,10 @@
 #                                               ran own: no reason given (why=)". A scoped or full run is ~100 jobs, many on the account's few
 #                                               macOS runners; own runs and the merge queue's full run are what a lane needs. Never lowered on
 #                                               lane-int/*, main, the queue or the twice-a-day run.
-#                                               A newer head also cancels this branch's QUEUED runs of older heads (every workflow; a started run
-#                                               is left alone): lane start does it before it starts the run, and ci.yml's `changes` job does it for
-#                                               a push or a run started by hand. One line per cancelled run.
+#                                               A newer head also cancels this branch's QUEUED runs of older heads (every workflow; a run that is
+#                                               in progress, or one with at least half of its jobs finished, skipped ones not counted, is kept: GitHub shows a run as queued
+#                                               again while its last jobs wait for a machine): lane start does it before it starts the run, and
+#                                               ci.yml's `changes` job does it for a push or a run started by hand. One line per run cancelled or kept.
 #                                               PARKED (swift, cowork): macOS jobs for parts the first release does not ship (the old Chrome
 #                                               extension's native host, Cowork's launcher and libkrun queue). They run only when their own
 #                                               sources changed since the merge-base, --all or not; --parked runs them whatever you changed.
@@ -156,7 +157,7 @@ case "$cmd" in
         git push origin "HEAD:refs/heads/$branch" >&2 || die "the push failed"
         for i in $(seq 1 12); do run="$(find_run)"; [ -n "$run" ] && break; sleep "${LANE_TEST_POLL:-5}"; done ;;
       *) git push origin "HEAD:refs/heads/$branch" >&2 || die "the push failed"
-        # A newer head cancels this lane's QUEUED runs on older heads, whatever the workflow (a started run is left alone; a failure only warns).
+        # A newer head cancels this lane's QUEUED runs on older heads, whatever the workflow (in progress, or half its jobs finished: kept; a failure only warns).
         case "$branch" in lane/*)
           top0="$(git rev-parse --show-toplevel)"
           if [ -x "$top0/scripts/pinned-bun" ] && [ -f "$top0/scripts/ci/lane-runs.ts" ]; then
