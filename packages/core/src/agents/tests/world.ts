@@ -61,6 +61,8 @@ export interface WorldOptions {
   /** `AgentManagerOptions.shellMode` and `attachedOf`: how a MOSS coding session made now picks its computer, and where it starts. */
   shellMode?: AgentManagerOptions["shellMode"];
   attachedOf?: AgentManagerOptions["attachedOf"];
+  /** `AgentManagerOptions.group`: the tool group the coding harnesses are fed (`bridge/group.ts`). */
+  group?: AgentManagerOptions["group"];
   /** `AgentManagerOptions.attachedElsewhere`: the computer a harness session is attached to when it is not this one. */
   attachedElsewhere?: AgentManagerOptions["attachedElsewhere"];
   /** `AgentManagerOptions.bundledPlugin`: which plugin ids are of the bundled tree (default none, so every card title is the fixed one). */
@@ -218,6 +220,7 @@ export class World {
       ...(o.shellMode ? { shellMode: o.shellMode } : {}),
       ...(o.attachedOf ? { attachedOf: o.attachedOf } : {}),
       ...(o.attachedElsewhere ? { attachedElsewhere: o.attachedElsewhere } : {}),
+      ...(o.group ? { group: o.group } : {}),
       ...(o.readRulesGap ? { readRulesGap: o.readRulesGap } : {}),
       ...(o.bundledPlugin ? { bundledPlugin: o.bundledPlugin } : {}),
       ...(o.noApprovals ? {} : { pluginTools: o.pluginTools ?? ALLOWS_SENDS }),

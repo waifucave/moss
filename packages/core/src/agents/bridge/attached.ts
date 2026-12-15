@@ -1,10 +1,10 @@
 // What a coding harness (Claude Code, Codex, Grok, OpenCode and the rest of the agents registry) is told about an attached
 // session, written ONCE here, and the door each harness takes it through.
 //
-// The point: while the session is attached to another of the person's computers, the harness must run commands and make file
-// edits with MOSS's own tools (the group the bridge serves), which act on the attached computer, and not with its built-in
-// shell, patch and image tools, which always act on this computer. Nothing of the harness's is hidden, disabled or
-// rerouted: it is told, and the one guard (`ownCallNote`) shows plainly when it used its own tool anyway.
+// The point: while the session is attached to another of the person's computers, the harness can work on both at once: MOSS's own
+// tools (the group the bridge serves) act on the attached computer, and its built-in shell, patch and image tools always act on
+// the computer it runs on. Work meant for the attached computer goes through the MOSS tools. Nothing of the harness's is hidden,
+// disabled or rerouted: it is told, and the one note (`ownCallNote`) names the computer a built-in call ran on, as information.
 //
 // THE DOORS (what each harness reads, from its quirks file `systemPromptChannel` and what MOSS builds for it):
 //
@@ -33,14 +33,13 @@ export function attachedInstruction(a: { server: string; tools: readonly string[
   const names = [...(shell === undefined ? [] : [shell]), ...edits].join(", ");
   return [
     "You are running inside MOSS.",
-    `While this session is attached to another of the person's computers, run every command and make every file edit with the MOSS tools (${names} of the "${a.server}" server): they act on the attached computer.`,
-    "Your built-in shell, patch and image tools always act on this computer, so do not use them while attached.",
-    "When the session is not attached, use your built-in tools as usual.",
+    `The MOSS tools (${names} of the "${a.server}" server) act on the computer this session is attached to; your built-in tools always act on the computer you run on.`,
+    "Work meant for the attached computer goes through the MOSS tools.",
   ].join(" ");
 }
 
-/** One clause the attach result adds for a harness: its own tools stay on this computer. */
-export const ATTACH_BUILTINS_CLAUSE = "Your own built-in shell, patch and image tools still act on this computer: use this server's tools for the attached computer.";
+/** One clause the attach result adds for a harness: its own tools stay on the computer it runs on. */
+export const ATTACH_BUILTINS_CLAUSE = "Your own built-in shell, patch and image tools still act on the computer you run on; this server's tools act on the attached one, until you attach another.";
 /** And the reverse, once detached. */
 export const DETACH_BUILTINS_CLAUSE = "Your own built-in tools act here too.";
 
@@ -70,11 +69,17 @@ export function withInstructionInDescriptions<T extends { name: string; descript
   return tools.map((t) => (GROUP_ATTACH_TOOLS.includes(t.name) && !t.description.includes(instruction) ? { ...t, description: `${t.description}\n\n${instruction}` } : t));
 }
 
+/** Codex's cap on one tool result, in tokens (its default is lower, and cuts at about 48,000 characters). */
+export const CODEX_OUTPUT_TOKEN_LIMIT = 40_000;
+
 /** Codex's session settings for our group, as `CODEX_CONFIG` takes them (JSON merged into the session's config: nothing is
  *  written to the person's `~/.codex`): our server's tools are not deferred and need no second card (MOSS's card is the one
  *  card), and the instruction goes in as `developer_instructions`. */
 export function codexGroupConfig(a: { server: string; instruction?: string }): Record<string, unknown> {
   return {
+    // Our server already cuts a long result at `OUTPUT_LIMIT` characters (and saves the whole): Codex's own cut sits above that, so it
+    // never cuts a second time. 100,000 characters is at most about 40,000 tokens (at 2.5 characters a token, the densest text).
+    tool_output_token_limit: CODEX_OUTPUT_TOKEN_LIMIT,
     mcp_servers: { [a.server]: { omit_tools_from: ["deferred"], default_tools_approval_mode: "approve" } },
     ...(a.instruction === undefined ? {} : { developer_instructions: a.instruction }),
   };

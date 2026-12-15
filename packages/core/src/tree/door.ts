@@ -50,6 +50,11 @@ export type RoutedOutcome =
 /** The session behind the door. */
 const READ_TOOLS: ReadonlySet<string> = new Set(["Read", "Glob", "Grep"]);
 
+/** The most bytes of one picture `view_image` carries (an MCP image result is one message). */
+export const VIEW_IMAGE_MAX = 12 * 1024 * 1024;
+/** The pictures `view_image` shows, by extension. */
+export const IMAGE_MIME: Readonly<Record<string, string>> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp" };
+
 export interface DoorHost {
   readonly sessionId: string;
   readonly sessionKind: SessionKind;
@@ -259,7 +264,7 @@ export class TreeDoor {
   }
 
   /** An attached session's own tools (`list_computers`, `attach_computer`, `transfer_files`): none in a by-folder one. */
-  computerTools(): readonly CoreToolDef[] {
+  computerTools(o: { builtIns?: true } = {}): readonly CoreToolDef[] {
     const router = this.#router;
     const tree = this.#tree;
     if (router === undefined || tree === undefined || router.shell !== "attached") return [];
@@ -273,7 +278,39 @@ export class TreeDoor {
         await this.applyRuntimeHints();
       },
       checkFolder: (folder) => this.#checkAttachFolder(folder),
+      ...(o.builtIns === true ? { builtIns: true as const } : {}),
     });
+  }
+
+  /** `view_image`: a picture as the session's computer holds it: on the attached computer, its bytes come through the door as a Read of
+   *  a picture's do (`fetchShownLocally`, judged by that computer, the pause and the lease asked first); a path of this computer's is
+   *  `local`, which the caller reads here (after its own judgement). Bounded (`VIEW_IMAGE_MAX`); never blocks the engine. */
+  async readPicture(path: string, signal: AbortSignal, computer?: string): Promise<{ kind: "image"; mimeType: string; data: string; computer: string } | { kind: "local"; path: string } | { kind: "error"; text: string }> {
+    const input = { file_path: path };
+    const dot = path.lastIndexOf(".");
+    if (dot <= path.lastIndexOf("/") || IMAGE_MIME[path.slice(dot).toLowerCase()] === undefined) return { kind: "error", text: `${path} isn't a picture view_image can show (${Object.keys(IMAGE_MIME).join(", ")})` };
+    const route = this.#router.route("Read", input, computer === undefined ? {} : { computer });
+    if (route.kind === "refused") return { kind: "error", text: route.reason };
+    if (route.kind === "local") return { kind: "local", path };
+    if (route.kind === "here") return { kind: "local", path: String((route.input as { file_path?: unknown }).file_path ?? path) };
+    const tools = this.#tree.tools;
+    if (tools?.fetchShownLocally === undefined) return { kind: "error", text: `this computer can't bring a picture from ${route.computer}` };
+    if (!route.online) return { kind: "error", text: `Error: computer offline: ${route.computer} is offline` };
+    const held = await this.#h.gate(signal);
+    if (held !== undefined) return { kind: "error", text: held };
+    const ctx = this.#treeCtxFor({ callId: crypto.randomUUID(), judged: `view_image ${path}`, ...(route.cwd === undefined ? {} : { cwd: route.cwd }), level: this.#levelFor([route.computer]), signal });
+    const chunks: Uint8Array[] = [];
+    let ext = "";
+    try {
+      const got = await tools.fetchShownLocally(route.input ?? input, ctx, VIEW_IMAGE_MAX, { begin: async (e) => { ext = e; }, part: async (b) => { chunks.push(b); } });
+      if (got === undefined) return { kind: "error", text: `${path} isn't a picture view_image can show (${Object.keys(IMAGE_MIME).join(", ")})` };
+      if (got.kind !== "an image") return { kind: "error", text: `${path} is ${got.kind}, not a picture` };
+      const mimeType = IMAGE_MIME[ext.toLowerCase()];
+      if (mimeType === undefined) return { kind: "error", text: `${path} isn't a picture view_image can show (${Object.keys(IMAGE_MIME).join(", ")})` };
+      return { kind: "image", mimeType, data: Buffer.concat(chunks).toString("base64"), computer: route.computer };
+    } catch (e) {
+      return { kind: "error", text: `Error: ${route.computer}: ${e instanceof Error ? e.message : String(e)}` };
+    }
   }
 
   /** Gives the runtime the session's computer names for its lock key (`BotDriverDeps.tree.runtimeHints`), when the seam is

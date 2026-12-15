@@ -24,7 +24,7 @@ const PLUGINS = join(import.meta.dir, "../../../../../plugins/moss/plugins");
 const bundled = (folder: string): AgentQuirks => quirksWithCommand(readQuirksFile(join(PLUGINS, folder), "quirks.json").quirks, { program: "agent", acpArgs: ["acp"] });
 
 const SERVER = "moss_0123456789abcdef";
-const INSTRUCTION = `You are running inside MOSS. While this session is attached to another of the person's computers, run every command and make every file edit with the MOSS tools (exec_command, apply_patch of the "${SERVER}" server): they act on the attached computer. Your built-in shell, patch and image tools always act on this computer, so do not use them while attached. When the session is not attached, use your built-in tools as usual.`;
+const INSTRUCTION = `You are running inside MOSS. The MOSS tools (exec_command, apply_patch of the "${SERVER}" server) act on the computer this session is attached to; your built-in tools always act on the computer you run on. Work meant for the attached computer goes through the MOSS tools.`;
 
 describe("the instruction, written once with the names the group really exposes", () => {
   test("exec_command and apply_patch; Bash, Edit and Write; none when the group has no shell or edit tool", () => {
@@ -75,6 +75,7 @@ describe("Codex's session settings", () => {
       expect(config["default_permissions"]).toBe("moss");
       expect(config["permissions"]).toEqual({ moss: { network: { enabled: false } } });
       expect(config["mcp_servers"]).toEqual({ [SERVER]: { omit_tools_from: ["deferred"], default_tools_approval_mode: "approve" } });
+      expect(config["tool_output_token_limit"]).toBe(40_000);
       expect(config["developer_instructions"]).toBe(INSTRUCTION);
       // With no sandbox writer: the settings alone; with no instruction: no developer_instructions.
       const alone = JSON.parse(harnessSessionEnv("codex", {}, {}, { server: SERVER })["CODEX_CONFIG"]!) as Record<string, unknown>;
@@ -113,7 +114,7 @@ describe("the attach and detach results, for a harness", () => {
     const attach = await t("attach_computer").run({ computer: "Beta" });
     expect(attach.text.endsWith(` ${ATTACH_BUILTINS_CLAUSE}`)).toBe(true);
     expect(attach.text).toContain("Attached to Beta");
-    expect(ATTACH_BUILTINS_CLAUSE).toBe("Your own built-in shell, patch and image tools still act on this computer: use this server's tools for the attached computer.");
+    expect(ATTACH_BUILTINS_CLAUSE).toBe("Your own built-in shell, patch and image tools still act on the computer you run on; this server's tools act on the attached one, until you attach another.");
     const back = await t("attach_computer").run({ computer: "Alpha" });
     expect(back.text.endsWith(` ${DETACH_BUILTINS_CLAUSE}`)).toBe(true);
     expect(DETACH_BUILTINS_CLAUSE).toBe("Your own built-in tools act here too.");
@@ -179,19 +180,19 @@ describe("through the manager", () => {
     const a = await personStart(world);
     const viewA = await world.manager.bridgeHandlers().tools(a.sessionId);
     const exec = viewA.tools.find((t) => t.name === "exec_command")!;
-    expect(exec.description).toContain("You are running inside MOSS. While this session is attached to another of the person's computers");
+    expect(exec.description).toContain("You are running inside MOSS. The MOSS tools");
     expect(exec.description).toContain("(exec_command, apply_patch of the");
     expect(viewA.tools.find((t) => t.name === "SendMessage")!.description).not.toContain("You are running inside MOSS");
     expect(viewA.instructions).toContain("You are running inside MOSS.");
     const wireA = readFileSync(join(world.mossHome, a.transcript), "utf8");
-    expect(wireA).not.toContain("do not use them while attached");
+    expect(wireA).not.toContain("Work meant for the attached computer goes through the MOSS tools");
     await world.close();
     // The system-prompt door.
     world = new World({ pluginTools: GROUP, quirks: withChannel("_meta.systemPrompt") });
     const b = await personStart(world);
     const viewB = await world.manager.bridgeHandlers().tools(b.sessionId);
     expect(viewB.tools.find((t) => t.name === "exec_command")!.description).toBe("Runs a command.");
-    expect(readFileSync(join(world.mossHome, b.transcript), "utf8")).toContain("do not use them while attached");
+    expect(readFileSync(join(world.mossHome, b.transcript), "utf8")).toContain("Work meant for the attached computer goes through the MOSS tools");
   }, 60_000);
 
   test("a group with no shell or edit tool (today's): nothing is said, whatever the door", async () => {
@@ -199,7 +200,7 @@ describe("through the manager", () => {
     const r = await personStart(world);
     const view = await world.manager.bridgeHandlers().tools(r.sessionId);
     expect(view.instructions).not.toContain("attached");
-    expect(readFileSync(join(world.mossHome, r.transcript), "utf8")).not.toContain("do not use them while attached");
+    expect(readFileSync(join(world.mossHome, r.transcript), "utf8")).not.toContain("Work meant for the attached computer goes through the MOSS tools");
   }, 60_000);
 
   test("a harness's own execute call while the session is attached elsewhere shows `ran on this computer`; the same call when not attached shows nothing; a call of our server never shows it", async () => {
