@@ -13,7 +13,9 @@ export interface AcpOptions {
 
 export class AcpClient {
   readonly child: ChildProcess;
-  readonly updates: { method: string; params: unknown }[] = [];
+  readonly updates: { at: number; method: string; params: unknown }[] = [];
+  /** The permission requests the agent made, and when (every one is allowed). */
+  readonly permissions: { at: number; params: unknown }[] = [];
   readonly exited: Promise<number | null>;
   #next = 1;
   #pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
@@ -60,9 +62,10 @@ export class AcpClient {
       if (m.error) p.reject(Object.assign(new Error(m.error.message), { code: m.error.code })); else p.resolve(m.result);
       return;
     }
-    if (m.method !== undefined && m.id === undefined) { this.updates.push({ method: m.method, params: m.params }); return; }
+    if (m.method !== undefined && m.id === undefined) { this.updates.push({ at: Date.now(), method: m.method, params: m.params }); return; }
     if (m.method !== undefined && m.id !== undefined) {
       if (m.method === "session/request_permission") {
+        this.permissions.push({ at: Date.now(), params: m.params });
         const opts = ((m.params?.options as { optionId: string; kind?: string }[] | undefined) ?? []);
         const pick = opts.find((x) => x.kind === "allow_always") ?? opts.find((x) => x.kind === "allow_once") ?? opts[0];
         this.#send({ jsonrpc: "2.0", id: m.id, result: { outcome: pick ? { outcome: "selected", optionId: pick.optionId } : { outcome: "cancelled" } } });

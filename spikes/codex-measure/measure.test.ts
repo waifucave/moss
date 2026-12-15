@@ -51,10 +51,10 @@ describe("the scripted calls and their attribution", () => {
     const served: Served[] = [];
     const script = rerouteScript("/w", "/", served);
     const tools = declaredOf([{ type: "function", name: "exec_command" }, { type: "custom", name: "apply_patch" }]);
-    const r0 = script({ at: 1, path: "", tools, outputs: 0 });
-    const r1 = script({ at: 2, path: "", tools, outputs: 1 });
-    const r2 = script({ at: 3, path: "", tools, outputs: 2 });
-    const r3 = script({ at: 4, path: "", tools, outputs: 3 });
+    const r0 = script({ at: 1, path: "", tools, outputs: 0, guardian: false, keys: {}, has: { tools: false, instructions: false, input: false } });
+    const r1 = script({ at: 2, path: "", tools, outputs: 1, guardian: false, keys: {}, has: { tools: false, instructions: false, input: false } });
+    const r2 = script({ at: 3, path: "", tools, outputs: 2, guardian: false, keys: {}, has: { tools: false, instructions: false, input: false } });
+    const r3 = script({ at: 4, path: "", tools, outputs: 3, guardian: false, keys: {}, has: { tools: false, instructions: false, input: false } });
     expect([r0, r1, r2].map((r) => (r.kind === "call" ? r.call.name : "text"))).toEqual(["exec_command", "exec_command", "apply_patch"]);
     expect(r3.kind).toBe("text");
     expect(served.map((s) => s.label)).toEqual(["exec_command", "exec_command (long)", "apply_patch"]);
@@ -65,10 +65,10 @@ describe("the scripted calls and their attribution", () => {
   test("write_stdin takes the session id the long command answered with", () => {
     const script = rerouteScript("/w", "/", []);
     const tools = declaredOf([{ type: "function", name: "exec_command" }, { type: "function", name: "write_stdin" }]);
-    const r = script({ at: 1, path: "", tools, outputs: 2, lastOutput: '{"session_id": 4242, "output": ""}' });
+    const r = script({ at: 1, path: "", tools, outputs: 2, lastOutput: '{"session_id": 4242, "output": ""}', guardian: false, keys: {}, has: { tools: false, instructions: false, input: false } });
     expect(r.kind === "call" ? r.call : undefined).toMatchObject({ name: "write_stdin" });
     expect(r.kind === "call" && r.call.type === "function_call" ? JSON.parse(r.call.arguments).session_id : 0).toBe(4242);
-    expect(stepsOf("C:\\w", "\\")[0]!.call(declaredOf([{ type: "function", name: "exec_command" }])[0]!, { at: 0, path: "", tools: [], outputs: 0 })).toMatchObject({ name: "exec_command" });
+    expect(stepsOf("C:\\w", "\\")[0]!.call(declaredOf([{ type: "function", name: "exec_command" }])[0]!, { at: 0, path: "", tools: [], outputs: 0, guardian: false, keys: {}, has: { tools: false, instructions: false, input: false } })).toMatchObject({ name: "exec_command" });
   });
 
   test("each step takes the exec-server methods between its call and the next", () => {
@@ -110,6 +110,54 @@ describe("the exec-server stand-in", () => {
     expect(s.log.map((e) => `${e.dir}:${e.method ?? "reply"}`)).toEqual(["c2s:fs/readFile", "s2c:reply"]);
     s.stop();
     void up.stop(true);
+  });
+});
+
+describe("guardian requests, switching and dropping", () => {
+  test("a request asking for structured JSON is a guardian's; keys and mentions are recorded", () => {
+    const c = capture("/v1/responses", { model: "m", instructions: "x", text: { format: { type: "json_schema" } }, tools: [{ name: "mcp__moss_m1__Bash" }], input: [] });
+    expect(c.guardian).toBe(true);
+    expect(c.has).toEqual({ tools: true, instructions: false, input: false });
+    expect(c.keys.input).toBe("array(0)");
+    expect(capture("/v1/responses", { instructions: "You are the Guardian reviewer" }).guardian).toBe(true);
+    expect(capture("/v1/responses", { instructions: "hello" }).guardian).toBe(false);
+  });
+
+  const echo = (tag: string) => Bun.serve<undefined>({ port: 0, hostname: "127.0.0.1", fetch: (req, srv) => (srv.upgrade(req) ? undefined : new Response("no")), websocket: { message(ws, m) { const q = JSON.parse(String(m)); ws.send(JSON.stringify({ jsonrpc: "2.0", id: q.id, result: { tag, method: q.method } })); } } });
+
+  test("switchTo moves an open connection to another server, replaying the handshake, and tags the log", async () => {
+    const a = echo("A"), b = echo("B");
+    const s = startExecStandIn({ mode: "forward", upstream: `ws://127.0.0.1:${a.port}`, cwd: process.cwd() });
+    const got: string[] = [];
+    const ws = new WebSocket(s.url);
+    ws.onmessage = (e) => got.push(JSON.parse(String(e.data)).result?.tag + ":" + JSON.parse(String(e.data)).result?.method);
+    await new Promise((r) => (ws.onopen = r));
+    ws.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }));
+    ws.send(JSON.stringify({ jsonrpc: "2.0", method: "initialized", params: {} }));
+    await new Promise((r) => setTimeout(r, 200));
+    s.switchTo(`ws://127.0.0.1:${b.port}`, "B");
+    await new Promise((r) => setTimeout(r, 200));
+    ws.send(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "process/start", params: {} }));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(got.filter((g) => !g.endsWith(":initialized"))).toEqual(["A:initialize", "B:process/start"]);
+    expect(s.log.filter((e) => e.method === "process/start").map((e) => e.target)).toEqual(["B"]);
+    expect(s.connections).toBe(1);
+    ws.close(); s.stop(); void a.stop(true); void b.stop(true);
+  });
+
+  test("dropOn ends the connection before forwarding, once", async () => {
+    const a = echo("A");
+    const s = startExecStandIn({ mode: "forward", upstream: `ws://127.0.0.1:${a.port}`, cwd: process.cwd() });
+    s.dropOn({ method: "fs/writeFile", before: true });
+    const ws = new WebSocket(s.url);
+    const closed = new Promise<boolean>((r) => (ws.onclose = () => r(true)));
+    await new Promise((r) => (ws.onopen = r));
+    ws.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "fs/writeFile", params: { env: { SECRET: "x" } } }));
+    expect(await closed).toBe(true);
+    expect(s.events.map((e) => e.what)).toEqual(["dropped the connection before forwarding fs/writeFile"]);
+    expect(s.raw[0]!.text).toContain("<redacted>");
+    expect(s.raw[0]!.text).not.toContain('"x"');
+    s.stop(); void a.stop(true);
   });
 });
 

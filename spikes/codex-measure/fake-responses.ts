@@ -21,6 +21,12 @@ export interface CapturedRequest {
   outputs: number;
   /** The last tool output's text (cut), when there is one. */
   lastOutput?: string;
+  /** A guardian (approval review) request: it asks for a structured JSON answer. */
+  guardian: boolean;
+  /** Every top-level key of the body: its type and size, or a short value (never `input` or `instructions` text). */
+  keys: Record<string, string>;
+  /** Whether the needle (the server's name) occurs in the body's tools, instructions and input. */
+  has: { tools: boolean; instructions: boolean; input: boolean };
 }
 
 export type ScriptedCall =
@@ -50,13 +56,22 @@ function outputText(item: Record<string, unknown>): string {
   try { return JSON.stringify(o); } catch { return ""; }
 }
 
-export function capture(path: string, body: unknown, at = Date.now()): CapturedRequest {
+const mentions = (v: unknown, needle: string): boolean => { try { return JSON.stringify(v ?? null).includes(needle); } catch { return false; } };
+
+export function capture(path: string, body: unknown, at = Date.now(), needle = "moss_m1"): CapturedRequest {
   const b = (body ?? {}) as Record<string, unknown>;
+  const text = (b.text ?? {}) as { format?: { type?: string } };
+  const keys: Record<string, string> = {};
+  for (const [k, v] of Object.entries(b)) {
+    keys[k] = k === "input" || k === "instructions" ? (Array.isArray(v) ? `array(${v.length})` : `${typeof v}(${String(v ?? "").length})`) : (JSON.stringify(v) ?? "undefined").slice(0, 200);
+  }
   const input = Array.isArray(b.input) ? (b.input as Record<string, unknown>[]) : [];
   const outs = input.filter((i) => typeof i.type === "string" && i.type.endsWith("_output"));
   const last = outs.at(-1);
   return {
-    at, path, ...(typeof b.model === "string" ? { model: b.model } : {}), tools: declaredOf(b.tools), outputs: outs.length,
+    at, path, guardian: text.format?.type === "json_schema" || /guardian/i.test(String(b.instructions ?? "").slice(0, 2000)), keys,
+    has: { tools: mentions(b.tools, needle), instructions: mentions(b.instructions, needle), input: mentions(b.input, needle) },
+    ...(typeof b.model === "string" ? { model: b.model } : {}), tools: declaredOf(b.tools), outputs: outs.length,
     ...(last ? { lastOutput: outputText(last).slice(0, 600) } : {}),
   };
 }
@@ -83,12 +98,15 @@ export interface FakeResponses {
   requests: CapturedRequest[];
   /** Every other path asked (models lists, telemetry…): path and method only. */
   other: string[];
+  /** The raw body of the first request, and of the first guardian request (cut at 600 KB), for the artifact. */
+  raws: { kind: "first" | "guardian"; at: number; body: string }[];
   stop(): void;
 }
 
-export function startFakeResponses(script: Script, onServe?: (req: CapturedRequest, reply: Reply) => void): FakeResponses {
+export function startFakeResponses(script: Script, onServe?: (req: CapturedRequest, reply: Reply) => void, needle = "moss_m1"): FakeResponses {
   const requests: CapturedRequest[] = [];
   const other: string[] = [];
+  const raws: FakeResponses["raws"] = [];
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -97,8 +115,10 @@ export function startFakeResponses(script: Script, onServe?: (req: CapturedReque
       if (req.method === "POST" && path.endsWith("/responses")) {
         let body: unknown;
         try { body = await req.json(); } catch { body = {}; }
-        const cap = capture(path, body);
+        const cap = capture(path, body, Date.now(), needle);
         requests.push(cap);
+        const kind = cap.guardian ? "guardian" : "first";
+        if (!raws.some((r) => r.kind === kind)) raws.push({ kind, at: cap.at, body: JSON.stringify(body).slice(0, 600_000) });
         const reply = script(cap);
         onServe?.(cap, reply);
         return new Response(replyBody(reply, requests.length), { headers: { "content-type": "text/event-stream" } });
@@ -107,5 +127,5 @@ export function startFakeResponses(script: Script, onServe?: (req: CapturedReque
       return new Response(JSON.stringify({ error: { message: "stand-in: not served" } }), { status: 404, headers: { "content-type": "application/json" } });
     },
   });
-  return { url: `http://127.0.0.1:${server.port}/v1`, requests, other, stop: () => void server.stop(true) };
+  return { url: `http://127.0.0.1:${server.port}/v1`, requests, other, raws, stop: () => void server.stop(true) };
 }
