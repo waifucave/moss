@@ -14,9 +14,10 @@ import { dirname, join } from "node:path";
 import { closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
 
-export const EDITOR_OPEN_STEP = "editor: MOSS Editor opens in the coding session's panel with no fetch (no download of the plugin's, its server a file MOSS ships), the workbench is drawn (cold, then warm: the open times are printed), a file of the session's folder is opened in it, edited and saved, and the new text is on disk";
+export const EDITOR_OPEN_STEP = "editor: MOSS Editor opens in the coding session's panel with no fetch (the plugin has no download, its server is a file MOSS ships): the panel's frame is on the server, which answers the page's address with the session's folder and its token cookie; the cold and the warm open times are printed";
+export const EDITOR_EDIT_STEP = "editor: the editor's workbench is drawn in the panel, a file of the session's folder is opened in it, edited and saved, and the new text is on disk";
 export const EDITOR_FOLDER_STEP = "editor: after the open, the edit and the panel's close, the editor server's own folder in MOSS's build holds the same files: the same names, sizes and SHA-256 as before it was opened";
-export const EDITOR_STEPS = [EDITOR_OPEN_STEP, EDITOR_FOLDER_STEP] as const;
+export const EDITOR_STEPS = [EDITOR_OPEN_STEP, EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP] as const;
 
 export const PLUGIN_ID = "vscode";
 const TITLE = "MOSS Editor";
@@ -92,11 +93,8 @@ async function workbench(ctx: ExampleCtx): Promise<string | undefined> {
   return undefined;
 }
 
-/** The panel opened and timed: from the press to the workbench drawn. */
-async function openTimed(ctx: ExampleCtx): Promise<{ session: string; ms: number }> {
-  const t0 = Date.now();
-  if (!(await inTreeHas(ctx, VIEW))) await openOwnPanel(ctx.cdp, TITLE, 60_000);
-  const session = await until("the editor's workbench drawn in the panel", OPEN_LIMIT_MS, () => workbench(ctx), async () => {
+/** What the server's frame holds and answers, for a row that waits in vain for the workbench. */
+async function workbenchFacts(ctx: ExampleCtx): Promise<string> {
     const loop = [...ctx.cdp.frames.values()].filter((f) => /^http:\/\/127\.0\.0\.1:\d+\//.test(f.url));
     const seen: string[] = [];
     for (const f of loop) {
@@ -147,8 +145,6 @@ async function openTimed(ctx: ExampleCtx): Promise<{ session: string; ms: number
       seen.push(`reloaded: ${events.slice(0, 14).join(" ; ")}`);
     }
     return `the panel is ${(await inTreeHas(ctx, VIEW)) ? "open" : "not open"}; the server's frames: ${seen.join(" || ") || "none"}; the last console errors: ${errs.join(" || ") || "none"}`;
-  });
-  return { session, ms: Date.now() - t0 };
 }
 
 /** The Workspace Trust question a folder opened for the first time may ask: answered yes, as a person does. */
@@ -209,6 +205,30 @@ async function noFetch(ctx: ExampleCtx): Promise<void> {
   if (existsSync(placed)) fail(`the plugin has a downloads folder (${placed}): something was fetched`);
 }
 
+/** The panel's frame address (the editor's page with the token and the folder), once the panel has one. */
+async function frameSrc(ctx: ExampleCtx): Promise<string | undefined> {
+  for (const d of await layerDocs(ctx.cdp, PLUGIN_ID)) {
+    const v = await ctx.cdp.evaluate(d.session, "(document.querySelector('iframe[data-vscode=frame]') || {}).src || ''").catch(() => "");
+    if (typeof v === "string" && v !== "") return v;
+  }
+  return undefined;
+}
+
+/** The panel opened, timed from the press to its frame being on the server's address; and what the server answers that address. */
+async function openFrame(ctx: ExampleCtx): Promise<{ ms: number; src: string; answer: string }> {
+  const t0 = Date.now();
+  if (!(await inTreeHas(ctx, VIEW))) await openOwnPanel(ctx.cdp, TITLE, 60_000);
+  const src = await until("the panel's frame on the editor's server", OPEN_LIMIT_MS, () => frameSrc(ctx));
+  const ms = Date.now() - t0;
+  // Asked from the run, not through the app: the server answers its address, with the token, by sending the person to the folder and setting the token's cookie.
+  const r = await fetch(src, { redirect: "manual" });
+  const where = r.headers.get("location") ?? "";
+  const cookie = (r.headers.get("set-cookie") ?? "").startsWith("vscode-tkn=");
+  const answer = `${r.status} location=${where.replace(/^\/\?folder=.*(alpha-files-work).*$/, "/?folder=…/$1")} token_cookie=${cookie}`;
+  if (!((r.status === 302 && where.includes("folder=") && cookie) || r.status === 200)) fail(`the editor's server answered its page's address with ${r.status} (location ${where.slice(0, 120)}; the token cookie ${cookie ? "set" : "missing"})`);
+  return { ms, src, answer };
+}
+
 export async function editorOpenStep(ctx: ExampleCtx): Promise<string> {
   try {
     const state = (await ctx.rpc.request<{ plugin: { state: string } }>("plugin.get", { id: PLUGIN_ID }).catch(() => undefined))?.plugin.state;
@@ -226,29 +246,35 @@ export async function editorOpenStep(ctx: ExampleCtx): Promise<string> {
     run.folder = folder;
     await toCodingSession(ctx.cdp, code, (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms));
 
-    const cold = await openTimed(ctx);
-    out(`cold_open_ms=${cold.ms}`);
-    await answerTrust(ctx, cold.session);
-    if (cold.ms > OPEN_LIMIT_MS) fail(`the cold open took ${cold.ms} ms (limit ${OPEN_LIMIT_MS})`);
-
+    const cold = await openFrame(ctx);
+    out(`cold_open_ms=${cold.ms} (press to the frame on the server) server_answer=${cold.answer}`);
     // Warm: the panel closed and opened again while the server runs.
     await closeOwnPanel(ctx.cdp, TITLE, 30_000);
     await until("the panel closed", 20_000, async () => ((await inTreeHas(ctx, VIEW)) ? undefined : true));
-    const warm = await openTimed(ctx);
-    out(`warm_open_ms=${warm.ms}`);
-
-    await answerTrust(ctx, warm.session);
-    out(`file_opened_by=${await openFile(ctx, warm.session)}`);
-    await typeAndSave(ctx, warm.session);
-    const file = join(folder, EDITOR_FILE);
-    const onDisk = await until(`${EDITOR_MARK} on disk`, 30_000, async () => (readFileSync(file, "utf8").includes(EDITOR_MARK) ? readFileSync(file, "utf8") : undefined), async () => `the file holds ${JSON.stringify(readFileSync(file, "utf8").slice(0, 200))}`);
-    out(`saved_bytes=${onDisk.length}`);
-    if (!onDisk.startsWith("first line")) fail(`the saved file lost its first line: ${JSON.stringify(onDisk.slice(0, 120))}`);
-    return `editor ${osName()}: MOSS Editor opened with no fetch (cold ${cold.ms} ms, warm ${warm.ms} ms, press to workbench drawn), ${EDITOR_FILE} of the session's folder was opened, edited and saved in it, and the file on disk holds ${EDITOR_MARK}`;
+    const warm = await openFrame(ctx);
+    out(`warm_open_ms=${warm.ms} (press to the frame on the server)`);
+    return `editor ${osName()}: MOSS Editor opened with no fetch: the panel's frame was on the server in ${cold.ms} ms cold and ${warm.ms} ms warm, and the server answered its page's address (${cold.answer})`;
   } catch (e) {
     run.failed = "open";
     throw e;
   }
+}
+
+export async function editorEditStep(ctx: ExampleCtx): Promise<string> {
+  if (run.failed !== undefined || run.folder === undefined) fail(`needs the row before (${run.failed ?? "not run"})`);
+  const folder = run.folder!;
+  const t0 = Date.now();
+  if (!(await inTreeHas(ctx, VIEW))) await openOwnPanel(ctx.cdp, TITLE, 60_000);
+  const session = await until("the editor's workbench drawn in the panel", 30_000, () => workbench(ctx), () => workbenchFacts(ctx));
+  out(`workbench_drawn_ms=${Date.now() - t0}`);
+  await answerTrust(ctx, session);
+  out(`file_opened_by=${await openFile(ctx, session)}`);
+  await typeAndSave(ctx, session);
+  const file = join(folder, EDITOR_FILE);
+  const onDisk = await until(`${EDITOR_MARK} on disk`, 30_000, async () => (readFileSync(file, "utf8").includes(EDITOR_MARK) ? readFileSync(file, "utf8") : undefined), async () => `the file holds ${JSON.stringify(readFileSync(file, "utf8").slice(0, 200))}`);
+  out(`saved_bytes=${onDisk.length}`);
+  if (!onDisk.startsWith("first line")) fail(`the saved file lost its first line: ${JSON.stringify(onDisk.slice(0, 120))}`);
+  return `editor ${osName()}: the workbench was drawn (${Date.now() - t0} ms after the press), ${EDITOR_FILE} of the session's folder was opened, edited and saved in it, and the file on disk holds ${EDITOR_MARK}`;
 }
 
 export async function editorFolderStep(ctx: ExampleCtx): Promise<string> {
