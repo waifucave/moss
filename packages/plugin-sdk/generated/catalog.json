@@ -2254,31 +2254,31 @@
     {
       "name": "color.accent",
       "type": "color",
-      "default": "#2F6FDF",
-      "dark": "#4180E3",
+      "default": "#0A0A0A",
+      "dark": "#F2F2F2",
       "follows": "system",
       "doc": "The accent as the OS gives it: focus, marks, a checkbox, small controls. Filled controls take `color.accent.fill`."
     },
     {
       "name": "color.accent.fill",
       "type": "color",
-      "default": "#2F6FDF",
-      "dark": "#3570D8",
+      "default": "#0A0A0A",
+      "dark": "#F2F2F2",
       "follows": "system",
       "doc": "Filled controls: primary actions, the send button, a toggle's on state. The accent darkened in its own hue until white text reads at 4.5:1."
     },
     {
       "name": "color.accent.text",
       "type": "color",
-      "default": "#1F5FCC",
-      "dark": "#A7C4E6",
+      "default": "#1F1F1F",
+      "dark": "#F2F2F2",
       "doc": "The accent carrying text, at 4.5:1 or more on the content plane."
     },
     {
       "name": "color.accent.soft",
       "type": "color",
-      "default": "#E8F0FC",
-      "dark": "#1F2633",
+      "default": "#00000012",
+      "dark": "#FFFFFF1F",
       "doc": "A wash of the accent: a chosen chip, a highlighted mention."
     },
     {
@@ -2388,8 +2388,8 @@
     {
       "name": "color.focus",
       "type": "color",
-      "default": "#2F6FDF",
-      "dark": "#4180E3",
+      "default": "#0A0A0A",
+      "dark": "#F2F2F2",
       "follows": "system",
       "doc": "The keyboard focus ring."
     },
@@ -2523,8 +2523,8 @@
     {
       "name": "card.approve.background",
       "type": "color",
-      "default": "#2F6FDF",
-      "dark": "#3570D8",
+      "default": "#0A0A0A",
+      "dark": "#F2F2F2",
       "follows": "system",
       "doc": "The approve button."
     },
@@ -2854,7 +2854,7 @@
     {
       "name": "island.accept",
       "type": "color",
-      "default": "#4180E3",
+      "default": "#F2F2F2",
       "follows": "system",
       "doc": "The ✓ circle."
     },
@@ -2880,7 +2880,7 @@
     {
       "name": "island.working",
       "type": "color",
-      "default": "#4180E3",
+      "default": "#F2F2F2",
       "doc": "The working bolt."
     },
     {
@@ -2988,7 +2988,7 @@
     {
       "name": "pill.accept",
       "type": "color",
-      "default": "#4180E3",
+      "default": "#F2F2F2",
       "follows": "system",
       "doc": "The ✓ circle on a pill card."
     },
@@ -3032,19 +3032,19 @@
     {
       "name": "pill.plume.tail",
       "type": "color",
-      "default": "#0D54FF",
+      "default": "#4A4A4A",
       "doc": "The working plume where it cools."
     },
     {
       "name": "pill.plume.body",
       "type": "color",
-      "default": "#298CFF",
+      "default": "#B5B5B5",
       "doc": "The working plume's body."
     },
     {
       "name": "pill.plume.hot",
       "type": "color",
-      "default": "#CCEDFF",
+      "default": "#FFFFFF",
       "doc": "The working plume at the nozzle."
     }
   ],

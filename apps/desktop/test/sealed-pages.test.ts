@@ -270,3 +270,12 @@ describe("the reading's limit", () => {
     expect(b).toContain("finish(seen && !spoiled)");
   });
 });
+
+describe("a sealed page with no card tokens takes the app's plain neutral scheme", () => {
+  test("the approve button is near-black in light and near-white in dark, never a hue", () => {
+    const p = buttonPage({ cardId: "card_x", token: TOKEN, option: "yes", label: "Allow", kind: "approve" });
+    expect(p).toContain("--seal-accent: #0A0A0A; --seal-accent-text: #FFFFFF;");
+    // Both dark blocks (the OS's dark, and the app's own data-scheme) set the light button with its dark label.
+    expect(p.match(/--seal-accent: #F2F2F2; --seal-accent-text: #111111;/g)?.length).toBe(2);
+  });
+});
