@@ -12,7 +12,7 @@ import { Spot } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryComponent } from "../client/local";
 import { useEffect, useRef, useState } from "react";
 import type { ConversationItem } from "../../conversation/client/types";
-import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
+import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, approval, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
 import type { ShellStart } from "../client/Shell";
 import type { Story } from "./story";
 import { TestLayer, computerView } from "@waifucave/moss-plugin-sdk/ui/testing";
@@ -66,6 +66,14 @@ const AGENT_ITEMS: ConversationItem[] = [
     at(0, 10, 5),
     "Found it. The export wrote each date with `toISOString()`, which turns local midnight into the day before for anyone east of UTC. It now writes the date as it was entered:\n\n- `src/export/csv.ts` formats dates in the planner's own time zone\n- a new test covers a date entered in Tokyo\n\nThe export's tests pass. I'm checking the import side for the same mistake next.",
   ),
+];
+
+/** The approval story after the answer: the same ask, the card answered (Allow), the command run, and the agent's reply. */
+const APPROVAL_ANSWERED: ConversationItem[] = [
+  ...APPROVAL_PENDING.slice(0, 3),
+  tool(at(0, 16, 2), { name: "Bash", detail: "git push origin main --force-with-lease", computer: "Studio", output: "To origin main\n + c2002b2...c2002b2 main -> main (forced update)" }),
+  approval(at(0, 16, 3), { cardId: "card-push-answered", state: "approved", answeredOn: "Studio" }),
+  bot(at(0, 16, 4), "Pushed. main now points at c2002b2, and the remote branch was only moved forward from what I had fetched."),
 ];
 
 /** A long session with a card waiting in it and more after it, so the transcript scrolls past the card. */
@@ -135,6 +143,8 @@ interface ScreenConfig {
   /** The name of a bar button that opens a menu (a plugin's, or Other panels): the picture-taker presses it with a real click before the shots, so the
    *  screen shows the menu open (a menu is the person's to open; the page can't press anything itself). Named on the holder as `data-press-open`. */
   pressOpen?: string;
+  /** After the screen has drawn, the tab strip is scrolled to its middle (the picture-taker can't scroll it itself). */
+  scrollTabs?: "middle";
 }
 
 const CODE_TAB = { route: "agent", params: { session: "session-panels" } };
@@ -143,6 +153,15 @@ function Screen({ config }: { config: ScreenConfig }) {
   // One world per screen for its life: a new one each render would start every part's loads again.
   const [runtime] = useState(() => world(config.world));
   const holder = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (config.scrollTabs === undefined) return;
+    // Once the strip has its width (and again a little later, after the bar settles): to the middle of what it holds.
+    const timers = [500, 1500].map((ms) => setTimeout(() => {
+      const box = holder.current?.querySelector<HTMLElement>(".cl-tabs__scroll");
+      if (box) box.scrollLeft = (box.scrollWidth - box.clientWidth) / 2;
+    }, ms));
+    return () => timers.forEach(clearTimeout);
+  }, [config.scrollTabs]);
   useEffect(() => {
     const words = config.pressSend;
     if (words === undefined) return;
@@ -213,6 +232,7 @@ const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig 
     config: { start: { route: { route: "settings", params: {} }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: APPROVAL_PENDING, running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels")] } },
   },
   { id: "languages", title: "The language chooser", notes: "Each language in itself and in English; the current one checked.", config: { start: { route: { route: "settings", params: { section: "languages" } }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
+  { id: "approval-answered", title: "The approval answered", notes: "The same conversation after the answer: the card reads as answered, and the status line is back over the composer (it is not drawn while a card waits).", config: { start: { route: CODE_TAB }, world: { transcripts: { "session-panels": { items: APPROVAL_ANSWERED } } } } },
   {
     id: "approval",
     title: "A pending approval",
@@ -333,6 +353,40 @@ PANEL_BAR.push(
   stackingStory("own-panels-corner-creative-1024", "Other panels menu (Creative's panels) over the session corner, Files open", "Other panels", ["files"], "Files", OWN_PANEL_PLUGINS.slice(1, 2)),
 );
 
+// The strip of open sessions in the top bar (SessionTabs): one tab, five, so many that they narrow and scroll, the status line at the
+// bottom of the transcript, and the start page's fixed tab selected. Each in two window sizes. The sessions are the world's own; the
+// many are a screen's own (`extraSessions`), their titles of every length.
+const FIVE = ["session-panels", "session-hub", "session-docs", "session-spread", "session-icons"];
+const MANY_TITLES = [
+  "Hub migrations", "Plugin index README", "Three-card spread", "Card icon sizes", "Lint warnings",
+  "CSV export dates", "Weekly digest", "Windows gallery failure", "Panel host split", "Files filter paths",
+  "Panels release notes", "Docs build", "Terminal paste", "Sheets panel", "Untitled",
+];
+const MANY: SessionView[] = MANY_TITLES.map((title, i): SessionView => ({
+  id: `many-${i}`, kind: "coding", computer: "Studio", backend: "Codex", root: "home/Studio/projects/moss", title: title === "Untitled" ? "" : title,
+  model: "openai/gpt-6", effort: "high", status: i % 5 === 2 ? "prompting" : "idle", startedAt: NOW - (i + 2) * 3_600_000, updatedAt: NOW - (i + 1) * 600_000,
+  ...(i === 4 ? { needsYou: { cards: 1, questions: 0 } } : {}),
+}));
+const tabbed = (tabs: string[], session: string | undefined, transcripts: Record<string, { items: readonly ConversationItem[]; running?: boolean }>, extraSessions?: SessionView[], scrollTabs?: "middle"): ScreenConfig => ({
+  ...(scrollTabs !== undefined ? { scrollTabs } : {}),
+  start: { route: session !== undefined ? { route: "agent", params: { session } } : { route: "start", params: {} }, tabs },
+  world: { transcripts, ...(extraSessions !== undefined ? { extraSessions } : {}) },
+});
+const TAB_SCREENS: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
+  { id: "tabs-one", title: "One session tab", notes: "The start page's fixed tab (the canvas mark, no title), then the one open session's tab, selected, with its close mark. The panel toggles at the right are as they were.", config: tabbed(["session-panels"], "session-panels", { "session-panels": { items: CODE_ITEMS } }) },
+  { id: "tabs-five", title: "Five session tabs", notes: "The second one selected; its neighbours show their title and the sidebar's status mark (needs you, working, failed).", config: tabbed(FIVE, "session-hub", { "session-hub": { items: CODE_ITEMS }, "session-docs": { items: CODE_ITEMS, running: true } }) },
+  { id: "tabs-many", title: "Many session tabs, narrowed and scrolled", notes: "Fifteen tabs: each narrowed to its floor, the strip scrolled sideways so that the selected tab (the twelfth) is in view.", config: tabbed(MANY.map((m) => m.id), "many-11", { "many-11": { items: CODE_ITEMS } }, MANY) },
+  { id: "tabs-many-rest", title: "Many session tabs, at rest", notes: "Fifteen tabs, the first selected, the strip not scrolled: the tabs fade into the bar before the panel icons, and not after the start tab.", config: tabbed(MANY.map((m) => m.id), "many-0", { "many-0": { items: CODE_ITEMS } }, MANY) },
+  { id: "tabs-many-middle", title: "Many session tabs, scrolled to the middle", notes: "The strip scrolled to its middle: the tabs fade into the bar on both sides, after the start tab and before the panel icons.", config: tabbed(MANY.map((m) => m.id), "many-0", { "many-0": { items: CODE_ITEMS } }, MANY, "middle") },
+  { id: "tabs-many-end", title: "Many session tabs, scrolled to the end", notes: "The last tab selected, so the strip is scrolled to its end: the tabs fade into the bar after the start tab only.", config: tabbed(MANY.map((m) => m.id), "many-14", { "many-14": { items: CODE_ITEMS } }, MANY) },
+  { id: "tabs-status", title: "The status line at the bottom of the transcript", notes: "Waiting for you is no longer in the bar: a dot, the state word and the agent's name sit as one quiet line just above the composer.", config: tabbed(FIVE, "session-docs", { "session-docs": { items: CODE_ITEMS, running: true } }) },
+  { id: "tabs-canvas", title: "The start page's tab selected", notes: "The fixed first tab (the canvas mark) is the selected one; no session tab is. (The gallery's world has no canvas plugin, so the page itself is the shell's own new-session page.)", config: tabbed(FIVE, undefined, {}) },
+];
+const TAB_SIZES = [
+  { tag: "1440", width: 1440, height: 900 },
+  { tag: "900", width: 900, height: 700 },
+] as const;
+
 export const screenStories: Story[] = [
   ...SCREENS.flatMap((s) =>
     SIZES.map((size) => ({
@@ -347,6 +401,7 @@ export const screenStories: Story[] = [
   ),
   ...OWNER.map((s) => ({ id: `screen/${s.id}-1512`, title: `${s.title} (1512 × 950)`, notes: s.notes, width: 1512, height: 950, desktop: true, render: () => <Screen config={s.config} /> })),
   ...PANEL_BAR.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, render: () => <Screen config={s.config} /> })),
+  ...TAB_SCREENS.flatMap((s) => TAB_SIZES.map((size) => ({ id: `screen/${s.id}-${size.tag}`, title: `${s.title} (${size.width} × ${size.height})`, notes: s.notes, width: size.width, height: size.height, desktop: true, render: () => <Screen config={s.config} /> }))),
   ...M2.map((s) => ({ id: `screen/${s.id}-1440`, title: `${s.title} (1440 × 900)`, notes: s.notes, width: 1440, height: 900, desktop: true, render: () => <Screen config={s.config} /> })),
 ];
 

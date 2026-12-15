@@ -8,7 +8,7 @@ const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
 
 /** Leaves that may move or fade: they never hold a sealed frame. The title bar blurs what scrolls under
  *  it, and holds only the title and the panel toggles. */
-const LEAVES: string[] = [".cl-window-icon", ".cl-window__bar", ".cl-skin-paint__layer", ".cl-skin-paint__layer[data-out]"];
+const LEAVES: string[] = [".cl-window-icon", ".cl-window__bar", ".cl-tabs__scroll", ".cl-skin-paint__layer", ".cl-skin-paint__layer[data-out]"];
 
 /** Out of the flow, inside the window:
  *  - the title bar, over the conversation's top: a pending card always scrolls fully below it (the
@@ -124,36 +124,51 @@ describe("the frame's material and its bar", () => {
   });
 });
 
-describe("the title bar's title keeps its place", () => {
+describe("the session tabs in the title bar keep their place", () => {
   const rules = parseCss(css);
   const decl = (selector: string, property: string) =>
     rules.find((r) => r.context.length === 0 && r.prelude.split(",").map((p) => p.trim()).includes(selector))?.declarations.find((d) => d.property === property)?.value;
-  const inBar = ".cl-window__toggles:has(> .cl-agent-tab__status)";
 
-  test("the title may shrink and is cut with an ellipsis; the state line shrinks far faster, so the agent and computer part goes first", () => {
-    expect(decl(".cl-window__title", "flex")).toBe("0 1 auto");
-    expect(decl(".cl-window__title-text", "text-overflow")).toBe("ellipsis");
-    expect(decl(`${inBar} > .cl-agent-tab__status`, "flex")).toBe("0 100 auto");
-    expect(decl(".cl-agent-tab__where", "text-overflow")).toBe("ellipsis");
-    expect(decl(".cl-agent-tab__where", "white-space")).toBe("nowrap");
+  test("the strip shrinks before anything else in the bar; its tabs narrow to a floor of 120px, then it scrolls sideways", () => {
+    expect(decl(".cl-tabs", "flex")).toBe("0 100 auto");
+    expect(decl(".cl-tabs", "min-width")).toBe("0");
+    // The strip is as tall as the bar's room above its line and centres its tabs in it: equal gaps above and below a tab's shaded shape.
+    expect(decl(".cl-tabs", "align-self")).toBe("stretch");
+    expect(decl(".cl-tabs", "align-items")).toBe("center");
+    expect(decl(".cl-tab", "flex")).toBe("0 1 180px");
+    expect(decl(".cl-tab", "min-width")).toBe("120px");
+    expect(decl(".cl-tab", "max-width")).toBe("180px");
+    expect(decl(".cl-tabs__scroll", "overflow-x")).toBe("auto");
+    expect(decl(".cl-tabs__scroll", "min-width")).toBe("0");
   });
 
-  test("in a narrow bar (a side panel open) the title keeps about 12 characters and the state drops its agent and computer line", () => {
-    const narrow = (selector: string, property: string) =>
-      rules.find((r) => r.context.some((c) => c.startsWith("@container") && c.includes("max-width: 640px")) && r.prelude.split(",").map((x) => x.trim()).includes(selector))?.declarations.find((d) => d.property === property)?.value;
-    expect(narrow(".cl-window__bar .cl-window__title", "min-width")).toBe("calc(12ch + 14px)");
-    // The state keeps a floor (about 6em), so the title's 12 characters never take all of it.
-    expect(narrow(`${inBar} > .cl-agent-tab__status:has(.cl-agent-tab__where)`, "min-width")).toBe("6em");
-    expect(narrow(".cl-window__toggles > .cl-agent-tab__status .cl-agent-tab__where", "display")).toBe("none");
-    expect(narrow(".cl-window__toggles > .cl-agent-tab__status .cl-agent-tab__state", "text-overflow")).toBe("ellipsis");
+  test("a tab's title is cut with an ellipsis, and its status mark and close mark keep their size", () => {
+    expect(decl(".cl-tab__title", "text-overflow")).toBe("ellipsis");
+    expect(decl(".cl-tab__title", "white-space")).toBe("nowrap");
+    // Centred by its capital letters; the descenders stay inside the clip (padding given back by an equal negative margin).
+    expect(decl(".cl-tab__title", "text-box")).toBe("trim-both cap alphabetic");
+    expect(decl(".cl-tab__title", "padding-block")).toBe("0.3em");
+    expect(decl(".cl-tab__title", "margin-block")).toBe("-0.3em");
+    expect(decl(".cl-tab__dot", "flex")).toBe("none");
+    expect(decl(".cl-tab__close", "flex")).toBe("none");
+    // The close mark keeps its room when it is not shown, so the title does not move on hover.
+    expect(decl(".cl-tab__close", "visibility")).toBe("hidden");
+    expect(rules.some((r) => r.prelude.includes(".cl-tab[data-selected] .cl-tab__close") && r.declarations.some((d) => d.property === "visibility" && d.value === "visible"))).toBe(true);
   });
 
-  test("the state and its dot keep their size, and the panel toggles never shrink", () => {
+  test("the strip is not part of the window's drag area; the bar around it still is", () => {
+    expect(decl(".cl-tabs", "-webkit-app-region")).toBe("no-drag");
+    expect(decl(".cl-window__bar", "-webkit-app-region")).toBe("drag");
+  });
+
+  test("the status line keeps its dot and state word whole, and cuts the agent's name", () => {
     expect(decl(".cl-agent-tab__state", "flex")).toBe("none");
     expect(decl(".cl-agent-tab__state", "white-space")).toBe("nowrap");
     expect(decl(".cl-agent-tab__dot", "flex")).toBe("none");
-    expect(decl(`${inBar} > .cl-panel-toggles`, "flex")).toBe("none");
-    expect(decl(inBar, "display")).toBe("contents");
+    expect(decl(".cl-agent-tab__where", "text-overflow")).toBe("ellipsis");
+    expect(decl(".cl-agent-tab__where", "white-space")).toBe("nowrap");
+    // It is no longer an item of the title bar.
+    expect(css).not.toContain(".cl-window__toggles:has(> .cl-agent-tab__status)");
   });
 });
 

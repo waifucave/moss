@@ -87,7 +87,7 @@ describe("the gallery", () => {
     ...archiveStories, ...shellStories,
   ];
   /** The screens of a tab (a bot's, an agent's, a coding session's), not a page of its own. */
-  const PAGES = ["screen/plugins-installed-1440", "screen/plugins-detail-1440", "screen/plugin-index-1440", "screen/plugin-index-for-panel-1440", "screen/archive-1440", "screen/archive-session-1440"];
+  const PAGES = ["screen/plugins-installed-1440", "screen/plugins-detail-1440", "screen/plugin-index-1440", "screen/plugin-index-for-panel-1440", "screen/archive-1440", "screen/archive-session-1440", "screen/tabs-canvas-1440", "screen/tabs-canvas-900"];
   const tabScreens = screenStories.filter((s) => !PAGES.includes(s.id));
 
   test("builds a page, a script and a stylesheet", () => {
@@ -108,7 +108,7 @@ describe("the gallery", () => {
   });
 
   test("every whole-window screen holds the sidebar; every tab's, the toggles, the conversation and the composer", () => {
-    expect(screenStories.length).toBe(47); // with the two 1024-wide bar-menu stories (Office with Sheets open, Creative with Files open)
+    expect(screenStories.length).toBe(65); // with the two 1024-wide bar-menu stories (Office with Sheets open, Creative with Files open)
     expect(M2_SCREENS).toHaveLength(16); // with settings-screen (the Devices page opened at the Screen row)
     expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(3);
     for (const story of screenStories) expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window .cl-sidebar`) !== null]).toEqual([story.id, true]);
@@ -180,7 +180,7 @@ describe("the gallery", () => {
       }
     }
     const kinds = (k: string) => screenStories.filter((s) => root!.querySelector(`[data-story="${s.id}"] .cl-panel-toggles[data-kind="${k}"]`)).length;
-    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 40]);
+    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 56]); // with the tab strip's screens (seven stories, two sizes: the start-page one has no toggles)
   });
 
   test("the card-under-bar screen has a waiting card with more of the transcript after it", () => {
@@ -256,11 +256,11 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
     expect([...atItem.querySelectorAll<HTMLElement>("[data-marked]")].map((el) => el.textContent)).toEqual([expect.stringContaining("Laptop")]);
   });
 
-  test("an agent's live tab: its status in the title bar, its composer", () => {
+  test("an agent's live tab: its status as one quiet line over the composer, not in the title bar", () => {
     const tab = frame("agent-tab").querySelector('.cl-window__content .cl-agent-tab[data-place="main"]')!;
-    // In main its state is in the title bar, beside the panel toggles (it takes none of the conversation's height).
-    expect(frame("agent-tab").querySelector(".cl-window__toggles .cl-agent-tab__status")?.textContent).toContain("Codex on Studio");
-    expect(tab.querySelector(".cl-agent-tab__status")).toBeNull();
+    expect(frame("agent-tab").querySelector(".cl-window__bar .cl-agent-tab__status")).toBeNull();
+    expect(tab.querySelector(".cl-bot-tab__composer .cl-agent-tab__status")?.textContent).toContain("Working");
+    expect(tab.querySelector(".cl-bot-tab__composer .cl-agent-tab__status")?.textContent).toBe("Working");
     expect(tab.querySelector(".cl-composer")).toBeTruthy();
   });
 

@@ -17,6 +17,7 @@ import { spotInfo, STOCK_KEYS } from "../catalogs/spots";
 import type { EntryProps, UiComponent } from "../api/ui-api";
 import type { PluginApi, PointEntry, Unsubscribe } from "../api/plugin-api";
 import { configureLayer, LayerRoot, type ClientModule } from "./index";
+import { esc, SIZE_SCRIPT, sealedPage } from "../sealed-look";
 import type { LayerBridge, LayerMessage, MountContext, MountInfo, SpotEntryView, SpotItem, SpotView, UserSendTarget } from "./bridge";
 import type { StringTable } from "./strings";
 
@@ -302,7 +303,9 @@ export function sealedTextOf(frame: Element): string | undefined {
   if (!src.startsWith("data:text/html")) return undefined;
   const html = decodeURIComponent(src.slice(src.indexOf(",") + 1));
   const body = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)?.[1] ?? "";
-  return body.replace(/&#(\d+);/g, (_m, n: string) => String.fromCharCode(Number(n)));
+  // The page is the app's own (`sealed-look.ts`): a field's words are in its text paragraph, a button's in its label.
+  const words = /<p class="text">([\s\S]*?)<\/p>/.exec(body)?.[1] ?? /<span class="label">([\s\S]*?)<\/span>/.exec(body)?.[1] ?? (/<[a-z]/i.test(body) ? "" : body);
+  return words.replace(/&#(\d+);/g, (_m, n: string) => String.fromCharCode(Number(n))).replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
 }
 
 /** Lets the promises a render started settle (a few rounds of the microtask queue). */
@@ -622,10 +625,19 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       note("appView", mount, [call.session, call.callId, rect]);
       return { state: "hidden" };
     },
-    sealedFrame: async (mount, cardId, element, look) => {
+    sealedFrame: async (mount, cardId, element, look, tokens) => {
       note("sealedFrame", mount, [cardId, element, look]);
-      const text = runtime.sealedText?.(cardId, element);
-      return `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><meta charset="utf-8"><body style="margin:0;font:14px system-ui">${(text ?? "").replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`)}</body>`)}`;
+      const text = runtime.sealedText?.(cardId, element) ?? "";
+      // The page the app draws (`sealed-look.ts`: its tokens, its stylesheet, the field's size script), so a test or a gallery shows a sealed frame as the app does.
+      const input = { cardId, token: "test", ...(tokens !== undefined ? { tokens } : {}) };
+      if (element.startsWith("field:")) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `<p class="text">${esc(text)}</p>`, `seal-${element.slice(6)}`, true, SIZE_SCRIPT))}`;
+      // A button: the approve or deny shape of the card's own option (the app's `buttonPage` says its size to the frame as below).
+      const option = element.slice(7);
+      const offered = runtime.approvals?.cards().find((c) => c.id === cardId)?.options.find((o) => o.id === option);
+      const kind = offered?.kind === "deny" ? "deny" : "approve";
+      const button = `<button type="button" class="seal-button${offered?.remember === "always" ? " quiet" : ""}" data-option="${esc(option)}" data-kind="${kind}" aria-label="${esc(text)}"><span class="label">${esc(text)}</span></button>\n<p class="state" data-state="waiting" role="status"></p>`;
+      const size = `(() => { const send = () => { const r = document.querySelector(".seal-button"); if (r === null) return; const q = r.getBoundingClientRect(); if (q.width <= 0 || q.height <= 0) return; try { parent.postMessage({ mossSealedSize: { width: Math.ceil(q.width), height: Math.ceil(q.height) } }, "*"); } catch (e) { /* no parent */ } }; addEventListener("DOMContentLoaded", () => { const r = document.querySelector(".seal-button"); if (r !== null) new ResizeObserver(send).observe(r); send(); }); })();`;
+      return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, button, `seal-${kind}`, true, size))}`;
     },
     onMessage(listener) { listeners.add(listener); return () => void listeners.delete(listener); },
   };
