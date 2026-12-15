@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { darwinTest } from "../../../test/helpers/darwin-only";
 import { binaryPlistString } from "../plist";
 import { bundleRelease } from "../world";
 
@@ -64,7 +65,7 @@ describe("a binary Info.plist's version, read without a child process", () => {
   });
 
   // What Apple's own tool writes: an XML plist converted with `plutil -convert binary1` (this test's child process, never the engine's).
-  test.skipIf(process.platform !== "darwin")("a plist plutil wrote in binary form reads the same as its XML", () => {
+  darwinTest("a plist plutil wrote in binary form reads the same as its XML", () => {
     const dir = mkdtempSync(join(tmpdir(), "moss-bplist-"));
     try {
       const file = join(dir, "Info.plist");
