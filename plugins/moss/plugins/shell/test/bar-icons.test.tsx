@@ -6,6 +6,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { bundledPanels } from "../gallery/bundled-icons";
 import { OwnPanelToggles } from "../client/OwnPanelToggles";
+import { parseCss } from "./css";
 import { panelIconUrl, SAFE_ASSET, setOwnRoom } from "../client/own-bar";
 import type { OwnPanel } from "../client/panel-types";
 
@@ -42,6 +43,17 @@ describe("a bundled plugin's bar button", () => {
       const label = b.getAttribute("aria-label");
       expect([label, b.querySelector(".cl-panel-toggle__image[data-own-icon]") !== null]).toEqual([label, true]);
     }
+  });
+
+  test("a drawn icon stays inside its button: a fixed 18 px box, in the flow, that takes no press", () => {
+    const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
+    const decl = (sel: string) => Object.fromEntries(parseCss(css).filter((r) => r.prelude === sel).flatMap((r) => r.declarations.map((d) => [d.property, d.value] as const)));
+    const glyph = decl(".cl-panel-toggle__image");
+    expect([glyph.width, glyph.height, glyph["pointer-events"], glyph.position]).toEqual(["18px", "18px", "none", undefined]);
+    expect(glyph.overflow).toBe("hidden");
+    const button = decl(".cl-panel-toggle");
+    expect([button.width, button.height]).toEqual(["28px", "28px"]);
+    expect(18).toBeLessThanOrEqual(28);
   });
 
   test("an icon whose file fails to load shows the stock glyph, not an empty or solid square", async () => {
