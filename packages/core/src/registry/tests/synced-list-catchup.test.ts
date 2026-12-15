@@ -12,7 +12,7 @@ import { FakeClock } from "../../contracts/fakes/clock";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { makeLinkCluster, type ClusterDevice } from "../../links/testing";
 import { pluginRegistryMethods, removeForSync } from "../../plugin-host/registry-methods";
-import { startPluginListSync, type PluginListSync } from "../../sync/plugins";
+import { PLUGIN_LIST_SCAN_MS, startPluginListSync, type PluginListSync } from "../../sync/plugins";
 import { openPluginRegistry, type OpenedRegistry } from "../open";
 import { validatePluginFolder } from "../validate";
 import type { IndexFetch } from "../indexes/client";
@@ -58,7 +58,17 @@ interface Computer {
   m: ReturnType<typeof pluginRegistryMethods>;
   sync: PluginListSync;
   logs: string[];
+  /** Set `hidden` to show this computer's stream no links (nothing is pushed or pulled), with no event either way. */
+  view: { hidden: boolean };
   stop(): void;
+}
+
+/** A computer's transport that can show its stream no links; the link itself stays up. */
+function hideable(real: ClusterDevice["transport"], view: { hidden: boolean }): Pick<ClusterDevice["transport"], "connect" | "handle" | "links" | "watch"> {
+  return {
+    connect: (peer, opts) => real.connect(peer, opts), handle: (method, fn) => real.handle(method, fn),
+    links: () => (view.hidden ? [] : real.links()), watch: (fn) => real.watch(fn),
+  };
 }
 
 /** One computer's whole life: `open` starts it (as the daemon does, the first look in the background), `stop` ends it. */
@@ -97,10 +107,11 @@ async function world(names: string[], ids: string[]) {
     if (!opened.indexes!.urls().includes(INDEX)) opened.indexes!.add(INDEX);
     await opened.indexes!.refresh();
     const logs: string[] = [];
+    const view = { hidden: false };
     let sync: PluginListSync | undefined;
     const removal = { opened, home, host: {}, indexes: opened.indexes!, updater: opened.updater!, onRemoved: (id: string) => sync?.removed(id) };
     sync = await startPluginListSync({
-      opened, home, os: "macos", self: d.id, key: d.key, name: () => name, secrets, transport: d.transport, devices: d.registry, now,
+      opened, home, os: "macos", self: d.id, key: d.key, name: () => name, secrets, transport: hideable(d.transport, view), devices: d.registry, now,
       firstScanInBackground: true, firstCatchUpMs: 3_000, firstCatchUpGraceMs: 100, ...o,
       remove: (id) => removeForSync(removal, id),
       log: (l) => void logs.push(l),
@@ -109,7 +120,7 @@ async function world(names: string[], ids: string[]) {
       opened, host: { restart: async () => {} }, home, indexes: opened.indexes!, updater: opened.updater!,
       pluginList: sync.list, computerNames: () => names, onRemoved: (id) => sync!.removed(id),
     });
-    const me: Computer = { name, d, home, opened, m, sync, logs, stop: () => { sync!.stop(); opened.close(); } };
+    const me: Computer = { name, d, home, opened, m, sync, logs, view, stop: () => { sync!.stop(); opened.close(); } };
     stops.push(() => me.stop());
     return me;
   };
@@ -252,5 +263,57 @@ describe("an empty plugin list meets the other computers first", () => {
     console.log(`row: the only other computer answered; the first reading came after ${Date.now() - t0} ms of a 20 s bound`);
     expect(Date.now() - t0).toBeLessThan(5_000);
     expect(caughtUpLine(b)).toEqual([]);
+  });
+});
+
+/** Runs `fn` with every `setInterval(…, from)` it starts made `to` ms (a stand-in for waiting out the real interval). */
+async function withIntervalsOf<T>(from: number, to: number, fn: () => Promise<T>): Promise<T> {
+  const real = globalThis.setInterval;
+  globalThis.setInterval = ((f: () => void, ms?: number, ...r: unknown[]) => real(f, ms === from ? to : ms, ...r)) as typeof setInterval;
+  try {
+    return await fn();
+  } finally {
+    globalThis.setInterval = real;
+  }
+}
+
+describe("the plugin list's own timer", () => {
+  test("a plugin-list change a linked computer missed while the link stayed up arrives at the next tick, with no link change", async () => {
+    const w = await world(["Alpha", "Beta", "Gamma"], ["luna"]);
+    const gamma = w.c.devices.get("Gamma")!.id;
+    const a = await w.open("Alpha");
+    await install(a, "luna");
+    await waitFor("luna in A's list", () => a.sync.list.read("luna") !== undefined);
+    // B is started as the daemon starts it, with no interval given: the stream's timer is the default one, run here every 100 ms.
+    const b = await withIntervalsOf(PLUGIN_LIST_SCAN_MS, 100, () => w.open("Beta"));
+    await w.link(b, a);
+    await b.sync.firstReading;
+    await waitFor("luna on B", () => b.sync.list.read("luna") !== undefined);
+    // Both computers' streams are shown no links: A's change is not pushed and B's tick has nobody to pull from.
+    a.view.hidden = true;
+    b.view.hidden = true;
+    a.sync.list.setOptedOut("luna", gamma, true);
+    await Bun.sleep(400);
+    const missed = b.sync.list.read("luna")?.optedOut === undefined;
+    b.view.hidden = false;
+    await waitFor("A's change on B at a tick", () => b.sync.list.read("luna")?.optedOut !== undefined, 5_000);
+    console.log(`row: A's change missed while the link stayed up: B lacked it before the tick=${missed}; B holds it after=${JSON.stringify(b.sync.list.read("luna")?.optedOut)}`);
+    expect(missed).toBe(true);
+    expect(canonicalJson(b.sync.list.read("luna"))).toBe(canonicalJson(a.sync.list.read("luna")));
+    expect(b.logs.filter((l) => l.includes("(busy)"))).toEqual([]);
+  });
+
+  test("without scanEveryMs the stream is given PLUGIN_LIST_SCAN_MS", async () => {
+    const w = await world(["Alpha"], []);
+    const seen: (number | undefined)[] = [];
+    const real = globalThis.setInterval;
+    globalThis.setInterval = ((fn: () => void, ms?: number, ...r: unknown[]) => (seen.push(ms), real(fn, ms, ...r))) as typeof setInterval;
+    try {
+      await w.open("Alpha");
+    } finally {
+      globalThis.setInterval = real;
+    }
+    console.log(`row: intervals started by startPluginListSync: ${JSON.stringify(seen)} (PLUGIN_LIST_SCAN_MS=${PLUGIN_LIST_SCAN_MS})`);
+    expect(seen).toContain(PLUGIN_LIST_SCAN_MS);
   });
 });
