@@ -19,9 +19,9 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "all: every job. acceptance: only the acceptance run (and the names and layout checks), to run it again alone. acceptance-linux: only the Linux acceptance (lane LX), which no other choice but `all` and `acceptance` runs. acceptance-windows: only the Windows acceptance (lane WA), likewise. computers-windows: only the `computers` unit with both engines on one Windows runner (lane XC, owed item 7), likewise. win-peer-probe: only the Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0), likewise. preview-device: only the device preview plugin against the real tool (its OK card and the engine's fetch of baguette), one macOS job on macos-26; a change to plugins/preview or the plugin host's outside code starts it in a scoped run too"
+        description: "all: every job. acceptance: only the acceptance run (and the names and layout checks), to run it again alone. acceptance-linux: only the Linux acceptance (lane LX), which no other choice but `all` and `acceptance` runs. acceptance-windows: only the Windows acceptance (lane WA), likewise. computers-windows: only the `computers` unit with both engines on one Windows runner (lane XC, owed item 7), likewise. win-peer-probe: only the Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0), likewise. preview-device: only the device preview plugin against the real tool (its OK card and the engine's fetch of baguette), one macOS job on macos-26; a change to plugins/preview or the plugin host's outside code starts it in a scoped run too. transfer-speed: only the file copy's speed table (`tree.copy` of a 1 GiB file over the real link against the raw stream, both ways, on a fast link and, on Linux, one shaped to 100 Mbit/s with a 20 ms round trip); it measures and gates nothing"
         type: choice
-        options: [all, acceptance, acceptance-linux, acceptance-windows, computers-windows, win-peer-probe, preview-device]
+        options: [all, acceptance, acceptance-linux, acceptance-windows, computers-windows, win-peer-probe, preview-device, transfer-speed]
         default: all
       units:
         description: "with only=acceptance or acceptance-linux: just these acceptance units (comma list, e.g. surface-copy-host,browser-host); empty runs every unit. With scope=own: these units run too"
@@ -189,7 +189,10 @@ jobs:
             # A push to an integration branch runs the tip checks only; the full run is the queue's and the twice-a-day one's.
             push) bun scripts/ci-changes.ts --tip --why "a push to an integration branch" ;;
             # A manual run of the acceptance alone: no change, so no area but the acceptance run (every unit of it).
-            *) if [ "$ONLY" = preview-device ]; then
+            *) if [ "$ONLY" = transfer-speed ]; then
+                 # The transfer speed table is a job of its own (`transfer-speed`): no area, no acceptance unit.
+                 bun scripts/ci-changes.ts --only-none --why "a manual run of only: $ONLY"
+               elif [ "$ONLY" = preview-device ]; then
                  bun scripts/ci-changes.ts --only-area previewdevice --why "a manual run of only: $ONLY"
                elif [ "$ONLY" = acceptance ] || [ "$ONLY" = acceptance-linux ] || [ "$ONLY" = acceptance-windows ] || [ "$ONLY" = computers-windows ] || [ "$ONLY" = win-peer-probe ]; then
                  bun scripts/ci-changes.ts --only-acceptance --why "a manual run of only: $ONLY"
@@ -2722,6 +2725,77 @@ jobs:
         run: |
           echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
           { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
+
+  # The file copy's speed (packages/core/src/links/tests/link-speed.test.ts, "transfer_files speed"): a 1 GiB file copied with `tree.copy` between two real
+  # computer nodes over the real link (the destination's `tree.receive` pulling through the source's `tree.send` stream), against the raw stream of the same
+  # link in the same direction, both ways, with the disk alone and a control message's delay above idle while it moves. Printed as `TRANSFER-SPEED …` lines
+  # in the job's log, never judged. Linux also runs it on loopback shaped to 100 Mbit/s with a 20 ms round trip (tc netem); macOS runs the fast link only
+  # (loopback cannot be shaped there without a system change a runner should not get), and Windows is not run. A manual run only (`only=transfer-speed`), in no gate.
+  transfer-speed:
+    name: transfer speed · ${{ matrix.os }}
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'transfer-speed'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            runner: ubuntu-24.04
+          - os: macos
+            runner: macos-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      MOSS_PINNED_BUN: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: native/link -> target
+
+      - name: Build moss-link
+        run: cargo build --release --locked --manifest-path native/link/Cargo.toml
+
+      - name: The fast link
+        working-directory: packages/core
+        env:
+          MOSS_TRANSFER_SPEED: "1"
+          MOSS_SPEED_LABEL: fast
+        run: bun test src/links/tests/link-speed.test.ts -t "transfer_files speed"
+
+      # Loopback shaped as a 100 Mbit/s line with a 20 ms round trip (10 ms each way). A kernel with no netem module says so, and the row is not measured.
+      - name: The shaped link (100 Mbit/s, 20 ms round trip)
+        if: matrix.os == 'linux'
+        working-directory: packages/core
+        env:
+          MOSS_TRANSFER_SPEED: "1"
+          MOSS_SPEED_LABEL: "shaped 100 Mbit/s, 20 ms round trip"
+        run: |
+          sudo modprobe sch_netem || true
+          if sudo tc qdisc add dev lo root netem delay 10ms rate 100mbit; then
+            sudo tc qdisc show dev lo
+            bun test src/links/tests/link-speed.test.ts -t "transfer_files speed" || status=$?
+            sudo tc qdisc del dev lo root || true
+            exit "${status:-0}"
+          else
+            echo "TRANSFER-SPEED shaped link NOT MEASURED: this runner's kernel does not give tc netem on loopback"
+          fi
 
   # The device preview plugin against the REAL tool (the `preview-device` unit, scripts/acceptance/preview-device-step.ts): the plugin installs behind its
   # OK card, whose text is read against its manifest, and the panel's own "Get the tool" makes the engine fetch baguette from its pinned address, check
