@@ -465,74 +465,6 @@ export function ConversationView(props: ConversationViewProps) {
     setShowJump(false);
   };
 
-  // The stack of waiting cards shares its room like this: a card that fits within an equal share of the room keeps its whole height (it is
-  // marked `data-fits` and does not shrink), and what it leaves goes to the longer cards, which cap and scroll their words. Read again when the
-  // view or what a card holds changes size (a sealed frame sizing itself as it loads).
-  const stackRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const stack = stackRef.current;
-    const scroller = viewport.current;
-    if (!stack || !scroller) return;
-    const share = () => {
-      const units = Array.from(stack.children) as HTMLElement[];
-      const cs = getComputedStyle(stack);
-      // The stack's largest height as pixels: where the style comes back as the formula (it names the view's own height), a probe of that height is measured.
-      let max = Number.parseFloat(cs.maxHeight);
-      if (!Number.isFinite(max) && cs.maxHeight !== "" && cs.maxHeight !== "none") {
-        const probe = document.createElement("div");
-        probe.style.cssText = `position:absolute;visibility:hidden;pointer-events:none;width:0;height:${cs.maxHeight}`;
-        scroller.append(probe);
-        max = probe.getBoundingClientRect().height;
-        probe.remove();
-      }
-      const gap = Number.parseFloat(cs.rowGap) || 0;
-      const natural = units.map((u) => {
-        const body = u.querySelector<HTMLElement>(".cl-conv-approval__body");
-        return u.offsetHeight + (body ? Math.max(0, body.scrollHeight - body.clientHeight) : 0);
-      });
-      let fits = new Set<number>();
-      if (Number.isFinite(max) && max > 0) {
-        let room = max - (Number.parseFloat(cs.borderTopWidth) || 0) - gap * Math.max(0, units.length - 1);
-        let open = units.map((_, i) => i);
-        for (;;) {
-          const each = room / Math.max(1, open.length);
-          const fit = open.filter((i) => natural[i]! <= each + 0.5);
-          if (fit.length === 0 || fit.length === open.length) {
-            if (fit.length === open.length) fits = new Set(units.map((_, i) => i));
-            else fits = new Set(units.map((_, i) => i).filter((i) => !open.includes(i)));
-            break;
-          }
-          room -= fit.reduce((sum, i) => sum + natural[i]!, 0);
-          open = open.filter((i) => !fit.includes(i));
-        }
-      } else fits = new Set(units.map((_, i) => i));
-      // Each card's floor: its natural height with its words cut down to two lines, while the floors of all the cards fit the room; in a window too
-      // short for that, the words give up everything but their box's edge, so every title row and every button stays in the view (the stack scrolls
-      // as a whole only when even that does not fit).
-      const lineOf = (body: HTMLElement) => {
-        const bs = getComputedStyle(body);
-        return Number.parseFloat(bs.lineHeight) || (Number.parseFloat(bs.fontSize) || 14) * 1.38;
-      };
-      const floorWith = (i: number, lines: number) => {
-        const body = units[i]!.querySelector<HTMLElement>(".cl-conv-approval__body");
-        if (!body) return natural[i]!;
-        return Math.ceil(natural[i]! - Math.max(0, body.scrollHeight - lines * lineOf(body)));
-      };
-      const roomAll = Number.isFinite(max) && max > 0 ? max - (Number.parseFloat(cs.borderTopWidth) || 0) - gap * Math.max(0, units.length - 1) : Number.POSITIVE_INFINITY;
-      const twoLines = units.reduce((sum, _, i) => sum + floorWith(i, 2), 0) <= roomAll;
-      units.forEach((u, i) => {
-        if (fits.has(i)) u.setAttribute("data-fits", "");
-        else u.removeAttribute("data-fits");
-        u.style.minHeight = `${floorWith(i, twoLines ? 2 : 0)}px`;
-      });
-    };
-    share();
-    if (typeof ResizeObserver === "undefined") return;
-    const watcher = new ResizeObserver(share);
-    watcher.observe(scroller);
-    for (const body of Array.from(stack.querySelectorAll(".cl-conv-approval__body"))) for (const child of Array.from(body.children)) watcher.observe(child);
-    return () => watcher.disconnect();
-  }, [pendingKey]);
   const status = workingText(turn, bot.name, units[units.length - 1]);
   const renderRow = (unit: Exclude<Unit, { type: "day" }>) => (
     <Row
@@ -569,7 +501,7 @@ export function ConversationView(props: ConversationViewProps) {
             its own line about the wait ("Waiting to run a command"). The stack is as tall as its cards, up to the room; past that each
             card gives up its share by scrolling its words (title and buttons stay). */}
         {stacked.length > 0 && (
-          <div className="cl-conv__stack" data-count={stacked.length} ref={stackRef}>
+          <div className="cl-conv__stack" data-count={stacked.length}>
             {stacked.map(renderRow)}
           </div>
         )}

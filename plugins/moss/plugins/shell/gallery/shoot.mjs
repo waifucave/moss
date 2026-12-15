@@ -164,25 +164,6 @@ async function checkLayers(page, id) {
     // With two or more waiting cards, at the end of the transcript and at its start: every card's title row and every button is inside the view,
     // and what lies at the centre of each is that card's own (a title row, a button frame), never another card.
     if (units.length > 1) {
-      // A card whose natural height is within an equal share of the stack's room is not capped: its words fit whole and carry no mark.
-      const stack = units[0].closest(".cl-conv__stack");
-      const scs = getComputedStyle(stack);
-      let stackMax = Number.parseFloat(scs.maxHeight);
-      if (!Number.isFinite(stackMax)) {
-        const probe = document.createElement("div");
-        probe.style.cssText = `position:absolute;visibility:hidden;pointer-events:none;width:0;height:${scs.maxHeight}`;
-        viewport.append(probe);
-        stackMax = probe.getBoundingClientRect().height;
-        probe.remove();
-      }
-      const room = stackMax - (Number.parseFloat(scs.borderTopWidth) || 0) - (Number.parseFloat(scs.rowGap) || 0) * (units.length - 1);
-      const equal = room / units.length;
-      for (const [n, unit] of units.entries()) {
-        const body = unit.querySelector(".cl-conv-approval__body");
-        const nat = unit.offsetHeight + (body ? Math.max(0, body.scrollHeight - body.clientHeight) : 0);
-        if (nat <= equal - 1 && body && (body.hasAttribute("data-more") || body.scrollHeight > body.clientHeight + 1)) failures.push(`card ${n + 1} is ${nat.toFixed(1)} px, within an equal share (${equal.toFixed(1)} px) of the stack, but its words are capped`);
-        if (body && body.clientHeight < 0.9 * 2 * Number.parseFloat(getComputedStyle(body).lineHeight || "0") && body.scrollHeight > body.clientHeight + 1) failures.push(`card ${n + 1}'s words box is under two lines (${body.clientHeight.toFixed(1)} px)`);
-      }
       const max = viewport.scrollHeight - viewport.clientHeight;
       for (const at of [max, 0]) {
         viewport.scrollTop = at;
