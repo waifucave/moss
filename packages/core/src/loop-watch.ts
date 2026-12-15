@@ -15,6 +15,10 @@
 // ring. A gap whose named steps don't account for it gets one more line: the points passed in it, in order, and the longest
 // stretch between two of them (or between the tick before and the first, or the last and the late tick), so the part of
 // the code the loop was held in is bracketed even where no step there is named. Print only: nothing waits on it.
+// The run's records, in one line ("[loop] the longest block so far: …"): the longest block and what was in it, the most time
+// one block had that no named step accounts for, and the longest named step. Said from the tick when a record of a second or
+// more grows, with an interval totals line when one changed since it was said, and at the watch's stop ("in this run"), so an
+// engine ended hard still leaves its last records; the acceptance verdict reads the last one (scripts/ci/acceptance-unit.ts).
 
 const TICK_MS = 250;
 const SAY_MS = 1_000;
@@ -71,6 +75,8 @@ export interface LoopWatch {
   stopSummary(): void;
   /** Says the start's named steps of 200 ms or more, once (the first call; later calls and the 60 s tick say nothing more). */
   startSummary(): void;
+  /** Says the run's records in one line: the longest block, the most a block had with no named step, the longest named step (the watch's stop). */
+  sayRecords(): void;
   /** One tick: says a line when this call came more than a second after it was due. */
   tick(): void;
   /** Starts the clock again from now (the first tick of a timer started late); a new start's summary is armed again. */
@@ -155,6 +161,30 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
     const more = inIt.length > POINTS_SAID ? `${inIt.length - POINTS_SAID} earlier, then ` : "";
     return `[loop] points passed in it: ${more}${listed.join(", ")}; the longest stretch ${seconds(b.at - a.at)}, from ${a.name} to ${b.name}${beforeText}`;
   };
+  // The run's records (since the watch's start): the longest block and what was in it, the most one block had with no named
+  // step, the longest named step. `recordsChanged` says one changed since the records line was last said.
+  let longestBlock = { ms: 0, what: "" };
+  let mostUnnamed = 0;
+  let longestStep = { ms: 0, name: "" };
+  let recordsChanged = false;
+  /** A named step of a second or more set the record since the last tick. */
+  let stepGrew = false;
+  /** What a block from `from` to `to` held: its longest named step, or where the code was by the points. */
+  const whatWasIn = (from: number, to: number): string => {
+    const sync = spans.filter((s) => !s.async && s.to > from && s.from < to).sort((a, b) => (b.to - b.from) - (a.to - a.from));
+    if (sync.length > 0) return `its longest named step ${sync[0]!.name} ${seconds(sync[0]!.to - sync[0]!.from)}`;
+    const inIt = points.filter((p) => p.at > from && p.at <= to);
+    const before = [...points].reverse().find((p) => p.at <= from);
+    if (inIt.length > 0) return `no named step; points passed in it: ${inIt.slice(-3).map((p) => p.name).join(", ")}`;
+    if (before !== undefined) return `no named step; the last point before it: ${before.name} (${seconds(from - before.at)} before it)`;
+    return "no named step, no point passed before it";
+  };
+  const recordsLine = (when: string): string =>
+    `[loop] the longest block ${when}: ${longestBlock.ms === 0 ? "none" : `${seconds(longestBlock.ms)}, ${longestBlock.what}`}; the most a block had with no named step: ${seconds(mostUnnamed)}; the longest named step: ${longestStep.ms === 0 ? "none" : `${seconds(longestStep.ms)} (${longestStep.name})`}`;
+  const sayRecords = (): void => {
+    recordsChanged = false;
+    say(recordsLine("in this run"));
+  };
   let summarised = false;
   let lastAt = now();
   let lastCpu = cpu();
@@ -186,6 +216,7 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
         const cpu1 = cpu();
         tally(name, to - from, cpu1 - cpu0);
         note(name, from, to, cpu0, cpu1, false);
+        if (to - from > longestStep.ms) { longestStep = { ms: to - from, name }; recordsChanged = true; stepGrew ||= to - from >= SAY_MS; }
         if (to - from >= SAY_MS) say(`[loop] ${name} held this engine's event loop for ${seconds(to - from)}`);
       }
     },
@@ -210,10 +241,31 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
     point,
     stopSummary,
     startSummary,
+    sayRecords,
     tick() {
       const at = now();
       const late = at - lastAt - TICK_MS;
       const total = cpu();
+      // The union of the named steps' time in the gap (a step nested in another counts once).
+      let namedMs = 0;
+      if (late >= NOTE_MS) {
+        let reach = lastAt;
+        for (const s of spans.filter((x) => !x.async && x.to > lastAt && x.from < at).sort((a, b) => a.from - b.from)) {
+          const from = Math.max(s.from, reach), to = Math.min(s.to, at);
+          if (to > from) { namedMs += to - from; reach = to; }
+        }
+      }
+      let recordGrew = false;
+      if (late > longestBlock.ms) {
+        longestBlock = { ms: late, what: whatWasIn(lastAt, at) };
+        recordsChanged = true;
+        recordGrew ||= late >= SAY_MS;
+      }
+      if (late - namedMs > mostUnnamed) {
+        mostUnnamed = late - namedMs;
+        recordsChanged = true;
+        recordGrew ||= mostUnnamed >= SAY_MS;
+      }
       if (late >= SAY_MS) {
         const within = spans.filter((s) => s.to > lastAt && s.from < at);
         const line = (s: Span) => `${s.name} ${seconds(s.to - s.from)} (${used(s.cpu)})`;
@@ -228,17 +280,12 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
         ].join("; ");
         say(`[loop] the event loop was blocked ${seconds(late)}; this process used ${seconds(Math.max(0, total - lastCpu))} of CPU in the time; ${named}`);
         // A second or more the named steps don't account for: where the code was, by the points passed.
-        // The union of the named steps' time in the gap (a step nested in another counts once).
-        let namedMs = 0, reach = lastAt;
-        for (const s of within.filter((x) => !x.async).sort((a, b) => a.from - b.from)) {
-          const from = Math.max(s.from, reach), to = Math.min(s.to, at);
-          if (to > from) { namedMs += to - from; reach = to; }
-        }
         if (late - namedMs >= SAY_MS) {
           const line = pointsLine(lastAt, at);
           if (line !== undefined) say(line);
         }
       }
+      if (recordGrew || stepGrew) { recordsChanged = false; stepGrew = false; say(recordsLine("so far")); }
       lastAt = at;
       lastCpu = total;
       if (at - lastTotalsAt >= (totalsLines < TOTALS_EARLY_LINES ? TOTALS_EVERY_MS : TOTALS_LATE_EVERY_MS)) {
@@ -248,6 +295,7 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
           totalsLines++;
           sayTotals(`since the last totals line (${seconds(window)})`);
         }
+        if (recordsChanged) { recordsChanged = false; say(recordsLine("so far")); }
       }
       if (!summarised && at - startedAt >= SUMMARY_AFTER_MS) startSummary();
     },
@@ -259,6 +307,11 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
       totalsLines = 0;
       summarised = false;
       begun = [];
+      longestBlock = { ms: 0, what: "" };
+      mostUnnamed = 0;
+      longestStep = { ms: 0, name: "" };
+      recordsChanged = false;
+      stepGrew = false;
     },
   };
 }
@@ -298,6 +351,7 @@ export function startLoopWatch(): () => void {
     clearInterval(mine);
     timer = undefined;
     shared.stopSummary();
+    shared.sayRecords();
   };
 }
 

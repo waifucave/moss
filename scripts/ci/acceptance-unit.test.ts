@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { units } from "../acceptance/shards";
 import { MEASURED_ON_MAC_ONLY } from "../acceptance/measured";
 import { NOT_ON_MAC, NOT_ON_MAC_ROWS } from "../acceptance/not-on-linux";
-import { ENDED_BY_RELAY, ENDED_FROM_OUTSIDE, endedInStep, journalTable, judge, parseRows, pressTimings } from "./acceptance-unit";
+import { ENDED_BY_RELAY, ENDED_FROM_OUTSIDE, NAMED_BLOCK_CEILING_S, endedInStep, engineBlocks, journalTable, judge, parseRows, pressTimings } from "./acceptance-unit";
 import { ON_GITHUB } from "./acceptance-units";
 
 const TABLE = `
@@ -164,5 +164,35 @@ describe("the acceptance unit's verdict", () => {
     expect(said).toContain('"press again" words 2;');
     expect(said).toContain("landed first try 2; presses landed on a retry 3");
     expect(pressTimings([], "")).toContain("no fresh report logged");
+  });
+
+  test("each engine's longest main-thread block is said from its last records line; a block with over 5 s no named step fails", () => {
+    const rec = (when: string, longest: string, unnamed: number, step: string) => `2026-12-15T12:00:00Z [loop] the longest block ${when}: ${longest}; the most a block had with no named step: ${unnamed.toFixed(1)} s; the longest named step: ${step}`;
+    const logs = [
+      { file: "daemon-1.log", text: [rec("so far", "1.2 s, its longest named step look 1.0 s", 0.2, "1.0 s (look)"), rec("in this run", "2.0 s, its longest named step look 1.8 s", 0.2, "1.8 s (look)")].join("\n") },
+      { file: "own/daemon-beta.log", text: rec("so far", "40.3 s, no named step; the last point before it: live folders: end asked (0.2 s before it)", 40.3, "none") },
+      { file: "daemon-old.log", text: "an older engine's log" },
+      { file: "app.log", text: rec("so far", "99.0 s, no named step", 99, "none") },
+    ];
+    const b = engineBlocks(logs);
+    expect(b.lines).toEqual([
+      "the longest main-thread block of the run's engines: 40.3 s, no named step; the last point before it: live folders: end asked (0.2 s before it) (own/daemon-beta.log); the goal is 1 s",
+      "daemon-1.log: the longest block 2.0 s, its longest named step look 1.8 s; the most a block had with no named step 0.2 s; the longest named step 1.8 s (look)",
+      "own/daemon-beta.log: the longest block 40.3 s, no named step; the last point before it: live folders: end asked (0.2 s before it); the most a block had with no named step 40.3 s; the longest named step none",
+      "daemon-old.log: no records line (an engine that predates it, or one ended before it said one)",
+    ]);
+    expect(b.problems).toHaveLength(1);
+    expect(b.problems[0]).toStartWith("own/daemon-beta.log: the engine's main thread was held 40.3 s with no named step");
+    const v = judge({ exit: 0, table: TABLE, progress: OK_PROGRESS, logs });
+    expect(v.ok).toBe(false);
+    expect(v.blocks).toEqual(b.lines);
+  });
+
+  test("a named step over the ceiling fails; one under it and an unnamed 5 s pass", () => {
+    const line = (step: number, unnamed: number) => `[loop] the longest block in this run: ${step.toFixed(1)} s, its longest named step walk ${step.toFixed(1)} s; the most a block had with no named step: ${unnamed.toFixed(1)} s; the longest named step: ${step.toFixed(1)} s (walk)`;
+    expect(engineBlocks([{ file: "daemon-1.log", text: line(NAMED_BLOCK_CEILING_S, 5) }]).problems).toEqual([]);
+    const over = engineBlocks([{ file: "daemon-1.log", text: line(NAMED_BLOCK_CEILING_S + 0.5, 0) }]).problems;
+    expect(over).toHaveLength(1);
+    expect(over[0]).toContain(`the named step "walk" held the engine's main thread ${(NAMED_BLOCK_CEILING_S + 0.5).toFixed(1)} s, over the ceiling`);
   });
 });
