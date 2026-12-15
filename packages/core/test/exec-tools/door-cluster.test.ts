@@ -3,32 +3,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { RUN_AS_USER } from "../../src/fence/spawn";
 import { NO_HOOKS } from "../../src/runtime-sdk/turn-loop/hooks";
 import { TreeDoor, type DoorHost, type DoorTreeDeps } from "../../src/tree/door";
 import { TreeRouter } from "../../src/tree/route";
-import type { ToolExecutor } from "../../src/tree/service";
 import { createMossExecTools } from "../../src/exec-tools";
 import { Cluster, until, type TestComputer } from "../tree/cluster-support";
+import { stdinExecutor } from "./stdin-executor";
 
 const posix = process.platform !== "win32";
 const test_ = posix ? test : test.skip;
-
-function executor(seen: { aborted: string[] }): ToolExecutor {
-  return {
-    async run(_tool, input, ctx) {
-      const { command } = input as { command: string };
-      const r = await RUN_AS_USER.run({
-        command, cwd: ctx.cwd, env: { PATH: process.env.PATH ?? "" }, timeoutMs: 60_000, signal: ctx.signal, who: { caller: ctx.as },
-        ...(ctx.stdin === undefined ? {} : { stdinPort: ctx.stdin }),
-        onOutput: (t, s) => ctx.output(t, s),
-      });
-      if (ctx.signal.aborted) seen.aborted.push(ctx.callId);
-      if (r.kind === "refused") return { output: { error: "refused", message: r.reason }, isError: true };
-      return { output: { stdout: r.stdout, stderr: r.stderr, code: r.kind === "exited" ? r.code : null, aborted: ctx.signal.aborted }, isError: false };
-    },
-  };
-}
 
 let cluster: Cluster;
 afterEach(() => cluster?.close());
@@ -37,7 +20,7 @@ async function setup() {
   const seen = { aborted: [] as string[] };
   cluster = new Cluster();
   const studio = await cluster.add("Studio");
-  const laptop = await cluster.add("Laptop1", { executor: () => executor(seen) });
+  const laptop = await cluster.add("Laptop1", { executor: () => stdinExecutor(seen) });
   for (const n of ["Studio", "Laptop1"]) await cluster.get(n).node.registry.setLevel(n, "automatic", { via: "terminal" });
   await cluster.join();
   mkdirSync(join(laptop.home, "proj"), { recursive: true });

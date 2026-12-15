@@ -30,6 +30,7 @@ import { anthropicFake, startFake } from "@waifucave/clover-provider-conformance
 import type { AgentBackend, AgentQuirks } from "../../contracts/agent-backend";
 import type { MossExecTools } from "../../contracts/exec-tools";
 import { createMossExecTools } from "../../exec-tools";
+import { stdinExecutor } from "../../../test/exec-tools/stdin-executor";
 import { hostOs } from "../../tree/names";
 import { Cluster, until, type TestComputer } from "../../../test/tree/cluster-support";
 import { AcpAgentBackend } from "../backend";
@@ -65,7 +66,8 @@ afterEach(async () => { cluster?.close(); cluster = undefined; await world?.clos
 async function computers() {
   cluster = new Cluster();
   const studio = await cluster.add("Studio");
-  const beta = await cluster.add("Beta");
+  // Beta's holder keeps a command's input for `tool.input` (the test shell ignores it: a command that waits for a line would read the end of its input).
+  const beta = await cluster.add("Beta", { executor: () => stdinExecutor() });
   await cluster.join();
   for (const c of [studio, beta]) await c.node.registry.setLevel(c.name, "automatic", { via: "terminal" });
   await until(() => studio.node.registry.get("Beta")?.level === "automatic", 5000, "Beta's level on Studio");
@@ -335,8 +337,9 @@ function judge(f: { harness: string; studio: TestComputer; beta: TestComputer; c
   if (f.exec) {
     // (a) the read-back and the continued command ran on Beta: their text is Beta's file and Beta's answer
     const text = (c: Call | undefined) => c?.output ?? "";
-    const read = f.calls.find((c) => named(c, "exec_command") && /moss_|mcp[_.]/.test(c.title) && /patched\.txt/.test(c.rawInput));
-    if (read === undefined || !text(read).includes("patched on Beta") || !text(read).includes("Beta")) problems.push(`(a) E1d: the read-back on Beta isn't the file apply_patch wrote there (output ${JSON.stringify(text(read).slice(0, 200))})`);
+    // The first of our exec_command calls is the read-back (a harness may stream a call's input, so its raw input is not read here).
+    const read = f.calls.find((c) => named(c, "exec_command") && /moss_|mcp[_.]/.test(c.title));
+    if (read === undefined || !text(read).includes("patched on Beta") || !text(read).includes("Beta")) problems.push(`(a) E1d: the read-back on Beta isn't the file apply_patch wrote there (output ${JSON.stringify(text(read).slice(0, 200))}, status ${read?.status}, calls: ${f.calls.map((c) => `${c.title}/${c.status}`).join(" ")})`);
     const stdin = f.calls.find((c) => named(c, "write_stdin") && /moss_|mcp[_.]/.test(c.title));
     if (stdin === undefined) problems.push("(b) E1d: no call of write_stdin was recorded");
     else if (!text(stdin).includes("got:hello") || !text(stdin).includes("Beta")) problems.push(`(a) E1d: write_stdin's answer isn't the command's on Beta (output ${JSON.stringify(text(stdin).slice(0, 200))})`);
