@@ -7,7 +7,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.Density
@@ -79,17 +78,57 @@ class LastAnswerVisibleTest {
     @Test fun aCodingSessionsLastAnswerIsClearOfTheComposerAtTheLargestText() =
         check({ ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == "c2" }) }, 2f)
 
-    /** The app as a person meets it: the tab bar appears after the sessions load, taking height from the conversation that was already placed at its end. */
-    @Test fun aCodingSessionsLastAnswerStaysClearOfTheComposerWhenTheTabBarAppearsAfterItWasPlaced() {
-        val start = FakeLaunch.of(Screen.session, scenario = Scenario.tabBar).still()
-        compose.setContent {
-            val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) { MossCodeApp(start.client(), start.launch, false) }
-        }
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("bar-item-c1").fetchSemanticsNodes().isNotEmpty() }
-        finish(2f)
-    }
-
     @Test fun aBotsLastAnswerIsClearOfTheComposerAtTheLargestText() =
         check({ ConversationModel.Source.OfBot(SampleData.bots[0]) }, 2f)
+}
+
+/**
+ * The real thing, in the picture's own harness (`Themed`: the phone's configuration and density at the text scale, a phone of
+ * 412 by 915 dp, the sample computer of `code-35-bar-four-largest`): at the largest text the last answer's bottom edge is at or
+ * above the composer's top edge, and the composer's top is above the bar's. The measured edges are printed (in pixels).
+ */
+@RunWith(org.robolectric.ParameterizedRobolectricTestRunner::class)
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
+class LargestTextLayoutTest(private val dark: Boolean) {
+    companion object {
+        @JvmStatic
+        @org.robolectric.ParameterizedRobolectricTestRunner.Parameters(name = "{index}")
+        fun modes(): List<Array<Any>> = listOf(arrayOf<Any>(false), arrayOf<Any>(true))
+    }
+
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun edges(): Triple<Float, Float, Float> {
+        val list = compose.onNodeWithTag("conversation-list").fetchSemanticsNode()
+        val lastBottom = list.children.maxByOrNull { it.boundsInRoot.bottom }!!.boundsInRoot.bottom
+        val composerTop = compose.onNodeWithTag("composer-area").fetchSemanticsNode().boundsInRoot.top
+        val barTop = compose.onNodeWithTag("tab-bar").fetchSemanticsNode().boundsInRoot.top
+        return Triple(lastBottom, composerTop, barTop)
+    }
+
+    @Test fun theLastAnswerIsClearOfTheComposerAndTheComposerOfTheBarAtTheLargestText() {
+        val picture = PICTURES.first { it.name == "code-35-bar-four-largest" }
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        compose.setContent {
+            CompositionLocalProvider(androidx.activity.compose.LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, picture.fontScale) {
+                    val client = androidx.compose.runtime.remember { picture.launch.client() }
+                    MossCodeApp(client, picture.launch.launch, dark)
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        var (last, composer, bar) = edges()
+        println("LARGEST-TEXT where it opens (dark=$dark): last item bottom ${last.toInt()} px, composer top ${composer.toInt()} px, bar top ${bar.toInt()} px")
+        assertTrue("where it opens: last item bottom $last, composer top $composer, bar top $bar", last <= composer + 1f && composer <= bar)
+        val rows = compose.onNodeWithTag("conversation-list").fetchSemanticsNode().config.getOrNull(SemanticsProperties.CollectionInfo)!!.rowCount
+        compose.onNodeWithTag("conversation-list").performScrollToIndex(rows - 1)
+        compose.waitForIdle()
+        val e = edges(); last = e.first; composer = e.second; bar = e.third
+        println("LARGEST-TEXT scrolled to the end (dark=$dark): last item bottom ${last.toInt()} px, composer top ${composer.toInt()} px, bar top ${bar.toInt()} px")
+        assertTrue("scrolled to the end: last item bottom $last, composer top $composer, bar top $bar", last <= composer + 1f && composer <= bar)
+    }
 }
