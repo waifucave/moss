@@ -66,6 +66,34 @@ function joinReal(os: Os | undefined, root: string, rest: string): string {
   return `${root.replace(/\/+$/, "")}/${rest}`;
 }
 
+/** The real path `disk/<Computer>/<rest>` means on a computer of `os`: `/<rest>` there, or `<drive>:\\<rest>` on Windows (the
+ *  first part is the drive letter); undefined for one that can't be (a Windows rest with no drive letter). */
+export function diskReal(os: Os | undefined, rest: string): string | undefined {
+  const parts = rest === "" ? [] : rest.split("/");
+  if (os === "windows") {
+    const [drive, ...below] = parts;
+    if (drive === undefined || !/^[A-Za-z]$/.test(drive)) return undefined;
+    return `${drive.toUpperCase()}:\\${below.join("\\")}`;
+  }
+  return `/${parts.join("/")}`;
+}
+
+/** An absolute real path on a computer as its `disk/<Computer>/…` tree path: `/etc/hosts` is `disk/Beta/etc/hosts`; Windows'
+ *  `C:\Users\x` is `disk/Beta/C/Users/x`. Null for a path that isn't absolute, a UNC path, or one with a `.`, `..` or empty part. */
+export function toDiskTreePath(name: string, os: Os | undefined, realPath: string): string | null {
+  let parts: string[];
+  if (os === "windows") {
+    const m = /^([A-Za-z]):[\\/]?(.*)$/.exec(realPath);
+    if (m === null) return null;
+    parts = [m[1]!.toUpperCase(), ...(m[2] === "" ? [] : m[2]!.replace(/[\\/]+$/, "").split(/[\\/]/))];
+  } else {
+    if (!realPath.startsWith("/")) return null;
+    parts = realPath.replace(/\/+$/, "").split("/").slice(1);
+  }
+  if (parts.some((p) => p === "" || p === "." || p === "..")) return null;
+  return parts.length === 0 ? `disk/${name}` : `disk/${name}/${parts.join("/")}`;
+}
+
 export class CoreTree implements Tree {
   readonly #o: CoreTreeOptions;
 
@@ -77,6 +105,13 @@ export class CoreTree implements Tree {
   resolve(path: string, as?: Caller): TreeLocation {
     const parts = splitTreePath(path);
     if (!parts) throw new ContractError("invalid", `${path} isn't in the folder tree (home/<Computer>/… or bots/<bot>/…)`);
+    if (parts.area === "disk") {
+      const c = this.#o.directory.get(parts.name);
+      if (!c) throw new ContractError("not_found", `no computer ${parts.name}`);
+      const real = diskReal(c.os, parts.rest);
+      if (real === undefined) throw new ContractError("invalid", `${path} isn't a path on ${c.name}'s disk (disk/${c.name}/… then, on Windows, the drive letter first)`);
+      return { computer: c.name, path: real, area: "disk" };
+    }
     if (parts.area === "home" && parts.name === MEMORY_FOLDER) {
       const bot = as ? memoryBotOf(as) : undefined;
       const c = this.#o.directory.get(this.#o.directory.self());
@@ -104,6 +139,12 @@ export class CoreTree implements Tree {
     if (c.home === undefined) throw new ContractError("computer_offline", `${c.name} hasn't said where its home folder is yet`, { computer: c.name });
     const root = c.botsRoot ?? joinReal(c.os, c.home, ".moss/bots");
     return { computer: c.name, path: joinReal(c.os, root, parts.rest === "" ? pluginIdToSegment(bot) : `${pluginIdToSegment(bot)}/${parts.rest}`), area: "bot", bot };
+  }
+
+  toDiskPath(computer: string, realPath: string): string | null {
+    const c = this.#o.directory.get(computer);
+    if (c === undefined) return null;
+    return toDiskTreePath(c.name, c.os, realPath);
   }
 
   toTreePath(computer: string, realPath: string): string | null {

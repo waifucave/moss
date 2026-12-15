@@ -2358,7 +2358,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "noFollow": {
             "type": "boolean"
@@ -2381,7 +2381,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 4096,
-                    "pattern": "^(home|bots)(\\/|$)"
+                    "pattern": "^(home|bots|disk)(\\/|$)"
                   },
                   "type": {
                     "type": "string",
@@ -2948,7 +2948,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "offset": {
             "type": "integer",
@@ -3532,7 +3532,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "data": {
             "oneOf": [
@@ -4114,7 +4114,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           }
         },
         "required": [
@@ -4134,7 +4134,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 4096,
-                  "pattern": "^(home|bots)(\\/|$)"
+                  "pattern": "^(home|bots|disk)(\\/|$)"
                 },
                 "type": {
                   "type": "string",
@@ -4697,7 +4697,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "recursive": {
             "type": "boolean"
@@ -5246,13 +5246,13 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "to": {
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "replace": {
             "type": "boolean"
@@ -5795,7 +5795,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "offset": {
             "type": "integer",
@@ -5856,7 +5856,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 4096,
-                "pattern": "^(home|bots)(\\/|$)"
+                "pattern": "^(home|bots|disk)(\\/|$)"
               },
               "type": {
                 "type": "string",
@@ -6418,7 +6418,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "exclusive": {
             "type": "boolean"
@@ -6443,7 +6443,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 4096,
-                "pattern": "^(home|bots)(\\/|$)"
+                "pattern": "^(home|bots|disk)(\\/|$)"
               },
               "type": {
                 "type": "string",
@@ -7007,7 +7007,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 4096,
-              "pattern": "^(home|bots)(\\/|$)"
+              "pattern": "^(home|bots|disk)(\\/|$)"
             }
           },
           "command": {
@@ -7019,7 +7019,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "createDirs": {
             "type": "boolean"
@@ -7050,7 +7050,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 4096,
-                  "pattern": "^(home|bots)(\\/|$)"
+                  "pattern": "^(home|bots|disk)(\\/|$)"
                 },
                 "expiresAt": {
                   "type": "integer",
@@ -7720,7 +7720,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "depth": {
             "type": "integer",
@@ -7759,7 +7759,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 4096,
-                  "pattern": "^(home|bots)(\\/|$)"
+                  "pattern": "^(home|bots|disk)(\\/|$)"
                 },
                 "type": {
                   "type": "string",
@@ -8333,7 +8333,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "size": {
             "type": "integer",
@@ -8369,7 +8369,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 4096,
-                "pattern": "^(home|bots)(\\/|$)"
+                "pattern": "^(home|bots|disk)(\\/|$)"
               },
               "type": {
                 "type": "string",
@@ -8936,7 +8936,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "limit": {
             "type": "integer",
@@ -8959,7 +8959,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 4096,
-              "pattern": "^(home|bots)(\\/|$)"
+              "pattern": "^(home|bots|disk)(\\/|$)"
             }
           },
           "truncated": {
@@ -9495,7 +9495,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "glob": {
             "type": "string",
@@ -9528,7 +9528,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 4096,
-                  "pattern": "^(home|bots)(\\/|$)"
+                  "pattern": "^(home|bots|disk)(\\/|$)"
                 },
                 "line": {
                   "type": "integer",
@@ -10076,7 +10076,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "exact": {
             "type": "boolean"
@@ -10618,7 +10618,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           }
         },
         "required": [
@@ -11157,7 +11157,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "target": {
             "type": "string",
@@ -11702,7 +11702,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           }
         },
         "required": [
@@ -12386,13 +12386,13 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "to": {
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "move": {
             "type": "boolean"
@@ -12484,13 +12484,13 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "to": {
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+            "pattern": "^(home|bots|disk)(\\/|$)"
           },
           "move": {
             "type": "boolean"
@@ -13963,7 +13963,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 4096,
-                "pattern": "^(home|bots)(\\/|$)"
+                "pattern": "^(home|bots|disk)(\\/|$)"
               },
               "session": {
                 "type": "string",
@@ -13995,7 +13995,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 4096,
-                "pattern": "^(home|bots)(\\/|$)"
+                "pattern": "^(home|bots|disk)(\\/|$)"
               },
               "cols": {
                 "type": "integer",
@@ -15209,7 +15209,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 4096,
-              "pattern": "^(home|bots)(\\/|$)"
+              "pattern": "^(home|bots|disk)(\\/|$)"
             }
           },
           "resync": {

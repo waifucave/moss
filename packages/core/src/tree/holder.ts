@@ -285,7 +285,7 @@ export function memoryBotOf(as: Caller): string | undefined {
 export const MOSS_HOME_NAME = ".moss";
 
 interface Located {
-  area: "home" | "bot" | "moss" | "memory";
+  area: "home" | "bot" | "moss" | "memory" | "disk";
   /** The area's real root. */
   root: string;
   segments: string[];
@@ -1291,6 +1291,19 @@ export class LocalHolder implements Holder {
       if (alias !== undefined) throw new ContractError("refused", `${path}: "${alias}" may be another file's name on Windows (a stream or a short name)`);
     }
     const treePath = path.replace(/\/+$/, "");
+    if (parts.area === "disk") {
+      // Anywhere on this computer's disk, for another computer's file tools of a session attached here (`disk/<Computer>/…`): judged as
+      // a command there is, by the same fence, rules and level (`#fenced`, the judge), and never for anyone else.
+      if (as?.kind !== "peer") throw new ContractError("invalid", `${path} isn't in the folder tree (home/<Computer>/… or bots/<bot>/…)`);
+      const names = [this.#o.name(), ...(this.#o.aliases?.() ?? [])];
+      if (!names.includes(parts.name)) throw new ContractError("not_found", `${parts.name} isn't this computer`);
+      if (this.os === "windows") {
+        const [drive, ...below] = segments;
+        if (drive === undefined || !/^[A-Za-z]$/.test(drive)) throw new ContractError("invalid", `${path}: on Windows the first part of a disk path is the drive letter (disk/${parts.name}/C/…)`);
+        return { area: "disk", root: `${drive.toUpperCase()}:\\`, segments: below, treePath };
+      }
+      return { area: "disk", root: "/", segments, treePath };
+    }
     if (parts.area === "home" && parts.name === MEMORY_FOLDER) {
       const bot = as ? memoryBotOf(as) : undefined;
       if (bot === undefined || !this.#o.botsRoot) throw new ContractError("not_found", `no computer ${MEMORY_FOLDER}`);
@@ -1390,8 +1403,8 @@ export class LocalHolder implements Holder {
       return await fsp.realpath(loc.root);
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw diskError(e, loc.treePath);
-      if (!create || loc.area === "home") {
-        if (loc.area !== "home") return loc.root; // nothing there yet; every name under it is missing
+      if (!create || loc.area === "home" || loc.area === "disk") {
+        if (loc.area !== "home" && loc.area !== "disk") return loc.root; // nothing there yet; every name under it is missing
         throw new ContractError("not_found", `${loc.treePath} doesn't exist`);
       }
       await fsp.mkdir(loc.root, { recursive: true, mode: 0o700 });

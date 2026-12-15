@@ -6,7 +6,7 @@
 // No runtime is started.
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { BotSessionContext, EffectiveBot } from "../../../src/bots/service";
 import { botPaths } from "../../../src/bots/paths";
 import { BotSessionDriver, type BotDriverDeps } from "../../../src/runtime-sdk/turn-loop/driver";
@@ -79,6 +79,7 @@ function driverOn(c: TestComputer, o: { shell: ShellMode; attachments?: Attachme
       tools: { run: (tool, input, rc) => n.tools.run(tool, input, rc), transferFiles: (input, rc) => n.tools.transferFiles(input, rc), checkFolder: (f, rc) => n.tools.checkFolder(f, rc) },
       deviceOf: (name) => n.registry.get(name)?.device, nameOfDevice: (device) => n.registry.byDevice(device)?.name,
       toTreePath: (computer, real) => n.tree.toTreePath(computer, real),
+      toDiskPath: (computer, real) => n.tree.toDiskPath(computer, real),
       ...(o.hints === undefined ? {} : { runtimeHints: { apply: async (session: string, h: { localName: string; attachedComputer: string }) => { await Bun.sleep(30); o.hints!.push({ session, ...h, at: Date.now() }); } } }),
       judgeHere: (jctx, origin, signal) => botPathsJudge({ request: async () => ({ allowed: true, by: "level" as const }) })(jctx, origin, signal),
     },
@@ -670,10 +671,16 @@ test("attached, a path means the attached computer's: `/…`, `~` and a relative
     expect(textOf(await s.bash(`cat '${fixture}'`))).toBe("Beta");
     expect(ran.Beta.at(-1)!.command).toBe(`cat '${fixture}'`);
     expect(textOf(await s.call("Read", { file_path: "proj/who" }))).toContain("Beta");
-    // A file of this computer's, named by its real path: not Beta's, and said so (never read from here without a word).
+    // A file of this computer's, named by its real path, is looked for on Beta's disk (a path outside Beta's home is Beta's too): it isn't
+    // there, and the read-miss hint says where this computer holds it. Never read from here without a word.
     const mine = await s.call("Read", { file_path: join(alpha.home, "proj", "who") });
-    expect(mine.kind).toBe("refused");
-    expect((mine as { reason: string }).reason).toContain("is outside Beta's home; the file tools reach home/Beta/… only — read it with a command (cat, ls) in your shell, which runs on Beta.");
+    expect(mine.kind).not.toBe("refused");
+    expect(textOf(mine)).toContain("on this computer it is home/Alpha/proj/who");
+    expect(textOf(mine)).not.toMatch(/outside .* home/);
+    // A file outside Beta's home folder is served from Beta's disk, as a command there reads it.
+    const outside = join(dirname(beta.home), "outside-beta.txt");
+    writeFileSync(outside, "Beta's, outside its home");
+    expect(textOf(await s.call("Read", { file_path: outside }))).toContain("Beta's, outside its home");
     // An absolute workdir is a folder on the attached computer.
     expect(textOf(await s.call("Bash", { command: "cat who", workdir: join(beta.home, "proj") }))).toBe("Beta");
     expect(ran.Beta.at(-1)!.cwd).toBe(join(beta.home, "proj"));

@@ -5739,6 +5739,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             deviceOf: (name: string) => node.registry.get(name)?.device, nameOfDevice: (device: string) => node.registry.byDevice(device)?.name,
             // A real path on a computer as its tree path: attached, a path in a call means the attached computer's.
             toTreePath: (computer: string, real: string) => node.tree.toTreePath(computer, real),
+            toDiskPath: (computer: string, real: string) => node.tree.toDiskPath(computer, real),
             // The attached computer of each session, for a side thread to begin on its bot conversation's.
             attachments,
             // A file tool given a live mount's real path goes to the computer that holds it (fence/live-mounts.ts).

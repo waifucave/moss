@@ -683,6 +683,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                   tools: { run: (tool, input, rc) => n.tools.run(tool, input, rc), transferFiles: (i, c) => n.tools.transferFiles(i, c), checkFolder: (f, c) => n.tools.checkFolder(f, c) },
                   deviceOf: (name: string) => n.registry.get(name)?.device, nameOfDevice: (device: string) => n.registry.byDevice(device)?.name,
                   toTreePath: (computer: string, real: string) => n.tree.toTreePath(computer, real),
+                  toDiskPath: (computer: string, real: string) => n.tree.toDiskPath(computer, real),
                   attachments,
                 },
                 home: input.mossHome, os: hostOs(), pluginFolders: () => b.registry.list().map((r) => r.folder),
