@@ -54,12 +54,21 @@ export function SessionTabs({ tabs, selected, startSelected, page, onStart, onSe
   // The selected tab is brought into view: only this strip scrolls (never a scrolling ancestor, which scrollIntoView would also move).
   useEffect(() => {
     const box = scroller.current;
-    const tab = box?.querySelector<HTMLElement>(".cl-tab[data-selected]");
-    if (box === null || box === undefined || tab === null || tab === undefined) return;
-    const left = tab.offsetLeft;
-    const right = left + tab.offsetWidth;
-    if (left < box.scrollLeft) box.scrollLeft = left;
-    else if (right > box.scrollLeft + box.clientWidth) box.scrollLeft = right - box.clientWidth;
+    if (box === null) return;
+    const reveal = () => {
+      const tab = box.querySelector<HTMLElement>(".cl-tab[data-selected]");
+      if (tab === null) return;
+      const left = tab.offsetLeft;
+      const right = left + tab.offsetWidth;
+      if (left < box.scrollLeft) box.scrollLeft = left;
+      else if (right > box.scrollLeft + box.clientWidth) box.scrollLeft = right - box.clientWidth;
+    };
+    reveal();
+    // The strip's room settles after the first frame (the bar's buttons are measured, a window is resized): the tab is brought into view again then.
+    if (typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(reveal);
+    ro.observe(box);
+    return () => ro.disconnect();
   }, [selected, page, tabs.length]);
   // A wheel that only turns up and down scrolls the strip sideways (a trackpad's own sideways swipe is left alone).
   const onWheel = (e: WheelEvent<HTMLDivElement>) => {
