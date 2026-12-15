@@ -158,7 +158,7 @@ export class TreeDoor {
   ): Promise<RoutedOutcome> {
     const { name, callId } = call;
     // The input as it runs there: a path the router read as the attached computer's is its tree path now.
-    const input = route.input ?? input;
+    const input = route.input ?? call.input;
     const tools = this.#tree.tools;
     if (tools === undefined) return { kind: "denied", reason: "this computer can't reach another's tree" };
     if (!route.online) return { kind: "answered", text: `Error: computer offline: ${route.computer} is offline`, isError: true };

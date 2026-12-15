@@ -700,3 +700,30 @@ test("attached, a path means the attached computer's: `/…`, `~` and a relative
     await driver.stop();
   }
 }, 60_000);
+
+test("a by-folder bot's calls into another computer's folder go through the door and run there (the door's body is the same code for both modes)", async () => {
+  if (process.platform === "win32") return;
+  const { alpha, beta, gamma, ran } = await threeComputers();
+  const driver = driverOn(alpha, { shell: "by-folder" });
+  const s = session(driver);
+  try {
+    // Read, Write and Bash on home/Beta/…, each answered by the hand-off (a throw in it denies the call: "hook_threw", fail-closed).
+    expect(textOf(await s.call("Read", { file_path: "home/Beta/proj/who" }))).toContain("Beta");
+    expect((await s.call("Write", { file_path: "home/Beta/by-folder.txt", content: "from Alpha" })).kind).toBe("ran");
+    expect(readFileSync(join(beta.home, "by-folder.txt"), "utf8")).toBe("from Alpha");
+    const bash = await s.bash("cd home/Beta/proj && cat who");
+    expect(bash).toMatchObject({ kind: "ran", isError: false });
+    expect(textOf(bash)).toContain("Beta");
+    expect(ran.Beta.map((x) => x.command)).toEqual(["cat who"]);
+    // The folder stays Beta's for the next command; another computer by a new cd.
+    expect(textOf(await s.bash("cat who"))).toContain("Beta");
+    expect(textOf(await s.bash("cd home/Gamma/proj && cat who"))).toContain("Gamma");
+    expect(ran.Gamma).toHaveLength(1);
+    expect(existsSync(join(gamma.home, "by-folder.txt"))).toBe(false);
+    // The same calls through the door directly.
+    const viaDoor = await driver.dispatchRoutedCall({ name: "Read", input: { file_path: "home/Beta/proj/who" }, callId: `bf-${++calls}` }, sig);
+    expect(viaDoor).toMatchObject({ kind: "answered", isError: false });
+  } finally {
+    await driver.stop();
+  }
+}, 60_000);
