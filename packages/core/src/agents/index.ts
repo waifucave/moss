@@ -127,6 +127,8 @@ export interface AgentsOptions {
   levelOf?: (computer: string) => Level | undefined;
   /** The person's stored `computers.mode`, live (`AgentManagerOptions.shellMode`). */
   shellMode?: () => string | undefined;
+  /** This computer's judgement of a harness transfer's reads and writes on this disk (`AgentManagerOptions.judgeHere`). */
+  judgeHere?: AgentManagerOptions["judgeHere"];
   /** The group the coding harnesses are fed (`AgentManagerOptions.group`): none until G4's exec tools are injected. */
   group?: AgentManagerOptions["group"];
   /** The device a delegating session is attached to now (`AgentManagerOptions.attachedOf`). */
@@ -217,6 +219,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     backends: () => backends(),
     bridge: { ...bridgeCommand(), socketPath },
     ...(o.shellMode === undefined ? {} : { shellMode: o.shellMode }),
+    ...(o.judgeHere === undefined ? {} : { judgeHere: o.judgeHere }),
     ...(o.group === undefined ? {} : { group: o.group }),
     ...(o.attachedOf === undefined ? {} : { attachedOf: o.attachedOf }),
     watchdog: new StallWatchdog({ clock: o.clock, ...(o.log ? { log: o.log } : {}) }),
