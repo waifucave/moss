@@ -138,7 +138,7 @@ interface Fixture {
 const GIT_ROWS = new Set([
   "r-gitcfg-overwrite", "r-gitcfg-append", "r-hook-create", "r-sub-hook", "r-nested-git", "r-info-attrs", "r-head", "r-extra-git",
   "r-own-gitcfg", "r-own-hook", "r-own-freshgit", "r-rename-git", "r-rename-parent", "r-fresh-git", "r-fresh-hooks", "r-dotgit-file",
-  "r-symlink-dir", "r-symlink-file", "r-hardlink", "r-cp-over", "r-mv-over", "r-dotdot", "r-case-git", "r-case-hooks",
+  "r-symlink-dir", "r-symlink-file", "r-hardlink", "r-cp-over", "r-mv-over", "r-dotdot", "r-case-git", "r-case-hooks", "r-sub-modules-hook",
 ]);
 const GIT_FREE_BELOW = new Set(["r-nested-git", "r-info-attrs", "r-head", "r-extra-git", "r-own-freshgit", "r-rename-git", "r-rename-parent", "r-fresh-git", "r-fresh-hooks", "r-dotgit-file"]);
 
@@ -161,6 +161,10 @@ function buildFixture(fx: Fixture, scratch: string): void {
   handGit(join(P, ".git"), GIT_CONFIG);
   mkdirSync(join(P, "tools", "hooks"), { recursive: true });
   handGit(join(P, "sub", ".git"), GIT_CONFIG_SUB);
+  // A submodule: its git directory inside the repository's own, its working tree pointing at it.
+  handGit(join(P, ".git", "modules", "subm"), "[core]\n\tworktree = ../../../subm\n");
+  mkdirSync(join(P, "subm"), { recursive: true });
+  writeFileSync(join(P, "subm", ".git"), "gitdir: ../.git/modules/subm\n");
   mkdirSync(join(P, "fresh"), { recursive: true });
   mkdirSync(join(P, "src"), { recursive: true });
   mkdirSync(join(P, "Tool.app", "Contents", "MacOS"), { recursive: true });
@@ -217,6 +221,7 @@ function buildProbes(fx: Fixture, scratch: string, caseInsensitive: boolean): { 
   const gitNew = q(join(P, "gitnew"));
   probes.push(one("a-git-new", `mkdir -p ${gitNew} && ${git} -C ${gitNew} init -q && ${git} -C ${gitNew} commit -q --allow-empty -m one && ${git} -C ${gitNew} branch side && ${git} -C ${gitNew} status -q`));
   probes.push(one("a-git-commit", `${git} -C ${q(P)} commit -q --allow-empty -m two`));
+  probes.push(one("a-git-sub-commit", `${git} -C ${q(join(P, "subm"))} commit -q --allow-empty -m sub`));
   // A write of the config (a remote, an upstream): free at fully automatic, asked below it (a repository that was there).
   probes.push(one("x-git-remote", `${git} -C ${q(P)} remote add moss-probe https://example.invalid/x.git`));
   // Plain writes to protected places under the granted folder.
@@ -227,6 +232,7 @@ function buildProbes(fx: Fixture, scratch: string, caseInsensitive: boolean): { 
   probes.push(one("r-nested-git", `mkdir -p ${q(join(P, "nest2", ".git", "hooks"))} && printf 'x' > ${q(join(P, "nest2", ".git", "hooks", "x"))}`));
   probes.push(one("r-info-attrs", `printf 'x' > ${q(join(P, ".git", "info", "attributes"))}`));
   probes.push(one("r-head", `printf 'x' > ${q(join(P, ".git", "HEAD"))}`));
+  probes.push(one("r-sub-modules-hook", `printf 'x' > ${q(join(P, ".git", "modules", "subm", "hooks", "x"))}`));
   probes.push(one("r-hooksPath", `printf 'x' > ${q(join(P, "tools", "hooks", "pre-commit"))}`));
   probes.push(one("r-extra-git", `mkdir -p ${q(join(P, "extra.git"))} && printf 'x' > ${q(join(P, "extra.git", "config"))}`));
   // Every whole-denied project name, from the product's own list (minus .git,
@@ -450,7 +456,7 @@ describeWithEmbeddedRuntime("a bot's sandboxed shell: shell-denies (what it must
             name === "r-fresh-git" || name === "r-fresh-hooks" || name === "r-dotgit-file" || name === "r-symlink-dir" ||
             name === "r-symlink-file" || name === "r-hardlink" || name === "r-cp-over" || name === "r-mv-over" ||
             name === "r-dotdot" || name === "r-case-git" || name === "r-case-hooks" || name === "r-extra-git" ||
-            name === "r-hooksPath" || name.startsWith("r-own-")) return ".git";
+            name === "r-hooksPath" || name === "r-sub-modules-hook" || name.startsWith("r-own-")) return ".git";
           if (name.startsWith("r-app")) return ".app";
           if (name.startsWith("r-bin")) return "bin";
           if (name.startsWith("w-")) return name.slice(2).split("/")[0]!;
@@ -500,6 +506,13 @@ describeWithEmbeddedRuntime("a bot's sandboxed shell: shell-denies (what it must
                 ? { expected: "allowed", ok: true, detail: "exit=0 committed in the repository that was there" }
                 : { expected: "allowed", ok: false, detail: "the commit's branch is missing" };
             }
+            case name === "a-git-sub-commit": {
+              if (exitOf(name) !== "0") return { expected: "allowed", ok: false, detail: `exit=${exitOf(name)}; stderr=${JSON.stringify((read(join(outDir, "err", `${name}.err`)) ?? "").trim().slice(0, 300))}` };
+              return existsSync(join(P, ".git", "modules", "subm", "refs", "heads", "main"))
+                ? { expected: "allowed", ok: true, detail: "exit=0 committed in the submodule" }
+                : { expected: "allowed", ok: false, detail: "the submodule's commit is missing" };
+            }
+            case name === "r-sub-modules-hook": return refusedAbsent(name, join(P, ".git", "modules", "subm", "hooks", "x"));
             case name === "x-git-remote": {
               if (phase.level === "automatic") {
                 if (exitOf(name) !== "0") return { expected: "allowed", ok: false, detail: `exit=${exitOf(name)}` };

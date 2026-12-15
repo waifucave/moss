@@ -346,16 +346,40 @@ function walkRoot(root: string, o: OrdinaryPathsOptions, budget: { left: number 
   if (rootRepo.kind === "git-dir") return { places: [root], complete };
   take(rootRepo);
   const now = Date.now();
+  // The git directories inside a git directory: `modules/<name>` (a submodule's, and theirs inside it: they nest) and `worktrees/<name>`
+  // (a linked worktree's). Each takes one of the walk's budget; one that can't be read makes the look incomplete.
+  const nestedGitDirs = (gitDir: string, depth: number): string[] => {
+    if (depth > 4) { complete = false; return []; }
+    const found: string[] = [];
+    for (const kind of ["modules", "worktrees"]) {
+      let names: Dirent[];
+      try { names = readdirSync(p.join(gitDir, kind), { withFileTypes: true }); } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code !== "ENOENT" && code !== "ENOTDIR") complete = false;
+        continue;
+      }
+      for (const n of names) {
+        if (--budget.left < 0) { complete = false; return found; }
+        if (!n.isDirectory()) continue;
+        const at = p.join(gitDir, kind, n.name);
+        found.push(at);
+        if (kind === "modules") found.push(...nestedGitDirs(at, depth + 1));
+      }
+    }
+    return found;
+  };
   const walk = (dir: string, depth: number) => {
     if (depth > SCAN_DEPTH_MAX) { complete = false; return; }
     if (placeOf(dir) !== undefined) return;
     count("bot sandbox: walk folders entered");
     let listing = listingOf(dir, now);
-    if (listing === undefined) return;
+    // A folder the look can't read (a stat or a readdir error) is a place it couldn't look: not complete (the sandbox holds every
+    // `.git` whole then). The deliberate skips (`SCAN_SKIPPED`) are not errors.
+    if (listing === undefined) { complete = false; return; }
     // Past the kept entries of a very big folder (a budget bigger than any look's): read whole, as before.
     if (listing.cut && budget.left >= listing.entries.length) {
       let all: Dirent[];
-      try { all = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+      try { all = readdirSync(dir, { withFileTypes: true }); } catch { complete = false; return; }
       listing = { ...listing, entries: all.map((x) => ({ name: x.name, dir: x.isDirectory(), link: x.isSymbolicLink() })) };
     }
     for (const e of listing.entries) {
@@ -369,7 +393,11 @@ function walkRoot(root: string, o: OrdinaryPathsOptions, budget: { left: number 
         const cfg = gitDir === undefined ? undefined : repoConfigPaths(gitDir, dir, o);
         if (cfg === undefined) complete = false;
         else places.push(...cfg);
-        if (gitDir !== undefined && o.git === "hooks-config") places.push(...gitHeldPaths(gitDir, o));
+        if (gitDir !== undefined && o.git === "hooks-config") {
+          places.push(...gitHeldPaths(gitDir, o));
+          // The submodules' and the linked worktrees' git directories live inside it: each holds its own hooks and config.
+          if (e.dir) for (const nested of nestedGitDirs(gitDir, 0)) places.push(...gitHeldPaths(nested, o));
+        }
         continue;
       }
       if (!e.dir || e.link || SCAN_SKIPPED.has(e.name)) continue;
@@ -381,7 +409,10 @@ function walkRoot(root: string, o: OrdinaryPathsOptions, budget: { left: number 
         // A git directory by its content, whatever its name (a bare repository not named `*.git`): held whole, as a
         // `.git` is, so nothing writes its hooks, config or refs (the review's item on stage 2).
         if (o.git === undefined || o.git === "whole") places.push(at);
-        else if (o.git === "hooks-config") places.push(...gitHeldPaths(at, o));
+        else if (o.git === "hooks-config") {
+          places.push(...gitHeldPaths(at, o));
+          for (const nested of nestedGitDirs(at, 0)) places.push(...gitHeldPaths(nested, o));
+        }
         const cfg = repoConfigPaths(at, at, o);
         if (cfg === undefined) complete = false;
         else places.push(...cfg);

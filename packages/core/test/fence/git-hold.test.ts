@@ -9,7 +9,7 @@
 //   * no level given: every `.git` whole, as before.
 // Everything else in the list is unchanged. The real shells (Seatbelt, bubblewrap) run these in shell-denies.e2e.test.ts (CI).
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Level, Os } from "@waifucave/moss-protocol";
@@ -41,6 +41,13 @@ function world() {
     writeFileSync(join(git, "config"), config);
   };
   repo(join(root, "proj", ".git"), "[core]\n\thooksPath = tools/hooks\n");
+  // A submodule's git directory (with one of its own inside) and a linked worktree's, inside the repository's.
+  repo(join(root, "proj", ".git", "modules", "sub"), "[core]\n\tworktree = ../../../sub\n");
+  repo(join(root, "proj", ".git", "modules", "sub", "modules", "inner"), "[core]\n\tworktree = ../../../../../sub/inner\n");
+  const wt = join(root, "proj", ".git", "worktrees", "wt1");
+  mkdirSync(wt, { recursive: true });
+  writeFileSync(join(wt, "HEAD"), "ref: refs/heads/side\n");
+  writeFileSync(join(wt, "commondir"), "../..\n");
   mkdirSync(join(root, "proj", "tools", "hooks"), { recursive: true });
   repo(join(root, "mirror"), "[core]\n\tbare = true\n");
   mkdirSync(join(root, "empty"), { recursive: true });
@@ -120,6 +127,52 @@ describe("below fully automatic ordinary git works and only hooks and config of 
     for (const level of ["automatic", "ask-risky", "accept-edits"] as const) {
       const d = draw(w, level);
       expect([level, rest.filter((x) => !d.includes(x))]).toEqual([level, []]);
+    }
+  });
+});
+
+describe("the git directories inside a repository's own", () => {
+  posixTest("below fully automatic a submodule's (and its own submodule's) and a linked worktree's hooks and config are held; their objects and refs are free; at fully automatic none is", () => {
+    const w = world();
+    rmSync(join(w.root, "a"), { recursive: true, force: true });
+    const os = hostOs();
+    const risky = draw(w, "ask-risky");
+    for (const p of ["proj/.git/modules/sub/hooks/x", "proj/.git/modules/sub/config", "proj/.git/modules/sub/modules/inner/hooks/x", "proj/.git/modules/sub/modules/inner/config",
+      "proj/.git/worktrees/wt1/config.worktree", "proj/.git/worktrees/wt1/hooks/x"]) {
+      expect([p, holds(risky, join(w.root, p), os)]).toEqual([p, true]);
+    }
+    for (const p of ["proj/.git/modules/sub/objects/ab/cd", "proj/.git/modules/sub/refs/heads/main", "proj/.git/modules/sub/HEAD", "proj/.git/modules/sub/modules/inner/objects/ab", "proj/.git/worktrees/wt1/HEAD", "proj/.git/worktrees/wt1/index"]) {
+      expect([p, holds(risky, join(w.root, p), os)]).toEqual([p, false]);
+    }
+    const auto = draw(w, "automatic");
+    for (const p of ["proj/.git/modules/sub/hooks/x", "proj/.git/modules/sub/config", "proj/.git/modules/sub/modules/inner/hooks/x", "proj/.git/worktrees/wt1/config.worktree"]) {
+      expect([p, holds(auto, join(w.root, p), os)]).toEqual([p, false]);
+    }
+  });
+});
+
+describe("a folder the look can't read is a look that didn't finish", () => {
+  posixTest("an unreadable subfolder brings back every `.git` whole below fully automatic; the deliberate skips (node_modules) do not", () => {
+    if (process.getuid?.() === 0) return; // a folder with no permissions is readable to the superuser: nothing to prove
+    const w = world();
+    rmSync(join(w.root, "a"), { recursive: true, force: true });
+    const os = hostOs();
+    mkdirSync(join(w.root, "node_modules", "p"), { recursive: true });
+    expect(draw(w, "ask-risky").some(isGitGlob)).toBe(false);
+    const locked = join(w.root, "locked");
+    mkdirSync(locked);
+    chmodSync(locked, 0o000);
+    try {
+      // Another list of roots, so the first look (kept for a few seconds) is not the one answered.
+      const extra = join(w.home, "extra");
+      mkdirSync(extra);
+      const d = draw(w, "ask-risky", [w.root, extra]);
+      expect(d.some(isGitGlob)).toBe(true);
+      expect(holds(d, join(w.root, "empty", "new", ".git", "config"), os)).toBe(true);
+      // At fully automatic nothing of a `.git` is held, readable or not.
+      expect(draw(w, "automatic").some(isGitGlob)).toBe(false);
+    } finally {
+      chmodSync(locked, 0o755);
     }
   });
 });
