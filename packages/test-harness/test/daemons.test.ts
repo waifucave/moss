@@ -12,7 +12,8 @@ afterEach(async () => {
   await single?.stop();
   cluster = undefined;
   single = undefined;
-});
+  // Each daemon's stop closes its sockets and stores: three of them side by side, past bun's 5 s default on a loaded runner.
+}, 30_000);
 
 // The daemon runs on macOS only until lane C's C1 (`src/platform.ts`).
 describe.if(daemonSupported())("daemons in a test", () => {
