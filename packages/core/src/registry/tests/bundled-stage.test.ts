@@ -2,9 +2,9 @@
 // the repository's plugins/. The last test is the milestone's check on this computer: every bundled plugin with Bun host
 // code starts through the plugin host. Temp homes, the fake approval broker, an in-memory secret store; no window.
 import { describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { NOT_AVAILABLE_YET, PLUGIN_API_VERSION } from "@waifucave/moss-plugin-sdk";
 import { measureBundledTree } from "../../bundled-plugins-dir";
 import { FakeApprovalBroker } from "../../contracts/fakes/approval-broker";
@@ -14,7 +14,7 @@ import { FakeClock } from "../../contracts/fakes/clock";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { startPluginHost } from "../../plugin-host/daemon-host";
 import { uiPluginViews } from "../../plugin-host/ui";
-import { buildDevBundledPlugins, devBundledSource, stageBundledPlugins, stagedBundledDir } from "../bundled-stage";
+import { buildDevBundledPlugins, devBundledSource, stageBundledPlugins, stageBundledPluginsAsync, stagedBundledDir } from "../bundled-stage";
 import { openPluginRegistry } from "../open";
 
 const REPO_PLUGINS = join(import.meta.dir, "..", "..", "..", "..", "..", "plugins");
@@ -66,6 +66,93 @@ describe("staged file modes", () => {
     // The same tree measured from the copy is the manifest: the mode is not part of what is verified.
     expect(measureBundledTree(out)).toEqual(manifest);
     expect(stageBundledPlugins({ root: out, manifest, out: join(home, "again") }).staged).toEqual(["voice"]);
+  });
+});
+
+/** Every file under `dir` as `relative path → [mode, bytes as text]`, sorted. */
+function snapshot(dir: string): Record<string, [number, string]> {
+  const out: Record<string, [number, string]> = {};
+  const walk = (rel: string): void => {
+    for (const name of readdirSync(join(dir, rel)).sort()) {
+      const r = rel === "" ? name : `${rel}/${name}`;
+      if (statSync(join(dir, r)).isDirectory()) walk(r);
+      else out[r] = [statSync(join(dir, r)).mode & 0o777, readFileSync(join(dir, r), "utf8")];
+    }
+  };
+  walk("");
+  return out;
+}
+
+describe("stageBundledPluginsAsync", () => {
+  const fixture = (prefix: string, count = 2) => {
+    const home = mkdtempSync(join(tmpdir(), prefix));
+    const root = join(home, "resources", "plugins");
+    for (const id of ["good", "other"]) {
+      mkdirSync(join(root, id, "data"), { recursive: true });
+      writeFileSync(join(root, id, "moss.json"), JSON.stringify({ id }));
+      for (let i = 0; i < count; i++) writeFileSync(join(root, id, "data", `f${i}.txt`), `${id} ${i}`);
+    }
+    mkdirSync(join(root, "good", "helper"), { recursive: true });
+    writeFileSync(join(root, "good", "helper", "run.sh"), "#!/bin/sh\necho hi\n");
+    chmodSync(join(root, "good", "helper", "run.sh"), 0o755);
+    return { home, root };
+  };
+
+  test("gives the same files, modes, digests and result as the sync stage", async () => {
+    const { home, root } = fixture("moss-stage-async-same-");
+    const manifest = measureBundledTree(root);
+    const a = stageBundledPlugins({ root, manifest, out: join(home, "sync") });
+    const b = await stageBundledPluginsAsync({ root, manifest, out: join(home, "async") });
+    expect(b.staged).toEqual(a.staged);
+    expect(b.refused).toEqual(a.refused);
+    expect(snapshot(join(home, "async"))).toEqual(snapshot(join(home, "sync")));
+    // The digests are keyed by the real path of each one's own out folder: the same relative files and hashes.
+    const rels = (r: typeof a, out: string) => [...r.digests].map(([path, sha]) => [path.slice(realpathSync(out).length + 1).split(sep).join("/"), sha]).sort();
+    expect(rels(b, join(home, "async"))).toEqual(rels(a, join(home, "sync")));
+    expect(b.digests.size).toBe(Object.keys(manifest.files).length);
+    if (process.platform !== "win32") expect(statSync(join(home, "async", "good", "helper", "run.sh")).mode & 0o777).toBe(0o700);
+  });
+
+  test("a plugin with a changed byte is refused with the sync stage's text and none of it is copied", async () => {
+    const { home, root } = fixture("moss-stage-async-edited-");
+    const manifest = measureBundledTree(root);
+    writeFileSync(join(root, "other", "data", "f0.txt"), "other X");
+    const sync = stageBundledPlugins({ root, manifest, out: join(home, "sync") });
+    const out = join(home, "async");
+    const lines: string[] = [];
+    const r = await stageBundledPluginsAsync({ root, manifest, out, log: (l) => lines.push(l) });
+    expect(r.staged).toEqual(["good"]);
+    expect(r.refused).toEqual(sync.refused);
+    expect(r.refused[0]).toContain("SHA-256 differs");
+    expect(lines).toEqual([`bundled plugin refused: ${r.refused[0]}`]);
+    expect(existsSync(join(out, "other"))).toBe(false);
+    expect(existsSync(join(out, "good", "moss.json"))).toBe(true);
+  });
+
+  test("a failure mid-copy leaves no out folder and no tmp folder", async () => {
+    const { home, root } = fixture("moss-stage-async-fail-");
+    mkdirSync(join(root, "zbad"));
+    writeFileSync(join(root, "zbad", "moss.json"), "{}");
+    const manifest = measureBundledTree(root);
+    writeFileSync(join(root, "zbad", "moss.json"), "[]");
+    const out = join(home, "run", "bundled-plugins");
+    // "good" and "other" are copied by the time "zbad" is refused; the log line then throws.
+    await expect(stageBundledPluginsAsync({ root, manifest, out, log: () => { throw new Error("stop here"); } })).rejects.toThrow("stop here");
+    expect(existsSync(out)).toBe(false);
+    expect(readdirSync(join(home, "run")).filter((n) => n.includes("tmp"))).toEqual([]);
+  });
+
+  test("the event loop is not held: a setTimeout(0) fires before staging ends", async () => {
+    const { home, root } = fixture("moss-stage-async-loop-", 150);
+    const manifest = measureBundledTree(root);
+    expect(Object.keys(manifest.files).length).toBeGreaterThan(300);
+    let fired = false;
+    setTimeout(() => { fired = true; }, 0);
+    const done = stageBundledPluginsAsync({ root, manifest, out: join(home, "out") });
+    // Staging has not finished when the call returns; the timer fires while it is under way.
+    const r = await done;
+    expect(fired).toBe(true);
+    expect(r.staged).toEqual(["good", "other"]);
   });
 });
 
