@@ -27,5 +27,6 @@ describe("helperReason", () => {
   test("no trace lines: the first line, as before; nothing: undefined", () => {
     expect(helperReason("\nmount_nfs: can't mount: Operation not permitted\nmore")).toBe("mount_nfs: can't mount: Operation not permitted");
     expect(helperReason("  \n")).toBeUndefined();
+    expect(helperReason("moss-mount trace: x\nmoss-mount: deadline 2000 ms a request, the kernel's limit 9000 ms a request\nmoss-mount: hardened: ok\n")).toBeUndefined();
   });
 });

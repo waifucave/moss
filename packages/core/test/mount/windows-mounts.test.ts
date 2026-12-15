@@ -164,6 +164,12 @@ describe("the Windows starter", () => {
     expect(/mount was refused|input\/output error|timed out/i.test(why)).toBe(true);
   });
 
+  test("stderr of only trace and status lines: the exit-code text shows, never a status line", async () => {
+    const f = fake(), j = { closed: false };
+    const why = await starter(f, j, { exitAtStart: `moss-mount trace: stage hello answered at +3 ms\r\n${STATUS}` }).start({ computer: "Studio", point: POINT, expect: "1:2,1:3", sessions: ["b_luna"] }).then(() => "", (e: Error) => e.message);
+    expect(why).toBe("the mount helper exited (3)");
+  });
+
   test("a final failure behind status lines shows its own error, never a status line", async () => {
     const f = fake(), j = { closed: false };
     const why = await starter(f, j, { exitAtStart: `${STATUS}moss-mount: creating the volume: NTSTATUS 0xc0000001\r\n` }).start({ computer: "Studio", point: POINT, expect: "1:2,1:3", sessions: ["b_luna"] }).then(() => "", (e: Error) => e.message);
