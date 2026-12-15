@@ -89,6 +89,42 @@ final class TabBarTests: XCTestCase {
         XCTAssertEqual(bar.items.map(\.id), ["c3", "c1"])
     }
 
+    func testAStoredIdThatIsNotEligibleStaysWhereItIsThroughAMoveAndARemove() async {
+        let c = FakeEngineClient(scenario: .tabBar)
+        // An archived session (one the bar does not draw), or any other not eligible now, keeps its place in the stored list.
+        await c.changeSession(SessionRow(id: "arch", computer: "Laptop", title: "Old one", status: .idle, startedAt: 1, updatedAt: 1, archived: true))
+        let list = SessionsListModel(client: c)
+        await list.load()
+        let store = MemoryBarStore(["Studio": ["c1", "arch", "c2", "c3"]])
+        let bar = TabBarModel(client: c, sessions: list, store: store, computer: "Studio")
+        XCTAssertEqual(bar.items.map(\.id), ["c1", "c2", "c3"])
+        bar.move("c3", by: -1)
+        XCTAssertEqual(store.ids(computer: "Studio"), ["c1", "arch", "c3", "c2"])
+        bar.remove("c1")
+        XCTAssertEqual(store.ids(computer: "Studio"), ["arch", "c3", "c2"])
+        bar.move(fromOffsets: [0], toOffset: 2)
+        XCTAssertEqual(store.ids(computer: "Studio"), ["arch", "c2", "c3"])
+        bar.add("c4")
+        XCTAssertEqual(store.ids(computer: "Studio"), ["arch", "c2", "c3", "c4"])
+        bar.remove(atOffsets: [0])
+        XCTAssertEqual(store.ids(computer: "Studio"), ["arch", "c3", "c4"])
+        XCTAssertEqual(bar.items.map(\.id), ["c3", "c4"])
+    }
+
+    func testLeavingAConversationLetsGoOfItButNeverOfABarSession() async {
+        let (c, _, bar) = await makeBar()
+        let c5 = SampleData.sessions.first { $0.id == "c5" }!
+        _ = bar.conversation(for: c5)
+        bar.show("c5")
+        for _ in 0..<300 { if await c.kept.count == 4 { break }; try? await Task.sleep(for: .milliseconds(10)) }
+        let kept = await c.kept
+        XCTAssertEqual(kept, ["c1", "c2", "c3", "c4"], "the client is told which sessions the bar keeps")
+        bar.show("c1")
+        for _ in 0..<300 { if await c.stoppedFollowing.count == 1 { break }; try? await Task.sleep(for: .milliseconds(10)) }
+        let stopped = await c.stoppedFollowing
+        XCTAssertEqual(stopped, ["c5"], "the conversation that was only shown is let go, no bar session is")
+    }
+
     // MARK: Tap, long press, the fifth item
 
     func testATapSwitchesToThatSession() async {
@@ -339,6 +375,13 @@ final class TabBarTests: XCTestCase {
     }
     func testArcFlagsMayTouchTheNextNumber() throws {
         XCTAssertEqual(try SVGPath.parse("M0 12 a12 12 0 0124 0"), try SVGPath.parse("M0 12 A12 12 0 0 1 24 12"))
+    }
+    func testNumbersThatOverflowDoNotCrashThePathReader() {
+        XCTAssertThrowsError(try SVGPath.parse("M0 0 L1e999 1"), "an infinite number is refused")
+        XCTAssertThrowsError(try SVGPath.parse("M0 0 A1e999 1 0 0 1 5 5"))
+        // Finite but huge: the arc has nothing to measure and becomes a straight line; nothing traps.
+        XCTAssertNoThrow(try SVGPath.parse("M0 0 A1e300 1e300 0 1 1 1e300 -1e300"))
+        XCTAssertNoThrow(try SVGPath.parse("M0 0 A1e-300 1e-300 0 0 1 1e300 1e300"))
     }
     func testBadPathDataIsRefused() {
         for bad in ["L1 1", "M1", "M0 0 X", "M0 0 1 2 3", "M0 0 Z 5 5", "5 5", "M0 0 A1 1 0 2 0 1 1", "M0 0 L a"] {

@@ -455,6 +455,43 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(conn.attachSince, [nil, nil, nil, 12, 10, 11], "one pass, in the order followed, each from its own last seq")
     }
 
+    /// The bar's 16 sessions stay followed when more conversations are opened beside them, and are all in the reconnect pass.
+    func testTheBarsSessionsStayFollowedWhileOthersAreOpened() async throws {
+        let conn = FakeConnection()
+        conn.answers["session.attach"] = #"{"lastSeq":10}"#
+        let (c, _) = client(conn)
+        let stream = await c.events()
+        let bar = (1...16).map { "b\($0)" }
+        for s in bar { _ = try await c.history(session: s, before: nil, limit: 60) }
+        await c.keepFollowing(bar)
+        for i in 1...20 { _ = try await c.history(session: "o\(i)", before: nil, limit: 60) }
+        let detached = conn.calls.filter { $0.0 == "session.detach" }.map(\.1)
+        XCTAssertEqual(detached.count, 4, "room was made from the oldest conversations that are not the bar's (o1 to o4)")
+        XCTAssertFalse(detached.contains { $0.contains("\"b") }, "no bar session was detached")
+        // The link drops and comes back: every bar session is followed again.
+        let before = conn.calls.count
+        conn.push(.up)
+        var lines = 0
+        var it = stream.makeAsyncIterator()
+        while lines < 32, let e = await it.next() { if case .statusLine = e { lines += 1 } }
+        let again = conn.calls.dropFirst(before).filter { $0.0 == "session.attach" }.map(\.1)
+        for s in bar { XCTAssertTrue(again.contains { $0.contains("\"\(s)\"") }, "\(s) is in the reconnect pass") }
+        XCTAssertEqual(again.count, 32)
+    }
+
+    /// A conversation used again goes to the back of the line, so the most recently used stay followed.
+    func testAConversationUsedAgainIsTheLastToBeLetGo() async throws {
+        let conn = FakeConnection()
+        conn.answers["session.attach"] = #"{"lastSeq":10}"#
+        let (c, _) = client(conn)
+        for i in 1...32 { _ = try await c.history(session: "s\(i)", before: nil, limit: 60) }
+        _ = try await c.history(session: "s1", before: nil, limit: 60)   // used again
+        _ = try await c.history(session: "s33", before: nil, limit: 60)  // one more than there is room for
+        let detached = conn.calls.filter { $0.0 == "session.detach" }.map(\.1)
+        XCTAssertEqual(detached.count, 1)
+        XCTAssertTrue(detached[0].contains("\"s2\""), "s2 was the oldest not used again; s1 stayed")
+    }
+
     func testTheEnginesReasonsAreToldApart() {
         XCTAssertEqual(CoreEngineClient.answerError("the card was already answered, or its time ran out", expired: false), .answeredElsewhere)
         XCTAssertEqual(CoreEngineClient.answerError("the card was already answered, or its time ran out", expired: true), .expired)
