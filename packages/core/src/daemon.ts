@@ -4951,6 +4951,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       void startModelPlugins({
         registry: host.registry, host: host.host, pluginSecrets: host.pluginSecrets, home: mossHome, secrets, refreshers: credentialRefreshers, oauth: oauthRenewal,
         signingSecrets: contractSecrets,
+        stopping: () => partsStopping || pluginHost !== host,
         addApiHandlers: (h) => host.addApiHandlers(h),
         // A test build only (compiled out of a real one): the acceptance run's own outside world, its fake search
         // backend and public site on loopback, by name; every other name keeps every rule (pinned-fetch.ts).

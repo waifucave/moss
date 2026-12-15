@@ -24,7 +24,7 @@ describe("registry: put names its parts", () => {
       "registry: put: compute",
       "registry: put: tell the listeners",
     ]);
-    expect(Object.values(PUT_STEPS)).toEqual(names.filter((n) => n.startsWith("registry: put:")));
+    expect([...Object.values(PUT_STEPS)] as string[]).toEqual(names.filter((n) => n.startsWith("registry: put:")));
     expect(reg.list().map((r) => r.id).sort()).toEqual(["a", "b"]);
   });
 

@@ -19,7 +19,7 @@ import type { ProviderRefresher } from "../host-credentials";
 import { installedModelPlugins, installModelPlugins, modelCatalogMaybeChanged } from "./index";
 import { keychainModelPluginCredentials } from "./keychain-tokens";
 import { modelPluginApiHandlers, secretStoreCredentials, type ModelPluginApiOptions } from "./plugin-api";
-import { ModelPlugins } from "./service";
+import { ModelPlugins, ModelPluginsStopped } from "./service";
 import { registryMacKey } from "../../registry/open";
 import type { OAuthRenewal } from "./oauth-renewal";
 
@@ -66,6 +66,9 @@ export interface StartModelPluginsOptions {
   /** The secret store that holds the registry's signing key: the catalog build kept across starts is signed with it
    *  (`kept-catalog.ts`). Absent: nothing is kept across starts. */
   signingSecrets?: ContractSecretStore;
+  /** True once the engine is stopping or gone, whether or not this start has returned its `stop` yet: the catalog build then
+   *  reads, publishes and writes nothing more (`ModelPluginsOptions.stopping`). */
+  stopping?: () => boolean;
 }
 
 export interface StartedModelPlugins {
@@ -131,6 +134,7 @@ export async function startModelPlugins(opts: StartModelPluginsOptions): Promise
     ...(serve ? {} : { serveCodeAdapters: false }),
     // The engine's catalog build that has to read its files in full reads them off the event loop.
     readOffLoop: true,
+    ...(opts.stopping !== undefined ? { stopping: opts.stopping } : {}),
     ...(keptCatalogKey !== undefined ? { keptCatalogKey } : {}),
     ...(opts.log !== undefined ? { log: opts.log } : {}),
   });
@@ -167,7 +171,7 @@ export async function startModelPlugins(opts: StartModelPluginsOptions): Promise
       const served = [...snap.served.keys()].sort();
       opts.log?.(`[model-plugins] up: ${plugins.active ? "the plugins' catalog" : "the compiled catalog"}, ${served.length} code adapter(s) served${served.length > 0 ? ` (${served.join(", ")})` : ""}`);
     },
-    (err: unknown) => { if (!stopped) opts.log?.(`[model-plugins] the code adapters' answers failed (${err instanceof Error ? err.message : String(err)}); the catalog published stays`); },
+    (err: unknown) => { if (!stopped && !(err instanceof ModelPluginsStopped)) opts.log?.(`[model-plugins] the code adapters' answers failed (${err instanceof Error ? err.message : String(err)}); the catalog published stays`); },
   );
   return {
     plugins,

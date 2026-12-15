@@ -155,7 +155,7 @@ describe("the catalog read off the event loop", () => {
       const first = off.plugins.refresh();
       expect(off.plugins.rebuilding).toBe(true);
       // The registry moves while the first build reads; the calls that follow are one more run, not three.
-      registry.put(model("acme-models", "acme", { catalog: rowsFor("acme") }));
+      registry.put({ ...model("acme-models", "acme", { catalog: rowsFor("acme") }), approved: true });
       const second = off.plugins.refresh();
       const third_ = off.plugins.refresh();
       const fourth = off.plugins.refresh();
@@ -178,7 +178,7 @@ describe("the catalog read off the event loop", () => {
     plugins = off.plugins;
     try {
       const first = off.plugins.refresh();
-      registry.put(model("acme-models", "acme", { catalog: rowsFor("acme") }));
+      registry.put({ ...model("acme-models", "acme", { catalog: rowsFor("acme") }), approved: true });
       const second = off.plugins.refresh();
       // The first publish, which the start waits for, is the rerun's.
       expect((await off.plugins.whenPublished()).set.byProvider.has("acme")).toBe(true);
@@ -239,6 +239,23 @@ describe("the catalog read off the event loop", () => {
     } finally {
       off.plugins.stop();
     }
+  });
+
+  test("stopping the engine while the catalog is being read leaves nothing under the home", async () => {
+    const registry = await registryOf();
+    const home = tempDir("moss-off-loop-gone-");
+    let gone = false;
+    const plugins = new ModelPlugins({ registry, host: new FakePluginHost({ clock: new FakeClock() }), home, serveCodeAdapters: false, readOffLoop: true, keptCatalogKey: new Uint8Array(randomBytes(32)), stopping: () => gone });
+    const built = plugins.refresh();
+    // The engine's own flag turns while the files are read; the service's `stop()` is never reached.
+    gone = true;
+    await expect(built).rejects.toBeInstanceOf(ModelPluginsStopped);
+    await new Promise<void>((resolve) => { setTimeout(resolve, 60); });
+    expect(plugins.snapshot).toBeUndefined();
+    expect(plugins.buildStats).toEqual({ memo: 0, kept: 0, read: 0, keptWrites: 0, catalogWrites: 0 });
+    expect(existsSync(join(home, "run"))).toBe(false);
+    await expect(plugins.refresh()).rejects.toBeInstanceOf(ModelPluginsStopped);
+    plugins.stop();
   });
 
   test("a build read in full and published is kept, as before", async () => {

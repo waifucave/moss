@@ -96,6 +96,10 @@ export interface ModelPluginsOptions {
    *  read; a refresh that comes while one build is being read is folded into one more run after it. Absent: the build
    *  reads them in one synchronous step (the tests that look at a build as it happens). */
   readOffLoop?: boolean;
+  /** True once the engine this serves is stopping or gone (the daemon's own flag, which `stop()` of this service may not
+   *  have been reached yet for, a start still being made): from then on nothing is read, published, remembered, kept or
+   *  written under the home, and the callers are told. */
+  stopping?: () => boolean;
   /** Test seams for the kept build's key: this engine's version (default `CORE_VERSION`) and the SDK catalog's identity. */
   engineVersion?: string;
   sdkCatalogIdentity?: string;
@@ -417,6 +421,7 @@ export class ModelPlugins {
     // The catalog is published at once with what is known (a remembered or current answer); the code adapters are asked
     // in the background, and the build's answers publish it again. A later build supersedes an earlier one: the earlier
     // one's answers are dropped, and every caller gets the latest build's settled snapshot.
+    if (this.#gone()) return Promise.reject(new ModelPluginsStopped());
     if (this.#preparing !== undefined) {
       // A build is reading its files off the loop: what moved since is one more run after it, and this caller waits for it.
       this.#again = true;
@@ -434,6 +439,10 @@ export class ModelPlugins {
     return settled;
   }
 
+  #gone(): boolean {
+    return this.#o.stopping?.() === true;
+  }
+
   #wait(): Promise<ModelPluginsSnapshot> {
     return new Promise<ModelPluginsSnapshot>((resolve, reject) => this.#waiters.push({ resolve, reject }));
   }
@@ -445,6 +454,10 @@ export class ModelPlugins {
 
   /** The run that was asked for while a build was being read. */
   #runAgain(): void {
+    if (this.#gone()) {
+      this.#failWaiters(new ModelPluginsStopped());
+      return;
+    }
     let step: Prepared | PendingRead;
     try {
       step = blocking("model plugins: build the catalog", () => this.#prepare());
@@ -461,14 +474,20 @@ export class ModelPlugins {
     const epoch = this.#epoch;
     const mine: Promise<Prepared | undefined> = (async () => {
       const read = await during("model plugins: catalog read", () => readModelPluginsAsync(pending.plan, pending.readFile));
-      if (epoch !== this.#epoch) return undefined;
+      if (epoch !== this.#epoch || this.#gone()) return undefined;
       return blocking("model plugins: build the catalog", () => this.#preparedOf(this.#adopt(buildModelPluginSet(read), pending.inputs, pending.why)));
     })();
     this.#preparing = mine;
     void mine.then(
       (prepared) => {
-        if (this.#preparing !== mine || prepared === undefined) return; // stopped (and maybe started again) meanwhile
+        if (this.#preparing !== mine) return; // stopped (and maybe started again) meanwhile
         this.#preparing = undefined;
+        if (prepared === undefined) {
+          // The engine is going: nothing of this build is made, and its callers are told.
+          this.#again = false;
+          this.#failWaiters(new ModelPluginsStopped());
+          return;
+        }
         if (this.#again) {
           // The registry moved while this build was read: it is not published (its set stays in memory for the rerun to
           // reuse if nothing else moved), and the callers wait for the rerun's catalog.
@@ -657,7 +676,7 @@ export class ModelPlugins {
     this.#keeping = new Promise<void>((resolve) => {
       const t = setTimeout(() => {
         this.#keepTimer = undefined;
-        if (this.#stopped) return resolve();
+        if (this.#stopped || this.#gone()) return resolve();
         // A later build that moved on since: only the latest is worth keeping.
         if (this.#memo?.set === keep.set) {
           blocking("model plugins: keep the catalog", () => {
@@ -705,6 +724,7 @@ export class ModelPlugins {
     }));
     // A later build supersedes this one: its answers are dropped, with no memory and no catalog file written.
     if (gen !== this.#gen) return undefined;
+    if (this.#gone()) throw new ModelPluginsStopped();
     const remembered = new Map(this.#rememberedNow());
     const askedIds = new Set(asked.map(([, a]) => a.pluginId));
     for (const id of [...remembered.keys()]) if (!askedIds.has(id)) remembered.delete(id);
