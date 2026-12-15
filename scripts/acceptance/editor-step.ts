@@ -25,6 +25,7 @@ export const EDITOR_FILE = "editor-row.txt";
 export const EDITOR_MARK = "EDITOR-ROW-77";
 /** The slowest a person should wait for the editor on a runner (a cold start, the server starting and the workbench loading). */
 const OPEN_LIMIT_MS = 120_000;
+/** How long the workbench is waited for before the row says what the frame holds (a cold start on a runner is far under this). */
 
 const osName = (platform: NodeJS.Platform = process.platform): string => (platform === "win32" ? "windows" : platform === "darwin" ? "macos" : "linux");
 const out = (line: string): void => console.error(`editor ${osName()} ${line.replace(/\s+/g, " ").slice(0, 600)}`);
@@ -96,8 +97,14 @@ async function openTimed(ctx: ExampleCtx): Promise<{ session: string; ms: number
   const t0 = Date.now();
   if (!(await inTreeHas(ctx, VIEW))) await openOwnPanel(ctx.cdp, TITLE, 60_000);
   const session = await until("the editor's workbench drawn in the panel", OPEN_LIMIT_MS, () => workbench(ctx), async () => {
-    const frames = [...ctx.cdp.frames.values()].map((f) => `${f.type}:${f.url.replace(/[?#].*$/, "").slice(0, 80)}`).join(" | ");
-    return `the panel is ${(await inTreeHas(ctx, VIEW)) ? "open" : "not open"}; frames: ${frames.slice(0, 600)}`;
+    const loop = [...ctx.cdp.frames.values()].filter((f) => /^http:\/\/127\.0\.0\.1:\d+\//.test(f.url));
+    const seen: string[] = [];
+    for (const f of loop) {
+      const v = await ctx.cdp.evaluate(f.session, "JSON.stringify({ state: document.readyState, title: document.title, body: (document.body && document.body.innerText || '').replace(/\\s+/g, ' ').slice(0, 160), workbench: !!document.querySelector('.monaco-workbench'), parts: [...document.querySelectorAll('.monaco-workbench .part')].map((p) => p.id).join(',') })").catch((e: Error) => `unreadable: ${e.message.slice(0, 80)}`);
+      seen.push(`${f.type} ${f.url.replace(/[?#].*$/, "")}: ${String(v).slice(0, 400)}`);
+    }
+    const errs = ctx.cdp.console.filter((c) => /127\.0\.0\.1/.test(c.url) && (c.level === "error" || c.level === "exception" || c.level === "log.error")).slice(-4).map((c) => `${c.level} ${c.text.slice(0, 160)}`);
+    return `the panel is ${(await inTreeHas(ctx, VIEW)) ? "open" : "not open"}; the server's frames: ${seen.join(" || ") || "none"}; its console errors: ${errs.join(" || ") || "none"}`;
   });
   return { session, ms: Date.now() - t0 };
 }
