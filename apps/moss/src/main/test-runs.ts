@@ -340,6 +340,12 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             await reset(scene);
             continue;
           }
+          const image = await win.webContents.capturePage();
+          const file = join(o.dir, sceneFile(scene.name, theme, size.name));
+          writeFileSync(file, image.toPNG());
+          written.push(file);
+          o.log(`render: ${file} (${image.getSize().width}x${image.getSize().height})`);
+          // The probe comes after the scene's own picture is taken: the line it lays under the bar is never in a picture.
           if (scene.barProbe === true) {
             // The line under the bar and the bar's pixels there, against the bar's own fill beside it.
             const at = await win.webContents.executeJavaScript(BAR_PROBE_ON).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} bar probe failed: ${String(err)}`); return undefined; }) as { x: number; w: number; y: number; h: number; refY: number; refH: number } | undefined;
@@ -353,13 +359,9 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
               o.log(`render: ${scene.name} ${theme} ${size.name}: a line under the bar shows ${worst.toFixed(1)} of 255 over its own fill (at most ${BAR_PROBE_TOLERANCE})`);
               if (worst > BAR_PROBE_TOLERANCE) { scriptFailed = true; o.log(`render: ${scene.name} ${theme} ${size.name}: text under the bar is readable through it (${worst.toFixed(1)} of 255)`); }
               await win.webContents.executeJavaScript(BAR_PROBE_OFF).catch(() => undefined);
+              await sleep(300);
             }
           }
-          const image = await win.webContents.capturePage();
-          const file = join(o.dir, sceneFile(scene.name, theme, size.name));
-          writeFileSync(file, image.toPNG());
-          written.push(file);
-          o.log(`render: ${file} (${image.getSize().width}x${image.getSize().height})`);
           if (scene.name.startsWith("readme-")) {
             // The words of every frame (the sealed card's too) beside the picture, and none of them may be a leak.
             const parts: string[] = [];
