@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
-import { describeEnd, errorText, LineRing, waitForRun } from "./exit-line";
+import { judge } from "../ci/acceptance-unit";
+import { describeEnd, errorText, LineRing, stepDone, stepStarts, waitForRun, watchLoop } from "./exit-line";
 
 const FIXTURE = join(import.meta.dir, "exit-line-fixture.ts");
 
@@ -79,6 +80,29 @@ describe("the owner's side of a unit's own run", () => {
     const r = await runFixture("kill");
     expect(r.signal).toBe("SIGKILL");
     expect(describeEnd({ code: r.code, signal: r.signal, last: r.last })[0]).toBe("the unit's own run ended by signal SIGKILL with no rows table; its last 1 line(s):");
+  });
+
+  test("a run ended from outside, with no line of its own, is said to have been ended from outside", async () => {
+    if (process.platform === "win32") return;
+    const r = await runFixture("kill");
+    const v = judge({ exit: 1, table: "", progress: r.err, logs: [], end: { code: r.code, signal: r.signal, last: r.last }, journal: "" });
+    expect(v.details).toContain("run.ts wrote no line of its own as it ended: it was ended from outside (TerminateProcess, a kill, or the engine ending a silent app)");
+    // A run that wrote its own end line (here, an exit with a code) is not.
+    const own = await runFixture("exit");
+    expect(judge({ exit: 1, table: "", progress: own.err, logs: [], end: { code: own.code, signal: own.signal, last: own.last }, journal: "" }).details).toEqual([]);
+  });
+
+  test("a loop held past the limit writes one line naming the step and the seconds held", async () => {
+    const lines: string[] = [];
+    stepStarts(7, "a held step");
+    const stop = watchLoop({ everyMs: 20, lateMs: 100, write: (t) => lines.push(t) });
+    await new Promise((r) => setTimeout(r, 60));
+    for (const until = Date.now() + 400; Date.now() < until;) { /* the loop is held */ }
+    await new Promise((r) => setTimeout(r, 80));
+    stop();
+    stepDone(7, "a held step");
+    expect(lines.length).toBeGreaterThanOrEqual(1);
+    expect(lines[0]).toMatch(/^acceptance: this process's own loop was held \d+\.\d s, in step 7 "a held step"\n$/);
   });
 
   test("the ring keeps the last lines whole across chunks and cuts a long one", () => {

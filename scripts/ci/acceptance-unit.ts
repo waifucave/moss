@@ -13,7 +13,7 @@
 // seen and fixed, not passed on a second try. The run's patience is MOSS_ACCEPT_TIME_SCALE (ci.yml).
 // The verdict goes to the job's summary ($GITHUB_STEP_SUMMARY) and to the log.
 import { spawn } from "node:child_process";
-import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { MEASURED_ON_MAC_ONLY, MEASURED_ROWS } from "../acceptance/measured";
 import { NOT_ON_LINUX, NOT_ON_LINUX_ROWS, NOT_ON_MAC, NOT_ON_MAC_ROWS, NOT_ON_WINDOWS_MARK } from "../acceptance/not-on-linux";
@@ -21,7 +21,8 @@ import { LIVE_FOLDERS_NOT_SET_UP, MOUNT_STEPS, PACKAGED_COMPUTERS_STEPS, package
 /** The engine's own words when it refuses MOSS's coding agent on Windows (packages/core/src/agents/sandbox/in-process.ts `notAvailableHere`). */
 const NOT_ON_WINDOWS_NOTICE = "isn't available on Windows yet";
 import { expandUnitIds, units, type UnitId } from "../acceptance/shards";
-import { describeEnd, installExitLine, noteWritten, waitForRun, writeSyncAll, type RunEnd } from "../acceptance/exit-line";
+import { ROWS_JOURNAL, RUN_ROOT_FILE, describeEnd, installExitLine, noteWritten, waitForRun, writeSyncAll, type RunEnd } from "../acceptance/exit-line";
+import { pingSilences, silenceReport } from "../acceptance/ping-silences";
 
 export interface Verdict {
   ok: boolean;
@@ -43,6 +44,35 @@ export interface Verdict {
   failed: { n: number; name: string; detail: string }[];
   /** A run that ended non-zero (or by a signal) with no rows table: its exit code or signal and the last lines it wrote; present only then. */
   ending?: string[];
+  /** With `ending`: what else is known of that end: the line for a run that wrote none of its own, each engine log's app.ping lines, and the partial table from the run's rows journal; present only then. */
+  details?: string[];
+}
+
+/** The line for a run that ended with no exit line of its own. */
+export const ENDED_FROM_OUTSIDE = "run.ts wrote no line of its own as it ended: it was ended from outside (TerminateProcess, a kill, or the engine ending a silent app)";
+/** The lines run.ts (exit-line.ts) writes as it ends: a failure it caught, a non-zero exit it noticed, a signal it was sent. */
+const RUN_END_LINE = /^acceptance: (?:FAIL: (?:unhandled rejection|uncaught exception) |ended with code \d+ |SIG[A-Z]+: cleaning up)/m;
+
+/** The step run.ts announced last ("acceptance: step 173 starts: name") and had not recorded yet, else the last it recorded. */
+export function endedInStep(progress: string): string {
+  const starts = [...progress.matchAll(/^acceptance: step (\d+) starts: (.*)$/gm)];
+  const last = starts.at(-1);
+  if (last === undefined) return "before its first step announced itself";
+  const after = progress.slice(last.index! + last[0].length);
+  return new RegExp(`^acceptance: step ${last[1]}: `, "m").test(after) ? `between steps (after step ${last[1]} "${last[2]!.slice(0, 80)}")` : `step ${last[1]} "${last[2]!.slice(0, 80)}"`;
+}
+
+/** The table of a run that wrote none, from its rows journal (one JSON line per row, exit-line.ts ROWS_JOURNAL): the rows it recorded, then the unit's other rows as "not run", and the step it ended in. */
+export function journalTable(journal: string, expected: readonly string[], progress: string): string[] {
+  const got: { n: number; name: string; status: string; detail: string; seconds?: number }[] = [];
+  for (const l of journal.split("\n")) {
+    if (l.trim() === "") continue;
+    try { got.push(JSON.parse(l) as (typeof got)[number]); } catch { /* a line cut by the end */ }
+  }
+  const out = [`the table from the run's rows journal: ${got.length} row(s) recorded, ${expected.filter((n) => !got.some((r) => r.name === n)).length} not run; the run ended in ${endedInStep(progress)}`];
+  for (const r of got) out.push(`| ${r.n} | ${r.name.slice(0, 120)} | ${r.status.padEnd(7)} | ${(r.seconds === undefined ? "-" : `${r.seconds.toFixed(1)} s`).padStart(8)} | - | ${r.detail.slice(0, 200)}`);
+  for (const name of expected) if (!got.some((r) => r.name === name)) out.push(`| - | ${name.slice(0, 120)} | not run |        - | - | the run ended before this row`);
+  return out;
 }
 
 /** One table row of run.ts's output: `| 12 | the step's name | PASS | 3.1 s | main | detail`. */
@@ -56,7 +86,7 @@ export function parseRows(table: string): { n: number; name: string; status: str
 }
 
 /** The verdict over a finished run: its exit code, its table (stdout), its progress (stderr) and the kept logs' text. */
-export function judge(input: { exit: number; table: string; progress: string; logs: readonly { file: string; text: string }[]; expected?: readonly string[]; end?: RunEnd }): Verdict {
+export function judge(input: { exit: number; table: string; progress: string; logs: readonly { file: string; text: string }[]; expected?: readonly string[]; end?: RunEnd; journal?: string }): Verdict {
   const problems: string[] = [];
   const rows = parseRows(input.table);
   // A row the unit owns (shards.ts) and the table lacks was dropped, not passed.
@@ -115,7 +145,17 @@ export function judge(input: { exit: number; table: string; progress: string; lo
   if (notWin.length > 0 && !unexplainedRows) problems.splice(problems.indexOf(exitProblem) >= 0 ? problems.indexOf(exitProblem) : problems.length, 1);
   // A run that ended without a rows table says how it ended and what it wrote last: "FAIL (0/0 rows)" alone names no cause.
   const ending = rows.length === 0 && input.end !== undefined && (input.end.signal !== null || input.end.code !== 0) ? describeEnd(input.end) : [];
-  return { ok: problems.length === 0, problems, rows: rows.length, passed: rows.filter((r) => r.status === "PASS").length - macOnly.length - notLinux.length - notMac.length - markedWin - notSetUp.length, macOnly, ...(notMac.length > 0 ? { notOnMac: notMac } : {}), ...(notSetUp.length > 0 ? { liveFoldersNotSetUp: notSetUp } : {}), ...(notLinux.length > 0 ? { notOnLinux: notLinux } : {}), ...(notWin.length > 0 ? { notOnWindows: notWin } : {}), failed, ...(ending.length > 0 ? { ending } : {}) };
+  const details: string[] = [];
+  if (ending.length > 0) {
+    if (!RUN_END_LINE.test(input.progress)) details.push(ENDED_FROM_OUTSIDE);
+    // Each engine's app.ping lines: "didn't answer app.ping" is the engine ending the app (the harness is the app of its pair).
+    for (const f of input.logs) {
+      const s = pingSilences(f.text);
+      if (s.silent.length + s.ended.length > 0 || /(^|[\\/])daemon[^\\/]*\.log/.test(f.file)) details.push(...silenceReport(f.file, f.text));
+    }
+    if (input.journal !== undefined && (input.journal.trim() !== "" || (input.expected ?? []).length > 0)) details.push(...journalTable(input.journal, input.expected ?? [], input.progress));
+  }
+  return { ok: problems.length === 0, problems, rows: rows.length, passed: rows.filter((r) => r.status === "PASS").length - macOnly.length - notLinux.length - notMac.length - markedWin - notSetUp.length, macOnly, ...(notMac.length > 0 ? { notOnMac: notMac } : {}), ...(notSetUp.length > 0 ? { liveFoldersNotSetUp: notSetUp } : {}), ...(notLinux.length > 0 ? { notOnLinux: notLinux } : {}), ...(notWin.length > 0 ? { notOnWindows: notWin } : {}), failed, ...(ending.length > 0 ? { ending, details } : {}) };
 }
 
 /** The text of every `*.log` file under `dir` (kept logs: the daemons', the app's), at most 20 MiB each. */
@@ -139,6 +179,7 @@ function report(unit: string, v: Verdict, table: string, label = ""): string {
     `### acceptance: ${unit}${label} — ${v.ok ? "PASS" : "FAIL"} (${v.passed}/${v.rows} rows${v.macOnly.length > 0 ? `, ${v.macOnly.length} left to the Mac` : ""}${(v.notOnLinux ?? []).length > 0 ? `, ${v.notOnLinux!.length} not on Linux` : ""}${(v.notOnMac ?? []).length > 0 ? `, ${v.notOnMac!.length} not on macOS` : ""}${(v.notOnWindows ?? []).length > 0 ? `, ${v.notOnWindows!.length} not on Windows` : ""})`,
     ...(v.problems.length > 0 ? ["", ...v.problems.map((p) => `- ${p}`)] : []),
     ...((v.ending ?? []).length > 0 ? ["", ...v.ending!.map((l, i) => (i === 0 ? `- ${l}` : l))] : []),
+    ...((v.details ?? []).length > 0 ? ["", ...v.details!.map((l) => (/^[|\s]/.test(l) ? l : `- ${l}`))] : []),
     ...(v.macOnly.length > 0 ? ["", ...v.macOnly.map((m) => `- measured on the Mac only: row ${m.n} "${m.name.slice(0, 100)}": ${m.reason}`)] : []),
     ...((v.notOnLinux ?? []).length > 0 ? ["", ...v.notOnLinux!.map((m) => `- not on Linux: row ${m.n} "${m.name.slice(0, 100)}": ${m.reason}`)] : []),
     ...((v.notOnMac ?? []).length > 0 ? ["", ...v.notOnMac!.map((m) => `- not on macOS: row ${m.n} "${m.name.slice(0, 100)}": ${m.reason}`)] : []),
@@ -174,12 +215,40 @@ export function pressTimings(logs: readonly { file: string; text: string }[], pr
   return `sealed presses: ${dist}; none in time ${none}; covered ${covered}; "press again" words ${again}; MOSS presses landed first try ${first}; presses landed on a retry ${retries}`;
 }
 
+/** Copies the files under `from` that `to` lacks. */
+function copyMissing(from: string, to: string): number {
+  let n = 0;
+  if (!existsSync(from)) return 0;
+  mkdirSync(to, { recursive: true });
+  for (const e of readdirSync(from, { withFileTypes: true })) {
+    const src = join(from, e.name);
+    const dst = join(to, e.name);
+    if (e.isDirectory()) n += copyMissing(src, dst);
+    else if (!existsSync(dst)) { try { copyFileSync(src, dst); n++; } catch { /* in use, or best effort */ } }
+  }
+  return n;
+}
+
+/** A run that ended with no table never copied its logs: they are still in its run folder (named in RUN_ROOT_FILE), and are copied to the kept logs from there. */
+function keepRunFolderLogs(logsOut: string): number {
+  const file = join(logsOut, RUN_ROOT_FILE);
+  if (!existsSync(file)) return 0;
+  const root = readFileSync(file, "utf8").trim();
+  if (root === "") return 0;
+  return copyMissing(join(root, "logs"), logsOut) + copyMissing(join(root, "user", ".moss", "logs"), logsOut);
+}
+
 /** One attempt's files judged: its verdict and its report. */
 function judgeAttempt(unit: string, out: string, exit: number, expected: readonly string[] | undefined, label: string, end?: RunEnd): { v: Verdict; text: string } {
   const table = existsSync(join(out, "table.txt")) ? readFileSync(join(out, "table.txt"), "utf8") : "";
   const progress = existsSync(join(out, "progress.txt")) ? readFileSync(join(out, "progress.txt"), "utf8") : "";
+  if (table === "" && end !== undefined && (end.signal !== null || end.code !== 0)) {
+    const copied = keepRunFolderLogs(join(out, "logs"));
+    if (copied > 0) console.log(`acceptance-unit: ${unit}${label}: run.ts did not keep its logs; ${copied} file(s) copied from its run folder`);
+  }
   const logs = keptLogs(join(out, "logs"));
-  const v = judge({ exit, table, progress, logs, ...(expected !== undefined ? { expected } : {}), ...(end !== undefined ? { end } : {}) });
+  const journal = existsSync(join(out, "logs", ROWS_JOURNAL)) ? readFileSync(join(out, "logs", ROWS_JOURNAL), "utf8") : "";
+  const v = judge({ exit, table, progress, logs, ...(expected !== undefined ? { expected } : {}), ...(end !== undefined ? { end, journal } : {}) });
   if (unit !== "(judged)") console.log(`acceptance-unit: ${unit}${label}: ${pressTimings(logs, progress)}`);
   const text = report(unit, v, table, label);
   writeFileSync(join(out, "verdict.md"), text);
@@ -212,7 +281,7 @@ async function runUnit(unit: string, out: string): Promise<RunEnd> {
   });
   // The table and the progress go to the job's log as they come, and to their own files for the verdict and the artifact.
   const relay = (sig: NodeJS.Signals) => child.kill(sig);
-  for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => relay(sig));
+  for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { writeSyncAll(2, `acceptance-unit: ${sig} received at ${new Date().toISOString()}; relaying it to run.ts (pid ${child.pid})\n`); relay(sig); });
   // `close`, not `exit`: it comes after the child's stdout and stderr are drained, so the table and the progress are whole when their files end (on Windows `exit` came first and the last rows of a long table were lost).
   const end = await waitForRun(child, {
     onStdout: (b) => { table.write(b); process.stdout.write(b); },

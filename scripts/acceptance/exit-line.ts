@@ -40,6 +40,11 @@ export function writeSyncAll(fd: number, text: string): void {
   }
 }
 
+/** The two small files run.ts leaves in its --keep-logs folder for its owner (scripts/ci/acceptance-unit.ts), for a run that is ended from outside and writes no table:
+ *  RUN_ROOT_FILE holds the path of the run's temp folder (the engines' homes and logs), written at the run's start; ROWS_JOURNAL holds one JSON line per recorded row, appended as it is recorded. */
+export const RUN_ROOT_FILE = "run-root.txt";
+export const ROWS_JOURNAL = "rows.jsonl";
+
 let current: { n: number; name: string } | undefined;
 let lastDone: { n: number; name: string } | undefined;
 let written = false;
@@ -116,6 +121,22 @@ export function installExitLine(o: InstallOptions = {}): void {
     written = true;
     line(`ended with code ${code} in ${whereWords()} with no failure recorded`);
   });
+}
+
+/** Watches this process's own loop: a tick (every 500 ms, not holding the process open) that comes more than `lateMs` late writes one line, synchronously,
+ *  with the step the run was in and the seconds the loop was held. A held loop answers nothing, the engine's app.ping included. Returns the stop. */
+export function watchLoop(o: { prefix?: string; lateMs?: number; everyMs?: number; write?: (text: string) => void } = {}): () => void {
+  const every = o.everyMs ?? 500;
+  const late = o.lateMs ?? 5_000;
+  const write = o.write ?? ((text: string): void => writeSyncAll(2, text));
+  let last = Date.now();
+  const timer = setInterval(() => {
+    const now = Date.now();
+    if (now - last - every > late) write(`${o.prefix ?? "acceptance"}: this process's own loop was held ${((now - last) / 1000).toFixed(1)} s, in ${whereWords()}\n`);
+    last = now;
+  }, every);
+  timer.unref();
+  return () => clearInterval(timer);
 }
 
 /** The last `n` lines of a text, each cut at LINE_CUT characters, empty ones dropped. */

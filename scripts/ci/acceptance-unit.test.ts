@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { units } from "../acceptance/shards";
 import { MEASURED_ON_MAC_ONLY } from "../acceptance/measured";
 import { NOT_ON_MAC, NOT_ON_MAC_ROWS } from "../acceptance/not-on-linux";
-import { judge, parseRows, pressTimings } from "./acceptance-unit";
+import { ENDED_FROM_OUTSIDE, endedInStep, journalTable, judge, parseRows, pressTimings } from "./acceptance-unit";
 import { ON_GITHUB } from "./acceptance-units";
 
 const TABLE = `
@@ -50,6 +50,41 @@ describe("the acceptance unit's verdict", () => {
     // With rows in the table, or a clean end, nothing is added.
     expect(judge({ exit: 1, table: TABLE, progress: OK_PROGRESS, logs: [], end }).ending).toBeUndefined();
     expect(judge({ exit: 0, table: "", progress: OK_PROGRESS, logs: [], end: { ...end, code: 0 } }).ending).toBeUndefined();
+  });
+
+  test("a run that ended with no table prints the table from its rows journal: the rows it recorded, the rest 'not run', and the step it ended in", () => {
+    const journal = `${JSON.stringify({ n: 1, name: "first start", status: "PASS", detail: "the app paired", seconds: 12.3 })}\n${JSON.stringify({ n: 2, name: "a model key", status: "FAIL", detail: "no key", seconds: 1 })}\n{"n":3,"na`;
+    const progress = "acceptance: step 1 starts: first start\nacceptance: step 1: PASS: x\nacceptance: step 2 starts: a model key\nacceptance: step 2: FAIL: no key\nacceptance: step 3 starts: a third row\n";
+    const expected = ["first start", "a model key", "a third row", "a fourth row"];
+    const end = { code: 1, signal: null, last: ["acceptance: step 3 starts: a third row"] };
+    const v = judge({ exit: 1, table: "", progress, logs: [], expected, end, journal });
+    expect(v.ok).toBe(false);
+    expect(v.rows).toBe(0);
+    expect(v.details![0]).toBe(ENDED_FROM_OUTSIDE);
+    expect(v.details![1]).toBe('the table from the run\'s rows journal: 2 row(s) recorded, 2 not run; the run ended in step 3 "a third row"');
+    expect(v.details![2]).toMatch(/^\| 1 \| first start \| PASS    \| +12\.3 s \| - \| the app paired$/);
+    expect(v.details![3]).toMatch(/^\| 2 \| a model key \| FAIL    \| +1\.0 s \| - \| no key$/);
+    expect(v.details!.slice(4)).toEqual(["| - | a third row | not run |        - | - | the run ended before this row", "| - | a fourth row | not run |        - | - | the run ended before this row"]);
+    // A journal with no row (the run ended before its first) still lists every row of the unit as not run.
+    expect(journalTable("", ["a", "b"], "").slice(1)).toEqual(["| - | a | not run |        - | - | the run ended before this row", "| - | b | not run |        - | - | the run ended before this row"]);
+    expect(endedInStep(`${progress}acceptance: step 3: PASS: y\n`)).toBe('between steps (after step 3 "a third row")');
+    // A run with rows in its table, or one that ended clean, adds none of this.
+    expect(judge({ exit: 1, table: TABLE, progress, logs: [], end, journal }).details).toBeUndefined();
+  });
+
+  test("an engine log holding \"didn't answer app.ping\" gets that line printed, and a run that wrote its own end line is not called ended from outside", () => {
+    const line = "2026-12-14T10:00:00.000Z [moss] app connection 3 didn't answer app.ping for 15001 ms; ending it";
+    const logs = [{ file: "daemon-beta.log", text: `a\n${line}\nb` }, { file: "daemon-alpha.log", text: "quiet" }, { file: "app.log", text: "quiet" }];
+    const end = { code: 1, signal: null, last: [] };
+    const v = judge({ exit: 1, table: "", progress: "acceptance: step 1 starts: x\n", logs, end, journal: "" });
+    const said = v.details!.join("\n");
+    expect(said).toContain("daemon-beta.log app.ping silences over half the limit: 0; apps ended for it: 1");
+    expect(said).toContain(`  ${line}`);
+    expect(said).toContain("daemon-alpha.log app.ping silences over half the limit: 0; apps ended for it: 0");
+    expect(said).not.toContain("app.log app.ping");
+    expect(v.details).toContain(ENDED_FROM_OUTSIDE);
+    const own = judge({ exit: 1, table: "", progress: 'acceptance: step 1 starts: x\nacceptance: ended with code 1 in step 1 "x" with no failure recorded\n', logs, end, journal: "" });
+    expect(own.details).not.toContain(ENDED_FROM_OUTSIDE);
   });
 
   test("presses refused as covered or unchecked fail it, with the run's own count", () => {
