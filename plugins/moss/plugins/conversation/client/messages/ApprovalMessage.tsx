@@ -17,7 +17,7 @@ const Card = Object.assign(CardRoot, { Field: CardField, Approve: CardApprove, D
 
 /** A sealed field's name. */
 type SealedField = CardFieldProps["name"];
-import { useId, useState, type ReactElement } from "react";
+import { useEffect, useId, useRef, useState, type ReactElement } from "react";
 import type { MessageContext } from "../context";
 import { IconCheck, IconClock, IconCross, IconDash, IconShield } from "../icons";
 import { S } from "../strings";
@@ -93,6 +93,33 @@ const summarised = (kind: ApprovalItem["cardKind"]): boolean => (kind ?? "tool")
 export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageContext }) {
   const [all, setAll] = useState(false);
   const moreId = useId();
+  // A capped card's words scroll in their own box; while more of them lie above or below the box, it says so (`data-more`), and the
+  // stylesheet fades that edge. A card whose words fit never has the mark.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    const update = () => {
+      const above = el.scrollTop > 1;
+      const below = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+      const more = above && below ? "both" : below ? "below" : above ? "above" : "";
+      if (more === "") el.removeAttribute("data-more");
+      else el.setAttribute("data-more", more);
+    };
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    let watcher: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== "undefined") {
+      // The box itself (a window resize) and what is in it (a sealed frame sizing itself as it loads).
+      watcher = new ResizeObserver(update);
+      watcher.observe(el);
+      for (const child of Array.from(el.children)) watcher.observe(child);
+    }
+    return () => {
+      el.removeEventListener("scroll", update);
+      watcher?.disconnect();
+    };
+  }, [all, item.state]);
   if (item.state !== "pending") {
     const { text, icon } = outcome(item);
     return (
@@ -126,14 +153,14 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
     >
       <Card id={item.cardId}>
         <div className="cl-conv-approval__card">
-          {/* The card's words scroll in their own box when the card is capped; the buttons below stay at its foot. */}
-          <div className="cl-conv-approval__body">
+          {/* A capped card is its title row, its words (the only part that scrolls) and its buttons, so the title and the buttons stay in view. */}
           <div className="cl-conv-approval__head">
             <IconShield />
             <div className="cl-conv-approval__title">
               <Card.Field name="title" />
             </div>
           </div>
+          <div className="cl-conv-approval__body" ref={bodyRef}>
           {tool ? (
             <>
               <Slot name="summary" />

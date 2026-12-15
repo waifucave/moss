@@ -113,18 +113,19 @@
   overscroll-behavior: contain;
 }
 
-/* While the words go on below the box, a fade of about 16px in the card's face colour lies over their last lines, just above the
-   buttons: it sticks to the foot of the scrolling box, and at the end of the scroll (or when the words all fit) it lies below them,
-   on empty room. A leaf decoration: it holds no frame and takes no press. */
-.cl-conv__unit[data-pending] .cl-conv-approval__body::after {
-  content: "";
-  position: sticky;
-  bottom: 0;
-  flex: none;
-  height: var(--moss-space-l);
-  margin-top: calc(var(--moss-space-s) * -1);
-  background: linear-gradient(transparent, var(--moss-color-raised));
-  pointer-events: none;
+/* While more of the words lie below the box, above it, or both (the view marks it: `data-more`), the edge that has more fades out over
+   24px, so no line is sliced flat by the box. It adds no height: a mask on the words' own box, never on the title row or the buttons
+   (the only frames a press goes to), and a card whose words fit has no mark and no mask. */
+.cl-conv__unit[data-pending] .cl-conv-approval__body[data-more="below"] {
+  mask-image: linear-gradient(to bottom, CanvasText calc(100% - var(--moss-space-xl)), transparent);
+}
+
+.cl-conv__unit[data-pending] .cl-conv-approval__body[data-more="above"] {
+  mask-image: linear-gradient(to bottom, transparent, CanvasText var(--moss-space-xl));
+}
+
+.cl-conv__unit[data-pending] .cl-conv-approval__body[data-more="both"] {
+  mask-image: linear-gradient(to bottom, transparent, CanvasText var(--moss-space-xl), CanvasText calc(100% - var(--moss-space-xl)), transparent);
 }
 
 /* With more than one card waiting, only the first pins: the later ones stay in the flow under it (two stuck at the same place would

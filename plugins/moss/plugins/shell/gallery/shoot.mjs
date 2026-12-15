@@ -114,6 +114,26 @@ async function checkLayers(page, id) {
         if (r.top < box0.top - 1 || r.bottom > box0.bottom + 1) failures.push(`a ${name} button (${r.top.toFixed(1)}-${r.bottom.toFixed(1)}) is not inside its card's box (${box0.top.toFixed(1)}-${box0.bottom.toFixed(1)})`);
         if (r.top < view.top - 1 || r.bottom > view.bottom + 1) failures.push(`a ${name} button (${r.top.toFixed(1)}-${r.bottom.toFixed(1)}) is not inside the view (${view.top.toFixed(1)}-${view.bottom.toFixed(1)})`);
       }
+      // The title row stays in the card's visible box and in the view; a card whose words fit keeps its old spacing between its last
+      // line and its buttons (the card's own 8 px gap, within 2 px), and one that does not has its words marked as having more.
+      const card = unit.querySelector(".cl-conv-approval__card");
+      const head = unit.querySelector(".cl-conv-approval__head");
+      const body = unit.querySelector(".cl-conv-approval__body");
+      const row = unit.querySelector(".cl-conv-approval__buttons");
+      if (card && head) {
+        const c = card.getBoundingClientRect();
+        const h = head.getBoundingClientRect();
+        if (h.height === 0 || h.top < c.top - 1 || h.bottom > c.bottom + 1) failures.push(`a waiting card's title row (${h.top.toFixed(1)}-${h.bottom.toFixed(1)}) is not inside the card's box (${c.top.toFixed(1)}-${c.bottom.toFixed(1)})`);
+        if (h.top < view.top - 1 || h.bottom > view.bottom + 1) failures.push(`a waiting card's title row is not inside the view`);
+      }
+      if (body && row) {
+        const fits = body.scrollHeight <= body.clientHeight + 1;
+        if (fits) {
+          const gap = row.getBoundingClientRect().top - body.getBoundingClientRect().bottom;
+          if (Math.abs(gap - 8) > 2) failures.push(`a card whose words fit has ${gap.toFixed(1)} px between its words and its buttons (the old spacing is 8)`);
+          if (body.hasAttribute("data-more")) failures.push("a card whose words fit has a fade mark (data-more)");
+        } else if (!body.hasAttribute("data-more")) failures.push("a capped card's words have more behind them but carry no fade mark (data-more)");
+      }
       // The lines of the transcript that the card's bottom edge passes through.
       const box = unit.getBoundingClientRect();
       for (const other of viewport.querySelectorAll(".cl-conv__unit:not([data-pending])")) {
@@ -155,6 +175,15 @@ async function checkEdgePixels(page, id) {
       if (r.top > b.bottom && r.top - b.bottom < 24) bands.push({ what: "the gap between the bar and the pinned card", x: r.left, y: b.bottom + 1, w: r.width, h: Math.max(1, Math.min(6, r.top - b.bottom - 2)), hide: ".cl-conv__unit:not([data-pending])" });
       // The 4 px just under the card's border: no part of a line touches it.
       if (r.bottom + 6 < v.bottom && r.bottom > b.bottom) bands.push({ what: "the 4 px under a card's border", x: r.left, y: r.bottom + 1, w: r.width, h: 4, hide: ".cl-conv__unit:not([data-pending])" });
+      // The edges of a capped card's words that have more behind them fade to the card's face: the 4 px there show no word (the words hidden are the ground).
+      const body = u.querySelector(".cl-conv-approval__body");
+      if (body && body.scrollHeight > body.clientHeight + 1) {
+        const br = body.getBoundingClientRect();
+        const more = body.getAttribute("data-more") ?? "";
+        const scope = `.cl-conv-approval__card .cl-conv-approval__body > *`;
+        if ((more === "below" || more === "both") && br.bottom < v.bottom) bands.push({ what: "the last 4 px of a capped card's words", x: br.left, y: br.bottom - 4, w: br.width, h: 4, hide: scope, limit: 24 });
+        if ((more === "above" || more === "both") && br.top > b.bottom) bands.push({ what: "the first 4 px of a capped card's words", x: br.left, y: br.top, w: br.width, h: 4, hide: scope, limit: 24 });
+      }
       // The card's foot is whole: its bottom border is drawn (its colour is in the picture there) and its corners are rounded.
       const m = /rgba?\((\d+), (\d+), (\d+)/.exec(cs.borderBottomColor);
       if (m && r.bottom > b.bottom && r.bottom < v.bottom + 1) bands.push({ what: "the card's bottom border", x: r.left + 24, y: r.bottom - 3, w: Math.max(8, r.width - 48), h: 3, border: [Number(m[1]), Number(m[2]), Number(m[3])], radius: parseFloat(cs.borderBottomLeftRadius) });
