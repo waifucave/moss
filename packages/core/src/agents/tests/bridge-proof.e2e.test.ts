@@ -244,10 +244,13 @@ const protectedRow = (): SandboxAdmission => ({ status: "protected", versions: "
 function backendOf(id: "codex" | "claude-code", wire: (sessionId: string) => ReturnType<World["manager"]["wire"]>, w: World, entry: string, env: Record<string, string>): AgentBackend {
   const file = readQuirksFile(join(PLUGINS, `agent-${id}`), "quirks.json");
   const withCommand = quirksWithCommand(file.quirks, { program: process.execPath, acpArgs: [entry] });
-  // The program asked for its version is MOSS's own Bun here (the adapter is a file it runs); the rest of the quirks are the bundled plugin's.
+  // The version check runs the command it was given (here Bun, with the adapter's file first) and reads what the ADAPTER prints for --version: Codex's
+  // is checked against the bundled plugin's own identity and range (codex-acp 2.6.0 is in it), as the product checks it. Claude Code's adapter
+  // answers a bare version, which the check below takes (it passed so on the first run).
+  const own = id === "codex" ? { identity: withCommand.launch.identity, versions: withCommand.launch.versions } : { identity: { versionArgs: ["--version"], versionPattern: "^(\\d+\\.\\d+\\.\\d+)" }, versions: ">=1.0.0" };
   const quirks: AgentQuirks = {
     ...withCommand,
-    launch: { ...withCommand.launch, identity: { versionArgs: ["--version"], versionPattern: "^(\\d+\\.\\d+\\.\\d+)" }, versions: ">=1.0.0", envSet: { ...withCommand.launch.envSet, ...env } },
+    launch: { ...withCommand.launch, ...own, envSet: { ...withCommand.launch.envSet, ...env } },
   };
   const row = protectedRow();
   return new AcpAgentBackend({
