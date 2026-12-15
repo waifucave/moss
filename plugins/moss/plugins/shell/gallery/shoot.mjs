@@ -173,6 +173,7 @@ for (const theme of ["light", "dark"]) {
         for (const f of card.failures) problems.push(`${theme}/${id}: ${f} [${JSON.stringify(card.diag)}]`);
         if (card.inView === 0) problems.push(`${theme}/${id}: the waiting card was never in view`);
         if (PINNED.has(id) && !card.pinned) problems.push(`${theme}/${id}: at the transcript's end the card isn't pinned below the bar`);
+        console.log(`  ${theme}/${id}: sizes ${JSON.stringify(card.diag)}`);
         console.log(`  ${theme}/${id}: card checked at ${card.inView} positions${PINNED.has(id) ? (card.pinned ? ", pinned at the end" : ", NOT pinned") : ""}`);
       } else if (PINNED.has(id)) {
         problems.push(`${theme}/${id}: no waiting card to check`);

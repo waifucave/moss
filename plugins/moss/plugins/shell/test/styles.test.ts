@@ -167,6 +167,8 @@ describe("the session tabs in the title bar keep their place", () => {
     expect(decl(".cl-agent-tab__dot", "flex")).toBe("none");
     expect(decl(".cl-agent-tab__where", "text-overflow")).toBe("ellipsis");
     expect(decl(".cl-agent-tab__where", "white-space")).toBe("nowrap");
+    // A card waiting in the transcript holds its place (the pinned card keeps the room).
+    expect(decl('.cl-agent-tab[data-place="main"]:has(.cl-conv__unit[data-pending]) .cl-agent-tab__status[data-quiet]', "display")).toBe("none");
     // It is no longer an item of the title bar.
     expect(css).not.toContain(".cl-window__toggles:has(> .cl-agent-tab__status)");
   });
