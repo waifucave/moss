@@ -622,8 +622,10 @@ export class BotService {
     // that tell the person what to do, never a refusal naming a code.
     if (runner === undefined && !this.#o.gate.main.runsHere()) {
       const next = this.#o.gate.main.expectedRunner?.();
-      const what = next === undefined ? `no computer is set to start it: open MOSS on the computer that runs it, or press "Make this computer the main computer" on the one that should` : next === this.#o.computer ? "this computer is starting it now; send the message again in a moment" : `${next} is starting it; send the message again in a moment, or if ${next} is off, press "Make this computer the main computer" here`;
-      throw new ContractError("not_main", `No computer is running ${id} right now: ${what}.`);
+      const press = `press "Make this computer the main computer" here to run ${id} on this one`;
+      const what = next === undefined ? `no computer is set to start it; ${press}` : next === this.#o.computer ? "this computer is starting it now; send the message again in a moment" : `waiting for ${next} to start it; send the message again in a moment, or ${press}`;
+      // `detail.runHere` marks the refusal for an app that offers the same takeover as a button, so it never reads the words.
+      throw new ContractError("not_main", `No computer is running ${id} right now: ${what}.`, next === this.#o.computer ? undefined : { runHere: true });
     }
     if (runner === undefined) return this.#o.host.sendUser(live.mainSession, input);
     if (!this.#o.relay) throw new ContractError("bot_asleep", `can't reach ${runner}, the computer running ${id}; the draft is kept`);

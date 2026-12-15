@@ -83,7 +83,8 @@ export class LeaseMainComputer implements MainComputer {
   runner(): string | undefined {
     if (this.runsHere()) return this.self;
     const state = this.#state();
-    return this.#name(state.holder) ?? this.#name(state.main);
+    // While nobody holds the lease: where the bots are expected (the person's choice, else where they ran last, else the automatic main).
+    return this.#name(state.holder) ?? this.expectedRunner() ?? this.#name(state.main);
   }
 
   main(): string | undefined {

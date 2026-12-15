@@ -133,6 +133,19 @@ describe("the main computer (§6.4, the lease faked until H-M2)", () => {
     expect(String((err as Error).message)).not.toContain("-32018");
   });
 
+  test("while nobody holds the lease, the runner is where the bots are expected (the choice, else where they ran last, else the automatic main): a message goes where the line names", async () => {
+    const clock = new FakeClock();
+    const authority = new FakeLeaseAuthority({ clock, main: "devlaptop000000000" });
+    const names = (d: string) => (d === "devstudio000000000" ? "Studio" : d === "devlaptop000000000" ? "Laptop" : undefined);
+    const withExpected = new LeaseMainComputer({ lease: authority.lease("devlaptop000000000"), self: "Laptop", computerOf: names, expected: () => "devstudio000000000" });
+    expect(withExpected.main()).toBe("Laptop");
+    expect(withExpected.expectedRunner()).toBe("Studio");
+    expect(withExpected.runner()).toBe("Studio");
+    // With no memory to offer, the main is the fallback, as before.
+    const without = new LeaseMainComputer({ lease: authority.lease("devlaptop000000000"), self: "Laptop", computerOf: names });
+    expect(without.runner()).toBe("Laptop");
+  });
+
   test("a takeover: the old runner stops what it runs; the new one runs what waits and seeds memory", async () => {
     const { clock, authority, leases, studio, laptop } = await twoComputers({ holder: "Studio" });
     // Laptop never ran Alpha: its memory isn't written there.
