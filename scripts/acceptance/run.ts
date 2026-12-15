@@ -6295,6 +6295,40 @@ async function computersRun(day = false): Promise<void> {
     // and event is timed and recorded, a fault is kept and the run goes on. The steps' own rows are skipped here (`runs`), so this is all that runs. ──
     if (day) {
       if (!liveExpected) fail("the day measure runs through the live folder, and this job put no mount launcher or helper where a person's install has it");
+      // `day_rounds=restart`: the one question "does a bot message still work after this computer's engine restarts, with a fresh pair and no
+      // mount work open", asked before anything touches home/Beta. It sends one message, restarts Alpha's engine (as the day's event does),
+      // sends again for up to 5 minutes, and prints who holds the main lease and the engine's own lines about it. Every other row is "not run".
+      if (process.env.MOSS_DAY_ROUNDS === "restart") {
+        const say = (l: string) => console.error(`acceptance: day restart-only: ${l}`);
+        const lease = async (): Promise<string> => { const got = await c.request<{ lease: { holder: string | null } }>("main.get", {}).catch((e: unknown) => ({ lease: { holder: `unreadable (${why(e).slice(0, 80)})` } })); return `lease holder ${got.lease.holder === alphaDevice ? "Alpha (this computer)" : String(got.lease.holder)}`; };
+        const ask = async (tag: string) => { const r = await botCall("Bash", { command: `echo ${tag}`, description: "a message to the bot" }, 60_000).catch((e: unknown) => ({ text: `the turn failed: ${why(e)}`, isError: true })); return { ok: r !== undefined && !r.isError && r.text.includes(tag), text: (r?.text ?? "no result").slice(0, 200) }; };
+        const first = await ask("before-restart");
+        say(`before the restart: ${first.ok ? "the bot answered" : `FAILED: ${first.text}`}; ${await lease()}`);
+        const from = readLog(alpha.log).length;
+        alpha.proc.kill("SIGTERM");
+        await until("Alpha's engine to stop", 30_000, () => (alive(alpha.proc) ? undefined : true));
+        alpha = await startAlpha();
+        const at = Date.now();
+        c = (await appDriver(appRelease)).client;
+        ta = await terminal(home);
+        mossApp = (await hello(coreEndpoint(home), "app", tokenOf(home, "app.token"), "MOSS acceptance", MOSS_PROTOCOL_VERSION, { ...appRelease, surface: "moss" })).client;
+        opened.push(mossApp);
+        await mossApp.request("device.programKey.set", { publicKey: mossPub, held: "none", alg: "ed25519", signature: registration(mossKey, mossPub) });
+        let back: number | undefined;
+        let last = "";
+        for (let i = 0; Date.now() - at < 300_000; i++) {
+          const r = await ask(`after-restart-${i}`);
+          last = r.text;
+          if (r.ok) { back = Date.now() - at; break; }
+          if (i % 6 === 0) say(`${Math.round((Date.now() - at) / 1000)} s after the restart: not yet (${r.text.slice(0, 120)}); ${await lease()}`);
+          await sleep(5_000);
+        }
+        const lines = readLog(alpha.log).slice(from).split(/\r?\n/).filter((l) => /lease|main computer|runs the bots|not_main|takeover/i.test(l)).slice(0, 12);
+        say(`after the restart: ${back !== undefined ? `the bot answered after ${(back / 1000).toFixed(1)} s` : `NO answer in 300 s (last: ${last})`}; ${await lease()}; the engine's lines about it: ${lines.length === 0 ? "none" : lines.map((l) => l.slice(0, 200)).join(" | ")}`);
+        for (const n of DAY_STEPS) if (n !== DAY_PAIR_STEP && n !== DAY_RESTART_ALPHA_STEP) put(n, "PASS", "not run: the restart-only question (day_rounds=restart)");
+        put(DAY_RESTART_ALPHA_STEP, first.ok && back !== undefined ? "PASS" : "FAIL", `a fresh pair, no mount work: before the restart the bot ${first.ok ? "answered" : "did not answer"}; after it ${back !== undefined ? `answered after ${(back / 1000).toFixed(1)} s` : "did not answer in 300 s"}`);
+        return;
+      }
       // Beta gets the staged bundled plugins and the fake model (the key rows' own preparation), so an agent placed on it can take a turn.
       await keysDeps.prepareBeta();
       mkdirSync(join(userHome, "day-agents"), { recursive: true });

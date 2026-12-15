@@ -46,7 +46,7 @@ on:
         type: boolean
         default: false
       day_rounds:
-        description: "with only=day: the rounds of the working-day measure (1 to 30; empty: 7, one per event after the first round)"
+        description: "with only=day: the rounds of the working-day measure (1 to 30; empty: 7, one per event after the first round); `restart`: only the question whether a bot message works again after this computer's engine restarts, on a fresh pair with no mount work"
         type: string
         default: ""
 
