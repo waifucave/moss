@@ -27,6 +27,7 @@ import type { SessionNetworkFacts } from "../fence/session-network";
 import type { MountInvalidators } from "./invalidators";
 import type { MountRequests } from "./link";
 import type { MountManager, MountSupport } from "./manager";
+import { mountTrace, mountTraceOn } from "./trace";
 import { REQUIRED_WINTER_AGENT_SDK, versionAtLeast } from "../runtime-sdk/versions";
 
 /** The first agent runtime that keeps the session's non-host denies under a per-command answer (clover-sdk PR 120). */
@@ -487,7 +488,14 @@ export function macCommandSandboxFor(deps: MacCommandDeps, session: { id: string
     free();
   };
   return {
-    sandboxFor: async (call: CommandCall): Promise<SandboxSettingsConfig> => answerOver(base(), call),
+    sandboxFor: async (call: CommandCall): Promise<SandboxSettingsConfig> => {
+      if (!mountTraceOn) return answerOver(base(), call);
+      // Measured only (the trace seam): the live folders' answer for this command, as a duration.
+      const t0 = performance.now();
+      const answer = answerOver(base(), call);
+      mountTrace(`split commandSandbox: disk 0.000, mount ${(performance.now() - t0).toFixed(3)}`);
+      return answer;
+    },
     answerOver,
     ended(settings: object): void { release(settings); },
     end(_reason?: string): void { for (const h of open) h(); open.clear(); },
@@ -515,9 +523,13 @@ export function combineCommandSandboxes(disk: CommandSandboxHook | undefined, mo
     const diskAnswerOf = new WeakMap<object, object>();
     return {
       sandboxFor: async (call: CommandCall) => {
+        const t0 = mountTraceOn ? performance.now() : 0;
         const first = await d.sandboxFor(call);
+        const t1 = mountTraceOn ? performance.now() : 0;
         const answer = m.answerOver(first, call);
         diskAnswerOf.set(answer, first);
+        // Measured only (the trace seam): the socket disk's answer, then the live folders' over it, as durations.
+        if (mountTraceOn) mountTrace(`split commandSandbox: disk ${(t1 - t0).toFixed(3)}, mount ${(performance.now() - t1).toFixed(3)}`);
         return answer;
       },
       ended: (settings: object) => {

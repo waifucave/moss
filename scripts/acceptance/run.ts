@@ -5165,7 +5165,15 @@ async function computersRun(): Promise<void> {
             const cards = (t.cards ?? []).map((c) => [c.issued ?? c.seen, c.answered] as Iv);
             const card = len(clip(cards, a, first));
             const betaBefore = len(minus(clip(hold, a, first), cards));
-            parts.push([`before the first file request [the card ${card}, Beta's calls ${betaBefore} (the grant and the hook's looks), here ${first - a - card - betaBefore} (the hooks, the sandbox, the command's start)]`, first - a]);
+            // The engine's own timers before the command (its trace): the write grants settled (Beta's calls and a card in
+            // them), the per-command sandbox's answer.
+            const hereOf = (x: number, y: number): string => {
+              const gr = splitMeans(al, "commandGrants", x, y), sb = splitMeans(al, "commandSandbox", x, y);
+              const v = (s2: { m: Map<string, number> }, k: string) => f1(s2.m.get(k));
+              return `the grants settled ${gr.n === 0 ? "not traced" : `${v(gr, "total")} (paths read ${v(gr, "named")}, folders found ${v(gr, "folders")}, grant calls ${v(gr, "grants")} over ${v(gr, "asked")})`}, the sandbox's answer ${sb.n === 0 ? "not traced" : `${f1(sum2(sb.m.get("disk"), sb.m.get("mount")))} (the socket disk ${v(sb, "disk")}, the live folders ${v(sb, "mount")})`}`;
+            };
+            const sum2 = (x: number | undefined, y: number | undefined) => (x === undefined || y === undefined ? undefined : x + y);
+            parts.push([`before the first file request [the card ${card}, Beta's calls ${betaBefore} (the grant and the hook's looks), here ${first - a - card - betaBefore} (the hooks, the sandbox, the command's start; of it ${hereOf(a, first)})]`, first - a]);
             const busy = len(eng);
             const inFlight = eng.reduce((acc, [x, y]) => acc + y - x, 0) / (busy || 1);
             let most = 0;
@@ -5215,7 +5223,9 @@ async function computersRun(): Promise<void> {
           const lineIn = sum(g(e, "assemble"), g(e, "push"), g(e, "parse"), g(e, "schema"));
           const whole = sum(lineIn, g(e, "handle"), g(e, "reply"));
           const stats = holderIvs(bl).filter((h) => h.method === "tree.stat" && h.iv[0] >= a && h.iv[1] <= b);
-          return [line1, `1 MiB read by hop (mean ms over ${e.n} pieces; the engine's answered-after ${f1(answered)}): ${helperHop(whole)} | the engine ${f1(whole)}: its line in ${f1(lineIn)}, the two holder calls side by side ${f1(g(c, "both"))} (tree.read alone ${f1(g(c, "read"))}, tree.stat alone ${f1(g(c, "stat"))}), the answer's data ${f1(g(c, "data"))}, the answer made and sent ${f1(g(e, "reply"))}, unaccounted ${f1(minusOf(g(e, "handle"), g(c, "both"), g(c, "data")))} | tree.read on the link: Alpha's call ${f1(g(o, "request"))} = to Beta and back ${f1(minusOf(g(o, "request"), g(i, "serve"), g(i, "reply")))} + Beta's serve ${f1(g(i, "serve"))} + Beta's answer made and sent ${f1(g(i, "reply"))}; its decode here ${f1(g(d, "decode"))} (inside the to-and-back) | Beta's tree.read: ${f1(svc)} (its slot ${f1(slot)}), phases ${phaseMeans(bl, "read", a, b)} | tree.stat beside it (${stats.length}): Alpha's call ${f1(g(os, "request"))} = to Beta and back ${f1(minusOf(g(os, "request"), g(is, "serve"), g(is, "reply")))} + Beta's serve ${f1(g(is, "serve"))} + answer ${f1(g(is, "reply"))}; Beta's phases ${phaseMeans(bl, "stat", a, b)}`];
+          // How many of the reads asked a stat (the engine's `kept` field: 1 when kept attributes answered), N of M.
+          const askedBy = (x: number, y: number): string => { const ks = al.flatMap((l) => { const m = /^split engineReadCalls: .*\bkept (\d)/.exec(l.text); return m === null || l.t < x || l.t > y ? [] : [Number(m[1])]; }); return ks.length === 0 ? "not traced" : `${ks.filter((k) => k === 0).length} of ${ks.length}`; };
+          return [line1, `1 MiB read by hop (mean ms over ${e.n} pieces; the engine's answered-after ${f1(answered)}): ${helperHop(whole)} | the engine ${f1(whole)}: its line in ${f1(lineIn)}, the two holder calls side by side ${f1(g(c, "both"))} (tree.read alone ${f1(g(c, "read"))}, tree.stat alone ${f1(g(c, "stat"))}), the answer's data ${f1(g(c, "data"))}, the answer made and sent ${f1(g(e, "reply"))}, unaccounted ${f1(minusOf(g(e, "handle"), g(c, "both"), g(c, "data")))} | tree.read on the link: Alpha's call ${f1(g(o, "request"))} = to Beta and back ${f1(minusOf(g(o, "request"), g(i, "serve"), g(i, "reply")))} + Beta's serve ${f1(g(i, "serve"))} + Beta's answer made and sent ${f1(g(i, "reply"))}; its decode here ${f1(g(d, "decode"))} (inside the to-and-back) | Beta's tree.read: ${f1(svc)} (its slot ${f1(slot)}), phases ${phaseMeans(bl, "read", a, b)} | stats asked by reads ${askedBy(a, b)} | tree.stat beside it (${stats.length}): Alpha's call ${f1(g(os, "request"))} = to Beta and back ${f1(minusOf(g(os, "request"), g(is, "serve"), g(is, "reply")))} + Beta's serve ${f1(g(is, "serve"))} + answer ${f1(g(is, "reply"))}; Beta's phases ${phaseMeans(bl, "stat", a, b)}`];
         }
         const e = sp("engineWrite"), o = sp("linkOut"), i = sp("linkIn");
         const lineIn = sum(g(e, "assemble"), g(e, "push"), g(e, "parse"), g(e, "schema"));
@@ -5239,7 +5249,6 @@ async function computersRun(): Promise<void> {
         const betaFrom = beta === undefined ? 0 : readLog(beta.log).length;
         const t0 = Date.now();
         let tRead = t0, tWrite = t0;
-        let localWrite: string | undefined;
         // What each command's split needs (`commandSplit`): the run's own steps before it, the call's ends, the fake model's
         // asks during it, and the write's card.
         const timing: { read?: CommandTimes; write?: CommandTimes } = {};
@@ -5252,13 +5261,6 @@ async function computersRun(): Promise<void> {
           rd = await callOn("Bash", { command: `{ TIMEFORMAT='%R s'; echo "read:"; time (${hashCmd(`home/Beta/project/${big}`)}) 2>&1; } 2>&1`, description: "read a large file through home/Beta", timeout: cmdMs }, cmdMs + 100_000).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
           tRead = Date.now();
           timing.read = { start: t0, call: c0, called: tRead, asks: fake!.requests.slice(asked0) };
-          // 100 MiB at 0 ms: the same producer writing the same bytes into a local file in the bot's own folder, timed
-          // before the write through home/Beta (printed beside it, never judged): are the gaps between Writes the producer's?
-          if (ms === 0 && mib === 100) {
-            const local = `local-${ms}-${mib}.bin`;
-            const lr = await callOn("Bash", { command: `{ TIMEFORMAT='%R s real %U s user %S s sys'; echo "local:"; time (${writeCmd(mib * MIB, local)}) 2>&1; rm -f ${local}; } 2>&1`, description: "write a large local file", timeout: cmdMs }, cmdMs + 100_000).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
-            localWrite = /local:\s*([\d.]+ s real [\d.]+ s user [\d.]+ s sys)/.exec(lr?.text ?? "")?.[1] ?? (lr?.isError !== false ? "the command failed" : "not timed");
-          }
           tWrite = Date.now();
           await bothAt(DEFAULT_LEVEL);
           await mossInFront();
@@ -5294,7 +5296,6 @@ async function computersRun(): Promise<void> {
             for (const l of commandSplit(what === "THE READ" ? "read" : "write", t, out?.text ?? "", al, bl)) console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, ${what}: ${l}`);
           }
           // The helper's procedures over the case (a Mac; its own trace), as the counts line printed them before.
-          if (localWrite !== undefined) console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, the producer alone: into a local file in the bot's own folder ${localWrite}; the same into home/Beta ${/write:\s*([\d.]+ s)/.exec(wr?.text ?? "")?.[1] ?? "not timed"}`);
           if (mac) console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, the helper's procedures in this case alone (read and write): ${helperProcs(al, t0, tEnd)}`);
         }
         const onDisk = existsSync(onBeta(back)) ? readFileSync(onBeta(back)) : undefined;
