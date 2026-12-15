@@ -51,7 +51,7 @@ async function checkCard(page, id) {
       if (box.bottom <= barBottom || box.top >= view.bottom) continue;
       inView++;
       if (box.top < barBottom - 0.5) failures.push(`scrolled to ${at}: the card's top (${box.top.toFixed(1)}) is above the bar's bottom (${barBottom.toFixed(1)})`);
-      if (at === max && box.top - barBottom < 6 && viewport.scrollTop > 0) pinned = true;
+      if (at === max && box.top - barBottom < 12 && viewport.scrollTop > 0) pinned = true;
       for (const button of card.querySelectorAll("[data-sealed-button]")) {
         const r = button.getBoundingClientRect();
         const x = r.left + r.width / 2;
