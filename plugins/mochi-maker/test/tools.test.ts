@@ -1,6 +1,9 @@
 // The `mochi_*` tools end to end on fakes: a tool call on the host half's MCP server reaches `window.mochi` in the panel
 // open for the call's session, and what comes back is what a model gets.
 import { beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { ChannelTooLarge } from "../client/channel";
 import { fitImage } from "../client/images";
 import { imageSize } from "../host/image-size";
@@ -232,11 +235,18 @@ describe("exports into the project's folder", () => {
 });
 
 describe("the editor's entry", () => {
-  test("the host half fetches the editor's download, reads its page as text and answers where its files are and which to load", async () => {
-    const hub = startHost({ downloads: { fetch: async (n) => { seen.push(`fetch ${n}`); return { base: "/_x/mochi-maker/editor/" }; }, read: async (n, p, o) => { seen.push(`read ${n} ${p} ${o.encoding}`); return '<script type="module" crossorigin src="./assets/index-1.js"></script><link rel="stylesheet" href="./assets/index-1.css">'; } } });
-    const seen: string[] = [];
+  test("the host half reads the editor's page as text from the plugin's own folder and answers where its files are served and which to load; no download", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "mochi-editor-"));
+    writeFileSync(join(folder, "index.html"), '<script type="module" crossorigin src="./assets/index-1.js"></script><link rel="stylesheet" crossorigin href="./assets/index-1.css">');
+    const hub = startHost({ editorFolder: folder });
     const { channel } = channelFor(hub);
-    expect(await channel.request("editorEntry")).toEqual({ base: "/_x/mochi-maker/editor/", scripts: ["assets/index-1.js"], styles: ["assets/index-1.css"], preloads: [] });
-    expect(seen).toEqual(["fetch editor", "read editor index.html utf8"]);
+    expect(await channel.request("editorEntry")).toEqual({ base: "/_p/mochi-maker/editors/editor-web/", scripts: ["assets/index-1.js"], styles: ["assets/index-1.css"], preloads: [] });
+    rmSync(folder, { recursive: true, force: true });
+  });
+
+  test("a copy of MOSS with no build of the editor says so plainly", async () => {
+    const hub = startHost({ editorFolder: join(tmpdir(), "mochi-no-such-editor-folder") });
+    const { channel } = channelFor(hub);
+    await expect(channel.request("editorEntry")).rejects.toThrow("has no build of Mochi Maker's editor");
   });
 });
