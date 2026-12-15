@@ -36,6 +36,8 @@ LONG="Could you also write up what changed this week, with the numbers from the 
 
 shoot() { # appearance, prefix, bundle, name, args...
   local ap="$1" pre="$2" bid="$3" name="$4"; shift 4
+  # PICTURES_ONLY (a regular expression over "<app>-<name>"): draw only those, to keep a lane's own run short.
+  if [ -n "${PICTURES_ONLY:-}" ] && ! echo "$pre-$name" | grep -Eq "$PICTURES_ONLY"; then return; fi
   xcrun simctl terminate "$SIM" "$bid" 2>/dev/null || true
   if ! xcrun simctl launch "$SIM" "$bid" -stillMotion "$@" >/dev/null; then echo "@@FAIL launch $pre-$name"; return; fi
   # Wait for the screen to settle: at least 10 s, then until two shots 2 s apart are the same picture (up to 15 s more).
@@ -113,6 +115,18 @@ for AP in light dark; do
   shoot $AP code $CODE delivery -screen session -scenario delivery -open c2
   shoot $AP code $CODE notices-row -screen sessions -scenario notices
   shoot $AP code $CODE notices -screen notices -scenario notices
+  # MOSS Code's tab bar (icons only, at the very bottom, under the composer): four sessions running; the list with it; seven
+  # on the bar, shown scrolled to the last; the icon picker; and Edit bar with a search over sixty more sessions on three computers.
+  shoot $AP code $CODE bar-four -screen session -open c2 -scenario tabBar
+  shoot $AP code $CODE bar-home -screen sessions -scenario tabBar
+  shoot $AP code $CODE bar-seven-scrolled -screen session -open m2 -scenario tabBarMany
+  shoot $AP code $CODE bar-icons -screen barIcons -open c2 -scenario tabBar
+  shoot $AP code $CODE bar-edit -screen barEdit -scenario tabBarMany
+  # The largest accessibility text size (AX5): the last answer is above the composer, which is above the bar.
+  shoot $AP code $CODE bar-largest -screen session -open c2 -scenario tabBar -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  # MOSS Code answers run the reading width with no bubble: a table and chart take it all, a small card is as wide as its content.
+  shoot $AP code $CODE fullwidth-tip -screen session -scenario visualReply -scrollTo v4
+  shoot $AP code $CODE fullwidth-choice -screen session -scenario visualReply -scrollTo v8
 done
 
 # Print every PNG in the log, in the format decode-pictures.py reads.
