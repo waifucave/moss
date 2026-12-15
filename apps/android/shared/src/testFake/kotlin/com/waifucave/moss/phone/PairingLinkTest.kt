@@ -6,9 +6,15 @@ import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.PairingLinkInbox
 import com.waifucave.moss.phone.vm.PairingModel
 import com.waifucave.moss.phone.vm.message
+import android.content.Intent
+import android.net.Uri
+import com.waifucave.moss.phone.ui.takePairingLink
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * The pairing link the computer's QR carries (`https://moss.waifucave.com/pair/moss#<code>`), read for each phone app: the
@@ -155,6 +161,22 @@ class PairingLinkTest {
         assertEquals(0, c.pairingDials)
     }
 
+    @Test fun aRawCodeDeliveredAsAnOpenedLinkIsRefusedAndNothingIsDialled() = runTest {
+        val c = fake()
+        for (text in listOf("moss-pair:abc", "clover-pair:1:AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_QA", "http://moss.waifucave.com/pair/moss#moss-pair:abc")) {
+            val m = PairingModel(c, PhoneApp.moss)
+            m.opened(text)
+            assertEquals(text, PairingModel.Step.Failed(PairingError.unreadableCode), m.step)
+            m.goOn()
+            assertEquals(text, PairingModel.Step.Failed(PairingError.unreadableCode), m.step)
+        }
+        assertEquals(0, c.pairingDials)
+        // The same raw code typed or scanned in the app is still taken.
+        val scanned = PairingModel(c, PhoneApp.moss)
+        scanned.scanned("moss-pair:abc")
+        assertTrue(scanned.step is PairingModel.Step.Confirming)
+    }
+
     @Test fun anExpiredCodeIsRefusedWhetherScannedOrOpened() = runTest {
         val scanned = PairingModel(fake(), PhoneApp.moss)
         scanned.scanned("moss-pair:expired")
@@ -177,5 +199,37 @@ class PairingLinkTest {
         assertEquals(PairingModel.Step.Failed(PairingError.unreadableCode), m.step)
         m.opened("https://moss.waifucave.com/pair/moss#moss-pair:three")
         assertEquals(PairingModel.Step.AskingLink, m.step)
+    }
+}
+
+/** The activity's handoff, as `MainActivity` does it: the link in a VIEW Intent reaches the confirm screen and is cleared from the Intent. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class PairingLinkIntentTest {
+    private val view = "https://moss.waifucave.com/pair/moss#moss-pair:abc"
+
+    @Test fun openedByIntentTheConfirmScreenAppearsAndTheIntentIsCleared() = runTest {
+        val c = FakeEngineClient(Scenario.unpaired)
+        val inbox = PairingLinkInbox()
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(view))
+        takePairingLink(intent, inbox)
+        assertNull("the address is cleared from the Intent once read", intent.data)
+        assertNull(intent.action)
+        assertNull(intent.dataString)
+        val m = PairingModel(c, PhoneApp.moss)
+        m.opened(inbox.pending!!)
+        assertEquals(PairingModel.Step.AskingLink, m.step)
+        assertEquals("nothing is dialled before the tap", 0, c.pairingDials)
+    }
+
+    @Test fun onlyAViewIntentIsReadAnythingElseIsLeftAlone() {
+        val inbox = PairingLinkInbox()
+        val send = Intent(Intent.ACTION_SEND, Uri.parse(view))
+        takePairingLink(send, inbox)
+        assertNull(inbox.pending)
+        val raw = Intent(Intent.ACTION_VIEW, Uri.parse("clover-pair:1:AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_QA"))
+        takePairingLink(raw, inbox)
+        // The address is held, but only an https pairing link is ever read from it (PairingModel.opened refuses the rest).
+        assertNull(raw.data)
     }
 }

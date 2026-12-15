@@ -50,6 +50,14 @@ object PairingLink {
         return PairingInput.Code(f)
     }
 
+    /**
+     * A text the SYSTEM handed over as a link (an Intent from the Camera or another app): only a web address that is one of MOSS's
+     * own pairing links is read. A raw code is never taken this way (it comes only from a scan or a paste inside the app), so
+     * another app cannot hand the pairing screen a code through the activity's VIEW door.
+     */
+    fun resolveOpened(text: String, app: PhoneApp): PairingInput =
+        if (text.trim().lowercase().startsWith("https://")) resolve(text, app) else PairingInput.Unreadable
+
     /** A link as the computer's QR carries it, for pictures and tests on the fake. */
     fun link(app: PhoneApp, code: String): String = "https://$HOST/pair/${if (app == PhoneApp.moss) "moss" else "code"}#$code"
 

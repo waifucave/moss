@@ -43,7 +43,7 @@ public final class PairingModel {
         case .failed: retry()
         case .scanning, .askingLink: break
         }
-        switch PairingAddress.resolve(link, for: app) {
+        switch PairingAddress.resolveOpened(link, for: app) {
         case .unreadable: heldCode = nil; step = .failed(.unreadableCode)
         case .otherApp(let other): heldCode = nil; step = .failed(.openInOtherApp(other))
         case .code(let code): heldCode = code; step = .askingLink

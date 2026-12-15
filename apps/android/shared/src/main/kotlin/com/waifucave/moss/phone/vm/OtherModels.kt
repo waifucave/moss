@@ -153,7 +153,7 @@ class PairingModel(private val client: EngineClient, val app: PhoneApp, step: St
             is Step.Failed -> retry()
             Step.Scanning, Step.AskingLink -> {}
         }
-        when (val input = PairingLink.resolve(link, app)) {
+        when (val input = PairingLink.resolveOpened(link, app)) {
             PairingInput.Unreadable -> { heldCode = null; step = Step.Failed(PairingError.unreadableCode) }
             is PairingInput.OtherApp -> { heldCode = null; step = Step.Failed(if (input.app == PhoneApp.moss) PairingError.openInMoss else PairingError.openInMossCode) }
             is PairingInput.Code -> { heldCode = input.text; step = Step.AskingLink }

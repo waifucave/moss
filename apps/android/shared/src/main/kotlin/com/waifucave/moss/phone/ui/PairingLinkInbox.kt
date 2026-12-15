@@ -25,6 +25,18 @@ class PairingLinkInbox {
 }
 
 /**
+ * Takes the link out of an Intent the activity was started or re-entered with, and clears it there: the link is a secret like
+ * the QR's text, so it is not left in the Intent the task keeps (recents, a restart of the activity). Only a VIEW intent's
+ * address is offered ([PairingLink.fromIntent]); nothing else any app starts the activity with is read.
+ */
+fun takePairingLink(intent: android.content.Intent?, links: PairingLinkInbox) {
+    if (intent == null) return
+    links.offer(PairingLink.fromIntent(intent.action, intent.dataString))
+    intent.data = null
+    intent.action = null
+}
+
+/**
  * Hands a waiting pairing link to the pairing flow (which only asks the person, and dials after their yes), where the in-app scanner would be on screen: once the check "is this phone
  * paired" has answered, and only while it is not. A phone that is already paired is told to unpair first, so a link can never
  * replace the paired computer; a link reaches no screen other than the pairing one.

@@ -136,6 +136,23 @@ final class PairingAddressTests: XCTestCase {
         XCTAssertEqual(dials, 0)
     }
 
+    func testARawCodeDeliveredAsAnOpenedLinkIsRefusedAndNothingIsDialled() async {
+        let c = fake()
+        for text in ["moss-pair:abc", "clover-pair:1:AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_QA", "http://moss.waifucave.com/pair/moss#moss-pair:abc"] {
+            let m = PairingModel(client: c, app: .moss)
+            await m.opened(text)
+            XCTAssertEqual(m.step, .failed(.unreadableCode), text)
+            await m.goOn()
+            XCTAssertEqual(m.step, .failed(.unreadableCode), text)
+        }
+        let dials = await c.pairingDials
+        XCTAssertEqual(dials, 0)
+        // The same raw code typed or scanned in the app is still taken.
+        let scanned = PairingModel(client: c, app: .moss)
+        await scanned.scanned("moss-pair:abc")
+        guard case .confirming = scanned.step else { return XCTFail("a scanned raw code did not reach the words") }
+    }
+
     func testAnExpiredCodeIsRefusedWhetherScannedOrOpened() async {
         let scanned = PairingModel(client: fake(), app: .moss)
         await scanned.scanned("moss-pair:expired")

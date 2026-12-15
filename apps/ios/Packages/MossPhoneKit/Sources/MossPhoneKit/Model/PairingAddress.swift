@@ -49,6 +49,15 @@ public enum PairingAddress {
         return .code(f)
     }
 
+    /// A text the SYSTEM handed over as a link (the Camera, another app): only a web address that is one of MOSS's own pairing
+    /// links is read. A raw code is never taken this way (it comes only from a scan or a paste inside the app), so another app
+    /// cannot hand the pairing screen a code by calling the app's URL door.
+    public static func resolveOpened(_ text: String, for app: PhoneApp) -> PairingInput {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard t.hasPrefix("https://") else { return .unreadable }
+        return resolve(text, for: app)
+    }
+
     #if DEBUG
     /// A link for pictures and tests on the fake: the fake's own sample code as the fragment.
     public static func sample(for app: PhoneApp) -> String { "https://\(host)/pair/\(app == .moss ? "moss" : "code")#moss-pair:sample" }
