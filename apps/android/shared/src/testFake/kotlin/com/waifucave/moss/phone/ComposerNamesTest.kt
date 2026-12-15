@@ -101,11 +101,13 @@ class ComposerNamesTest {
     }
 
     @Test fun aLongConversationStillOpensAtItsEnd() {
-        show(FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply))
-        val last = "Pick a weekend, or fill in the booking:"
+        // Alpha's conversation is longer than the screen: it opens at its end, so its last words are in view (not its first).
+        show(FakeLaunch.of(Screen.conversation))
+        val last = "It ran out of memory while building."
         compose.waitUntil(20_000) { compose.onAllNodesWithText(last, substring = true).fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
         compose.onNodeWithText(last, substring = true).assertIsDisplayed()
+        assertTrue("the start of the conversation is scrolled out of view", compose.onAllNodesWithText("Can you ship the docs fix tonight?").fetchSemanticsNodes().isEmpty())
     }
 
     // MARK: Names that fade
