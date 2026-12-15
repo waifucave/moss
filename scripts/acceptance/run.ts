@@ -8872,6 +8872,10 @@ async function upgradeRun(app: { exe: string; args: string[] }): Promise<void> {
     record(1, statusOf(err), why(err));
   }
   if (!daemonUp) { if (oldBefore !== undefined) oldHomeStep(oldBefore); blockFrom(2, "the daemon didn't start on the old home (step 1)"); trustStep(); return; }
+  // The paired peer (the person's other computer, not updated yet) is on from here, as a person's would be: past its lease
+  // record an engine runs its bots only with a live link to every computer it is paired with (bots/main-computer.ts), so
+  // with the peer off a bot's turn here is refused (-32018) once the old half's record has run out (run 49667562428).
+  if (!copyUpgrade) await upgradeStartPeer();
 
   // The copy's upgrade: the offer, the press, the restart into the copy, and its notice.
   let noticeLines: string[] = [];
@@ -9544,9 +9548,10 @@ async function upgradeKeptRows(c: MossClient): Promise<void> {
     const r = await botCall(c, main, "Read", { file_path: `home/memory/${m.file}` });
     const nonce = m.text.split("\n").find((l) => l.startsWith("memory-nonce ")) ?? m.text;
     if (r === undefined || r.isError || !r.text.includes(nonce) || !r.text.includes("日本語")) fail(`the bot's Read of home/memory/${m.file} didn't give it the note (${r?.text.slice(0, 300) ?? "no result"})`);
-    record(stepNo(UPGRADE_MEMORY_STEP), "PASS", `${onDisk}: ${bytes.length} bytes, the old build's note byte for byte; ${m.bot}'s Read of home/memory/${m.file} gave it back`);
+    record(stepNo(UPGRADE_MEMORY_STEP), "PASS", `${onDisk}: ${bytes.length} bytes, the old build's note byte for byte; ${m.bot}'s Read of home/memory/${m.file} gave it back${k.peer === undefined ? "" : upgradePeer !== undefined && alive(upgradePeer.proc) ? ` (the paired ${PEER_NAME} up and linked since step 1)` : ` (the paired ${PEER_NAME} not up: ${upgradePeerWhy ?? "its engine ended"})`}`);
   } catch (err) {
-    record(stepNo(UPGRADE_MEMORY_STEP), statusOf(err), why(err));
+    const peerNote = k.peer === undefined ? "" : upgradePeer !== undefined && alive(upgradePeer.proc) ? ` (the paired ${PEER_NAME} up and linked since step 1)` : ` (the paired ${PEER_NAME} not up: ${upgradePeerWhy ?? "its engine ended"})`;
+    record(stepNo(UPGRADE_MEMORY_STEP), statusOf(err), `${why(err)}${peerNote}`);
   }
 
   // The pairing: the peer stays on the old build (the person's other computer, not updated yet), started again on its home.
@@ -9557,12 +9562,10 @@ async function upgradeKeptRows(c: MossClient): Promise<void> {
     const gate = keptPairGate({ peerKept: k.peer !== undefined, ...(k.peerMissing !== undefined ? { peerMissing: k.peerMissing } : {}), ...("why" in link ? { linkWhy: link.why } : {}) });
     if (gate !== undefined) (gate.status === "BLOCKED" ? block : fail)(gate.detail);
     const p = k.peer!;
-    // The peer is off until here: a computer that is offline raises no card and no notice (a tool call routed to it is told
-    // "computer offline", and none of the rows before routes there), so the rows before need nothing of it.
-    // A try (scripts/try/run.sh) removes the old tree before the new half: then the old build's engine can't start again.
-    if (!existsSync(p.daemon)) block(`not run: the old build's engine (${p.daemon}) is gone before the new half`);
-    peerEngine = await startPeer({ ...p, port: p.betaPort }, (link as { bin: string }).bin);
-    await nodeUp(PEER_NAME, peerEngine);
+    // The peer has been up since step 1 (upgradeStartPeer), the rows before ran with it on.
+    if (upgradePeer === undefined) (upgradePeerWhy?.startsWith("not run:") === true ? block : fail)(upgradePeerWhy ?? "the peer wasn't started at step 1");
+    peerEngine = upgradePeer!;
+    if (!alive(peerEngine.proc)) fail(`the peer's engine exited during the rows before: ${lastLines(peerEngine.log)}`);
     peerApp = await appOn(p.home);
     const both = [p.self ?? SELF_NAME, PEER_NAME].sort().join(",");
     const seen = { self: "", peer: "" };
@@ -9588,7 +9591,6 @@ async function upgradeKeptRows(c: MossClient): Promise<void> {
     record(stepNo(UPGRADE_PAIR_STEP), statusOf(err), why(err));
   } finally {
     peerApp?.close();
-    if (peerEngine !== undefined) await endChild(peerEngine.proc);
   }
 
   // The routine: listed unchanged, and fired by its schedule on this build within its period (and a margin) of this build's start.
@@ -9612,9 +9614,28 @@ async function upgradeKeptRows(c: MossClient): Promise<void> {
   } catch (err) {
     record(stepNo(UPGRADE_ROUTINE_STEP), statusOf(err), why(err));
   }
+  // The peer ends last: every kept row ran with it up.
+  if (upgradePeer !== undefined) await endChild(upgradePeer.proc);
 }
 /** When the upgrade's own engine started (step 1): a routine's run on this build starts after it. */
 let upgradeBootAt: number | undefined;
+/** The peer the old half paired, started again on its old build just after this build's engine (step 1); or why not. */
+let upgradePeer: { proc: ChildProcess; log: string } | undefined;
+let upgradePeerWhy: string | undefined;
+async function upgradeStartPeer(): Promise<void> {
+  const p = kept?.peer;
+  if (p === undefined) return;
+  const link = upgradeLinkBin();
+  if ("why" in link) { upgradePeerWhy = link.why; return; }
+  // A try (scripts/try/run.sh) removes the old tree before the new half: then the old build's engine can't start again.
+  if (!existsSync(p.daemon)) { upgradePeerWhy = `not run: the old build's engine (${p.daemon}) is gone before the new half`; return; }
+  try {
+    upgradePeer = await startPeer({ ...p, port: p.betaPort }, link.bin);
+    await nodeUp(PEER_NAME, upgradePeer);
+  } catch (err) {
+    upgradePeerWhy = `the peer on the old build didn't start again: ${why(err)}`;
+  }
+}
 
 /** The window rows the upgrade's old half runs: OLD_HALF_PLAN's (state.ts), by their names in UI_STEPS. */
 const OLD_HALF_UI_STEPS: readonly string[] = OLD_HALF_STATE_STEPS.filter((x) => x.startsWith("window: ")).map((x) => x.slice("window: ".length));
