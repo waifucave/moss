@@ -853,7 +853,10 @@ export class LocalHolder implements Holder {
     if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
     const secs = (ms: number | undefined, fallback: number) => (ms ?? fallback) / 1000;
     if (r.st?.isDirectory()) {
-      if (call.size !== undefined || call.executable !== undefined) throw new ContractError("invalid", `${path} is a folder`, { errno: "EISDIR" });
+      // A size is no folder's. Its execute bit is asked for too: a mount's mkdir (macOS's NFS server) follows every new folder with a
+      // chmod of the mode it was made with, and a folder here is always traversable, so the bit is accepted and nothing changes
+      // (refusing it made the first folder created in a live folder fail with an I/O error).
+      if (call.size !== undefined) throw new ContractError("invalid", `${path} is a folder`, { errno: "EISDIR" });
       if (call.mtime !== undefined || call.atime !== undefined) {
         if (this.os === "windows") {
           // No handle to a folder from Node here: by path, refusing a reparse point (a link swapped in) at the last part.
