@@ -3,7 +3,8 @@
 // plugin's panel can frame the pages they serve on this computer (`http://127.0.0.1:<port>/`).
 //
 // * Declared: only a server its manifest lists runs, by its name and the program named there (a name on the PATH, an
-//   absolute path, or a file of one of its own downloads, checked as `outside.run` checks one).
+//   absolute path, a file of one of its own downloads, or a file the build staged (`staged:<path>`, a bundled plugin's own;
+//   it runs with its program's folder as its working directory), checked as `outside.run` checks one).
 // * Its args and env: `${port}` (a free loopback port the engine picks), `${host}` (`127.0.0.1`), `${tokenFile}` (a file
 //   in the plugin's own data folder holding a fresh random token, mode 0600) and `${downloadDir}` (for a program in a
 //   download, that download's folder). The args or env must name `${tokenFile}`; requiring the token on every request is
@@ -32,7 +33,7 @@ import { RUNNING_STATES, type PluginRecord, type PluginRegistry } from "../../co
 import type { PluginDownloads } from "../../plugin-downloads";
 import { RestartTracker, type RestartRules } from "../../registry/restarts";
 import { pluginPath } from "../paths";
-import { envValue, outsideOf, resolveOutsideProgram, userEnv } from "./outside";
+import { envValue, outsideOf, resolveOutsideProgramAsync, userEnv, type StagedPrograms } from "./outside";
 import { endChild, readInto, restartRulesOf, Ring, SERVER_RING_LINES, SERVER_STOP_GRACE_MS, spawnChild, type ServerChild } from "./outside-process";
 
 // What a server and a spawn share (starting, ending, the ring, the restart rules) is `outside-process.ts`; these are what this file has always exported.
@@ -111,6 +112,8 @@ export interface PluginServersOptions {
   registry: Pick<PluginRegistry, "get" | "watch">;
   /** The engine's download store, for servers whose program is in one of the plugin's downloads. */
   downloads?: Pick<PluginDownloads, "program">;
+  /** The build's verified copy, for servers whose program is a file the build staged (`staged:<path>`, a bundled plugin's own). */
+  staged?: StagedPrograms;
   /** Tells a plugin's components (`host.on`), as a host half's `ui.send` does. */
   notify?: (pluginId: string, event: string, value: unknown) => void;
   log?: (line: string) => void;
@@ -137,6 +140,8 @@ interface Server {
   program: string;
   treeHash: string | undefined;
   argv: string[];
+  /** Where it runs when not in the user's home: a staged program's own folder. */
+  cwd?: string;
   env: Record<string, string>;
   readyLine?: string;
   port: number;
@@ -242,9 +247,10 @@ export class PluginServers {
     if (!all.some((a) => a.includes("${tokenFile}"))) {
       throw new ContractError("refused", `${name}'s args or env don't name \${tokenFile}: a server is given a token file and must require its token on every request, so it doesn't start`);
     }
-    const resolved = resolveOutsideProgram(program, { pluginId, record: r }, {
+    const resolved = await resolveOutsideProgramAsync(program, { pluginId, record: r }, {
       mossHome: this.#o.home, path: this.#o.path?.() ?? envValue(process.env, "PATH"), writable: this.#o.writable?.(pluginId) ?? [],
       ...(this.#o.downloads !== undefined ? { downloads: this.#o.downloads } : {}),
+      ...(this.#o.staged !== undefined ? { staged: this.#o.staged } : {}),
     });
     // A download's files are placed without the execute bit: its declared program gets it (its size and time stay).
     if (resolved.downloadDir !== undefined) {
@@ -272,6 +278,7 @@ export class PluginServers {
     const values = { port: String(port), host: SERVER_HOST, tokenFile, ...(resolved.downloadDir !== undefined ? { downloadDir: resolved.downloadDir } : {}) };
     const s: Server = {
       pluginId, name, program, treeHash: r.treeHash,
+      ...(resolved.cwd !== undefined ? { cwd: resolved.cwd } : {}),
       argv: [resolved.at, ...argv.map((a) => fill(a, values))],
       env: { ...userEnv(), ...Object.fromEntries(Object.entries(env).map(([k, v]) => [k, fill(v, values)])) },
       ...(typeof readyLine === "string" ? { readyLine } : {}),
@@ -332,7 +339,7 @@ export class PluginServers {
     s.ring.clear();
     let child: ServerChild;
     try {
-      child = this.#world.spawn(s.argv, { cwd: this.#o.userHome, env: s.env });
+      child = this.#world.spawn(s.argv, { cwd: s.cwd ?? this.#o.userHome, env: s.env });
     } catch (err) {
       this.#drop(s);
       throw new ContractError("failed", `${s.name} didn't start: ${(err as Error).message}`);

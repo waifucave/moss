@@ -59,7 +59,7 @@ export interface PluginSpawnsOptions {
   /** The spawns a plugin's manifest lists (`host.outside.spawns`). */
   declared(pluginId: string): readonly { name: string; program: string }[];
   /** Where a program named there is, checked as `outside.run` checks one (throws a `ContractError` saying why not). */
-  resolve(pluginId: string, record: PluginRecord, program: string): { at: string; downloadDir?: string };
+  resolve(pluginId: string, record: PluginRecord, program: string): { at: string; downloadDir?: string; cwd?: string } | Promise<{ at: string; downloadDir?: string; cwd?: string }>;
   log?: (line: string) => void;
   world?: SpawnWorld;
   restart?: Partial<RestartRules>;
@@ -117,6 +117,8 @@ interface Spawn {
   program: string;
   treeHash: string | undefined;
   argv: string[];
+  /** Where it runs when not in the user's home: a staged program's own folder. */
+  cwd?: string;
   env: Record<string, string>;
   wanted: boolean;
   run?: Run;
@@ -257,7 +259,7 @@ export class PluginSpawns {
       s = undefined;
     }
     if (s === undefined) {
-      const resolved = this.#o.resolve(who.pluginId, r, program);
+      const resolved = await this.#o.resolve(who.pluginId, r, program);
       // A download's files are placed without the execute bit: its declared program gets it (its size and time stay).
       if (resolved.downloadDir !== undefined) {
         const mode = statSync(resolved.at).mode;
@@ -266,6 +268,7 @@ export class PluginSpawns {
       const values: Record<string, string> = resolved.downloadDir !== undefined ? { downloadDir: resolved.downloadDir } : {};
       s = {
         pluginId: who.pluginId, name, program, treeHash: now.treeHash,
+        ...(resolved.cwd !== undefined ? { cwd: resolved.cwd } : {}),
         argv: [resolved.at, ...args.map((a) => fill(a, values))],
         env: { ...userEnv(), ...Object.fromEntries(Object.entries(env).map(([k, v]) => [k, fill(v, values)])) },
         wanted: true, restarts: new RestartTracker(), waiters: [],
@@ -468,7 +471,7 @@ export class PluginSpawns {
 
   /** Starts the process. Throws when it can't be started. */
   #launch(s: Spawn, again: boolean): void {
-    const child = this.#world.spawn(s.argv, { cwd: this.#o.userHome, env: s.env });
+    const child = this.#world.spawn(s.argv, { cwd: s.cwd ?? this.#o.userHome, env: s.env });
     const ring = new Ring();
     let finish!: (x: { code: number | null; signal: string | null }) => void;
     const ended = new Promise<{ code: number | null; signal: string | null }>((resolve) => { finish = resolve; });

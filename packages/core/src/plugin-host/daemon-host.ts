@@ -46,7 +46,7 @@ import { confirmApi } from "./api/confirm";
 import { keysApi } from "./api/keys";
 import { logsApi } from "./api/logs";
 import { toolsApi } from "./api/tools";
-import { envValue, noUserHome, outsideApi, outsideOf, outsideReadFolders, outsideServersApi, outsideSpawnsApi, resolveOutsideProgram, type StagedPrograms } from "./api/outside";
+import { envValue, noUserHome, outsideApi, outsideOf, outsideReadFolders, outsideServersApi, outsideSpawnsApi, resolveOutsideProgramAsync, type StagedPrograms } from "./api/outside";
 import { PluginServers } from "./api/outside-servers";
 import { PluginSpawns } from "./api/outside-spawns";
 import { builtCopy } from "../approvals/bundled-tools";
@@ -693,7 +693,9 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   // A plugin's own servers (`host.outside.servers`, `outside.serve`): started as the person and kept running by the engine. It
   // follows the registry itself (a plugin removed, off or on a changed tree loses them); a restart reaches the plugin's
   // components as a UI message, as a host half's `ui.send` does.
+  const staged = o.bundledDigests !== undefined && o.bundledStagedDir !== undefined ? stagedProgramsOf(o.registry, o.bundledStagedDir, o.bundledDigests) : undefined;
   const servers = new PluginServers({
+    ...(staged !== undefined ? { staged } : {}),
     home: o.home, userHome: o.userHome ?? noUserHome(), registry: o.registry, downloads, log,
     notify: (pluginId, event, value) => o.emit?.({ type: "plugin_ui_message", pluginId, event, value }),
     writable: (id) => o.picked?.(id)?.write ?? [],
@@ -704,7 +706,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   const spawns = new PluginSpawns({
     hub: streams, userHome: o.userHome ?? noUserHome(), registry: o.registry, log,
     declared: (id) => outsideOf(o.registry.get(id)).spawns,
-    resolve: (id, record, program) => resolveOutsideProgram(program, { pluginId: id, record }, { mossHome: o.home, path: envValue(process.env, "PATH"), writable: o.picked?.(id)?.write ?? [], downloads }),
+    resolve: (id, record, program) => resolveOutsideProgramAsync(program, { pluginId: id, record }, { mossHome: o.home, path: envValue(process.env, "PATH"), writable: o.picked?.(id)?.write ?? [], downloads, ...(staged !== undefined ? { staged } : {}) }),
   });
   const handlers: ApiHandlers[] = [
     pointsApi({ registry: o.registry, host, assetUrl: o.assetUrl ?? defaultAssetUrl, streams, ...(o.coreEntries === undefined ? {} : { coreEntries: o.coreEntries }) }),
@@ -718,7 +720,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     outsideApi({
       userHome: o.userHome ?? noUserHome(), mossHome: o.home, log, writable: (id) => o.picked?.(id)?.write ?? [], downloads,
       // A file the build staged for a tree (`staged:`): only for a plugin of the build's verified copy, checked at each start.
-      ...(o.bundledDigests !== undefined && o.bundledStagedDir !== undefined ? { staged: stagedProgramsOf(o.registry, o.bundledStagedDir, o.bundledDigests) } : {}),
+      ...(staged !== undefined ? { staged } : {}),
     }),
     outsideServersApi(servers, spawns),
     outsideSpawnsApi(spawns),
