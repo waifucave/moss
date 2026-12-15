@@ -61,6 +61,8 @@ export interface BrowserHostOptions {
   report(events: AppTabEvent[]): void;
   /** To the daemon (`browser.hold`): the person took a tab in the view. */
   hold?(id: string, held: boolean): void;
+  /** A tab chord (new, close, next, previous tab) pressed in a shown page: the window's own, never the page's. */
+  tabChord?(chord: "new" | "close" | "next" | "prev"): void;
   assets: ViewportAssets;
   screenReader?: { override?: boolean; probes?: ScreenReaderProbe[]; pollMs?: number };
   /** The tab's menu while it's shown; by default a native menu at the point. */
@@ -310,7 +312,7 @@ export class BrowserHost {
     if (tab instanceof OffscreenTab) {
       tab.setPlace("shown", viewport);
       if (slot.target !== undefined) {
-        slot.viewport ??= new Viewport(this.opts.assets, { took: (t) => this.took(t.id) });
+        slot.viewport ??= new Viewport(this.opts.assets, { took: (t) => this.took(t.id), chord: (c) => this.opts.tabChord?.(c) });
         slot.viewport.attach(tab, slot.target);
       }
     } else {

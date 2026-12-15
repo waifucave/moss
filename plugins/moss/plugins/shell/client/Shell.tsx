@@ -71,7 +71,10 @@ export interface ShellProps {
   /** The essential handles a plugin's own controls offer (`shell.provide`). */
   provides?: { sidebar: boolean; drag: boolean };
   /** Where the window is, for the plugin frames that read it (`shell.state`); the app's own layer hands it to the core. */
-  report?: (report: { state: ShellState; apps: readonly ShellApp[]; account?: { name: string; detail?: string }; trail?: ShellTrail }) => void;
+  report?: (report: { state: ShellState; apps: readonly ShellApp[]; account?: { name: string; detail?: string }; trail?: ShellTrail; tabs?: { panel: number; sessions: number } }) => void;
+  /** A tab chord the app took (new, close, next, previous tab), applied once per `n` to the row the focus is in: the panel's tabs with the focus in the
+   *  panel (`where: "panel"` for a browser page's, whose focus is in the native view), else the session strip's. */
+  tabKey?: { n: number; chord: "new" | "close" | "next" | "prev"; where?: "panel" };
 }
 
 /** The routes a window kept from before bots left MOSS Code's window: a bot's tab and its editor. */
@@ -335,15 +338,38 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const to = order[at < 0 ? (by > 0 ? 0 : order.length - 1) : (at + by + order.length) % order.length]!;
     navigate(to === "" ? { route: "start", params: {} } : { route: "agent", params: { session: to } });
   };
+  // The tab chords follow the row the person is in: with the focus in the panel (or a browser page's own, `where: "panel"`) they act on the panel's
+  // tabs, anywhere else on the session strip's. New: the options page / the start page. Close: the front panel tab / the shown session's tab.
+  const tabChord = useRef<(chord: "new" | "close" | "next" | "prev", where?: "panel") => void>(() => undefined);
+  tabChord.current = (chord, where) => {
+    if (dialog !== undefined) return;
+    const inPanel = kind !== undefined && model.shown && (where === "panel" || (document.activeElement?.closest(".cl-window__panel") ?? null) !== null);
+    if (inPanel) {
+      if (chord === "new") return setModel(T.showOptions);
+      const tab = T.frontTab(model);
+      if (chord === "close" && tab !== undefined) return closeTabAsking(tab.id);
+      if ((chord === "next" || chord === "prev") && model.tabs.length > 0) return setModel((m) => T.cycle(m, chord === "next" ? 1 : -1));
+    }
+    if (chord === "new") navigate({ route: "start", params: {} });
+    else if (chord === "close") { if (shownId !== undefined) closeSessionTab(shownId); }
+    else cycle.current(chord === "next" ? 1 : -1);
+  };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Tab" || !e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
       e.preventDefault();
-      cycle.current(e.shiftKey ? -1 : 1);
+      tabChord.current(e.shiftKey ? "prev" : "next");
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
+  const tabKeyAct = props.tabKey;
+  const tabKeyDone = useRef(props.tabKey?.n ?? 0);
+  useEffect(() => {
+    if (tabKeyAct === undefined || tabKeyAct.n === tabKeyDone.current) return;
+    tabKeyDone.current = tabKeyAct.n;
+    tabChord.current(tabKeyAct.chord, tabKeyAct.where);
+  }, [tabKeyAct]);
 
   const panelProps = (id: string): Record<string, unknown> =>
     id === "agent" && agentSession
@@ -543,10 +569,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     });
     return () => { live = false; };
   }, [api, core, props.report === undefined]);
-  const reportKey = JSON.stringify([stateOut, appsOut, account, note.n]);
+  const reportKey = JSON.stringify([stateOut, appsOut, account, note.n, model.tabs.length, model.shown, openTabs.length]);
   const report = props.report;
   useEffect(() => {
-    report?.({ state: stateOut, apps: appsOut, ...(account ? { account } : {}), trail: { n: note.n, ...(kind ? { kind } : {}), ...(note.why ? { why: note.why } : {}), ...(note.press ? { press: note.press } : {}) } });
+    report?.({ state: stateOut, apps: appsOut, ...(account ? { account } : {}), tabs: { panel: kind && model.shown ? model.tabs.length : 0, sessions: openTabs.length }, trail: { n: note.n, ...(kind ? { kind } : {}), ...(note.why ? { why: note.why } : {}), ...(note.press ? { press: note.press } : {}) } });
   }, [report, reportKey]);
 
   // An act a plugin asked for: once per request. Main checked it (the capability, the user's press); this only does it.

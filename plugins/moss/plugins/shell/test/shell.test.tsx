@@ -8,7 +8,7 @@ import { catalogSpot } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { Spot } from "@waifucave/moss-plugin-sdk/ui";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AgentStatus, AgentTab } from "../client/Tabs";
 import { LISTING } from "../client/data";
 import { keptRouteOf, newestCoding, Shell, startRoute, type ShellStart } from "../client/Shell";
@@ -73,6 +73,12 @@ const COMPONENTS: Record<string, EntryComponent> = {
   Terminal: (p) => <>{stub("panel:terminal")(p)}<iframe data-moss-mount="m-term" title="terminal frame" /></>,
   Settings: stub("main:settings"),
   Browser: stub("panel:browser"),
+  // A browser view that tells the shell's page host which pages the session's browser holds (a bot opened two).
+  BrowserPages: ({ props }) => {
+    const pages = props.pages as { onList?: (l: string[]) => void } | undefined;
+    useEffect(() => pages?.onList?.(["p1", "p2"]), []);
+    return <div data-stub="panel:browser-pages" />;
+  },
   Dead: () => <iframe data-moss-entry="juniper#browser" />,
   Status: stub("status"),
   Sheets: stub("panel:sheets"),
@@ -583,7 +589,7 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     const sheets = added("sheets", "sheets", "Sheets", { when: { session: ["coding"] } });
     await mount({ route: { route: "agent", params: { session: "code-1" } } }, [sheets]);
     // The bar has the shortcuts something fills and the one panel button: no plugin has a button of its own.
-    expect(toggles()).toEqual(["Terminal", "Panel"]);
+    expect(toggles()).toEqual(["Session", "Terminal", "Panel"]);
     fireEvent.click(screen.getByRole("button", { name: "Panel" }));
     expect(optionIds()).toEqual(["terminal", "sheets#sheets", "session"]);
     cleanup();
@@ -885,7 +891,7 @@ describe("the shell", () => {
     await mount({ route: { route: "agent", params: { session: "code-1" } } });
     expect(stubText("conversation")).toContain('"session":"code-1"');
     expect(stubText("composer")).toContain('"session":"code-1"');
-    expect(toggles()).toEqual(["Terminal", "Panel"]);
+    expect(toggles()).toEqual(["Session", "Terminal", "Panel"]);
     expect(document.querySelector(".cl-bot-tab__stage")).toBeNull();
     expect(document.querySelector(".cl-bot-header")).toBeNull();
   });
@@ -915,7 +921,7 @@ describe("the shell", () => {
   test("a toggle is offered only for a panel something fills; an open panel whose filler is gone closes, not a placeholder", async () => {
     // Session and terminal are filled; the changes, the browser and the files are not.
     await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["session", "terminal", "browser"] });
-    expect(toggles()).toEqual(["Panel"]);
+    expect(toggles()).toEqual(["Session", "Panel"]);
     expect(rowShortcuts()).toEqual(["Terminal"]);
     expect(stubText("panel:session")).toContain('"sessionKind":"coding"');
     expect(stubText("panel:terminal")).toContain('"app":"terminal","session":"code-1"');
@@ -924,7 +930,7 @@ describe("the shell", () => {
     cleanup();
     // With a plugin behind it the toggle is there, and the panel stays.
     await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["session", "browser"] }, [entry("moss/browser-view", "panel", "Browser", { key: "browser" })]);
-    expect(toggles()).toEqual(["Panel"]);
+    expect(toggles()).toEqual(["Session", "Panel"]);
     expect(rowShortcuts()).toEqual(["Terminal", "Browser"]);
     expect(stubText("panel:browser")).toContain('"app":"browser"');
   });
@@ -935,7 +941,7 @@ describe("the shell", () => {
     expect(screen.queryByRole("button", { name: "Interrupt" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
     expect(core.calls.some((c) => c.method === "session.interrupt" || c.method === "session.stop")).toBe(false);
-    expect(toggles()).toEqual(["Panel"]);
+    expect(toggles()).toEqual(["Session", "Panel"]);
   });
 
 
@@ -1138,6 +1144,151 @@ describe("the session tabs in the top bar", () => {
     expect(line({ status: "prompting", needsYou: { cards: 0, questions: 1 } })).toBe("Waiting for you");
     expect(line({ status: "prompting", needsYou: { cards: 0, questions: 0 } })).toBe("Working");
     expect(line({ status: "idle", failure: "crashed", needsYou: { cards: 1, questions: 0 } })).toBe("Crashed");
+  });
+});
+
+describe("the tab keys follow the row you are in (the app takes ⌘/Ctrl+T, ⌘/Ctrl+W and Ctrl+Tab and asks the shell)", () => {
+  const rowsPanel = () => [...document.querySelectorAll('.cl-panel-tabs [role="tab"]')].map((t) => t.textContent);
+  const front = () => document.querySelector(".cl-panel__view:not([hidden])")?.getAttribute("data-view") ?? null;
+  const sessionTabs = () => [...document.querySelectorAll(".cl-window__bar .cl-tab[data-tab]")].map((e) => e.getAttribute("data-tab"));
+  const route = () => stubText("sidebar") ?? "";
+  /** Puts the focus where a person has it. */
+  const focusIn = (selector: string) => { const el = document.querySelector<HTMLElement>(selector)!; el.tabIndex = 0; el.focus(); };
+  const key = async (opened: Awaited<ReturnType<typeof mount>>, n: number, chord: "new" | "close" | "next" | "prev", where?: "panel") => { await opened.send({ tabKey: { n, chord, ...(where !== undefined ? { where } : {}) } }); };
+  const OPEN = { route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] };
+  const withSheets = [entry("sheets", "panel", "Sheets", { key: "sheets", id: "panel-sheets", source: "installed", fields: { title: "Sheets" } })];
+
+  test("with the focus in the panel: new shows the options page, next and previous move between its tabs, close closes the front one; the session strip is left alone", async () => {
+    const opened = await mount(OPEN, withSheets);
+    fireEvent.click(screen.getByRole("button", { name: "New tab" }));
+    fireEvent.click(document.querySelector('[data-panel-option="sheets#sheets"]')!);
+    await act(() => settle(20));
+    expect(rowsPanel()).toEqual(["Terminal", "Sheets"]);
+    focusIn(".cl-panel-tabs");
+    await key(opened, 1, "prev");
+    expect(front()).toBe("terminal");
+    await key(opened, 2, "next");
+    expect(front()).toBe("sheets#sheets");
+    await key(opened, 3, "new");
+    expect(document.querySelector("[data-panel-options]")).not.toBeNull();
+    focusIn(".cl-panel-tabs");
+    await key(opened, 4, "close");
+    // The options page is in front: nothing of the panel's to close, so the key goes on to the session strip (one tab, code-1).
+    expect(route()).toContain('"route":"start"');
+  });
+
+  test("close with the focus in the panel closes the front panel tab, and a held one asks first", async () => {
+    const opened = await mount(OPEN, withSheets);
+    focusIn(".cl-panel-tabs");
+    await act(async () => emitLayerMessage({ type: "child-hold", child: "m-term", held: true }));
+    await key(opened, 1, "close");
+    expect(screen.getByRole("alertdialog").textContent).toContain("Close Terminal?");
+    fireEvent.click(screen.getByRole("button", { name: "Close anyway" }));
+    await act(() => settle(20));
+    expect(rowsPanel()).toEqual([]);
+    expect(route()).toContain('"route":"agent"');
+  });
+
+  test("with the focus anywhere else the same keys act on the session strip: close closes the shown session's tab, new opens the start page", async () => {
+    const opened = await mount(OPEN);
+    expect(sessionTabs()).toEqual(["code-1"]);
+    (document.activeElement as HTMLElement | null)?.blur();
+    await key(opened, 1, "new");
+    expect(route()).toContain('"route":"start"');
+    fireEvent.click(screen.getByRole("button", { name: "go code" }));
+    await act(() => settle(20));
+    await key(opened, 2, "close");
+    expect(sessionTabs()).toEqual([]);
+    expect(route()).toContain('"route":"start"');
+    // The terminal tab was not touched by the strip's close.
+  });
+
+  test("a browser page's chord comes with where: panel, whatever the document's focus is", async () => {
+    const opened = await mount(OPEN, withSheets);
+    fireEvent.click(screen.getByRole("button", { name: "New tab" }));
+    fireEvent.click(document.querySelector('[data-panel-option="sheets#sheets"]')!);
+    await act(() => settle(20));
+    (document.activeElement as HTMLElement | null)?.blur();
+    await key(opened, 1, "prev", "panel");
+    expect(front()).toBe("terminal");
+    await key(opened, 2, "close", "panel");
+    expect(rowsPanel()).toEqual(["Sheets"]);
+    expect(sessionTabs()).toEqual(["code-1"]);
+  });
+
+  test("Ctrl+Tab pressed in the shell's own document follows the focus the same way", async () => {
+    await mount(OPEN, withSheets);
+    fireEvent.click(screen.getByRole("button", { name: "New tab" }));
+    fireEvent.click(document.querySelector('[data-panel-option="sheets#sheets"]')!);
+    await act(() => settle(20));
+    focusIn(".cl-panel-tabs");
+    fireEvent.keyDown(document.activeElement!, { key: "Tab", ctrlKey: true });
+    await act(() => settle(20));
+    expect(front()).toBe("terminal");
+  });
+
+  test("the shell tells the app how many tabs it could close, so the window closes only when none is left", async () => {
+    const reports: { tabs?: { panel: number; sessions: number } }[] = [];
+    await mount(OPEN, withSheets, SESSIONS, undefined, { report: (r: (typeof reports)[number]) => { reports.push(r); } });
+    expect(reports.at(-1)!.tabs).toEqual({ panel: 1, sessions: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "Panel" }));
+    await act(() => settle(20));
+    expect(reports.at(-1)!.tabs).toEqual({ panel: 0, sessions: 1 });
+  });
+});
+
+describe("several terminals, the session column's button, and pages a bot opened", () => {
+  const rowTitles = () => [...document.querySelectorAll('.cl-panel-tabs [role="tab"]')].map((t) => t.textContent);
+  const front = () => document.querySelector(".cl-panel__view:not([hidden])")?.getAttribute("data-view") ?? null;
+  const OPEN = { route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] };
+
+  test("each terminal is a tab of its own, named by its place, with no strip inside; + opens another; closing one leaves the others", async () => {
+    await mount(OPEN);
+    fireEvent.click(screen.getByRole("button", { name: "New tab" }));
+    fireEvent.click(document.querySelector('[data-panel-option="terminal"]')!);
+    await act(() => settle(20));
+    expect(rowTitles()).toEqual(["Terminal 1", "Terminal 2"]);
+    expect(document.querySelectorAll('[data-view^="terminal"]')).toHaveLength(2);
+    expect(front()).toBe(document.querySelectorAll('[data-view^="terminal"]')[1]!.getAttribute("data-view"));
+    // The shortcut fronts the terminal used last, and opens no third.
+    fireEvent.click(screen.getByRole("tab", { name: "Terminal 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Terminal" }));
+    expect(rowTitles()).toEqual(["Terminal 1", "Terminal 2"]);
+    expect(front()).toBe("terminal");
+    fireEvent.click(screen.getByRole("button", { name: "Close Terminal 2" }));
+    await act(() => settle(20));
+    expect(rowTitles()).toEqual(["Terminal"]);
+    // Each terminal's view is told it is a single one: it draws no strip of its own.
+    expect(stubText("panel:terminal")).toContain('"single"');
+  });
+
+  test("the session column keeps a button of its own in the bar, whether or not the panel is open", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } } });
+    const button = () => screen.getByRole("button", { name: "Session" });
+    expect(button().getAttribute("aria-pressed")).toBe("false");
+    expect(stubText("panel:session")).toBeNull();
+    fireEvent.click(button());
+    await act(() => settle(20));
+    expect(button().getAttribute("aria-pressed")).toBe("true");
+    expect(stubText("panel:session")).toContain('"sessionKind":"coding"');
+    // Opening the panel does not take it away.
+    fireEvent.click(screen.getByRole("button", { name: "Panel" }));
+    expect(button().getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector("[data-panel-options]")).not.toBeNull();
+    fireEvent.click(button());
+    await act(() => settle(20));
+    expect(stubText("panel:session")).toBeNull();
+  });
+
+  test("pages the session's browser holds join the row as tabs with the panel closed and no browser tab, and are not fronted", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("moss/browser-view", "panel", "BrowserPages", { key: "browser" })]);
+    expect(document.querySelector("[data-page-watcher]")).not.toBeNull();
+    expect(document.querySelector(".cl-panel")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Panel" }));
+    await act(() => settle(20));
+    expect(rowTitles()).toEqual(["Browser", "Browser"]);
+    // Not fronted: the options page still shows.
+    expect(document.querySelector("[data-panel-options]")).not.toBeNull();
   });
 });
 
