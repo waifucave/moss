@@ -480,6 +480,7 @@ export class MountManager implements SessionMounts {
   /** The paired computers or their online state changed: a mount of a computer gone or off ends; an unavailable one is
    *  tried again at the next command. */
   async computersChanged(): Promise<void> {
+    passed("live folders: computers changed");
     const now = new Map(this.#o.others().map((c) => [c.name, c.online]));
     const ends: Promise<void>[] = [];
     for (const place of this.#places.values()) {
@@ -496,6 +497,7 @@ export class MountManager implements SessionMounts {
       }
     }
     await Promise.all(ends);
+    passed("live folders: computers changed, ends done");
   }
 
   /** Every mount ends (this computer stops being main; the engine stops). */
@@ -699,7 +701,8 @@ export class MountManager implements SessionMounts {
     }
     const point = e.state.point;
     const handle = e.handle;
-    e.unregister?.();
+    passed("live folders: end asked");
+    blocking("live folders: end, unregister", () => e.unregister?.());
     e.state = { kind: "ending", point };
     e.ending = (async () => {
       let failed = "";
@@ -708,14 +711,16 @@ export class MountManager implements SessionMounts {
       } catch (err) {
         failed = `; the helper's end failed: ${err instanceof Error ? err.message : String(err)}`;
       } finally {
+        passed("live folders: end, the helper's end returned");
         // Removed in the same step as the mount's end: the engine's walkers never meet a dead mount listed as live, nor
         // a live one unlisted. One line for the end, with its reason (and the helper's error, if it had one).
-        this.#o.live.remove(point);
+        blocking("live folders: end, live list changed", () => this.#o.live.remove(point));
         if (place.computers.get(computer) === e) place.computers.delete(computer);
         this.#o.log?.(`mount: ended ${computer} at ${point}: ${reason}${failed}`);
       }
     })();
     await e.ending;
+    passed("live folders: end done");
   }
 
   /** Why a live place's point is no longer where it was made (a part renamed, a link put in), or undefined. A

@@ -2579,8 +2579,8 @@ export function winFencedSpawner(o: {
             }
           });
           const gitRoot = deps.shells.bash === null ? null : win32.dirname(win32.dirname(deps.shells.bash));
-          const env = winChildEnv({ profileRoot: runHome, temp, systemRoot: deps.systemRoot, gitRoot, gitTemplate: template, username: lease.principal, safeDirectories: [r.cwd, ...roots], tools: childToolEnv(personEnv, { home: fence.home, writeRoots: roots, exists: person.exists }),
-            stores: childStoreEnv(personEnv, { home: fence.home, runHome, exists: person.exists }) });
+          const env = blocking("win fence: child environment", () => winChildEnv({ profileRoot: runHome!, temp, systemRoot: deps.systemRoot, gitRoot, gitTemplate: template, username: lease.principal, safeDirectories: [r.cwd, ...roots], tools: childToolEnv(personEnv, { home: fence.home, writeRoots: roots, exists: person.exists }),
+            stores: childStoreEnv(personEnv, { home: fence.home, runHome: runHome!, exists: person.exists }) }));
           // An account an earlier command of was cut off (a stop, a time limit, the daemon ending, the launcher crashing: its journal is
           // still there) is READ, and healed only if an explicit deny for it is found (`healPoolAccount`), while this command holds its
           // lease and before anything is stamped for this one; not healed, the account is out of the pool for this engine run.
@@ -2613,12 +2613,13 @@ export function winFencedSpawner(o: {
           }
           // A long command goes in as a script file in the command's own home folder (made above, removed after); the checks on
           // what runs were made on `r.command` by its caller and are the same for the file's text.
+          point("win fence: journal ready");
           let shellLine: string[];
           if (r.command.length > WIN_COMMAND_INLINE_MAX) {
-            try { shellLine = shellScriptArgv(shell, exe, writeCommandScript(shell, r.command, runHome)); }
+            try { const home = runHome; shellLine = shellScriptArgv(shell, exe, blocking("win fence: command script written", () => writeCommandScript(shell, r.command, home))); }
             catch (e) { return refuse(`the command is too long for Windows' command line and its script couldn't be written in ${runHome} (${e instanceof Error ? e.message : String(e)}); nothing ran`); }
           } else shellLine = shellArgv(shell, exe, r.command);
-          const built = winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: grantPlan, denyRead: deps.alsoPerExec === true ? denyRead : [], denyWrite: deps.alsoPerExec === true ? denyWrite : [], env, shell: shellLine, heldBy: process.pid, allowLoopback: got.marker.ports === true });
+          const built = blocking("win fence: launcher argv", () => winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: grantPlan, denyRead: deps.alsoPerExec === true ? denyRead : [], denyWrite: deps.alsoPerExec === true ? denyWrite : [], env, shell: shellLine, heldBy: process.pid, allowLoopback: got.marker.ports === true }));
           if ("refused" in built) return refuse(built.refused);
           // The stamps are this process's, not the launcher's (`acl stamp --holder-pid`): the launcher takes the denies it stamped per exec
           // off when it ends, and a process the command left outside its job (a COM server, anything that outlived it) holds the command's
@@ -2643,7 +2644,7 @@ export function winFencedSpawner(o: {
           if (checkedFirst?.verify !== undefined && checkedFirst.stamped.length > 0) {
             const st = await stampNow([], checkedFirst.stamped);
             if (st.code !== 0) return refuse(`the held places in ${checkedFirst.root} couldn't be stamped before the command (srt-win acl stamp exited ${st.code})`);
-            const changed = checkedFirst.verify();
+            const changed = blocking("win fence: held places checked again", () => checkedFirst.verify!());
             if (changed !== undefined) return refuse(`${changed}, so it didn't run; try it again`);
           }
           if (denyRead.length > 0 || denyWrite.length > 0 || personAbove.length > 0) {
