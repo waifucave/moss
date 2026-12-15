@@ -150,12 +150,18 @@ describe("the window's title bar over the view", () => {
   });
   test("a pinned card's height is its content's up to what the view has room for, it scrolls inside itself past that, and its edge fades into the content plane", () => {
     expect(decl(".cl-conv__viewport", "container-type")).toBe("size");
-    expect(decl(".cl-conv__unit[data-pending]", "max-height")).toBe("calc(100cqh - var(--cl-inset-top, 0px) - var(--moss-space-s) - var(--moss-space-s))");
+    expect(decl(".cl-conv__unit[data-pending]", "max-height")).toBe("calc(100cqh - var(--cl-inset-top, 0px) - var(--moss-space-s) - var(--moss-space-l) - var(--moss-space-s))");
     expect(decl(".cl-conv__unit[data-pending]", "overflow-y")).toBe("auto");
     // The fade is a shadow of the unit's own box in the surface token: nothing lies over the card or its frames, and no filter, opacity or transform is used.
     const shadow = decl(".cl-conv__unit[data-pending]", "box-shadow") ?? "";
     expect(shadow).toContain("var(--moss-color-surface)");
     expect(shadow).not.toMatch(/#[0-9a-f]{3,8}|rgb/i);
+  });
+  test("with several cards waiting only the first pins, the later ones stay in the flow, and each takes at most half the room", () => {
+    const later = parseCss(css).find((r) => r.prelude.trim() === ".cl-conv__unit[data-pending] ~ .cl-conv__unit[data-pending]");
+    expect(later?.declarations.find((d) => d.property === "position")?.value.trim()).toBe("relative");
+    const several = parseCss(css).find((r) => r.prelude.includes(":has(.cl-conv__unit[data-pending] ~ .cl-conv__unit[data-pending])"));
+    expect(several?.declarations.find((d) => d.property === "max-height")?.value).toMatch(/\/ 2\)$/);
   });
   test("a long transcript costs what shows: every row but an approval row stays out of layout off screen, keeping its last height", () => {
     const rules = parseCss(css).filter((r) => r.declarations.some((d) => d.property === "content-visibility"));
