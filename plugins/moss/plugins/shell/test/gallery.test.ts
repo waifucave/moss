@@ -1,7 +1,7 @@
 // The whole gallery, as CI renders it: built with one React for every part (as the screenshot job
 // builds it, but in development mode so React's warnings show), then run under happy-dom. Every
 // story must mount, none may fail, and nothing may log an error.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { fireEvent, within } from "@testing-library/dom";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,6 +31,10 @@ import * as panelTokens from "../../panel/client/tokens";
 import * as settingsTokens from "../../settings/client/tokens";
 import * as sidebarTokens from "../../sidebar/client/tokens";
 import * as shellTokens from "../client/tokens";
+
+// Each test walks every story of the whole gallery in the test DOM: on a loaded macOS runner one walk took 9 s, past bun's 5 s
+// default, and the row failed as a timeout with every check in it passing. The walks are given the time a slow runner needs.
+setDefaultTimeout(60_000);
 
 const outdir = mkdtempSync(join(tmpdir(), "lane-f-gallery-"));
 const errors: string[] = [];
@@ -115,7 +119,7 @@ describe("the gallery", () => {
   });
 
   test("every whole-window screen holds the sidebar; every tab's, the toggles, the conversation and the composer", () => {
-    expect(screenStories.length).toBe(66); // with the two 1024-wide bar-menu stories (Office with Sheets open, Creative with Files open)
+    expect(screenStories.length).toBe(73); // with the panel edge's seven (rest, focused, kept width at 1024 and 1440, a narrow drawer), and the two 1024-wide bar-menu stories (Office with Sheets open, Creative with Files open)
     expect(M2_SCREENS).toHaveLength(16); // with settings-screen (the Devices page opened at the Screen row)
     expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(3);
     for (const story of screenStories) expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window .cl-sidebar`) !== null]).toEqual([story.id, true]);
@@ -190,7 +194,7 @@ describe("the gallery", () => {
       }
     }
     const kinds = (k: string) => screenStories.filter((s) => root!.querySelector(`[data-story="${s.id}"] .cl-panel-toggles[data-kind="${k}"]`)).length;
-    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 57]); // with the tab strip's screens (seven stories, two sizes: the start-page one has no toggles)
+    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 64]); // with the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles)
   });
 
   test("the card-under-bar screen has a waiting card with more of the transcript after it", () => {
