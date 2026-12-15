@@ -32,7 +32,7 @@ final class BotTopEdgeUITests: XCTestCase {
     private let positions: [(String, String, Int, Bool)] = [
         ("top-bubble-bottom-176", "v2", 0, true), ("top-bubble-bottom-150", "v2", 26, true),
         ("top-bubble-bottom-120", "v2", 56, true), ("top-bubble-bottom-60", "v2", 116, true),
-        ("bottom-bubble-above-fade", "v7", -560, false), ("bottom-bubble-half-under", "v7", -600, false), ("bottom-bubble-behind", "v7", -640, false),
+        ("bottom-bubble-above-fade", "v5", -560, false), ("bottom-bubble-half-under", "v5", -600, false), ("bottom-bubble-behind", "v5", -640, false),
     ]
 
     private func read(_ position: (String, String, Int, Bool), dark: Bool) {

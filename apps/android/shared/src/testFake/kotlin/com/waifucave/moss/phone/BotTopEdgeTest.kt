@@ -39,7 +39,7 @@ class BotTopEdgeTest(private val where: String, private val at: String, private 
         /** The bubble's bottom edge, at the top: 112, 90 (in the band's last dp), 72 (half under the name), 32 (behind the face); at the bottom: just above, half under, and behind the composer. */
         private val POSITIONS = listOf(
             Triple("top-bubble-bottom-112", "v2", 0), Triple("top-bubble-bottom-90", "v2", 22), Triple("top-bubble-bottom-72", "v2", 40), Triple("top-bubble-bottom-32", "v2", 80),
-            Triple("bottom-bubble-above-fade", "v7", -665), Triple("bottom-bubble-half-under", "v7", -724), Triple("bottom-bubble-behind", "v7", -760))
+            Triple("bottom-bubble-above-fade", "v5", -665), Triple("bottom-bubble-half-under", "v5", -724), Triple("bottom-bubble-behind", "v5", -760))
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {2}")
         fun cases(): List<Array<Any>> = POSITIONS.flatMap { (n, m, b) -> listOf(arrayOf<Any>(n, m, b, false), arrayOf<Any>(n, m, b, true)) }
