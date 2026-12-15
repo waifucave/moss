@@ -71,52 +71,60 @@
 
 /* A pending card pins just below the bar when the transcript scrolls past it, and a jump to it stops
    there too: no part of the bar ever covers it. It paints over what scrolls under it, a later message's
-   positioned parts (another plugin's tool result, say) included. */
+   positioned parts (another plugin's tool result, say) included.
+   Its box is the card with a band of the content plane's colour above it (the gap to the bar shows no line of the transcript passing
+   beneath) and the same colour behind it (the card's rounded corners and anything below its border show no text either). Below it, a
+   band of about 32px runs from that colour to nothing: a shadow in `color.surface`, as wide as the card plus its spread so a line's
+   first letters at the card's side are covered too, pushed down so it shows below the box and hardly above it, never over the card
+   or its frames. The first 8px under the card are solid, so no part of a line touches its border, then it fades; the room under
+   the card holds the band, so the next message in the flow starts past it. */
 .cl-conv__unit[data-pending] {
   position: sticky;
-  top: calc(var(--cl-inset-top, 0px) + var(--moss-space-s));
+  top: var(--cl-inset-top, 0px);
   z-index: 1;
   scroll-margin-top: var(--moss-space-s);
-  /* Its height is its content's, up to what the view has room for under the bar. A card taller than that scrolls inside
-     itself (its sealed frames keep their own heights), so its buttons are always reachable inside the box it shows and
-     it never grows past the view. */
-  max-height: calc(100cqh - var(--cl-inset-top, 0px) - var(--moss-space-s) - var(--moss-space-l) - var(--moss-space-xl) - var(--moss-space-xs) - var(--moss-space-s));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  /* Its edge against the transcript under it: a band of about 32px below the box, from the content plane's colour to nothing
-     (a shadow in `color.surface`, as wide as the card plus its spread so a line's first letters at the card's side are covered
-     too, pushed down so it shows below the box and hardly above it, never over the card or its frames): a line passing under the
-     card is covered at the edge and fades in below it, never cut flat. The room under the card holds the band, so the next
-     message in the flow starts past it. */
+  border-top: var(--moss-space-s) solid var(--moss-color-surface);
+  background: var(--moss-color-surface);
   box-shadow: 0 var(--moss-space-l) var(--moss-space-l) var(--moss-space-l) var(--moss-color-surface);
   margin-bottom: calc(var(--moss-space-xl) + var(--moss-space-xs));
 }
 
-@keyframes cl-conv-pending-foot {
-  0%,
-  98% {
-    border-top-color: var(--moss-color-hairline-raised);
-  }
-
-  100% {
-    border-top-color: transparent;
-  }
+/* The card's height is its content's, up to what the view has room for under the bar. A card taller than that keeps its full border
+   and its corners: its words scroll inside it, in their own box above the buttons, and the buttons stay at its foot, always inside
+   the box it shows. */
+.cl-conv-approval__card {
+  box-sizing: border-box;
 }
 
-/* A capped card scrolls its body, and its buttons stay at its foot: the row sticks to the bottom of the box the card shows, on the card's own
-   face (a pending card only, where the cap applies), and a hairline marks its top until the body's scroll reaches its end (a scroll-linked
-   border colour; with nothing to scroll the timeline is inactive and the line stays clear). The row's padding takes the card's own foot
-   padding, so a whole card looks as it did. */
-.cl-conv__unit[data-pending] .cl-conv-approval__buttons {
+.cl-conv-approval__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.cl-conv__unit[data-pending] .cl-conv-approval__card {
+  max-height: calc(100cqh - var(--cl-inset-top, 0px) - var(--moss-space-s) - var(--moss-space-l) - var(--moss-space-xl) - var(--moss-space-xs) - var(--moss-space-s));
+}
+
+.cl-conv__unit[data-pending] .cl-conv-approval__body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* While the words go on below the box, a fade of about 16px in the card's face colour lies over their last lines, just above the
+   buttons: it sticks to the foot of the scrolling box, and at the end of the scroll (or when the words all fit) it lies below them,
+   on empty room. A leaf decoration: it holds no frame and takes no press. */
+.cl-conv__unit[data-pending] .cl-conv-approval__body::after {
+  content: "";
   position: sticky;
   bottom: 0;
-  margin-top: 0;
-  margin-bottom: -14px;
-  padding: var(--moss-space-xs) 0 14px;
-  border-top: 1px solid transparent;
-  background: var(--moss-color-raised);
-  animation: cl-conv-pending-foot linear both;
-  animation-timeline: scroll(nearest block);
+  flex: none;
+  height: var(--moss-space-l);
+  margin-top: calc(var(--moss-space-s) * -1);
+  background: linear-gradient(transparent, var(--moss-color-raised));
+  pointer-events: none;
 }
 
 /* With more than one card waiting, only the first pins: the later ones stay in the flow under it (two stuck at the same place would
@@ -127,7 +135,7 @@
   z-index: 0;
 }
 
-.cl-conv__column:has(.cl-conv__unit[data-pending] ~ .cl-conv__unit[data-pending]) .cl-conv__unit[data-pending] {
+.cl-conv__column:has(.cl-conv__unit[data-pending] ~ .cl-conv__unit[data-pending]) .cl-conv__unit[data-pending] .cl-conv-approval__card {
   max-height: calc((100cqh - var(--cl-inset-top, 0px) - var(--moss-space-l) - var(--moss-space-l)) / 2);
 }
 

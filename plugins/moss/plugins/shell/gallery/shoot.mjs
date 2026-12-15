@@ -146,10 +146,18 @@ async function checkEdgePixels(page, id) {
     for (const u of units) u.scrollTop = 0;
     const v = viewport.getBoundingClientRect();
     const b = bar.getBoundingClientRect();
-    const bands = [{ what: "the bar's last 6 px above its rule", x: v.left, y: b.bottom - 7, w: v.width, h: 6, hide: ".cl-conv__unit" }];
+    const bands = [{ what: "the whole bar above its rule (the list's text under it)", x: v.left, y: b.top, w: v.width, h: Math.max(4, b.height - 2), hide: ".cl-conv__unit", limit: 6 }];
     for (const u of units) {
-      const r = u.getBoundingClientRect();
-      if (r.bottom + 7 < v.bottom && r.bottom > b.bottom) bands.push({ what: "the 6 px below a pinned card's bottom edge", x: r.left, y: r.bottom + 1, w: r.width, h: 6, hide: ".cl-conv__unit:not([data-pending])" });
+      const card = u.querySelector(".cl-conv-approval__card") ?? u;
+      const r = card.getBoundingClientRect();
+      const cs = getComputedStyle(card);
+      // The gap between the bar and a card pinned under it: nothing of the transcript shows in it.
+      if (r.top > b.bottom && r.top - b.bottom < 24) bands.push({ what: "the gap between the bar and the pinned card", x: r.left, y: b.bottom + 1, w: r.width, h: Math.max(1, Math.min(6, r.top - b.bottom - 2)), hide: ".cl-conv__unit:not([data-pending])" });
+      // The 4 px just under the card's border: no part of a line touches it.
+      if (r.bottom + 6 < v.bottom && r.bottom > b.bottom) bands.push({ what: "the 4 px under a card's border", x: r.left, y: r.bottom + 1, w: r.width, h: 4, hide: ".cl-conv__unit:not([data-pending])" });
+      // The card's foot is whole: its bottom border is drawn (its colour is in the picture there) and its corners are rounded.
+      const m = /rgba?\((\d+), (\d+), (\d+)/.exec(cs.borderBottomColor);
+      if (m && r.bottom > b.bottom && r.bottom < v.bottom + 1) bands.push({ what: "the card's bottom border", x: r.left + 24, y: r.bottom - 3, w: Math.max(8, r.width - 48), h: 3, border: [Number(m[1]), Number(m[2]), Number(m[3])], radius: parseFloat(cs.borderBottomLeftRadius) });
     }
     return bands;
   }, id);
@@ -159,6 +167,26 @@ async function checkEdgePixels(page, id) {
   for (const band of geo) {
     const clip = { x: band.x, y: band.y, width: band.w, height: band.h };
     const normal = await page.screenshot({ clip, animations: "disabled", caret: "hide" });
+    if (band.border) {
+      // The nearest pixel to the border's colour in the three rows at the card's foot (of 255, per channel).
+      const near = await page.evaluate(async ([a, rgb]) => {
+        const img = new Image();
+        await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${a}`; });
+        const c = document.createElement("canvas");
+        c.width = img.width; c.height = img.height;
+        const g = c.getContext("2d");
+        g.drawImage(img, 0, 0);
+        const d = g.getImageData(0, 0, img.width, img.height).data;
+        let best = 255;
+        for (let i = 0; i < d.length; i += 4) best = Math.min(best, Math.max(Math.abs(d[i] - rgb[0]), Math.abs(d[i + 1] - rgb[1]), Math.abs(d[i + 2] - rgb[2])));
+        return best;
+      }, [normal.toString("base64"), band.border]);
+      worst.push(`${band.what}: ${near} from the border colour, radius ${band.radius}`);
+      if (near > 12) failures.push(`${band.what} is not drawn: its nearest pixel is ${near} of 255 from the border colour`);
+      if (!(band.radius > 0)) failures.push(`${band.what}: the card's corners are not rounded`);
+      continue;
+    }
+    const normalShot = normal;
     await page.evaluate(([id, hide]) => {
       const st = document.createElement("style");
       st.setAttribute("data-edge-ground", "");
@@ -183,7 +211,8 @@ async function checkEdgePixels(page, id) {
       return m;
     }, [normal.toString("base64"), ground.toString("base64")]);
     worst.push(`${band.what}: ${max}`);
-    if (max > EDGE_GROUND) failures.push(`text meets a layer's edge hard: ${band.what} differs from its ground by ${max} of 255 (at most ${EDGE_GROUND})`);
+    const limit = band.limit ?? EDGE_GROUND;
+    if (max > limit) failures.push(`text meets a layer's edge hard: ${band.what} differs from its ground by ${max} of 255 (at most ${limit})`);
   }
   return { has: true, failures, worst };
 }
@@ -208,6 +237,7 @@ async function checkBarBacking(page, id) {
   }, id);
   const withLine = await page.screenshot({ clip, animations: "disabled", caret: "hide" });
   await page.evaluate(() => document.querySelectorAll("[data-bar-probe]").forEach((e) => e.remove()));
+  const frost = await bar.evaluate((e) => getComputedStyle(e).backdropFilter);
   const worst = await page.evaluate(async ([a, b]) => {
     const load = async (b64) => {
       const img = new Image();
@@ -223,7 +253,7 @@ async function checkBarBacking(page, id) {
     for (let i = 0; i < x.length; i += 4) max = Math.max(max, Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2]));
     return max;
   }, [without.toString("base64"), withLine.toString("base64")]);
-  return { has: true, worst };
+  return { has: true, worst, frost };
 }
 /** The most a line under the bar may change the bar's pixels (of 255): a trace, never a readable line. */
 const BAR_TRACE = 8;
@@ -400,7 +430,8 @@ for (const theme of ["light", "dark"]) {
       const backing = await checkBarBacking(page, id);
       if (backing.has) {
         if (backing.worst > BAR_TRACE) problems.push(`${theme}/${id}: a heavy line under the bar shows through it (${backing.worst} of 255 at most ${BAR_TRACE})`);
-        else console.log(`  ${theme}/${id}: bar backing, a line under the bar changes at most ${backing.worst} of 255`);
+        else console.log(`  ${theme}/${id}: bar backing, a line under the bar changes at most ${backing.worst} of 255 (backdrop-filter: ${backing.frost})`);
+        if (!/blur/.test(backing.frost)) problems.push(`${theme}/${id}: the bar has no backdrop blur (${backing.frost})`);
       }
     }
     if (id.startsWith("screen/own-panels")) {

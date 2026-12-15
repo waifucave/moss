@@ -126,6 +126,8 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
     >
       <Card id={item.cardId}>
         <div className="cl-conv-approval__card">
+          {/* The card's words scroll in their own box when the card is capped; the buttons below stay at its foot. */}
+          <div className="cl-conv-approval__body">
           <div className="cl-conv-approval__head">
             <IconShield />
             <div className="cl-conv-approval__title">
@@ -167,6 +169,7 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
           <Slot name="reason" />
           <Slot name="always" />
           <Slot name="expires" />
+          </div>
           <Buttons
             options={item.options}
             lead={tool || withDetail ? (

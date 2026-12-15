@@ -139,7 +139,10 @@ describe("the window's title bar over the view", () => {
 
   test("a pending card pins below the bar, never under it, and a jump to it keeps a margin (scroll-margin-top)", () => {
     expect(decl(".cl-conv__unit[data-pending]", "position")).toBe("sticky");
-    expect(decl(".cl-conv__unit[data-pending]", "top")).toMatch(/^calc\(var\(--cl-inset-top, 0px\) \+ var\(--moss-space-s\)\)$/);
+    expect(decl(".cl-conv__unit[data-pending]", "top")).toBe("var(--cl-inset-top, 0px)");
+    // The 8px gap under the bar is the unit's own band of the content plane, so nothing of the transcript shows in it.
+    expect(decl(".cl-conv__unit[data-pending]", "border-top")).toBe("var(--moss-space-s) solid var(--moss-color-surface)");
+    expect(decl(".cl-conv__unit[data-pending]", "background")).toBe("var(--moss-color-surface)");
     expect(decl(".cl-conv__unit[data-pending]", "scroll-margin-top")).toBe("var(--moss-space-s)");
     // Over what scrolls under it, inside the viewport's own stacking context (review round 3, B).
     expect(decl(".cl-conv__unit[data-pending]", "z-index")).toBe("1");
@@ -148,24 +151,24 @@ describe("the window's title bar over the view", () => {
     // bar's top: the inset is on the column, never on the viewport.
     expect(decl(".cl-conv__viewport", "padding-top")).toBe("");
   });
-  test("a pinned card's height is its content's up to what the view has room for, it scrolls inside itself past that, and its edge fades into the content plane", () => {
+  test("a pinned card's height is its content's up to what the view has room for; past that its words scroll in their own box, the buttons stay at its foot, and its border and corners stay whole", () => {
     expect(decl(".cl-conv__viewport", "container-type")).toBe("size");
-    expect(decl(".cl-conv__unit[data-pending]", "max-height")).toBe("calc(100cqh - var(--cl-inset-top, 0px) - var(--moss-space-s) - var(--moss-space-l) - var(--moss-space-xl) - var(--moss-space-xs) - var(--moss-space-s))");
-    expect(decl(".cl-conv__unit[data-pending]", "overflow-y")).toBe("auto");
-    // The fade is a shadow of the unit's own box in the surface token: nothing lies over the card or its frames, and no filter, opacity or transform is used.
-    const shadow = decl(".cl-conv__unit[data-pending]", "box-shadow") ?? "";
-    expect(shadow).toContain("var(--moss-color-surface)");
-    expect(shadow).not.toMatch(/#[0-9a-f]{3,8}|rgb/i);
+    const card = ".cl-conv__unit[data-pending] .cl-conv-approval__card";
+    expect(decl(card, "max-height")).toBe("calc(100cqh - var(--cl-inset-top, 0px) - var(--moss-space-s) - var(--moss-space-l) - var(--moss-space-xl) - var(--moss-space-xs) - var(--moss-space-s))");
+    expect(decl(".cl-conv-approval__card", "box-sizing")).toBe("border-box");
+    expect(decl(".cl-conv__unit[data-pending] .cl-conv-approval__body", "overflow-y")).toBe("auto");
+    // The card itself never scrolls or clips: its border and radius are drawn whole.
+    expect(decl(card, "overflow-y")).toBe("");
+    expect(decl(".cl-conv__unit[data-pending]", "overflow-y")).toBe("");
   });
-  test("a capped card scrolls its body and its buttons stay at its foot, with a hairline above them until the scroll's end (a scroll-linked border colour, nothing else)", () => {
-    const row = ".cl-conv__unit[data-pending] .cl-conv-approval__buttons";
-    expect(decl(row, "position")).toBe("sticky");
-    expect(decl(row, "bottom")).toBe("0");
-    expect(decl(row, "background")).toBe("var(--moss-color-raised)");
-    expect(decl(row, "animation-timeline")).toBe("scroll(nearest block)");
-    expect(decl(row, "border-top")).toBe("1px solid transparent");
-    const keys = parseCss(css).filter((r) => r.context.some((c) => c.startsWith("@keyframes cl-conv-pending-foot")));
-    expect(keys.flatMap((r) => r.declarations.map((d) => d.property))).toEqual(["border-top-color", "border-top-color"]);
+  test("a pinned card's edge below it is a shadow in the surface token (a band under the box, from solid to nothing), and a fade in the card's face lies over the foot of its scrolling words", () => {
+    const shadow = decl(".cl-conv__unit[data-pending]", "box-shadow") ?? "";
+    expect(shadow).toBe("0 var(--moss-space-l) var(--moss-space-l) var(--moss-space-l) var(--moss-color-surface)");
+    const fade = ".cl-conv__unit[data-pending] .cl-conv-approval__body::after";
+    expect(decl(fade, "position")).toBe("sticky");
+    expect(decl(fade, "bottom")).toBe("0");
+    expect(decl(fade, "pointer-events")).toBe("none");
+    expect(decl(fade, "background")).toBe("linear-gradient(transparent, var(--moss-color-raised))");
   });
   test("with several cards waiting only the first pins, the later ones stay in the flow, and each takes at most half the room", () => {
     const later = parseCss(css).find((r) => r.prelude.trim() === ".cl-conv__unit[data-pending] ~ .cl-conv__unit[data-pending]");
