@@ -23,19 +23,20 @@
 // keyed fetch (`plugin-api.ts`), which reads it through `tokens`.
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { readFile as readFileAsync } from "node:fs/promises";
 import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import type { HostServedAdapter, ModelProvidersOption } from "@waifucave/clover-agent-sdk";
 import { createHostModelAdapterServer, createShippedAdapters, hostServedProviderAdapter, MODEL_ADAPTER_INTERFACE_VERSION, ProviderRequestError, type HostModelAdapter, type ModelAdapterDescription, type ProviderAdapter } from "@waifucave/clover-provider-runtime";
 import { loadCatalog, type WinterCatalog } from "@waifucave/clover-provider-catalog";
-import { blocking } from "../../loop-watch";
+import { blocking, during } from "../../loop-watch";
 import type { Clock, TimerHandle } from "../../contracts/clock";
 import { isContractError, type Unsubscribe } from "../../contracts/common";
 import type { PluginHost } from "../../contracts/plugin-host";
 import type { PluginRecord, PluginRegistry } from "../../contracts/plugin-registry";
 import { describeModelAdapter, pluginHostModelAdapter } from "./host-adapter";
-import { buildModelPluginSet, readModelPlugins, type ModelPluginSet } from "./load";
-import { buildInputsOf, readKeptCatalog, setFromKept, writeKeptCatalog } from "./kept-catalog";
+import { buildModelPluginSet, planModelPluginReads, readModelPlugins, readModelPluginsAsync, type ModelPluginSet, type PlannedModelEntry } from "./load";
+import { buildInputsOf, readKeptCatalog, setFromKept, writeKeptCatalog, type BuildInputs } from "./kept-catalog";
 import { modelPluginId } from "./bundled";
 
 /** A served code adapter: which plugin's handler it is, and who it says it is. */
@@ -57,6 +58,13 @@ export interface ModelPluginRefusalView {
 }
 
 class IdentityMismatch extends Error {}
+
+/** What a `refresh` that was waiting on a build rejects with when the service is stopped before the build is done. */
+export class ModelPluginsStopped extends Error {
+  constructor() {
+    super("the model plugins were stopped before the catalog was built");
+  }
+}
 
 export interface ModelPluginsOptions {
   registry: PluginRegistry;
@@ -83,6 +91,11 @@ export interface ModelPluginsOptions {
   /** The key the catalog build kept across starts is signed with (`kept-catalog.ts`; the registry's, from the secret
    *  store). Absent: nothing is kept across starts, and a refresh with no change still reuses the build in memory. */
   keptCatalogKey?: Uint8Array;
+  /** Read the catalog files of a build that has to read them in full off the event loop (asynchronous reads, the loop
+   *  given a turn between a few parsed files), the engine's way. The same catalog, key and refusals as the synchronous
+   *  read; a refresh that comes while one build is being read is folded into one more run after it. Absent: the build
+   *  reads them in one synchronous step (the tests that look at a build as it happens). */
+  readOffLoop?: boolean;
   /** Test seams for the kept build's key: this engine's version (default `CORE_VERSION`) and the SDK catalog's identity. */
   engineVersion?: string;
   sdkCatalogIdentity?: string;
@@ -147,6 +160,17 @@ interface Prepared {
   asked: [string, { adapterId: string; pluginId: string; handler: string }][];
   /** Served on a remembered answer, by adapter id. */
   known: Map<string, ServedModelAdapter>;
+}
+
+/** A build that has to read its catalog files in full, when it is to be done off the event loop (`readOffLoop`): what the
+ *  read needs, all taken in the step that found the build was not in memory or kept. */
+class PendingRead {
+  constructor(
+    readonly inputs: BuildInputs,
+    readonly why: string,
+    readonly plan: PlannedModelEntry[],
+    readonly readFile: (path: string) => Promise<string>,
+  ) {}
 }
 
 /** This build's own adapter ids: a provider whose code adapter isn't served stays on one of these (the agent SDK
@@ -257,6 +281,13 @@ export class ModelPlugins {
   #keepTimer: { handle: ReturnType<typeof setTimeout>; done: () => void } | undefined;
   /** Set by `stop`, cleared by `start`: a stopped service keeps nothing, whenever a build of it is published. */
   #stopped = false;
+  /** Bumped by `stop`: a build that was being read when it ran belongs to nobody. */
+  #epoch = 0;
+  /** The build whose files are being read off the loop (`readOffLoop`); a refresh meanwhile sets `#again`. */
+  #preparing: Promise<Prepared | undefined> | undefined;
+  #again = false;
+  /** The answers of a build that came while another was being read: applied if that one fails, dropped once it publishes. */
+  #late: { gen: number; r: { snap: ModelPluginsSnapshot } | { err: unknown } } | undefined;
   /** The last merge and its file: a snapshot of the same set, served adapters and switches reuses them. */
   #merged: { set: ModelPluginSet; key: string; merged: WinterCatalog; path: string; sha256: string; size: number } | undefined;
   readonly #stats: ModelPluginsBuildStats = { memo: 0, kept: 0, read: 0, keptWrites: 0, catalogWrites: 0 };
@@ -298,7 +329,7 @@ export class ModelPlugins {
   /** Whether a rebuild is running (a plugin just installed, turned on or off, or a code adapter still being asked who it
    *  is): what the sessions are given may still move. */
   get rebuilding(): boolean {
-    return this.#foldTimer !== undefined || this.#gen !== this.#settledGen;
+    return this.#foldTimer !== undefined || this.#gen !== this.#settledGen || this.#preparing !== undefined;
   }
 
   /** The catalog the sessions resolve against; undefined (the SDK's own) while no model plugin is active. */
@@ -318,7 +349,7 @@ export class ModelPlugins {
       this.#foldTimer = setTimeout(() => {
         this.#foldTimer = undefined;
         if (this.#off === undefined) return; // stopped
-        void this.refresh().catch((err: unknown) => this.#o.log?.(`model plugins: rebuild failed (${err instanceof Error ? err.message : String(err)})`));
+        void this.refresh().catch((err: unknown) => { if (!(err instanceof ModelPluginsStopped)) this.#o.log?.(`model plugins: rebuild failed (${err instanceof Error ? err.message : String(err)})`); });
       }, REFRESH_FOLD_MS);
       (this.#foldTimer as { unref?: () => void }).unref?.();
     });
@@ -333,6 +364,14 @@ export class ModelPlugins {
     this.#foldTimer = undefined;
     // A build published as the engine stops is not kept: the next start reads the catalog in full, as after a failed keep.
     this.#stopped = true;
+    this.#epoch++;
+    if (this.#preparing !== undefined) {
+      // A build still reading its files: nothing of it is built, published or kept; its callers are told.
+      this.#preparing = undefined;
+      this.#again = false;
+      this.#late = undefined;
+      for (const w of this.#waiters.splice(0)) w.reject(new ModelPluginsStopped());
+    }
     if (this.#keepTimer !== undefined) {
       clearTimeout(this.#keepTimer.handle);
       this.#keepTimer.done();
@@ -363,7 +402,7 @@ export class ModelPlugins {
     const fire = () => {
       this.#retryTimer = undefined;
       this.#o.log?.(`model plugins: asking the adapters left out again (attempt ${this.#retries} of ${waits.length})`);
-      void this.refresh().catch((err: unknown) => this.#o.log?.(`model plugins: retry failed (${err instanceof Error ? err.message : String(err)})`));
+      void this.refresh().catch((err: unknown) => { if (!(err instanceof ModelPluginsStopped)) this.#o.log?.(`model plugins: retry failed (${err instanceof Error ? err.message : String(err)})`); });
     };
     if (this.#o.clock !== undefined) this.#retryTimer = this.#o.clock.setTimeout(fire, wait);
     else {
@@ -378,20 +417,93 @@ export class ModelPlugins {
     // The catalog is published at once with what is known (a remembered or current answer); the code adapters are asked
     // in the background, and the build's answers publish it again. A later build supersedes an earlier one: the earlier
     // one's answers are dropped, and every caller gets the latest build's settled snapshot.
-    let prepared: Prepared;
+    if (this.#preparing !== undefined) {
+      // A build is reading its files off the loop: what moved since is one more run after it, and this caller waits for it.
+      this.#again = true;
+      return this.#wait();
+    }
+    if (this.#stopped && this.#o.readOffLoop === true) return Promise.reject(new ModelPluginsStopped());
+    let step: Prepared | PendingRead;
     try {
-      prepared = blocking("model plugins: build the catalog", () => this.#prepare());
+      step = blocking("model plugins: build the catalog", () => this.#prepare());
     } catch (err) {
       return Promise.reject(err);
     }
+    const settled = this.#wait();
+    this.#proceed(step);
+    return settled;
+  }
+
+  #wait(): Promise<ModelPluginsSnapshot> {
+    return new Promise<ModelPluginsSnapshot>((resolve, reject) => this.#waiters.push({ resolve, reject }));
+  }
+
+  #proceed(step: Prepared | PendingRead): void {
+    if (step instanceof PendingRead) this.#readThenBegin(step);
+    else this.#begin(step);
+  }
+
+  /** The run that was asked for while a build was being read. */
+  #runAgain(): void {
+    let step: Prepared | PendingRead;
+    try {
+      step = blocking("model plugins: build the catalog", () => this.#prepare());
+    } catch (err) {
+      this.#failWaiters(err);
+      return;
+    }
+    this.#proceed(step);
+  }
+
+  /** Reads the files of a build off the loop, then builds the set from them on the loop (the part that is still one
+   *  step) and goes on as a build whose set was at hand. */
+  #readThenBegin(pending: PendingRead): void {
+    const epoch = this.#epoch;
+    const mine: Promise<Prepared | undefined> = (async () => {
+      const read = await during("model plugins: catalog read", () => readModelPluginsAsync(pending.plan, pending.readFile));
+      if (epoch !== this.#epoch) return undefined;
+      return blocking("model plugins: build the catalog", () => this.#preparedOf(this.#adopt(buildModelPluginSet(read), pending.inputs, pending.why)));
+    })();
+    this.#preparing = mine;
+    void mine.then(
+      (prepared) => {
+        if (this.#preparing !== mine || prepared === undefined) return; // stopped (and maybe started again) meanwhile
+        this.#preparing = undefined;
+        this.#begin(prepared);
+        if (this.#again) {
+          this.#again = false;
+          this.#runAgain();
+        }
+      },
+      (err: unknown) => {
+        if (this.#preparing !== mine) return;
+        this.#preparing = undefined;
+        this.#again = false;
+        this.#failWaiters(err);
+      },
+    );
+  }
+
+  /** A build that couldn't be made: its callers are rejected; the answers of the build before it, which came while this
+   *  one was being read, are applied, so the service never stays "rebuilding" for good. */
+  #failWaiters(err: unknown): void {
+    const waiters = this.#waiters.splice(0);
+    const late = this.#late;
+    this.#late = undefined;
+    if (late !== undefined) this.#settle(late.gen, late.r);
+    for (const w of waiters) w.reject(err);
+  }
+
+  /** A prepared build is the latest: its interim publish, its keep, its code adapters asked. */
+  #begin(prepared: Prepared): void {
     const gen = ++this.#gen;
-    const settled = new Promise<ModelPluginsSnapshot>((resolve, reject) => this.#waiters.push({ resolve, reject }));
+    this.#late = undefined;
     let interim: ModelPluginsSnapshot;
     try {
       interim = blocking("model plugins: snapshot", () => this.#snapshotOf(prepared.set, new Map(prepared.known), [...this.#baseRefusals(prepared.set)], prepared.asked.filter(([, a]) => !prepared.known.has(a.adapterId)).map(([, a]) => a.pluginId)));
     } catch (err) {
       this.#settle(gen, { err });
-      return settled;
+      return;
     }
     this.#publish(interim);
     this.#keepLater();
@@ -399,13 +511,17 @@ export class ModelPlugins {
       (snap) => { if (snap !== undefined) this.#settle(gen, { snap }); },
       (err: unknown) => this.#settle(gen, { err }),
     );
-    return settled;
   }
 
   /** A build's answers are in: the latest build's publish, are remembered, and wake the callers; an earlier build's are
    *  dropped. */
   #settle(gen: number, r: { snap: ModelPluginsSnapshot } | { err: unknown }): void {
     if (gen !== this.#gen) return;
+    if (this.#preparing !== undefined) {
+      // Another build is being read: it will supersede this one (or fail, and this is applied then).
+      this.#late = { gen, r };
+      return;
+    }
     this.#settledGen = gen;
     const waiters = this.#waiters.splice(0);
     if ("err" in r) {
@@ -433,8 +549,12 @@ export class ModelPlugins {
   /** Reads the set, and what is known of its code adapters before any answers: a remembered describe of the same
    *  installed tree, or, for a plugin that can't be remembered (no tree hash, a development folder), the answer the
    *  sessions are on now. */
-  #prepare(): Prepared {
+  #prepare(): Prepared | PendingRead {
     const set = this.#buildSet();
+    return set instanceof PendingRead ? set : this.#preparedOf(set);
+  }
+
+  #preparedOf(set: ModelPluginSet): Prepared {
     const asked = [...set.adapters].filter(([, a]) => a.handler !== undefined && this.#o.serveCodeAdapters !== false)
       .map(([provider, a]) => [provider, { adapterId: a.adapterId, pluginId: a.pluginId, handler: a.handler! }] as [string, { adapterId: string; pluginId: string; handler: string }]);
     const remembered = this.#rememberedNow();
@@ -460,7 +580,7 @@ export class ModelPlugins {
 
   /** The set of the enabled entries: the last build's when nothing it read moved, else the kept build's when it was made
    *  of the same inputs, else read in full (and kept, after its publish). */
-  #buildSet(): ModelPluginSet {
+  #buildSet(): ModelPluginSet | PendingRead {
     const readFile = this.#o.readFile ?? ((p: string) => readFileSync(p, "utf8"));
     const inputs = buildInputsOf(this.#o.registry, readFile, {
       ...(this.#o.engineVersion !== undefined ? { engineVersion: this.#o.engineVersion } : {}),
@@ -498,11 +618,25 @@ export class ModelPlugins {
     }
     // The fresh entries' files were read for the key: the build takes the same bytes.
     const read = (path: string): string => inputs.reads.get(path) ?? readFile(path);
+    if (this.#o.readOffLoop === true) {
+      // The entries are taken now, the files are read after (`readOffLoop`): the same set of this moment's registry.
+      const readLater = (path: string): Promise<string> => {
+        const have = inputs.reads.get(path);
+        if (have !== undefined) return Promise.resolve(have);
+        return this.#o.readFile !== undefined ? Promise.resolve().then(() => this.#o.readFile!(path)) : readFileAsync(path, "utf8");
+      };
+      return new PendingRead(inputs, why, planModelPluginReads(this.#o.registry), readLater);
+    }
     const set = blocking("model plugins: catalog read", () => buildModelPluginSet(readModelPlugins(this.#o.registry, read)));
+    return this.#adopt(set, inputs, why);
+  }
+
+  /** A build read in full: counted, said, and remembered (and kept, after its publish). */
+  #adopt(set: ModelPluginSet, inputs: BuildInputs, why: string): ModelPluginSet {
     this.#stats.read++;
     this.#o.log?.(`[model-plugins] catalog read in full (${inputs.count} plugins): ${why}`);
     this.#memo = { key: inputs.key, set };
-    if (inputs.keepable && macKey !== undefined) this.#keep = { key: inputs.key, set };
+    if (inputs.keepable && this.#o.keptCatalogKey !== undefined) this.#keep = { key: inputs.key, set };
     return set;
   }
 

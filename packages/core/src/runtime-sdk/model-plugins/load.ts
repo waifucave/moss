@@ -41,6 +41,75 @@ export function catalogPathOf(record: Pick<PluginRecord, "folder">, catalog: str
   return rel.startsWith("..") || isAbsolute(rel) ? undefined : path;
 }
 
+/** One active `models` entry with its install record, as the registry showed them at one moment. */
+export interface PlannedModelEntry {
+  c: ReturnType<PluginRegistry["entries"]>[number];
+  record: PluginRecord;
+}
+
+/** The active `models` entries that have a record, taken at once (no file read): an asynchronous read of them
+ *  (`readModelPluginsAsync`) is of the registry as it was when this was called, whatever changes while it waits. */
+export function planModelPluginReads(registry: PluginRegistry): PlannedModelEntry[] {
+  const plan: PlannedModelEntry[] = [];
+  for (const c of registry.entries("models")) {
+    if (c.state !== "active") continue;
+    const record = registry.get(c.pluginId);
+    if (record === undefined) continue;
+    plan.push({ c, record });
+  }
+  return plan;
+}
+
+/** Entries parsed between two turns of the event loop in `readModelPluginsAsync`. */
+const PARSE_BATCH = 16;
+/** Catalog files read at once in `readModelPluginsAsync`. */
+const READ_AT_ONCE = 8;
+
+/**
+ * `readModelPlugins` over a plan, with the files read asynchronously and the loop given a turn after every few parsed
+ * ones: the same entries, in the same order, with the same refusals, and no step of it holds the event loop for long.
+ * `readFile` rejects for a file that can't be read, as the synchronous one throws.
+ */
+export async function readModelPluginsAsync(plan: readonly PlannedModelEntry[], readFile: (path: string) => Promise<string>, o: { turn?: () => Promise<void> } = {}): Promise<ReadModelPlugins> {
+  const turn = o.turn ?? (() => new Promise<void>((resolve) => { setImmediate(resolve); }));
+  const done: ({ entry: ReadModelEntry } | { refusal: ModelPluginRefusal })[] = new Array(plan.length);
+  let next = 0;
+  let parsed = 0;
+  const lane = async (): Promise<void> => {
+    for (;;) {
+      const i = next++;
+      if (i >= plan.length) return;
+      const { c, record } = plan[i]!;
+      const entry = c.value as unknown as ModelEntry & { catalog: string | unknown[] };
+      let catalog: unknown = entry.catalog;
+      if (typeof entry.catalog === "string") {
+        const path = catalogPathOf(record, entry.catalog);
+        if (path === undefined) {
+          done[i] = { refusal: { pluginId: c.pluginId, ref: c.ref, provider: entry.provider, code: "catalog-outside", message: "the catalog path leaves the plugin's folder" } };
+          continue;
+        }
+        try {
+          const text = await readFile(path);
+          catalog = JSON.parse(text);
+        } catch (err) {
+          done[i] = { refusal: { pluginId: c.pluginId, ref: c.ref, provider: entry.provider, code: "catalog-unreadable", message: `the catalog file could not be read as JSON (${err instanceof Error ? err.name : "error"})` } };
+          continue;
+        }
+        if (++parsed % PARSE_BATCH === 0) await turn();
+      }
+      done[i] = { entry: { record, input: { pluginId: c.pluginId, ref: c.ref, entry, catalog, trusted: isBundledMoss(record) } } };
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(READ_AT_ONCE, plan.length) }, () => lane()));
+  const entries: ReadModelEntry[] = [];
+  const unreadable: ModelPluginRefusal[] = [];
+  for (const d of done) {
+    if ("entry" in d) entries.push(d.entry);
+    else unreadable.push(d.refusal);
+  }
+  return { entries, unreadable };
+}
+
 /** Reads every active `models` entry and its catalog. `readFile` is a test seam. */
 export function readModelPlugins(registry: PluginRegistry, readFile: (path: string) => string = (p) => readFileSync(p, "utf8")): ReadModelPlugins {
   const entries: ReadModelEntry[] = [];

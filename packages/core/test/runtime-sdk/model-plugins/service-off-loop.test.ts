@@ -1,0 +1,222 @@
+// The model plugins' catalog build read off the event loop (`readOffLoop`, the engine's way): the same catalog as the
+// synchronous read, a refresh that comes while a build is being read folded into one more run, and a stop that leaves
+// nothing built or kept. Recorded fakes only: no network, no account, no real key.
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { randomBytes } from "node:crypto";
+import { loadCatalog } from "@waifucave/clover-provider-catalog";
+import { catalogPointDecl } from "../../../../plugin-sdk/src/catalogs/index";
+import { pluginFromFolder, removeTemps, tempDir } from "../../../src/bots/tests/fixtures";
+import { FakeClock } from "../../../src/contracts/fakes/clock";
+import { FakePluginHost } from "../../../src/contracts/fakes/plugin-host";
+import { FakePluginRegistry, type FakePluginInput } from "../../../src/contracts/fakes/plugin-registry";
+import { observeNamedSteps } from "../../../src/loop-watch";
+import { BUNDLED_CHILDREN_DIR, modelPluginId } from "../../../src/runtime-sdk/model-plugins/bundled";
+import { planModelPluginReads, readModelPlugins, readModelPluginsAsync } from "../../../src/runtime-sdk/model-plugins/load";
+import { ModelPlugins, ModelPluginsStopped } from "../../../src/runtime-sdk/model-plugins/service";
+
+let bundled: FakePluginInput[];
+beforeAll(async () => {
+  bundled = (await pluginFromFolder(join(BUNDLED_CHILDREN_DIR, ".."), { bundled: true })).inputs;
+});
+afterEach(removeTemps);
+
+/** One inline row for a third party's provider. */
+const rowsFor = (provider: string): unknown[] => loadCatalog().models.filter((m) => m.providerId === "groq").slice(0, 1).map((m) => ({ ...m, key: m.key.replace(/^groq\//, `${provider}/`), providerId: provider }));
+
+const model = (id: string, provider: string, body: Record<string, unknown>): FakePluginInput => ({
+  id,
+  manifest: { manifest: 1, id, name: id, contributes: { models: [{ provider, name: provider, auth: [{ method: "api-key", secret: "k" }], endpoint: { protocol: "openai-chat", baseUrl: `https://api.${provider}.example/v1` }, ...body }] } } as never,
+  source: "local",
+});
+
+/** A third party's provider with its rows inline, one claiming a bundled provider's id, and one whose catalog file isn't there. */
+function third(): FakePluginInput[] {
+  return [
+    model("acme-models", "acme", { catalog: rowsFor("acme") }),
+    model("groq-too", "groq", { catalog: [] }),
+    { ...model("lost-models", "lost", { catalog: "missing-catalog.json" }), folder: tempDir("moss-off-loop-lost-") },
+  ];
+}
+
+async function registryOf(extra: FakePluginInput[] = third()): Promise<FakePluginRegistry> {
+  const keep = new Set(["moss", modelPluginId("groq"), modelPluginId("openai")]);
+  const registry = new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [...bundled.filter((i) => keep.has(i.id)), ...extra] });
+  // With the bundled groq plugin off, a third party's claim on its id is a refusal of its own.
+  await registry.setEnabled(modelPluginId("groq"), false);
+  return registry;
+}
+
+function service(registry: FakePluginRegistry, o: { offLoop: boolean; keep?: boolean; home?: string }): { plugins: ModelPlugins; home: string; log: string[] } {
+  const home = o.home ?? tempDir("moss-off-loop-");
+  const log: string[] = [];
+  const plugins = new ModelPlugins({
+    registry, host: new FakePluginHost({ clock: new FakeClock() }), home, serveCodeAdapters: false, log: (l) => log.push(l),
+    ...(o.offLoop ? { readOffLoop: true } : {}),
+    ...(o.keep === true ? { keptCatalogKey: new Uint8Array(randomBytes(32)) } : {}),
+  });
+  return { plugins, home, log };
+}
+
+/** What a catalog build is, to compare two of them. */
+const shape = (p: ModelPlugins) => {
+  const snap = p.snapshot!;
+  return {
+    digest: snap.set.digest,
+    catalog: snap.set.catalog,
+    adapters: [...snap.set.adapters],
+    refused: snap.set.refused,
+    byProvider: [...snap.set.byProvider].map(([provider, e]) => [provider, e.input.pluginId, e.input.ref ?? null]),
+    catalogSha256: snap.catalogSha256,
+    sessionKey: p.sessionKey(),
+    snapshotRefused: snap.refused,
+  };
+};
+
+describe("the catalog read off the event loop", () => {
+  test("it equals the one read on it: the same set, refusals and key, for several plugins with a refused one", async () => {
+    const registry = await registryOf();
+    const on = service(registry, { offLoop: false, keep: true });
+    const off = service(registry, { offLoop: true, keep: true });
+    await on.plugins.start();
+    await off.plugins.start();
+    try {
+      // Not a vacuous pair: the claim on a bundled id and the missing catalog file are both refused.
+      const refused = off.plugins.snapshot!.set.refused.map((r) => `${r.pluginId}:${r.code}`).sort();
+      expect(refused).toEqual(["groq-too:provider-reserved", "lost-models:catalog-unreadable"]);
+      expect(off.plugins.snapshot!.set.byProvider.has("acme")).toBe(true);
+      expect(shape(off.plugins)).toEqual(shape(on.plugins));
+      expect(off.plugins.buildStats.read).toBe(1);
+      expect(on.plugins.buildStats.read).toBe(1);
+      // The key the build is kept under is the same.
+      await on.plugins.keptWritten();
+      await off.plugins.keptWritten();
+      const keyOf = (home: string): string => JSON.parse((JSON.parse(readFileSync(join(home, "run", "models", "kept-catalog.json"), "utf8")) as { body: string }).body).key as string;
+      expect(keyOf(off.home)).toBe(keyOf(on.home));
+    } finally {
+      on.plugins.stop();
+      off.plugins.stop();
+    }
+  });
+
+  test("the asynchronous read of the entries is the synchronous read's: the same entries in the same order, the same refusals", async () => {
+    const registry = await registryOf();
+    const sync = readModelPlugins(registry);
+    const async_ = await readModelPluginsAsync(planModelPluginReads(registry), async (path) => readFileSync(path, "utf8"));
+    expect(async_.entries.map((e) => `${e.input.pluginId}:${e.input.ref}`)).toEqual(sync.entries.map((e) => `${e.input.pluginId}:${e.input.ref}`));
+    expect(async_).toEqual(sync);
+    expect(async_.unreadable.map((r) => r.code)).toEqual(["catalog-unreadable"]);
+  });
+
+  test("a build that has to read in full has not published when refresh returns; the synchronous one has", async () => {
+    const registry = await registryOf();
+    const off = service(registry, { offLoop: true });
+    const on = service(registry, { offLoop: false });
+    try {
+      const built = off.plugins.refresh();
+      expect(off.plugins.snapshot).toBeUndefined();
+      expect(off.plugins.rebuilding).toBe(true);
+      const snap = await built;
+      expect(off.plugins.snapshot).toBe(snap);
+      expect(off.plugins.rebuilding).toBe(false);
+      const sync = on.plugins.refresh();
+      expect(on.plugins.snapshot).toBeDefined();
+      await sync;
+    } finally {
+      off.plugins.stop();
+      on.plugins.stop();
+    }
+  });
+
+  test("its steps keep their names: the read is a step with an await in it, the build of the set one without", async () => {
+    const registry = await registryOf();
+    const off = service(registry, { offLoop: true });
+    const names: string[] = [];
+    const stop = observeNamedSteps((n) => names.push(n));
+    try {
+      await off.plugins.refresh();
+    } finally {
+      stop();
+      off.plugins.stop();
+    }
+    expect(names).toContain("model plugins: build the catalog");
+    expect(names).toContain("model plugins: catalog read");
+    expect(names).toContain("model plugins: snapshot");
+    expect(names).toContain("model plugins: write the catalog");
+  });
+
+  test("a build started while one is being read is folded into one more, and the latest wins", async () => {
+    const registry = await registryOf([]);
+    const off = service(registry, { offLoop: true });
+    try {
+      const first = off.plugins.refresh();
+      expect(off.plugins.rebuilding).toBe(true);
+      // The registry moves while the first build reads; the calls that follow are one more run, not three.
+      registry.put(model("acme-models", "acme", { catalog: rowsFor("acme") }));
+      const second = off.plugins.refresh();
+      const third_ = off.plugins.refresh();
+      const fourth = off.plugins.refresh();
+      const snaps = await Promise.all([first, second, third_, fourth]);
+      expect(new Set(snaps).size).toBe(1);
+      expect(snaps[0]!.set.byProvider.has("acme")).toBe(true);
+      expect(off.plugins.snapshot).toBe(snaps[0]);
+      expect(off.plugins.buildStats.read).toBe(2);
+      expect(off.plugins.rebuilding).toBe(false);
+    } finally {
+      off.plugins.stop();
+    }
+  });
+
+  test("a refresh whose inputs didn't move reuses the build in memory, as before, with no read", async () => {
+    const registry = await registryOf();
+    const off = service(registry, { offLoop: true });
+    try {
+      await off.plugins.refresh();
+      await off.plugins.refresh();
+      expect(off.plugins.buildStats.read).toBe(1);
+      expect(off.plugins.buildStats.memo).toBe(1);
+    } finally {
+      off.plugins.stop();
+    }
+  });
+
+  test("a stop while the files are being read leaves nothing built, published or kept; its callers are told, and a new start works", async () => {
+    const registry = await registryOf();
+    const off = service(registry, { offLoop: true, keep: true });
+    const built = off.plugins.refresh();
+    const folded = off.plugins.refresh();
+    expect(off.plugins.rebuilding).toBe(true);
+    off.plugins.stop();
+    const told = await Promise.allSettled([built, folded]);
+    expect(told.map((t) => t.status)).toEqual(["rejected", "rejected"]);
+    expect(told.every((t) => t.status === "rejected" && t.reason instanceof ModelPluginsStopped)).toBe(true);
+    expect(off.plugins.rebuilding).toBe(false);
+    await new Promise<void>((resolve) => { setTimeout(resolve, 60); });
+    expect(off.plugins.snapshot).toBeUndefined();
+    expect(off.plugins.buildStats).toEqual({ memo: 0, kept: 0, read: 0, keptWrites: 0, catalogWrites: 0 });
+    expect(existsSync(join(off.home, "run", "models"))).toBe(false);
+    // A refresh after the stop builds nothing either; a start does.
+    await expect(off.plugins.refresh()).rejects.toBeInstanceOf(ModelPluginsStopped);
+    try {
+      const snap = await off.plugins.start();
+      expect(snap.set.byProvider.has("acme")).toBe(true);
+      expect(off.plugins.buildStats.read).toBe(1);
+    } finally {
+      off.plugins.stop();
+    }
+  });
+
+  test("a build read in full and published is kept, as before", async () => {
+    const registry = await registryOf();
+    const off = service(registry, { offLoop: true, keep: true });
+    try {
+      await off.plugins.refresh();
+      await off.plugins.keptWritten();
+      expect(off.plugins.buildStats.keptWrites).toBe(1);
+      expect(existsSync(join(off.home, "run", "models", "kept-catalog.json"))).toBe(true);
+    } finally {
+      off.plugins.stop();
+    }
+  });
+});

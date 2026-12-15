@@ -129,6 +129,8 @@ export async function startModelPlugins(opts: StartModelPluginsOptions): Promise
     // Once installed, a rebuild that moves what the sessions are given tells them (the sessions reopen on it).
     changed: () => { if (installedModelPlugins() === plugins) modelCatalogMaybeChanged(); },
     ...(serve ? {} : { serveCodeAdapters: false }),
+    // The engine's catalog build that has to read its files in full reads them off the event loop.
+    readOffLoop: true,
     ...(keptCatalogKey !== undefined ? { keptCatalogKey } : {}),
     ...(opts.log !== undefined ? { log: opts.log } : {}),
   });
