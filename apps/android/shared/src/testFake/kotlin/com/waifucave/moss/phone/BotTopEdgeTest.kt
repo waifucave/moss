@@ -27,27 +27,28 @@ import kotlin.math.abs
 
 /**
  * What passes under a bot's top or behind the composer never shows as a block or an edge. A user's bubble (black in light, white in
- * dark) is put at several places by scrolling the conversation (the reply-interface conversation, opened at its second block, then
+ * dark) is put at several places by scrolling the conversation (the reply-interface conversation, opened with message [at] at the top of the list, then
  * moved by [by] dp), and the pixels behind the face and the name (right of the capsule, down to the top's lower edge), or just above the
  * composer's top edge, are read: each must be the page colour. The values are printed.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
-class BotTopEdgeTest(private val where: String, private val by: Int, private val dark: Boolean) {
+class BotTopEdgeTest(private val where: String, private val at: String, private val by: Int, private val dark: Boolean) {
     companion object {
         /** The bubble's bottom edge, at the top: 112, 90 (in the band's last dp), 72 (half under the name), 32 (behind the face); at the bottom: just above, half under, and behind the composer. */
-        private val POSITIONS = listOf("top-bubble-bottom-112" to 0, "top-bubble-bottom-90" to 22, "top-bubble-bottom-72" to 40, "top-bubble-bottom-32" to 80,
-            "bottom-bubble-above-fade" to -600, "bottom-bubble-half-under" to -690, "bottom-bubble-behind" to -740)
+        private val POSITIONS = listOf(
+            Triple("top-bubble-bottom-112", "v2", 0), Triple("top-bubble-bottom-90", "v2", 22), Triple("top-bubble-bottom-72", "v2", 40), Triple("top-bubble-bottom-32", "v2", 80),
+            Triple("bottom-bubble-above-fade", "v7", -665), Triple("bottom-bubble-half-under", "v7", -724), Triple("bottom-bubble-behind", "v7", -760))
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {2}")
-        fun cases(): List<Array<Any>> = POSITIONS.flatMap { (n, b) -> listOf(arrayOf<Any>(n, b, false), arrayOf<Any>(n, b, true)) }
+        fun cases(): List<Array<Any>> = POSITIONS.flatMap { (n, m, b) -> listOf(arrayOf<Any>(n, m, b, false), arrayOf<Any>(n, m, b, true)) }
     }
 
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test fun nothingShowsBehindTheTopOrTheComposerAsABlockOrAnEdge() {
-        val l = FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v2", scrollBy = by).still()
+        val l = FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = at, scrollBy = by).still()
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
                 val client = remember { l.client() }
