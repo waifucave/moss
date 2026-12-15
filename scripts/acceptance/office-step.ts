@@ -34,7 +34,8 @@ export const OFFICE_SAVE_AS_STEP = "office: Save as writes the new file and leav
 export const OFFICE_HEADLESS_NO_STEP = "office: with the Documents panel closed, a bot's OfficeOpen of a .docx asks the person (a card naming WordCraft's command-line program and its size); answered no, the bot is told plainly and nothing is downloaded";
 export const OFFICE_HEADLESS_SHEETS_STEP = "office: with the Sheets panel closed, a bot's OfficeOpen asks for GridCraft's command-line program (answered yes, the engine downloads it), then OfficeExecute and OfficeSave on an .xlsx are done by that program: the cell holds the bot's value on disk, and no GridCraft application process is running";
 export const OFFICE_HEADLESS_DOCS_DECK_STEP = "office: with their panels closed, the command-line programs do a .docx (text added, saved, and exported to a .pdf by OfficeSave with a path) and a .pptx (a slide added, saved): both on disk, the .pdf a PDF, no editor application running";
-export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_OPEN_SAVE_STEP, OFFICE_REOPEN_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP] as const;
+export const OFFICE_UPDATE_STEP = "office: an edit the person has not saved in the Sheets panel survives an update of the Office plugin: its folder changes (a new tree hash, as an update makes), the panel's page is not loaded again, the cell is still in the editor and still unsaved; and closing that panel asks first (the answer, the cell on disk and on reopening are printed as evidence)";
+export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_OPEN_SAVE_STEP, OFFICE_REOPEN_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, OFFICE_UPDATE_STEP] as const;
 
 export const PLUGIN_ID = "office";
 export const SKIPPED_OFF_GITHUB = "office: runs on GitHub's runners only (the engine downloads the editor)";
@@ -1531,4 +1532,54 @@ export async function officeHeadlessDocsDeckStep(ctx: ExampleCtx): Promise<strin
   out(`editor_processes=${apps.join(",") || "none"}`);
   if (apps.length > 0) fail(`an editor application is running: ${apps.join(", ")}`);
   return `office ${osName()}: with Documents and Slides closed, WordCraft's and DeckCraft's command-line programs did the work: the .docx holds ${DOC_MARK} (${line}) and exported to a ${pdf.length}-byte PDF, the .pptx went from ${slidesOf(deckBefore)} to ${slidesOf(deckAfter)} slide parts; no editor application was running`;
+}
+
+/** The last row: unsaved work and an update. A cell is set in the open Sheets panel and not saved; the Office plugin's client file
+ *  gets a line (its folder's tree hash changes, as an update does, and the app's layer is given a new client); the panel's page must
+ *  be the same page, its editor still holding the cell, still marked unsaved. Then the panel is closed (the app asks first), and what
+ *  came of the unsaved cell is printed. The file is put back after. */
+export async function officeUpdateStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (run.workbook === undefined || run.session === undefined) fail("needs the rows before");
+  const UNSAVED = "OFFICE-UNSAVED-46";
+  const detail = async () => (await ctx.rpc.request<{ treeHash?: string; folder?: string }>("plugin.get", { id: PLUGIN_ID }).catch(() => ({}))) as { treeHash?: string; folder?: string };
+  const before = await detail();
+  if (before.treeHash === undefined || before.folder === undefined) fail(`plugin.get ${PLUGIN_ID} names no tree hash or folder (${JSON.stringify(Object.keys(before))})`);
+  const file = join(before.folder!, "client", "index.tsx");
+  if (!existsSync(file)) fail(`the Office plugin's client file isn't at ${file}`);
+  await closePanel(ctx, SHEETS);
+  await openFromPreview(ctx);
+  await tool(ctx, "OfficeExecute", { app: "sheets", command: "cell.set", params: { cell: "A5", input: UNSAVED } });
+  const dirty = () => inLayer<boolean>(ctx, `!!document.querySelector('${SHEETS.root} [data-office-dirty]')`);
+  await until("the panel's unsaved mark", 30_000, async () => ((await dirty())?.value === true ? true : undefined));
+  // A marker on the panel's own page: a page loaded again does not have it.
+  await inPanel(ctx, SHEETS, "(window.__ce8 = 'alive', true)");
+  const original = readFileSync(file, "utf8");
+  let hash = before.treeHash!;
+  try {
+    writeFileSync(file, `${original}\n// ce8: a change the way an update makes one\n`);
+    hash = await until("the plugin's new tree hash", 90_000, async () => { const d = await detail(); return d.treeHash !== undefined && d.treeHash !== before.treeHash ? d.treeHash : undefined; }).catch(() => before.treeHash!);
+    out(`update tree_hash_changed=${hash !== before.treeHash}`);
+    if (hash === before.treeHash) fail("the plugin's tree hash never changed after its client file was edited (the row can't make an update here)");
+    await sleep(8_000);
+    const marker = await inPanel<string>(ctx, SHEETS, "String(window.__ce8 || '')");
+    const stillDirty = (await dirty())?.value === true;
+    const cell = await tool(ctx, "OfficeRequest", { app: "sheets", method: "cell.get", params: { cell: "A5" } });
+    out(`update page_kept=${marker === "alive"} still_unsaved=${stillDirty} cell_has_edit=${cell.text.includes(UNSAVED)}`);
+    if (marker !== "alive") fail("the panel's page was loaded again when the plugin updated: its unsaved edit is gone");
+    if (!stillDirty) fail("the panel no longer says its edit is unsaved after the plugin updated");
+    if (!cell.text.includes(UNSAVED)) fail("the editor lost the unsaved cell when the plugin updated");
+  } finally {
+    writeFileSync(file, original);
+  }
+  // Closing it: the app asks first. The row answers "Close anyway" and says what was asked and what came of the cell.
+  let asked = false;
+  const origOut = console.error;
+  console.error = (...a: unknown[]) => { if (String(a[0]).includes("close_asked_to_confirm")) asked = true; origOut(...a); };
+  try { await closePanel(ctx, SHEETS, { dirty: true }); } finally { console.error = origOut; }
+  out(`close asked_to_confirm=${asked}`);
+  if (!asked) fail("closing the Sheets panel with an unsaved edit did not ask first");
+  const onDiskNow = readFileSync(run.workbook!);
+  out(`close unsaved_cell_on_disk=${new TextDecoder("latin1").decode(onDiskNow).includes(UNSAVED)} (an edit not saved is not kept after "Close anyway")`);
+  return `office ${osName()}: an unsaved A5 in Sheets stayed unsaved in the same page through an update of the Office plugin (tree hash ${before.treeHash!.slice(0, 12)} → ${hash.slice(0, 12)}); closing the panel asked first`;
 }
