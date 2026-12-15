@@ -812,6 +812,28 @@ export async function run(ctx: Ctx): Promise<void> {
     await press(cdp, "Settings' close button", ".cl-settings__close", undefined, 10_000).catch(() => escape(cdp));
   });
 
+  // 7. A choice drawn as buttons in the page (never a native menu): Settings' theme plugin and approval levels. The Plugins page's own
+  //    choice setting (a plugin with a choice in its manifest) is not pictured here: this probe installs no such plugin and has no
+  //    route to the Plugins page's detail, so 07-choice-plugin-setting is skipped (said below).
+  await scene(cdp, "07", "choices as buttons", 4 * 60_000, async () => {
+    say("SKIPPED 07-choice-plugin-setting: the picture comes from the shell gallery's story plugin-index/detail-choice (printed by the gallery job as 07-choice-plugin-setting)");
+    await press(cdp, "the Settings button", "button[aria-label=Settings]", undefined, 30_000);
+    await until("the Settings dialog", 30_000, () => docWith(cdp, ".cl-settings button.cl-settings__section"));
+    try {
+      await press(cdp, "the Appearance section", "button.cl-settings__section", "=Appearance", 10_000);
+      await until("the theme plugin's choice", 10_000, () => docWith(cdp, ".cl-settings [role=radiogroup][aria-label=Theme]"));
+      await sleep(800);
+      await shoot(cdp, "07", "choice-theme-plugin");
+    } catch (e) { say(`SKIPPED 07-choice-theme-plugin: ${why(e)}`); }
+    try {
+      await press(cdp, "the Approval level section", "button.cl-settings__section", "=Approval level", 10_000);
+      await until("the levels' choice", 10_000, () => docWith(cdp, ".cl-settings [role=radiogroup][aria-label$=\"'s level\"]"));
+      await sleep(800);
+      await shoot(cdp, "07", "choice-levels");
+    } catch (e) { say(`SKIPPED 07-choice-levels: ${why(e)}`); }
+    await press(cdp, "Settings' close button", ".cl-settings__close", undefined, 10_000).catch(() => escape(cdp));
+  });
+
   // 6 (first half): the island and the pill at rest, as MOSS Code's own process draws them (no background host under this run).
   await scene(cdp, "06", "the island and the pill at rest", 2 * 60_000, async () => {
     const surfaces = (await cdp.documents()).filter((d) => /[?&]surface=/.test(d.url)).map((d) => d.url);

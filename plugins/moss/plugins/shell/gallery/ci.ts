@@ -33,12 +33,19 @@ run(["node", "gallery/shoot.mjs", join(out, "site"), join(out, "png")]);
 // (label, name, bytes, sha256), its base64 in `@@D ` lines of 3000 characters, and an END line; and DONE.
 const label = "shell-gallery";
 const shown = [...["main-unreachable", "send-refused", "choice-refused", "agent-ends"].map((screen) => `${screen}-1440`), "own-panels-900", "own-panels-other-900", "own-panels-1440", "own-panels-menu-1440", "own-panels-corner-office-1024", "own-panels-corner-creative-1024"].flatMap((screen) => ["light", "dark"].map((theme) => ({ name: `${theme}_screen--${screen}.png`, path: join(out, "png", theme, `screen--${screen}.png`) }))).filter((f) => existsSync(f.path));
-// Two of Settings' pages (stories, not whole-window screens): Tools and Levels.
-shown.push(...["settings--tools", "settings--levels"].flatMap((story) => ["light", "dark"].map((theme) => ({ name: `${theme}_${story}.png`, path: join(out, "png", theme, `${story}.png`) }))).filter((f) => existsSync(f.path)));
+// Three of Settings' pages (stories, not whole-window screens): Tools, Levels and Appearance (the theme plugin row).
+shown.push(...["settings--tools", "settings--levels", "settings--appearance"].flatMap((story) => ["light", "dark"].map((theme) => ({ name: `${theme}_${story}.png`, path: join(out, "png", theme, `${story}.png`) }))).filter((f) => existsSync(f.path)));
 // The conversation's delivery marks (a story): Queued, Not delivered, Not run.
 shown.push(...["light", "dark"].map((theme) => ({ name: `${theme}_conversation--delivery.png`, path: join(out, "png", theme, "conversation--delivery.png") })).filter((f) => existsSync(f.path)));
 // A reply with a link (a story): the text colour and an underline.
 shown.push(...["light", "dark"].map((theme) => ({ name: `${theme}_conversation--basic.png`, path: join(out, "png", theme, "conversation--basic.png") })).filter((f) => existsSync(f.path)));
+// A plugin's choice setting on the Plugins page's detail (a story with many options, one current), under the name the owner's pictures use;
+// a picture that was not rendered is said, never dropped.
+for (const theme of ["light", "dark"]) {
+  const f = { name: `${theme}_07-choice-plugin-setting.png`, path: join(out, "png", theme, "plugin-index--detail-choice.png") };
+  if (existsSync(f.path)) shown.push(f);
+  else console.log(`MISSING 07-choice-plugin-setting (${theme}): the gallery did not render plugin-index/detail-choice (${f.path})`);
+}
 console.log(`@@MANIFEST ${label} ${shown.length}`);
 for (const f of shown) {
   const bytes = readFileSync(f.path);

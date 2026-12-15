@@ -246,8 +246,8 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
     expect(plugins.textContent).toContain("Stopped after three crashes in two minutes");
     // What each may do is the Plugins page's (one plugin opened), not Settings' list.
     expect(plugins.textContent).toContain("Details");
-    const levels = [...frame("settings-levels").querySelectorAll(".cl-window__dialog select")].map((s) => (s as HTMLSelectElement).value);
-    expect(levels).toEqual(["ask-risky", "ask", "automatic"]);
+    const levels = [...frame("settings-levels").querySelectorAll('.cl-window__dialog [role="radiogroup"][aria-label$="\'s level"] [aria-checked="true"]')].map((r) => r.textContent);
+    expect(levels).toEqual(["Ask before risky actions", "Ask before every action", "Fully automatic"]);
     const devices = frame("settings-devices").querySelector(".cl-window__dialog .cl-settings")!;
     // Making a computer the main one is offered (lane XC 5c), ending in that computer's own sealed card.
     expect(devices.querySelector('[aria-label="Make Laptop the main computer"]') !== null).toBe(true);
@@ -315,8 +315,8 @@ describe("Settings offers only the trust-changing controls the engine seals", ()
     const frame = root!.querySelector('[data-story="screen/settings-1024"]') as HTMLElement;
     expect(frame.querySelector(".cl-window__dialog .cl-settings")).toBeTruthy();
     fireEvent.click(within(frame).getByRole("button", { name: "Approval level" }));
-    await until(() => within(frame).queryByRole("combobox", { name: "Studio's level" }) !== null, 2000);
-    expect((within(frame).getByRole("combobox", { name: "Studio's level" }) as HTMLSelectElement).disabled).toBe(true);
+    await until(() => within(frame).queryByRole("radiogroup", { name: "Studio's level" }) !== null, 2000);
+    expect(within(within(frame).getByRole("radiogroup", { name: "Studio's level" })).getAllByRole("radio").every((r) => (r as HTMLButtonElement).disabled)).toBe(true);
     const wide = root!.querySelector('[data-story="screen/settings-1440"]') as HTMLElement;
     fireEvent.click(within(wide).getByRole("button", { name: "Devices" }));
     await until(() => within(wide).queryByText(/Laptop/) !== null, 2000);

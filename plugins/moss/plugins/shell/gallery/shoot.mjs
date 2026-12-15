@@ -134,6 +134,28 @@ for (const theme of ["light", "dark"]) {
       const labels = await page.locator(`[data-story="${id}"] .cl-panel-toggles--own button.cl-panel-toggle`).evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label")));
       console.log(`own bar ${id} (${theme}): ${labels.join(" | ")}`);
     }
+    if (id === "settings/levels" || id === "settings/appearance") {
+      // A choice drawn as buttons: no option's box goes outside the dialog or the story's frame, and none covers its row's label.
+      const r = await page.locator(`[data-story="${id}"]`).first().evaluate((root) => {
+        const out = { options: 0, outside: [], covering: [] };
+        const dialog = root.querySelector(".cl-window__dialog, .cl-settings") ?? root;
+        const d = dialog.getBoundingClientRect();
+        for (const row of root.querySelectorAll(".cl-settings__row--stacked")) {
+          const label = row.querySelector(".cl-settings__text")?.getBoundingClientRect();
+          for (const b of row.querySelectorAll("[role=radio]")) {
+            const x = b.getBoundingClientRect();
+            out.options++;
+            if (x.left < d.left || x.right > d.right + 0.5 || x.top < d.top || x.bottom > d.bottom) out.outside.push(b.textContent);
+            if (label && x.left < label.right && x.right > label.left && x.top < label.bottom && x.bottom > label.top) out.covering.push(b.textContent);
+          }
+        }
+        return out;
+      });
+      if (r.options === 0) problems.push(`${theme}/${id}: no choice option buttons found to check`);
+      if (r.outside.length > 0) problems.push(`${theme}/${id}: option buttons outside the dialog: ${r.outside.join(" | ")}`);
+      if (r.covering.length > 0) problems.push(`${theme}/${id}: option buttons over the row's label: ${r.covering.join(" | ")}`);
+      if (r.options > 0 && r.outside.length === 0 && r.covering.length === 0) console.log(`  ${theme}/${id}: ${r.options} option buttons, all inside the dialog and clear of their labels`);
+    }
     const openName = opens.get(id);
     if (openName !== undefined) {
       try {

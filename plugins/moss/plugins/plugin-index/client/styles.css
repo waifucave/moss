@@ -401,6 +401,37 @@
   height: 28px;
 }
 
+.cl-plugin-index__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  max-width: 360px;
+  max-height: 120px;
+  padding: 2px;
+  overflow-y: auto;
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-control);
+}
+
+.cl-plugin-index__option {
+  min-height: 24px;
+  padding: 0 var(--moss-space-m);
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--moss-color-text-secondary);
+  cursor: pointer;
+}
+
+.cl-plugin-index__option[aria-checked="true"] {
+  background: var(--moss-color-selected);
+  color: var(--moss-color-text);
+}
+
+.cl-plugin-index__option:disabled {
+  cursor: default;
+}
+
 .cl-plugin-index__field--short {
   flex: 0 1 160px;
 }
