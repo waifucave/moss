@@ -139,7 +139,7 @@ export interface AgentManagerOptions {
    *  and the bots have) and G4's exec tools. Given, a harness session recorded as attached is fed list_computers, attach_computer,
    *  exec_command, write_stdin, apply_patch, view_image and transfer_files beside SendMessage, ListSessions and Glossary, and
    *  `attachedElsewhere` is read from the door's own state. Without it a harness is fed what it always was. */
-  group?: { routing: AgentRoutingFactory; exec: MossExecTools };
+  group?: { routing: AgentRoutingFactory; exec?: MossExecTools };
   /** The computer a harness session is attached to when that is not this one (its name), or undefined: the guard shows its own tools'
    *  calls as `ran on this computer` only while this answers. */
   attachedElsewhere?: (session: string) => string | undefined;
@@ -2090,7 +2090,7 @@ export class AgentManager {
     });
     if (routing === undefined) return undefined;
     const group = new HarnessGroup({
-      session: e.id, folder: e.rootPath, routing, exec: o.exec, self: e.computer,
+      session: e.id, folder: e.rootPath, routing, ...(o.exec === undefined ? {} : { exec: o.exec }), self: e.computer,
       copiesDir: remoteReadsFolder(this.#o.home, e.id, hostOsOf()),
       spillDir: join(sessionScratchDir(this.#o.home, { id: e.id, ...(e.bot === undefined ? {} : { bot: e.bot }) }), "tool-output"),
       judge: async (call) => {

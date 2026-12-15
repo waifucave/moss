@@ -439,7 +439,10 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
         placedMeta = this.#opts.place(parts, { dir }).meta;
       }
     }
-    const meta = setup.meta || placedMeta ? mergeObjects(setup.meta ?? {}, placedMeta ?? {}) : undefined;
+    // Codex's adapter starts MCP servers beside the session and doesn't wait for them unless asked: asked, the first request of the first
+    // turn already carries our group (measured: codex-acp 2.6.0, `_meta.mcpStartupAwaitTimeoutMs`).
+    const startupMeta = this.id === "codex" ? { mcpStartupAwaitTimeoutMs: 30_000 } : undefined;
+    const meta = setup.meta || placedMeta || startupMeta ? mergeObjects(mergeObjects(startupMeta ?? {}, setup.meta ?? {}), placedMeta ?? {}) : undefined;
     // Windows: every agent runs in its own job object (lane C's), or not at all.
     let job: AgentJobLike | undefined;
     if ((this.#opts.os ?? currentOs()) === "windows") {

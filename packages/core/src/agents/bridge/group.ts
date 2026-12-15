@@ -170,6 +170,7 @@ export class HarnessGroup {
       case "exec_command": return { kind: "command", label, value: clip(String(input["cmd"] ?? "").split("\n")[0]!.trim() || "command", 120) };
       case "apply_patch": return { kind: "edit", label, value: "files patched" };
       case "view_image": return { kind: "image", label, value: clip(String(input["path"] ?? "picture"), 120) };
+      case "transfer_files": return { kind: "transfer", label, value: clip(`${String(input["from"] ?? "")} → ${String(input["to"] ?? "")}`, 120) };
       case "attach_computer": return { kind: "computer", label: "attached", value: clip(String(input["computer"] ?? "computer"), 120) };
       default: return undefined;
     }
