@@ -83,12 +83,17 @@ function sayLeftOut(n: number): void {
   console.error(`[fence] ${n} folder(s) this engine can't open left out of a bot command's write roots (another user's, or mode 000)`);
 }
 
-/** The last line `sayChange` wrote for each kind: a line is written when it changes, not at every draw. */
+/** The last line `sayChange` wrote for each kind and home: a line is written when it changes, not at every draw. At most
+ *  `SAID_MAX` kept (the oldest goes first), so homes drawn alternately each say a change once. */
 const lastSaid = new Map<string, string>();
+const SAID_MAX = 64;
 /** One log line (the engine's log, never the bot) about what the draw did with the home's entries, written when it changes. */
-function sayChange(kind: string, line: string): void {
-  if (lastSaid.get(kind) === line) return;
-  lastSaid.set(kind, line);
+function sayChange(kind: string, scope: string, line: string): void {
+  const key = `${kind}\0${scope}`;
+  if (lastSaid.get(key) === line) return;
+  lastSaid.delete(key);
+  lastSaid.set(key, line);
+  if (lastSaid.size > SAID_MAX) lastSaid.delete(lastSaid.keys().next().value!);
   console.error(`[fence] ${line}`);
 }
 const MAX_NAMES = 30;
@@ -287,7 +292,7 @@ function settingsOfPolicy(policy: SandboxPolicy, home: string, o: SandboxSetting
   // Which of a root's entries were written out and which were not (names only): said when it changes, so a home entry that
   // comes and goes between two draws shows, with the reason when the draw itself left it out.
   if (listedRoots.length > 0 || notDrawn.length > 0) {
-    sayChange("home entries", `a bot's write roots listed from a root: ${listedRoots.length} drawn (${namesOf(listedRoots.map((r) => p.basename(r)))}); left out: ${notDrawn.length === 0 ? "none" : namesOf(notDrawn)}`);
+    sayChange("home entries", home, `a bot's write roots listed from a root: ${listedRoots.length} drawn (${namesOf(listedRoots.map((r) => p.basename(r)))}); left out: ${notDrawn.length === 0 ? "none" : namesOf(notDrawn)}`);
   }
   // Under the roots as drawn, never a root the home was written out of: a pattern under the whole home would have
   // Linux's runtime walk all of it at every command (past its budget, so every root inside the home, the bot's own
@@ -422,14 +427,15 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
     const coveredBy = denyMatcher(coverDenies, os); // `rootCovered`, the denies compiled once for every root
     const kept: string[] = [];
     const dropped: string[] = [];
+    const scope = `${o.userHome}\0${o.mossHome}`;
     for (const r of out.filesystem?.allowWrite ?? []) {
       if (holdsFolded(r, o.mossHome, os)) { dropped.push(`${r} (it holds the MOSS home)`); continue; }
       if (!coveredBy(r)) { kept.push(r); continue; }
       // Only a root that is dropped looks for which deny covered it (a few roots, once per change).
       dropped.push(`${r} (covered by ${coverDenies.find((d) => denyMatcher([d], os)(r)) ?? "a deny"})`);
     }
-    if (dropped.length > 0) sayChange("roots against denies", `a bot's write roots left out because a deny covers them: ${namesOf(dropped)}`);
-    else if (lastSaid.has("roots against denies")) sayChange("roots against denies", "a bot's write roots left out because a deny covers them: none");
+    if (dropped.length > 0) sayChange("roots against denies", scope, `a bot's write roots left out because a deny covers them: ${namesOf(dropped)}`);
+    else if (lastSaid.has(`roots against denies\0${scope}`)) sayChange("roots against denies", scope, "a bot's write roots left out because a deny covers them: none");
     return kept;
   });
   // Linux: every root is handed; the agent runtime (0.0.90) drops, for that command, the ones its walk can't finish,

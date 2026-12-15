@@ -57,4 +57,15 @@ describe("the home's entries in a bot's draw", () => {
     const again = said(() => w.draw(true));
     expect(again.lines.filter((l) => l.includes("disk (a link"))).toHaveLength(0);
   });
+
+  test("two homes drawn alternately log each listing once", () => {
+    const a = world();
+    const b = world();
+    symlinkSync("/", join(a.home, "diskA"));
+    symlinkSync("/", join(b.home, "diskB"));
+    const lines = said(() => { for (let i = 0; i < 3; i++) { a.draw(false); b.draw(false); } }).lines;
+    expect(lines.filter((l) => l.includes("diskA (a link"))).toHaveLength(1);
+    expect(lines.filter((l) => l.includes("diskB (a link"))).toHaveLength(1);
+    expect(lines.filter((l) => l.includes("covered by"))).toHaveLength(2);
+  });
 });
