@@ -83,6 +83,22 @@ function sayLeftOut(n: number): void {
   console.error(`[fence] ${n} folder(s) this engine can't open left out of a bot command's write roots (another user's, or mode 000)`);
 }
 
+/** The last line `sayChange` wrote for each kind and home: a line is written when it changes, not at every draw. At most
+ *  `SAID_MAX` kept (the oldest goes first), so homes drawn alternately each say a change once. */
+const lastSaid = new Map<string, string>();
+const SAID_MAX = 64;
+/** One log line (the engine's log, never the bot) about what the draw did with the home's entries, written when it changes. */
+function sayChange(kind: string, scope: string, line: string): void {
+  const key = `${kind}\0${scope}`;
+  if (lastSaid.get(key) === line) return;
+  lastSaid.delete(key);
+  lastSaid.set(key, line);
+  if (lastSaid.size > SAID_MAX) lastSaid.delete(lastSaid.keys().next().value!);
+  console.error(`[fence] ${line}`);
+}
+const MAX_NAMES = 30;
+const namesOf = (names: readonly string[]): string => `${names.slice(0, MAX_NAMES).join(", ")}${names.length > MAX_NAMES ? `, and ${names.length - MAX_NAMES} more` : ""}`;
+
 /** Whether this process can open `path` (a folder, not followed through a link) for reading: false only when it is refused
  *  (EACCES, EPERM); a file, a path gone since it was listed, or any other answer is left to the runtime as before. */
 export const realOpenable = (path: string): boolean => {
@@ -255,15 +271,17 @@ function settingsOfPolicy(policy: SandboxPolicy, home: string, o: SandboxSetting
   // and each held like a kept folder, so a run can't swap it for a link that the next run's root would follow.
   const allowWrite: string[] = [];
   const listedRoots: string[] = [];
+  const notDrawn: string[] = [];
   blocking("bot sandbox: home entries drawn", () => {
     for (const a of policy.allowWrite) {
       if (inside(home, a)) {
         // A folder this process can't open (another user's, mode 000) is left out: nothing could be written in it, and the runtime
         // would refuse every command over a root it can't open.
         for (const e of except(a, [home], null)) {
-          if (inside(e, home) || !plain(e)) continue;
+          if (inside(e, home)) continue;
+          if (!plain(e)) { notDrawn.push(`${p.basename(e)} (a link, or its real path is elsewhere)`); continue; }
           if (!o.windows && isRuntimeProfileFolder(e, same) && !file(e)) continue;
-          if (!openable(e)) { leftOut++; continue; }
+          if (!openable(e)) { leftOut++; notDrawn.push(`${p.basename(e)} (cannot be opened)`); continue; }
           allowWrite.push(e); listedRoots.push(e);
         }
       } else if (!inside(a, home) || writeKeep.some((k) => inside(a, k))) allowWrite.push(a);
@@ -271,6 +289,11 @@ function settingsOfPolicy(policy: SandboxPolicy, home: string, o: SandboxSetting
   });
   allowWrite.push(...writeKeep);
   sayLeftOut(leftOut);
+  // Which of a root's entries were written out and which were not (names only): said when it changes, so a home entry that
+  // comes and goes between two draws shows, with the reason when the draw itself left it out.
+  if (listedRoots.length > 0 || notDrawn.length > 0) {
+    sayChange("home entries", home, `a bot's write roots listed from a root: ${listedRoots.length} drawn (${namesOf(listedRoots.map((r) => p.basename(r)))}); left out: ${notDrawn.length === 0 ? "none" : namesOf(notDrawn)}`);
+  }
   // Under the roots as drawn, never a root the home was written out of: a pattern under the whole home would have
   // Linux's runtime walk all of it at every command (past its budget, so every root inside the home, the bot's own
   // scratch too, would be left unwritable: lane XC, the 0.0.89 e2e). The home's entries are roots of their own here.
@@ -402,7 +425,18 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
   const coverDenies = o.windows ? runLater.filter((d) => !(o.pathFolders ?? []).some((f) => fold(f) === fold(d))) : runLater;
   const covered = blocking("bot sandbox: roots against denies", () => {
     const coveredBy = denyMatcher(coverDenies, os); // `rootCovered`, the denies compiled once for every root
-    return (out.filesystem?.allowWrite ?? []).filter((r) => !coveredBy(r) && !holdsFolded(r, o.mossHome, os));
+    const kept: string[] = [];
+    const dropped: string[] = [];
+    const scope = `${o.userHome}\0${o.mossHome}`;
+    for (const r of out.filesystem?.allowWrite ?? []) {
+      if (holdsFolded(r, o.mossHome, os)) { dropped.push(`${r} (it holds the MOSS home)`); continue; }
+      if (!coveredBy(r)) { kept.push(r); continue; }
+      // Only a root that is dropped looks for which deny covered it (a few roots, once per change).
+      dropped.push(`${r} (covered by ${coverDenies.find((d) => denyMatcher([d], os)(r)) ?? "a deny"})`);
+    }
+    if (dropped.length > 0) sayChange("roots against denies", scope, `a bot's write roots left out because a deny covers them: ${namesOf(dropped)}`);
+    else if (lastSaid.has(`roots against denies\0${scope}`)) sayChange("roots against denies", scope, "a bot's write roots left out because a deny covers them: none");
+    return kept;
   });
   // Linux: every root is handed; the agent runtime (0.0.90) drops, for that command, the ones its walk can't finish,
   // largest first, and says so (the owner's ruling, 2026-11-27: the whole home stays the shell's reach at fully
