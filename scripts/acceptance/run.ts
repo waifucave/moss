@@ -1090,7 +1090,7 @@ async function buildBundledPlugins(): Promise<void> {
     console.log("built " + built.built.join(","));
   `], { cwd: REPO, env: baseEnv(), encoding: "utf8", timeout: 600_000 });
   writeFileSync(join(logs, "bundled-build.log"), `${r.stdout ?? ""}${r.stderr ?? ""}`);
-  if (r.status !== 0) throw new Error(`building the dev bundled plugins failed (logs/bundled-build.log): ${(r.stderr ?? "").trim().split("\n").pop()?.slice(0, 300)}`);
+  if (r.status !== 0) throw new Error(`building the dev bundled plugins failed (logs/bundled-build.log): ${(r.stderr ?? "").trim().split("\n").filter((l) => !/^\s*at /.test(l)).slice(0, 6).join(" | ").slice(0, 700)}`);
 }
 
 /** A runner has no GPU: on Linux Chromium draws in software (as apps/desktop/test/ui-smoke.test.ts does), or its GPU process fails to
