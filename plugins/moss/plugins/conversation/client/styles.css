@@ -918,8 +918,15 @@
 }
 
 /* A series with a colour draws in it; its dash, marker and shade step stay, so hue is never the only difference. */
-.cl-conv-ui__chart [data-accent] {
+.cl-conv-ui__chart g[data-accent],
+.cl-conv-ui__chart li[data-accent] > .cl-conv-ui__swatch,
+.cl-conv-ui__chart li[data-accent] > .cl-conv-ui__swatch-line {
   color: var(--cl-conv-ui-accent);
+}
+
+/* A legend entry's words stay the text's own colour (they are small text, held to a higher contrast than a mark); only its swatch wears the colour. */
+.cl-conv-ui__chart li[data-accent] {
+  color: var(--moss-color-text-secondary);
 }
 
 .cl-conv-ui__chart [data-step="1"] .cl-conv-ui__bar,

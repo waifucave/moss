@@ -277,11 +277,14 @@ export const stories: Story[] = [
   {
     id: "conversation/visual-colours-trip",
     title: "A card in a bot's colours",
+    height: 2700,
     notes: "The trip card (table, bar chart, buttons) as the reply of three bots, each in its own face colour: the first bar series, the primary button and a figure wear it; the text, the table and the card stay neutral.",
     render: () => (
-      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <div style={{ display: "flex", flexDirection: "column" }}>
         {(["coral", "mint", "violet"] as const).map((accent, i) => (
-          <View key={accent} items={VISUAL_TRIP_ONLY} accent={accent} bot={{ id: `b${i}`, name: ["Juniper", "Basil", "Mauve"][i]! }} onVisualPress={noop} />
+          <div key={accent} style={{ height: 900, flex: "none", borderBottom: "1px solid var(--moss-color-hairline)" }}>
+            <View items={VISUAL_TRIP_ONLY} accent={accent} bot={{ id: `b${i}`, name: ["Juniper", "Basil", "Mauve"][i]! }} onVisualPress={noop} />
+          </div>
         ))}
       </div>
     ),
@@ -289,11 +292,16 @@ export const stories: Story[] = [
   {
     id: "conversation/visual-colours-lines",
     title: "A line chart of three series",
+    height: 1900,
     notes: "Above, a bot's own colours: the first series is the bot's colour and the others take the next palette colours in a fixed order. Below, the agent picked each series' colour, a figure's and the buttons'. Each line also has its own dash and marker, so the series stay apart without hue.",
     render: () => (
-      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-        <View items={VISUAL_LINES} accent="mint" onVisualPress={noop} />
-        <View items={VISUAL_LINES_PICKED} accent="mint" onVisualPress={noop} />
+      <div style={{ display: "flex", flexDirection: "column" }}>
+        <div style={{ height: 900, flex: "none", borderBottom: "1px solid var(--moss-color-hairline)" }}>
+          <View items={VISUAL_LINES} accent="mint" onVisualPress={noop} />
+        </div>
+        <div style={{ height: 1000, flex: "none" }}>
+          <View items={VISUAL_LINES_PICKED} accent="mint" onVisualPress={noop} />
+        </div>
       </div>
     ),
   },
