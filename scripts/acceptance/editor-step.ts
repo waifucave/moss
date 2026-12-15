@@ -241,8 +241,13 @@ async function typeAndSave(ctx: ExampleCtx, session: string): Promise<void> {
   out(`${await focus("after the click")}`);
   const inEditor = await ctx.cdp.evaluate(session, "(() => { const a = document.activeElement; return !!a && a.classList.contains('inputarea'); })()").catch(() => false);
   if (inEditor !== true) {
+    const seen = await ctx.cdp.evaluate(session, `JSON.stringify({ inputs: document.querySelectorAll('textarea.inputarea').length, editors: document.querySelectorAll('.editor-instance').length, atClick: (() => { const e = document.elementFromPoint(${Math.round(text.x)}, ${Math.round(text.y)}); return e ? e.tagName + '.' + String(e.className).slice(0, 60) : 'none'; })(), viewport: [innerWidth, innerHeight], dpr: devicePixelRatio, click: [${Math.round(text.x)}, ${Math.round(text.y)}] })`).catch(() => "unreadable");
+    out(`editor_focus_diagnosis=${String(seen).slice(0, 400)}`);
+    // The editor group takes the focus by the workbench's own key (Ctrl+1), whatever the click landed on; then the editor's input is given it.
+    await chord(ctx, session, "1", "Digit1", 49);
+    await sleep(500);
     await ctx.cdp.evaluate(session, "(() => { const t = document.querySelector('.editor-instance textarea.inputarea'); if (t) t.focus(); return !!t; })()").catch(() => undefined);
-    out(`${await focus("after focusing its input")}`);
+    out(`${await focus("after Ctrl+1 and focusing its input")}`);
   }
   await chord(ctx, session, "End", "End", 35);
   await ctx.cdp.send("Input.insertText", { text: `\n${EDITOR_MARK}\n` }, session);
