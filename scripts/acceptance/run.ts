@@ -1825,6 +1825,7 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
     let raisedAt: number | undefined;
     let raised = 0;
     let withoutReview = false;
+    let experimentSlept = false;
     const cardPages = async () => (await cdp.documents()).filter((d) => decodeURIComponent(d.url).startsWith(`${cardUrl}button:`));
     const foldLine = (): string => {
       const lines = readLog(appLog).slice(from).split("\n").filter((l) => /surface: a request regions/.test(l));
@@ -1837,6 +1838,7 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
       if (pages.length > 0) {
         drawnAt ??= Date.now();
         lastDrawnAt = Date.now();
+        if (!experimentSlept) { experimentSlept = true; await sleep(15_000); continue; } // EXPERIMENT: let the 12 s fold happen
         for (const d of pages) {
           // The pointer over the card's page, as the Approve press does: the island holds a card the pointer is on.
           if (Date.now() - heldAt > 1_000) {
