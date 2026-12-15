@@ -26,6 +26,7 @@ import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.BarCount
 import com.waifucave.moss.phone.model.Bot
 import com.waifucave.moss.phone.model.Card
+import com.waifucave.moss.phone.model.PairingLink
 import com.waifucave.moss.phone.model.PhoneApp
 import com.waifucave.moss.phone.model.SessionRow
 import com.waifucave.moss.phone.model.ViewableTab
@@ -57,7 +58,7 @@ data class AppLaunch(
     /** The fake build's sample computer; `null` on the real build. */
     val sample: Sample? = null,
 ) {
-    enum class Screen { home, conversation, cards, pairScan, pairWords, session, settings, newSession, newBot, search, browser, screenDisplays, screenWatch, notices, barIcons, barEdit }
+    enum class Screen { home, conversation, cards, pairScan, pairWords, pairLink, pairLinkOther, session, settings, newSession, newBot, search, browser, screenDisplays, screenWatch, notices, barIcons, barEdit }
 }
 
 /** The fake build's sample computer, as the screens' pictures show it. The real build has none. */
@@ -147,13 +148,13 @@ sealed class MossDest {
  * app's engine client: the real one on the real build, the fake with its [Sample] in pictures and the fake build.
  */
 @Composable
-fun MossApp(engine: EngineClient, launch: AppLaunch = AppLaunch(), dark: Boolean = isSystemInDarkTheme()) {
+fun MossApp(engine: EngineClient, launch: AppLaunch = AppLaunch(), dark: Boolean = isSystemInDarkTheme(), links: PairingLinkInbox = remember { PairingLinkInbox() }) {
     val context = LocalContext.current
     val sample = launch.sample
     val client = engine
     val bots = remember { BotsListModel(client, MemoryPinStore(sample?.pinned ?: emptyList())) }
     val cards = remember { CardsModel(client, PhoneApp.moss) { sample?.now ?: System.currentTimeMillis() } }
-    val pairing = remember { PairingModel(client) }
+    val pairing = remember { PairingModel(client, PhoneApp.moss) }
     val settings = remember { SettingsModel(client, appVersion(context)).also { it.confirmingUnpair = launch.confirmUnpair } }
     val newBot = remember { NewBotModel(client).also { it.name = launch.newBotName ?: "" } }
     val notices = remember { NoticesModel(client) }
@@ -182,7 +183,16 @@ fun MossApp(engine: EngineClient, launch: AppLaunch = AppLaunch(), dark: Boolean
     }
     LaunchedEffect(cards, paired) { if (paired == true) cards.run() }
     LaunchedEffect(notices, paired) { if (paired == true) notices.run() }
-    LaunchedEffect(launch.screen) { if (launch.screen == AppLaunch.Screen.pairWords) sample?.pairCode?.let { pairing.scanned(it) } }
+    LaunchedEffect(launch.screen) {
+        when (launch.screen) {
+            AppLaunch.Screen.pairWords -> sample?.pairCode?.let { pairing.scanned(it) }
+            // For pictures: the app opened by a link (the same call: the screen that asks first), for this app's link and for the other's.
+            AppLaunch.Screen.pairLink -> sample?.pairCode?.let { pairing.opened(PairingLink.link(PhoneApp.moss, it)) }
+            AppLaunch.Screen.pairLinkOther -> sample?.pairCode?.let { pairing.opened(PairingLink.link(PhoneApp.code, it)) }
+            else -> {}
+        }
+    }
+    PairingLinkEffect(links, paired, pairing, "MOSS")
 
     MossTheme(dark) {
         CompositionLocalProvider(LocalNow provides sample?.now, LocalStill provides launch.still) {
@@ -255,13 +265,14 @@ fun selectOnBar(stack: MutableList<CodeDest>, row: SessionRow) {
 fun MossCodeApp(
     engine: EngineClient, launch: AppLaunch = AppLaunch(), dark: Boolean = isSystemInDarkTheme(),
     foreground: Foreground = remember { Foreground() }, askNotifications: () -> Unit = {},
+    links: PairingLinkInbox = remember { PairingLinkInbox() },
 ) {
     val context = LocalContext.current
     val sample = launch.sample
     val client = engine
     val sessions = remember { SessionsListModel(client) }
     val cards = remember { CardsModel(client, PhoneApp.code) { sample?.now ?: System.currentTimeMillis() } }
-    val pairing = remember { PairingModel(client) }
+    val pairing = remember { PairingModel(client, PhoneApp.code) }
     val settings = remember { SettingsModel(client, appVersion(context)).also { it.confirmingUnpair = launch.confirmUnpair } }
     val scope = rememberCoroutineScope()
     var paired by remember { mutableStateOf(sample?.let { !it.unpaired }) }
@@ -307,8 +318,14 @@ fun MossCodeApp(
         if (foreground.inFront && !wasInFront && paired == true) bar.returnedToFront()
         wasInFront = foreground.inFront
     }
+    PairingLinkEffect(links, paired, pairing, "MOSS Code")
     LaunchedEffect(launch.screen) {
-        if (launch.screen == AppLaunch.Screen.pairWords) sample?.pairCode?.let { pairing.scanned(it) }
+        when (launch.screen) {
+            AppLaunch.Screen.pairWords -> sample?.pairCode?.let { pairing.scanned(it) }
+            AppLaunch.Screen.pairLink -> sample?.pairCode?.let { pairing.opened(PairingLink.link(PhoneApp.code, it)) }
+            AppLaunch.Screen.pairLinkOther -> sample?.pairCode?.let { pairing.opened(PairingLink.link(PhoneApp.moss, it)) }
+            else -> {}
+        }
         if (launch.startNew) {
             newSession.load()
             newSession.start()?.let { id ->

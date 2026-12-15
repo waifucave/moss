@@ -83,7 +83,7 @@ class CodeEndToEndTest {
             // Pairing, as the pairing screen drives it: the code the computer shows, the four words compared with the ones the
             // engine's person read on its add card, then confirmed.
             val offer = Runner.json("/pair")
-            val pairing = PairingModel(client)
+            val pairing = PairingModel(client, PhoneApp.code)
             pairing.scanned(offer.getString("qr"))
             val proposal = (pairing.step as? PairingModel.Step.Confirming)?.proposal ?: throw AssertionError("no words: ${pairing.step}")
             val engineWords = Runner.text("/words?pairing=${offer.getString("pairingId")}").split(" ")

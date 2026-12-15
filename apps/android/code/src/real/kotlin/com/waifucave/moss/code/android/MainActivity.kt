@@ -3,6 +3,7 @@ package com.waifucave.moss.code.android
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,10 +13,15 @@ import com.waifucave.moss.phone.engine.Engines
 import com.waifucave.moss.phone.model.PhoneApp
 import com.waifucave.moss.phone.ui.Foreground
 import com.waifucave.moss.phone.ui.MossCodeApp
+import com.waifucave.moss.phone.ui.PairingLinkInbox
+import com.waifucave.moss.phone.ui.takePairingLink
 
 /**
- * The real build's activity: the shared core's client, one per process, and the app's root. It reads nothing from the
- * Intent that started it (the launcher's, or any other app's): no screen, scenario, draft, file or code comes in that way.
+ * The real build's activity: the shared core's client, one per process, and the app's root. It reads no screen, scenario,
+ * draft, file or code from the Intent that started it (the launcher's, or any other app's). The one thing it takes from an
+ * Intent is the address of an App Link (`https://moss.waifucave.com/pair/code#...`, the pairing QR opened from the phone's
+ * own Camera), and only from a VIEW intent: it is read by the same parser as a scan ([PairingLink]) and handed to the pairing
+ * flow only while the phone is not paired, which first asks "Pair this phone with a computer?" and dials after the tap.
  */
 class MainActivity : ComponentActivity() {
     private val foreground = Foreground()
@@ -33,11 +39,26 @@ class MainActivity : ComponentActivity() {
         prefs.edit().putBoolean("notifications", true).apply()
         notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
+    private val links = PairingLinkInbox()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val engine = Engines.client(this, PhoneApp.code)
-        setContent { MossCodeApp(engine, foreground = foreground, askNotifications = ::askNotifications) }
+        // A recreation (a turned screen) keeps the Intent it was started with: that link was taken the first time.
+        if (savedInstanceState == null) offer(intent)
+        setContent { MossCodeApp(engine, foreground = foreground, askNotifications = ::askNotifications, links = links) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        offer(intent)
+    }
+
+    /** The link is taken out of the Intent and cleared there (`takePairingLink`). */
+    private fun offer(intent: Intent?) {
+        if (intent == null) return
+        takePairingLink(intent, links)
+        setIntent(intent)
     }
 }

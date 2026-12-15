@@ -4,7 +4,10 @@
      declares. No camera is required: without one the pairing code is pasted. The fake build (pictures and JVM tests) opens no
      camera. Three more, for the tab bar's keep-current service (a foreground service of type remoteMessaging that keeps the link
      to the person's computer and the bar's sessions current for up to 10 minutes after the app leaves the front): the foreground
-     service and its type, and the notification its line needs (asked for once; a refusal changes nothing else, the service runs). -->
+     service and its type, and the notification its line needs (asked for once; a refusal changes nothing else, the service runs).
+     The activity also opens the pairing QR's link, https://moss.waifucave.com/pair/code#<code>, when the phone's own Camera
+     reads it (an App Link: the site's assetlinks.json names this app's signing certificate, and Android checks it once, at
+     install). Only this app's own path is claimed; the app reads nothing else from an Intent. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -22,10 +25,18 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="moss.waifucave.com" android:path="/pair/code" />
+                <data android:path="/pair/code/" />
             </intent-filter>
         </activity>
         <service

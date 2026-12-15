@@ -16,6 +16,7 @@ import { SandboxPanel } from "../setup/SandboxPanel";
 import { ScreenCard } from "./ScreenCard";
 import type { BotEdit, BotFace, BotRecordRow, BotRow, BotSetting, MemoryFileRow, ModelRow, PairingRow, RelayRow, SettingsView } from "../../shared/view";
 import type { Level } from "@waifucave/moss-protocol";
+import { PAIR_APPS, pairingQrText, type PairApp } from "./pair-link";
 import { qrEncode, qrPath } from "@waifucave/moss-plugin-sdk/qr";
 
 export const LEVELS: readonly { value: Level; label: string }[] = [
@@ -168,7 +169,7 @@ function QrPicture(props: { text: string }) {
   try { drawn = qrPath(qrEncode(props.text), 2); } catch { drawn = undefined; }
   if (drawn === undefined) return null;
   return (
-    <svg className="ma2-pair__qr" role="img" aria-label="Scan this with the other device's camera" viewBox={drawn.viewBox} shapeRendering="crispEdges" data-pair-qr>
+    <svg className="ma2-pair__qr" role="img" aria-label="Scan this with the other device's camera" viewBox={drawn.viewBox} shapeRendering="crispEdges" data-pair-qr data-qr-text={props.text}>
       <rect width="100%" height="100%" fill="#fff" />
       <path d={drawn.d} fill="#000" />
     </svg>
@@ -182,6 +183,8 @@ export function PairDevice(props: { pairing: PairingRow | undefined }) {
   const p = props.pairing;
   const [code, setCode] = useState("");
   const [why, setWhy] = useState<string | undefined>(undefined);
+  // The QR is a link the phone's own Camera can open, in the app the person picks (the code itself doesn't say which).
+  const [phoneApp, setPhoneApp] = useState<PairApp>("moss");
   const run = (r: Promise<{ ok: true } | { ok: false; why: string }>): void => { void r.then((x) => setWhy(x.ok ? undefined : x.why)); };
   // The code's own clock: it stops working at its expiry whether or not the engine has said so.
   const [now, setNow] = useState(() => Date.now());
@@ -225,7 +228,13 @@ export function PairDevice(props: { pairing: PairingRow | undefined }) {
               {p.qr !== undefined ? (
                 <>
                   <p className="muted small">Or scan this with the other device's camera:</p>
-                  <QrPicture text={p.qr} />
+                  <div className="ma2-pair__row" role="radiogroup" aria-label="Which app is on the phone?" data-pair-app={phoneApp}>
+                    {PAIR_APPS.map((a) => (
+                      <button key={a.app} type="button" role="radio" aria-checked={a.app === phoneApp} className="text-button ma2-pair__app" data-pair-app-choice={a.app} onClick={() => setPhoneApp(a.app)}>{a.name}</button>
+                    ))}
+                  </div>
+                  <QrPicture text={pairingQrText(phoneApp, p.qr)} />
+                  <p className="muted small">On a phone, point its own Camera at this code and tap the banner: the app opens on the same four-word check.</p>
                   <details className="ma2-pair__text"><summary className="muted small">The same, as text to type or paste on the other device</summary><p className="ma2-pair__code" data-pair-text><code>{p.qr}</code></p></details>
                 </>
               ) : null}

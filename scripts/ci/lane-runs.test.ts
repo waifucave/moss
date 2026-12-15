@@ -94,7 +94,7 @@ describe("the workflow a lane's own run covers", () => {
     expect(coveredFor(["packaging/linux/after-install.sh"])).toEqual(["local-ports-apparmor.yml"]);
     expect(coveredFor(["bun.lock"])).toEqual(["local-ports-apparmor.yml"]);
     expect(coveredFor([".github/workflows/local-ports-apparmor.yml"])).toEqual(["local-ports-apparmor.yml"]);
-    expect(coveredFor(["docs/moss-plan.md", "packages/core/src/other.ts"])).toEqual([]);
+    expect(coveredFor(["docs/not-a-file-anywhere.md", "packages/core/src/other.ts"])).toEqual([]);
     const calls: string[] = [];
     let have = "0";
     const gh = (args: string[]): string => { calls.push(args.join(" ")); return args.includes("POST") ? "" : have; };
