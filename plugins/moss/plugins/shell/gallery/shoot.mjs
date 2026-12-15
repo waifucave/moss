@@ -239,11 +239,12 @@ for (const theme of ["light", "dark"]) {
         const at = (r) => [data[r * 4], data[r * 4 + 1], data[r * 4 + 2]];
         const far = (a, b, tol) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) > tol;
         const mid = Math.round(y * dpr);
-        const fill = at(mid);
-        let top = mid; while (top > 0 && !far(at(top - 1), fill, 10)) top--;
-        let bottom = mid; while (bottom < img.height - 1 && !far(at(bottom + 1), fill, 10)) bottom++;
-        const under = at(Math.min(img.height - 1, bottom + 3));
-        let line = bottom + 1; while (line < img.height - 1 && !far(at(line), under, 12)) line++;
+        // The shape's rows are those that differ from the bar's own colour (read in a row above the shape, inside the bar).
+        const bar = at(8);
+        let top = mid; while (top > 0 && far(at(top - 1), bar, 8)) top--;
+        let bottom = mid; while (bottom < img.height - 1 && far(at(bottom + 1), bar, 8)) bottom++;
+        const gap = at(Math.min(img.height - 1, bottom + 3));
+        let line = bottom + 1; while (line < img.height - 1 && !far(at(line), gap, 12)) line++;
         return { above: top, below: line - bottom - 1, width: img.width };
       }, [shot.toString("base64"), tabsAt.x, tabsAt.y, 2]);
       if (Math.abs(px.above - px.below) > 1) problems.push(`${theme}/${id}: in the picture the selected tab's shape has ${px.above} px of the window above it and ${px.below} px between it and the bar's line (device pixels)`);
