@@ -40,7 +40,7 @@ async function main(argv: string[], root: string): Promise<number> {
   const manifestFile = join(out, BUNDLED_MANIFEST_FILE);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(daemon, { recursive: true });
-  const built = await buildBundledPlugins(root, plugins, TARGET);
+  const built = await buildBundledPlugins(root, plugins, TARGET, { stage: { allowCiArtifacts: true } });
   const manifest = writeStagedManifest(plugins, manifestFile);
   console.log(`stage-packaged-linux: the bundled plugins: ${built.files.length} files built, ${Object.keys(manifest.files).length} measured`);
   must("the test-marked core", [process.execPath, "scripts/build-daemon.ts", "--target", TARGET, "--plugins-manifest", manifestFile, "--test-build"], root);

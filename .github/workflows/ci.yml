@@ -67,10 +67,12 @@ concurrency:
 # workflow's own token (`packages: read`); the repo's `.npmrc` takes it from NODE_AUTH_TOKEN, which only the install
 # steps are given, so no test or build step sees it. A job with its own `permissions:` block sets `packages: read`
 # itself if it installs. A private package must also grant this repository Actions read access in its own package
-# settings.
+# settings. `actions: read` lets the packaged stages read a workflow run's artifact with the same token when a plugin's
+# build file pins one (scripts/release/plugin-staging.ts).
 permissions:
   contents: read
   packages: read
+  actions: read
 
 # The Rust the link sidecar (native/link) builds with: the link job, the macos job's link leg and the packages.
 env:
@@ -2317,6 +2319,7 @@ jobs:
         env:
           # The bundled plugins' inputs are checked against the tarballs bun.lock pins (#285), as the packages job's build does.
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GOTOOLCHAIN: local
           CGO_ENABLED: "1"
         run: bun scripts/ci/stage-packaged-mac.ts "$RUNNER_TEMP/packaged"
@@ -2526,6 +2529,7 @@ jobs:
         env:
           # The bundled plugins' inputs are checked against the tarballs bun.lock pins (#285), as the packages job's build does.
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bun scripts/ci/stage-packaged-linux.ts "$RUNNER_TEMP/packaged"
 
       # The launcher first (it puts /opt right and makes /opt/moss-code/resources/daemon, root's), then the staged folder beside it, root's
@@ -2965,6 +2969,7 @@ jobs:
       - name: "The engine's folder as the installer lays it out: the test-marked core and its helpers, built"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
           r="$LOCALAPPDATA/Programs/MOSS Code/resources"

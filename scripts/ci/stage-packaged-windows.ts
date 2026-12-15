@@ -47,7 +47,7 @@ async function main(argv: string[], root: string): Promise<number> {
   const launcher = at(SRT_WIN_OUTPUT);
   const bad = launcherProblem(launcher, "x64");
   if (bad !== null) throw new Error(`the sandbox's launcher (built by the job's own step): ${bad}`);
-  const built = await buildBundledPlugins(root, plugins, TARGET);
+  const built = await buildBundledPlugins(root, plugins, TARGET, { stage: { allowCiArtifacts: true } });
   const manifest = writeStagedManifest(plugins, manifestFile);
   console.log(`stage-packaged-windows: the bundled plugins: ${built.files.length} files built, ${Object.keys(manifest.files).length} measured`);
   must("the test-marked core", [process.execPath, "scripts/build-daemon.ts", "--target", TARGET, "--plugins-manifest", manifestFile, "--test-build"], root);
