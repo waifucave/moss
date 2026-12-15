@@ -140,6 +140,8 @@ export interface ReleaseBuildArgs {
   testBuild?: boolean;
   /** `--sign --no-notarize`: Developer ID signed (`sign` is true), never notarized or stapled, no feed. */
   signOnly?: boolean;
+  /** `--allow-ci-artifacts`: a plain (unsigned) build may stage a plugin's CI-artifact declaration. */
+  allowCiArtifacts?: boolean;
   dryRun: boolean;
 }
 
@@ -157,10 +159,12 @@ export function parseReleaseBuildArgs(argv: readonly string[], platform: string,
   let testBuild = false;
   let noNotarize = false;
   let dryRun = false;
+  let allowCiArtifacts = false;
   let os: BuildOs | undefined;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "--sign") sign = true;
+    else if (a === "--allow-ci-artifacts") allowCiArtifacts = true;
     else if (a === "--test-build") testBuild = true;
     else if (a === "--no-notarize") noNotarize = true;
     else if (a === "--sign-dev") signDev = true;
@@ -172,7 +176,7 @@ export function parseReleaseBuildArgs(argv: readonly string[], platform: string,
       const v = a === "--os" ? argv[++i] : a.slice("--os=".length);
       if (v !== "mac" && v !== "win") throw new Error(`--os takes mac or win (not ${String(v)})`);
       os = v;
-    } else throw new Error(`unknown argument ${a} (usage: release/build [--channel latest|beta] [--sign [--no-notarize] | --sign-dev | --test-build] [--dry-run])`);
+    } else throw new Error(`unknown argument ${a} (usage: release/build [--channel latest|beta] [--sign [--no-notarize] | --sign-dev | --test-build] [--allow-ci-artifacts] [--dry-run])`);
   }
   const host = buildOsFor(platform, arch);
   if (os !== undefined && os !== host && !dryRun) throw new Error(`this machine builds ${host ?? "no release"}: --os ${os} is for a dry run elsewhere`);
@@ -189,15 +193,15 @@ export function parseReleaseBuildArgs(argv: readonly string[], platform: string,
     if (!sign || signDev || testBuild) throw new Error("--no-notarize goes with --sign alone (the Developer ID build, signed but not notarized)");
     if (os !== "mac") throw new Error("--no-notarize is for macOS (notarization is Apple's)");
     // Signed like --sign, never notarized; no feed, so its channel names nothing.
-    return { os, channel: channel ?? "beta", sign: true, signDev: false, signOnly: true, dryRun };
+    return { os, channel: channel ?? "beta", sign: true, signDev: false, signOnly: true, ...(allowCiArtifacts ? { allowCiArtifacts } : {}), dryRun };
   }
   if (testBuild) {
     if (sign || signDev) throw new Error("--test-build signs with the Developer ID itself and is never notarized: not with --sign or --sign-dev");
     if (os !== "mac") throw new Error("--test-build is for macOS (the Developer ID signed app the caller check takes)");
     // Developer ID signed like --sign, never notarized; no feed, so its channel names nothing.
-    return { os, channel: channel ?? "beta", sign: true, signDev: false, testBuild: true, dryRun };
+    return { os, channel: channel ?? "beta", sign: true, signDev: false, testBuild: true, ...(allowCiArtifacts ? { allowCiArtifacts } : {}), dryRun };
   }
-  return { os, channel: channel ?? "latest", sign, signDev, dryRun };
+  return { os, channel: channel ?? "latest", sign, signDev, ...(allowCiArtifacts ? { allowCiArtifacts } : {}), dryRun };
 }
 
 /** The identity --sign-dev signs with, by its SHA-1. */
@@ -565,6 +569,15 @@ function verifyWin(outDir: string, version: string, publisher: string, mossUnpac
   return files.flatMap(([name, path]) => authenticodeProblems(name, run(authenticodeCommand(path), outDir).out, publisher));
 }
 
+/** Whether this build may stage a plugin's CI-artifact declaration: never the real release (--sign, notarized, the one
+ *  publish takes), even with --allow-ci-artifacts; a test build, a sign-only build and a dev-signed one may; a plain
+ *  unsigned build only with --allow-ci-artifacts (a dry-run release workflow passes it, a release from main does not). */
+export function allowsCiArtifacts(a: Pick<ReleaseBuildArgs, "sign" | "signDev" | "testBuild" | "signOnly" | "allowCiArtifacts">): boolean {
+  if (a.sign && a.testBuild !== true && a.signOnly !== true) return false;
+  if (a.testBuild === true || a.signOnly === true || a.signDev) return true;
+  return a.allowCiArtifacts === true;
+}
+
 export async function main(argv: readonly string[], root: string): Promise<number> {
   let a: ReleaseBuildArgs;
   try {
@@ -668,7 +681,9 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
     try {
       // Built for this target from the committed files (lane B's buildPluginForShipping), natives included, then
       // measured: the manifest the daemon carries names exactly the built tree.
-      const builtPlugins = await buildBundledPlugins(root, stagedPlugins, target);
+      // A real release (--sign, the notarized build publish takes) refuses a plugin's CI-artifact declaration (it expires); a
+      // test build, a sign-only build and a dev-signed one accept it, and a plain build when it is told to (plugin-staging.ts).
+      const builtPlugins = await buildBundledPlugins(root, stagedPlugins, target, { stage: { allowCiArtifacts: allowsCiArtifacts(a) } });
       // A signed macOS build signs the plugins' native code (their addons) here, before the tree is measured, and
       // electron-builder.yml's signIgnore keeps the app's signing off it: signing changes a file's bytes, so the
       // manifest the core carries must name the signed ones. Notarization needs every Mach-O in the app signed.

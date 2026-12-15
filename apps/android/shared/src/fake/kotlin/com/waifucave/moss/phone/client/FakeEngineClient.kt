@@ -54,6 +54,8 @@ class FakeEngineClient(
         pluginOk,
         /** Paired; the replies of Alpha and of the coding session c2 hold interfaces (a table and chart, a form, a calculator, a block that can't be drawn, a choice). */
         visualReply,
+        /** Paired; the trip card in the replies of Alpha (coral), Wren (sky) and Ember (violet), a chart in Wren's colours, a text card in Alpha's, and a chart the coding session c2's agent coloured itself. */
+        cardColours,
         /** Paired; Alpha has a tab open on the computer that the phone may watch (a stream of three pictures). */
         browserTab,
         /** Paired; the computer shares its two displays (Settings, Screen): still pictures, the pointer and its shape. */
@@ -129,6 +131,18 @@ class FakeEngineClient(
             Scenario.visualReply -> {
                 conversations["s_alpha"] = SampleData.visualConversation(MessageRole.bot).toMutableList()
                 conversations["c2"] = SampleData.visualConversation(MessageRole.agent).toMutableList()
+            }
+            Scenario.cardColours -> {
+                cardList = mutableListOf()
+                fun reply(id: String, program: String, said: String, role: MessageRole = MessageRole.bot) =
+                    ChatMessage(id, role, "$said\n\n```openui-lang\n$program\n```", SampleData.now - 400_000)
+                conversations["s_alpha"] = SampleData.cardColoursConversation(MessageRole.bot, reply("x2", SampleData.colourText, "Here is what changed:")).toMutableList()
+                conversations["s_wren"] = SampleData.cardColoursConversation(MessageRole.bot, reply("l2", SampleData.colourLines, "And the steps:")).toMutableList()
+                conversations["s_ember"] = SampleData.cardColoursConversation(MessageRole.bot).toMutableList()
+                conversations["c2"] = listOf(
+                    ChatMessage("l1", MessageRole.user, "Chart the steps, in colours you pick.", SampleData.now - 900_000),
+                    reply("l2", SampleData.colourPicked, "Here it is:", MessageRole.agent),
+                ).toMutableList()
             }
             Scenario.approvals -> conversations["s_alpha"] = SampleData.approvalConversation().toMutableList()
             Scenario.delivery -> {

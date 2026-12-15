@@ -184,7 +184,7 @@ export type LayerMessage =
   | { type: "props"; mount: string; props: unknown }
   /** A child frame called one of the callbacks its parent handed it. */
   | { type: "callback"; child: string; id: string; args: unknown[] }
-  /** The tokens changed (appearance, accent, theme): by mount, every mount in this document. */
+  /** The tokens changed (appearance, accent, theme): by mount, every mount in this document. Each mount's tokens carry `appearance`, `"light"` or `"dark"`: the appearance in effect, never `"system"` (also the CSS variable `--moss-appearance`). */
   | { type: "tokens"; tokens: Readonly<Record<string, Readonly<Record<string, TokenValue>>>> }
   /** The registry or the user's choices changed: resolve every spot again. */
   | { type: "respot" }

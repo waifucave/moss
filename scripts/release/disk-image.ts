@@ -35,6 +35,28 @@ export function attachDmg(dmg: string, mountpoint: string, run: Runner): Attache
   return { ok: second.ok, why: second.why, tool: "hdiutil" };
 }
 
+/** The refusals of the machine's disk-image service for a moment (not of the image): asked again after a wait. */
+export const ATTACH_BUSY = /temporarily unavailable|resource busy|EAGAIN/i;
+
+/** The waits between tries while the service is busy: 1, 2, 4 and 8 s, then 15 s four times, about 75 s in all. A fresh macOS runner's
+ *  service attaches the simulator runtimes' images for its first minutes and refuses every other attach meanwhile ("hdiutil: attach failed -
+ *  Resource temporarily unavailable"); 15 s of waits was not enough eleven minutes into a runner's life (run 49056933650). */
+export const ATTACH_WAITS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 15_000, 15_000, 15_000, 15_000];
+
+/** An attach asked again while the service says it is busy (ATTACH_WAITS by default), and how many tries it took; any other refusal ends it at
+ *  once. `attach` and `wait` are seams for the test (a stand-in attach that fails twice and then works). */
+export function attachWithRetry<T extends { ok: boolean; why: string }>(attach: () => T, waits: readonly number[] = ATTACH_WAITS, wait: (ms: number) => void = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)): T & { tries: number } {
+  let tries = 1;
+  let r = attach();
+  for (const ms of waits) {
+    if (r.ok || !ATTACH_BUSY.test(r.why)) break;
+    wait(ms);
+    tries++;
+    r = attach();
+  }
+  return { ...r, tries };
+}
+
 /** Lets go of a mount made by `attachDmg`: `diskutil eject`; when that does not, `hdiutil detach`, then `hdiutil detach -force`.
  *  `force` goes straight to the forced detach after the eject (a scan that must not leave a mount behind). */
 export function detachDmg(mountpoint: string, run: Runner, options: { force?: boolean } = {}): { ok: boolean; why: string } {

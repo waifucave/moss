@@ -13,6 +13,7 @@ import {
 } from "../contracts/plugin-registry-rules";
 import type { CoreEntries, Manifest, PointDecl } from "../contracts/sdk-types";
 import { botNameOf, contributionLabels, pluginParts } from "@waifucave/moss-plugin-sdk";
+import { blocking } from "../loop-watch";
 import type { ChangeKind } from "./changes";
 import type { PluginState as StoredState, RegistryStateFile, RegistryStore } from "./state";
 
@@ -96,6 +97,14 @@ interface Held {
   /** The user's override of its scope (`plugin.setScope`); absent, the manifest's. */
   scope?: Scope;
 }
+
+/** The parts of a scan's put, as the loop watch names them (`#update`): which of them held the loop is in the log. */
+export const PUT_STEPS = {
+  gather: "registry: put: gather the plugins",
+  save: "registry: put: save the state",
+  compute: "registry: put: compute",
+  tell: "registry: put: tell the listeners",
+} as const;
 
 const stableHash = (m: Manifest) => `sha256:${new Bun.CryptoHasher("sha256").update(JSON.stringify(m)).digest("hex")}`;
 
@@ -289,7 +298,7 @@ export class RegistryCore implements PluginRegistry {
   putAll(inputs: readonly RegistryInput[], removed: readonly string[] = []): void {
     for (const id of removed) this.#drop(id);
     for (const i of inputs) this.#hold(i);
-    this.#update();
+    this.#update(PUT_STEPS);
   }
 
   /** A folder went away; its children go with it, and so does its place in the records (a removal syncs as a delete). */
@@ -519,46 +528,55 @@ export class RegistryCore implements PluginRegistry {
     return out;
   }
 
-  #update(): void {
+  /** `steps`, when given, names the parts of the recompute for the loop watch (a scan's `putAll`); every other caller runs it
+   *  as before, unnamed. */
+  #update(steps?: Readonly<Record<keyof typeof PUT_STEPS, string>>): void {
+    const part = <T>(name: keyof typeof PUT_STEPS, fn: () => T): T => (steps === undefined ? fn() : blocking(steps[name], fn));
     const ids = this.#ordered();
     const plugins = new Map<string, RegistryPlugin>();
-    for (const id of ids) {
-      const h = this.#plugins.get(id)!;
-      const i = h.input;
-      // The user's scope override (`plugin.setScope`) stands in for the manifest's, so every reader of a plugin's scope
-      // (the record's `scope`, `scopeOf`, `servesPlugin`) reads it; a child with no scope of its own takes its top's.
-      const manifest = h.scope === undefined ? i.manifest : { ...i.manifest, scope: h.scope };
-      const p: RegistryPlugin = { id, manifest, approved: h.approved, refused: h.refused, enabled: h.enabled, hash: h.hash, cardHeld: h.cardHeld };
-      if (!h.appParts) p.appParts = false;
-      // Its parts beside its bot (§5.5), as the SDK reads its manifest (a child's scope defaults to its top plugin's).
-      const beside = pluginParts(i.manifest, this.#plugins.get(parentOf(id) ?? id)?.input.manifest).beside;
-      if (beside.length > 0) p.beside = { refs: beside.map((b) => b.ref), kinds: beside.map((b) => b.kind) };
-      if (i.source !== undefined) p.source = i.source;
-      if (h.okHash !== undefined) p.okHash = h.okHash;
-      if (h.okRevision !== undefined) p.okRevision = h.okRevision;
-      if (i.invalid !== undefined) p.invalid = i.invalid;
-      else if (h.buildFailed !== undefined && h.buildFailed.hash === h.hash) p.invalid = h.buildFailed.reason;
-      if (h.stopped !== undefined) p.stopped = h.stopped;
-      if (i.folder !== undefined) p.folder = i.folder;
-      if (i.issues !== undefined) p.issues = i.issues;
-      if (i.class !== undefined) p.class = i.class;
-      if (i.provenance !== undefined) p.provenance = i.provenance;
-      if (i.dev !== undefined) p.dev = i.dev;
-      plugins.set(id, p);
-    }
-    this.#persist(ids);
+    part("gather", () => {
+      for (const id of ids) {
+        const h = this.#plugins.get(id)!;
+        const i = h.input;
+        // The user's scope override (`plugin.setScope`) stands in for the manifest's, so every reader of a plugin's scope
+        // (the record's `scope`, `scopeOf`, `servesPlugin`) reads it; a child with no scope of its own takes its top's.
+        const manifest = h.scope === undefined ? i.manifest : { ...i.manifest, scope: h.scope };
+        const p: RegistryPlugin = { id, manifest, approved: h.approved, refused: h.refused, enabled: h.enabled, hash: h.hash, cardHeld: h.cardHeld };
+        if (!h.appParts) p.appParts = false;
+        // Its parts beside its bot (§5.5), as the SDK reads its manifest (a child's scope defaults to its top plugin's).
+        const beside = pluginParts(i.manifest, this.#plugins.get(parentOf(id) ?? id)?.input.manifest).beside;
+        if (beside.length > 0) p.beside = { refs: beside.map((b) => b.ref), kinds: beside.map((b) => b.kind) };
+        if (i.source !== undefined) p.source = i.source;
+        if (h.okHash !== undefined) p.okHash = h.okHash;
+        if (h.okRevision !== undefined) p.okRevision = h.okRevision;
+        if (i.invalid !== undefined) p.invalid = i.invalid;
+        else if (h.buildFailed !== undefined && h.buildFailed.hash === h.hash) p.invalid = h.buildFailed.reason;
+        if (h.stopped !== undefined) p.stopped = h.stopped;
+        if (i.folder !== undefined) p.folder = i.folder;
+        if (i.issues !== undefined) p.issues = i.issues;
+        if (i.class !== undefined) p.class = i.class;
+        if (i.provenance !== undefined) p.provenance = i.provenance;
+        if (i.dev !== undefined) p.dev = i.dev;
+        plugins.set(id, p);
+      }
+    });
+    part("save", () => this.#persist(ids));
     const before = this.#snap;
-    this.#snap = computeRegistry(plugins, { catalog: this.#o.catalog, adultConfirmed: this.#adult, labels: contributionLabels, ...(this.#o.platform !== undefined ? { platform: this.#o.platform } : {}) });
-    const changes = registryChanges(before, this.#snap);
-    for (const change of changes) this.#listeners.emit(change);
-    // A plugin whose tree changed under the same id (an update applied, a folder edited) and is still there, when the
-    // changes above didn't already name it.
-    const named = new Set(changes.flatMap((c) => (c.type === "plugin" ? [c.id] : [])));
-    for (const [id, rec] of this.#snap.records) {
-      const was = before.records.get(id);
-      if (was !== undefined && !named.has(id) && (was.treeHash !== rec.treeHash || was.version !== rec.version)) this.#treeListeners.emit({ id });
-    }
-    this.#recordListeners.emit({ at: 0 });
+    part("compute", () => {
+      this.#snap = computeRegistry(plugins, { catalog: this.#o.catalog, adultConfirmed: this.#adult, labels: contributionLabels, ...(this.#o.platform !== undefined ? { platform: this.#o.platform } : {}) });
+    });
+    part("tell", () => {
+      const changes = registryChanges(before, this.#snap);
+      for (const change of changes) this.#listeners.emit(change);
+      // A plugin whose tree changed under the same id (an update applied, a folder edited) and is still there, when the
+      // changes above didn't already name it.
+      const named = new Set(changes.flatMap((c) => (c.type === "plugin" ? [c.id] : [])));
+      for (const [id, rec] of this.#snap.records) {
+        const was = before.records.get(id);
+        if (was !== undefined && !named.has(id) && (was.treeHash !== rec.treeHash || was.version !== rec.version)) this.#treeListeners.emit({ id });
+      }
+      this.#recordListeners.emit({ at: 0 });
+    });
   }
 
   #persist(ids: readonly string[]): void {

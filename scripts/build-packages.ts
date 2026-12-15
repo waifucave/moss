@@ -8,7 +8,7 @@
 // E-M1's app starts the daemon and the daemon its sidecar. The dmg and the Windows installer come with E-M1's app;
 // signing and updates are M2.
 //
-//   bun scripts/build-packages.ts [--arch x64|arm64[,…]] [--formats deb,rpm,AppImage] [--channel latest|beta] [--check] [--dry-run] [--require-keyring]
+//   bun scripts/build-packages.ts [--arch x64|arm64[,…]] [--formats deb,rpm,AppImage] [--channel latest|beta] [--check] [--allow-ci-artifacts] [--dry-run] [--require-keyring]
 //
 // Linux only: electron-builder makes the deb and the rpm with fpm, and the rpm needs rpmbuild (`apt-get install rpm`).
 // An architecture builds on its own machine (CI runs one job per architecture): moss-link is Rust with ring's C,
@@ -50,6 +50,8 @@ export interface BuildPackagesArgs {
   formats: LinuxFormat[];
   channel: Channel;
   check: boolean;
+  /** `--allow-ci-artifacts`: the bundled plugins may stage a CI-artifact declaration (default: refused, as in a release). */
+  allowCiArtifacts?: boolean;
   dryRun: boolean;
 }
 
@@ -68,15 +70,17 @@ export function parseBuildPackagesArgs(argv: readonly string[], hostArch: string
   let channel: Channel = "latest";
   let check = false;
   let dryRun = false;
+  let allowCiArtifacts = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     const value = (name: string): string | undefined => (a === name ? argv[++i] : a.slice(name.length + 1));
     if (a === "--check") check = true;
+    else if (a === "--allow-ci-artifacts") allowCiArtifacts = true;
     else if (a === "--dry-run") dryRun = true;
     else if (a === "--arch" || a.startsWith("--arch=")) arches = listOf("--arch", value("--arch"), LINUX_ARCHES);
     else if (a === "--formats" || a.startsWith("--formats=")) formats = listOf("--formats", value("--formats"), LINUX_FORMATS);
     else if (a === "--channel" || a.startsWith("--channel=")) channel = parseChannel(value("--channel"));
-    else throw new Error(`unknown argument ${a} (usage: build-packages [--arch x64|arm64[,…]] [--formats deb,rpm,AppImage] [--channel latest|beta] [--check] [--dry-run])`);
+    else throw new Error(`unknown argument ${a} (usage: build-packages [--arch x64|arm64[,…]] [--formats deb,rpm,AppImage] [--channel latest|beta] [--check] [--allow-ci-artifacts] [--dry-run])`);
   }
   if (arches === undefined) {
     if (!LINUX_ARCHES.includes(hostArch as LinuxArch)) throw new Error(`this machine is ${hostArch}: name an architecture with --arch`);
@@ -84,7 +88,7 @@ export function parseBuildPackagesArgs(argv: readonly string[], hostArch: string
   }
   const foreign = arches.filter((a) => a !== hostArch);
   if (!dryRun && foreign.length > 0) throw new Error(`this machine is ${hostArch}: build ${foreign.join(", ")} on ${foreign.length === 1 ? "a machine" : "machines"} of ${foreign.length === 1 ? "that architecture" : "those architectures"} (moss-link, the link sidecar, builds for the machine it is on)`);
-  return { arches, formats, channel, check, dryRun };
+  return { arches, formats, channel, check, ...(allowCiArtifacts ? { allowCiArtifacts } : {}), dryRun };
 }
 
 /** The package gate's row on the staged engine: a deb, rpm or AppImage never carries a test-marked core
@@ -432,7 +436,7 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
     for (const s of steps) {
       console.log(`build-packages: ${s.say}…`);
       if (s.plugins !== undefined) {
-        const built = await buildBundledPlugins(root, stagedPlugins, daemonTargetFor(s.plugins));
+        const built = await buildBundledPlugins(root, stagedPlugins, daemonTargetFor(s.plugins), { stage: { allowCiArtifacts: args.allowCiArtifacts === true } });
         manifest = writeStagedManifest(stagedPlugins, manifestFile);
         console.log(`build-packages: the bundled plugins for linux-${s.plugins}: ${built.files.length} files built (${built.natives.length} native addon files), ${Object.keys(manifest.files).length} measured`);
         continue;

@@ -39,6 +39,7 @@ import { settingsStories } from "../../settings/gallery/stories";
 import { pluginIndexStories } from "../../plugin-index/gallery/stories";
 import { archiveStories } from "../../archive/gallery/stories";
 import { stories as sidebarStories } from "../../sidebar/gallery/stories";
+import { installOwnIcons } from "./own-icons";
 import { installPluginAssetRewrite } from "./plugin-assets";
 import { screenStories } from "./screens";
 import { shellStories } from "./stories";
@@ -50,6 +51,8 @@ Date.now = () => NOW;
 
 // A plugin's own picture (the speak button's) is served from the built page's own files: see plugin-assets.ts.
 installPluginAssetRewrite();
+// The bar draws a plugin's panel icon from the data build.ts wrote beside the page: see own-icons.ts.
+installOwnIcons();
 
 export const GROUPS: { title: string; stories: Story[] }[] = [
   { title: "Whole window", stories: screenStories },

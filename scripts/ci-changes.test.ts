@@ -809,20 +809,30 @@ describe("the shape of the full run", () => {
     expect(nightly.on.workflow_dispatch.inputs.force!.default).toBe(false);
     const body = text("nightly-lane-int.yml");
     for (const cmd of ['start ci.yml "CI · all · all" -f only=all -f scope=all', 'start ci.yml "CI · acceptance-windows · all" -f only=acceptance-windows', 'start ios.yml ""', 'start ios-engine.yml ""', 'start phone-core.yml ""', 'start wm-win-mount-rows.yml ""']) expect(body).toContain(cmd);
-    for (const f of ["ios.yml", "ios-engine.yml", "phone-core.yml", "wm-win-mount-rows.yml"]) {
-      const doc = Bun.YAML.parse(text(f)) as { on: { push: { branches: string[] }; workflow_dispatch: unknown } };
-      expect([f, doc.on.push.branches.some((b) => b.startsWith("lane-int")), "workflow_dispatch" in doc.on]).toEqual([f, false, true]);
+    const left = ["ios.yml", "ios-engine.yml", "phone-core.yml", "wm-win-mount-rows.yml", "android.yml", "android-engine.yml", "deb-mount.yml", "fedora-mount.yml", "local-ports-apparmor.yml", "services-dry-run.yml"];
+    for (const f of left) {
+      expect(body).toContain(`start ${f} ""`);
+      const doc = Bun.YAML.parse(text(f)) as { on: { push: { branches?: string[]; "branches-ignore"?: string[] }; workflow_dispatch: unknown } };
+      const onLaneInt = doc.on.push.branches === undefined ? !(doc.on.push["branches-ignore"] ?? []).includes("lane-int/**") : doc.on.push.branches.some((b) => b.startsWith("lane-int"));
+      expect([f, onLaneInt, "workflow_dispatch" in doc.on]).toEqual([f, false, true]);
     }
+    // The job-limits check runs here and fails on a job over 70% of its limit, so the committed table cannot go stale unseen.
+    expect(body).toContain("bun scripts/ci/job-limits.ts --rows \"$RUNNER_TEMP/rows.tsv\" --fail-on-flag");
     // ci.yml names a manual run, so the skip check can tell a full run from a scoped one.
     expect(text("ci.yml")).toContain("run-name: ${{ github.event_name == 'workflow_dispatch' && format('CI · {0} · {1}', inputs.only, inputs.scope) || '' }}");
   });
 
-  test("the workflows that stay on a push to lane-int are path-filtered Linux ones", () => {
-    const stays = ["android.yml", "android-engine.yml", "deb-mount.yml", "fedora-mount.yml", "local-ports-apparmor.yml"];
+  test("a push to lane-int starts ci.yml's quick checks and no other workflow (the rest run in the merge queue and twice a day)", () => {
     for (const f of readdirSync(join(root, ".github", "workflows")).filter((x) => x.endsWith(".yml") && x !== "ci.yml")) {
-      const doc = Bun.YAML.parse(text(f)) as { on?: { push?: { branches?: string[]; paths?: string[] } } };
-      const lane = (doc.on?.push?.branches ?? []).some((b) => b.startsWith("lane-int"));
-      if (lane) expect([f, stays.includes(f), (doc.on?.push?.paths ?? []).length > 0]).toEqual([f, true, true]);
+      const doc = Bun.YAML.parse(text(f)) as { on?: string | string[] | { push?: { branches?: string[]; "branches-ignore"?: string[] } | null } };
+      // A bare `on: push` (or `on: [push, …]`, or `push:` with nothing under it) is every branch, lane-int too.
+      const bare = doc.on === "push" || (Array.isArray(doc.on) && doc.on.includes("push")) || (typeof doc.on === "object" && !Array.isArray(doc.on) && doc.on !== null && "push" in doc.on && doc.on.push === null);
+      const push = bare ? {} : typeof doc.on === "object" && !Array.isArray(doc.on) && doc.on !== null ? (doc.on.push ?? undefined) : undefined;
+      // `push:` with no branch list is every branch, lane-int too, unless branches-ignore names it.
+      const onLaneInt = push === undefined ? false
+        : push.branches !== undefined ? push.branches.some((b) => b.startsWith("lane-int") || b === "**" || b === "*")
+        : !(push["branches-ignore"] ?? []).includes("lane-int/**");
+      expect([f, onLaneInt]).toEqual([f, false]);
     }
   });
 });

@@ -53,10 +53,17 @@ export interface BuildInputs {
 const hashOf = (text: string): string => createHash("sha256").update(text).digest("hex");
 const nonEmpty = (s: unknown): string | undefined => (typeof s === "string" && s !== "" ? s : undefined);
 
-/** The key of a build from `registry` now. Reads no catalog file but a fresh entry's. */
-export function buildInputsOf(registry: PluginRegistry, readFile: (path: string) => string, o: { engineVersion?: string; sdkIdentity?: string } = {}): BuildInputs {
-  const parts: unknown[] = [];
-  const reads = new Map<string, string>();
+/** What a key is made of before any catalog file is read: the active entries' parts in order, and which of them name a
+ *  file the key needs the bytes of (a fresh entry's). Taken in one synchronous step with no file read. */
+export interface InputsPlan {
+  items: { part: unknown[]; path?: string }[];
+  keepable: boolean;
+  count: number;
+}
+
+/** The plan of the key of a build from `registry` now. Reads no file. */
+export function planBuildInputs(registry: PluginRegistry): InputsPlan {
+  const items: InputsPlan["items"] = [];
   let keepable = true;
   let count = 0;
   for (const c of registry.entries("models")) {
@@ -69,24 +76,80 @@ export function buildInputsOf(registry: PluginRegistry, readFile: (path: string)
     const tree = nonEmpty(record.treeHash) ?? nonEmpty(top?.treeHash);
     const fresh = record.dev === true || top?.dev === true || tree === undefined;
     const part: unknown[] = [c.pluginId, c.ref ?? null, record.source, isBundledMoss(record), record.folder, tree ?? null, c.value];
+    let path: string | undefined;
     if (fresh) {
       keepable = false;
       const catalog = (c.value as { catalog?: unknown }).catalog;
-      const path = typeof catalog === "string" ? catalogPathOf(record, catalog) : undefined;
-      if (path !== undefined) {
-        try {
-          const text = readFile(path);
-          reads.set(path, text);
-          part.push(hashOf(text));
-        } catch {
-          part.push("unreadable");
-        }
+      path = typeof catalog === "string" ? catalogPathOf(record, catalog) : undefined;
+    }
+    items.push(path === undefined ? { part } : { part, path });
+  }
+  return { items, keepable, count };
+}
+
+/** The key and the reads of a plan whose files were read: `texts[i]` is item i's file, null when it is unreadable (or the item
+ *  names none). The same key as the synchronous one for the same files. */
+export function finishBuildInputs(plan: InputsPlan, texts: readonly (string | null)[], o: { engineVersion?: string; sdkIdentity?: string } = {}): BuildInputs {
+  const reads = new Map<string, string>();
+  const parts: unknown[] = [];
+  plan.items.forEach((item, i) => {
+    const part = [...item.part];
+    if (item.path !== undefined) {
+      const text = texts[i];
+      if (typeof text === "string") {
+        reads.set(item.path, text);
+        part.push(hashOf(text));
+      } else {
+        part.push("unreadable");
       }
     }
     parts.push(part);
-  }
+  });
   const key = hashOf(JSON.stringify([KEPT_CATALOG_FORMAT, o.engineVersion ?? CORE_VERSION, o.sdkIdentity ?? sdkCatalogIdentity(), parts]));
-  return { key, keepable, ...(keepable ? {} : { why: "a plugin in a development folder or with no tree hash is read fresh" }), count, reads };
+  return { key, keepable: plan.keepable, ...(plan.keepable ? {} : { why: "a plugin in a development folder or with no tree hash is read fresh" }), count: plan.count, reads };
+}
+
+/** The key of a build from `registry` now. Reads no catalog file but a fresh entry's. */
+export function buildInputsOf(registry: PluginRegistry, readFile: (path: string) => string, o: { engineVersion?: string; sdkIdentity?: string } = {}): BuildInputs {
+  const plan = planBuildInputs(registry);
+  const texts = plan.items.map((item) => {
+    if (item.path === undefined) return null;
+    try {
+      return readFile(item.path);
+    } catch {
+      return null;
+    }
+  });
+  return finishBuildInputs(plan, texts, o);
+}
+
+/** Catalog files read at once, and files read between two turns of the event loop, in `readPlannedInputsAsync`. */
+const INPUTS_AT_ONCE = 8;
+const INPUTS_BATCH = 16;
+
+/** The files a plan names, read asynchronously (a few at once, the loop given a turn after every few): `texts` for
+ *  `finishBuildInputs`. */
+export async function readPlannedInputsAsync(plan: InputsPlan, readFile: (path: string) => Promise<string>, o: { turn?: () => Promise<void> } = {}): Promise<(string | null)[]> {
+  const turn = o.turn ?? (() => new Promise<void>((resolve) => { setImmediate(resolve); }));
+  const texts: (string | null)[] = plan.items.map(() => null);
+  const wanted = plan.items.flatMap((item, i) => (item.path === undefined ? [] : [i]));
+  let next = 0;
+  let done = 0;
+  const lane = async (): Promise<void> => {
+    for (;;) {
+      const at = next++;
+      if (at >= wanted.length) return;
+      const i = wanted[at]!;
+      try {
+        texts[i] = await readFile(plan.items[i]!.path!);
+      } catch {
+        texts[i] = null;
+      }
+      if (++done % INPUTS_BATCH === 0) await turn();
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(INPUTS_AT_ONCE, wanted.length) }, () => lane()));
+  return texts;
 }
 
 type Adapter = ModelPluginSet["adapters"] extends Map<string, infer A> ? A : never;

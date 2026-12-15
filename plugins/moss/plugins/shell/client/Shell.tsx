@@ -10,6 +10,7 @@
 // the window starts on the newest code session, or on `new` when there is none. Panels by tab (the owner's item 90): a
 // session has its column, the terminal, the changes, the files and the browser.
 import { fieldText } from "./local";
+import { panelIconUrl } from "./own-bar";
 import type { EntryProps, SessionKind, SessionView } from "@waifucave/moss-plugin-sdk";
 import { Spot, useApprovals, useCore, useKept, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -337,7 +338,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // is named `<plugin id>#<key>` in the window's state so two plugins' keys never collide.
   const ownEntries = entriesOf("panel", "*", panelProps("*"));
   const ownById = new Map<string, (typeof ownEntries)[number]>(kind ? ownEntries.flatMap((e) => (e.key !== undefined && fieldText(e.fields?.title) !== undefined ? [[`${e.pluginId}#${e.key}`, e] as const] : [])) : []);
-  const own: OwnPanel[] = [...ownById].map(([id, e]) => ({ id, title: fieldText(e.fields?.title)!, pluginId: e.pluginId, pluginName: e.pluginName, ...(typeof e.fields?.icon === "string" ? { icon: e.fields.icon } : {}) }));
+  const own: OwnPanel[] = [...ownById].map(([id, e]) => {
+    const icon = panelIconUrl(e.pluginId, e.fields?.icon);
+    return { id, title: fieldText(e.fields?.title)!, pluginId: e.pluginId, pluginName: e.pluginName, ...(icon !== undefined ? { icon } : {}) };
+  });
   const filled = new Set<string>([...(filledList[0] ? ["session"] : []), ...PANEL_KEYS.filter((_, i) => filledList[i + 1]), ...ownById.keys()]);
   // Not before the tab's session is known: its kind decides which panels fit it (`when.session`), and until then it is a guess.
   const settled = (shown?.route !== "agent" || session !== undefined) && (agent === undefined || agentSession !== undefined);
