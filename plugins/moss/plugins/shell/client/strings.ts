@@ -26,6 +26,7 @@ export const S = {
   botColumn: "Details",
   toggle: (label: string, open: boolean) => (open ? `Hide ${label}` : `Show ${label}`),
   more: "More panels",
+  open: (label: string) => `Open ${label}`,
   /** The one button for the panels a plugin adds beyond the third. */
   otherPanels: "Other panels",
   close: (title: string) => `Close ${title}`,
@@ -38,6 +39,13 @@ export const S = {
   keepOpen: "Keep open",
   closeAnyway: "Close anyway",
   panel: "Panel",
+  /** The panel's tab row, its new-tab button, the options page and the bar's panel button. */
+  panelTabs: "Panel tabs",
+  newPanelTab: "New tab",
+  morePanels: "More panels",
+  panelOptions: "Open in the panel",
+  noPanels: "No plugin adds a panel to this session yet.",
+  panelButton: (shown: boolean) => (shown ? "Hide the panel" : "Show the panel"),
   empty: (title: string) => `No plugin shows the ${title.toLowerCase()} here yet`,
   emptyDetail: "Each panel comes from a plugin of its own. Install one that fills this panel, and it opens here.",
   findPlugin: "Find a plugin",
