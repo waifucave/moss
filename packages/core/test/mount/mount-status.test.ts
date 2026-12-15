@@ -4,14 +4,18 @@ import { describe, expect, test } from "bun:test";
 import { MountStatusTracker, type MountStatus, type MountStatusDeps } from "../../src/mount/mount-status";
 import { installWinFspWithPrompt, type WinFspSetup } from "../../src/mount/winfsp-setup";
 
-function make(o: Partial<MountStatusDeps> & { mode?: string | undefined; sessions?: number } = {}) {
+/** The tracker's own deps but `mode`: here `mode` is the stored value to start from (the deps' is a function reading it live), and `sessions` the by-folder sessions. */
+type Made = Omit<Partial<MountStatusDeps>, "mode"> & { mode?: string | undefined; sessions?: number };
+
+function make(o: Made = {}) {
   const emitted: MountStatus[] = [];
   const state = { mode: o.mode, sessions: o.sessions ?? 0, installed: false };
+  const { mode: _mode, sessions: _sessions, ...deps } = o;
   const t = new MountStatusTracker({
     os: "macos", mode: () => state.mode, byFolderSessions: () => state.sessions,
     // Windows: a live folder can be had once WinFsp is there.
     support: () => (o.os === "windows" && !state.installed ? { none: "WinFsp isn't installed" } : { scope: "session" }),
-    winfspInstalled: () => state.installed, emit: (s) => emitted.push(s), ...o,
+    winfspInstalled: () => state.installed, emit: (s) => emitted.push(s), ...deps,
   });
   return { t, state, emitted };
 }
@@ -20,7 +24,8 @@ describe("computers.mountStatus", () => {
   test("off: the mode is attached and no by-folder session needs it", () => {
     const { t } = make({ mode: "attached" });
     expect(t.get().status).toBe("off");
-    expect(t.get().detail).not.toMatch(/live folder|mount/i);
+    // The sentence says nothing is mounted (the word), and names no live folder: attached sessions have none.
+    expect(t.get().detail).not.toMatch(/live folder/i);
   });
 
   test("ready: by-folder (stored or default) where the front end can run; an attached default with a by-folder session still using it is ready", () => {
@@ -45,7 +50,7 @@ describe("computers.mountStatus", () => {
 });
 
 describe("Windows: WinFsp is asked for when by-folder is picked", () => {
-  const win = (install: MountStatusDeps["installWinFsp"], extra: Partial<MountStatusDeps> & { mode?: string } = {}) => make({ os: "windows", mode: "attached", ...(install === undefined ? {} : { installWinFsp: install }), ...extra });
+  const win = (install: MountStatusDeps["installWinFsp"], extra: Made = {}) => make({ os: "windows", mode: "attached", ...(install === undefined ? {} : { installWinFsp: install }), ...extra });
 
   test("waiting-for-approval while the prompt is up, installing once it was answered yes, ready when installed", async () => {
     const seen: string[] = [];
