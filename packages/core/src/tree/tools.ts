@@ -12,7 +12,8 @@
 //   takes the tree's direct path instead (the owner's item 89): the files go holder to holder.
 // * A computer that is off answers `computer_offline` at once.
 import { fenceParam, type ActFence } from "./fencing";
-import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { HereJudge } from "./here-judge";
 import { secretReadPlaces } from "../contracts/fence";
@@ -529,7 +530,9 @@ export class TreeTools {
     const local = this.#o.local;
     if (this.#o.tree.computersFor([cwd])[0] === this.#o.directory.self() && local !== undefined) {
       let folder = false;
-      try { folder = statSync(local.holder.realPathOf(cwd, as)).isDirectory(); } catch { /* not there */ }
+      // Off the main thread: the folder may be anywhere under this computer's tree, a live folder among them (never a
+      // synchronous call that can wait on one).
+      try { folder = (await stat(local.holder.realPathOf(cwd, as))).isDirectory(); } catch { /* not there */ }
       if (!folder) throw new ContractError("not_found", `${cwd} isn't a folder`);
       return;
     }
