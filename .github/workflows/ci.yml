@@ -189,7 +189,10 @@ jobs:
             # A push to an integration branch runs the tip checks only; the full run is the queue's and the twice-a-day one's.
             push) bun scripts/ci-changes.ts --tip --why "a push to an integration branch" ;;
             # A manual run of the acceptance alone: no change, so no area but the acceptance run (every unit of it).
-            *) if [ "$ONLY" = preview-device ]; then
+            *) if [ "$ONLY" = bridge-proof ]; then
+                 # The bridge proof is a job of its own (`bridge-proof`): no area, no acceptance unit.
+                 bun scripts/ci-changes.ts --only-none --why "a manual run of only: $ONLY"
+               elif [ "$ONLY" = preview-device ]; then
                  bun scripts/ci-changes.ts --only-area previewdevice --why "a manual run of only: $ONLY"
                elif [ "$ONLY" = acceptance ] || [ "$ONLY" = acceptance-linux ] || [ "$ONLY" = acceptance-windows ] || [ "$ONLY" = computers-windows ] || [ "$ONLY" = win-peer-probe ]; then
                  bun scripts/ci-changes.ts --only-acceptance --why "a manual run of only: $ONLY"
@@ -3063,7 +3066,6 @@ jobs:
   # a dummy key and a stand-in server on the runner. Linux; a Windows leg is not cheap (the adapters' own sandboxes) and is not here.
   bridge-proof:
     name: bridge proof · linux
-    needs: changes
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'bridge-proof'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -3112,6 +3114,15 @@ jobs:
           path: ${{ runner.temp }}/bridge-proof-results
           retention-days: 14
           if-no-files-found: warn
+
+      - name: Say so when the artifact was not kept
+        if: ${{ !cancelled() && steps.upload-results.outcome == 'failure' }}
+        shell: bash
+        env:
+          ARTIFACT: bridge-proof-linux
+        run: |
+          echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
+          { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
 
   # The Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0): the facts the design rests on (file
   # identity by bigint lstat, links read as links, what a pool account can make in its write root, the quarantine's
