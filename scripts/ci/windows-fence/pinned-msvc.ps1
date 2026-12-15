@@ -18,6 +18,7 @@ $script:PinnedMsvc = [ordered]@{
   Url = "https://download.visualstudio.microsoft.com/download/pr/646c5a89-4d3a-4f43-985e-9c4c6771f304/6a3058c089e2564cac188178cf918d4cca106ea007f04c9f8bc52d7f5d7fe20f/vs_BuildTools.exe"
   Sha256 = "6a3058c089e2564cac188178cf918d4cca106ea007f04c9f8bc52d7f5d7fe20f"
   InstallationVersion = "18.12.12412.261"
+  ToolsetVersion = "14.52.37025"
   Sdk = "10.0.26100.0"
   Root = "C:\msvc-pin\18.12.1"
 }
@@ -100,6 +101,11 @@ function Assert-PinnedMsvcEnvironment {
   foreach ($t in @("link.exe", "cl.exe")) {
     $src = (Get-Command $t -ErrorAction Stop).Source
     if (-not $src.StartsWith($p.Root, [StringComparison]::OrdinalIgnoreCase)) { throw "pinned-msvc: $t resolves to $src, not under $($p.Root)" }
+  }
+  $toolsDir = if ($env:VCToolsInstallDir) { $env:VCToolsInstallDir.TrimEnd('\') } else { "" }
+  $leaf = if ($toolsDir) { Split-Path -Leaf $toolsDir } else { "" }
+  if ($leaf -ne $p.ToolsetVersion -or -not $toolsDir.StartsWith($p.Root, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "pinned-msvc: the MSVC toolset is '$toolsDir', expected $($p.ToolsetVersion) under $($p.Root)"
   }
 }
 
