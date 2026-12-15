@@ -9,12 +9,21 @@ public struct ConversationScreen: View {
     @Environment(\.nowMs) private var nowOverride
     @Environment(\.conversationStartsAtTop) private var startsAtTop
     @Environment(\.conversationScrollTo) private var scrollTarget
+    @Environment(\.dismiss) private var dismiss
     /// The composer's camera, photo or file picker is over the conversation: its cards are not being looked at.
     @State private var composerCovering = false
     /// The Browser screen over the conversation: the tab the bot or session has open on the computer, watched live.
     @State private var watching: TabWatchModel?
 
     public init(model: ConversationModel, cards: CardsModel) { self.model = model; self.cards = cards }
+
+    /// The bot, in a bot's conversation: it has its own top (its face and name), and the system bar is hidden there.
+    private var topBot: Bot? {
+        if case .bot(let b) = model.source { return b }
+        return nil
+    }
+    /// A bot's top is soft where the messages pass under it; a session's system bar keeps its hard edge.
+    private var topEdgeStyle: ScrollEdgeEffectStyle { topBot == nil ? .hard : .soft }
 
     private var waitingCards: [Card] {
         cards.cards.filter { c in
@@ -75,7 +84,7 @@ public struct ConversationScreen: View {
           }
             .scrollDismissesKeyboard(.interactively)
             // Messages pass under the bars as the system does it: the top and bottom scroll edge effects blur what is beneath the title and the composer.
-            .scrollEdgeEffectStyle(.hard, for: .top)
+            .scrollEdgeEffectStyle(topEdgeStyle, for: .top)
             .scrollEdgeEffectStyle(.soft, for: .bottom)
             // Only where it opens: growth (a card's opened list) is not pinned to the bottom, so it grows downward from where it was.
             .defaultScrollAnchor(startsAtTop ? .top : .bottom, for: .initialOffset)
@@ -129,10 +138,11 @@ public struct ConversationScreen: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("chrome-composer")
         }
+        .modifier(BotTopChrome(bot: topBot, onBack: { dismiss() }, onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            // Only while the bot or session has a tab open that the computer lets this phone watch.
-            if model.browserTab != nil {
+            // Only while the bot or session has a tab open that the computer lets this phone watch (a bot's has it in its own top).
+            if model.browserTab != nil, topBot == nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { watching = model.watchModel() } label: { Label("Browser", systemImage: "safari") }
                         .accessibilityIdentifier("browser-button")

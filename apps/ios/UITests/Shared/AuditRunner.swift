@@ -114,7 +114,9 @@ enum AuditRunner {
         guard let e = element, e.exists else { return nil }
         let composer = app.descendants(matching: .any).matching(identifier: "chrome-composer").firstMatch
         guard composer.exists else { return nil }
-        let header = app.navigationBars.firstMatch
+        // A bot's conversation hides the system's navigation bar and draws its own top (`bot-top`): that is its header.
+        let ownTop = app.descendants(matching: .any).matching(identifier: "bot-top").firstMatch
+        let header = ownTop.exists ? ownTop : app.navigationBars.firstMatch
         let frame = e.frame
         func isOwn(_ bar: XCUIElement) -> Bool {
             bar.descendants(matching: e.elementType).allElementsBoundByIndex.contains { $0.frame == frame && $0.label == e.label }
