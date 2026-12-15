@@ -34,6 +34,7 @@
 //
 // Never throws: any failure (a symbol missing, a non-zero OSStatus) is "not the app".
 import { dlopen, FFIType, ptr, read, type Pointer } from "bun:ffi";
+import { testTwinIdentifier } from "@waifucave/moss-protocol";
 import { appRequirement, MOSS_TEAM_ID, DEVELOPER_ID_CLAUSES, type MossProgramName } from "../bundled-identities";
 import type { MossProfile } from "../profile";
 import type { PeerFacts } from "./caller-probe";
@@ -230,7 +231,21 @@ export function appPeerByRequirement(requirement: string): AppPeerCheck {
  *  (`selfDeveloperId`: the owner's dev-signed alpha, a daemon run from a checkout), which would otherwise refuse its own
  *  app. */
 export function appPeerRequirement(profile: MossProfile, selfDeveloperId: () => boolean = () => selfSatisfies(appRequirementSelf()), program: MossProgramName = "code"): string {
-  return profile === "dist" ? appRequirement("dist", undefined, selfDeveloperId(), program) : appRequirement("dev", undefined, false, program);
+  const requirement = profile === "dist" ? appRequirement("dist", undefined, selfDeveloperId(), program) : appRequirement("dev", undefined, false, program);
+  // A test-marked build (compiled out of a real one, `withTestTwinIdentifier` and the ids with it): the test twin's own id too.
+  return typeof __MOSS_TEST_BUILD__ === "string" ? withTestTwinIdentifier(requirement, program) : requirement;
+}
+
+/** The test-marked build's caller check also takes the test twin (scripts/release/build.ts --test-build), which carries
+ *  its own bundle id (`testTwinIdentifier`), never the installed apps': `identifier "<id>"` becomes `(identifier "<id>" or
+ *  identifier "<twin's id>")`, the rest of the requirement (Apple's chain, the Developer ID leaf, MOSS's team) unchanged.
+ *  The host keeps its one id. Only ever called behind the define. */
+export function withTestTwinIdentifier(requirement: string, program: MossProgramName): string {
+  if (program === "host") return requirement;
+  const twin = testTwinIdentifier(program);
+  const m = /^identifier "([^"]+)" and /.exec(requirement);
+  if (m === null) return requirement;
+  return `(identifier "${m[1]}" or identifier "${twin}") and ${requirement.slice(m[0].length)}`;
 }
 
 /** The programs an `app` peer is tried as, in turn: MOSS Code first (today's app), then MOSS, then the host. */

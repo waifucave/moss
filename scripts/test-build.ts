@@ -117,10 +117,23 @@ export function testBuildMarkerProblems(what: string, bytes: Uint8Array, test: b
   ];
 }
 
+/** The test twin's own bundle identifiers: `--test-build` gives MOSS Code and MOSS these in place of the installed apps'
+ *  (`com.waifucave.moss.code`, `com.waifucave.moss`), so a test-marked app never shares an id with a real install, nor
+ *  does what the updater names after the id (Squirrel's `<id>.ShipIt` job and its folder). The same table as the protocol's
+ *  `testTwinIdentifier` (a test holds them equal), which the engine reads only behind the define. A real build carries
+ *  neither (`TEST_ONLY_CORE_STRINGS`, and the release's feed guard, scripts/release/feed-guard.ts). */
+export const TEST_TWIN_IDENTIFIERS = { code: "com.waifucave.moss-test-twin.code", moss: "com.waifucave.moss-test-twin.moss" } as const;
+
+/** The feed seam's names (packages/app-release/src/test-feed.ts): the two variables a test-marked MOSS Code reads to take
+ *  its updates from the try's own feed on 127.0.0.1, checked with the try's own key, and the line it logs when it does.
+ *  Only a test build's main process carries them; a real build's carries none (the release's feed guard refuses them). */
+export const FEED_SEAM_STRINGS = ["MOSS_TEST_UPDATE_FEED_URL", "MOSS_TEST_UPDATE_FEED_KEY", "moss-test-feed-seam"] as const;
+
 /** What only the core's test-only code reads: the acceptance's hold on a stopping daemon and its cut stop bound
  *  (packages/cli/src/main.ts), and its outside world on loopback (packages/core/src/daemon.ts, the plugins' pinned
- *  fetch). A real build's core carries none of them. */
-export const TEST_ONLY_CORE_STRINGS = ["MOSS_TEST_STOP_HOLD_FILE", "MOSS_TEST_STOP_BUDGET_MS", "MOSS_TEST_OUTSIDE_WORLD", "MOSS_TEST_ENGINE_RELEASE", "MOSS_TEST_ENGINE_COPY_CHECK", "MOSS_TEST_APP_PEER_PID"] as const;
+ *  fetch), and the test twin's own bundle ids (the caller check's, platform/peer-signature.ts). A real build's core
+ *  carries none of them. */
+export const TEST_ONLY_CORE_STRINGS = ["MOSS_TEST_STOP_HOLD_FILE", "MOSS_TEST_STOP_BUDGET_MS", "MOSS_TEST_OUTSIDE_WORLD", "MOSS_TEST_ENGINE_RELEASE", "MOSS_TEST_ENGINE_COPY_CHECK", "MOSS_TEST_APP_PEER_PID", TEST_TWIN_IDENTIFIERS.code, TEST_TWIN_IDENTIFIERS.moss] as const;
 
 interface AsarNode { files?: Record<string, AsarNode>; size?: number; offset?: string; unpacked?: boolean }
 
