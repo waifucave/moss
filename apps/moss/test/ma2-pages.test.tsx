@@ -478,6 +478,14 @@ describe("Settings", () => {
     await redraw();
     expect(r.container.querySelector("[data-pair-shown]")?.textContent).toBe("KQ7-M2P");
     expect(r.container.querySelector("[data-pair-qr]")).not.toBeNull();
+    // The picture holds a link a phone's own Camera opens, the engine's code as its fragment, in the app the person picks.
+    const shownCode = engine.view().pairing!.qr!;
+    expect(r.container.querySelector("[data-pair-qr]")?.getAttribute("data-qr-text")).toBe(`https://moss.waifucave.com/pair/moss#${shownCode}`);
+    expect(r.container.querySelector("[data-pair-text]")?.textContent).toBe(shownCode);
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-pair-app-choice=code]")!); });
+    expect(r.container.querySelector("[data-pair-qr]")?.getAttribute("data-qr-text")).toBe(`https://moss.waifucave.com/pair/code#${shownCode}`);
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-pair-app-choice=moss]")!); });
+    expect(r.container.querySelector("[data-pair-qr]")?.getAttribute("data-qr-text")).toBe(`https://moss.waifucave.com/pair/moss#${shownCode}`);
     expect(r.container.querySelector("[data-pair-expiry]")?.textContent).toMatch(/^Works until \d/);
     // A device turned away at this code's door: the engine says so in its own words, and the code is still shown; another pairing's note is not ours.
     e.devicesEvent({ type: "pairing_changed", pairingId: "someone_else", step: "waiting", reason: "A device tried to join and was turned away: elsewhere." });
