@@ -122,6 +122,8 @@ for AP in light dark; do
   shoot $AP code $CODE bar-seven-scrolled -screen session -open m2 -scenario tabBarMany
   shoot $AP code $CODE bar-icons -screen barIcons -open c2 -scenario tabBar
   shoot $AP code $CODE bar-edit -screen barEdit -scenario tabBarMany
+  # The largest accessibility text size (AX5): the last answer is above the composer, which is above the bar.
+  shoot $AP code $CODE bar-largest -screen session -open c2 -scenario tabBar -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   # MOSS Code answers run the reading width with no bubble: a table and chart take it all, a small card is as wide as its content.
   shoot $AP code $CODE fullwidth-tip -screen session -scenario visualReply -scrollTo v4
   shoot $AP code $CODE fullwidth-choice -screen session -scenario visualReply -scrollTo v8

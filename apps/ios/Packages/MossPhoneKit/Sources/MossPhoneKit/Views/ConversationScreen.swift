@@ -13,6 +13,8 @@ public struct ConversationScreen: View {
     @State private var composerCovering = false
     /// The Browser screen over the conversation: the tab the bot or session has open on the computer, watched live.
     @State private var watching: TabWatchModel?
+    /// Whether the conversation was at its end before the area below it last changed size (see `.onScrollGeometryChange`).
+    @State private var atEnd = true
 
     public init(model: ConversationModel, cards: CardsModel) { self.model = model; self.cards = cards }
 
@@ -76,6 +78,18 @@ public struct ConversationScreen: View {
             }
           }
             .scrollDismissesKeyboard(.interactively)
+            // Stays at its end when the room it has changes (the tab bar appearing after the list was laid out, the keyboard
+            // hiding it, a larger text size): the last answer is never left under the composer or the bar. It reads the end only
+            // while the size is steady; a resize keeps what was true just before it.
+            .onScrollGeometryChange(for: ScrollEnd.self) { g in
+                ScrollEnd(height: g.containerSize.height, atEnd: g.contentOffset.y + g.containerSize.height >= g.contentSize.height - 24)
+            } action: { old, new in
+                if new.height != old.height {
+                    if atEnd, !startsAtTop, scrollTarget == nil, waitingCards.isEmpty { proxy.scrollTo("end") }
+                } else {
+                    atEnd = new.atEnd
+                }
+            }
             // Messages pass under the bars as the system does it: the top and bottom scroll edge effects blur what is beneath the title and the composer.
             .scrollEdgeEffectStyle(.hard, for: .top)
             .scrollEdgeEffectStyle(.soft, for: .bottom)
@@ -176,6 +190,9 @@ public struct ConversationScreen: View {
         return "Nothing has been said in this session yet."
     }
 }
+
+/// What the conversation's scroll view reports: its visible height, and whether its end is in view.
+struct ScrollEnd: Equatable { var height: CGFloat; var atEnd: Bool }
 
 /// How an agent's or bot's answer is drawn: in a grey bubble held short of the right edge (MOSS), or across the whole
 /// reading width with no bubble (MOSS Code, as the desktop draws it). The person's own message keeps its bubble in both.

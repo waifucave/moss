@@ -30,6 +30,35 @@ final class TabBarUITests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", words)).firstMatch
     }
 
+    /// At the largest accessibility text size the last answer ends above the composer and the composer above the bar, where the
+    /// conversation opens and after it is scrolled to its end. The measured edges are printed (`EDGES ...`).
+    func testTheLastAnswerIsNotUnderTheComposerOrTheBarAtTheLargestTextSize() {
+        let app = launch(["-screen", "session", "-open", "c2", "-scenario", "tabBar", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let answer = text(app, containing: "Done in 12 files")
+        XCTAssertTrue(answer.waitForExistence(timeout: 30), "the last answer is drawn")
+        let composer = app.descendants(matching: .any).matching(identifier: "chrome-composer").firstMatch
+        let bar = app.descendants(matching: .any).matching(identifier: "tab-bar").firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 15)); XCTAssertTrue(bar.waitForExistence(timeout: 15))
+        func measure(_ when: String) {
+            // Steady: the same edges twice, half a second apart (up to 10 s).
+            var last = ""
+            for _ in 0..<20 {
+                let now = "\(Int(answer.frame.maxY)) \(Int(composer.frame.minY)) \(Int(composer.frame.maxY)) \(Int(bar.frame.minY))"
+                if now == last { break }
+                last = now; Thread.sleep(forTimeInterval: 0.5)
+            }
+            print("EDGES \(when): answer bottom \(answer.frame.maxY), composer top \(composer.frame.minY), composer bottom \(composer.frame.maxY), bar top \(bar.frame.minY), window \(app.windows.firstMatch.frame.maxY)")
+            XCTAssertLessThanOrEqual(answer.frame.maxY, composer.frame.minY + 1, "the last answer is above the composer (\(when))")
+            XCTAssertLessThanOrEqual(composer.frame.minY, bar.frame.minY, "the composer's top is above the bar's top (\(when))")
+            XCTAssertLessThanOrEqual(composer.frame.maxY, bar.frame.minY + 1, "the composer ends at the bar (\(when))")
+        }
+        measure("opened")
+        let w = app.windows.firstMatch
+        w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.05, thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)))
+        Thread.sleep(forTimeInterval: 1)
+        measure("scrolled to the end")
+    }
+
     func testATapOnTheBarSwitchesTheSessionInPlace() {
         let app = launch(["-screen", "session", "-open", "c2", "-scenario", "tabBar"])
         XCTAssertTrue(text(app, containing: "Done in 12 files").waitForExistence(timeout: 30), "session c2 is shown")
