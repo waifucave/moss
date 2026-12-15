@@ -1,7 +1,7 @@
 // Every bundled plugin's panel button in the title bar shows the plugin's own picture, never the stock glyph: read from the real manifests
 // (`gallery/bundled-icons.ts`), so a plugin added later with no icon, a missing file or a path the shell refuses fails here.
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, waitFor } from "@testing-library/react";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { bundledPanels } from "../gallery/bundled-icons";
@@ -41,6 +41,21 @@ describe("a bundled plugin's bar button", () => {
     for (const b of buttons) {
       const label = b.getAttribute("aria-label");
       expect([label, b.querySelector(".cl-panel-toggle__image[data-own-icon]") !== null]).toEqual([label, true]);
+    }
+  });
+
+  test("an icon whose file fails to load shows the stock glyph, not an empty or solid square", async () => {
+    const RealImage = globalThis.Image;
+    class FailingImage { onerror: (() => void) | null = null; set src(_v: string) { setTimeout(() => this.onerror?.(), 0); } }
+    globalThis.Image = FailingImage as unknown as typeof Image;
+    try {
+      setOwnRoom(1000 * 32);
+      const own: OwnPanel[] = [{ id: "office#gone", title: "Gone", pluginId: "office", pluginName: "Office", icon: "/_t/office/assets/does-not-exist.svg" }];
+      const { container } = render(<OwnPanelToggles own={own} open={[]} onToggle={() => undefined} />);
+      await waitFor(() => expect(container.querySelector(".cl-panel-toggles--own button svg")).not.toBeNull());
+      expect(container.querySelector(".cl-panel-toggle__image")).toBeNull();
+    } finally {
+      globalThis.Image = RealImage;
     }
   });
 

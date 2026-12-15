@@ -28,7 +28,7 @@ export function groupOwn(own: readonly OwnPanel[]): OwnPlugin[] {
 
 /** What the shell draws as a plugin's picture: an address the app already holds as an image, or the app's own route for a file
  *  of the plugin's folder (`/_t/<plugin id>/<relative path>`, made only by `panelIconUrl`). */
-export const SAFE_ASSET = /^(blob:|data:image\/|moss-asset:|\/_t\/[^/?#]+\/(?!.*(?:^|\/)\.\.?(?:\/|$))[A-Za-z0-9._%-]+(?:\/[A-Za-z0-9._%-]+)*\.(?:png|jpe?g|webp|gif|avif|svg)$)/i;
+export const SAFE_ASSET = /^(?:blob:|data:image\/|moss-asset:|(?!.*(?:\/\.\.?(?:\/|$)|%2e))\/_t\/[^/?#]+\/[A-Za-z0-9._%-]+(?:\/[A-Za-z0-9._%-]+)*\.(?:png|jpe?g|webp|gif|avif|svg)$)/i;
 export function iconOf(plugin: OwnPlugin): string | undefined {
   return plugin.panels.find((p) => p.icon !== undefined && SAFE_ASSET.test(p.icon))?.icon;
 }

@@ -183,7 +183,7 @@ describe("the gallery", () => {
       }
     }
     const kinds = (k: string) => screenStories.filter((s) => root!.querySelector(`[data-story="${s.id}"] .cl-panel-toggles[data-kind="${k}"]`)).length;
-    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 56]); // with the tab strip's screens (seven stories, two sizes: the start-page one has no toggles)
+    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 57]); // with the tab strip's screens (seven stories, two sizes: the start-page one has no toggles)
   });
 
   test("the card-under-bar screen has a waiting card with more of the transcript after it", () => {

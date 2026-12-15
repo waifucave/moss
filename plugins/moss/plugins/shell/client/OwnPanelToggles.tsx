@@ -14,9 +14,24 @@ import { S } from "./strings";
  *  drawn as a mask in the text colour, so every icon follows the bar's ink, light and dark, whatever colours its file has.
  *  Exported so a tab or a menu item draws the same picture from the same value. */
 export function OwnGlyph({ icon }: { icon: string | undefined }) {
-  if (icon === undefined || !SAFE_ASSET.test(icon)) return <IconOwnPanel />;
-  return <span className="cl-panel-toggle__image" data-own-icon={icon} aria-hidden="true" style={{ "--cl-own-icon": `url("${drawnIcon(icon)}")` } as CSSProperties} />;
+  const src = icon !== undefined && SAFE_ASSET.test(icon) ? drawnIcon(icon) : undefined;
+  const [bad, setBad] = useState(src !== undefined && failedIcons.has(src));
+  // A mask paints nothing (or a solid square) when its file does not load, so the file is probed once: a failed one shows the stock glyph.
+  useEffect(() => {
+    if (src === undefined) return;
+    if (failedIcons.has(src)) { setBad(true); return; }
+    setBad(false);
+    let live = true;
+    const probe = new Image();
+    probe.onerror = () => { failedIcons.add(src); if (live) setBad(true); };
+    probe.src = src;
+    return () => { live = false; probe.onerror = null; };
+  }, [src]);
+  if (icon === undefined || src === undefined || bad) return <IconOwnPanel />;
+  return <span className="cl-panel-toggle__image" data-own-icon={icon} aria-hidden="true" style={{ "--cl-own-icon": `url("${src}")` } as CSSProperties} />;
 }
+/** The pictures that failed to load this session, so a re-drawn button shows the stock glyph at once. */
+const failedIcons = new Set<string>();
 
 /** The room (px) the bar gives these buttons: the seam's when a row sets one, else measured on the bar, again whenever it or what
  *  stands beside the buttons changes size. `undefined` is "no layout to read": every plugin shows. */
