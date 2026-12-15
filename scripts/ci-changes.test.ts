@@ -234,8 +234,8 @@ describe("ci-changes", () => {
   test("every CI step that runs the link tests requires the sidecar, so a missing build fails instead of skipping", () => {
     const jobs = (Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", ".github", "workflows", "ci.yml"), "utf8")) as { jobs: Record<string, { steps?: Array<{ run?: string; env?: Record<string, string> }> }> }).jobs;
     const steps = Object.values(jobs).flatMap((j) => j.steps ?? []).filter((s) => /bun test\b.*\bsrc\/links\b/.test(s.run ?? ""));
-    // The macOS job's, the Linux link job's and its Windows twin's (the same steps by YAML anchor), and the transfer speed job's two.
-    expect(steps.length).toBe(5);
+    // The macOS job's, the Linux link job's and its Windows twin's (the same steps by YAML anchor), and the transfer speed job's three (fast on Linux and macOS, fast on Windows, shaped on Linux).
+    expect(steps.length).toBe(6);
     for (const s of steps) expect(s.env?.MOSS_LINK_REQUIRE_BINARY).toBe("1");
   });
 
@@ -413,7 +413,7 @@ describe("CI for the lanes", () => {
 
   test("the lane gate is the gate without the Windows jobs, plus the acceptance run and the fence's guard", () => {
     const windows = Object.keys(ci.jobs).filter((id) => runnersOf(ci.jobs[id]!).some((r) => r.startsWith("windows")));
-    expect(windows.sort()).toEqual(["acceptance-windows", "cli-windows", "computers-windows", "computers-windows-packaged", "installers-windows","link-windows", "machine-windows", "parity", "sealed-core-windows", "tree-windows", "win-peer-probe", "windows-fence", "windows-fence-guard"]);
+    expect(windows.sort()).toEqual(["acceptance-windows", "cli-windows", "computers-windows", "computers-windows-packaged", "installers-windows","link-windows", "machine-windows", "parity", "sealed-core-windows", "transfer-speed", "tree-windows", "win-peer-probe", "windows-fence", "windows-fence-guard"]);
     const gate = needsOf("gate");
     const lane = needsOf("lane-gate");
     // The one Windows job in the lane gate (lane WS11): the fence's end-to-end guard, for a change to the fence, the approval
@@ -432,12 +432,13 @@ describe("CI for the lanes", () => {
     // (`acceptance-windows` is the one Windows job in neither gate: the Windows acceptance run is evidence, not a requirement, until its rows are classed)
     // (the two computers-windows jobs are out of `gate` until lane LS, the Windows engine stall, is merged: see the comment above `gate` in ci.yml)
     const outOfGateForNow = ["computers-windows", "computers-windows-packaged"];
-    for (const id of windows.filter((x) => x !== "acceptance-windows" && x !== "win-peer-probe" && !outOfGateForNow.includes(x))) expect([id, gate.includes(id)]).toEqual([id, true]);
+    for (const id of windows.filter((x) => x !== "acceptance-windows" && x !== "win-peer-probe" && x !== "transfer-speed" && !outOfGateForNow.includes(x))) expect([id, gate.includes(id)]).toEqual([id, true]);
     expect(["acceptance-windows", gate.includes("acceptance-windows"), lane.includes("acceptance-windows")]).toEqual(["acceptance-windows", false, false]);
     expect(["cli-windows", gate.includes("cli-windows"), lane.includes("cli-windows")]).toEqual(["cli-windows", true, false]);
     expect(["computers-windows", gate.includes("computers-windows"), lane.includes("computers-windows")]).toEqual(["computers-windows", false, false]);
     expect(["computers-windows-packaged", gate.includes("computers-windows-packaged"), lane.includes("computers-windows-packaged")]).toEqual(["computers-windows-packaged", false, false]);
     expect(["win-peer-probe", gate.includes("win-peer-probe"), lane.includes("win-peer-probe")]).toEqual(["win-peer-probe", false, false]);
+    expect(["transfer-speed", gate.includes("transfer-speed"), lane.includes("transfer-speed")]).toEqual(["transfer-speed", false, false]);
     expect(ci.jobs["lane-gate"]!.if).toContain("always()");
     expect(ci.jobs.gate!.if).toBe("always()");
   });

@@ -31,6 +31,7 @@ import { PairingService } from "../pairing";
 import { followRegistry, pipeWriter, type SidecarProcess, SidecarWire, sidecarEnv } from "../sidecar-wire";
 import { MossLinkTransport } from "../transport";
 import { startComputerNode } from "../../computers/node";
+import { phasesSeen } from "../../tree/transfer";
 import { hostOs } from "../../tree/names";
 
 const BIN = process.env.MOSS_LINK_BIN ?? join(import.meta.dir, "../../../../../native/link/target/release/moss-link");
@@ -645,17 +646,28 @@ describe.skipIf(!built || process.env.MOSS_TRANSFER_SPEED !== "1")("transfer_fil
     const rawPush = await withProbe(() => bigPush(link, data, SPEED_MIB, pushes, limit));
     const rawPull = await withProbe(() => bigPull(link, data, SPEED_MIB, limit));
     // B's file to A: the data flows B to A (the raw pull's direction); A's to B flows A to B (the raw push's).
+    // What the destination saw of each copy: the stream phase and the flush at its end (src/tree/transfer.ts `phasesSeen`).
+    const seenPhases: string[] = [];
+    phasesSeen.on = (p) => seenPhases.push(`stream ${ms(p.streamMs)} ms (${p.flushesDuring} flush(es) started meanwhile), final flush wait ${ms(p.flushMs)} ms`);
+    stops.push(() => { phasesSeen.on = undefined; });
     const toA = await withProbe(copy("home/Laptop/big.bin", "home/Studio/in.bin"));
     same(join(studio.home, "in.bin"), "home/Studio/in.bin");
     const toB = await withProbe(copy("home/Studio/big.bin", "home/Laptop/in.bin"));
     same(join(laptop.home, "in.bin"), "home/Laptop/in.bin");
     const idleMed = median(idle);
+    // Against the slower of the raw link (that direction) and the disk's write with flush: the rate the copy can reach at best.
+    const verdict = (r: { sec: number }, rawSec: number) => {
+      const best = Math.min(bytes / rawSec, bytes / diskWrite);
+      const share = bytes / r.sec / best;
+      return `${(share * 100).toFixed(0)}% of min(raw, disk write) ${rate(bytes, bytes / best)}: ${share >= 0.8 ? "meets 80%" : "below 80%"}`;
+    };
     const row = (name: string, r: { sec: number; during: number[] }, rawSec: number | undefined) =>
-      `${name} ${rate(bytes, r.sec)}${rawSec === undefined ? "" : ` (${((rawSec / r.sec) * 100).toFixed(0)}% of raw)`}, control message meanwhile: median ${ms(median(r.during))} ms, p95 ${ms(p95(r.during))} ms over ${r.during.length}, ${ms(median(r.during) - idleMed)} ms above idle`;
+      `${name} ${rate(bytes, r.sec)}${rawSec === undefined ? "" : ` (${((rawSec / r.sec) * 100).toFixed(0)}% of raw; ${verdict(r, rawSec)})`}, control message meanwhile: median ${ms(median(r.during))} ms, p95 ${ms(p95(r.during))} ms over ${r.during.length}, ${ms(median(r.during) - idleMed)} ms above idle`;
     console.log(
       `TRANSFER-SPEED ${process.platform}-${process.arch} [${speedLabel}] ${SPEED_MIB} MiB, idle control round trip median ${ms(idleMed)} ms: ` +
       `${row("raw stream A to B", rawPush, undefined)}; ${row("raw stream B to A", rawPull, undefined)}; ` +
       `${row("tree.copy, data A to B (tree.receive on B, tree.send from A)", toB, rawPush.sec)}; ${row("tree.copy, data B to A", toA, rawPull.sec)}; ` +
+      `destination's phases, B-to-A copy then A-to-B copy: ${seenPhases.join(" / ")}; ` +
       `the disk alone: write with flush ${rate(bytes, diskWrite)}, read and hash ${rate(bytes, diskRead)} (the limit when it is under the link's rate); ` +
       `each copied file's size and sha256 matched the source`,
     );
