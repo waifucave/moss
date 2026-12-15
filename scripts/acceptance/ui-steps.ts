@@ -2175,62 +2175,31 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
         }
         return "";
       };
-      // The panel is opened, and when its own marker has not drawn within a slice it is closed and opened again, as the main page
-      // above is pressed again until it draws, until the step's own deadline. Each retry says which case it was: (a) the press did
-      // not register (the button still reads unpressed), (b) it is pressed and the plugin's frame holds no panel marker, or
-      // (c) the panel's button is in neither the bar nor the Other-panels menu (the first time: the session tab is left for the
-      // Plugins page and come back to once, said as a FAULT line; the row fails if it is still not offered after that).
-      let openedAt = 0;
-      let pressed = false, remounted = false;
-      let pressMissed = 0, notDrawn = 0, notOffered = 0, unread = 0;
+      // One press after the switch must open the panel and draw its frame within the wait: no re-open, no remount. When it does
+      // not, the row fails with a line naming what was seen: (a) the press did not register (the button reads unpressed, or the open
+      // failed with the button present), (b) it is pressed and the plugin's frame holds no panel marker, or (c) the panel's button
+      // is in neither the bar nor the Other-panels menu.
+      let openError = "";
+      await openOwnPanel(cdp, PANEL_TITLE, 20_000).catch((e: unknown) => { openError = String((e as Error)?.message ?? e).replace(/\s+/g, " ").slice(0, 300); });
       const startedAt = Date.now();
-      const panelSab = await until("the panel's isolation reading", 90_000, async () => {
-        const seen = await panelAttr("sab");
-        if (seen !== "") return seen;
-        if (Date.now() - openedAt > scaled(15_000)) {
-          if (pressed) {
-            const state = await panelState(cdp);
-            if (/button: not found/.test(state)) {
-              // Not known to be gone: a panel in the Other-panels menu has no item to read while the menu is shut. Not closed (that
-              // would only wait out its limit); the open that follows decides whether it is offered.
-              unread++;
-              console.error(`acceptance: panel re-open ${pressMissed + notDrawn + notOffered + unread}: button not in the bar, pressed state unread: ${state}`);
-            } else {
-              const pressedOff = /pressed=false/.test(state);
-              if (pressedOff) pressMissed++; else notDrawn++;
-              console.error(`acceptance: panel re-open ${pressMissed + notDrawn + notOffered + unread}: ${pressedOff ? "(a) press not registered" : "(b) pressed, frame not drawn"}: ${state}`);
-              await closeOwnPanel(cdp, PANEL_TITLE, 10_000).catch(() => undefined);
-              await sleep(500);
-            }
-          }
-          pressed = false;
-          let openError = "";
-          await openOwnPanel(cdp, PANEL_TITLE, 20_000).catch((e: unknown) => { openError = String((e as Error)?.message ?? e).replace(/\s+/g, " ").slice(0, 300); });
-          if (openError === "") { pressed = true; openedAt = Date.now(); return undefined; }
-          const after = await panelState(cdp);
-          if (!/button: not found/.test(after)) {
-            // The open failed with the button present (a click that rejected, a centre never found): not the panel missing.
-            pressMissed++;
-            console.error(`acceptance: panel re-open ${pressMissed + notDrawn + notOffered + unread}: (a) press not registered: the open failed with the button present (${openError}): ${after}`);
-            openedAt = Date.now();
-            return undefined;
-          }
-          notOffered++;
-          const saw = `waited ${Math.round((Date.now() - startedAt) / 1000)} s since the session tab was shown; the open said ${openError}; ${after}; ${await frameChain(cdp)}`;
-          console.error(`acceptance: panel re-open ${pressMissed + notDrawn + notOffered + unread}: panel not offered: ${saw}`);
-          if (remounted) fail(`panel not offered: its button is in neither the bar nor the Other-panels menu, and the one remount (the Plugins page, then the coding session again) was done; ${saw}`);
-          console.error(`FAULT (routed to L3): panel not offered after the switch to a coding session; ${saw}`);
-          remounted = true;
-          await escape();
-          await clickIn("the sidebar's Plugins entry", SIDEBAR_ITEMS, "Plugins", 20_000);
-          await sleep(1_000);
-          await toCodingSession(cdp, codeId, (what, selector, text, ms) => clickIn(what, selector, text, ms));
-          openedAt = 0;
-        }
-        return undefined;
-      }, async () => `${await panelState(cdp)}; re-opened ${pressMissed} (a), ${notDrawn} (b), ${notOffered} (c, panel not offered) and ${unread} (button not in the bar, pressed state unread) time(s), remount ${remounted ? "done" : "not done"}; ${await frameChain(cdp)}`);
-      const counts = `(a press not registered: ${pressMissed}, b pressed but frame not drawn: ${notDrawn}, c panel not offered: ${notOffered}, button not in the bar with pressed state unread: ${unread}, remount ${remounted ? "done" : "not done"})`;
-      console.error(`acceptance: panel drew after ${pressMissed + notDrawn + notOffered + unread} re-opens ${counts}`);
+      const seen = async (): Promise<string> => {
+        const state = await panelState(cdp);
+        const waited = `after ${Math.round((Date.now() - startedAt) / 1000)} s`;
+        if (/button: not found/.test(state)) return `(c) panel not offered: its button is in neither the bar nor the Other-panels menu (the open said ${openError === "" ? "nothing" : openError}); ${waited}; ${state}; ${await frameChain(cdp)}`;
+        if (openError !== "" || /pressed=false/.test(state)) return `(a) press not registered: ${openError !== "" ? `the open failed with the button present (${openError})` : "the button still reads unpressed"}; ${waited}; ${state}`;
+        return `(b) pressed, frame not drawn: ${waited}; ${state}; ${await frameChain(cdp)}`;
+      };
+      if (openError !== "") fail(`one press after the switch to a coding session did not open the panel: ${await seen()}`);
+      let panelSab = "";
+      try {
+        panelSab = await until("the panel's isolation reading", 90_000, async () => {
+          const v = await panelAttr("sab");
+          return v !== "" ? v : undefined;
+        });
+      } catch {
+        fail(`one press after the switch to a coding session did not draw the panel's frame: ${await seen()}`);
+      }
+      console.error(`acceptance: panel drew after one press, ${Math.round((Date.now() - startedAt) / 1000)} s: ${await panelState(cdp)}`);
       const panelAtomics = await until("the panel's worker answer", 15_000, async () => ((await panelAttr("atomics")) !== "" ? await panelAttr("atomics") : undefined), async () => `the panel reads sab=${JSON.stringify(panelSab)}; ${await frameChain(cdp)}`);
       if (panelSab !== "function/isolated=true" || panelAtomics !== "atomics=42") fail(`the panel read sab=${JSON.stringify(panelSab)} atomics=${JSON.stringify(panelAtomics)}, not function/isolated=true and atomics=42 (client.isolated in its manifest). The frame chain from the core document down (each document's crossOriginIsolated, and each iframe in it with its allow): ${await frameChain(cdp)}`);
       await closeOwnPanel(cdp, PANEL_TITLE, 15_000).catch(() => undefined);
@@ -2250,7 +2219,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await clickIn("Take back on the video's grant", takeBack, undefined);
       await until("one grant fewer under Files it may open", 20_000, async () => ((await shownGrants()) === grantsBefore - 1 ? true : undefined), () => dumpFrames(cdp));
       const grantsSaid = `its Plugins page listed ${grantsBefore} grant(s) of the picked video under Files it may open (the real path, a token to the plugin) and Take back removed one (${grantsBefore - 1} left)`;
-      return `${id} (files) installed from its folder, OK'd on its card ${ok}; its page ran a WebAssembly module from its own folder (${wasm}) and a blob worker (${worker}); the open picker gave it ${opened} (a token, never a path); the media URL answered a range with ${range} and past the end ${past}; the <video> read ${video} from it; the layer is cross-origin isolated (${sab}); its panel beside a session read ${panelSab} and ${panelAtomics} (a blob worker wrote a SharedArrayBuffer with Atomics), after ${pressMissed + notDrawn + notOffered + unread} re-opens ${counts}; the folder picker gave it ${folder}; a dropped file gave it ${dropped}; the save picker gave it ${saved}; the core ${kept ? `kept the grants (plugin.grant.add answered); the host half read the file's size through files.stat and its real path through files.path on the token (${hostSaid})` : "keeps no grants yet (plugin.grant.add not served by this core): the host half's use of a token is not exercised (it said ${hostSaid})"}; ${grantsSaid}`;
+      return `${id} (files) installed from its folder, OK'd on its card ${ok}; its page ran a WebAssembly module from its own folder (${wasm}) and a blob worker (${worker}); the open picker gave it ${opened} (a token, never a path); the media URL answered a range with ${range} and past the end ${past}; the <video> read ${video} from it; the layer is cross-origin isolated (${sab}); its panel beside a session read ${panelSab} and ${panelAtomics} (a blob worker wrote a SharedArrayBuffer with Atomics), after one press; the folder picker gave it ${folder}; a dropped file gave it ${dropped}; the save picker gave it ${saved}; the core ${kept ? `kept the grants (plugin.grant.add answered); the host half read the file's size through files.stat and its real path through files.path on the token (${hostSaid})` : "keeps no grants yet (plugin.grant.add not served by this core): the host half's use of a token is not exercised (it said ${hostSaid})"}; ${grantsSaid}`;
     } finally {
       await rpc.request("plugin.remove", { id }).catch(() => undefined);
       rmSync(parent, { recursive: true, force: true });
