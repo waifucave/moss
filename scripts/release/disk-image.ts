@@ -6,6 +6,8 @@
 // Pure over a runner, so the commands are tested without a Mac: a runner takes a command and answers whether it worked and, if
 // not, one line of why (`<tool> exit <n>: <its first line of complaint>`).
 
+import { spawnSync } from "node:child_process";
+
 export type Runner = (cmd: string[]) => { ok: boolean; why: string };
 
 /** `diskutil image attach`: read-only, not browsable, at `mountpoint` (a folder that exists). */
@@ -41,4 +43,20 @@ export function detachDmg(mountpoint: string, run: Runner, options: { force?: bo
   const detached = options.force === true ? { ok: false, why: "" } : run(["hdiutil", "detach", mountpoint]);
   if (detached.ok) return detached;
   return run(["hdiutil", "detach", mountpoint, "-force"]);
+}
+
+/** The real runner: the command's own exit status and its first line of complaint. */
+export const spawnRunner: Runner = (cmd) => {
+  const r = spawnSync(cmd[0]!, cmd.slice(1), { encoding: "utf8" });
+  if (r.status === 0) return { ok: true, why: "" };
+  return { ok: false, why: `${cmd[0]} exit ${r.status ?? "none"}: ${((r.stderr || r.stdout || "").split("\n")[0] ?? "").trim()}` };
+};
+
+// For the shell scripts (scripts/try/verify.sh): `bun scripts/release/disk-image.ts attach <dmg> <mountpoint>` and `... detach <mountpoint>`.
+// Exit 0 when it worked; the reason on stderr when not.
+if (import.meta.main) {
+  const [verb, a, b] = process.argv.slice(2);
+  const r = verb === "attach" && a !== undefined && b !== undefined ? attachDmg(a, b, spawnRunner) : verb === "detach" && a !== undefined ? detachDmg(a, spawnRunner) : { ok: false, why: "usage: disk-image.ts attach <dmg> <mountpoint> | detach <mountpoint>" };
+  if (!r.ok) console.error(r.why);
+  process.exit(r.ok ? 0 : 1);
 }

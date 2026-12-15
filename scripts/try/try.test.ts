@@ -158,6 +158,52 @@ describe("scripts/try", () => {
     expect(run).toContain("the upgrade pair (");
   });
 
+  test("run.sh: the exit status is non-zero when any stage failed, and the summary names the stage", () => {
+    const run = read("run.sh");
+    // Every timed stage's exit status is kept, and each failure (but the previous try's older build at exit 1) is listed and sets the exit.
+    expect(run).toContain('TIMES+=("$name|$(( $(date +%s) - t0 ))|$rc")');
+    expect(run).toContain('FAILED+=("$n: exit $rc")');
+    expect(run).toContain('[ "$n" = "acceptance upgrade-old" ] && [ "$rc" = 1 ] && continue');
+    expect(run).toContain('echo "result: FAILED (exit 1); the stage(s) that set it:"');
+    expect(run.trimEnd().split("\n").pop()).toBe('[ ${#FAILED[@]} = 0 ] && [ "$PROMPT" = false ]');
+    expect(run).not.toContain('[ "$VERIFY" = 0 ]');
+    // The upgrade pair's own failure is a timed stage's, so it is among them.
+    expect(run).toContain('timed "upgrade pair (previous twin, kept or built, + two runs)" upgrade_pair');
+  });
+
+  // The summary's list and the exit status, run in bash on stand-in TIMES (the same lines as run.sh's, cut out of it).
+  test("run.sh: the failed-stage list reads each stage's exit status, and a clean list exits 0", () => {
+    const run = read("run.sh");
+    const block = /^FAILED=\(\)\n[\s\S]*?^\[ "\$LEFT" = 0 \] \|\| FAILED\+=\(.*\)$/m.exec(run)?.[0];
+    expect(block).toBeDefined();
+    const go = (times: string[], left: number) => spawnSync("bash", ["-c", `TIMES=(${times.map((t) => `'${t}'`).join(" ")}); LEFT=${left}\n${block}\nfor f in "\${FAILED[@]}"; do echo "$f"; done; [ \${#FAILED[@]} = 0 ]`], { encoding: "utf8" });
+    const ok = go(["real build (sign-only)|60|0", "acceptance run1|30|0", "acceptance upgrade-old|20|1"], 0);
+    expect([ok.status, ok.stdout.trim()]).toEqual([0, ""]);
+    const bad = go(["real build (sign-only)|60|0", "upgrade pair (previous twin, kept or built, + two runs)|20|1", "acceptance run2|5|1"], 0);
+    expect(bad.status).toBe(1);
+    expect(bad.stdout).toContain("upgrade pair (previous twin, kept or built, + two runs): exit 1");
+    expect(bad.stdout).toContain("acceptance run2: exit 1");
+    const left = go(["verify (static checks)|3|0"], 2);
+    expect([left.status, left.stdout]).toEqual([1, "Launch Services: 2 of the try's copies still registered\n"]);
+    expect(go(["acceptance upgrade-old|20|2"], 0).status).toBe(1);
+  });
+
+  test("run.sh: the twin pair is kept with its commit, unregistered, and the try that uses it deletes it", () => {
+    const run = read("run.sh");
+    expect(run).toContain('KEPTDIR="${KEEPTWIN:-$OUT/kept-twin}"');
+    expect(run).toContain('printf \'%s\\n\' "$want" > "$KEPTDIR/BUILD-COMMIT"');
+    expect(run).toMatch(/ditto "\$WORK\/twin\/MOSS Code\.app" "\$KEPTDIR\/MOSS Code\.app" && ditto "\$WORK\/twin\/MOSS\.app" "\$KEPTDIR\/MOSS\.app"/);
+    expect(run).toContain('unregister_under "$KEPTDIR"');
+    // The upgrade pair takes it, or builds as before and says why not; it is deleted after the pair, whatever the pair's result.
+    expect(run).toContain('scripts/pinned-bun scripts/try/kept-twin.ts "$KEPTTWIN" "$UPWANT" "$TEAM"');
+    expect(run).toContain("wasn't taken");
+    expect(run.indexOf("build-upgrade-old-twin.log")).toBeGreaterThan(run.indexOf("kept-twin.ts"));
+    expect(run).toContain('unregister_under "$KEPTTWIN"; rm -rf "$KEPTTWIN"');
+    expect(run.indexOf('rm -rf "$KEPTTWIN"')).toBeGreaterThan(run.indexOf('timed "upgrade pair'));
+    // The header says where, unregistered, deleted when.
+    for (const w of ["where:", "unregistered:", "deleted:"]) expect(run).toContain(`#     ${w}`);
+  });
+
   test("watch.sh: runs the packaged acceptance on a copy, stops on a keychain prompt, and unregisters the copy", () => {
     const w = read("watch.sh");
     expect(w).toContain("scripts/acceptance/run.ts --app \"$COPY\"");
@@ -177,7 +223,8 @@ describe("scripts/try", () => {
     expect(v).toContain("MOSS-SIGN-ONLY-BUILD");
     expect(v).toContain("xcrun stapler validate");
     expect(v).toContain("*/out/dist");
-    expect(v).toContain("hdiutil attach -nobrowse -readonly");
+    expect(v).toContain("scripts/release/disk-image.ts");
+    expect(v).not.toContain("hdiutil attach");
   });
 
   test("verify.sh: the deno in both signed apps is held to its publisher's team, by the CI check's own --packaged mode, and a refusal fails the verify", () => {
@@ -187,6 +234,35 @@ describe("scripts/try", () => {
   });
 
   // The engine copy's set has a folder entry with a space in its name ("MOSS Screen.app"): the lines the check reads are `<name><TAB><requirement>`.
+  test("verify.sh: the yt-dlp in both signed apps is held to MOSS's team, the hardened runtime and --verify --strict, and a refusal fails the verify", () => {
+    const v = read("verify.sh");
+    expect(v).toContain('scripts/release/helper-programs-check.ts --packaged-yt-dlp "$A" "$MA"');
+    expect(v).toMatch(/\[ "\$ydx" = 0 \] && note "yt-dlp: .*\|\| bad "yt-dlp: /);
+  });
+
+  // fuse_lines itself, run in bash on @electron/fuses' read output: a fuse its enum doesn't know prints "undefined", and gets its place's name.
+  test("verify.sh: every fuse line carries its name, the one the tool prints as undefined too", () => {
+    const v = read("verify.sh");
+    const fn = /^fuse_lines\(\) \{[\s\S]*?^\}$/m.exec(v)?.[0];
+    expect(fn).toBeDefined();
+    const names = ["RunAsNode", "EnableCookieEncryption", "EnableNodeOptionsEnvironmentVariable", "EnableNodeCliInspectArguments", "EnableEmbeddedAsarIntegrityValidation", "OnlyLoadAppFromAsar", "LoadBrowserProcessSpecificV8Snapshot", "GrantFileProtocolExtraPrivileges"];
+    const state = ["Disabled", "Enabled", "Disabled", "Disabled", "Enabled", "Enabled", "Disabled", "Disabled"];
+    const out = ["Analyzing app: MOSS Code.app", "Fuse Version: v1", ...names.map((n, i) => `  ${n} is ${state[i]}`), "  undefined is Enabled", "  undefined is Disabled"].join("\n");
+    const r = spawnSync("bash", ["-c", `${fn}\nfuse_lines "fuse: "`], { input: out, encoding: "utf8" });
+    expect(r.status).toBe(0);
+    const lines = r.stdout.trim().split("\n");
+    expect(lines.slice(0, 8)).toEqual(names.map((n, i) => `fuse: ${n} is ${state[i]}`));
+    expect(lines.slice(8)).toEqual(["fuse: WasmTrapHandlers is Enabled", "fuse: fuse #9 is Disabled"]);
+    expect(r.stdout).not.toContain("undefined");
+  });
+
+  test("verify.sh: the dmg is mounted and let go of through disk-image.ts (diskutil image, hdiutil as its fallback)", () => {
+    const v = read("verify.sh");
+    expect(v).toContain('DI() { "$W/scripts/pinned-bun" "$W/scripts/release/disk-image.ts" "$@" >/dev/null; }');
+    expect(v).toContain('DI attach "$MDMG" "$MM"');
+    expect(v).toContain('DI detach "$M"');
+  });
+
   test("verify.sh: the set's lines are tab-separated, so MOSS Screen.app is one name with its own requirement", () => {
     const v = read("verify.sh");
     const js = /^SET_LINES=\$\(cd "\$W" && scripts\/pinned-bun -e '([^']*)'\)$/m.exec(v)?.[1];
