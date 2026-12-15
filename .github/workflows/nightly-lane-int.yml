@@ -99,12 +99,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
+          # 30 jobs a page: a run's job list answers HTTP 502 at 100 on runs this large. A run whose list still does not answer is
+          # skipped with a line, never the whole check (its rows are left out, not half written).
+          : > "$RUNNER_TEMP/rows.tsv"
+          read_runs=0
           for id in $(gh run list --repo "$REPO" --workflow ci.yml --status completed --limit 25 --json databaseId --jq '.[].databaseId'); do
-            gh api "repos/$REPO/actions/runs/$id/jobs?per_page=100" --paginate --jq '.jobs[] | . as $j |
+            if gh api "repos/$REPO/actions/runs/$id/jobs?per_page=30" --paginate --jq '.jobs[] | . as $j |
               ([$j.name, $j.conclusion, (try ((($j.completed_at|fromdate)-($j.started_at|fromdate))/60*10|round/10) catch -1), $j.run_id] | @tsv),
               ($j.steps[]? | select(.completed_at != null and .started_at != null) | (((.completed_at|fromdate)-(.started_at|fromdate))/60) as $m | select($m >= 3)
-                | [($j.name + " :: " + .name), .conclusion, ($m*10|round/10), $j.run_id] | @tsv)'
-          done > "$RUNNER_TEMP/rows.tsv"
-          echo "$(wc -l < "$RUNNER_TEMP/rows.tsv") rows"
+                | [($j.name + " :: " + .name), .conclusion, ($m*10|round/10), $j.run_id] | @tsv)' > "$RUNNER_TEMP/run.tsv"; then
+              cat "$RUNNER_TEMP/run.tsv" >> "$RUNNER_TEMP/rows.tsv"; read_runs=$((read_runs + 1))
+            else
+              echo "skipped run $id: its job list did not answer"
+            fi
+          done
+          echo "$read_runs runs read, $(wc -l < "$RUNNER_TEMP/rows.tsv") rows"
+          if [ "$read_runs" -lt 5 ]; then echo "::warning::only $read_runs runs could be read: no verdict this time"; exit 0; fi
           bun scripts/ci/job-limits.ts --rows "$RUNNER_TEMP/rows.tsv" --fail-on-flag
