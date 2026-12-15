@@ -90,6 +90,7 @@ async function checkLayers(page, id) {
     probe.remove();
     const room = viewport.clientHeight - bar.getBoundingClientRect().height - 8;
     let straddled = 0;
+    let buttonsChecked = 0;
     const at0 = viewport.scrollTop;
     for (const unit of units) {
       const cs = getComputedStyle(unit);
@@ -107,6 +108,7 @@ async function checkLayers(page, id) {
       const buttons = [...unit.querySelectorAll('iframe[data-moss-sealed^="button:"]')];
       if (buttons.length === 0) failures.push("a waiting card has no sealed button to check");
       for (const b of buttons) {
+        buttonsChecked++;
         const r = b.getBoundingClientRect();
         const name = b.getAttribute("data-moss-sealed");
         if (r.top < box0.top - 1 || r.bottom > box0.bottom + 1) failures.push(`a ${name} button (${r.top.toFixed(1)}-${r.bottom.toFixed(1)}) is not inside its card's box (${box0.top.toFixed(1)}-${box0.bottom.toFixed(1)})`);
@@ -125,7 +127,7 @@ async function checkLayers(page, id) {
     }
     viewport.scrollTop = at0;
     await settle();
-    return { has: true, failures, units: units.length, straddled };
+    return { has: true, failures, units: units.length, straddled, buttonsChecked };
   }, id);
 }
 
@@ -385,7 +387,7 @@ for (const theme of ["light", "dark"]) {
       const layers = await checkLayers(page, id);
       if (layers.has) {
         for (const f of layers.failures) problems.push(`${theme}/${id}: ${f}`);
-        console.log(`  ${theme}/${id}: ${layers.units} pinned card(s) checked, ${layers.straddled} transcript line(s) pass under a card's faded edge`);
+        console.log(`  ${theme}/${id}: ${layers.units} pinned card(s) checked, ${layers.buttonsChecked} sealed button(s) checked inside their card's box and the view, ${layers.straddled} transcript line(s) pass under a card's faded edge`);
       }
       const edges = await checkEdgePixels(page, id);
       if (edges.has) {
