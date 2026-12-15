@@ -38,6 +38,7 @@ export interface PageHost {
 export function usePageHost({ model, setModel }: { model: T.PanelTabs; setModel: (f: (m: T.PanelTabs) => T.PanelTabs) => void; kind?: unknown }) {
   const [info, setInfo] = useState<Record<string, PageInfo>>({});
   const control = useRef<PageControl | null>(null);
+  const watchControl = useRef<PageControl | null>(null);
   const setModelRef = useRef(setModel);
   setModelRef.current = setModel;
   const last = useRef<string | undefined>(undefined);
@@ -59,12 +60,16 @@ export function usePageHost({ model, setModel }: { model: T.PanelTabs; setModel:
     onInfo,
     control,
   };
+  // While no browser tab draws the pages (none exists, or the panel is hidden), a hidden browser view only watches: it asks nothing of a page,
+  // and every page the session's browser holds, a bot's among them, joins the row as a tab (never fronted by this).
+  const watching: PageHost = { tab: undefined, page: undefined, taken: [], onPage: () => undefined, onList, onInfo, control: watchControl };
   return {
     info,
+    watchHost: watching,
     /** What the browser panel is given. */
     hostFor: (_usedLast: boolean): PageHost => host,
     /** Closes a page: its tab is closing. */
-    closePage: (page: string) => { void control.current?.close(page).catch(() => undefined); },
+    closePage: (page: string) => { void (control.current ?? watchControl.current)?.close(page).catch(() => undefined); },
   };
 }
 

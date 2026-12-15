@@ -67,9 +67,10 @@ export function ShortcutButton({ id, pressed, onPress }: { id: PanelViewId; pres
 /** The shortcuts a kind offers, of those something fills, in the bar's order. */
 export const offeredShortcuts = (kind: SessionKind, shortcuts: readonly PanelViewId[]): PanelViewId[] => SHORTCUTS.filter((id) => VIEWS_BY_KIND[kind].includes(id) && shortcuts.includes(id));
 
-export function PanelToggles({ kind, shortcuts, shown, onShortcut, onPanel }: PanelTogglesProps) {
+export function PanelToggles({ kind, shortcuts, shown, onShortcut, onPanel, column }: PanelTogglesProps) {
   return (
     <div className="cl-panel-toggles" data-kind={kind}>
+      {column !== undefined && <PanelToggleButton id="session" kind={kind} open={column.open ? ["session"] : []} onToggle={column.onToggle} />}
       {/* With the panel closed the shortcuts show in full; open, they sit in the panel's row (and fold into its + menu when it is narrow). */}
       {!shown && offeredShortcuts(kind, shortcuts).map((id) => <ShortcutButton key={id} id={id} pressed={false} onPress={onShortcut} />)}
       <button type="button" className="cl-panel-toggle" data-panel-button="" aria-pressed={shown} aria-label={S.panel} title={S.panelButton(shown)} onClick={onPanel}>

@@ -72,6 +72,38 @@ describe("opening", () => {
   });
 });
 
+describe("several terminals", () => {
+  test("each press of the options page's Terminal opens another terminal, the first plain and the rest numbered; the shortcut fronts the last one used", () => {
+    let s = openTab(EMPTY_TABS, "terminal");
+    s = openTab(s, "terminal", { fresh: true });
+    s = openTab(s, "terminal", { fresh: true });
+    expect(ids(s)[0]).toBe("terminal");
+    expect(new Set(ids(s)).size).toBe(3);
+    expect(s.tabs.every((t) => t.kind === "terminal")).toBe(true);
+    const first = s.tabs[0]!.id;
+    s = openTab(openTab(front(s, first), "files"), "terminal");
+    // Files is in front: the shortcut brings back the terminal that was in front last.
+    expect(frontTab(s)?.id).toBe(first);
+    s = openTab(s, "files");
+    expect(s.tabs).toHaveLength(4);
+  });
+
+  test("closing the plain one leaves the others; opening again takes the plain id back", () => {
+    let s = openTab(openTab(EMPTY_TABS, "terminal"), "terminal", { fresh: true });
+    s = closeTab(s, "terminal");
+    expect(ids(s)).toHaveLength(1);
+    s = openTab(s, "terminal", { fresh: true });
+    expect(ids(s)).toContain("terminal");
+  });
+
+  test("the last used terminal survives a kept value", () => {
+    let s = openTab(openTab(EMPTY_TABS, "terminal"), "terminal", { fresh: true });
+    s = front(s, "terminal");
+    expect(sanitize(JSON.parse(JSON.stringify(s)))).toEqual(s);
+    expect(sanitize(JSON.parse(JSON.stringify(s))).last?.terminal).toBe("terminal");
+  });
+});
+
 describe("closing", () => {
   const three = () => openTab(openTab(openTab(EMPTY_TABS, "terminal"), "diff"), "files");
 
