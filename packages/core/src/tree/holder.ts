@@ -73,6 +73,24 @@ const VERDICT_REUSE_MAX = 256;
  *  the fence gave it, and the settings it was given under. */
 interface KeptVerdict { id: string; at: number; settings: string }
 
+/** How long a peer's read keeps its file open for the next piece of a large read (ms after its last use; the same bound
+ *  as a live folder's attributes, `MOUNT_CACHE.attrTtlMs`), and the most files kept open for one computer. */
+const KEEP_OPEN_MS = 1000;
+const KEEP_OPEN_MAX = 64;
+
+/** A file a `read` opened and left open for the next piece (`#takeKept`, `#putKept`): the real path it was opened at and
+ *  its identity (`dev:ino`, from the opened handle). Only the walk and the open are reused, never a decision. */
+interface KeptOpen {
+  key: string;
+  device: string;
+  fh: fsp.FileHandle;
+  real: string;
+  root: string;
+  id: string;
+  gen: number;
+  timer?: ReturnType<typeof setTimeout>;
+}
+
 /** Measured only: the classes of a call that found no kept verdict to reuse (`#missWhy`). */
 const MISS_CLASSES = ["missFirst", "missExpired", "missSettings", "missAt", "missElse", "missFence", "missFull"] as const;
 /** Measured only: for a miss a holder call's clear caused, which call and which caller kind (and `Self`: the same device
@@ -211,6 +229,8 @@ export interface LocalHolderOptions {
    *  phase. Absent, the phases are measured only under the mount trace seam (`MOSS_TEST_MOUNT_TRACE=1` in a test
    *  build), which logs them as one line each; otherwise not at all. */
   phases?: (p: HolderPhases) => void;
+  /** Tests only: how long a peer's read leaves its file open after its last use (ms); default `KEEP_OPEN_MS`. */
+  keepOpenMs?: number;
 }
 
 /** Where one holder call's time went (ms), phase by phase in the order they ran; sizes and times only, never a path. */
@@ -351,7 +371,76 @@ export class LocalHolder implements Holder {
     // A change the fence tells of (its development folders, the plugin registry's records, a bot's workshop) ends every
     // kept verdict at once.
     // Not stopped: one holder lives as long as its engine and its fence.
-    opts.fence?.watch?.(() => { this.#fenceGen++; this.#keptEnded("fence"); this.#verdicts.clear(); });
+    opts.fence?.watch?.(() => { this.#fenceGen++; this.#keptEnded("fence"); this.#verdicts.clear(); this.closeKept(); });
+  }
+
+  /** The files left open for the next piece of a read (`#putKept`), by key; the oldest first. */
+  readonly #opens = new Map<string, KeptOpen>();
+  /** Counts every kept file's end (a change, a closing): an open in use when it moves on is closed, not kept. */
+  #keepGen = 0;
+  /** Reads (not `noFollow`) of a peer that opened a file, and those that reused a kept one; for a test and the trace. */
+  readonly readOpens = { opened: 0, reused: 0 };
+
+  /** Closes the files kept open: `device`'s, or every one. A name changed, a link down, the fence's change signal, the
+   *  engine's stop. */
+  closeKept(device?: string): void {
+    if (device === undefined) this.#keepGen++;
+    for (const [k, e] of this.#opens) {
+      if (device !== undefined && e.device !== device) continue;
+      this.#opens.delete(k);
+      this.#endKept(e);
+    }
+  }
+
+  #endKept(e: KeptOpen): void {
+    if (e.timer !== undefined) clearTimeout(e.timer);
+    void e.fh.close().catch(() => {});
+  }
+
+  /** The key a read's open is kept under: the asking computer and session, the grant and the path as asked; undefined for
+   *  a caller whose reads are never kept (anyone but a peer) and for a read that doesn't follow links. */
+  #keepKey(path: string, call: HolderCall & { noFollow?: boolean }): string | undefined {
+    const as = call.as;
+    if (call.noFollow || as.kind !== "peer" || typeof as.device !== "string" || typeof as.sessionId !== "string") return undefined;
+    return JSON.stringify([as.device, as.sessionId, call.grant ?? null, path]);
+  }
+
+  /** The kept open for `key`, taken out of the map (one read at a time uses a file) when the path still names the file
+   *  that was opened (the same `dev:ino` as the handle's, the handle keeping that number from being given to another
+   *  file); else it is closed and the read opens as always. */
+  async #takeKept(key: string, call: HolderCall): Promise<KeptOpen | undefined> {
+    const e = this.#opens.get(key);
+    if (e === undefined) return undefined;
+    this.#opens.delete(key);
+    if (e.timer !== undefined) clearTimeout(e.timer);
+    try {
+      const now = await fsp.lstat(e.real, { bigint: true });
+      if (now.isFile() && !(now.nlink > 1n && call.as.kind !== "user" && call.as.kind !== "core") && `${now.dev}:${now.ino}` === e.id) return e;
+    } catch { /* gone: opened again below */ }
+    void e.fh.close().catch(() => {});
+    return undefined;
+  }
+
+  /** Leaves a read's file open for the next piece, unless a change ended the kept files while it was in use; false: the
+   *  caller closes it. At most `KEEP_OPEN_MAX` for one computer: its oldest is closed first. */
+  #putKept(e: KeptOpen): boolean {
+    if (e.gen !== this.#keepGen || this.#opens.has(e.key)) return false;
+    let mine = 0;
+    for (const o of this.#opens.values()) if (o.device === e.device) mine++;
+    if (mine >= KEEP_OPEN_MAX) {
+      for (const [k, o] of this.#opens) {
+        if (o.device !== e.device) continue;
+        this.#opens.delete(k);
+        this.#endKept(o);
+        break;
+      }
+    }
+    e.timer = setTimeout(() => {
+      if (this.#opens.get(e.key) === e) { this.#opens.delete(e.key); this.#endKept(e); }
+    }, this.#o.keepOpenMs ?? KEEP_OPEN_MS);
+    e.timer.unref?.();
+    this.#opens.set(e.key, e);
+    return true;
   }
 
   /** The fence verdicts kept for runs of writes and reads (`#keptVerdict`), by `#reuseKey`. */
@@ -517,23 +606,57 @@ export class LocalHolder implements Holder {
   async #read(path: string, call: HolderCall & { encoding?: "utf8" | "base64"; offset?: number; length?: number; noFollow?: boolean }, laps: Laps | undefined): Promise<TreeData> {
     this.#caller(call);
     let fh: fsp.FileHandle;
+    // A peer's read leaves its file open for the next piece of a large read (`#takeKept`); see `KEEP_OPEN_MS`.
+    const keepKey = this.#keepKey(path, call);
+    const gen = this.#keepGen;
+    const seen: Opened = {};
+    let keepRoot: string | undefined;
+    let reused = false;
     if (call.noFollow) {
       if (call.as.kind === "session") await this.#sessionRead(call, [(await this.#walkNoFollow(path, call, "stat")).real]);
       fh = await this.#openNoFollow(path, call);
       laps?.lap("walkAndOpen");
     } else {
-      const r = await this.#resolve(path, call, { follow: true });
-      laps?.lap("resolve");
-      const v = this.#fenceOrKept("read", r, call, laps, path);
-      laps?.lap("fence");
-      await this.#sessionRead(call, [r.real]);
-      laps?.lap("session");
-      if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
-      // A read is never judged (no card): only a session's own check may have awaited between.
-      const seen: Opened = {};
-      fh = await this.#openChecked(r, FS.O_RDONLY, call, "read", path, laps, call.as.kind !== "session" ? r.real : undefined, seen);
-      await this.#confirmVerdict(v, "read", r, call, seen, fh);
-      laps?.lap("open");
+      const k = keepKey === undefined ? undefined : await this.#takeKept(keepKey, call);
+      if (k !== undefined) {
+        // The walk and the open are skipped; the fence (the person's read rules, the level) and the session's check run
+        // as for any read, on the real path the file was opened at.
+        fh = k.fh;
+        reused = true;
+        keepRoot = k.root;
+        try {
+          const r: Resolved = { real: k.real, root: k.root, exists: true };
+          const v = this.#fenceOrKept("read", r, call, laps, path);
+          laps?.lap("fence");
+          await this.#sessionRead(call, [r.real]);
+          laps?.lap("session");
+          seen.real = k.real;
+          seen.id = k.id;
+          await this.#confirmVerdict(v, "read", r, call, seen, fh);
+          laps?.lap("open");
+        } catch (e) {
+          await fh.close().catch(() => {});
+          throw e;
+        }
+      } else {
+        const r = await this.#resolve(path, call, { follow: true });
+        laps?.lap("resolve");
+        const v = this.#fenceOrKept("read", r, call, laps, path);
+        laps?.lap("fence");
+        await this.#sessionRead(call, [r.real]);
+        laps?.lap("session");
+        if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
+        // A read is never judged (no card): only a session's own check may have awaited between.
+        keepRoot = r.root;
+        fh = await this.#openChecked(r, FS.O_RDONLY, call, "read", path, laps, call.as.kind !== "session" ? r.real : undefined, seen);
+        await this.#confirmVerdict(v, "read", r, call, seen, fh);
+        laps?.lap("open");
+      }
+      if (keepKey !== undefined) {
+        this.readOpens[reused ? "reused" : "opened"]++;
+        laps?.phases.push(["reused", reused ? 1 : 0]);
+        if (mountTraceOn) mountTrace(`split holderReadOpens: reused ${reused ? 1 : 0}`);
+      }
     }
     let got = 0;
     let answered = false;
@@ -569,7 +692,10 @@ export class LocalHolder implements Holder {
       answered = true;
       return out;
     } finally {
-      await fh.close();
+      // Left open for the next piece when it was a whole, answered read of a regular file by a peer.
+      const keep = answered && keepKey !== undefined && keepRoot !== undefined && seen.real !== undefined && seen.id !== undefined
+        && this.#putKept({ key: keepKey, device: (call.as as { device: string }).device, fh, real: seen.real, root: keepRoot, id: seen.id, gen });
+      if (!keep) await fh.close();
       if (laps !== undefined && answered) {
         laps.lap("close");
         this.#phasesOf(laps.done("read", got));
@@ -1651,6 +1777,7 @@ export class LocalHolder implements Holder {
       this.#keptEnded(`${op} by a ${as.kind}`, paths, { op, kind: as.kind, device: as.device, session: as.sessionId });
     }
     this.#verdicts.clear();
+    this.closeKept();
   }
 
   /** Measured only: every kept verdict about to be cleared remembers what ended it (a holder call by a caller kind, with

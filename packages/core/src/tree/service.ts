@@ -361,6 +361,7 @@ export class TreeService {
       if (view.up) return;
       // A link that goes down takes its mounts' write grants with it.
       h.mountGrants.dropDevice(view.peer);
+      h.closeKept(view.peer);
       for (const [id, w] of this.#watches) {
         if (w.device !== view.peer) continue;
         w.stop();
@@ -379,6 +380,7 @@ export class TreeService {
     for (const r of this.#running.values()) r.abort.abort();
     for (const w of this.#watches.values()) w.stop();
     this.#watches.clear();
+    this.#o.holder.closeKept();
   }
 
   async #run(p: z.infer<(typeof TREE_PEER_PARAMS)["tool.run"]>, call: HolderCall, from: string): Promise<{ output: unknown; isError: boolean }> {
