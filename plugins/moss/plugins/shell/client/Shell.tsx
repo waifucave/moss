@@ -10,6 +10,7 @@
 // the window starts on the newest code session, or on `new` when there is none. Panels by tab (the owner's item 90): a
 // session has its column, the terminal, the changes, the files and the browser.
 import { fieldText } from "./local";
+import { panelIconUrl } from "./own-bar";
 import type { EntryProps, SessionKind, SessionView } from "@waifucave/moss-plugin-sdk";
 import { Spot, useApprovals, useCore, useKept, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
