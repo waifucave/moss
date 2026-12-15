@@ -122,6 +122,17 @@ describe("the main computer (§6.4, the lease faked until H-M2)", () => {
     expect(isContractError(err) && err.code).toBe("bot_asleep");
   });
 
+  test("when no computer runs the bot (this one is the main but has not started it), the message is refused in plain words, not with a code", async () => {
+    const clock = new FakeClock();
+    const authority = new FakeLeaseAuthority({ clock, main: "devlaptop000000000" });
+    const main = new LeaseMainComputer({ lease: authority.lease("devlaptop000000000"), self: "Laptop", computerOf: (d) => (d === "devlaptop000000000" ? "Laptop" : undefined) });
+    const laptop = await boot({ home: tempDir(), plugins: await alpha(), clock, computer: "Laptop", main });
+    const err = await thrown(laptop.bots.sendUserTo("alpha", { text: "hi", device: "devlaptop000000000", sentAt: clock.now(), clientMessageId: "h" }, msg("hi", "h")));
+    expect(isContractError(err) && err.code).toBe("not_main");
+    expect(String((err as Error).message)).toContain("No computer is running alpha right now");
+    expect(String((err as Error).message)).not.toContain("-32018");
+  });
+
   test("a takeover: the old runner stops what it runs; the new one runs what waits and seeds memory", async () => {
     const { clock, authority, leases, studio, laptop } = await twoComputers({ holder: "Studio" });
     // Laptop never ran Alpha: its memory isn't written there.

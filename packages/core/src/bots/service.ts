@@ -618,6 +618,9 @@ export class BotService {
   async sendUserTo(id: string, input: Omit<UserInput, "from">, message: UserMessageInput): Promise<{ seq: number }> {
     const live = this.#must(id);
     const runner = this.#remoteRunner();
+    // No computer runs the bots at this moment (this one is the main but has not started them yet, or the main is not known): said in words
+    // that tell the person what to do, never a refusal naming a code.
+    if (runner === undefined && !this.#o.gate.main.runsHere()) throw new ContractError("not_main", `No computer is running ${id} right now: this one is starting it, or the main computer is off. Try again in a moment, or open MOSS on the main computer; to run it here, choose this computer as the main one.`);
     if (runner === undefined) return this.#o.host.sendUser(live.mainSession, input);
     if (!this.#o.relay) throw new ContractError("bot_asleep", `can't reach ${runner}, the computer running ${id}; the draft is kept`);
     return this.#o.relay.sendUser(runner, live.mainSession, { message: { ...message, sentAt: input.sentAt }, device: input.device, sentAt: input.sentAt });

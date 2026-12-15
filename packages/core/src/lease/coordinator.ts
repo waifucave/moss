@@ -35,6 +35,10 @@ import { MainLease } from "./lease";
 import type { MainChoice } from "./main-choice";
 
 /** The link's own messages for the lease (they never leave the link; not protocol methods). */
+/** With no handshake to ask, how long after its start the main computer waits for a linked computer's later claim before it starts the bots (a computer
+ *  that cannot be reached in that time does not hold it back). */
+export const NO_SCOPE_GRACE_MS = 6_000;
+
 export const LEASE_LINK = {
   /** request `{scope?}` → `{ready}`: can the receiver take the lease now (it reaches the handshake, and it is on the
    *  asker's lease record, `scope`; an older asker names none)? */
@@ -87,6 +91,8 @@ export interface LeaseCoordinatorOptions {
   reachTimeoutMs?: number;
   /** How soon to try again after the handshake didn't answer. */
   retryMs?: number;
+  /** With no handshake: how long after its start the main computer waits for a linked computer's later claim (`NO_SCOPE_GRACE_MS` by default). */
+  noScopeGraceMs?: number;
   log?(line: string): void;
 }
 
@@ -120,6 +126,9 @@ export class LeaseCoordinator {
   #notVoterUntil = Number.NEGATIVE_INFINITY;
   #handBackHook: (() => Promise<void>) | undefined;
   #handBackTriedAt = Number.NEGATIVE_INFINITY;
+  /** When this coordinator started (monotonic): a computer that is the main by the person's choice, with no handshake, waits this long for its linked
+   *  computers' claims before it starts the bots by itself (`NO_SCOPE_GRACE_MS`). */
+  #startedAt = Number.NEGATIVE_INFINITY;
   /** After a hand-over (a quit or a sleep): don't take the lease back until a wake, or until no one took it. */
   #yieldedAt: number | undefined;
   /** The holder and epoch the main last asked to hand back, so it asks once each. */
@@ -202,6 +211,7 @@ export class LeaseCoordinator {
 
   /** Starts the loop; reads the record first. */
   start(): void {
+    this.#startedAt = this.#o.clock.monotonic();
     this.#kick();
   }
 
@@ -433,6 +443,39 @@ export class LeaseCoordinator {
     return this.#o.retryMs ?? 2_000;
   }
 
+  /** One pass with no handshake to ask (no account, no account-less pair record): a lone computer is the main by itself. Beside other paired
+   *  computers, the one the person chose (or the automatic one, `choice.current()`) starts the bots by itself, so a restart, an update or a
+   *  reboot of the main computer needs nothing pressed. It waits `NO_SCOPE_GRACE_MS` after it started so a linked computer's later claim
+   *  (the person made that one the main while this was down: a newer `at`, `choice.acceptClaim`) arrives first, and then it keeps the bots;
+   *  a computer that can't be reached in that time doesn't hold this one back, and if the two disagree later the newer choice wins (the
+   *  claim moves `choice.current()`, and this computer lets go below). Nothing is stored beyond `<home>/lease/main.json`, which the choice already keeps. */
+  async #stepWithoutScope(): Promise<number> {
+    const lease = this.lease;
+    const others = this.#otherComputers();
+    const readEvery = this.#o.readEveryMs ?? 15_000;
+    if (!lease.holds()) {
+      if (others.length === 0) await lease.acquire({ byUser: true }).catch(() => undefined);
+      else if (this.choice.current() === this.#o.self) {
+        const grace = this.#o.noScopeGraceMs ?? NO_SCOPE_GRACE_MS;
+        const waited = this.#o.clock.monotonic() - this.#startedAt;
+        if (waited < grace) return Math.min(readEvery, grace - waited + 50);
+        this.#log("no handshake to ask, and this computer is the main: it starts the bots by itself");
+        await lease.acquire({ byUser: true }).catch(() => undefined);
+      }
+    } else if (others.length > 0 && this.choice.chosen() && this.choice.current() !== this.#o.self && !this.#handingBack) {
+      // Another computer's later choice (its claim reached this one): it keeps the bots, this one lets go.
+      this.#log(`${this.choice.current()} was made the main later: this computer lets the bots go to it`);
+      this.lease.setHandingOver(true);
+      try {
+        if (this.#handBackHook) await this.#handBackHook();
+        else await lease.release();
+      } catch (err) {
+        this.#log(`letting the bots go failed: ${err instanceof Error ? err.message : String(err)}`);
+      } finally { this.lease.setHandingOver(false); }
+    }
+    return readEvery;
+  }
+
   /** One pass; how long until the next. */
   async #step(): Promise<number> {
     const mono = this.#o.clock.monotonic();
@@ -440,10 +483,7 @@ export class LeaseCoordinator {
     if (this.#closed) return this.#renewEvery;
 
     // With no handshake to ask: a lone computer is the main by itself, the user's own takeover (lease.ts).
-    if (!this.#hasScope()) {
-      if (!lease.holds() && this.#otherComputers().length === 0) await lease.acquire({ byUser: true }).catch(() => undefined);
-      return this.#o.readEveryMs ?? 15_000;
-    }
+    if (!this.#hasScope()) return this.#stepWithoutScope();
 
     if (lease.holds()) {
       if (mono - this.#lastRenew >= this.#renewEvery || !lease.canAct()) {

@@ -1,0 +1,117 @@
+// The main computer when there is no handshake to ask (no account and no account-less pair record) and the computers are paired: after a plain
+// restart of the computer that ran the bots, it starts them again by itself, a computer the person made the main later keeps them, and a
+// computer that cannot be reached holds nothing back. What it remembers is `<home>/lease/main.json`, which the person's choice already keeps.
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { SystemClock } from "../../clock/system-clock";
+import { makeLinkCluster } from "../../links/testing";
+import { startMainComputer, type MainComputerHandle } from "../main";
+
+const clock = new SystemClock();
+let stops: (() => unknown)[] = [];
+afterEach(async () => {
+  for (const s of stops.reverse()) await s();
+  stops = [];
+});
+
+const TIMINGS = { ttlMs: 900, marginMs: 150, ttlSec: 0.9, renewEveryMs: 250, readEveryMs: 250, takeoverDelayMs: 300, nudgeWaitMs: 200, reachTimeoutMs: 300, retryMs: 100, noScopeGraceMs: 500 };
+
+async function waitFor(cond: () => boolean, ms = 6_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error("timed out");
+    await Bun.sleep(20);
+  }
+}
+
+/** Two paired computers with no lease record to ask; each can be started again on its own home (a restart). */
+async function pair() {
+  const c = await makeLinkCluster(["Alpha", "Beta"], { clock, transport: { failFastMs: 300, dialTimeoutMs: 500 } });
+  stops.push(() => c.close());
+  const homes = { Alpha: mkdtempSync(join(tmpdir(), "moss-nh-")), Beta: mkdtempSync(join(tmpdir(), "moss-nh-")) };
+  const live = new Map<string, MainComputerHandle>();
+  const start = (name: "Alpha" | "Beta"): MainComputerHandle => {
+    const device = c.devices.get(name)!;
+    const mc = startMainComputer({
+      home: homes[name], self: device.id, registry: device.registry, transport: device.transport, clock, scope: () => undefined,
+      monotonic: () => performance.now(), watchSleep: false, timings: TIMINGS,
+    });
+    live.set(name, mc);
+    return mc;
+  };
+  const stop = (name: string) => { live.get(name)?.close(); live.delete(name); };
+  stops.push(() => { for (const m of live.values()) m.close(); });
+  const id = (n: string) => c.devices.get(n)!.id;
+  const cut = (n: string, on: boolean) => { const k = c.devices.get(n)!.key.publicKey; if (on) c.net.partition(k); else c.net.heal(k); };
+  /** What Beta's coordinator sends a computer whose link comes up (a restart makes a new link; the in-memory wire here keeps its link, so the same message is sent by hand). */
+  const claim = async (from: "Alpha" | "Beta", to: "Alpha" | "Beta") => {
+    const at = live.get(from)!.choice.record()!.at;
+    await (await c.devices.get(from)!.transport.connect(id(to))).notify("link.lease.main", { at });
+  };
+  return { c, start, stop, id, cut, claim, live, holds: (n: string) => live.get(n)?.lease.canAct() === true };
+}
+
+describe("a paired pair with no handshake service", () => {
+  test("the main computer restarts, the other untouched: it is the main again with nothing pressed", async () => {
+    const w = await pair();
+    w.start("Alpha"); w.start("Beta");
+    await w.live.get("Alpha")!.coordinator.chooseSelf();
+    await waitFor(() => w.holds("Alpha"));
+    w.stop("Alpha");
+    w.start("Alpha");
+    expect(w.live.get("Alpha")!.choice.current()).toBe(w.id("Alpha"));
+    await waitFor(() => w.holds("Alpha"));
+    expect(w.holds("Beta")).toBe(false);
+  }, 20_000);
+
+  test("the other computer was made the main while this one was down: it keeps the bots when this one comes back", async () => {
+    const w = await pair();
+    w.start("Alpha"); w.start("Beta");
+    await w.live.get("Alpha")!.coordinator.chooseSelf();
+    await waitFor(() => w.holds("Alpha"));
+    w.stop("Alpha");
+    w.cut("Alpha", true);
+    await Bun.sleep(20);
+    await w.live.get("Beta")!.coordinator.chooseSelf();
+    await waitFor(() => w.holds("Beta"));
+    w.start("Alpha");
+    // Back on the wire inside the wait for claims: Beta's later claim arrives before Alpha would start by itself.
+    w.cut("Alpha", false);
+    await Bun.sleep(100);
+    await w.claim("Beta", "Alpha");
+        await Bun.sleep(1_800);
+    expect({ alpha: w.holds("Alpha"), beta: w.holds("Beta"), main: w.live.get("Alpha")!.choice.current() === w.id("Beta") }).toEqual({ alpha: false, beta: true, main: true });
+  }, 20_000);
+
+  test("the main restarts while the other computer cannot be reached: it starts the bots anyway; the other one, back with an older state, leaves them there", async () => {
+    const w = await pair();
+    w.start("Alpha"); w.start("Beta");
+    await w.live.get("Alpha")!.coordinator.chooseSelf();
+    await waitFor(() => w.holds("Alpha"));
+    w.cut("Beta", true);
+    w.stop("Alpha");
+    w.start("Alpha");
+    await waitFor(() => w.holds("Alpha"));
+    w.cut("Beta", false);
+    await Bun.sleep(1_500);
+    expect({ alpha: w.holds("Alpha"), main: w.live.get("Beta")!.choice.current() === w.id("Alpha") }).toEqual({ alpha: true, main: true });
+  }, 20_000);
+
+  test("the person's newer choice of the other computer wins over the restarted main", async () => {
+    const w = await pair();
+    w.start("Alpha"); w.start("Beta");
+    await w.live.get("Alpha")!.coordinator.chooseSelf();
+    await waitFor(() => w.holds("Alpha"));
+    w.cut("Beta", true);
+    w.stop("Alpha");
+    w.start("Alpha");
+    await waitFor(() => w.holds("Alpha"));
+    await Bun.sleep(20);
+    await w.live.get("Beta")!.coordinator.chooseSelf();
+    w.cut("Beta", false);
+    await w.claim("Beta", "Alpha");
+    await waitFor(() => !w.holds("Alpha") && w.holds("Beta"), 10_000);
+  }, 20_000);
+});
