@@ -115,7 +115,7 @@ describe("the panel's look", () => {
   test("an accent is flagged from 4 percent", () => { expect(ACCENT_FLAG).toBe(0.04); });
   test("the measures table carries the theme, the accent and the facts, and flags a panel that does not follow", () => {
     const md = measuresMarkdown([{ key: "vector", panel: "Vector", plugin: "creative", os: "linux", status: "opened", reason: "", firstMs: 1, firstIncludes: "x", warmMs: 2, network: "no", networkWhat: "", asked: "no", askedWhat: "", theme: { light: 0.2, dark: 0.18, follows: false }, accent: { light: 0.1, dark: 0.0 }, facts: ["26 photos"] }]);
-    expect(md).toContain("0.20 / 0.18 | NO: light is not clearly lighter than dark | 10.0% / 0.0% ACCENT | 26 photos |");
+    expect(md).toContain("0.20 / 0.18 | NO: light is not clearly lighter than dark; DARK IN LIGHT | 10.0% / 0.0% ACCENT | 26 photos |");
   });
 });
 
