@@ -94,3 +94,8 @@
 .spm-menu__on { margin-left: auto; color: var(--moss-color-text-muted); font-size: 12px; }
 .spm-menu__rule { height: 1px; margin: 4px 2px; background: var(--moss-color-hairline-raised); }
 .spm-area--full { top: 45px; }
+.spm2-side { display: inline-flex; flex: none; width: 16px; height: 16px; color: var(--moss-color-text-secondary); }
+.spm-btabs[data-two] .spm-btab { flex-basis: 156px; }
+.spm-btabs[data-two] .spm-btab[data-active] { min-width: 120px; }
+.spm-drop--flush { top: 0; background: var(--moss-color-raised); }
+.spm-ghost { top: 90px; }

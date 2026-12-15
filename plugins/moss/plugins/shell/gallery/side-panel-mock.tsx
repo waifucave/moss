@@ -217,10 +217,12 @@ const SESSIONS4 = [...SESSIONS3, "Release 1.4 notes"];
 /** Which side a showing tab belongs to: a square with the left or the right half filled, next to the tab's title. */
 function SideGlyph({ side }: { side: "left" | "right" }) {
   return (
-    <svg className="spm2-side" width="14" height="14" viewBox="0 0 14 14" aria-label={side === "left" ? "Shown in the left panel" : "Shown in the right panel"} role="img">
-      <rect x="1.5" y="1.5" width="11" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="1.3" />
-      <rect x={side === "left" ? 2.2 : 7} y="2.2" width="4.8" height="9.6" fill="currentColor" rx={1} />
-    </svg>
+    <span className="spm2-side" role="img" aria-label={side === "left" ? "Shown in the left panel" : "Shown in the right panel"}>
+      <svg width="16" height="16" viewBox="0 0 14 14" aria-hidden="true" style={{ display: "block" }}>
+        <rect x="1.5" y="1.5" width="11" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="1.3" />
+        <rect x={side === "left" ? 2.2 : 7} y="2.2" width="4.8" height="9.6" fill="currentColor" rx={1} />
+      </svg>
+    </span>
   );
 }
 
@@ -239,7 +241,7 @@ function TopBar({ width, areaW, sessions, tabs, showing, crowded, collapse, menu
         {sessions.map((x, i) => <span key={x} className="spm-stab" data-current={i === 0 || undefined}>{x}</span>)}
       </div>
       <div className="spm-top__right" style={{ width: areaW }}>
-        <div className="spm-btabs" role="tablist" aria-label="Panel tabs" data-crowded={crowded || undefined}>
+        <div className="spm-btabs" role="tablist" aria-label="Panel tabs" data-crowded={crowded || undefined} data-two={two || undefined}>
           {tabs.map((t) => {
             const side = showing[t.id];
             return (
@@ -316,7 +318,7 @@ export const sidePanelBarStories: Story[] = [
   { id: "shell/side-panel-bar-two-1440", title: "Panel tabs in the top bar: two panels, who is where (1440 × 900)", notes: `${BAR_NOTE} Two panels show two tabs. The tab that shows in a panel carries a small square with the left or the right half filled, so it is plain which side it is on: Terminal is the left panel, Browser the right. Both shortcuts of those kinds are pressed. Tabs that are not showing stay plain.`, width: 1440, height: 900, render: () => two(1440, 900) },
   { id: "shell/side-panel-bar-drag-1440", title: "Panel tabs in the top bar: a tab dragged down (1440 × 900)", notes: `${BAR_NOTE} The Browser tab is pulled down out of the bar (its place dimmed); the overlay over the right half of the panel says a second panel would open there.`, width: 1440, height: 900, render: () => {
     const a = 560; const tabs = [T.t2!, T.t4!, T.t1!];
-    return <Frame2 width={1440} height={900} areaW={a} bar={{ width: 1440, areaW: a, sessions: SESSIONS3, tabs, showing: { t2: "left" }, dragging: "t1" }} panels={<Panel kindOf="terminal" />} extra={<><div className="spm-drop" aria-hidden="true"><Columns2 size={22} strokeWidth={1.75} /><span className="spm-drop__text">Drop to open beside</span><span className="spm-drop__hint">A second panel opens on this side</span></div><div className="spm-ghost" aria-hidden="true"><span className="spm-tab__icon"><Globe size={16} strokeWidth={1.75} /></span><span className="spm-tab__title">Release notes - Docs</span></div></>} />;
+    return <Frame2 width={1440} height={900} areaW={a} bar={{ width: 1440, areaW: a, sessions: SESSIONS3, tabs, showing: { t2: "left" }, dragging: "t1" }} panels={<Panel kindOf="terminal" />} extra={<><div className="spm-drop spm-drop--flush" aria-hidden="true"><Columns2 size={22} strokeWidth={1.75} /><span className="spm-drop__text">Drop to open beside</span><span className="spm-drop__hint">A second panel opens on this side</span></div><div className="spm-ghost" aria-hidden="true"><span className="spm-tab__icon"><Globe size={16} strokeWidth={1.75} /></span><span className="spm-tab__title">Release notes - Docs</span></div></>} />;
   } },
   { id: "shell/side-panel-bar-full-1440", title: "Panel tabs in the top bar: full screen (1440 × 900)", notes: `${BAR_NOTE} The panel covers the sidebar and the conversation under the bar; the session tabs and the bar stay. The bar's full-screen button shows its exit state (two inward arrows); Esc exits.`, width: 1440, height: 900, render: () => {
     const a = 560; const tabs = [T.t1!, T.t2!, T.t4!];
