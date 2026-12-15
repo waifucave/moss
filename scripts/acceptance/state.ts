@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { OLD_INSTALL_HOME_DIR, OLD_INSTALL_LOGIN_LABEL } from "../../packages/core/src/other-installs";
+import { KEEP_STEPS } from "./upgrade-kept-step";
 
 export const STATE_FILE = "state.json";
 
@@ -37,6 +38,20 @@ export interface KeptState {
   always?: { tool: string };
   /** Why there is no `always`: the run's Echo call raised no card, or its card offered no "Always allow". */
   alwaysMissing?: string;
+  /** The note the default bot wrote into its memory (upgrade-kept-step.ts): the bot, the file's name in its memory
+   *  folder, and the exact text. */
+  memory?: { bot: string; file: string; text: string };
+  /** The routine the run left on a schedule: its id, bot, name, its schedule's summary as routine.list read it, and the
+   *  tag its instructions carry (only its own side thread's turn can make the fake answer with it). */
+  routine?: { id: string; bot: string; name: string; schedule: string; tag: string };
+  /** The second engine the run paired with (the old build's own engine, on its own home under the state dir): how to
+   *  start it again (its daemon script and the tree it is in), each engine's loopback link port, and the file on its disk
+   *  the bot read through the link, with its text. */
+  peer?: { user: string; home: string; daemon: string; cwd: string; alphaPort: string; betaPort: string; file: string; text: string };
+  /** Why the run left no memory note, routine or pairing (the old half's row's own words). */
+  memoryMissing?: string;
+  routineMissing?: string;
+  peerMissing?: string;
 }
 
 /** Where the kept things live under the state dir. A state the old install's own run left (the build before the
@@ -119,6 +134,11 @@ export function readState(dir: string): KeptState {
   if (s.answerKeyKept !== undefined && typeof s.answerKeyKept !== "boolean") throw new Error(`${file}'s answerKeyKept isn't a boolean`);
   if (s.always !== undefined && (typeof s.always !== "object" || s.always === null || typeof s.always.tool !== "string")) throw new Error(`${file}'s always isn't { tool }`);
   if (s.alwaysMissing !== undefined && typeof s.alwaysMissing !== "string") throw new Error(`${file}'s alwaysMissing isn't a string`);
+  const strings = (v: unknown, keys: readonly string[]): boolean => typeof v === "object" && v !== null && keys.every((k) => typeof (v as Record<string, unknown>)[k] === "string");
+  if (s.memory !== undefined && !strings(s.memory, ["bot", "file", "text"])) throw new Error(`${file}'s memory isn't { bot, file, text }`);
+  if (s.routine !== undefined && !strings(s.routine, ["id", "bot", "name", "schedule", "tag"])) throw new Error(`${file}'s routine isn't { id, bot, name, schedule, tag }`);
+  if (s.peer !== undefined && !strings(s.peer, ["user", "home", "daemon", "cwd", "alphaPort", "betaPort", "file", "text"])) throw new Error(`${file}'s peer isn't { user, home, daemon, cwd, alphaPort, betaPort, file, text }`);
+  for (const k of ["memoryMissing", "routineMissing", "peerMissing"] as const) if (s[k] !== undefined && typeof s[k] !== "string") throw new Error(`${file}'s ${k} isn't a string`);
   // An old install's state: its home and keychain file are there; this build's home is made fresh.
   const paths = statePaths(dir);
   const missing = (paths.oldHome === undefined ? [paths.home, paths.user, paths.keychain] : [paths.oldHome, paths.user, paths.keychain]).filter((p) => !existsSync(p));
@@ -159,6 +179,8 @@ export const OLD_HALF_STATE_STEPS: readonly string[] = [
   "a plugin installs from a folder, its OK card approved; a plugin whose host.start says each starts at once with no call; a plugin trigger arms a routine and fires it",
   "the bot calls the plugin's MCP tool",
   "the daemon restarts on the same home and boots",
+  // The old half's parts of the memory, schedule and pairing rows (upgrade-kept-step.ts).
+  ...KEEP_STEPS,
 ];
 
 export const NOT_ASSERTED_ON_OLD = "not asserted on the old build (a feature of a newer build)";

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { symlinkSync } from "node:fs";
 import { OLD_INSTALL_HOME_DIR } from "../../packages/core/src/other-installs";
+import { FULL_STEPS } from "./steps";
 import { DISTRUST, OLD_HALF_STATE_STEPS, OLD_TEST_SERVICE_PREFIX, keepStateProblem, oldHalfRow, readState, settingsWithFake, socketPathProblem, statePaths, treeDigest, writeState, type KeptState } from "./state";
 
 const dirs: string[] = [];
@@ -146,7 +147,8 @@ describe("the upgrade's old half", () => {
 
   test("every state step names a step of the full run (a renamed step can't silently drop out)", () => {
     // The step table lives in steps.ts; run.ts and the step modules hold the rest of the names.
-    const run = ["run.ts", "steps.ts"].map((f) => readFileSync(join(import.meta.dir, f), "utf8")).join("\n");
+    const run = ["run.ts", "steps.ts", "upgrade-kept-step.ts"].map((f) => readFileSync(join(import.meta.dir, f), "utf8")).join("\n");
     for (const name of OLD_HALF_STATE_STEPS) expect(run.includes(`"${name}`)).toBe(true);
+    for (const name of OLD_HALF_STATE_STEPS) expect(FULL_STEPS as readonly string[]).toContain(name);
   });
 });

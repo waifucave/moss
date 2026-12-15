@@ -42,6 +42,7 @@ import { MANIFEST_FIELDS_STEP } from "./manifest-fields-step";
 import { CODE_ADAPTER_STEP, OAUTH_SIGN_IN_STEP, THIRD_PARTY_MODEL_STEP } from "./code-adapter-step";
 import { BROWSER_STEP, DEVICE_STEP } from "./browser-step";
 import { SCHEDULED_ROUTINE_STEP } from "./routine-schedule-step";
+import { KEEP_STEPS, UPGRADE_KEPT_STEPS } from "./upgrade-kept-step";
 import { BOT_RECORDS_STEP } from "./bot-records-step";
 import { MOSS_STEPS } from "./moss-step";
 import { OFFICE_STEPS } from "./office-step";
@@ -187,6 +188,9 @@ export const FULL_STEPS = [
   COLD_START_STEP,
   // Lane MR1's live-folder write rows (the `computers` unit, mount-step.ts): here so no row before them changes its number.
   ...MOUNT_WRITES_STEPS,
+  // The upgrade pair's old half leaves a bot's memory note, a routine on a schedule and a pairing (upgrade-kept-step.ts; the
+  // chain's, recorded "not run" in any run but --keep-state): here so no row before them changes its number.
+  ...KEEP_STEPS,
   IDLE_STEP,
 ] as const;
 
@@ -203,6 +207,8 @@ export const UPGRADE_STEPS = [
   "an \"Always allow\" the old build saved still answers the same call (asking again is acceptable; an error is not)",
   "a bundled plugin this build parks (the web companion, on in the old run) is listed as not available, its switch kept on, with no card",
   "the daemon trusts the state the old build signed (plugin registry, device key)",
+  // After the rows above, so none of theirs changes its number: a bot's memory, its schedule and a pairing (upgrade-kept-step.ts).
+  ...UPGRADE_KEPT_STEPS,
 ] as const;
 
 /** The upgrade run's steps over a state the old install's own run left (the build before the rename): the one-time
