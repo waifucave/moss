@@ -4,15 +4,18 @@
 // "Other panels" menu, a several-panel plugin's panels grouped under its name). The buttons already shown keep their places: using a
 // plugin from the menu brings it into the bar in the place of the least recently used one, which has no panel open; a plugin with a
 // panel open always shows. A button says whether its panel is open (`aria-pressed`), as the stock ones do. The press is the app's own.
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { IconMenuMark, IconOtherPanels, IconOwnPanel } from "./icons";
-import { capacityFor, groupOwn, iconOf, OWN_SLOT, ownRoomSeam, reconcile, roomIn, SAFE_ASSET, type OwnPlugin } from "./own-bar";
+import { capacityFor, drawnIcon, groupOwn, iconOf, OWN_SLOT, ownRoomSeam, reconcile, roomIn, SAFE_ASSET, type OwnPlugin } from "./own-bar";
 import type { OwnPanel } from "./panel-types";
 import { S } from "./strings";
 
-/** A plugin's picture (only one the app already holds as an image), else the stock glyph. */
-function OwnGlyph({ icon }: { icon: string | undefined }) {
-  return icon !== undefined && SAFE_ASSET.test(icon) ? <img className="cl-panel-toggle__image" src={icon} alt="" width={18} height={18} /> : <IconOwnPanel />;
+/** A plugin's picture (only an address `panelIconUrl` made or one the app already holds as an image), else the stock glyph. It is
+ *  drawn as a mask in the text colour, so every icon follows the bar's ink, light and dark, whatever colours its file has.
+ *  Exported so a tab or a menu item draws the same picture from the same value. */
+export function OwnGlyph({ icon }: { icon: string | undefined }) {
+  if (icon === undefined || !SAFE_ASSET.test(icon)) return <IconOwnPanel />;
+  return <span className="cl-panel-toggle__image" data-own-icon={icon} aria-hidden="true" style={{ "--cl-own-icon": `url("${drawnIcon(icon)}")` } as CSSProperties} />;
 }
 
 /** The room (px) the bar gives these buttons: the seam's when a row sets one, else measured on the bar, again whenever it or what

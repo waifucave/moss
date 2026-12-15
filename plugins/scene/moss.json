@@ -45,6 +45,7 @@
         "id": "scene",
         "key": "scene",
         "title": "3D",
+        "icon": "assets/panel.svg",
         "component": "ScenePanel",
         "when": {
           "session": [

@@ -1301,10 +1301,14 @@ button.cl-tab--start[data-selected] {
   font-size: var(--moss-font-size-label);
 }
 
+/* A plugin's picture drawn as a mask in the text colour: it follows the bar's ink on both themes, whatever colours its file has. */
 .cl-panel-toggle__image {
+  flex: none;
   width: 18px;
   height: 18px;
-  object-fit: contain;
+  background-color: currentColor;
+  -webkit-mask: var(--cl-own-icon) center / contain no-repeat;
+  mask: var(--cl-own-icon) center / contain no-repeat;
 }
 
 .cl-panel-toggles__menu-wrap {

@@ -337,7 +337,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // is named `<plugin id>#<key>` in the window's state so two plugins' keys never collide.
   const ownEntries = entriesOf("panel", "*", panelProps("*"));
   const ownById = new Map<string, (typeof ownEntries)[number]>(kind ? ownEntries.flatMap((e) => (e.key !== undefined && fieldText(e.fields?.title) !== undefined ? [[`${e.pluginId}#${e.key}`, e] as const] : [])) : []);
-  const own: OwnPanel[] = [...ownById].map(([id, e]) => ({ id, title: fieldText(e.fields?.title)!, pluginId: e.pluginId, pluginName: e.pluginName, ...(typeof e.fields?.icon === "string" ? { icon: e.fields.icon } : {}) }));
+  const own: OwnPanel[] = [...ownById].map(([id, e]) => ({ id, title: fieldText(e.fields?.title)!, pluginId: e.pluginId, pluginName: e.pluginName, ...(panelIconUrl(e.pluginId, e.fields?.icon) !== undefined ? { icon: panelIconUrl(e.pluginId, e.fields?.icon)! } : {}) }));
   const filled = new Set<string>([...(filledList[0] ? ["session"] : []), ...PANEL_KEYS.filter((_, i) => filledList[i + 1]), ...ownById.keys()]);
   // Not before the tab's session is known: its kind decides which panels fit it (`when.session`), and until then it is a guess.
   const settled = (shown?.route !== "agent" || session !== undefined) && (agent === undefined || agentSession !== undefined);
