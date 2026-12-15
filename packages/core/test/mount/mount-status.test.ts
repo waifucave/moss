@@ -114,6 +114,39 @@ describe("Windows: WinFsp is asked for when by-folder is picked", () => {
   });
 });
 
+describe("Windows: an attached session, with by-folder never chosen, shows no WinFsp prompt", () => {
+  test("not at setup (the tracker is built and read), not at a session's start or end, not when other settings change, not when the stored default is by-folder", async () => {
+    let asked = 0;
+    for (const mode of [undefined, "attached"]) {
+      const { t, state, emitted } = make({ os: "windows", mode, installWinFsp: async () => { asked++; return { kind: "declined" }; } });
+      expect(t.get().status).toBe(mode === "attached" ? "off" : "unsupported");
+      // A session starting and ending (the manager refreshes the row), and a setting other than the mode being written.
+      state.sessions = 1;
+      t.refresh();
+      state.sessions = 0;
+      t.refresh();
+      t.settingsChanged();
+      t.settingsChanged();
+      await Bun.sleep(5);
+      expect(emitted.map((s) => s.status)).not.toContain("waiting-for-approval");
+      expect(t.get().status).not.toBe("waiting-for-approval");
+    }
+    expect(asked).toBe(0);
+  });
+
+  test("only the explicit pick of by-folder asks, once, and an attached pick afterwards asks nothing more", async () => {
+    let asked = 0;
+    const { t, state } = make({ os: "windows", mode: "attached", installWinFsp: async () => { asked++; return { kind: "declined" }; } });
+    state.mode = "by-folder";
+    t.settingsChanged();
+    await Bun.sleep(5);
+    state.mode = "attached";
+    t.settingsChanged();
+    await Bun.sleep(5);
+    expect(asked).toBe(1);
+  });
+});
+
 describe("installWinFspWithPrompt", () => {
   const pin = { version: "2.0.1", file: "winfsp.msi", sha256: new Bun.CryptoHasher("sha256").update("msi").digest("hex") };
   const base = { pin, dir: "C:\\moss", exists: () => true, readFile: () => new TextEncoder().encode("msi"), installed: () => false };
