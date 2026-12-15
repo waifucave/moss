@@ -22,15 +22,6 @@ name: picture-craft
 # blank (one colour). The artifact `craft-pictures` (30 days; `craft-pictures-windows` and `-macos` for the other systems) holds the pictures,
 # index.md (each picture with its editor's version), measures.json and result.json.
 on:
-  # TEMPORARY, removed before the hand-over: GitHub dispatches a workflow only when its file is on the default branch, so until it is merged
-  # the lane's own branch (and nothing else) runs it on a push that touches it or its driver.
-  push:
-    branches: [lane/g6-ce1-craft-pictures]
-    paths:
-      - .github/workflows/picture-craft.yml
-      - scripts/acceptance/run.ts
-      - scripts/acceptance/craft-pictures.ts
-      - scripts/acceptance/craft-pictures-lib.ts
   workflow_dispatch:
     inputs:
       editors:
@@ -52,30 +43,13 @@ permissions:
   packages: read
 
 concurrency:
-  group: picture-craft-${{ github.ref }}-${{ inputs.os }}-${{ github.sha }}
+  group: picture-craft-${{ github.ref }}-${{ inputs.os }}
   cancel-in-progress: true
 
 jobs:
-  # TEMPORARY with the push trigger: a push has no inputs, so a commit message with [os:windows] or [os:macos] picks the system.
-  which:
-    name: which system
-    runs-on: ubuntu-24.04
-    outputs:
-      os: ${{ steps.os.outputs.os }}
-    steps:
-      - id: os
-        env:
-          INPUT: ${{ inputs.os }}
-          MESSAGE: ${{ github.event.head_commit.message }}
-        run: |
-          os="${INPUT:-linux}"
-          case "$MESSAGE" in *"[os:windows]"*) os=windows;; *"[os:macos]"*) os=macos;; esac
-          echo "os=$os" >> "$GITHUB_OUTPUT"
-
   pictures:
-    needs: which
-    name: picture-craft · the panels beside the Files panel · ${{ needs.which.outputs.os }}
-    runs-on: ${{ needs.which.outputs.os == 'windows' && 'windows-latest' || needs.which.outputs.os == 'macos' && 'macos-latest' || 'ubuntu-24.04' }}
+    name: picture-craft · the panels beside the Files panel · ${{ inputs.os || 'linux' }}
+    runs-on: ${{ inputs.os == 'windows' && 'windows-latest' || inputs.os == 'macos' && 'macos-latest' || 'ubuntu-24.04' }}
     timeout-minutes: 150
     defaults:
       run:
@@ -182,7 +156,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with:
-          name: craft-pictures${{ needs.which.outputs.os != 'linux' && format('-{0}', needs.which.outputs.os) || '' }}
+          name: craft-pictures${{ inputs.os != 'linux' && inputs.os != '' && format('-{0}', inputs.os) || '' }}
           path: ${{ runner.temp }}/craft-pictures
           retention-days: 30
           if-no-files-found: warn
@@ -191,7 +165,7 @@ jobs:
         if: ${{ !cancelled() }}
         continue-on-error: true
         with:
-          name: craft-pictures-logs${{ needs.which.outputs.os != 'linux' && format('-{0}', needs.which.outputs.os) || '' }}
+          name: craft-pictures-logs${{ inputs.os != 'linux' && inputs.os != '' && format('-{0}', inputs.os) || '' }}
           path: ${{ runner.temp }}/craft-pictures-logs
           retention-days: 7
           if-no-files-found: warn
