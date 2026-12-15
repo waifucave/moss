@@ -93,7 +93,7 @@ describe("exec_command here", () => {
     const s = here(dir());
     const ask = await t.exec_command(s, { cmd: `read name; echo "hello $name"; exec sleep 5`, yield_time_ms: 100 }, signal());
     const id = Number(/session ID (\d+)/.exec(ask.text)![1]);
-    const reply = await t.write_stdin(s, { session_id: id, chars: "moss\n" }, signal());
+    const reply = await t.write_stdin(s, { session_id: id, chars: "moss\n", yield_time_ms: 1000 }, signal());
     expect(reply.text).toContain("hello moss");
     expect(reply.text).toContain(`Process running with session ID ${id}`);
     const sorter = await t.exec_command(s, { cmd: "sort", yield_time_ms: 50 }, signal());

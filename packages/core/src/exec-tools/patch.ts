@@ -43,7 +43,8 @@ export function treePatchIo(files: TreeFiles): PatchIo {
     read: async (path) => ({ text: await files.readText(path), mtimeMs: 0 }),
     write: async (path, content, expected) => {
       if (expected === undefined) {
-        if ((await files.statNoFollow(path)) !== null) throw new Error(`"${path}" appeared after the patch was checked; it was not written`);
+        // `stat` answers null for a path whose folder isn't there yet (a link-free walk would refuse it); the write makes the folders.
+        if ((await files.stat(path)) !== null) throw new Error(`"${path}" appeared after the patch was checked; it was not written`);
       } else if ((await files.readText(path)) !== expected) {
         throw new Error(`"${path}" changed after the patch was checked; it was not written`);
       }

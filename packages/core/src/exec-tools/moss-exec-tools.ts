@@ -6,17 +6,20 @@
 // goes through the door and is judged and fenced by that computer's own holder, and a patch is the runtime's own check-then-write over
 // the same two places.
 //
-// What a session's commands are: a command starts, and the call waits `yield_time_ms` for output (`DEFAULT_WAIT_MS`..`MAX_WAIT_MS`, the
-// runtime kit's own numbers). One that has ended answers with its exit code. One still running answers with a session ID, and
-// `write_stdin` continues it: it writes `chars` (empty: only reads what is new) and waits the same way, returning early once the command's
-// reply has gone quiet. The table remembers where each command runs: a `write_stdin` goes to the computer the command started on, whatever
+// What a session's commands are: a command starts, and the call waits `yield_time_ms` for output (Codex's own waits, `execYieldMs` and
+// `writeYieldMs`). One that has ended answers with its exit code. One still running answers with a session ID, and `write_stdin`
+// continues it: it writes `chars` (empty: only reads what is new) and waits. A command has no time limit: it ends when it exits, when
+// it is stopped, or when its session is closed; a session holds 64 commands at most, and past that the least recently used goes. The table remembers where each command runs: a `write_stdin` goes to the computer the command started on, whatever
 // the session is attached to now. `close(sessionId)` stops every command of a session, wherever it runs.
 import type { ApplyPatchInput, ExecCommandInput, ExecSession, ExecToolResult, MossExecTools, WriteStdinInput } from "../contracts/exec-tools";
 import type { RoutedOutcome } from "../tree/door";
 import { stat } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { applyPatchFor, type PatchDeps } from "./patch";
-import { CommandTable, DEFAULT_WAIT_MS, MAX_WAIT_MS, REAL_CLOCK, type Clock, type CommandEnd, type CommandHandle, type StartContext, type TableCommand } from "./table";
+import {
+  CommandTable, DEFAULT_EXEC_YIELD_MS, DEFAULT_WRITE_YIELD_MS, MAX_EMPTY_POLL_MS, MAX_PROCESSES, MAX_YIELD_MS, MIN_EMPTY_POLL_MS, MIN_YIELD_MS, REAL_CLOCK, WINDOWS_FIRST_YIELD_FLOOR_MS,
+  type Clock, type CommandEnd, type CommandHandle, type ProcessTable, type ShellCommand, type StartContext,
+} from "./table";
 import type { LocalStarter } from "./local";
 
 export interface MossExecToolsDeps {
@@ -26,6 +29,10 @@ export interface MossExecToolsDeps {
   clock?: Clock;
   /** Tells this engine start's door call ids from an earlier one's (a holder may still hold an older call): `exec-<session>-<this>-<n>`. */
   engineStartId?: string;
+  /** The process table (default: `CommandTable`; the runtime's shell-task kit takes its place when MOSS moves to it). */
+  table?: ProcessTable;
+  /** The platform `exec_command`'s first wait is floored for (Windows': 10 s). Default: this one. */
+  platform?: NodeJS.Platform;
   log?(line: string): void;
 }
 
@@ -34,10 +41,13 @@ export const DEFAULT_OUTPUT_TOKENS = 10_000;
 const CHARS_PER_TOKEN = 4;
 
 /** `tty`, `login` and `shell` are Codex's; this runs a command with `/bin/sh -c` (a shell on Windows' fence) and no terminal, and says so. */
-export const TTY_NOTE = "(tty isn't available here: the command ran without a terminal)";
+export const TTY_NOTE = "(tty isn't available here: the command ran without a terminal; run it with its non-interactive flag (-y, --no-input, CI=1) or pipe the input with write_stdin)";
 export const LOGIN_NOTE = "(login isn't available here: the command ran in a plain shell, not a login shell)";
 export const SHELL_NOTE = "(shell isn't selectable here: the command ran in this computer's own shell)";
 /** What a command that was still running is told when the call that started or polled it was interrupted. */
+/** Why the cap stops a command, in the lines the model reads. */
+const CAP_REASON = `this session had ${MAX_PROCESSES} commands; the oldest unused one is stopped first`;
+const prunedLine = (p: { id: number; command: string }): string => `session ${p.id} (${clip(p.command.replace(/\s+/g, " "), 60)}) was stopped: ${CAP_REASON}`;
 const INTERRUPTED = "The call was interrupted; the command keeps running.";
 /** A link that dropped under a command on another computer (`TreeTools`): the plain line it ends with. */
 const LOST = /was lost; its command was stopped there$/;
@@ -45,9 +55,18 @@ const LOST = /was lost; its command was stopped there$/;
 const err = (t: string): ExecToolResult => ({ text: t, isError: true });
 const clip = (t: string, n: number): string => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
 
-function waitOf(ms: number | undefined): number {
-  if (ms === undefined || !Number.isFinite(ms) || ms < 0) return DEFAULT_WAIT_MS;
-  return Math.min(Math.floor(ms), MAX_WAIT_MS);
+/** `exec_command`'s wait in ms, as Codex bounds it: 10 s when none is named, never under 250 ms or over 30 s, and on Windows never under 10 s. */
+export function execYieldMs(requested: number | undefined, platform: NodeJS.Platform = process.platform): number {
+  const asked = requested === undefined || !Number.isFinite(requested) || requested < 0 ? DEFAULT_EXEC_YIELD_MS : Math.floor(requested);
+  const floored = platform === "win32" ? Math.max(asked, WINDOWS_FIRST_YIELD_FLOOR_MS) : asked;
+  return Math.min(Math.max(floored, MIN_YIELD_MS), MAX_YIELD_MS);
+}
+
+/** `write_stdin`'s wait in ms, as Codex bounds it: 250 ms when none is named; with input 250 ms to 30 s; an empty poll (no input) 5 s to 300 s. */
+export function writeYieldMs(requested: number | undefined, hasInput: boolean): number {
+  const asked = requested === undefined || !Number.isFinite(requested) || requested < 0 ? DEFAULT_WRITE_YIELD_MS : Math.floor(requested);
+  const atLeast = Math.max(asked, MIN_YIELD_MS);
+  return hasInput ? Math.min(atLeast, MAX_YIELD_MS) : Math.min(Math.max(atLeast, MIN_EMPTY_POLL_MS), MAX_EMPTY_POLL_MS);
 }
 
 /** How a command's one outcome through the door reads as the table's end. */
@@ -77,14 +96,16 @@ export function createMossExecTools(deps: MossExecToolsDeps): MossExecTools {
 class ExecTools implements MossExecTools {
   readonly #d: MossExecToolsDeps;
   readonly #clock: Clock;
-  readonly #table: CommandTable;
+  readonly #table: ProcessTable;
   readonly #engine: string;
   #n = 0;
+  readonly #platform: NodeJS.Platform;
 
   constructor(d: MossExecToolsDeps) {
     this.#d = d;
     this.#clock = d.clock ?? REAL_CLOCK;
-    this.#table = new CommandTable(this.#clock);
+    this.#table = d.table ?? new CommandTable(this.#clock);
+    this.#platform = d.platform ?? process.platform;
     this.#engine = d.engineStartId ?? Date.now().toString(36);
   }
 
@@ -97,7 +118,8 @@ class ExecTools implements MossExecTools {
     if (typeof input.shell === "string" && input.shell !== "") notes.push(SHELL_NOTE);
     const workdir = typeof input.workdir === "string" && input.workdir.trim() !== "" ? input.workdir.trim() : undefined;
     const started = this.#clock.now();
-    let command: TableCommand;
+    let command: ShellCommand;
+    let pruned: Array<{ id: number; command: string }>;
     const a = session.attached;
     if (a === undefined) {
       const cwd = workdir === undefined ? session.folder : isAbsolute(workdir) ? workdir : resolve(session.folder, workdir);
@@ -105,11 +127,13 @@ class ExecTools implements MossExecTools {
         const isFolder = await stat(cwd).then((s) => s.isDirectory(), () => false);
         if (!isFolder) return err(`cd to '${cwd}' failed: no such folder`);
       }
-      command = this.#table.start(session.id, cmd, { kind: "here" }, this.#d.local({ session: session.id, command: cmd, cwd }));
+      ({ command, pruned } = this.#table.start(session.id, cmd, { kind: "here" }, this.#d.local({ session: session.id, command: cmd, cwd })));
     } else {
-      command = this.#table.start(session.id, cmd, { kind: "attached", computer: a.computer }, (ctx) => this.#startAttached(session, a, cmd, workdir, ctx));
+      ({ command, pruned } = this.#table.start(session.id, cmd, { kind: "attached", computer: a.computer }, (ctx) => this.#startAttached(session, a, cmd, workdir, ctx)));
     }
-    await command.settle({ waitMs: waitOf(input.yield_time_ms), quiet: false, signal, clock: this.#clock });
+    // A command the cap stopped to make room for this one: the model is told which, in the answer to the call that caused it.
+    for (const p of pruned) notes.push(prunedLine(p));
+    await command.settle({ waitMs: execYieldMs(input.yield_time_ms, this.#platform), signal, clock: this.#clock });
     return this.#answer(command, { started, maxTokens: input.max_output_tokens, notes, interrupted: signal.aborted });
   }
 
@@ -133,7 +157,7 @@ class ExecTools implements MossExecTools {
     } else if (!command.running && chars.length > 0) {
       notes.push("The command had already ended; nothing was written.");
     }
-    if (command.running) await command.settle({ waitMs: waitOf(input.yield_time_ms), quiet: true, signal, clock: this.#clock });
+    if (command.running) await command.settle({ waitMs: writeYieldMs(input.yield_time_ms, chars.length > 0 || eof), signal, clock: this.#clock });
     return this.#answer(command, { started, maxTokens: input.max_output_tokens, notes, interrupted: signal.aborted });
   }
 
@@ -172,6 +196,8 @@ class ExecTools implements MossExecTools {
 
   /** The line a write to an id that isn't (or is no longer) there gets: what is running now. */
   #unknown(session: string, id: number): string {
+    const cut = this.#table.pruned(session, id);
+    if (cut !== undefined) return `session ID ${id} (${clip(cut.command.replace(/\s+/g, " "), 60)}) was stopped by the cap: ${CAP_REASON}; start it again if you still need it`;
     const ended = this.#table.ended(session, id) !== undefined;
     const running = this.#table.running(session);
     const list = running.length === 0 ? "nothing is running" : `running now: ${running.map((c) => `${c.id} (${clip(c.command.replace(/\s+/g, " "), 60)})`).join(", ")}`;
@@ -179,7 +205,7 @@ class ExecTools implements MossExecTools {
   }
 
   /** What a call answers: the wall time, how the command stands, any notes, and the output since the last answer. */
-  #answer(c: TableCommand, o: { started: number; maxTokens: number | undefined; notes: string[]; interrupted: boolean }): ExecToolResult {
+  #answer(c: ShellCommand, o: { started: number; maxTokens: number | undefined; notes: string[]; interrupted: boolean }): ExecToolResult {
     const { text: printed, dropped } = c.take();
     const end = c.end;
     const secs = ((this.#clock.now() - o.started) / 1000).toFixed(2);
