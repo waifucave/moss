@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RpcError, RpcPeer, type JsonRpcMessage } from "@waifucave/clover-agent-sdk/acp";
 import { UserSelections } from "../acp/selections";
-import { AGENT_TOOL_OUTPUT_MAX, MAX_RAW_INPUT_CHARS, capRawInput, onceOnly, toolOutputOf } from "../acp/session";
+import { AGENT_TOOL_OUTPUT_MAX, MAX_RAW_INPUT_CHARS, capRawInput, onceOnly, rawOutputText, toolOutputOf } from "../acp/session";
 import { isAuthRequired, pathsOf, readCaps, readConfigOptions } from "@waifucave/clover-agent-sdk/acp";
 import { AcpAgentBackend, versionSatisfies } from "../backend";
 import { BridgeTokens } from "../bridge/tokens";
@@ -676,6 +676,23 @@ describe("the MOSS home is out of agents' reach", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("a tool's rawOutput, read only when its content held no text (rawOutputText)", () => {
+  test("a string, an MCP result's text parts, a plain output field, or its structured content; nothing otherwise", () => {
+    expect(rawOutputText("plain")).toBe("plain");
+    expect(rawOutputText({ content: [{ type: "text", text: "a" }, { type: "image" }, { type: "text", text: "b" }] })).toBe("ab");
+    expect(rawOutputText({ stdout: "out" })).toBe("out");
+    // codex-acp's completed MCP call, as it sends it: the text under `result.content`, an image block beside it, `error` null.
+    expect(rawOutputText({ result: { content: [{ type: "text", text: "Wall time: 0.02 seconds\nProcess exited with code 0\nOutput:\ngot:hello\nBeta\n" }], structuredContent: null, _meta: null }, error: null })).toBe("Wall time: 0.02 seconds\nProcess exited with code 0\nOutput:\ngot:hello\nBeta\n");
+    expect(rawOutputText({ result: { content: [{ type: "image", data: "AAAA", mimeType: "image/png" }, { type: "text", text: "pic" }] }, error: null })).toBe("pic");
+    // A failure: a non-null `error` is the output, marked.
+    expect(rawOutputText({ result: null, error: "the tool refused" })).toBe("[error] the tool refused");
+    expect(rawOutputText({ error: { message: "bad" } })).toBe('[error] {"message":"bad"}');
+    expect(rawOutputText({ structuredContent: { n: 1 } })).toBe('{"n":1}');
+    expect([rawOutputText(""), rawOutputText(undefined), rawOutputText(5), rawOutputText({}), rawOutputText({ content: [] })]).toEqual([undefined, undefined, undefined, undefined, undefined]);
+    expect(rawOutputText("x".repeat(AGENT_TOOL_OUTPUT_MAX + 5))!.length).toBe(AGENT_TOOL_OUTPUT_MAX);
   });
 });
 
