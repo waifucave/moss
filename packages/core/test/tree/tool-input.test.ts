@@ -18,7 +18,7 @@ const refusal = async (p: Promise<unknown>) => p.then(() => undefined, (e: unkno
 
 describe("the command's stdin, held open for input", () => {
   const run = (command: string, input: ToolInput, seen: string[], timeoutMs = 15_000) => RUN_AS_USER.run({
-    command, cwd: realpathSync(tmpdir()), env: { PATH: process.env.PATH ?? "" }, timeoutMs, stdinPort: input,
+    command, cwd: realpathSync(tmpdir()), env: { PATH: process.env.PATH ?? "" }, timeoutMs, stdinPort: input, who: { caller: { kind: "session", sessionId: "tool-input-test", sessionKind: "coding" } },
     onOutput: (t) => seen.push(t),
   });
 
