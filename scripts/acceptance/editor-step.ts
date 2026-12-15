@@ -357,6 +357,28 @@ async function saveEvidence(ctx: ExampleCtx, session: string, folder: string, wh
   out(`save_evidence(${when}) editor=${String(ui).slice(0, 700)} session_folder=${folder.replace(/\\/g, "/")} on_disk_has_mark=${readFileSync(file, "utf8").includes(EDITOR_MARK)} mark_under_session_folder=${JSON.stringify(inFolder)} mark_under_server_data=${JSON.stringify(inData)}`);
 }
 
+/** The look the workbench has now, read from its own computed styles: the scheme's class, the colours MOSS's look sets and the ones VS Code's
+ *  blue would be in (status bar, activity bar, focus, buttons, links), each with whether its hue is blue (190 to 250 degrees, saturated), and
+ *  whether a title bar or a menu bar is drawn. Printed as evidence; nothing here fails the row. */
+async function lookEvidence(ctx: ExampleCtx, scheme: "light" | "dark"): Promise<void> {
+  ctx.setAppearance?.(scheme);
+  await sleep(4_000);
+  const session = await workbench(ctx);
+  if (session === undefined) { out(`look_${scheme}=no workbench to read`); return; }
+  const v = await ctx.cdp.evaluate(session, `(() => {
+    const cs = getComputedStyle(document.body);
+    const hue = (c) => { const m = /rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/.exec(c) || []; if (!m[1]) return 'n/a'; const [r, g, b] = [m[1], m[2], m[3]].map((x) => Number(x) / 255); const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; if (d === 0) return 'grey'; const l = (mx + mn) / 2, sat = d / (1 - Math.abs(2 * l - 1)); let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h = Math.round(((h * 60) + 360) % 360); return (h >= 190 && h <= 250 && sat > 0.2 ? 'BLUE ' : '') + 'h' + h + ' s' + sat.toFixed(2); };
+    const probe = document.createElement('div'); document.body.appendChild(probe);
+    const col = (name) => { probe.style.color = 'var(' + name + ')'; const c = getComputedStyle(probe).color; return name.replace('--vscode-', '') + '=' + c + ' (' + hue(c) + ')'; };
+    const names = ['--vscode-editor-background', '--vscode-sideBar-background', '--vscode-activityBar-background', '--vscode-activityBar-activeBorder', '--vscode-statusBar-background', '--vscode-statusBar-foreground', '--vscode-focusBorder', '--vscode-button-background', '--vscode-textLink-foreground', '--vscode-list-activeSelectionBackground', '--vscode-activityBarBadge-background', '--vscode-progressBar-background', '--vscode-tab-activeBorderTop', '--vscode-editorCursor-foreground'];
+    const out = names.map(col);
+    probe.remove();
+    const box = (sel) => { const e = document.querySelector(sel); if (!e) return sel + ':none'; const r = e.getBoundingClientRect(); const st = getComputedStyle(e); return sel + ':' + Math.round(r.width) + 'x' + Math.round(r.height) + (st.display === 'none' || r.height === 0 ? ' hidden' : ' shown'); };
+    return JSON.stringify({ body: document.body.className.replace(/\\s+/g, ' ').slice(0, 80), font: cs.fontFamily.slice(0, 60), parts: [box('.part.titlebar'), box('.menubar'), box('.part.activitybar'), box('.part.statusbar'), box('.part.sidebar'), box('.part.editor')], colours: out });
+  })()`).catch((e: Error) => `unreadable: ${e.message.slice(0, 80)}`);
+  out(`look_${scheme}=${String(v).slice(0, 1800)}`);
+}
+
 export async function editorEditStep(ctx: ExampleCtx): Promise<string> {
   if (run.failed !== undefined || run.folder === undefined) fail(`needs the row before (${run.failed ?? "not run"})`);
   const folder = run.folder!;
@@ -385,6 +407,9 @@ export async function editorEditStep(ctx: ExampleCtx): Promise<string> {
   }
   const onDisk = await until(`${EDITOR_MARK} on disk`, 5_000, async () => (marked() ? readFileSync(file, "utf8") : undefined), async () => `the file holds ${JSON.stringify(readFileSync(file, "utf8").slice(0, 200))}`);
   out(`saved_bytes=${onDisk.length}`);
+  // The look, light and dark, read from the workbench's own styles (evidence only).
+  for (const scheme of ["light", "dark"] as const) await lookEvidence(ctx, scheme).catch((e: Error) => out(`look_${scheme}_failed=${e.message.slice(0, 120)}`));
+  ctx.setAppearance?.("system");
   if (!onDisk.startsWith("first line")) fail(`the saved file lost its first line: ${JSON.stringify(onDisk.slice(0, 120))}`);
   return `editor ${osName()}: the workbench was drawn (${Date.now() - t0} ms after the press), ${EDITOR_FILE} of the session's folder was opened, edited and saved in it, and the file on disk holds ${EDITOR_MARK}`;
 }
