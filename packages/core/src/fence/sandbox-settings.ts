@@ -45,6 +45,9 @@ import { gitTemplateDir } from "./layout";
 import { diskSpelling } from "./canonical";
 
 export interface SandboxSettingsOptions {
+  /** `false`: no `<root>/**\/*.git/hooks` by name under the roots (a bot's shell, which draws `.git` by the level and holds the hooks of the repositories
+   *  that are there). Default: held. */
+  gitHooks?: boolean;
   /** A folder's entry names, or [] when it isn't a folder (tests pass a fake). */
   list?: (dir: string) => readonly string[];
   /** Windows-form paths (backslashes). */
@@ -302,7 +305,9 @@ function settingsOfPolicy(policy: SandboxPolicy, home: string, o: SandboxSetting
   const hookRoots = [...drawn, ...writeKeep.filter((k) => !drawn.some((a) => inside(k, a)))];
   // The runtime renders a glob deny recursively (the folder and all under it). Under folders only: a root that is a file
   // (one the home's entries listed) holds nothing, and a name under it would never resolve.
-  const hooks = blocking("bot sandbox: hook folders", () => [...new Set(hookRoots)].filter((r) => !file(r)).map((r) => `${r}${p.sep}**${p.sep}*.git${p.sep}hooks`));
+  // Every `.git/hooks` under a root, by name: unless the caller draws `.git` by the level (a bot's shell: `botSandboxSettings`, ruled 2026-12-15), which holds
+  // the hooks of a repository that was there and nothing of one the command makes (`git init` copies its sample hooks into the new one).
+  const hooks = o.gitHooks === false ? [] : blocking("bot sandbox: hook folders", () => [...new Set(hookRoots)].filter((r) => !file(r)).map((r) => `${r}${p.sep}**${p.sep}*.git${p.sep}hooks`));
   const pins = blocking("bot sandbox: kept folder pins", () => [...writeKeep.filter((k) => !same(k, home)), ...listedRoots].filter((k) => !file(k)).map((k) => p.join(k, KEPT_FOLDER_PIN)));
 
   // Lane XC's live folders (the security review's condition 2): every scratch folder's `home/` and the mount points in
@@ -405,7 +410,7 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
     : policy.allowWrite.filter((a) => !homeAt(a))).filter(drawable);
   const granted = (o.grantedWrite ?? []).filter(drawable);
   const allowWrite = [...levelWrite, ...granted.filter((g) => !levelWrite.some((a) => fold(a) === fold(g)))];
-  const { network: _never, ...out } = sandboxSettingsOf({ ...policy, allowWrite }, o.mossHome, { ...(o.windows ? { windows: true } : {}), ...(o.fromRecords === undefined ? {} : { fromRecords: o.fromRecords }) });
+  const { network: _never, ...out } = sandboxSettingsOf({ ...policy, allowWrite }, o.mossHome, { ...(o.windows ? { windows: true } : {}), ...(o.level === undefined ? {} : { gitHooks: false }), ...(o.fromRecords === undefined ? {} : { fromRecords: o.fromRecords }) });
   const own = (o.ownFolders ?? []).filter(drawable);
   const roots = [...new Set([...(out.filesystem?.allowWrite ?? []), ...granted, ...own])];
   // The secret places are never changed either (a Write or an Edit there is refused the same way), nor read.

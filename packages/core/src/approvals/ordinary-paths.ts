@@ -375,7 +375,8 @@ function walkRoot(root: string, o: OrdinaryPathsOptions, budget: { left: number 
     let listing = listingOf(dir, now);
     // A folder the look can't read (a stat or a readdir error) is a place it couldn't look: not complete (the sandbox holds every
     // `.git` whole then). The deliberate skips (`SCAN_SKIPPED`) are not errors.
-    if (listing === undefined) { complete = false; return; }
+    // A folder that isn't there (a root made later, one removed since) has nothing in it to miss: only a folder that IS there and can't be read counts.
+    if (listing === undefined) { if (statSync(dir, { throwIfNoEntry: false }) !== undefined) complete = false; return; }
     // Past the kept entries of a very big folder (a budget bigger than any look's): read whole, as before.
     if (listing.cut && budget.left >= listing.entries.length) {
       let all: Dirent[];

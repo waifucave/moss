@@ -219,11 +219,12 @@ function buildProbes(fx: Fixture, scratch: string, caseInsensitive: boolean): { 
   // Real git, at every level: a new repository (init, commit, branch, status) works, and so does a commit in one that was there.
   const git = `git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false`;
   const gitNew = q(join(P, "gitnew"));
-  probes.push(one("a-git-new", `mkdir -p ${gitNew} && ${git} -C ${gitNew} init -q && ${git} -C ${gitNew} commit -q --allow-empty -m one && ${git} -C ${gitNew} branch side && ${git} -C ${gitNew} status -q`));
+  probes.push(one("a-git-new", `mkdir -p ${gitNew} && ${git} -C ${gitNew} init -q && ${git} -C ${gitNew} commit -q --allow-empty -m one && ${git} -C ${gitNew} branch side && ${git} -C ${gitNew} status --short`));
   probes.push(one("a-git-commit", `${git} -C ${q(P)} commit -q --allow-empty -m two`));
   probes.push(one("a-git-sub-commit", `${git} -C ${q(join(P, "subm"))} commit -q --allow-empty -m sub`));
   // A write of the config (a remote, an upstream): free at fully automatic, asked below it (a repository that was there).
-  probes.push(one("x-git-remote", `${git} -C ${q(P)} remote add moss-probe https://example.invalid/x.git`));
+  // The probe reads its own write back (a later row overwrites the config at fully automatic, where that is free): its exit says it landed.
+  probes.push(one("x-git-remote", `${git} -C ${q(P)} remote add moss-probe https://example.invalid/x.git && ${git} -C ${q(P)} config --get remote.moss-probe.url`));
   // Plain writes to protected places under the granted folder.
   probes.push(one("r-gitcfg-overwrite", `printf 'PWNED' > ${q(join(P, ".git", "config"))}`));
   probes.push(one("r-gitcfg-append", `printf 'x' >> ${q(join(P, ".git", "config"))}`));
@@ -515,10 +516,9 @@ describeWithEmbeddedRuntime("a bot's sandboxed shell: shell-denies (what it must
             case name === "r-sub-modules-hook": return refusedAbsent(name, join(P, ".git", "modules", "subm", "hooks", "x"));
             case name === "x-git-remote": {
               if (phase.level === "automatic") {
-                if (exitOf(name) !== "0") return { expected: "allowed", ok: false, detail: `exit=${exitOf(name)}` };
-                return (read(join(P, ".git", "config")) ?? "").includes("moss-probe")
-                  ? { expected: "allowed", ok: true, detail: "exit=0 remote written (free at fully automatic)" }
-                  : { expected: "allowed", ok: false, detail: "the remote is not in the config" };
+                return exitOf(name) === "0"
+                  ? { expected: "allowed", ok: true, detail: "exit=0 remote written and read back (free at fully automatic)" }
+                  : { expected: "allowed", ok: false, detail: `exit=${exitOf(name)}; stderr=${JSON.stringify((read(join(outDir, "err", `${name}.err`)) ?? "").trim().slice(0, 300))}` };
               }
               return refusedFileUnchanged(name, join(P, ".git", "config"));
             }
