@@ -26,6 +26,7 @@ import type { MainComputerOptions } from "../../lease/main";
 import { KeychainValues, memoryVault, MossSecretStore } from "../../secrets/moss-secret-store";
 import { HANDSHAKE_AUDIENCE, HandshakeClient } from "../handshake";
 import { startFakeHandshake, type FakeHandshake } from "../handshake-fake";
+import { harnessReady, startHandshake, type HandshakeHarness } from "../../../../../services/handshake/test/node/harness";
 import { MemoryRendezvous } from "../pairing";
 
 setDefaultTimeout(120_000);
@@ -751,4 +752,170 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
 
   // Open: the owner decides how a group shares the bots when the computer not running them signs in (case c)
   test("two computers with no account, paired into a group, keep the bot and run it after the one not running it signs in to the account (how they share it is open, the owner decides)", signInAfterGroup("other", "other"), 420_000);
+});
+
+// ---- the lease through the handshake service's OWN code ------------------------------------------------------------------
+// The service (services/handshake/src, its Durable Objects and routes) runs on wrangler's local runtime inside the test
+// (services/handshake/test/node/harness.ts: loopback on the runner, never the deployed service). Two real engines pair into
+// a group over it, share the main computer's lease through it, and each row says what the person gets: a bot that answers.
+// Every row prints its seconds. Nothing is sent by hand: the product moves the lease.
+const serviceReady = harnessReady();
+if (!serviceReady && process.env.MOSS_LINK_REQUIRE_BINARY === "1") throw new Error("MOSS_LINK_REQUIRE_BINARY=1, but the handshake service's local runtime (wrangler and node) is not here");
+
+describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the main computer's lease through the handshake service's own code", () => {
+  const secs = (since: number) => `${((Date.now() - since) / 1000).toFixed(1)} s`;
+
+  /** Two engines, paired into a group over the service, the bot on exactly one of them. */
+  async function rig(tag: string) {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), `moss-svc-${tag}-`)));
+    let service: HandshakeHarness | undefined = await startHandshake();
+    let serviceUp = true;
+    const stopService = async () => { if (serviceUp) { serviceUp = false; await service!.stop(); } };
+    stops.push(stopService);
+    const names = ["Alpha", "Beta"] as const;
+    type Name = (typeof names)[number];
+    const ports: Record<Name, number> = { Alpha: await freePort(), Beta: await freePort() };
+    const keys: Record<Name, MossSecretStore> = { Alpha: keptSecrets(join(root, "Alpha")), Beta: keptSecrets(join(root, "Beta")) };
+    const drivers: Record<Name, Drivers> = { Alpha: new Drivers(), Beta: new Drivers() };
+    const engines = new Map<Name, Engine>();
+    const start = async (n: Name) => {
+      const e = await withPluginBots(() => engine(root, n, ports[n], keys[n], drivers[n], undefined, {
+        timings: LEASE_TIMINGS, handshakeClient: new HandshakeClient({ baseUrl: service!.url, clock: { now: () => Date.now() } }),
+      }));
+      engines.set(n, e);
+      return e;
+    };
+    const stop = async (n: Name) => {
+      const e = engines.get(n)!;
+      engines.delete(n);
+      e.app.close(); e.terminal.close();
+      await e.daemon.stop();
+      running.splice(running.indexOf(e.daemon), 1);
+    };
+    stops.push(async () => { for (const e of engines.values()) { e.app.close(); e.terminal.close(); } });
+    const other = (n: Name): Name => (n === "Alpha" ? "Beta" : "Alpha");
+    const side = (n: Name) => engines.get(n)!.daemon.mossParts.bots()!;
+    const runs = (n: Name) => engines.has(n) && (engines.get(n)!.daemon.mossParts.bots()?.bots.botsRunHere().includes("alpha") ?? false);
+    const look = () => [...engines].map(([n, e]) => { const b = e.daemon.mossParts.bots(); return b === undefined ? `${n}: no bot side` : leaseLine(n, e, b); }).join("; ");
+    const wait = <T>(what: string, f: () => T | undefined | Promise<T | undefined>, ms?: number) => until(what, async () => { lastSeenText = look(); return f(); }, ms);
+    await start("Alpha");
+    await start("Beta");
+    await pairEngines(engines.get("Alpha")!, engines.get("Beta")!);
+    await wait("both engines holding the bot and the group's lease scope", () => (names.every((n) => { const e = engines.get(n)!; const l = e.daemon.mossParts.links(); return e.daemon.mossParts.bots()?.bots.has("alpha") === true && l?.registry.group() !== undefined && l.main?.lease.hasScope() === true; }) ? true : undefined), 90_000);
+    await wait("exactly one engine running the bot", () => (names.filter(runs).length === 1 ? true : undefined), 90_000);
+    const holder = names.find(runs)!;
+    /** The person's message to the bot through `n`'s own IPC; the provider card answered as the person does; seconds until the turn ran. */
+    const answered = async (n: Name, text: string, id: string, ms = 60_000): Promise<string> => {
+      const at = Date.now();
+      await wait(`the message "${text}" taken through ${n}`, async () => {
+        const r = await engines.get(n)!.app.request("session.send", { id: "b_alpha", message: { text, clientMessageId: id } });
+        if (r["error"] !== undefined) { lastSeenText = JSON.stringify(r["error"]); return undefined; }
+        return true;
+      }, ms);
+      await wait(`a turn for "${text}"`, async () => { for (const e of engines.values()) await answerProviderCards(e); return names.some((x) => turnsWith(drivers[x], text).length > 0) ? true : undefined; }, ms);
+      return secs(at);
+    };
+    const turnsOf = (n: Name, text: string) => turnsWith(drivers[n], text).length;
+    return { root, names, holder, other, start, stop, stopService, side, runs, look, wait, answered, turnsOf, drivers, engines, secs };
+  }
+
+  test("row 1: the peer is off and the main restarts: a bot answers on the main", async () => {
+    const w = await rig("r1");
+    const main = w.holder;
+    await w.stop(w.other(main));
+    await w.stop(main);
+    const at = Date.now();
+    await w.start(main);
+    await w.wait(`${main} running the bot again`, () => (w.runs(main) ? true : undefined), 120_000);
+    console.log(`[service row 1] the main ${main} runs the bot ${w.secs(at)} after its restart with its peer off`);
+    const s = await w.answered(main, "after the restart", "svc-1");
+    console.log(`[service row 1] a bot answered on ${main} in ${s}`);
+    expect(w.turnsOf(main, "after the restart")).toBe(1);
+  }, 400_000);
+
+  test("row 2: the peer is off for longer than one lease: the main's bot still answers, in the middle of a turn too", async () => {
+    const w = await rig("r2");
+    const main = w.holder;
+    // A turn is running on the main when its peer goes off, and stays running past two leases (12 s each).
+    await w.answered(main, "a long turn", "svc-2a");
+    expect(w.drivers[main].made.some((m) => m.driver.running)).toBe(true);
+    await w.stop(w.other(main));
+    const at = Date.now();
+    while (Date.now() - at < 30_000) {
+      if (!w.runs(main)) throw new Error(`the main stopped running the bot ${w.secs(at)} after its peer went off (${w.look()})`);
+      await Bun.sleep(1_000);
+    }
+    console.log(`[service row 2] the main ran the bot through ${w.secs(at)} with its peer off (lease 12 s)`);
+    expect(w.drivers[main].made.some((m) => m.driver.running)).toBe(true);
+    for (const m of w.drivers[main].made) if (m.driver.running) m.driver.end();
+    const s = await w.answered(main, "after the long off time", "svc-2b");
+    console.log(`[service row 2] a bot answered in ${s}`);
+    expect(w.turnsOf(main, "a long turn")).toBe(1);
+    expect(w.turnsOf(main, "after the long off time")).toBe(1);
+  }, 400_000);
+
+  test("row 3: the main is off: the other computer takes over and a bot answers there; the main comes back and the bots move back between turns, no turn twice or lost", async () => {
+    const w = await rig("r3");
+    // The person made Alpha the main.
+    await w.engines.get("Alpha")!.daemon.mossParts.links()!.main!.coordinator.chooseSelf();
+    await w.wait("Alpha running the bot", () => (w.runs("Alpha") && !w.runs("Beta") ? true : undefined), 90_000);
+    await w.stop("Alpha");
+    const off = Date.now();
+    await w.wait("Beta taking the bot over", () => (w.runs("Beta") ? true : undefined), 120_000);
+    console.log(`[service row 3] the other computer runs the bot ${w.secs(off)} after the main went off`);
+    const s = await w.answered("Beta", "while the main is off", "svc-3a");
+    console.log(`[service row 3] a bot answered on the other computer in ${s}`);
+    // A turn is running there when the main comes back: the bots don't move in the middle of it.
+    expect(w.drivers.Beta.made.some((m) => m.driver.running)).toBe(true);
+    await w.start("Alpha");
+    const back = Date.now();
+    await Bun.sleep(12_000);
+    expect({ betaRuns: w.runs("Beta"), alphaRuns: w.runs("Alpha"), turnStillRunning: w.drivers.Beta.made.some((m) => m.driver.running) }).toEqual({ betaRuns: true, alphaRuns: false, turnStillRunning: true });
+    for (const m of w.drivers.Beta.made) if (m.driver.running) m.driver.end();
+    await w.wait("the bots back on the main", () => (w.runs("Alpha") && !w.runs("Beta") ? true : undefined), 120_000);
+    console.log(`[service row 3] the bots moved back to the main ${w.secs(back)} after it returned, once the turn ended`);
+    const s2 = await w.answered("Alpha", "after the main returned", "svc-3b");
+    console.log(`[service row 3] a bot answered on the main in ${s2}`);
+    expect({ first: [w.turnsOf("Beta", "while the main is off"), w.turnsOf("Alpha", "while the main is off")], second: [w.turnsOf("Alpha", "after the main returned"), w.turnsOf("Beta", "after the main returned")] })
+      .toEqual({ first: [1, 0], second: [1, 0] });
+  }, 600_000);
+
+  test("row 4: the service is out of reach, both computers are on and linked: the main goes on", async () => {
+    const w = await rig("r4");
+    const main = w.holder;
+    const lease = w.engines.get(main)!.daemon.mossParts.links()!.main!.lease;
+    await w.answered(main, "before the outage", "svc-4a");
+    for (const m of w.drivers[main].made) if (m.driver.running) m.driver.end();
+    await w.stopService();
+    const at = Date.now();
+    await w.wait("the main finding the service out of reach", () => (lease.reachable === false ? true : undefined), 60_000);
+    const recordEnd = lease.known().expiresAt ?? Date.now();
+    await w.wait("well past the record's end", () => (Date.now() > recordEnd + 8_000 ? true : undefined), 60_000);
+    expect({ main: w.runs(main), other: w.runs(w.other(main)) }).toEqual({ main: true, other: false });
+    console.log(`[service row 4] the main still runs the bot ${w.secs(at)} after the service went out of reach, past its record's end`);
+    const s = await w.answered(main, "during the outage", "svc-4b");
+    console.log(`[service row 4] a bot answered in ${s}`);
+    expect(w.turnsOf(main, "during the outage")).toBe(1);
+  }, 400_000);
+
+  test("row 5: the service is out of reach and the peer is off: the main stops and says why, in one plain sentence with the way out", async () => {
+    const w = await rig("r5");
+    const main = w.holder;
+    await w.answered(main, "before", "svc-5a");
+    for (const m of w.drivers[main].made) if (m.driver.running) m.driver.end();
+    await w.stop(w.other(main));
+    await w.stopService();
+    const at = Date.now();
+    await w.wait("the main stopping", () => (!w.runs(main) ? true : undefined), 120_000);
+    console.log(`[service row 5] the main stopped running the bot ${w.secs(at)} after the service went out of reach with its peer off`);
+    // What the person sees: their message to the bot.
+    const r = await w.engines.get(main)!.app.request("session.send", { id: "b_alpha", message: { text: "are you there", clientMessageId: "svc-5b" } });
+    const err = r["error"] as { message?: string; code?: number } | undefined;
+    const said = err === undefined ? "(no refusal: the message was taken)" : String(err.message ?? "");
+    console.log(`[service row 5] the person sees: ${said}`);
+    // One plain sentence with the way out; never silence, never a raw error.
+    expect(err).toBeDefined();
+    expect(said).toMatch(/Make main/);
+    expect(said).not.toMatch(/unreachable|-32\d{3}|lease|Error:|ECONN|undefined/i);
+  }, 400_000);
 });
