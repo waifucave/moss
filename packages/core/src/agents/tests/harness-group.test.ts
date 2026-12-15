@@ -81,6 +81,8 @@ async function started(opts: { mode?: string; judged?: { served: string; input: 
   const judged = opts.judged ?? [];
   world = new World({
     durableHost: true, shellMode: () => opts.mode ?? "attached",
+    // The agent says one word in its turn: a turn with no word, no event and no tokens counts as never having reached the model, and the driver then stops the agent (driver.ts), which would end the session under the calls below.
+    script: [[{ say: "ready" }]],
     pluginTools: { ...ALLOWS_SENDS, judge: async (_s, _c, call) => { judged.push({ served: call.served, input: call.input }); return opts.deny?.(call.served, call.input) === true ? { allowed: false as const, message: `${call.served} was refused.` } : { allowed: true as const }; } },
     group: { routing: agentRouting({ tree: treeOf(studio), home: "", os: hostOs() }), exec },
   });

@@ -79,7 +79,7 @@ describe("Codex's session settings", () => {
       expect(config["developer_instructions"]).toBe(INSTRUCTION);
       // With no sandbox writer: the settings alone; with no instruction: no developer_instructions.
       const alone = JSON.parse(harnessSessionEnv("codex", {}, {}, { server: SERVER })["CODEX_CONFIG"]!) as Record<string, unknown>;
-      expect(Object.keys(alone)).toEqual(["mcp_servers"]);
+      expect(Object.keys(alone).sort()).toEqual(["mcp_servers", "tool_output_token_limit"]);
       // Other harnesses: what the writer set, as it was.
       expect(harnessSessionEnv("claude-code", writer, {}, { server: SERVER, instruction: INSTRUCTION })).toBe(writer);
       expect(harnessSessionEnv("grok", {}, {}, { server: SERVER })).toEqual({});
@@ -94,7 +94,7 @@ describe("Codex's session settings", () => {
   test("a config already in the environment is merged under ours; a broken one is replaced", () => {
     const merged = JSON.parse(mergeCodexConfig(JSON.stringify({ model: "x", mcp_servers: { other: { command: "y" } } }), codexGroupConfig({ server: SERVER }))) as { model: string; mcp_servers: Record<string, unknown> };
     expect(merged.model).toBe("x");
-    expect(Object.keys(merged.mcp_servers).sort()).toEqual(["other", SERVER]);
+    expect(Object.keys(merged.mcp_servers).sort()).toEqual([SERVER, "other"].sort());
     expect(JSON.parse(mergeCodexConfig("not json", codexGroupConfig({ server: SERVER })))).toEqual(codexGroupConfig({ server: SERVER }));
   });
 });
@@ -174,33 +174,41 @@ describe("through the manager", () => {
   } as never;
   const withChannel = (systemPromptChannel: AgentQuirks["mcp"]["systemPromptChannel"]): AgentQuirks => ({ ...WELL_BEHAVED_QUIRKS, mcp: { ...WELL_BEHAVED_QUIRKS.mcp, systemPromptChannel } });
 
+  /** The session's wire file, once it is written (it is written as the agent speaks); "" when none appears. */
+  const wireOf = async (w: World, transcript: string, until?: string): Promise<string> => {
+    const file = join(w.mossHome, transcript);
+    const text = () => (existsSync(file) ? readFileSync(file, "utf8") : "");
+    for (let i = 0; i < 80 && (until === undefined ? !existsSync(file) : !text().includes(until)); i++) await new Promise((r) => setTimeout(r, 25));
+    return text();
+  };
+
   test("a harness with no door: the instruction is in the group's tool descriptions and server instructions, not in the first prompt; a harness with the system-prompt door: in the system prompt, not in the descriptions", async () => {
     // No door.
-    world = new World({ pluginTools: GROUP });
+    world = new World({ pluginTools: GROUP, script: [[{ say: "ready" }]] });
     const a = await personStart(world);
     const viewA = await world.manager.bridgeHandlers().tools(a.sessionId);
     const exec = viewA.tools.find((t) => t.name === "exec_command")!;
-    expect(exec.description).toContain("You are running inside MOSS. The MOSS tools");
+    expect(exec.description).toContain("You are running inside MOSS. This session can be attached to another of the computers the person owns. The MOSS tools");
     expect(exec.description).toContain("(exec_command, apply_patch of the");
     expect(viewA.tools.find((t) => t.name === "SendMessage")!.description).not.toContain("You are running inside MOSS");
     expect(viewA.instructions).toContain("You are running inside MOSS.");
-    const wireA = readFileSync(join(world.mossHome, a.transcript), "utf8");
+    const wireA = await wireOf(world, a.transcript);
     expect(wireA).not.toContain("Work meant for the attached computer goes through the MOSS tools");
     await world.close();
     // The system-prompt door.
-    world = new World({ pluginTools: GROUP, quirks: withChannel("_meta.systemPrompt") });
+    world = new World({ pluginTools: GROUP, quirks: withChannel("_meta.systemPrompt"), script: [[{ say: "ready" }]] });
     const b = await personStart(world);
     const viewB = await world.manager.bridgeHandlers().tools(b.sessionId);
     expect(viewB.tools.find((t) => t.name === "exec_command")!.description).toBe("Runs a command.");
-    expect(readFileSync(join(world.mossHome, b.transcript), "utf8")).toContain("Work meant for the attached computer goes through the MOSS tools");
+    expect(await wireOf(world, b.transcript, "Work meant for the attached computer goes through the MOSS tools")).toContain("Work meant for the attached computer goes through the MOSS tools");
   }, 60_000);
 
   test("a group with no shell or edit tool (today's): nothing is said, whatever the door", async () => {
-    world = new World({ quirks: withChannel("_meta.systemPrompt") });
+    world = new World({ quirks: withChannel("_meta.systemPrompt"), script: [[{ say: "ready" }]] });
     const r = await personStart(world);
     const view = await world.manager.bridgeHandlers().tools(r.sessionId);
     expect(view.instructions).not.toContain("attached");
-    expect(readFileSync(join(world.mossHome, r.transcript), "utf8")).not.toContain("Work meant for the attached computer goes through the MOSS tools");
+    expect(await wireOf(world, r.transcript)).not.toContain("Work meant for the attached computer goes through the MOSS tools");
   }, 60_000);
 
   test("a harness's own execute call while the session is attached elsewhere shows `ran on this computer`; the same call when not attached shows nothing; a call of our server never shows it", async () => {
