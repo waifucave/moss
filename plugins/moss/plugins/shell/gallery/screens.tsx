@@ -338,9 +338,9 @@ PANEL_BAR.push(
 // many are a screen's own (`extraSessions`), their titles of every length.
 const FIVE = ["session-panels", "session-hub", "session-docs", "session-spread", "session-icons"];
 const MANY_TITLES = [
-  "Hub migrations on staging", "README for the plugin index", "Three-card spread layout", "Card icons at every size", "Fix the lint warnings",
-  "Fix the CSV export's dates", "Weekly notes digest", "Why did the gallery job go red on Windows last night", "Split the panel host", "Files filter on Windows",
-  "Release notes for the panels", "Docs build", "Terminal paste", "Sheets panel", "Untitled",
+  "Hub migrations", "Plugin index README", "Three-card spread", "Card icon sizes", "Lint warnings",
+  "CSV export dates", "Weekly digest", "Windows gallery failure", "Panel host split", "Files filter paths",
+  "Panels release notes", "Docs build", "Terminal paste", "Sheets panel", "Untitled",
 ];
 const MANY: SessionView[] = MANY_TITLES.map((title, i): SessionView => ({
   id: `many-${i}`, kind: "coding", computer: "Studio", backend: "Codex", root: "home/Studio/projects/moss", title: title === "Untitled" ? "" : title,

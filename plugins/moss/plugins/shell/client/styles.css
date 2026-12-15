@@ -203,8 +203,8 @@ button.cl-window__title:hover {
   align-items: center;
   min-width: 96px;
   max-width: 180px;
-  height: 28px;
-  border-radius: var(--moss-radius-medium);
+  height: calc(var(--moss-plugin-moss-bar-height) - 14px);
+  border-radius: var(--moss-radius-large);
   color: var(--moss-color-text-secondary);
   font-size: var(--moss-font-size-control);
   line-height: var(--moss-font-line-tight);
@@ -252,7 +252,7 @@ button.cl-tab--start[data-selected] {
   height: 100%;
   padding: 0 0 0 10px;
   border: none;
-  border-radius: var(--moss-radius-medium);
+  border-radius: var(--moss-radius-large);
   background: transparent;
   color: inherit;
   font: inherit;
