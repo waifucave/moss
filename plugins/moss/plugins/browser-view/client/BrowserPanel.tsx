@@ -384,6 +384,8 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
       {host !== undefined ? null : header ? createPortal(<div className="cl-panel__head-own cl-browser-panel__head-own">{tabRow}</div>, header) : <div className="cl-browser-panel__head">{tabRow}</div>}
       <BrowserChrome
         tab={current}
+        focusAddress={host?.focus === true && hostPage === undefined && active === undefined}
+        onFocused={host?.onFocused}
         canOpen={host !== undefined && hostTab !== undefined && hostPage === undefined && active === undefined}
         live={active?.place === "shown"}
         paused={paused ? { picture: still?.id === active.id ? still.picture : undefined, onResume: live.claim } : undefined}

@@ -14,7 +14,7 @@ import type { AnnotateTool, BrowserChromeProps } from "./types";
 
 const TOOL_ICONS: Record<AnnotateTool, () => ReactNode> = { pointer: IconPointer, pen: IconPen, box: IconBox, text: IconText };
 
-export function BrowserChrome({ tab, canOpen, live, onBack, onForward, onReload, onNavigate, onGiveBack, error, paused, frameRef, annotate, device }: BrowserChromeProps) {
+export function BrowserChrome({ tab, canOpen, focusAddress, onFocused, live, onBack, onForward, onReload, onNavigate, onGiveBack, error, paused, frameRef, annotate, device }: BrowserChromeProps) {
   const errorId = useId();
   // What the user is typing, while they are: it belongs to one tab, and the bar follows the page whenever there is
   // none. A page that loads or redirects under the user's typing does not take it away.
@@ -31,6 +31,13 @@ export function BrowserChrome({ tab, canOpen, live, onBack, onForward, onReload,
   const typed = draft !== null && draft.tab === (tab?.id ?? "") ? draft.text : undefined;
   const address = typed ?? tab?.url ?? "";
   useEffect(() => setDraft(null), [tab?.id]);
+  const addressInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (focusAddress !== true) return;
+    addressInput.current?.focus();
+    onFocused?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusAddress]);
 
   const submit = async (text: string) => {
     if ((!tab && canOpen !== true) || !onNavigate || text.trim().length === 0) return;
@@ -72,6 +79,7 @@ export function BrowserChrome({ tab, canOpen, live, onBack, onForward, onReload,
             <IconReload />
           </button>
           <input
+            ref={addressInput}
             className="cl-browser__address"
             type="text"
             inputMode="url"

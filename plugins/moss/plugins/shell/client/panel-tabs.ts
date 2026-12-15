@@ -14,6 +14,8 @@ export interface PanelTab {
   /** The view id: a stock panel's key (`terminal`, `diff`, `files`, `browser`, `agent`) or `<plugin id>#<key>`. */
   kind: string;
   page?: string;
+  /** A browser tab the person just opened: its address line takes the focus once (never kept, so a restored or a bot's tab has none). */
+  ask?: true;
 }
 
 export interface PanelTabs {
@@ -73,6 +75,8 @@ export interface OpenOptions {
   page?: string;
   /** Of a kind with several: open one more even when a tab of the kind exists (the options page's press). */
   fresh?: boolean;
+  /** The person opened it (a press on a shortcut, the + menu or the options page): a new browser tab then asks for the address line's focus. */
+  person?: boolean;
 }
 
 /**
@@ -96,7 +100,7 @@ export function openTab(s: PanelTabs, kind: string, o: OpenOptions = {}): PanelT
   // A kind with several: the first of a kind that does not share a view is plain (`terminal`), the rest numbered; pages are always numbered.
   const plain = !isMulti(kind) || (!SHARED_VIEW_KINDS.includes(kind) && !s.tabs.some((t) => t.id === kind));
   const id = plain ? kind : `${kind}:${s.seq + 1}`;
-  const tab: PanelTab = { id, kind, ...(o.page !== undefined ? { page: o.page } : {}) };
+  const tab: PanelTab = { id, kind, ...(o.page !== undefined ? { page: o.page } : {}), ...(o.person === true && kind === "browser" && o.page === undefined ? { ask: true as const } : {}) };
   const next = insertAt(settled(s), tab, insertIndex(s));
   return noted({ ...next, front: id, shown: true, seq: plain ? s.seq : s.seq + 1 });
 }
@@ -152,6 +156,12 @@ export function cycle(s: PanelTabs, by: 1 | -1): PanelTabs {
   const at = frontIndex(s);
   const to = at < 0 ? (by > 0 ? 0 : s.tabs.length - 1) : (at + by + s.tabs.length) % s.tabs.length;
   return noted({ ...settled(s), front: s.tabs[to]!.id, shown: true });
+}
+
+/** The address line has had the focus: the tab asks no more. */
+export function clearAsk(s: PanelTabs, id: string): PanelTabs {
+  if (!s.tabs.some((t) => t.id === id && t.ask === true)) return s;
+  return { ...s, tabs: s.tabs.map((t) => { if (t.id !== id) return t; const { ask: _a, ...rest } = t; return rest; }) };
 }
 
 /** Gives a tab its browser page (the page the tab's view opened or took). */

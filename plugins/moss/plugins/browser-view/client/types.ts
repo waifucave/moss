@@ -113,6 +113,9 @@ export interface PageHost {
   onInfo(info: Readonly<Record<string, PageInfo>>): void;
   /** Set while the panel is mounted: closing a tab closes its page through it. */
   control: { current: { close(page: string): Promise<void> } | null };
+  /** The person just opened this tab: the address line takes the focus once, then says so. */
+  focus?: boolean;
+  onFocused?(): void;
 }
 
 /** What lane E's runtime gives every component (`EntryProps` in `ui-api.ts`): its spot's props, the resolved tokens
@@ -150,6 +153,9 @@ export interface BrowserChromeProps {
   tab: BrowserTab | undefined;
   /** No page yet, but an address typed opens one (a host's page-less tab): the address line is live without a tab. */
   canOpen?: boolean;
+  /** Takes the focus into the address line (once per true), and says so through `onFocused`. */
+  focusAddress?: boolean;
+  onFocused?: () => void;
   /** Whether the browser's live view is on screen in the frame (the tab is `shown`): nothing then sits under it. */
   live?: boolean;
   onBack?: () => void;

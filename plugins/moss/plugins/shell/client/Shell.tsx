@@ -502,10 +502,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const rowShortcuts = kind ? offeredShortcuts(kind, [...filled] as PanelViewId[]).map((id) => { const Icon = VIEW_ICONS[id]; return { id, label: S.views[id] ?? id, pressed: frontKind === id, icon: <Icon /> }; }) : [];
   const pressShortcut = (id: PanelViewId) => {
     setNote((p) => ({ n: p.n + 1, press: { id, to: "open" } }));
-    openPanelTab(id);
+    openPanelTab(id, { person: true });
   };
   const row = <PanelTabRow shortcuts={rowShortcuts} onShortcut={(id) => pressShortcut(id as PanelViewId)} model={model} look={lookOf} onFront={(id) => setModel((m) => T.front(m, id))} onClose={closeTabAsking} onNew={() => setModel(T.showOptions)} onReorder={(id, to) => setModel((m) => T.reorder(m, id, to))} />;
-  const optionsPage = <PanelOptions options={options} onOpen={(id) => { setNote((p) => ({ n: p.n + 1, press: { id, to: "open" } })); openPanelTab(id, { fresh: true }); }} {...(kind && VIEWS_BY_KIND[kind].includes("session") && filled.has("session") ? { column: { open: column, onToggle: () => setColumnAsking(!column) } } : {})} />;
+  const optionsPage = <PanelOptions options={options} onOpen={(id) => { setNote((p) => ({ n: p.n + 1, press: { id, to: "open" } })); openPanelTab(id, { fresh: true, person: true }); }} {...(kind && VIEWS_BY_KIND[kind].includes("session") && filled.has("session") ? { column: { open: column, onToggle: () => setColumnAsking(!column) } } : {})} />;
 
   const toggles = kind ? (
     <PanelToggles

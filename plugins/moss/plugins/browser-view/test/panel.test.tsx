@@ -640,6 +640,19 @@ describe("as the host's page tab (the shell's side panel: one tab per page)", ()
     expect(second.log.took[0]![1]).not.toBe("a");
   });
 
+  test("a person's new browser tab focuses its address line, once; a bot's or a restored one does not", async () => {
+    const asked = hostFor({ focus: true });
+    let told = 0;
+    asked.host.onFocused = () => { told++; };
+    const first = await mount(fakeBrowser([A]), { app: "browser", bot: "alpha", pages: { ...asked.host, taken: ["a"] } });
+    expect(document.activeElement).toBe(address());
+    expect(told).toBe(1);
+    first.unmount();
+    const quiet = hostFor({ focus: false, taken: ["a"] });
+    await mount(fakeBrowser([A]), { app: "browser", bot: "alpha", pages: quiet.host });
+    expect(document.activeElement).not.toBe(address());
+  });
+
   test("the host closes a page through the handle the panel gives while it is mounted, and the handle goes with the panel", async () => {
     const api = fakeBrowser([A, B]);
     const { host, log } = hostFor({ page: "a" });
