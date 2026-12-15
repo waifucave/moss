@@ -8,7 +8,7 @@ import {
   HOOK_RETURNS, MESSAGE_KINDS, PointDeclSchema, SPOTS, TOKENS, TOKEN_GROUPS, WELL_KNOWN_POINT_NAMES, apiCallAllowed, capabilityOkText, catalogJson,
   RETIRED_CAPABILITIES, RETIRED_POINTS, catalogPointDecl, cssProperty, cssVar, isAnyTokenValue, isValueForToken,
   fetchesCodeAtRunTime, hookMatchesTool, hookOrder, interpolate, isPluginTokenName, isSafeTokenValue, isTokenName, isTokenValue, keyMatches,
-  networkAllows, pluginTokenName, withImplied, SYSTEM_ACCENT_TOKENS, resolveTokens,
+  networkAllows, pluginTokenName, withImplied, SYSTEM_ACCENT_TOKENS, resolveTokens, THEMEABLE_TOKEN_TYPES, TOKEN_TYPES,
   parseCapability,
   parseInterpolation, splitToolWireName, toolWireName, validateManifest, wrapperId, foldTitle, isReservedPluginName, CLIENT_BARE_IMPORTS,
   MAIN_ROUTES, reachesPublicNetwork, BOTS_OFFER, BOT_TAB_INSIDE, SAME_ON_EVERY_TAB, botsOffer, describeOk,
@@ -485,6 +485,15 @@ describe("tokens", () => {
     }
     expect(TOKENS.find((t) => t.name === "icon.size")).toMatchObject({ type: "dimension", default: "24px" });
     expect(TOKENS.find((t) => t.name === "icon.stroke")).toMatchObject({ type: "number", default: 2 });
+  });
+
+  test("`keyword` is a type only the app sets: the generic any-token-value checks judge a value as they did before it existed", () => {
+    expect(THEMEABLE_TOKEN_TYPES).toEqual(TOKEN_TYPES.filter((type) => type !== "keyword"));
+    expect(THEMEABLE_TOKEN_TYPES).not.toContain("keyword");
+    for (const refused of ["red; x", "url(x)", "a{b}", "a".repeat(301)]) expect([refused, isAnyTokenValue(refused)]).toEqual([refused, false]);
+    // A plain word was already taken (as a colour name or a font family) before `keyword` existed, so the type widens nothing.
+    for (const taken of ["ab", "red", "light", "dark", "14px", '"Luna Sans", serif']) expect([taken, isAnyTokenValue(taken)]).toEqual([taken, true]);
+    expect(isValueForToken("plugin.luna.mode", "url(x)")).toBe(false);
   });
 
   test("appearance: resolution tells a part the appearance in effect, and no theme or override can set it", () => {

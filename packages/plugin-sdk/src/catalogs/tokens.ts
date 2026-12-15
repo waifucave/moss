@@ -42,6 +42,8 @@
 export const TOKEN_TYPES = ["color", "dimension", "fontFamily", "fontWeight", "number", "duration", "easing", "shadow", "paint", "keyword"] as const;
 /** `paint` is a CSS background: a colour or a gradient. `keyword` is one lowercase word (`light`). */
 export type TokenType = (typeof TOKEN_TYPES)[number];
+/** The types a theme or a manifest may give a value of: every one but `keyword`, which only the app sets (`appearance`). The generic "is this any safe token value" checks use this list, so they judge a value exactly as they did before `keyword` existed. */
+export const THEMEABLE_TOKEN_TYPES: readonly TokenType[] = TOKEN_TYPES.filter((type) => type !== "keyword");
 
 /** A token's value: a string, or a plain number for `number` and `fontWeight` tokens (a theme file may write
  *  `"font.weight.bold": 700`). */
@@ -367,7 +369,7 @@ export function isTokenValue(type: TokenType, value: TokenValue): boolean {
 
 /** Whether a value fits some token type: the check for a plugin's own tokens, which have none of their own. */
 export function isAnyTokenValue(value: unknown): value is TokenValue {
-  return (typeof value === "string" || typeof value === "number") && TOKEN_TYPES.some((type) => isTokenValue(type, value));
+  return (typeof value === "string" || typeof value === "number") && THEMEABLE_TOKEN_TYPES.some((type) => isTokenValue(type, value));
 }
 
 /** Whether a value may be set for a token by name: the catalog token's own type, or any type for a plugin's own;
