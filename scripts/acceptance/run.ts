@@ -169,7 +169,7 @@ import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
 import { KeyHandover, sessionLockPid } from "./key-handover";
 import { KEYS_ARRIVE_STEP, KEYS_REVOKE_STEP, KEYS_SIGN_IN_STEP, KEYS_SYNC_STEPS, keysArriveStep, keysRevokeStep, keysSignInStep, type AuthEntryView, type KeysDeps } from "./keys-sync-step";
 import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP, MOUNT_WRITE_FG_STEP, MOUNT_WRITE_BG_STEP, MOUNT_WRITE_PROG_STEP, MOUNT_WRITE_TOOLS_STEP, MOUNT_WRITE_TRACKED_STEP } from "./mount-step";
-import { DAY_STEPS, DAY_PAIR_STEP, DAY_RESTART_BETA_STEP, DAY_RESTART_ALPHA_STEP, DAY_OFFLINE_STEP, DAY_LINK_STEP, DAY_SLEEP_STEP, DAY_DISK_STEP, DayBook, bigMiB, checkLedger, dayRounds, renderReport, rowsOf, runDay, writeReport, type DayDeps } from "./day-step";
+import { DAY_STEPS, DAY_PAIR_STEP, DAY_RESTART_BETA_STEP, DAY_RESTART_ALPHA_STEP, DAY_OFFLINE_STEP, DAY_LINK_STEP, DAY_SLEEP_STEP, DAY_DISK_STEP, DayBook, KILLED, bigMiB, checkLedger, dayRounds, renderReport, rowsOf, runDay, writeReport, type DayDeps } from "./day-step";
 import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_BOTH_RESTART_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_FOLDER_FORGET_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_LAST_STEPS, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
 import { CODE_ADAPTER_STEP, codeAdapterWrong, GEMINI_MODEL, GEMINI_REPLY, GOOGLE_PLUGIN, OAUTH_MODEL, OAUTH_PLUGIN, OAUTH_REPLY, OAUTH_SIGN_IN_STEP, OPENAI_REPLY, OPENAI_WIRE_PROVIDERS, openAiWireWrong, THIRD_PARTY_KEY, THIRD_PARTY_MODEL, THIRD_PARTY_MODEL_STEP, THIRD_PARTY_PLUGIN, THIRD_PARTY_REPLY } from "./code-adapter-step";
 import { placeModelsFixture, startFakeModels, type FakeModels } from "./fake-models";
@@ -380,7 +380,7 @@ let lastRecordAt = Date.now();
 const record = (n: number, status: Status, detailIn: string): void => {
   const now = Date.now();
   // A step that fails right after the one before it failed says so: its failure is read as a consequence (the unit's app or card was left as that step left it), not a second fault.
-  const detail = status === "FAIL" && rows.at(-1)?.n === n - 1 && rows.at(-1)?.status === "FAIL" ? `(follows step ${n - 1}'s failure, so likely only a consequence of it) ${detailIn}` : detailIn;
+  const detail = status === "FAIL" && !(STEPS[n - 1] ?? "").startsWith("day: ") && rows.at(-1)?.n === n - 1 && rows.at(-1)?.status === "FAIL" ? `(follows step ${n - 1}'s failure, so likely only a consequence of it) ${detailIn}` : detailIn;
   const row: TimedRow = { n, name: STEPS[n - 1]!, status, detail: detail.replace(/\s+/g, " ").trim().slice(0, 600), seconds: Math.round((now - lastRecordAt) / 100) / 10 };
   rows.push(row);
   // The row also goes to the journal in the kept logs (exit-line.ts ROWS_JOURNAL), one JSON line, written before the next step starts: a run ended from outside leaves its rows there.
@@ -6311,8 +6311,11 @@ async function computersRun(day = false): Promise<void> {
         const t0 = Date.now();
         const a = carded("approve");
         try {
-          const r = await callOn(tool, input, timeoutMs, a.answer);
-          return { ok: r !== undefined && !r.isError, text: r?.text ?? "no result", ms: Date.now() - t0, cards: a.beta().length };
+          // A Bash command has the tool's own time limit (120 s unless the input says): the step's, at most the tool's 600 s, is given, and the turn waits longer than it.
+          const withLimit = tool === "Bash" ? { ...input, timeout: Math.min(600_000, timeoutMs) } : input;
+          const r = await callOn(tool, withLimit, timeoutMs + 100_000, a.answer);
+          const killed = r !== undefined && KILLED.test(r.text);
+          return { ok: r !== undefined && !r.isError && !killed, text: r?.text ?? "no result", ms: Date.now() - t0, cards: a.beta().length, ...(killed ? { killed: true } : {}) };
         } catch (err) { return { ok: false, text: `the turn failed: ${why(err)}`, ms: Date.now() - t0, cards: a.beta().length }; }
       };
       const started = new Set<string>();
@@ -6336,23 +6339,29 @@ async function computersRun(day = false): Promise<void> {
         tb = await terminal(betaHome);
         return at;
       };
+      /** MOSS's window in front again: the presence report's timer is made anew (it ends itself when one report is refused, as while an engine restarts, and a report not renewed lapses, so the cards go to the island). */
+      const presenceAgain = async () => { clearInterval(mossInFrontTimer); mossInFrontTimer = undefined; await mossInFront(); };
+      /** Alpha's engine ended and started again on its home, the run's connections and MOSS's answer key made again as the apps make them. Returns when the engine was started. */
+      const restartAlphaEngine = async (): Promise<number> => {
+        if (alive(alpha.proc)) { alpha.proc.kill("SIGTERM"); await until("Alpha's engine to stop", 30_000, () => (alive(alpha.proc) ? undefined : true)); }
+        alpha = await startAlpha();
+        const at = Date.now();
+        c = (await appDriver(appRelease)).client;
+        ta = await terminal(home);
+        mossApp = (await hello(coreEndpoint(home), "app", tokenOf(home, "app.token"), "MOSS acceptance", MOSS_PROTOCOL_VERSION, { ...appRelease, surface: "moss" })).client;
+        opened.push(mossApp);
+        await mossApp.request("device.programKey.set", { publicKey: mossPub, held: "none", alg: "ed25519", signature: registration(mossKey, mossPub) });
+        await presenceAgain();
+        return at;
+      };
       const events: DayDeps["event"] = async (name) => {
         if (name === DAY_RESTART_BETA_STEP) {
           await stopBeta();
           return { detail: "Beta's engine ended (SIGTERM) and started again on its home", from: await startBetaAgain() };
         }
         if (name === DAY_RESTART_ALPHA_STEP) {
-          alpha.proc.kill("SIGTERM");
-          await until("Alpha's engine to stop", 30_000, () => (alive(alpha.proc) ? undefined : true));
-          alpha = await startAlpha();
-          const at = Date.now();
-          c = (await appDriver(appRelease)).client;
-          ta = await terminal(home);
-          // MOSS's own connection and its answer key, as the app registers them on every connection.
-          mossApp = (await hello(coreEndpoint(home), "app", tokenOf(home, "app.token"), "MOSS acceptance", MOSS_PROTOCOL_VERSION, { ...appRelease, surface: "moss" })).client;
-          opened.push(mossApp);
-          await mossApp.request("device.programKey.set", { publicKey: mossPub, held: "none", alg: "ed25519", signature: registration(mossKey, mossPub) });
-          return { detail: "Alpha's engine ended (SIGTERM) and started again on its home; the run's app and MOSS connections made again, as the apps make them", from: at };
+          const at = await restartAlphaEngine();
+          return { detail: "Alpha's engine ended (SIGTERM) and started again on its home; the run's app and MOSS connections and MOSS's window in front made again, as the apps make them", from: at };
         }
         if (name === DAY_OFFLINE_STEP) {
           await stopBeta();
@@ -6432,6 +6441,16 @@ async function computersRun(day = false): Promise<void> {
           const chosen = await ta.t.request<{ applied?: boolean; card?: string }>("main.set", { device: alphaDevice });
           if (chosen.applied !== true && chosen.card !== undefined) await approve(c, await until("Alpha's card making it the main", 30_000, async () => (await cards(c)).find((k) => k.id === chosen.card)));
           return "Alpha made the main again from its terminal (main.set)";
+        },
+        restore: async () => {
+          if (suspended !== undefined) { if (suspended.windows) winSuspend(suspended.pid, "NtResumeProcess"); else process.kill(suspended.pid, "SIGCONT"); suspended = undefined; }
+          if (alive(betaProc)) await stopBeta();
+          await restartAlphaEngine();
+          await startBetaAgain();
+          await waitOffline(false);
+          await bothAt(DEFAULT_LEVEL);
+          await presenceAgain();
+          return "both engines stopped and started again on their homes, as the setup starts them, and the pair online";
         },
         finish: async () => {
           if (suspended !== undefined) { if (suspended.windows) winSuspend(suspended.pid, "NtResumeProcess"); else process.kill(suspended.pid, "SIGCONT"); }

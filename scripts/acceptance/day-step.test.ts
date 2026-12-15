@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { units } from "./shards";
 import { FULL_STEPS } from "./steps";
 import {
-  DAY_BIG_STEP, DAY_EVENT_STEPS, DAY_FILES_STEP, DAY_MESSAGES_STEP, DAY_PAIR_STEP, DAY_RESTART_BETA_STEP, DAY_STEPS, DAY_STEPS_OF_ROUND, DAY_WAITS_STEP, DayBook,
+  DAY_BIG_STEP, DAY_SMALL_STEP, DAY_EVENT_STEPS, DAY_FILES_STEP, DAY_MESSAGES_STEP, DAY_PAIR_STEP, DAY_RESTART_BETA_STEP, DAY_STEPS, DAY_STEPS_OF_ROUND, DAY_WAITS_STEP, DayBook,
   bigMiB, checkLedger, dayRounds, eventAfter, heavyRound, judgeDeliveries, markOf, planRound, renderReport, rowsOf, runDay, sha256OfFile, textSince, timesArrived,
   whyLines, writeRandomFile, writeReport, type Called, type DayDeps,
 } from "./day-step";
@@ -192,7 +192,7 @@ describe("the driver", () => {
         tool: async () => ({ ok: false, text: "refused", ms: 1 }),
         toOwn: async () => undefined, startAgent: async () => "session", pump: async () => undefined, requests: () => [],
         logs: () => ({ alpha: undefined, beta: undefined }), sleep: async () => undefined, say: (l) => said.push(l),
-        event: async (name) => { events.push(name); return { detail: "done" }; }, rescue: async () => undefined, finish: async () => undefined,
+        event: async (name) => { events.push(name); return { detail: "done" }; }, rescue: async () => undefined, restore: async () => "both engines restarted", finish: async () => undefined,
         keepLogs: undefined, limits: { probeMs: 50, rescueMs: 50, pollMs: 1, messageMs: 20 },
         ...over,
       },
@@ -220,6 +220,22 @@ describe("the driver", () => {
     expect(rescued).toBe(1);
     expect(book.events[0]).toMatchObject({ round: 1, back: false });
     expect(book.events[0]!.manual).toContain("not back even after: Alpha made the main again");
+    expect(book.events[0]!.restored).toContain("both engines restarted; round 2 began from the restored pair");
+    expect(book.restoredRounds).toEqual([2]);
+    expect(renderReport(book, { os: "linux", rounds: 2, bigMiB: 1 }).some((l) => l.startsWith("rounds that began from a restored pair") && l.endsWith("2"))).toBe(true);
+  });
+
+  test("files a command the Bash tool ended were never written: not copied, never lost; the rate and the count are said", async () => {
+    const killed = "[timed out after 600000ms, killed]";
+    const { deps: d } = deps({ rounds: 1, bash: async () => ({ ok: false, text: killed, ms: 600_000, killed: true }) });
+    const book = await runDay(d);
+    const small = book.steps.find((x) => x.step === DAY_SMALL_STEP)!;
+    expect(small.ok).toBe(false);
+    expect(small.detail).toContain("0 of 2000 files in 600.0 s (0.0 files a second)");
+    expect(small.detail).toContain("ended by the Bash tool's time limit (600000 ms)");
+    expect(small.detail).toContain("none counted as lost");
+    expect(book.landed.lost).toEqual([]);
+    expect(book.landed.changed).toEqual([]);
   });
 
   test("an event that did not run says why and is not counted as a failure, and a step that throws never ends the run", async () => {

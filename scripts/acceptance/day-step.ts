@@ -74,7 +74,7 @@ export function eventAfter(round: number): (typeof DAY_EVENT_STEPS)[number] {
 export type Owner = "Alpha" | "Beta";
 export interface StepRun { step: string; round: number; ok: boolean; ms: number; detail: string; notRun?: string }
 export interface WaitNote { step: string; round: number; what: string; ms: number; why: string[] }
-export interface EventRun { event: string; round: number; notRun?: string; back: boolean; backMs?: number; manual?: string; detail: string }
+export interface EventRun { event: string; round: number; notRun?: string; back: boolean; backMs?: number; manual?: string; detail: string; restored?: string }
 export interface LedgerEntry { owner: Owner; path: string; sha256: string; size: number }
 export interface Delivery { id: string; from: string; to: string; got: number | undefined }
 
@@ -82,6 +82,8 @@ export class DayBook {
   readonly steps: StepRun[] = [];
   readonly waits: WaitNote[] = [];
   readonly events: EventRun[] = [];
+  /** Rounds that began from a pair put back to a known good state after an event that did not come back. */
+  readonly restoredRounds: number[] = [];
   readonly deliveries = new Map<string, Delivery>();
   /** Every file the run wrote that still exists by this name, by its real path on its owner's disk. */
   private readonly files = new Map<string, LedgerEntry>();
@@ -251,8 +253,9 @@ export function renderReport(book: DayBook, meta: { os: string; rounds: number; 
   out.push("|---|---|---|---|");
   for (const e of book.events) {
     const back = e.notRun !== undefined ? NOT_RUN : e.back ? "yes" : "did not come back";
-    out.push(`| ${short(e.event)} (${e.round}) | ${back} | ${e.notRun !== undefined || e.backMs === undefined ? "-" : sec(e.backMs)} | ${(e.notRun ?? e.manual ?? e.detail).slice(0, 200)} |`);
+    out.push(`| ${short(e.event)} (${e.round}) | ${back} | ${e.notRun !== undefined || e.backMs === undefined ? "-" : sec(e.backMs)} | ${(e.notRun ?? [e.manual, e.restored].filter((x) => x !== undefined).join("; ") ?? e.detail).slice(0, 260) || e.detail.slice(0, 200)} |`);
   }
+  if (book.restoredRounds.length > 0) out.push(`rounds that began from a restored pair (an earlier event did not come back): ${book.restoredRounds.join(", ")}`);
   out.push("");
   const files = meta.checked ?? checkLedger(book);
   out.push(`files: ${files.checked} checked on their owners' disks; lost ${files.lost.length}; changed ${files.changed.length}`);
@@ -276,12 +279,15 @@ function short(name: string): string {
 export function writeReport(dir: string, book: DayBook, lines: readonly string[], meta: Record<string, unknown>): void {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "day-report.txt"), `${lines.join("\n")}\n`);
-  writeFileSync(join(dir, "day-report.json"), JSON.stringify({ ...meta, steps: book.steps, perStep: book.perStep(), events: book.events, waits: book.waits, deliveries: [...book.deliveries.values()] }, null, 1));
+  writeFileSync(join(dir, "day-report.json"), JSON.stringify({ ...meta, restoredRounds: book.restoredRounds, steps: book.steps, perStep: book.perStep(), events: book.events, waits: book.waits, deliveries: [...book.deliveries.values()] }, null, 1));
 }
 
 // ── the steps ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 /** What one tool call or command of the bot on Alpha gave back. */
-export interface Called { ok: boolean; text: string; ms: number; cards?: number }
+export interface Called { ok: boolean; text: string; ms: number; cards?: number; /** The command was ended by the Bash tool's own time limit (its result says "[timed out after Nms, killed]" and is not an error). */ killed?: boolean }
+
+/** Whether a Bash result says the tool ended the command at its time limit. */
+export const KILLED = /\[timed out after (\d+)ms, killed\]/;
 
 /** The doors run.ts gives the day: all of them are the same ones the computers unit's rows use. */
 export interface DayDeps {
@@ -312,6 +318,8 @@ export interface DayDeps {
   pump(sessions: readonly string[]): Promise<void>;
   /** What an event leaves to be done by a person if the pair does not recover alone; true when it did something. */
   rescue(name: (typeof DAY_EVENT_STEPS)[number]): Promise<string | undefined>;
+  /** Both engines stopped and started again as the setup starts them, the app and MOSS connected, the pair online: the known good state a round starts from after an event that did not come back. Returns what it did. */
+  restore(): Promise<string>;
   /** Tidies after the run (a volume mounted, a process suspended). */
   finish(): Promise<void>;
   /** The kept-logs folder, where the report goes. */
@@ -355,7 +363,7 @@ const sh = (cmd: string): string => `true && ${cmd}`;
 /** The bot's command, timed and noted; a refused or failed command ends the step with what it said. */
 async function run(ctx: DayCtx, step: string, what: string, command: string, timeoutMs = 180_000): Promise<Called> {
   const got = await timed(ctx, step, what, () => ctx.bash(command, what, timeoutMs));
-  if (!got.ok) fail(`${what} failed: ${said(got)}`);
+  if (!got.ok) fail(got.killed === true ? `${what} was ended by the Bash tool's time limit (${KILLED.exec(got.text)?.[1] ?? "?"} ms) after ${(got.ms / 1000).toFixed(1)} s: nothing is judged lost` : `${what} failed: ${said(got)}`);
   return got;
 }
 
@@ -483,16 +491,28 @@ export function stepsOf(ctx: DayCtx): { name: string; heavy?: boolean; run: () =
           const w = writeRandomFile(A(join("small", name)), 1024);
           made.push({ name, ...w });
         }
-        const out = await run(ctx, DAY_SMALL_STEP, `${count} small files Alpha to Beta`, sh(`cp -R ${rel("small")} ${live("small")} && echo small-done`), 600_000);
-        let bad = 0;
+        // The command's own limit is set to the step's (600 s, the tool's most): a command the tool ended is not a loss of files.
+        const out = await timed(ctx, DAY_SMALL_STEP, `${count} small files Alpha to Beta`, () => ctx.bash(sh(`cp -R ${rel("small")} ${live("small")} && echo small-done`), `${count} small files Alpha to Beta`, 600_000));
+        const finished = out.ok && out.text.includes("small-done");
+        let landedOk = 0;
+        let notCopied = 0;
+        let partial = 0;
+        let lostCount = 0;
+        let changedCount = 0;
         for (const m of made) {
           const p = B(join("small", m.name));
-          book.landed.checked++;
-          if (!existsSync(p)) { bad++; book.landed.lost.push(`Beta: ${p}`); }
-          else if (sha256OfFile(p) !== m.sha256) { bad++; book.landed.changed.push(`Beta: ${p}`); }
+          if (!existsSync(p)) {
+            // Lost only when the command said it finished; else the command never wrote it.
+            if (finished) { lostCount++; book.landed.checked++; book.landed.lost.push(`Beta: ${p}`); } else notCopied++;
+          } else if (sha256OfFile(p) === m.sha256) { landedOk++; book.landed.checked++; }
+          else if (finished) { changedCount++; book.landed.checked++; book.landed.changed.push(`Beta: ${p}`); }
+          else partial++;
         }
-        if (bad > 0) fail(`${bad} of ${count} files are lost or hold other bytes on Beta's disk`);
-        return `${count} files of 1 KiB in ${(out.ms / 1000).toFixed(1)} s, every one the same bytes on Beta's disk`;
+        const rate = out.ms > 0 ? (landedOk / (out.ms / 1000)).toFixed(1) : "-";
+        const speed = `${landedOk} of ${count} files in ${(out.ms / 1000).toFixed(1)} s (${rate} files a second)`;
+        if (!finished) fail(`${speed}; the command ${out.killed === true ? `was ended by the Bash tool's time limit (${KILLED.exec(out.text)?.[1] ?? "?"} ms)` : `did not finish: ${said(out)}`}; not copied: ${notCopied}, cut off mid-copy: ${partial} (none counted as lost)`);
+        if (lostCount + changedCount > 0) fail(`${speed}; the command said it finished, yet ${lostCount} files are missing and ${changedCount} hold other bytes on Beta's disk`);
+        return `${speed}, every one the same bytes on Beta's disk`;
       },
     },
     {
@@ -642,19 +662,25 @@ async function oneEvent(deps: DayDeps, book: DayBook, round: number): Promise<vo
     deps.say(`day: event after round ${round}: ${short(name)}: ${did.notRun}`);
     return;
   }
-  const first = await probeUntil(deps, round, deps.limits?.probeMs ?? 240_000, did.from);
+  const first = await probeUntil(deps, round, deps.limits?.probeMs ?? 180_000, did.from);
   let manual: string | undefined;
   const back = first.back;
   const ms = first.ms;
   if (!back) {
     // Not back alone: what a person would have to do is done, and the next step tried, so the rest of the rounds still measure something.
     manual = await deps.rescue(name).catch((e: unknown) => `the rescue failed: ${String(e).slice(0, 150)}`);
-    const again = await probeUntil(deps, round, deps.limits?.rescueMs ?? 120_000);
+    const again = await probeUntil(deps, round, deps.limits?.rescueMs ?? 90_000);
     if (again.back) manual = `not back alone; came back after: ${manual ?? "nothing done"}`;
     else manual = `not back even after: ${manual ?? "nothing done"}`;
   }
-  book.recordEvent({ event: name, round, back, backMs: back ? ms : undefined, ...(manual !== undefined ? { manual } : {}), detail: did.detail });
-  deps.say(`day: event after round ${round}: ${short(name)}: ${back ? `the first step worked after ${sec(ms)} (${first.attempts} try/tries)` : "did not come back on its own"}${manual !== undefined ? `; ${manual}` : ""}; ${did.detail}`);
+  let restored: string | undefined;
+  if (!back) {
+    // So one fault does not mask the rest: the pair is put back as the setup made it before the next round, and the round says so.
+    restored = await deps.restore().then((r) => `${r}; round ${round + 1} began from the restored pair`, (e: unknown) => `the restore failed (${String(e).slice(0, 150)})`);
+    book.restoredRounds.push(round + 1);
+  }
+  book.recordEvent({ event: name, round, back, backMs: back ? ms : undefined, ...(manual !== undefined ? { manual } : {}), ...(restored !== undefined ? { restored } : {}), detail: did.detail });
+  deps.say(`day: event after round ${round}: ${short(name)}: ${back ? `the first step worked after ${sec(ms)} (${first.attempts} try/tries)` : "did not come back on its own"}${manual !== undefined ? `; ${manual}` : ""}${restored !== undefined ? `; ${restored}` : ""}; ${did.detail}`);
 }
 
 /** The table rows of the unit, from the book: each row's status and detail (the unit's table, run.ts `put`). */
@@ -677,7 +703,7 @@ export function rowsOf(book: DayBook, meta: { checked: { checked: number; lost: 
     out.push({
       name: ev,
       status: lost.length > 0 || alone.length < ran.length ? "FAIL" : "PASS",
-      detail: `${ran.length} time(s): ${ran.map((e) => (e.back ? `back after ${sec(e.backMs ?? 0)}${e.manual !== undefined ? ` (${e.manual})` : ""}` : `did not come back (${e.manual ?? "no rescue"})`)).join("; ")}`.slice(0, 500),
+      detail: `${ran.length} time(s): ${ran.map((e) => (e.back ? `back after ${sec(e.backMs ?? 0)}${e.manual !== undefined ? ` (${e.manual})` : ""}` : `did not come back (${e.manual ?? "no rescue"}${e.restored !== undefined ? `; ${e.restored}` : ""})`)).join("; ")}`.slice(0, 500),
     });
   }
   const c = meta.checked;
