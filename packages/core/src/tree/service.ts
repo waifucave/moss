@@ -88,6 +88,8 @@ export interface ToolRunContext {
   /** What the folder it runs in gets (step 3b, `peerFolder`): write access, or none with why (the tool result says
    *  it). Absent: none, as before. */
   write?: { folder: string } | { why?: string };
+  /** The level the call was let through at (the stricter of both computers'): what the folder it runs in holds of a `.git` follows it. */
+  level?: Level;
 }
 
 /** What runs a tool call on this computer. In the daemon it is the runtime's own Bash under this computer's sandbox
@@ -408,6 +410,7 @@ export class TreeService {
       return await tools.run(p.tool, input.data, {
         as: call.as, session: p.session, callId: p.callId, cwd, treeCwd: input.data.cwd, signal: abort.signal,
         ...(write === undefined ? {} : { write }),
+        level: pass.level,
         output: (chunk, stream) => {
           const send = (l: NonNullable<typeof link>) => l.notify("tool_output", { session: p.session, callId: p.callId, chunk, stream }, { priority: "tokens" });
           if (link) send(link);
