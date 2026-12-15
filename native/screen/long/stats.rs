@@ -125,7 +125,7 @@ impl Long {
                 m.fps, m.p50, m.p95, m.clicks_seen, m.clicks_missed, m.rss_mb, m.cpu_pct, m.queued_max, m.queued_end, m.outstanding_max, m.dropped
             ),
         );
-        if minute % 10 == 0 {
+        if minute.is_multiple_of(10) {
             self.row(&format!("long_mem_m{minute}"), format!("rss_mb={:.1}", m.rss_mb));
         }
         if matches!(minute, 1 | 10 | 20 | 30) || minute == self.minutes {
