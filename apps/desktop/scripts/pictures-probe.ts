@@ -816,7 +816,7 @@ export async function run(ctx: Ctx): Promise<void> {
   //    choice setting (a plugin with a choice in its manifest) is not pictured here: this probe installs no such plugin and has no
   //    route to the Plugins page's detail, so 07-choice-plugin-setting is skipped (said below).
   await scene(cdp, "07", "choices as buttons", 4 * 60_000, async () => {
-    say("SKIPPED 07-choice-plugin-setting: this probe installs no plugin with a choice setting and does not open the Plugins page");
+    say("SKIPPED 07-choice-plugin-setting: the picture comes from the shell gallery's story plugin-index/detail-choice (printed by the gallery job as 07-choice-plugin-setting)");
     await press(cdp, "the Settings button", "button[aria-label=Settings]", undefined, 30_000);
     await until("the Settings dialog", 30_000, () => docWith(cdp, ".cl-settings button.cl-settings__section"));
     try {

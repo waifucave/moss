@@ -39,6 +39,13 @@ shown.push(...["settings--tools", "settings--levels"].flatMap((story) => ["light
 shown.push(...["light", "dark"].map((theme) => ({ name: `${theme}_conversation--delivery.png`, path: join(out, "png", theme, "conversation--delivery.png") })).filter((f) => existsSync(f.path)));
 // A reply with a link (a story): the text colour and an underline.
 shown.push(...["light", "dark"].map((theme) => ({ name: `${theme}_conversation--basic.png`, path: join(out, "png", theme, "conversation--basic.png") })).filter((f) => existsSync(f.path)));
+// A plugin's choice setting on the Plugins page's detail (a story with many options, one current), under the name the owner's pictures use;
+// a picture that was not rendered is said, never dropped.
+for (const theme of ["light", "dark"]) {
+  const f = { name: `${theme}_07-choice-plugin-setting.png`, path: join(out, "png", theme, "plugin-index--detail-choice.png") };
+  if (existsSync(f.path)) shown.push(f);
+  else console.log(`MISSING 07-choice-plugin-setting (${theme}): the gallery did not render plugin-index/detail-choice (${f.path})`);
+}
 console.log(`@@MANIFEST ${label} ${shown.length}`);
 for (const f of shown) {
   const bytes = readFileSync(f.path);
