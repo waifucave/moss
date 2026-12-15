@@ -91,6 +91,28 @@ export interface BrowserSpotProps {
   /** Whether the person used this panel last (lane F's `PanelHost`): of two panels showing browser tabs, the one used
    *  last has the live view (ruling R8), so becoming the one used last takes the live view back. */
   usedLast?: boolean;
+  /** Present when the host draws each page as a tab of its own (the shell's side panel): the panel then shows the ONE page the
+   *  host names, draws no row of tabs, and tells the host which pages there are. Absent: the panel keeps its own row. */
+  pages?: PageHost;
+}
+
+/** The host's side of a page-per-tab panel (mirrored in the shell's `page-host.ts`). */
+export interface PageInfo { title: string; url: string; loading: boolean; held: boolean }
+export interface PageHost {
+  /** The host's tab this view serves; a tab with no `page` asks to be given one. */
+  tab: string | undefined;
+  /** The page to show. */
+  page: string | undefined;
+  /** Pages other tabs already show. */
+  taken: readonly string[];
+  /** A tab with no page took this one. */
+  onPage(tab: string, page: string): void;
+  /** Every page the browser holds for this owner, once it has answered. */
+  onList(pages: readonly string[]): void;
+  /** Each page's title and state, for its tab's name. */
+  onInfo(info: Readonly<Record<string, PageInfo>>): void;
+  /** Set while the panel is mounted: closing a tab closes its page through it. */
+  control: { current: { close(page: string): Promise<void> } | null };
 }
 
 /** What lane E's runtime gives every component (`EntryProps` in `ui-api.ts`): its spot's props, the resolved tokens

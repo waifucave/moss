@@ -591,3 +591,60 @@ describe("failures", () => {
     expect(screen.queryByRole("button", { name: "New tab" })).toBeNull();
   });
 });
+
+describe("as the host's page tab (the shell's side panel: one tab per page)", () => {
+  const hostFor = (over: Partial<NonNullable<BrowserSpotProps["pages"]>> = {}) => {
+    const log = { pages: [] as string[][], took: [] as [string, string][], info: [] as Record<string, unknown>[] };
+    const host: NonNullable<BrowserSpotProps["pages"]> = {
+      tab: "t1",
+      page: undefined,
+      taken: [],
+      onPage: (t, p) => { log.took.push([t, p]); },
+      onList: (l) => { log.pages.push([...l]); },
+      onInfo: (i) => { log.info.push(i); },
+      control: { current: null },
+      ...over,
+    };
+    return { host, log };
+  };
+
+  test("it shows the one page the host names, draws no row of tabs, and tells the host every page and each one's name", async () => {
+    const api = fakeBrowser([A, B]);
+    const { host, log } = hostFor({ page: "b" });
+    await mount(api, { app: "browser", bot: "alpha", pages: host });
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(address().value).toBe("https://plugins.moss.dev/");
+    expect(log.pages.at(-1)).toEqual(["a", "b"]);
+    expect(log.info.at(-1)).toMatchObject({ a: { title: "Docs preview" }, b: { title: "Plugin index" } });
+  });
+
+  test("a tab with no page takes a page no other tab shows; with none free it opens a new one", async () => {
+    const api = fakeBrowser([A, B]);
+    const first = hostFor({ taken: ["a"] });
+    const view = await mount(api, { app: "browser", bot: "alpha", pages: first.host });
+    expect(first.log.took).toEqual([["t1", "b"]]);
+    view.unmount();
+    const api2 = fakeBrowser([A]);
+    const second = hostFor({ taken: ["a"] });
+    await mount(api2, { app: "browser", bot: "alpha", pages: second.host });
+    await flush();
+    expect(second.log.took[0]![1]).not.toBe("a");
+  });
+
+  test("the host closes a page through the handle the panel gives while it is mounted, and the handle goes with the panel", async () => {
+    const api = fakeBrowser([A, B]);
+    const { host, log } = hostFor({ page: "a" });
+    const view = await mount(api, { app: "browser", bot: "alpha", pages: host });
+    expect(host.control.current).not.toBeNull();
+    await act(async () => { await host.control.current!.close("b"); });
+    await flush();
+    expect(log.pages.at(-1)).toEqual(["a"]);
+    view.unmount();
+    expect(host.control.current).toBeNull();
+  });
+
+  test("with no host the panel keeps its own row of tabs", async () => {
+    await mount(fakeBrowser([A, B]));
+    expect(screen.getByRole("tablist")).toBeTruthy();
+  });
+});
