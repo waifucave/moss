@@ -79,7 +79,7 @@ describe("moss.json", () => {
   });
 
   test("the servers are the entries the host half picks from, each a file the release staged in server/", () => {
-    expect(manifest.host.outside.servers).toEqual(MANIFEST_SERVERS);
+    expect(manifest.host.outside.servers).toEqual([...MANIFEST_SERVERS]);
     expect(SERVER_ENTRIES.map((e) => e.program)).toEqual(["staged:server/node", "staged:server/node", "staged:server/node", "staged:server/node.exe"]);
     for (const s of manifest.host.outside.servers) expect(s.program).toMatch(/^staged:server\/node(\.exe)?$/);
   });
