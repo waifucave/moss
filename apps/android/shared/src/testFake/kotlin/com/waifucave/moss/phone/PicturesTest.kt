@@ -86,6 +86,10 @@ val PICTURES = listOf(
     moss("41-delivery", FakeLaunch.of(Screen.conversation, scenario = Scenario.delivery)),
     moss("42-notices-row", FakeLaunch.of(scenario = Scenario.notices), waitFor = "Notices"),
     moss("43-notices", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), waitFor = "Dismiss all"),
+    // Scrolled under the conversation's top at the largest text (the bot's face and name; a session's title and agent).
+    moss("44-visual-trip-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v2"), fontScale = 2f),
+    moss("45-conversation-largest", FakeLaunch.of(Screen.conversation), fontScale = 2f),
+    code("25-session-largest", FakeLaunch.of(Screen.session), fontScale = 2f),
     code("01-sessions", FakeLaunch.of(scenario = Scenario.quiet)),
     code("02-sessions-waiting", FakeLaunch.of()),
     code("03-session", FakeLaunch.of(Screen.session)),

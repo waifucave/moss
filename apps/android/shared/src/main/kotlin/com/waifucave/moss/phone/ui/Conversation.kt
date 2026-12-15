@@ -295,7 +295,8 @@ private fun BotTop(bot: Bot, browser: Boolean, onBack: () -> Unit, onBrowser: ()
 @Composable
 private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, onBrowser: () -> Unit) {
     val c = MossTheme.colors
-    Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp)) {
+    // At the largest text the title and the subtitle make the row taller: the list starts below them, never under them.
+    Box(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp, vertical = 4.dp).testTag("session-top")) {
         Box(Modifier.align(Alignment.CenterStart)) { RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack) }
         when (val s = model.source) {
             is ConversationModel.Source.OfBot -> Row(
@@ -311,8 +312,8 @@ private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, onB
                     Modifier.align(Alignment.Center).padding(horizontal = if (model.browserTab != null) 108.dp else 60.dp).semantics(mergeDescendants = true) { heading() },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(s.session.title ?: "Session", style = MossType.name.copy(fontSize = MossType.line.fontSize), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(listOfNotNull(AgentLook.of(s.session.backend).name, s.session.model).joinToString(" · "), style = MossType.small, color = c.secondary, maxLines = 1)
+                    Text(s.session.title ?: "Session", style = MossType.name.copy(fontSize = MossType.line.fontSize), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("session-title"))
+                    Text(listOfNotNull(AgentLook.of(s.session.backend).name, s.session.model).joinToString(" · "), style = MossType.small, color = c.secondary, maxLines = 1, modifier = Modifier.testTag("session-subtitle"))
                 }
                 Box(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp).size(40.dp).background(c.softButton, RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
                     AgentMark(s.session.backend, 26.dp)
