@@ -4701,6 +4701,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     });
     bundledStaged = bundled;
     stagingSettled();
+    // The engine is stopping: nothing more is written under the home for a start no one waits for.
+    if (partsStopping) return undefined;
     mkdirSync(join(mossHome, "plugins"), { recursive: true, mode: 0o700 });
     // An install a run before left half done (a crash mid-copy): its staging folder goes (#394's review).
     sweepInstallStages(installStagingDir(mossHome), join(mossHome, "plugins"));
@@ -4709,6 +4711,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     new PluginSecretFiles(mossHome).sweep();
     // No session runs yet: the copies a run before left of other computers' pictures and PDFs go, file by file (lane XC).
     sweepRemoteReads(mossHome, hostOs(), (line) => console.error(`[remote-reads] ${line}`));
+    if (partsStopping) return undefined;
     const opened = await during("registry: open", () => openPluginRegistry({
       mossHome, os: hostOs(), secrets: contractSecrets, ...(bundled !== undefined ? { bundledDirs: [bundled.dir] } : {}),
       broker: pluginsBroker,
@@ -5901,11 +5904,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   }).finally(() => { stagingSettled(); pluginsDoorsIn(); });
   // Its first try's doors are in once it returns or fails (a retry's come when it succeeds).
   void pluginsStarted;
-  void pluginsStarted.then(async (registry) => {
+  // What the plugin side does once it is up (or gave up) is part of the start the stop waits for (`closeParts`).
+  const pluginsAfterStart = pluginsStarted.then(async (registry) => {
     // No registry (plugins off, it gave up, or the daemon stopping): no plugin hooks will come to wait for.
     if (registry === undefined) pluginsGaveUp = true;
     if (partsStopping) await closeStarted();
-  });
+  }).catch((err: unknown) => { console.error(`[plugins] the start's end failed: ${(err as Error)?.message ?? String(err)}`); });
   // However the links' start ends (none, local-only, stopped, failed), the renewal seams stop waiting for the sync.
   const settleSignInGate = (): void => signInGate.settleIfOpen();
   const partsReady = (async () => {
@@ -6301,7 +6305,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     stopRequested();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const settled = await tracked("the parts still starting", Promise.race([
-      partsReady.then(() => true),
+      // The plugin side's start too: it writes into the home (its run files, the registry) until it has finished or given up.
+      Promise.all([partsReady, pluginsAfterStart]).then(() => true),
       new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), PARTS_STOP_WAIT_MS); }),
     ]));
     clearTimeout(timer);
