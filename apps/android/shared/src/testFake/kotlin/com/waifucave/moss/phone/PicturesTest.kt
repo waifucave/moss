@@ -96,6 +96,17 @@ val PICTURES = listOf(
     moss("44-visual-trip-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v2"), fontScale = 2f),
     moss("45-conversation-largest", FakeLaunch.of(Screen.conversation), fontScale = 2f),
     code("25-session-largest", FakeLaunch.of(Screen.session), fontScale = 2f),
+    // A user's bubble (black in light, white in dark) scrolled under the bot's top and behind the composer: its bottom edge at 112, 90, 72 and 32 dp
+    // (the top's solid band ends at 92) and, at the foot, just above the fade, half under the composer and behind it.
+    moss("46-under-top-bottom-112", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v2", scrollBy = 0)),
+    moss("47-under-top-bottom-90", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v2", scrollBy = 22)),
+    moss("48-under-top-bottom-72", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v2", scrollBy = 40)),
+    moss("49-under-top-bottom-32", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v2", scrollBy = 80)),
+    moss("50-under-composer-above-fade", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v2", scrollBy = -600)),
+    moss("51-under-composer-half", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v2", scrollBy = -690)),
+    moss("52-under-composer-behind", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v2", scrollBy = -740)),
+    code("26-session-under-composer-half", FakeLaunch.of(Screen.session, scenario = Scenario.visualReply, openID = "c2", scrollTo = "v2", scrollBy = -690)),
+    code("27-session-under-top", FakeLaunch.of(Screen.session, scenario = Scenario.visualReply, openID = "c2", scrollTo = "v2", scrollBy = 40)),
     code("01-sessions", FakeLaunch.of(scenario = Scenario.quiet)),
     code("02-sessions-waiting", FakeLaunch.of()),
     code("03-session", FakeLaunch.of(Screen.session)),

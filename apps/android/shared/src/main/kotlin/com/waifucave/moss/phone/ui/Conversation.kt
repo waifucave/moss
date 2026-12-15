@@ -80,6 +80,8 @@ private sealed class Item {
 @Composable
 fun ConversationScreen(
     model: ConversationModel, cards: CardsModel, onBack: () -> Unit, preset: ComposerPreset = ComposerPreset(), startsAtTop: Boolean = false, scrollTo: String? = null,
+    /** For pictures and tests: after the opening scroll, move the content up by this many dp (negative: down). */
+    scrollBy: Int = 0,
     /** The Browser button was pressed: the watching of this conversation's tab, to show. */
     onBrowser: (TabWatchModel) -> Unit = {},
 ) {
@@ -127,7 +129,11 @@ fun ConversationScreen(
     LaunchedEffect(rows.size) {
         if (scrollTo != null) {
             val at = rows.indexOfFirst { it is Item.Msg && it.m.id == scrollTo }
-            if (at >= 0) { list.scrollToItem(at + (if (model.hasEarlier) 1 else 0)); return@LaunchedEffect }
+            if (at >= 0) {
+                list.scrollToItem(at + (if (model.hasEarlier) 1 else 0))
+                if (scrollBy != 0) list.scrollBy(scrollBy * density.density)
+                return@LaunchedEffect
+            }
         }
         if (startsAtTop || rows.isEmpty()) return@LaunchedEffect
         val liveCardShown = list.layoutInfo.visibleItemsInfo.any { info ->
@@ -135,6 +141,7 @@ fun ConversationScreen(
                 ?.let { id -> cards.cards.firstOrNull { it.id == id }?.let { cards.note(it) == null } } == true
         }
         if (!liveCardShown) list.scrollToItem(rows.size - 1 + (if (model.hasEarlier) 1 else 0))
+        if (scrollBy != 0) list.scrollBy(scrollBy * density.density)
     }
 
     val newestReply = model.messages.lastOrNull { it.role == MessageRole.bot || it.role == MessageRole.agent }?.id
@@ -158,7 +165,7 @@ fun ConversationScreen(
                 Box(Modifier.fillMaxSize()) {
                 LazyColumn(
                     state = list, modifier = Modifier.fillMaxSize().testTag("conversation-list"),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = if (bot != null) BOT_TOP_HEIGHT + 4.dp else 8.dp, bottom = composerH + 8.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = if (bot != null) BOT_TOP_HEIGHT + BOT_TOP_FADE else 8.dp, bottom = composerH + COMPOSER_FADE + 4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom),
                 ) {
                     if (model.hasEarlier) item("earlier") {
@@ -191,18 +198,19 @@ fun ConversationScreen(
                         }
                     }
                 }
-                    // What sits under the composer fades into the canvas, so the floating pill reads on any message.
-                    Box(
-                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(composerH + 12.dp)
-                            .background(Brush.verticalGradient(listOf(c.background.copy(alpha = 0f), c.background.copy(alpha = 0.92f), c.background)))
-                    )
+                    // What sits under the composer is the page's colour, with a soft fade above it: nothing of a message shows as a
+                    // smear behind the floating pill (the list's bottom padding keeps the newest message clear of the fade).
+                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                        Box(Modifier.fillMaxWidth().height(COMPOSER_FADE).background(Brush.verticalGradient(0f to c.background.copy(alpha = 0f), 0.8f to c.background, 1f to c.background)))
+                        Box(Modifier.fillMaxWidth().height(composerH).background(c.background))
+                    }
                     if (pickerOpen) {
                         Box(Modifier.fillMaxSize().clickable(MutableInteractionSource(), null) { pickerOpen = false }.clearAndSetSemantics {})
                     }
                 }
             },
             composer = {
-                Column(Modifier.fillMaxWidth().imePadding()) {
+                Column(Modifier.fillMaxWidth().imePadding().testTag("conversation-composer")) {
                     model.errorText?.let { e ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.ErrorOutline, null, tint = c.secondary, modifier = Modifier.size(16.dp))
@@ -242,6 +250,9 @@ fun ConversationScreen(
 
 /** The height of a bot's top: the face, and the name's capsule to its lower edge. The list starts below it. */
 internal val BOT_TOP_HEIGHT = 92.dp
+/** The soft fade below a bot's top, and above the composer. The list's padding keeps its first and last rows clear of them. */
+internal val BOT_TOP_FADE = 24.dp
+internal val COMPOSER_FADE = 28.dp
 private val BOT_FACE = 64.dp
 private val BOT_CAPSULE_OVERLAP = 14.dp
 
@@ -256,9 +267,10 @@ private fun BotTop(bot: Bot, browser: Boolean, onBack: () -> Unit, onBrowser: ()
     val c = MossTheme.colors
     Box(Modifier.fillMaxWidth().testTag("bot-top")) {
         // Solid behind the face and the capsule (what passes under them is covered where the name is read), then a short fade.
+        // An opaque band in the page colour down to the capsule's lower edge, then a soft fade into the list below.
         Column(Modifier.fillMaxWidth()) {
-            Box(Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT - 6.dp).background(c.background))
-            Box(Modifier.fillMaxWidth().height(34.dp).background(Brush.verticalGradient(listOf(c.background, c.background.copy(alpha = 0f)))))
+            Box(Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT).background(c.background))
+            Box(Modifier.fillMaxWidth().height(BOT_TOP_FADE).background(Brush.verticalGradient(listOf(c.background, c.background.copy(alpha = 0f)))))
         }
         Box(Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT).padding(horizontal = 8.dp)) {
             Box(Modifier.align(Alignment.TopStart).padding(top = 12.dp)) { RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack) }

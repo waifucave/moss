@@ -1,0 +1,77 @@
+import XCTest
+
+/// What passes under a bot's top, or behind the composer, never shows as a block or an edge. A user's bubble (black in light, white in
+/// dark) is put at several places (`-scrollTo v2` or `v7`, then `-scrollBy`), and the pixels behind the face and the name (right of the
+/// capsule, down to the top's lower edge), or just above the composer, are read: each must be the page colour. The values are printed
+/// (`BOTTOP-EDGE …`).
+@MainActor
+final class BotTopEdgeUITests: XCTestCase {
+    private struct Pixels {
+        let w: Int, h: Int, data: [UInt8]
+        init?(_ image: UIImage) {
+            guard let cg = image.cgImage else { return nil }
+            let w = cg.width, h = cg.height
+            var buf = [UInt8](repeating: 0, count: w * h * 4)
+            let space = CGColorSpaceCreateDeviceRGB()
+            let ok: Bool = buf.withUnsafeMutableBytes { raw in
+                guard let ctx = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: space,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+                ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+                return true
+            }
+            guard ok else { return nil }
+            self.w = w; self.h = h; self.data = buf
+        }
+        func luma(_ x: Int, _ y: Int) -> Double {
+            let i = (y * w + x) * 4
+            return (0.2126 * Double(data[i]) + 0.7152 * Double(data[i + 1]) + 0.0722 * Double(data[i + 2])) / 255
+        }
+    }
+
+    /// (name, the message put at the top of the list, then moved up by this many points, whether it is read at the top)
+    private let positions: [(String, String, Int, Bool)] = [
+        ("top-bubble-bottom-176", "v2", 0, true), ("top-bubble-bottom-150", "v2", 26, true),
+        ("top-bubble-bottom-120", "v2", 56, true), ("top-bubble-bottom-60", "v2", 116, true),
+        ("bottom-bubble-above-fade", "v7", -560, false), ("bottom-bubble-half-under", "v7", -600, false), ("bottom-bubble-behind", "v7", -640, false),
+    ]
+
+    private func read(_ position: (String, String, Int, Bool), dark: Bool) {
+        let (name, id, by, top) = position
+        XCUIDevice.shared.appearance = dark ? .dark : .light
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+        app.launchArguments = ["-screen", "conversation", "-scenario", "visualReply", "-stillMotion", "-scrollTo", id, "-scrollBy", String(by)]
+        app.launch()
+        let bar = app.descendants(matching: .any).matching(identifier: "bot-top").firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 30), "the bot's top is drawn")
+        sleep(5) // the opening scroll (1 s) and the move (1 s) settle
+        let nameEl = app.descendants(matching: .any).matching(identifier: "bot-top-name").firstMatch
+        let composer = app.descendants(matching: .any).matching(identifier: "chrome-composer").firstMatch
+        let window = app.windows.firstMatch.frame
+        guard let shot = Pixels(XCUIScreen.main.screenshot().image) else { return XCTFail("a screenshot was not readable") }
+        let k = Double(shot.w) / Double(window.width)
+        let page = dark ? 0.0 : 1.0
+        // Behind the face and the name: right of the capsule, from the face's top to the top's lower edge. At the composer: just above it.
+        let (y0, y1, x0, x1): (Double, Double, Double, Double) = top
+            ? (Double(nameEl.frame.minY), Double(bar.frame.maxY), Double(nameEl.frame.maxX) + 8, Double(window.width) - 20)
+            : (Double(composer.frame.minY) - 5, Double(composer.frame.minY) - 1.5, Double(window.width) * 0.3, Double(window.width) * 0.9)
+        var worst = 0.0, sum = 0.0, n = 0
+        var x = x0
+        while x < x1 {
+            var y = y0
+            while y < y1 {
+                let px = min(max(Int(x * k), 0), shot.w - 1), py = min(max(Int(y * k), 0), shot.h - 1)
+                let d = abs(shot.luma(px, py) - page)
+                worst = max(worst, d); sum += d; n += 1
+                y += 0.5
+            }
+            x += 2
+        }
+        print("BOTTOP-EDGE \(name) \(dark ? "dark" : "light"): rows \(Int(y0)) to \(Int(y1)) pt, columns \(Int(x0)) to \(Int(x1)), mean distance from the page \(String(format: "%.3f", n > 0 ? sum / Double(n) : -1)), worst \(String(format: "%.3f", worst)) (\(n) samples)")
+        XCTAssertGreaterThan(n, 0, "\(name): something was sampled")
+        XCTAssertLessThanOrEqual(worst, 0.06, "\(name) \(dark ? "dark" : "light"): the band is the page colour (worst distance \(worst))")
+        app.terminate()
+    }
+
+    func testNothingShowsBehindTheTopOrTheComposerInLight() { for p in positions { read(p, dark: false) } }
+    func testNothingShowsBehindTheTopOrTheComposerInDark() { for p in positions { read(p, dark: true) } }
+}

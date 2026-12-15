@@ -38,6 +38,8 @@ data class AppLaunch(
     val scrollTop: Boolean = false,
     /** Opens conversations with this message's row at the top of the list. */
     val scrollTo: String? = null,
+    /** Pictures and tests: then the content moves up by this many dp (negative: down). */
+    val scrollBy: Int = 0,
     /** Which bot or session to open. */
     val openID: String? = null,
     val composer: ComposerPreset = ComposerPreset(),
@@ -182,7 +184,7 @@ fun MossApp(engine: EngineClient, launch: AppLaunch = AppLaunch(), dark: Boolean
                         MossDest.Notices -> NoticesScreen(notices) { stack.removeAt(stack.lastIndex) }
                         is MossDest.Conversation -> {
                             val model = remember(dest) { ConversationModel(ConversationModel.Source.OfBot(dest.bot), client, autoSend = sample?.sendsOnOpen) }
-                            ConversationScreen(model, cards, onBack = { stack.removeAt(stack.lastIndex) }, preset = launch.composer, startsAtTop = launch.scrollTop, scrollTo = launch.scrollTo,
+                            ConversationScreen(model, cards, onBack = { stack.removeAt(stack.lastIndex) }, preset = launch.composer, startsAtTop = launch.scrollTop, scrollTo = launch.scrollTo, scrollBy = launch.scrollBy,
                                 onBrowser = { stack.add(MossDest.Browser(it)) })
                         }
                         is MossDest.Browser -> TabWatchScreen(dest.model) { stack.removeAt(stack.lastIndex) }
@@ -274,7 +276,7 @@ fun MossCodeApp(engine: EngineClient, launch: AppLaunch = AppLaunch(), dark: Boo
                     CodeDest.Notices -> NoticesScreen(notices) { stack.removeAt(stack.lastIndex) }
                     is CodeDest.Session -> {
                         val model = remember(dest) { ConversationModel(ConversationModel.Source.OfSession(dest.session), client, autoSend = sample?.sendsOnOpen) }
-                        ConversationScreen(model, cards, onBack = { stack.removeAt(stack.lastIndex) }, preset = launch.composer, startsAtTop = launch.scrollTop, scrollTo = launch.scrollTo,
+                        ConversationScreen(model, cards, onBack = { stack.removeAt(stack.lastIndex) }, preset = launch.composer, startsAtTop = launch.scrollTop, scrollTo = launch.scrollTo, scrollBy = launch.scrollBy,
                             onBrowser = { stack.add(CodeDest.Browser(it)) })
                     }
                     is CodeDest.Browser -> TabWatchScreen(dest.model) { stack.removeAt(stack.lastIndex) }
