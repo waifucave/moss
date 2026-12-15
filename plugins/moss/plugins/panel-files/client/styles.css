@@ -281,9 +281,19 @@
   white-space: nowrap;
 }
 
+.cl-files-title__name {
+  flex: 0 1 auto;
+}
+
 .cl-files-title__computer {
   flex: none;
   color: var(--moss-color-text-muted);
+  white-space: nowrap;
+}
+
+/* No room for both: the computer's name gives way whole (drop-whole.ts), then the folder's name fades. */
+.cl-files-title[data-drop="1"] > [data-drop-order="1"] {
+  display: none;
 }
 
 .cl-files__preview {

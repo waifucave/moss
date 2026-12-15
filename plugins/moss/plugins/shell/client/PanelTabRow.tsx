@@ -15,7 +15,7 @@
 // tabs cannot all have that, every tab is its icon alone, with the name on hover and for a screen reader (`aria-label`).
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { IconPlus } from "./icons";
+import { IconOtherPanels, IconPlus } from "./icons";
 import type { PanelTabs, PanelTab } from "./panel-tabs";
 import { S } from "./strings";
 import { TabPill } from "./TabPill";
@@ -219,6 +219,7 @@ function NewTabButton({ types, onNew, onPick, active }: { types: readonly NewTab
         </button>
       ))}
       <button type="button" role="menuitem" tabIndex={-1} className="cl-panel-toggles__item" data-new-tab-picker="" onClick={() => choose(onNew)}>
+        <IconOtherPanels />
         <span>{S.allTabTypes}</span>
       </button>
     </div>

@@ -1171,6 +1171,11 @@
   white-space: nowrap;
 }
 
+/* No room for the run's words and its computer: "on <computer>" gives way whole (drop-whole.ts), then the words fade. */
+.cl-conv-tools__summary[data-drop="1"] > [data-drop-order="1"] {
+  display: none;
+}
+
 .cl-conv-tools__computer,
 .cl-conv-call__computer {
   color: var(--moss-color-text-muted);

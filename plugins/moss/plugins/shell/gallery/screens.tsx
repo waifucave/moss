@@ -426,14 +426,18 @@ const LONG_ROOM: SessionView = {
   id: "long-room", kind: "coding", computer: LONG_COMPUTER, backend: "Codex", root: "home/Studio/projects/moss", title: LONG_NAMES[0]!,
   model: "openrouter/qwen/qwen3-coder-480b-a35b-instruct", effort: "extra high", status: "idle", startedAt: NOW - 3_600_000, updatedAt: NOW - 60_000,
 };
-const longRoom: ScreenConfig = {
-  start: { route: { route: "agent", params: { session: LONG_ROOM.id } }, panels: ["session"], tabs: [LONG_ROOM.id] },
+/** The run's computer is the long one too ("on <computer>" in a tool line). */
+const LONG_ITEMS_ROOM: readonly ConversationItem[] = JSON.parse(JSON.stringify(CODE_ITEMS).replaceAll('"Studio"', JSON.stringify(LONG_COMPUTER)));
+const LONG_PERSON = "Alexandra Montgomery-Fairweather";
+const longRoom = (panels: string[]): ScreenConfig => ({
+  start: { route: { route: "agent", params: { session: LONG_ROOM.id } }, panels, tabs: [LONG_ROOM.id] },
   world: {
-    transcripts: { [LONG_ROOM.id]: { items: CODE_ITEMS } },
+    transcripts: { [LONG_ROOM.id]: { items: LONG_ITEMS_ROOM } },
     extraSessions: [LONG_ROOM],
     computers: [computerView(LONG_COMPUTER, { device: "dev_studio", level: "ask-risky", link: "self", isMain: true, agents: ["codex"] })],
+    accountName: LONG_PERSON,
   },
-};
+});
 const POLISH: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
   { id: "polish-panel-closed", title: "The panel closed: the four shortcuts", notes: "Terminal, Changes, Files and Browser show in the bar only while the panel is closed.", config: code([]) },
   { id: "polish-panel-open", title: "The panel open: + alone", notes: "With the panel open the bar draws no shortcuts and the panel's row has none: its + offers every tab type.", config: code(["files"]) },
@@ -450,7 +454,8 @@ const POLISH: { id: string; title: string; notes: string; config: ScreenConfig }
   { id: "polish-names", title: "Long names in the sidebar and the tabs", notes: "Names that do not fit fade out over their last 24 px, in the tabs and in the sidebar's session list; never an ellipsis.", config: longTabs() },
   { id: "polish-compact", title: "Many panel tabs: compact, names faded", notes: "Seven tabs in the panel's row: names fade, never cut with an ellipsis; below about six letters a tab is its icon.", config: { start: { route: CODE_TAB, panels: ["diff", "terminal", "files", "office#sheets", "office#documents", "office#slides", "creative#vector"] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, extra: OWN_PANEL_PLUGINS } } },
   { id: "polish-sidebar-default", title: "The wider default sidebar (264 px)", notes: "The sidebar starts at 264 px (was 247); on a Mac the first session tab and the sidebar clear the window's three buttons.", config: tabbed(["session-panels", "session-hub"], "session-panels", { "session-panels": { items: CODE_ITEMS } }) },
-  { id: "polish-long-names", title: "Long names everywhere", notes: "A long title, computer and model, with the session column open: the footer drops the effort word, then the computer's name, before the mode or the model fades; the side cards wrap a name to two lines first; nothing shows an ellipsis.", config: longRoom },
+  { id: "polish-long-names", title: "Long names everywhere", notes: "A long title, computer and model, with the session column open: the footer drops the effort word, then the computer's name, before the mode or the model fades; the side cards (Where it runs) wrap a name to two lines first; 'on <computer>' in a tool line drops whole before the run's words fade; the sidebar's account row keeps the person's name and fades the computer's before the gear; nothing shows an ellipsis.", config: longRoom(["session"]) },
+  { id: "polish-long-names-files", title: "Long names: the files panel", notes: "The same long names with the files panel open: its header drops 'on <computer>' whole before the folder's name fades.", config: longRoom(["files"]) },
   { id: "polish-sidebar-kept", title: "The sidebar at a width the person kept", notes: "The sidebar at the 340 px kept in the shell's sidebarWidth setting.", config: { ...code([]), world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, settings: { sidebarWidth: 340 } } } },
 ];
 

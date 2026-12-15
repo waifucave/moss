@@ -154,11 +154,36 @@ export async function readStill(page, id) {
       const free = row.clientWidth - (Number.parseFloat(rs.paddingLeft) || 0) - (Number.parseFloat(rs.paddingRight) || 0) - used - gaps;
       if (free > 40) out.problems.push(`a text is cut while its row has ${Math.round(free)} px free: ${what} (row ${row.tagName.toLowerCase()}.${[...row.classList].join(".")})`);
     }
-    // 7. The composer's footer drops whole parts (the effort word, then the computer's name) before its mode or model is cut.
-    for (const row of story.querySelectorAll(".cl-composer__under")) {
-      const cut = [...row.querySelectorAll(".cl-composer__pill-label, .cl-composer__pill-detail")].filter((e) => e.getClientRects().length > 0 && e.scrollWidth > e.clientWidth + 1);
+    // 7. A one-line row drops whole parts (the composer's footer: the effort word, then the computer's name; a tool line's and the files
+    // header's "on <computer>") before its main words are cut.
+    for (const row of story.querySelectorAll("[data-drop]")) {
+      const cut = [...row.querySelectorAll("*")].filter((e) => !e.hasAttribute("data-drop-order") && [...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim() !== "") && e.getClientRects().length > 0 && ["hidden", "clip"].includes(getComputedStyle(e).overflowX) && e.scrollWidth > e.clientWidth + 1);
       const shown = [...row.querySelectorAll("[data-drop-order]")].filter((e) => e.getClientRects().length > 0);
-      if (cut.length > 0 && shown.length > 0) out.problems.push(`the footer cuts "${cut[0].textContent}" while "${shown.map((e) => e.textContent).join('", "')}" still shows (drop ${row.getAttribute("data-drop")})`);
+      if (cut.length > 0 && shown.length > 0) out.problems.push(`${row.className}: "${cut[0].textContent}" is cut while "${shown.map((e) => e.textContent).join('", "')}" still shows (drop ${row.getAttribute("data-drop")})`);
+    }
+    // 8. The sidebar's account row: the person's name shows, the row's words end before the gear, and nothing passes the sidebar's edge.
+    const footer = story.querySelector(".cl-sidebar:not([data-collapsed]) .cl-sidebar__footer");
+    if (footer) {
+      const name = footer.querySelector(".cl-sidebar__account-names > .cl-sidebar__title");
+      const gear = footer.querySelector(".cl-sidebar__icon-button");
+      const side = footer.closest(".cl-sidebar").getBoundingClientRect();
+      if (name && name.clientWidth < Math.min(name.scrollWidth, 40)) out.problems.push(`the account row hides the person's name (${name.clientWidth} of ${name.scrollWidth} px drawn)`);
+      if (gear) {
+        const g = gear.getBoundingClientRect();
+        for (const t of footer.querySelectorAll(".cl-sidebar__account-names > *")) { const r = t.getBoundingClientRect(); if (r.width > 0 && r.right > g.left + 0.5) out.problems.push(`the account row's "${(t.textContent ?? "").trim().slice(0, 30)}" runs under the gear (${r.right.toFixed(1)} > ${g.left.toFixed(1)})`); }
+      }
+      for (const t of footer.querySelectorAll("*")) { const r = t.getBoundingClientRect(); if (r.width > 0 && r.right > side.right + 0.5) { out.problems.push(`the account row passes the sidebar's edge: ${t.className}`); break; } }
+      if (name) out.notes.push(`account row: name ${name.clientWidth}/${name.scrollWidth} px, detail ${footer.querySelector(".cl-sidebar__account-detail")?.clientWidth ?? 0} px`);
+    }
+    // 9. The session tabs and the panel's tabs read as one line: the same top and height, on the same ground.
+    const sTab = story.querySelector(".cl-window__bar .cl-tabs__scroll .cl-tab");
+    const pTab = story.querySelector(".cl-panel-tabs .cl-tab");
+    if (sTab && pTab) {
+      const a = sTab.getBoundingClientRect(), b = pTab.getBoundingClientRect();
+      if (Math.abs(a.top - b.top) > 0.5 || Math.abs(a.height - b.height) > 0.5) out.problems.push(`the session tab (top ${a.top.toFixed(1)}, ${a.height.toFixed(1)} high) and the panel tab (top ${b.top.toFixed(1)}, ${b.height.toFixed(1)} high) do not line up`);
+      const ga = getComputedStyle(story.querySelector(".cl-window__bar")).backgroundColor, gb = getComputedStyle(story.querySelector(".cl-panel-tabs")).backgroundColor;
+      if (ga !== gb) out.problems.push(`the bar's ground ${ga} is not the panel row's ${gb}`);
+      else out.notes.push(`tabs line up: top ${a.top.toFixed(1)}, ${a.height.toFixed(1)} high, ground ${ga}`);
     }
     return out;
   }, id);
