@@ -1,8 +1,7 @@
 // The Media tools a bot calls (`mcp__media__*`): each one is relayed to the panel frame of the editor it names, over that frame's
 // channel, and answered with what the editor said, or plainly with why it couldn't be (no panel open, the panel not showing, the
-// editor not downloaded or not started). A save or an export is reported only once it was written. Media files are only ever read:
+// editor not there or not started). A save or an export is reported only once it was written. Media files are only ever read:
 // a save is a .fcproj, an export is one file of an offered format, and neither is written over a media file the panel loaded.
-import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
 import { APPS, appNamed, baseName, extOf, kindOf, samePath, type MediaApp } from "../shared/apps";
 import { allExportNames, exportKindOf, exportNamesOf, exportsOf, isMp4Family, REFUSALS, wrongExtension } from "../shared/exports";
 import { copyFormat } from "../shared/save";
@@ -17,7 +16,6 @@ export interface ToolResult { content: ToolContent[]; isError?: boolean }
 export interface ToolDeps {
   frames: Frames;
   files: FileCalls;
-  downloads: { status(name: string): Promise<DownloadStatus> };
   /** The relay's limit (tests shorten it). */
   timeoutMs?: number;
   /** The limit of a relayed save, copy or export, which takes longer than any other call (tests shorten it). */
@@ -40,7 +38,7 @@ const APP_PARAM = { type: "string", description: `The editor: ${PANELS}. Optiona
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length > 0 ? { required } : {}), additionalProperties: false });
 
 export const TOOLS: readonly ToolDef[] = [
-  { name: "MediaStatus", description: `Which Media editors (${TITLES}) are downloaded, which panels are open and showing, each one's open project and unsaved state, the exports offered, and which media files the last project open read or refused.`, inputSchema: obj({ app: { type: "string", description: `Only this editor: ${PANELS}.` }, part: { type: "string", enum: ["panels", "exports", "lastProjectMedia"], description: "Only this part of the answer: the open panels, the exports offered, or what the last project open read and refused." } }), annotations: { readOnlyHint: true } },
+  { name: "MediaStatus", description: `Which Media editors (${TITLES}) are there (they come with MOSS), which panels are open and showing, each one's open project and unsaved state, the exports offered, and which media files the last project open read or refused.`, inputSchema: obj({ app: { type: "string", description: `Only this editor: ${PANELS}.` }, part: { type: "string", enum: ["panels", "exports", "lastProjectMedia"], description: "Only this part of the answer: the open panels, the exports offered, or what the last project open read and refused." } }), annotations: { readOnlyHint: true } },
   { name: "MediaOpen", description: "Opens a .fcproj project in Video or a .ecproj project in Motion. Video loads the media a project records only from files in the project's own folder or below it, by the names it records; Motion never relinks footage, so a project that records footage opens with it missing. Any other stays missing. Or imports a video, audio or still file into the open project (the file is only read). If the panel isn't open, the file waits there and the answer says to ask the person to open it.", inputSchema: obj({ path: { type: "string", description: "The file's path." }, app: APP_PARAM, discard: { type: "boolean", description: "Replace a project with unsaved changes (they are lost)." } }, ["path"]) },
   { name: "MediaCommands", description: "The editor's commands (ids, titles and parameters), optionally only those matching `search`. Use them with MediaExecute.", inputSchema: obj({ app: APP_PARAM, search: { type: "string" } }), annotations: { readOnlyHint: true } },
   { name: "MediaInspect", description: "The open project: `what: \"project\"` (the default: its name, path, unsaved state and tree) with its media's status (online or missing) and why each missing one is missing; `\"media\"` just the project's name, path and unsaved state with its media status; `\"beside\"` which media were loaded from beside the project and which are missing, and why; `\"sequence\"` the active sequence; `\"clips\"` how many items each track holds; `\"exports\"` the formats the editor lists (it lists more than this panel offers); `\"ui\"` the editor's interface state; `\"head\"` the first 32 bytes of one of them (`path`); `\"files\"` the files the editor holds (paths and sizes: what it was handed and what it exported). As JSON.", inputSchema: obj({ app: APP_PARAM, what: { type: "string", enum: ["project", "media", "beside", "sequence", "clips", "exports", "ui", "files", "head"] }, path: { type: "string", description: "For what: head, a file the editor holds (see what: files)." } }), annotations: { readOnlyHint: true } },
@@ -96,9 +94,7 @@ async function readyFrame(d: ToolDeps, app: MediaApp): Promise<Frame> {
   if (frame === undefined) return refuse(`the ${app.title} panel isn't open. Ask the person to open it (${button(app)}).`);
   const s = frame.state;
   if (s === undefined || s.fetched !== "ready") {
-    if (s?.fetched === "fetching") return refuse(`${app.title}'s editor is still downloading; try again in a moment.`);
-    if (s?.fetched === "checking") return refuse(`${app.title} is still checking whether its editor is downloaded; try again in a moment.`);
-    return refuse(`${app.title}'s editor isn't downloaded yet. Ask the person to press "Get the editor" in the ${app.title} panel.`);
+    return refuse(`${app.title}'s editor isn't there: it comes with MOSS, and this copy of MOSS has no build of it${s?.fetched === "failed" ? "" : " yet"}.`);
   }
   if (!s.ready) return refuse(`${app.title}'s editor is still starting; try again in a moment.`);
   if (s.hidden) return refuse(`the ${app.title} panel is open but not showing, and its editor answers only while it shows. Ask the person to bring it into view (${button(app)}).`);
@@ -199,11 +195,10 @@ export async function status(d: ToolDeps, only?: MediaApp): Promise<unknown> {
   const out: Record<string, unknown> = {};
   const exportsOut: Record<string, unknown> = {};
   for (const app of APPS.filter((a) => only === undefined || a.id === only.id)) {
-    const fetched = await d.downloads.status(app.id).then((s) => s.state, (e) => `unknown (${message(e)})`);
     const p = d.frames.pending(app.id);
     out[app.panel] = {
       editor: `${app.editor} ${app.version}`,
-      downloaded: fetched,
+      comesWithMoss: true,
       panels: await Promise.all(d.frames.list(app.id).map(async (f) => ({
         ...(f.session !== undefined ? { session: f.session } : {}),
         editor: f.state === undefined ? "not reported yet" : f.state.ready ? "ready" : f.state.fetched === "ready" ? "starting" : f.state.fetched,
@@ -252,7 +247,7 @@ async function open(d: ToolDeps, args: Record<string, unknown>): Promise<string>
   if ("failed" in r) return refuse(`${name} wasn't opened: ${r.failed}. The panel's file name and where it saves are unchanged.`);
   if (r.frame?.state?.ready === true && r.frame.state.hidden === true) return `${name} will ${importing ? "be imported" : "open"} in ${app.title} when its panel is showing. Ask the person to bring it into view (${button(app)}).`;
   if (r.frame === undefined) return `${name} will ${importing ? "be imported" : "open"} in ${app.title} when its panel opens. Ask the person to open the ${app.title} panel (${button(app)}).`;
-  if (r.frame.state?.fetched !== "ready") return `${name} will ${importing ? "be imported" : "open"} once ${app.title}'s editor is downloaded. Ask the person to press "Get the editor" in the ${app.title} panel.`;
+  if (r.frame.state?.fetched !== "ready") return `${name} can't ${importing ? "be imported" : "open"}: ${app.title}'s editor comes with MOSS, and this copy of MOSS has no build of it.`;
   return `${name} will ${importing ? "be imported" : "open"} in ${app.title} as soon as its editor has started.`;
 }
 

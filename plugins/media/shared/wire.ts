@@ -11,7 +11,7 @@ export interface ChannelMeta { app: AppId; session?: string }
 export interface PanelState {
   app: AppId;
   session?: string;
-  /** `checking` is the first state, until the panel has asked the engine whether the editor is downloaded. */
+  /** `checking` is the first state, until the panel has looked for the build MOSS ships. */
   fetched: "checking" | "absent" | "fetching" | "ready" | "failed";
   ready: boolean;
   hidden: boolean;

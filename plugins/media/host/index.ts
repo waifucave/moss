@@ -117,6 +117,6 @@ export const mcp = {
       name: "media",
       version: "1.0.0",
       tools: TOOLS,
-      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), downloads: a.downloads }, name, args),
+      call: (name, args) => runTool({ frames: ready(), files: filesOf(a) }, name, args),
     }),
 };

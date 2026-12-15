@@ -2,11 +2,11 @@
 
 Two panels beside a session in MOSS Code: Video, for video projects (.fcproj), and Motion, for motion graphics projects (.ecproj).
 
-Video runs FilmCraft by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from its GitHub release. Motion runs EffectCraft by the ArtCraft team (MIT or Apache-2.0), also downloaded unmodified from its GitHub release. Both licences and notice texts are in `LICENSES/`, one folder each.
+Video runs FilmCraft by the ArtCraft team (MIT or Apache-2.0), shipped unmodified from its GitHub release (it comes with MOSS). Motion runs EffectCraft by the ArtCraft team (MIT or Apache-2.0), also shipped unmodified from its GitHub release. Both licences and notice texts are in `LICENSES/`, one folder each.
 
 Both panels:
 
-- The editor is downloaded once, when the person presses "Get the editor" in the panel (the manifest's `downloads`, pinned by URL, size and SHA-256; the engine fetches and checks it). A panel's first state is "Checking…" until it has asked the engine whether the editor is there.
+- Each editor's web build comes with MOSS: the unmodified upstream release's files, pinned by URL and SHA-256 in `moss.build.json`, staged by the release into `editors/<id>-web/`; a small committed `editors/<id>-boot.js` loads each build's glue. Nothing is downloaded and nothing asks the person. A panel's first state is "Checking…" until it has looked for the build; a development tree before the release staged it says plainly that this copy of MOSS doesn't have it.
 - A project opens from the Files panel ("Open in Video" or "Open in Motion"), from Open…, or by a bot (`MediaOpen`), and saves through MOSS's files: never the browser's picker or a download. A project is saved in place; the one exception is a Motion project that records footage (below).
 - Media files (video, audio, stills) are read-only: neither panel ever writes one.
 - Bots use the `media` tools (`host/instructions.md`): MediaStatus, MediaOpen, MediaCommands, MediaInspect, MediaExecute, MediaSave, MediaScreenshot, MediaExport. Each takes `app` (`video` or `motion`), which may be left out while only one of the panels is open; every answer names its panel.

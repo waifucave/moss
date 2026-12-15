@@ -2,21 +2,20 @@
 // Video" / "Open in Motion" for a file the plugin takes (a project, or a media file the Files panel shows no preview of), which opens it
 // in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useHoldAwake, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
-import { aboutSize, appById, appForFile, baseName, creditOf, kindOf, type AppId, type MediaApp } from "../shared/apps";
+import { useEntry, useHoldAwake, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { appById, appForFile, baseName, creditOf, kindOf, type AppId, type MediaApp } from "../shared/apps";
 import { PanelController, type PanelView } from "./controller";
-import type { EditorLike } from "./editor";
+import { findBundled, type Bundled, type EditorLike } from "./editor";
 import { editorFor } from "./editors";
 
 type PanelProps = { props?: { app?: string; session?: string; bot?: string } };
 
-const mb = (n: number) => (n / 1_000_000).toFixed(1);
-
-/** One panel: the download card until its editor is there, then a slim header above the editor's canvas. */
-export function MediaPanel({ app, session, editor }: { app: MediaApp; session?: string; editor?: EditorLike }) {
+/** One panel: a line while its editor (the build MOSS ships) starts, then a slim header above the editor's canvas. */
+export function MediaPanel({ app, session, editor, bundle }: { app: MediaApp; session?: string; editor?: EditorLike; /** Tests: where the build is found. */ bundle?: () => Promise<Bundled | undefined> }) {
   const api = usePluginApi();
+  const pluginId = useEntry()?.pluginId ?? "media";
   const ed = useMemo(() => editor ?? editorFor(app), [editor, app]);
-  const ctl = useMemo(() => new PanelController({ api, app, ...(session !== undefined ? { session } : {}), editor: ed }), [api, app, ed]);
+  const ctl = useMemo(() => new PanelController({ api, app, ...(session !== undefined ? { session } : {}), editor: ed, bundle: bundle ?? (() => findBundled(app, pluginId)) }), [api, app, ed]);
   useEffect(() => ctl.setSession(session), [ctl, session]);
   const [view, setView] = useState<PanelView>(ctl.view);
   const stage = useRef<HTMLDivElement | null>(null);
@@ -38,8 +37,8 @@ export function MediaPanel({ app, session, editor }: { app: MediaApp; session?: 
 
   const started = view.fetched === "ready" && view.editor !== "idle";
   return (
-    <div className="media" data-media-panel={app.id} data-media-state={started ? view.editor : `download-${view.fetched}`} onPointerDown={() => ctl.touched()}>
-      {started ? <Header app={app} view={view} ctl={ctl} /> : <DownloadCard app={app} view={view} ctl={ctl} />}
+    <div className="media" data-media-panel={app.id} data-media-state={started ? view.editor : view.fetched === "unbundled" ? "unbundled" : "starting"} onPointerDown={() => ctl.touched()}>
+      {started ? <Header app={app} view={view} ctl={ctl} /> : view.fetched === "unbundled" ? <Unbundled app={app} /> : null}
       {view.sheet !== undefined ? (
         <div className="media__sheet" role="dialog" aria-label="Open" data-media-sheet="">
           <p>{view.sheet.text}</p>
@@ -61,29 +60,13 @@ export function MediaPanel({ app, session, editor }: { app: MediaApp; session?: 
   );
 }
 
-function DownloadCard({ app, view, ctl }: { app: MediaApp; view: PanelView; ctl: PanelController }) {
+/** An editor MOSS ships that this MOSS doesn't have (a development tree before the release staged it). */
+function Unbundled({ app }: { app: MediaApp }) {
   return (
-    <section className="media__card" aria-label={`${app.title}: get the editor`}>
+    <section className="media__card" aria-label={app.title} data-media-unbundled="">
       <h2 className="media__title">{app.title}</h2>
-      <p>{app.title} runs {app.kind} in this panel. It downloads once, {aboutSize(view.size)}, from {app.source}.</p>
+      <p>{app.title} runs {app.kind} that comes with MOSS, and this copy of MOSS doesn't have it.</p>
       <p className="media__credit">{creditOf(app)}</p>
-      {view.fetched === "fetching" ? (
-        <div className="media__progress" data-media-progress="">
-          <progress max={view.size} value={view.got ?? 0} />
-          <span>Downloading… {mb(view.got ?? 0)} of {mb(view.size)} MB</span>
-        </div>
-      ) : view.fetched === "failed" ? (
-        <>
-          <p className="media__line media__line--error" role="alert">The download failed: {view.fetchError ?? "no reason given"}</p>
-          <button type="button" className="media__primary" onClick={() => void ctl.getEditor()}>Try again</button>
-        </>
-      ) : view.fetched === "checking" ? (
-        <p className="media__line" data-media-checking="">Checking…</p>
-      ) : view.fetched === "absent" ? (
-        <button type="button" className="media__primary" onClick={() => void ctl.getEditor()}>Get the editor</button>
-      ) : (
-        <p className="media__line">Starting {app.title}…</p>
-      )}
     </section>
   );
 }

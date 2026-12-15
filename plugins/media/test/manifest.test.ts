@@ -1,5 +1,5 @@
 // The Media plugin's manifest: valid, its two panels (Video and Motion) with plain names, the Files panel's "Open in Video" for the
-// project and for the media types the Files panel shows no preview of and "Open in Motion" for .ecproj, its pinned downloads, its
+// project and for the media types the Files panel shows no preview of and "Open in Motion" for .ecproj, its pinned builds, its
 // read-only tools, its files present, and no ArtCraft, FilmCraft or EffectCraft name where its brand terms keep it out (the credit
 // line and the notices only).
 import { describe, expect, test } from "bun:test";
@@ -15,7 +15,6 @@ const ROOT = join(import.meta.dir, "..");
 const raw = readFileSync(join(ROOT, "moss.json"), "utf8");
 const m = JSON.parse(raw) as {
   id: string; name: string; description: string; capabilities: string[];
-  downloads: Record<string, { url: string; sha256: string; size: number; unpack: string; root: string; title: string }>;
   contributes: { ui: { spot: string; id: string; key?: string; title?: string; icon?: string; component: string; extensions?: string[] }[]; mcpServers: Record<string, { type: string; readOnly: string[]; instructions: string }> };
 };
 
@@ -58,27 +57,20 @@ describe("the Media manifest", () => {
     expect(typeof client.MediaOpen).toBe("function");
   });
 
-  test("the download is the pinned release, unpacked from its root folder", () => {
-    expect(Object.keys(m.downloads)).toEqual(APPS.map((a) => a.id));
-    for (const app of APPS) {
-      const d = m.downloads[app.id]!;
-      expect(d.size).toBe(app.size);
-      expect(d.unpack).toBe("zip");
-      expect(d.url).toBe(`https://github.com/storytold/${app.id}/releases/download/v${app.version}/${app.id}-web-${app.version}.zip`);
-      expect(d.root).toBe(`${app.id}-web-${app.version}`);
-      expect(d.sha256).toMatch(/^[0-9a-f]{64}$/);
+  test("MOSS ships the editors: no downloads in the manifest, both web builds pinned in the build file by the release's own asset, each in editors/<id>-web/ with its boot module", () => {
+    expect((m as unknown as { downloads?: unknown }).downloads).toBeUndefined();
+    const build = JSON.parse(readFileSync(join(ROOT, "moss.build.json"), "utf8")) as { fetch: { all: { url: string; sha256: string; into: string; format: string }[] } };
+    expect(build.fetch.all.map((e) => e.into)).toEqual(APPS.map((a) => `editors/${a.id}-web`));
+    for (const [i, app] of APPS.entries()) {
+      const e = build.fetch.all[i]!;
+      expect(e.format).toBe("zip");
+      expect(e.url).toBe(`https://github.com/storytold/${app.id}/releases/download/v${app.version}/${app.id}-web-${app.version}.zip`);
+      expect(e.sha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(readFileSync(join(ROOT, "editors", `${app.id}-boot.js`), "utf8")).toContain(`./${app.id}-web/${app.glue}`);
     }
-    expect(m.downloads.filmcraft!.sha256).toBe("76ac2218397c3a1452dd3b9c7f434be1040820e9d4eff0d6c25f272276200854");
-    expect(m.downloads.filmcraft!.title).toBe("FilmCraft 0.21.1 (video editor)");
+    expect(build.fetch.all[0]!.sha256).toBe("76ac2218397c3a1452dd3b9c7f434be1040820e9d4eff0d6c25f272276200854");
     // Motion's pin: the release's own file, checked on CI by the effectcraft probe (28,492,575 bytes).
-    expect(m.downloads.effectcraft).toEqual({
-      url: "https://github.com/storytold/effectcraft/releases/download/v0.26.0/effectcraft-web-0.26.0.zip",
-      sha256: "90a61a506926a33ea283c4949bbb3eb0856373e91dae989dd5ce2b213e663c9a",
-      size: 28492575,
-      unpack: "zip",
-      root: "effectcraft-web-0.26.0",
-      title: "EffectCraft 0.26.0 (motion graphics editor)",
-    });
+    expect(build.fetch.all[1]!.sha256).toBe("90a61a506926a33ea283c4949bbb3eb0856373e91dae989dd5ce2b213e663c9a");
   });
 
   test("its tools: one host server, the read-only ones as the server marks them, its instructions present and small", () => {
@@ -96,7 +88,7 @@ describe("the Media manifest", () => {
     expect((JSON.parse(raw) as { client: { isolated?: boolean } }).client.isolated).toBe(true);
   });
 
-  test("it asks for files and the window's panels only: no network (the engine downloads)", () => {
+  test("it asks for files and the window's panels only: no network (nothing is downloaded)", () => {
     expect([...m.capabilities].sort()).toEqual(["files", "shell.control"]);
   });
 
@@ -114,7 +106,7 @@ describe("the Media manifest", () => {
     expect(shown).not.toMatch(/artcraft|filmcraft|effectcraft/i);
     for (const app of APPS) for (const f of ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE"]) expect(readFileSync(join(ROOT, "LICENSES", app.id, f), "utf8").length).toBeGreaterThan(500);
     const readme = readFileSync(join(ROOT, "README.md"), "utf8");
-    expect(readme).toContain("Video runs FilmCraft by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from its GitHub release.");
+    expect(readme).toContain("Video runs FilmCraft by the ArtCraft team (MIT or Apache-2.0), shipped unmodified from its GitHub release (it comes with MOSS).");
     expect(readme).toContain("Motion runs EffectCraft by the ArtCraft team (MIT or Apache-2.0)");
     // The readme says what each panel offers, not the stale one-format line.
     expect(readme).not.toContain("(GIF). H.264");

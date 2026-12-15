@@ -19,9 +19,9 @@ const settled = async (cond: () => boolean) => {
 };
 
 describe("the panel's first state and the start", () => {
-  test("a panel starts by checking whether the editor is downloaded, not by offering it", () => {
+  test("a panel starts by looking for the build MOSS ships, not by offering anything", () => {
     const app = appById("effectcraft")!;
-    const ctl = new PanelController({ api: { downloads: {}, host: { on: () => () => undefined }, streams: {} } as never, app, editor: new EffectEditor(app) });
+    const ctl = new PanelController({ api: { host: { on: () => () => undefined }, streams: {} } as never, app, editor: new EffectEditor(app), bundle: async () => undefined });
     expect(ctl.view.fetched).toBe("checking");
     ctl.dispose();
   });
