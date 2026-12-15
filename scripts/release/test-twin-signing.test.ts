@@ -23,8 +23,8 @@ describe("the test twin is signed without the timestamp service", () => {
   test("our own codesign calls: --timestamp=none for a test build, --timestamp for a real one, the identity unchanged", () => {
     expect(timestampArg()).toBe("--timestamp");
     expect(timestampArg({ testBuild: true })).toBe("--timestamp=none");
-    const real = codesignArgs("x/moss-core", "ID", "com.waifucave.moss.core", undefined);
-    const twin = codesignArgs("x/moss-core", "ID", "com.waifucave.moss.core", undefined, { testBuild: true });
+    const real = codesignArgs("x/helper-binary", "ID", "com.waifucave.moss.core", undefined);
+    const twin = codesignArgs("x/helper-binary", "ID", "com.waifucave.moss.core", undefined, { testBuild: true });
     expect(real).toContain("--timestamp");
     expect(real).not.toContain("--timestamp=none");
     expect(twin).toContain("--timestamp=none");
