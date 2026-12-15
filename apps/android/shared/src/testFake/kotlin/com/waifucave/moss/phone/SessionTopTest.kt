@@ -51,11 +51,12 @@ class SessionTopTest {
         assertTrue("the subtitle ends inside the top: subtitle $sub, top $top", sub.bottom <= top.bottom + 1.dp)
         // A text squeezed into less room than its lines need overflows its box and is drawn over what is next to it.
         for (tag in listOf("session-title", "session-subtitle")) {
+            val node = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
             val results = mutableListOf<TextLayoutResult>()
-            compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+            node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
             val r = results.firstOrNull()
             // The box it was given is as tall as its lines (a title cut to one line with an ellipsis is a line, not an overflow).
-            assertTrue("$tag has its own room: box ${r?.size?.height}px, lines ${r?.multiParagraph?.height}px", r != null && r.size.height >= r.multiParagraph.height - 1)
+            assertTrue("$tag has its own room: box ${node.size.height}px, lines ${r?.multiParagraph?.height}px", r != null && node.size.height >= r.multiParagraph.height - 1)
         }
     }
 }
