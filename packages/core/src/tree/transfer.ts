@@ -113,18 +113,56 @@ function frame(type: number, payload: Uint8Array): Uint8Array {
 }
 
 class Frames {
-  #buf = new Uint8Array(0);
+  /** What arrived and was not yet cut into frames: copies of the chunks (a transport's buffer isn't kept), never joined into one array. */
+  #chunks: Uint8Array[] = [];
+  #size = 0;
+
+  /** The first `n` bytes taken off the front: a view of one chunk's own copy when they lie in it, else joined into a new array. */
+  #take(n: number): Uint8Array {
+    const first = this.#chunks[0]!;
+    this.#size -= n;
+    if (first.length >= n) {
+      if (first.length === n) this.#chunks.shift();
+      else this.#chunks[0] = first.subarray(n);
+      return first.subarray(0, n);
+    }
+    const out = new Uint8Array(n);
+    let at = 0;
+    while (at < n) {
+      const c = this.#chunks[0]!;
+      const want = Math.min(c.length, n - at);
+      out.set(c.subarray(0, want), at);
+      at += want;
+      if (want === c.length) this.#chunks.shift();
+      else this.#chunks[0] = c.subarray(want);
+    }
+    return out;
+  }
+
+  /** The next frame's type and length, read without removing them. */
+  #header(): { type: number; len: number } {
+    const b = new Uint8Array(5);
+    let at = 0;
+    for (const c of this.#chunks) {
+      const want = Math.min(c.length, 5 - at);
+      b.set(c.subarray(0, want), at);
+      at += want;
+      if (at === 5) break;
+    }
+    return { type: b[0]!, len: new DataView(b.buffer).getUint32(1) };
+  }
+
   push(chunk: Uint8Array, fn: (type: number, payload: Uint8Array) => void): void {
-    const next = new Uint8Array(this.#buf.length + chunk.length);
-    next.set(this.#buf);
-    next.set(chunk, this.#buf.length);
-    this.#buf = next;
-    while (this.#buf.length >= 5) {
-      const len = new DataView(this.#buf.buffer, this.#buf.byteOffset).getUint32(1);
+    if (chunk.length > 0) {
+      this.#chunks.push(chunk.slice());
+      this.#size += chunk.length;
+    }
+    while (this.#size >= 5) {
+      const { type, len } = this.#header();
       if (len > CHUNK * 2) throw new ContractError("invalid", "a frame larger than the direct path sends");
-      if (this.#buf.length < 5 + len) break;
-      fn(this.#buf[0]!, this.#buf.slice(5, 5 + len));
-      this.#buf = this.#buf.slice(5 + len);
+      if (this.#size < 5 + len) break;
+      this.#take(5);
+      fn(type, len === 0 ? new Uint8Array(0) : this.#take(len));
     }
   }
 }
@@ -189,15 +227,30 @@ async function send(stream: LinkStream, root: string, entries: readonly Sent[], 
     const fh = await fsp.open(at(root, e.rel), FS.O_RDONLY | (process.platform === "win32" ? 0 : FS.O_NOFOLLOW ?? 0));
     try {
       if ((await fh.stat({ bigint: true })).ino !== e.ino) throw new ContractError("conflict", `${e.rel || basename(root)} changed while it was being sent`);
-      const buf = new Uint8Array(CHUNK);
       let left = e.size ?? 0;
       let pos = 0;
-      while (left > 0) {
-        const { bytesRead } = await fh.read(buf, 0, Math.min(CHUNK, left), pos);
-        if (bytesRead === 0) throw new ContractError("conflict", `${e.rel || basename(root)} got shorter while it was being sent`);
-        await stream.write(frame(T_DATA, buf.slice(0, bytesRead)));
-        left -= bytesRead;
-        pos += bytesRead;
+      // Each chunk is read straight into the frame it is sent in (its 5-byte header in front, so no copy to make one), and the next chunk is being
+      // read while this one is written. Every chunk has its own buffer, since a stream may keep what it was given until it has sent it.
+      const readNext = (): Promise<{ b: Uint8Array; n: number }> => {
+        const want = Math.min(CHUNK, left);
+        const b = new Uint8Array(5 + want);
+        return fh.read(b, 5, want, pos).then((r) => ({ b, n: r.bytesRead }));
+      };
+      let pending: Promise<{ b: Uint8Array; n: number }> | undefined = left > 0 ? readNext() : undefined;
+      try {
+        while (pending) {
+          const { b, n } = await pending;
+          if (n === 0) throw new ContractError("conflict", `${e.rel || basename(root)} got shorter while it was being sent`);
+          b[0] = T_DATA;
+          new DataView(b.buffer).setUint32(1, n);
+          left -= n;
+          pos += n;
+          pending = left > 0 ? readNext() : undefined;
+          pending?.catch(() => undefined);
+          await stream.write(b.subarray(0, 5 + n));
+        }
+      } finally {
+        await pending?.catch(() => undefined);
       }
     } finally {
       await fh.close();
