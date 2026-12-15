@@ -232,8 +232,18 @@ async function openFile(ctx: ExampleCtx, session: string): Promise<string> {
 /** The text typed at the end of the open file, then Save. */
 async function typeAndSave(ctx: ExampleCtx, session: string): Promise<void> {
   const text = await until("the file's text in the editor", 30_000, async () => ctx.cdp.centerOf(session, ".editor-instance .monaco-editor .view-lines"));
+  // A runner's window may not be the focused one (Windows): the page is told it is, so the editor takes the keys.
+  await ctx.cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true }, session).catch(() => undefined);
   await ctx.cdp.click(session, text.x, text.y);
   await sleep(300);
+  // The editor's own input must hold the focus before text goes in: say what has it, and give it the focus when it is elsewhere.
+  const focus = (what: string) => ctx.cdp.evaluate(session, `(() => { const a = document.activeElement; return ${JSON.stringify(what)} + ' page_focused=' + document.hasFocus() + ' active=' + (a ? a.tagName + '.' + String(a.className).slice(0, 40) : 'none'); })()`).catch(() => "unreadable");
+  out(`${await focus("after the click")}`);
+  const inEditor = await ctx.cdp.evaluate(session, "(() => { const a = document.activeElement; return !!a && a.classList.contains('inputarea'); })()").catch(() => false);
+  if (inEditor !== true) {
+    await ctx.cdp.evaluate(session, "(() => { const t = document.querySelector('.editor-instance textarea.inputarea'); if (t) t.focus(); return !!t; })()").catch(() => undefined);
+    out(`${await focus("after focusing its input")}`);
+  }
   await chord(ctx, session, "End", "End", 35);
   await ctx.cdp.send("Input.insertText", { text: `\n${EDITOR_MARK}\n` }, session);
   await sleep(500);
