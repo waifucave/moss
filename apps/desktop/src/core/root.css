@@ -4,6 +4,9 @@
 :root { color-scheme: light dark; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
 body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--moss-color-text, CanvasText); display: flex; flex-direction: column; }
+/* The main area: the stage and the core's page share it, so the page (a dialog over the window) covers the stage and nothing below it; the
+   Notices strip after it needs no stacking of its own. */
+#moss-main { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 #moss-stage { position: relative; flex: 1; min-height: 0; }
 #moss-stage > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: transparent; color-scheme: light dark; }
 #moss-banner, #moss-release { flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 16px 8px 96px; background: var(--moss-color-attention, #C27C00); color: #111; font-weight: 600; }
@@ -64,8 +67,10 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: v
    hidden, so nothing in this document is ever drawn over the shell's frame (anything over a frame makes the browser read every sealed
    button inside it as not visible, and a card could not be pressed). The list opens inside the strip and the stage shrinks for it. */
 /* The strip paints the shell's own surface and a hairline above it (the window root paints nothing, so without it the window's raw material shows
-   under the strip); it sits above the core's page (z-index 10), so the pill stays in reach while a page is open: in the flow, it covers nothing of the stage. */
-#moss-notices { position: relative; z-index: 11; flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding: 6px 12px 10px; background: var(--moss-color-surface, Canvas); border-top: 1px solid var(--moss-color-hairline, color-mix(in srgb, CanvasText 15%, transparent)); -webkit-app-region: no-drag; }
+   under the strip). It is NOT positioned and has no z-index: a positioned, stacked element in the root document makes the browser read every
+   sealed button in the shell's frame as not visible (and a card could not be pressed). The core's page covers #moss-main only, so the pill stays
+   in reach while a page is open. */
+#moss-notices { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding: 6px 12px 10px; background: var(--moss-color-surface, Canvas); border-top: 1px solid var(--moss-color-hairline, color-mix(in srgb, CanvasText 15%, transparent)); -webkit-app-region: no-drag; }
 #moss-notices[hidden] { display: none; }
 .moss-notices__pill { display: inline-flex; align-items: center; gap: 6px; font: inherit; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--moss-color-hairline, color-mix(in srgb, CanvasText 18%, transparent)); background: var(--moss-color-float, Canvas); color: var(--moss-color-text-muted, GrayText); cursor: default; }
 .moss-notices__pill:hover { color: var(--moss-color-text, CanvasText); }
