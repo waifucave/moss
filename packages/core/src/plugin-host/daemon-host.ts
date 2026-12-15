@@ -687,7 +687,13 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   // A plugin's pinned downloads (`downloads.*`): fetched when it asks, removed with it.
   const downloads = new PluginDownloads({ home: o.home, log });
   const offDownloadsRegistry = o.registry.watch((c) => {
-    if (c.type === "removed") void downloads.forget(c.id);
+    if (c.type === "removed") return void downloads.forget(c.id);
+    if (c.type !== "plugin") return;
+    // A manifest the registry loaded and accepted names the downloads that are its own: the folders of any other name are orphans.
+    // A manifest that failed to load (no manifest, or the plugin invalid) drops nothing.
+    const r = o.registry.get(c.id);
+    if (r?.manifest === undefined || r.state === "invalid") return;
+    void downloads.dropUndeclared(c.id, Object.keys(r.manifest.downloads ?? {})).catch((err) => log(`downloads: ${c.id}: ${(err as Error).message}`));
   });
   const syncedStores = new SyncedStores(fileSyncedStores(o.home), { changed: storeChanged });
   // A plugin's own servers (`host.outside.servers`, `outside.serve`): started as the person and kept running by the engine. It

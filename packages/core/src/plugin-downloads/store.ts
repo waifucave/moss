@@ -7,7 +7,8 @@
 //   place: `<plugin id>/<name>/<sha256>/` is either whole or absent, so "ready" is read from the disk and survives a
 //   restart. Once a new version is in place, the name's other versions are removed.
 // * Two calls for the same download share one fetch; a failed one is remembered (its reason, for `status`) until the
-//   next `fetch` tries again. A plugin's removal stops its fetches and removes its folder.
+//   next `fetch` tries again. A plugin's removal stops its fetches and removes its folder. A name its loaded manifest no
+//   longer declares is an orphan: `dropUndeclared` removes that name's folder (never anything outside the plugin's own).
 import { randomBytes } from "node:crypto";
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
@@ -47,6 +48,19 @@ interface Flight { got: number; promise: Promise<{ base: string }>; abort: Abort
 type Identity = Pick<Download, "sha256" | "unpack" | "root">;
 const layoutOf = (d: Identity) => `${d.unpack}\u0000${d.root ?? ""}`;
 const keyOf = (pluginId: string, name: string, d: Identity) => `${pluginId}\u0000${name}\u0000${d.sha256}\u0000${layoutOf(d)}`;
+
+/** The bytes of the files under a folder, links counted as links (never followed). */
+function folderBytes(dir: string): number {
+  let total = 0;
+  try {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) total += folderBytes(p);
+      else total += lstatSync(p).size;
+    }
+  } catch { /* what cannot be read is not counted */ }
+  return total;
+}
 
 export class PluginDownloads {
   readonly #o: PluginDownloadsOptions;
@@ -214,6 +228,38 @@ export class PluginDownloads {
     this.#forgetting.set(pluginId, done);
     void done.finally(() => { if (this.#forgetting.get(pluginId) === done) this.#forgetting.delete(pluginId); });
     return done;
+  }
+
+  /** A plugin's loaded manifest names `declared` downloads: the folders in its own downloads folder of any other name are
+   *  orphans (a download the manifest dropped) and are removed, each with one log line and its size. Only real folders of a
+   *  download's name (a letter first: never a child's `@` folder or a dot folder) directly inside the plugin's folder; links
+   *  inside are removed as links, never followed. A name being fetched is left, and a folder that cannot be removed (a
+   *  program still running from it, an open file on Windows) is left and tried again the next time this is called. Call it
+   *  only with the names of a manifest that loaded and was accepted. */
+  async dropUndeclared(pluginId: string, declared: Iterable<string>): Promise<void> {
+    await this.#forgetting.get(pluginId);
+    const keep = new Set(declared);
+    const base = pluginDownloadsFolder(this.#o.home, pluginId);
+    let names: string[];
+    try {
+      names = readdirSync(base);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      if (!/^[A-Za-z]/.test(name) || keep.has(name)) continue;
+      if ([...this.#flights.keys()].some((k) => k.startsWith(`${pluginId}\u0000${name}\u0000`))) continue;
+      const dir = join(base, name);
+      try {
+        if (!lstatSync(dir).isDirectory()) continue;
+        const size = folderBytes(dir);
+        await rm(dir, { recursive: true, force: true });
+        for (const key of [...this.#known]) if (key.startsWith(`${pluginId}\u0000${name}\u0000`)) this.#known.delete(key);
+        this.#o.log?.(`downloads: dropped ${pluginId}'s ${name}, which its manifest no longer declares (${size} bytes)`);
+      } catch (err) {
+        this.#o.log?.(`downloads: ${pluginId}'s ${name} is no longer declared and was not removed (tried again later): ${(err as Error).message}`);
+      }
+    }
   }
 
   async #forget(pluginId: string, placing: readonly Promise<unknown>[]): Promise<void> {
