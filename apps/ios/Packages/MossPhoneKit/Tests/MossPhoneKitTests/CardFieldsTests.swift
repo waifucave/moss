@@ -326,6 +326,17 @@ final class CardFieldsTests: XCTestCase {
     @MainActor private func frame(_ model: CardsModel, _ id: String) {
         if let t = model.frameRequest[id] { model.framePresented(id, ticket: t) }
     }
+
+    func testOnlyAnOpenCardSaysHowLongItHasLeft() {
+        let now: Int64 = 1_000_000
+        let c = Card(id: "card_exp00001", kind: "tool", bot: "alpha", origin: "bot", issuedAt: now, expiresAt: now + 600_000,
+                     hash: String(repeating: "a", count: 64), fields: ["title": .text("T")], options: [])
+        XCTAssertEqual(CardView.expiryLine(c, note: nil, now: now), "Expires in 10 min")
+        XCTAssertEqual(CardView.expiryLine(c, note: .failed, now: now), "Expires in 10 min")
+        XCTAssertNil(CardView.expiryLine(c, note: .expired, now: now))
+        XCTAssertNil(CardView.expiryLine(c, note: .answeredElsewhere, now: now))
+        XCTAssertNil(CardView.expiryLine(c, note: .refused("no"), now: now))
+    }
 }
 
 /// The view's steps in one, for tests that are about something else: a settled surface, the report, a frame after it.
@@ -341,16 +352,5 @@ final class CardFieldsTests: XCTestCase {
         }
         make()
         if let t = frameRequest["test"] { framePresented("test", ticket: t) }
-    }
-
-    func testOnlyAnOpenCardSaysHowLongItHasLeft() {
-        let now: Int64 = 1_000_000
-        let c = Card(id: "card_exp00001", kind: "tool", bot: "alpha", origin: "bot", issuedAt: now, expiresAt: now + 600_000,
-                     hash: String(repeating: "a", count: 64), fields: ["title": .text("T")], options: [])
-        XCTAssertEqual(CardView.expiryLine(c, note: nil, now: now), "Expires in 10 min")
-        XCTAssertEqual(CardView.expiryLine(c, note: .failed, now: now), "Expires in 10 min")
-        XCTAssertNil(CardView.expiryLine(c, note: .expired, now: now))
-        XCTAssertNil(CardView.expiryLine(c, note: .answeredElsewhere, now: now))
-        XCTAssertNil(CardView.expiryLine(c, note: .refused("no"), now: now))
     }
 }
