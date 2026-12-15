@@ -103,11 +103,15 @@ private fun Modifier.waiting(off: Boolean): Modifier = if (off) alpha(WAITING) e
 
 // ─── Layout and text ───────────────────────────────────────────────────────
 
-/** The box everything sits in: the root of every program. */
+/** The catalogue's colour names, in its order (an unknown name is never a failure: the card draws as without). */
+enum class VaColor { gold, coral, sky, mint, violet, lagoon, lime, orchid, ember, iris }
+
+/** The box everything sits in: the root of every program. color sets the whole card's accent (its first chart series, primary buttons and figures). Names: gold, coral, sky, mint, violet, lagoon, lime, orchid, ember, iris. Use one only when colour carries meaning; left out, the default stands. */
 @OpenUIName("Card")
 @OpenUIComponent
 @Composable
-fun VaCard(children: OpenUIChildren) {
+fun VaCard(children: OpenUIChildren, color: VaColor? = null) {
+    // The colour is accepted and kept; drawing it is the next slice (the card draws as before).
     val c = MossTheme.colors
     Column(Modifier.fillMaxWidth().cardSurface(c).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         for (child in children) child.Content()
@@ -129,7 +133,7 @@ fun VaCardHeader(title: String, subtitle: String? = null) {
 /** TextContent's sizes (the catalogue's enum, in its order). */
 enum class VaTextSize { small, default, large }
 
-/** A paragraph of plain text (no Markdown). */
+/** A paragraph of text; it takes inline Markdown: bold, italic, code, links (no headings, lists or code blocks). */
 @OpenUIName("TextContent")
 @OpenUIComponent
 @Composable
@@ -145,7 +149,7 @@ fun VaTextContent(text: String, size: VaTextSize? = null) {
 /** Callout's variants (the catalogue's enum, in its order). */
 enum class VaCalloutVariant { info, success, warning, error }
 
-/** A short highlighted note. */
+/** A short highlighted note; title and description take inline Markdown: bold, italic, code, links. Its variant gives its meaning. */
 @OpenUIName("Callout")
 @OpenUIComponent
 @Composable
@@ -182,11 +186,12 @@ sealed interface VaScalar {
     }
 }
 
-/** One figure with its label, e.g. a total or a result. */
+/** One figure with its label, e.g. a total or a result. color sets the figure's colour (the card's accent when left out). Names: gold, coral, sky, mint, violet, lagoon, lime, orchid, ember, iris. Use one only when colour carries meaning; left out, the default stands. */
 @OpenUIName("Stat")
 @OpenUIComponent
 @Composable
-fun VaStat(label: String, value: VaScalar) {
+fun VaStat(label: String, value: VaScalar, color: VaColor? = null) {
+    // The colour is drawn in the next slice.
     val c = MossTheme.colors
     Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(label, style = MossType.caption, color = c.secondary)
@@ -241,7 +246,7 @@ fun VaList(items: List<VaListItemComponent>, ordered: Boolean? = null) {
     }
 }
 
-/** One row of a List; with an action it is pressable. */
+/** One row of a List; title and subtitle take inline Markdown: bold, italic, code, links (links show as plain text in a pressable row); with an action it is pressable. */
 @OpenUIName("ListItem")
 @OpenUIComponent
 @Composable
@@ -271,7 +276,7 @@ fun VaListItem(title: String, subtitle: String? = null, action: OpenUIActionPlan
     }
 }
 
-/** A table: column headers, then rows of cells in the same order. */
+/** A table: column headers, then rows of cells in the same order; text cells take inline Markdown: bold, italic, code, links. */
 @OpenUIName("Table")
 @OpenUIComponent
 @Composable
@@ -305,11 +310,12 @@ fun VaTable(headers: List<String>, rows: List<List<OpenUIValue>>) {
 /** Button's variants (the catalogue's enum, in its order). */
 enum class VaButtonVariant { primary, secondary }
 
-/** A button. Pressing it sends its label as the person's message unless its action says otherwise. */
+/** A button. Pressing it sends its label as the person's message unless its action says otherwise. color fills a primary button and outlines a secondary one (the card's accent when left out). Names: gold, coral, sky, mint, violet, lagoon, lime, orchid, ember, iris. Use one only when colour carries meaning; left out, the default stands. */
 @OpenUIName("Button")
 @OpenUIComponent
 @Composable
-fun VaButton(label: String, action: OpenUIActionPlan? = null, variant: VaButtonVariant? = null) {
+fun VaButton(label: String, action: OpenUIActionPlan? = null, variant: VaButtonVariant? = null, color: VaColor? = null) {
+    // The colour is drawn in the next slice.
     val c = MossTheme.colors
     val block = LocalVisualBlock.current
     val form = LocalVisualForm.current
