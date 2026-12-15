@@ -1902,7 +1902,9 @@ jobs:
           BASE: ${{ github.event.inputs.base }}
         run: |
           git fetch --no-tags --depth=1 origin "$BASE"
-          bun scripts/ci/plan.ts --core-reads --base "$BASE" | tee "$RUNNER_TEMP/core-reads.txt"
+          # (a plain redirect, not a pipe to tee: a plan.ts that fails fails this step, it never leaves an empty list that passes as "nothing to run")
+          bun scripts/ci/plan.ts --core-reads --base "$BASE" > "$RUNNER_TEMP/core-reads.txt"
+          cat "$RUNNER_TEMP/core-reads.txt"
           scripts/with-private-secret-service.sh bun scripts/platform-tests.ts --root packages/core --cwd packages/core --not-darwin --only-file "$RUNNER_TEMP/core-reads.txt" --config packages/core/test/platform-ci.json --timeout 20000 --slowest 10
 
   # A coding session started in the person's home on a bubblewrap WITHOUT `--bind-fd`, where the runtime binds an

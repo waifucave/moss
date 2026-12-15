@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { acceptanceUnits, areasFor, CI_AREA_NAMES, ownScopeOf, queueAreasFor, TIP_AREAS, type CiArea, type ReadFile } from "../ci-changes";
 import { ON_GITHUB } from "./acceptance-units";
 import { allReads, asChange, tracked } from "./test-reads";
-import { coreReadsTests, evaluate, ownTests, planFor, planForFiles, planForOwn } from "./plan";
+import { coreReadsTests, evaluate, ownTests, planFor, planForFiles, planForOwn, readWorkflow } from "./plan";
 
 const ids = (files: string[] | undefined, event: "workflow_dispatch" | "push" | "pull_request" | "merge_group" = "workflow_dispatch", only = "all"): string[] =>
   planForFiles(files, event, only).jobs.map((j) => j.id);
@@ -374,6 +374,15 @@ describe("own: the core's Linux job for a diff that only feeds its scans", () =>
     // the workflow's own form of the axis is the one read: a leg count that the output decides
     expect(core(planFor({ ...areasFor(f), corelinux_reads: true }, [], "workflow_dispatch"))).toBe(1);
     expect(() => evaluate("needs.changes.outputs.corelinux_reads == 'true' || x", { event: "push", only: "all", areas: {} })).toThrow();
+  });
+
+  test("the core-reads step cannot hide plan.ts's failure", () => {
+    const wf = readWorkflow() as unknown as { jobs: Record<string, { steps: Array<{ name?: string; run?: string; shell?: string }> }> };
+    const step = wf.jobs["core-linux"]!.steps.find((x) => (x.run ?? "").includes("plan.ts --core-reads"))!;
+    const line = step.run!.split("\n").find((l) => l.includes("plan.ts --core-reads"))!;
+    // a pipe without pipefail (the default shell is `bash -e`) takes the last command's status: the list would be empty and the step green
+    expect(line).not.toContain("|");
+    expect(line).toMatch(/>\s*"\$RUNNER_TEMP\/core-reads\.txt"/);
   });
 
   test("the files are those a read, an import or a neighbour reaches, the core's own, none of the macOS-only ones", () => {
