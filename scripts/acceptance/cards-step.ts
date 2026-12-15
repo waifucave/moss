@@ -317,7 +317,15 @@ async function noticesPillPress(ctx: ExampleCtx): Promise<string> {
   };
   await escape(cdp).catch(() => undefined);
   const first = await until("the Notices pill (a notice this run's engine was given)", 20_000, async () => { const r = await read(); return r.pill ? r : undefined; }).catch(() => undefined);
-  if (first === undefined) return `the Notices pill was NOT pressed: the main window showed no notice on this system (${JSON.stringify(await read())}), so nothing was proved of it`;
+  if (first === undefined) {
+    // What the engine and the window each say, so the cause is in the line: the file the run seeded, the engine's own list, and the strip's element.
+    const { readFileSync } = await import("node:fs");
+    const file = (() => { try { return `${readFileSync(join(ctx.home, "notices.json"), "utf8").length} bytes`; } catch (e) { return `unreadable (${(e as NodeJS.ErrnoException).code ?? "?"})`; } })();
+    const listed = await ctx.rpc.request<{ notices: { kind: string }[] }>("notices.list", {}).then((r) => `${r.notices.length} notice(s): ${r.notices.map((n) => n.kind).join(", ")}`, (e: unknown) => `refused: ${String((e as Error).message).slice(0, 100)}`);
+    const main = cdp.mainPage();
+    const strip = main === undefined ? "no main page" : String(await cdp.evaluate(main, "(() => { const e = document.getElementById('moss-notices'); return e ? 'hidden=' + e.hidden + ' children=' + e.children.length + ' url=' + location.href.slice(0, 60) : 'no #moss-notices in ' + location.href.slice(0, 60); })()").catch((e: unknown) => `unreadable: ${String(e).slice(0, 80)}`));
+    return `the Notices pill was NOT pressed: the main window showed no notice on this system (${JSON.stringify(await read())}; notices.json in the run's home: ${file}; the engine's list: ${listed}; the strip: ${strip}), so nothing was proved of it`;
+  }
   const page = cdp.mainPage()!;
   const pageUp = async (up: boolean) => until(`the core's page ${up ? "over" : "gone from"} the window`, 20_000, async () => (((await read()).page === up) ? true : undefined), async () => JSON.stringify(await read()));
   let opened = false;
