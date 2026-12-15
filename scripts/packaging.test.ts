@@ -3,9 +3,9 @@
 // build-packages.ts's pure parts. The packages themselves are built and opened by CI's packages job.
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { AUTOSTART_SUBCOMMAND, INSTALLER_HOOKS, LAUNCHD_LABEL, autostartArgs } from "../packaging/installer-hooks";
 import { BWRAP_ATTACH } from "../packages/core/src/fence/linux-userns-hint";
 import { linkBinaryName } from "../packages/core/src/links/sidecar-binary";
@@ -35,6 +35,16 @@ function renderLinux(rel: string): string {
     if (!(name in MACROS)) throw new Error(`${rel}: electron-builder knows no macro ${name}`);
     return MACROS[name]!;
   });
+}
+
+/** One part of a rendered Linux script: from the line that starts with `from` up to (not with) the line that starts with `to`, or the end. */
+function readLinux(rel: string, from: string, to: string | undefined): string {
+  const lines = renderLinux(rel).split("\n");
+  const a = lines.findIndex((l) => l.startsWith(from));
+  if (a < 0) throw new Error(`${rel}: no line starts with ${from}`);
+  const b = to === undefined ? lines.length : lines.findIndex((l, i) => i > a && l.startsWith(to));
+  if (b < 0) throw new Error(`${rel}: no line starts with ${to}`);
+  return lines.slice(a, b).join("\n");
 }
 
 /** The shell text of a cask's `script:` args: the single-quoted pieces after `"-c",`, joined as Ruby joins adjacent literals. */
@@ -954,6 +964,65 @@ describe("the Linux screen helper, moss-screen, in the Linux packages (x64; arm6
     expect(buildPackages.unpackedScreenProblems("/out/linux-unpacked/resources", "x64", fs({}))).toEqual([`${dir}/moss-screen is missing`, `${dir}/moss-screen-THIRD-PARTY-NOTICES.txt is missing`]);
     expect(buildPackages.unpackedScreenProblems("/out/linux-unpacked/resources", "x64", fs({ ...good, [`${dir}/moss-screen`]: 0o644 }))).toEqual([`${dir}/moss-screen is 644, not 755`]);
     expect(buildPackages.unpackedScreenProblems("/out/linux-arm64-unpacked/resources", "arm64", fs({}))).toEqual([]);
+  });
+
+  describe("its desktop entry, com.waifucave.moss.screen.desktop (the portal's dialog names MOSS Screen from it)", () => {
+    /** The entry's part of the two scripts, run against a throwaway tree standing in for /opt and /usr/share/applications. */
+    const world = (): { dir: string; entry: string; helper: (app: string) => string; install: (app: string) => number; remove: (app: string) => number } => {
+      const dir = mkdtempSync(join(tmpdir(), "moss-screen-entry-"));
+      mkdirSync(join(dir, "applications"), { recursive: true });
+      const place = (text: string): string => text.replaceAll("/usr/share/applications", join(dir, "applications")).replaceAll("/opt/", `${dir}/opt/`);
+      const installBlock = readLinux("packaging/linux/after-install.sh", "# The screen helper's desktop entry", "if hash update-desktop-database");
+      const removeBlock = readLinux("packaging/linux/after-remove.sh", "# The screen helper's desktop entry", undefined);
+      const helper = (app: string): string => join(dir, "opt", app, "resources", "daemon", "moss-screen");
+      return {
+        dir, entry: join(dir, "applications", "com.waifucave.moss.screen.desktop"), helper,
+        // An install writes it for the app named (the product name macro rendered as that app); an app without the helper (arm64) writes nothing.
+        install: (app) => spawnSync("bash", ["-c", place(installBlock.replaceAll("moss-code", app))], { encoding: "utf8" }).status ?? 1,
+        remove: (app) => spawnSync("bash", ["-c", `CLI='${dir}/opt/${app}/resources/daemon/moss-core'\n${place(removeBlock)}`], { encoding: "utf8" }).status ?? 1,
+      };
+    };
+    const put = (path: string): void => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, "#!/bin/sh\n", { mode: 0o755 }); };
+    const entryFor = (helper: string): string => `[Desktop Entry]\nType=Application\nName=MOSS Screen\nExec=${helper}\nNoDisplay=true\n`;
+
+    test("an install writes a hidden entry named MOSS Screen whose Exec is the installed helper; an install without the helper (arm64) writes none", () => {
+      if (process.platform === "win32") return;
+      const w = world();
+      try {
+        expect(w.install("moss-code")).toBe(0);
+        expect(existsSync(w.entry)).toBe(false);
+        put(w.helper("moss-code"));
+        expect(w.install("moss-code")).toBe(0);
+        expect(readFileSync(w.entry, "utf8")).toBe(entryFor(w.helper("moss-code")));
+        expect(readFileSync(w.entry, "utf8")).toContain("NoDisplay=true\n");
+        expect(statSync(w.entry).mode & 0o777).toBe(0o644);
+        expect(readdirSync(join(w.dir, "applications"))).toEqual(["com.waifucave.moss.screen.desktop"]);
+      } finally { rmSync(w.dir, { recursive: true, force: true }); }
+    });
+
+    test("with both apps installed one file serves both; removing one points it at the other's helper, removing the last removes it", () => {
+      if (process.platform === "win32") return;
+      const w = world();
+      try {
+        put(w.helper("moss-code")); put(w.helper("moss"));
+        put(join(w.dir, "opt", "moss-code", "resources", "daemon", "moss-core")); put(join(w.dir, "opt", "moss", "resources", "daemon", "moss-core"));
+        expect(w.install("moss-code")).toBe(0);
+        expect(w.install("moss")).toBe(0);
+        expect(readFileSync(w.entry, "utf8")).toBe(entryFor(w.helper("moss")));
+        // MOSS removed: its files are gone, the entry names MOSS Code's helper.
+        rmSync(join(w.dir, "opt", "moss"), { recursive: true });
+        expect(w.remove("moss")).toBe(0);
+        expect(readFileSync(w.entry, "utf8")).toBe(entryFor(w.helper("moss-code")));
+        // The last one removed: no entry is left.
+        rmSync(join(w.dir, "opt", "moss-code"), { recursive: true });
+        expect(w.remove("moss-code")).toBe(0);
+        expect(existsSync(w.entry)).toBe(false);
+      } finally { rmSync(w.dir, { recursive: true, force: true }); }
+    });
+
+    test("neither package lists the entry among its own files (a file in two debs would stop the second installing)", () => {
+      for (const b of [builder, mossBuilder]) expect(JSON.stringify(b)).not.toContain("com.waifucave.moss.screen");
+    });
   });
 
   test("both apps' daemon filters carry the helper and its notices by name (the pin above holds the whole list)", () => {

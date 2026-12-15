@@ -97,6 +97,7 @@ Chromium browser you both use, a code editor, diffs to review and, in Code, Word
 spreadsheets and slide decks it edits while you watch (⌘Z undoes its edits like your own). It looks
 at the images and screenshots you hand it and reads Jupyter notebooks, plots included. Turn on
 computer use and Code and Dispatch can see your screen, then click and type like you would.
+Computer use works on the Mac only in the first release; on Windows and Linux MOSS has no computer use yet.
 
 Sessions keep running when you close the window. Open one again and you're right where it is, even
 mid-reply. If you live in the terminal, `moss` opens your Code sessions in a full terminal UI, and
@@ -172,7 +173,7 @@ everything on your Mac, one that can run several jobs at once and tell you how t
 terminal. Dispatch and Chat live in the app.
 
 **Windows or Linux?** Not yet. Today's code runs on the Mac; MOSS's first release ships on macOS, Windows and Linux
-at once.
+at once, except computer use, which is Mac-only in that first release.
 
 **Is MOSS affiliated with OpenAI or Anthropic?** No, it's an independent project. Signing in with
 a ChatGPT account uses that account under OpenAI's terms, which don't specifically cover third-party

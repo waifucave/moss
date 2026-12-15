@@ -16,7 +16,7 @@
 // tests until C-M1 lands.
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, chmodSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, chmodSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -170,6 +170,14 @@ function copyIfDifferent(from: string, to: string): void {
   renameSync(temp, to);
 }
 
+/** The screen helper's desktop entry (`com.waifucave.moss.screen.desktop`, hidden): the Wayland desktop portal names the program that asks to
+ *  share the screen from it, and the helper's app id is com.waifucave.moss.screen (native/screen/linux). The deb and the rpm install the
+ *  same entry from their scripts (packaging/linux/after-install.sh); an AppImage has none, so the copy-out writes it, `Exec` the copied helper. */
+export function screenDesktopEntry(helper: string): string {
+  const exec = /[\s"`$\\]/.test(helper) ? `"${helper.replace(/(["`$\\])/g, "\\$1")}"` : helper;
+  return `[Desktop Entry]\nType=Application\nName=MOSS Screen\nExec=${exec}\nNoDisplay=true\n`;
+}
+
 /** On Linux the app copies the daemon out of the AppImage (§3.1), since the AppImage's mount goes away when the app
  *  quits and the login unit must point at a file that stays: `$XDG_DATA_HOME/moss/bin/moss-core`, replaced
  *  atomically when the AppImage carries a different one. The files beside it (`LINUX_ENGINE_SIDECARS`) come with it: `engine
@@ -184,6 +192,20 @@ export function copyOutOfAppImage(bundled: string, env: NodeJS.ProcessEnv, userH
     if (existsSync(from)) copyIfDifferent(from, join(dir, f));
   }
   copyIfDifferent(bundled, target);
+  // The screen helper's desktop entry, beside the others the person's desktop reads (`$XDG_DATA_HOME/applications`): only where the helper
+  // was copied, and not for the dev profile (its copy is no installed app's). The entry is a nicety for the portal's dialog: never a failure here.
+  if (env.MOSS_PROFILE !== "dev" && existsSync(join(dir, "moss-screen"))) {
+    try {
+      const entry = join(dataHome, "applications", "com.waifucave.moss.screen.desktop");
+      const text = screenDesktopEntry(join(dir, "moss-screen"));
+      if (!existsSync(entry) || readFileSync(entry, "utf8") !== text) {
+        mkdirSync(dirname(entry), { recursive: true });
+        const temp = `${entry}.new-${process.pid}`;
+        writeFileSync(temp, text, { mode: 0o644 });
+        renameSync(temp, entry);
+      }
+    } catch { /* the entry only names the helper in the portal's dialog */ }
+  }
   return target;
 }
 
