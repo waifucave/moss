@@ -1,22 +1,39 @@
 package com.waifucave.moss.android
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.waifucave.moss.phone.engine.Engines
+import com.waifucave.moss.phone.model.PairingLink
 import com.waifucave.moss.phone.model.PhoneApp
 import com.waifucave.moss.phone.ui.MossApp
+import com.waifucave.moss.phone.ui.PairingLinkInbox
 
 /**
- * The real build's activity: the shared core's client, one per process, and the app's root. It reads nothing from the
- * Intent that started it (the launcher's, or any other app's): no screen, scenario, draft, file or code comes in that way.
+ * The real build's activity: the shared core's client, one per process, and the app's root. It reads no screen, scenario,
+ * draft, file or code from the Intent that started it (the launcher's, or any other app's). The one thing it takes from an
+ * Intent is the address of an App Link (`https://moss.waifucave.com/pair/moss#...`, the pairing QR opened from the phone's
+ * own Camera), and only from a VIEW intent: it is read by the same parser as a scan ([PairingLink]), handed to the pairing
+ * flow only while the phone is not paired, and leads to the same four-word check.
  */
 class MainActivity : ComponentActivity() {
+    private val links = PairingLinkInbox()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val engine = Engines.client(this, PhoneApp.moss)
-        setContent { MossApp(engine) }
+        // A recreation (a turned screen) keeps the Intent it was started with: that link was taken the first time.
+        if (savedInstanceState == null) offer(intent)
+        setContent { MossApp(engine, links = links) }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        offer(intent)
+    }
+
+    private fun offer(intent: Intent?) = links.offer(PairingLink.fromIntent(intent?.action, intent?.dataString))
 }
