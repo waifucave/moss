@@ -403,10 +403,10 @@ const TAB_SIZES = [
   { tag: "900", width: 900, height: 700 },
 ] as const;
 // The side panel's edge (its drag handle): at rest (no line), with the keyboard focus (a 2 px line), and with a width the person kept (here 560 px;
-// the default is the 3/5 column). The terminal panel is open beside a coding session.
-const panelEdge = (focusEdge: boolean, kept?: number): ScreenConfig => ({ ...code(["terminal"]), ...(kept !== undefined ? { world: { ...code(["terminal"]).world, settings: { panelWidth: kept } } } : {}), ...(focusEdge ? { focusEdge } : {}) });
+// the default is the 3/5 column). The files panel is open beside a coding session.
+const panelEdge = (focusEdge: boolean, kept?: number): ScreenConfig => ({ ...code(["files"]), ...(kept !== undefined ? { world: { ...code(["files"]).world, settings: { panelWidth: kept } } } : {}), ...(focusEdge ? { focusEdge } : {}) });
 const PANEL_EDGE: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
-  { id: "panel-edge-rest", title: "The panel's edge at rest", notes: "The terminal panel beside the conversation: the 3/5 column as it always was, and nothing drawn on the edge (the handle is a 6 px area inside the panel's left edge).", config: panelEdge(false) },
+  { id: "panel-edge-rest", title: "The panel's edge at rest", notes: "The files panel beside the conversation: the 3/5 column as it always was, and nothing drawn on the edge (the handle is a 6 px area inside the panel's left edge).", config: panelEdge(false) },
   { id: "panel-edge-focused", title: "The panel's edge with the keyboard focus", notes: "The same window with the edge focused (Tab, or an arrow key): a 2 px line in the focus colour along the panel's edge.", config: panelEdge(true) },
   { id: "panel-edge-kept", title: "The panel at a width the person kept", notes: "The panel at the 560 px kept in the shell's panelWidth setting, the conversation taking the rest (never under 360 px). At 1024 wide the room allows 417 px, so the kept 560 is held to it (it returns at 1440).", config: panelEdge(false, 560) },
 ];

@@ -281,14 +281,17 @@ for (const theme of ["light", "dark"]) {
     }
     if (focusEdges.has(id)) {
       try {
+        // Something else on the page (a terminal, a composer) may take the focus as it settles: focus the edge, press a modifier key (so the page is in
+        // keyboard modality, as after a person's Tab), and look again until the edge still holds it.
         const edge = page.locator(`[data-story="${id}"] [role="separator"]`).first();
-        await edge.focus({ timeout: 10_000 });
-        // A modifier key pressed with the edge focused (changes nothing) puts the page in keyboard modality, so the focus ring shows as it does after a person's Tab.
-        await page.keyboard.press("Shift");
-        const seen = await edge.evaluate((e) => ({ focused: document.activeElement === e, visible: e.matches(":focus-visible"), image: getComputedStyle(e).backgroundImage }));
-        const lit = seen.focused && seen.visible && seen.image.includes("gradient");
-        if (!lit) problems.push(`${theme}/${id}: the focused edge draws no line (${JSON.stringify(seen)})`);
-        else console.log(`  ${theme}/${id}: the panel edge is focused and draws its line`);
+        let held = false;
+        for (let i = 0; i < 10 && !held; i++) {
+          await edge.focus({ timeout: 10_000 });
+          await page.keyboard.press("Shift");
+          await page.waitForTimeout(150);
+          held = await edge.evaluate((e) => document.activeElement === e && e.matches(":focus-visible"));
+        }
+        if (!held) problems.push(`${theme}/${id}: the panel edge would not keep the keyboard focus`);
       } catch (e) {
         problems.push(`${theme}/${id}: the panel edge could not be focused (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
       }
@@ -299,8 +302,22 @@ for (const theme of ["light", "dark"]) {
       ? await page.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), clip: frameBox, animations: "disabled", caret: "hide" })
       : await frame.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), animations: "disabled", caret: "hide" });
     if (frameBox) {
-      const after = await page.locator(`[data-story="${id}"] [role="separator"]`).first().evaluate((e) => ({ focused: document.activeElement === e, visible: e.matches(":focus-visible"), image: getComputedStyle(e).backgroundImage.slice(0, 40), rect: JSON.stringify(e.getBoundingClientRect()) }));
-      console.log(`  ${theme}/${id}: after the shot ${JSON.stringify(after)}`);
+      // The DRAWN result: in the picture itself, the column of pixels at the panel's edge (inside its hairline) must differ from the panel's own ground
+      // a few pixels further in. (Read from the PNG, not from computed style.)
+      const rect = await page.locator(`[data-story="${id}"] [role="separator"]`).first().evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, h: r.height }; });
+      const px = await page.evaluate(async ([b64, x, y, dpr]) => {
+        const img = new Image();
+        await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
+        const c = document.createElement("canvas");
+        c.width = img.width; c.height = img.height;
+        const g = c.getContext("2d");
+        g.drawImage(img, 0, 0);
+        const at = (cx) => Array.from(g.getImageData(Math.round(cx * dpr), Math.round(y * dpr), 1, 1).data.slice(0, 3));
+        return { line: at(x + 0.5), ground: at(x + 4.5) };
+      }, [shot.toString("base64"), rect.x - frameBox.x, rect.y - frameBox.y + rect.h / 2, 2]);
+      const drawn = px.line.reduce((n, v, i) => n + Math.abs(v - px.ground[i]), 0) > 60;
+      if (!drawn) problems.push(`${theme}/${id}: the picture shows no line at the panel's edge (edge pixel ${px.line}, ground ${px.ground})`);
+      else console.log(`  ${theme}/${id}: the picture shows the focus line (edge pixel ${px.line}, ground ${px.ground})`);
     }
     if (tabsAt !== undefined) {
       // From the picture itself (device pixels): the rows of the window above the selected tab's shape, and the rows between its bottom and the bar's line,
