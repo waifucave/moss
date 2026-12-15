@@ -74,18 +74,19 @@
    positioned parts (another plugin's tool result, say) included. */
 .cl-conv__unit[data-pending] {
   position: sticky;
-  top: calc(var(--cl-inset-top, 0px) + var(--moss-space-xs));
+  top: calc(var(--cl-inset-top, 0px) + var(--moss-space-s));
   z-index: 1;
   scroll-margin-top: var(--moss-space-s);
   /* Its height is its content's, up to what the view has room for under the bar. A card taller than that scrolls inside
      itself (its sealed frames keep their own heights), so its buttons are always reachable inside the box it shows and
      it never grows past the view. */
-  max-height: calc(100cqh - var(--cl-inset-top, 0px) - var(--moss-space-xs) - var(--moss-space-xs));
+  max-height: calc(100cqh - var(--cl-inset-top, 0px) - var(--moss-space-s) - var(--moss-space-s));
   overflow-y: auto;
   overscroll-behavior: contain;
-  /* Its edge against the transcript under it: a short fade into the content plane below the box (a shadow in
-     `color.surface`, outside the card and its frames), so a line passing under it fades out, never a hard cut. */
-  box-shadow: 0 var(--moss-space-m) var(--moss-space-m) calc(var(--moss-space-s) * -1) var(--moss-color-surface);
+  /* Its edge against the transcript under it: a band of about 24px below the box, from the content plane's colour to nothing
+     (a shadow in `color.surface` pushed down past the box, so it shows only below it and never over the card or its frames):
+     a line passing under the card is covered at the edge and fades in below it, never cut flat. */
+  box-shadow: 0 calc(var(--moss-space-xl) + var(--moss-space-xs)) var(--moss-space-l) calc(var(--moss-space-xs) * -1) var(--moss-color-surface);
 }
 
 /* A long transcript costs what shows, not its length: a row off screen is left out of layout and paint and keeps
@@ -1411,6 +1412,18 @@ button.cl-conv-diff:hover {
   display: flex;
   flex-wrap: wrap;
   gap: var(--moss-space-xs) var(--moss-space-m);
+}
+
+/* A label takes about its own width (a computer's name), and what is said about the risk takes the rest of the row: a frame is
+   as wide as the box it is in, so the box is sized here, not by the words. */
+.cl-conv-approval__facts > [data-slot="computer"] {
+  flex: 0 1 14ch;
+  min-width: 6ch;
+}
+
+.cl-conv-approval__facts > [data-slot="risk"] {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 .cl-conv-approval__buttons {

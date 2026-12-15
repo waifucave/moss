@@ -139,7 +139,7 @@ describe("the window's title bar over the view", () => {
 
   test("a pending card pins below the bar, never under it, and a jump to it keeps a margin (scroll-margin-top)", () => {
     expect(decl(".cl-conv__unit[data-pending]", "position")).toBe("sticky");
-    expect(decl(".cl-conv__unit[data-pending]", "top")).toMatch(/^calc\(var\(--cl-inset-top, 0px\) \+ var\(--moss-space-xs\)\)$/);
+    expect(decl(".cl-conv__unit[data-pending]", "top")).toMatch(/^calc\(var\(--cl-inset-top, 0px\) \+ var\(--moss-space-s\)\)$/);
     expect(decl(".cl-conv__unit[data-pending]", "scroll-margin-top")).toBe("var(--moss-space-s)");
     // Over what scrolls under it, inside the viewport's own stacking context (review round 3, B).
     expect(decl(".cl-conv__unit[data-pending]", "z-index")).toBe("1");
@@ -150,7 +150,7 @@ describe("the window's title bar over the view", () => {
   });
   test("a pinned card's height is its content's up to what the view has room for, it scrolls inside itself past that, and its edge fades into the content plane", () => {
     expect(decl(".cl-conv__viewport", "container-type")).toBe("size");
-    expect(decl(".cl-conv__unit[data-pending]", "max-height")).toBe("calc(100cqh - var(--cl-inset-top, 0px) - var(--moss-space-xs) - var(--moss-space-xs))");
+    expect(decl(".cl-conv__unit[data-pending]", "max-height")).toBe("calc(100cqh - var(--cl-inset-top, 0px) - var(--moss-space-s) - var(--moss-space-s))");
     expect(decl(".cl-conv__unit[data-pending]", "overflow-y")).toBe("auto");
     // The fade is a shadow of the unit's own box in the surface token: nothing lies over the card or its frames, and no filter, opacity or transform is used.
     const shadow = decl(".cl-conv__unit[data-pending]", "box-shadow") ?? "";
