@@ -1266,7 +1266,8 @@ button.cl-tab--start[data-selected] {
 
 /* Panels. `column` is the standard column; the others lift the panel out of the grid. */
 .cl-window[data-panel="open"]:not([data-panel-mode="column"]) {
-  grid-template-columns: minmax(0, 1fr);
+  /* The panel is out of the grid, so the sidebar and the main column keep their two tracks (a narrow window's drawer is the stock window's own). */
+  grid-template-columns: auto minmax(0, 1fr);
 }
 
 .cl-window[data-panel-over] .cl-window__panel {

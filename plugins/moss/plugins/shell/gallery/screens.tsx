@@ -412,6 +412,8 @@ const PANEL_EDGE: { id: string; title: string; notes: string; config: ScreenConf
 ];
 
 export const screenStories: Story[] = [
+  // Under 720 px wide the column is an overlay drawer over the conversation, with the same handle (320 px up to 92% of the window).
+  { id: "screen/panel-edge-narrow-680", title: "The panel in a narrow window, an overlay drawer (680 × 700)", notes: "Under 720 px wide the panel covers the conversation's right side as a drawer; its edge still resizes it, 320 px up to 92% of the window.", width: 680, height: 700, desktop: true, render: () => <Screen config={panelEdge(true)} /> },
   ...PANEL_EDGE.flatMap((s) =>
     SIZES.map((size) => ({
       id: `screen/${s.id}-${size.tag}`,

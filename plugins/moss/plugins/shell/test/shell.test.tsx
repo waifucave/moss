@@ -1163,7 +1163,7 @@ describe("the side panel's kept width", () => {
     const w = document.querySelector(".cl-window") as HTMLElement;
     expect(w.style.getPropertyValue("--cl-panel-w")).toBe("520px");
     expect(w.hasAttribute("data-panel-sized")).toBe(true);
-    fireEvent.doubleClick(document.querySelector('[role="separator"]')!);
+    fireEvent.doubleClick(document.querySelector(".cl-panel-resizer")!);
     await act(() => settle(5));
     expect(w.hasAttribute("data-panel-sized")).toBe(false);
     expect(api.stored.get("panelWidth") ?? null).toBeNull();
@@ -1174,7 +1174,7 @@ describe("the side panel's kept width", () => {
     const { api } = await mount(code);
     const w = document.querySelector(".cl-window") as HTMLElement;
     expect(w.hasAttribute("data-panel-sized")).toBe(false);
-    const edge = document.querySelector('[role="separator"]')!;
+    const edge = document.querySelector(".cl-panel-resizer")!;
     fireEvent.keyDown(edge, { key: "ArrowLeft", shiftKey: true });
     fireEvent.keyDown(edge, { key: "ArrowLeft", shiftKey: true });
     expect(api.stored.has("panelWidth")).toBe(false);
