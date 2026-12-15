@@ -1,6 +1,6 @@
 // The MOSS Editor panel: the editor's own page, served by the editor's server on this computer, in a frame beside a code
 // session, on the session's folder. `EditorPanel` fills the `panel` spot keyed `vscode`, in coding sessions
-// (`when.session`). The host half starts the server , shares it between panels and
+// (`when.session`). The host half starts the server, shares it between panels and
 // stops it 15 minutes after the last one closed; this half asks it for the page, says it is still open, and shows a Reload
 // bar when the engine started the server again.
 import { usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
