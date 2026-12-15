@@ -8,7 +8,9 @@ const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
 
 /** Leaves that may move or fade: they never hold a sealed frame. The title bar blurs what scrolls under
  *  it, and holds only the title and the panel toggles. */
-const LEAVES: string[] = [".cl-window-icon", ".cl-window__bar", ".cl-tabs__scroll", ".cl-skin-paint__layer", ".cl-skin-paint__layer[data-out]", ".cl-panel-toggle__image"]; // the last is a bar button's picture, drawn as a mask: it holds nothing
+const LEAVES: string[] = [".cl-window-icon", ".cl-window__bar", ".cl-tabs__scroll", ".cl-skin-paint__layer", ".cl-skin-paint__layer[data-out]", ".cl-panel-toggle__image", // a bar button's picture, drawn as a mask: it holds nothing
+  // A name's fade (a mask over its end) and a divider's circle (its transform puts it on the line): text and a picture, they hold nothing.
+  ".cl-tab__title", ".cl-tab__stem", ".cl-tab__tail", ".cl-divider__knob"];
 
 /** Out of the flow, inside the window:
  *  - the title bar, over the conversation's top: a pending card always scrolls fully below it (the
@@ -23,8 +25,10 @@ const POSITIONED: string[] = [
   ".cl-panel-toggles__menu",
   // A session tab's top corner (the `session.corner` spot, spec revision 20): small controls over the tab's own top right, inside the tab.
   ".cl-agent-tab__corner",
-  // The panel's inner edge (the drag handle): a strip inside the panel's own left edge.
-  ".cl-panel-resizer",
+  // A divider's handle (the panel's and the sidebar's edges): a strip inside the area it resizes, its highlight and its circle.
+  ".cl-divider", ".cl-divider::before", ".cl-divider__knob",
+  // The line between two tab pills, at the pill's own left edge; and a hovered pill's copy over its neighbours (placed by the pill, inside the window).
+  ".cl-tab + .cl-tab::before", ".cl-tab-float",
 ];
 // (`.cl-skin-paint` and its layers are empty paint under the bar, which holds no card: the bot's shell skin.)
 
@@ -144,8 +148,11 @@ describe("the session tabs in the title bar keep their place", () => {
     expect(decl(".cl-tabs__scroll", "min-width")).toBe("0");
   });
 
-  test("a tab's title is cut with an ellipsis, and its status mark and close mark keep their size", () => {
-    expect(decl(".cl-tab__title", "text-overflow")).toBe("ellipsis");
+  test("a tab's title takes the pill's room and fades when it does not fit, never an ellipsis; its status mark and close mark keep their size", () => {
+    expect(decl(".cl-tab__title", "text-overflow")).toBe("clip");
+    expect(decl(".cl-tab__title", "flex")).toBe("1 1 auto");
+    expect(rules.filter((r) => r.declarations.some((d) => d.value.includes("ellipsis")) && /cl-tab|cl-panel-tabs/.test(r.prelude)).map((r) => r.prelude)).toEqual([]);
+    expect(decl(".cl-tab__title[data-cut]", "mask-image")).toBe("linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade)), transparent)");
     expect(decl(".cl-tab__title", "white-space")).toBe("nowrap");
     // Centred by its capital letters; the descenders stay inside the clip (padding given back by an equal negative margin).
     expect(decl(".cl-tab__title", "text-box")).toBe("trim-both cap alphabetic");
@@ -197,5 +204,37 @@ describe("a bot's shell skin dresses only what Bots offers: the bar and the righ
     expect(accent.flatMap((r) => r.prelude.split(",").map((x) => x.trim())).sort()).toEqual([
       '.cl-window[data-skin~="accent"] .cl-chrome-panels', '.cl-window[data-skin~="accent"] .cl-window__bar', '.cl-window[data-skin~="accent"] .cl-window__panel',
     ]);
+  });
+});
+
+describe("the line and the handle (docs/brand.md)", () => {
+  const rules = parseCss(css);
+  const tabsCss = parseCss(readFileSync(join(import.meta.dir, "../client/panel-tabs.css"), "utf8"));
+  const decl = (all: typeof rules, selector: string, property: string) =>
+    all.find((r) => r.context.length === 0 && r.prelude.split(",").map((p) => p.trim()).includes(selector))?.declarations.find((d) => d.property === property)?.value;
+  const LINE = "var(--moss-line-width) solid var(--moss-color-hairline)";
+
+  test("every separator is one colour token at one width token: sidebar | conversation, conversation | panel, the bar's rule, the panel row's rule, between tabs", () => {
+    expect(decl(rules, ".cl-window__sidebar", "border-right")).toBe(LINE);
+    expect(decl(rules, ".cl-window__panel", "border-left")).toBe(LINE);
+    expect(decl(rules, ".cl-window__bar", "border-bottom")).toBe(LINE);
+    expect(decl(tabsCss, ".cl-panel-tabs", "border-bottom")).toBe(LINE);
+    expect(decl(rules, ".cl-tab + .cl-tab::before", "width")).toBe("var(--moss-line-width)");
+    expect(decl(rules, ".cl-tab + .cl-tab::before", "background")).toBe("var(--moss-color-hairline)");
+  });
+
+  test("a divider's handle is never part of the window's drag area, and its highlight and circle share one colour", () => {
+    expect(decl(rules, ".cl-divider", "-webkit-app-region")).toBe("no-drag");
+    expect(decl(rules, ".cl-divider", "cursor")).toBe("col-resize");
+    expect(decl(rules, ".cl-divider:hover::before", "background")).toBe("var(--moss-state-selected-background)");
+    expect(decl(rules, ".cl-divider__knob", "background")).toBe("var(--moss-state-selected-background)");
+    // A hovered tab's copy floats over the bar: it takes presses, not the window's drag.
+    expect(decl(rules, ".cl-tab-float", "-webkit-app-region")).toBe("no-drag");
+  });
+
+  test("the stock sidebar is as wide as the window says (the kept width or the default), and names fade over one constant", () => {
+    expect(decl(rules, ".cl-window__sidebar .cl-sidebar:not([data-collapsed])", "width")).toBe("var(--cl-sidebar-w)");
+    expect(decl(rules, ".cl-window", "--cl-fade")).toBe("24px");
+    expect(decl(rules, ".cl-window", "--cl-tab-hover-max")).toBe("320px");
   });
 });

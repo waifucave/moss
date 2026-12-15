@@ -25,11 +25,12 @@ import type { ShellApp, ShellState } from "@waifucave/moss-plugin-sdk";
 import type { ShellAct } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { useLiveList } from "./data";
 import { PanelEmpty, PanelHost } from "./PanelHost";
-import { belongsIn, PanelToggles, offeredShortcuts, VIEWS_BY_KIND, VIEW_ICONS } from "./PanelToggles";
+import { belongsIn, PanelToggles, VIEWS_BY_KIND, VIEW_ICONS } from "./PanelToggles";
 import type { PanelViewId } from "./panel-types";
 import type { OwnPanel, PanelView } from "./panel-types";
 import { S } from "./strings";
 import { PANEL_WIDTH_KEY, keptWidthOf } from "./PanelResize";
+import { SIDEBAR_WIDTH_KEY, keptSidebarWidthOf } from "./SidebarResize";
 import { Window, shapeOf } from "./Window";
 import { NewSession } from "./NewSession";
 import { SessionTabs, markOf, type OpenTab } from "./SessionTabs";
@@ -118,6 +119,24 @@ export function startRoute(sessions: readonly SessionView[] | undefined): ShellR
  *  left the list. `n` counts the events, so the same words twice are two lines. */
 export interface ShellTrail { n: number; kind?: string; why?: "press" | "filler" | "pushed" | "plugin"; press?: { id: string; to: "open" | "closed" } }
 
+/** A width the window keeps app-wide in one of the plugin's own device settings: read at the start and followed, written when told. */
+function useDeviceWidth(api: ReturnType<typeof usePluginApi>, key: string, valid: (v: unknown) => number | undefined): [number | undefined, (px: number | undefined) => void] {
+  const [width, setWidth] = useState<number | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    const read = () => void Promise.resolve().then(() => api.settings.get<number>(key)).then((v) => live && setWidth(valid(v)), () => undefined);
+    let stop: (() => void) | undefined;
+    try { stop = api.settings.watch(key, read); } catch { /* no watch: the start's read is enough */ }
+    read();
+    return () => { live = false; stop?.(); };
+  }, [api, key, valid]);
+  const keep = useCallback((px: number | undefined) => {
+    setWidth(px);
+    void Promise.resolve().then(() => api.settings.set(key, px ?? null)).catch(() => undefined);
+  }, [api, key]);
+  return [width, keep];
+}
+
 export function Shell({ props }: EntryProps<ShellProps>) {
   const api = usePluginApi();
   // Where the user is (the route, the tab under Settings, each tab's open panels and agent) outlives a reload of this
@@ -138,21 +157,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const [tabs, setTabs] = useKept<string[]>("shell.tabs", () => props.start?.tabs ?? []);
   const [agents] = useKept<Record<string, string | undefined>>("shell.agents", () => (startTab && props.start?.agent ? { [tabKey(startTab)]: props.start.agent } : {}));
 
-  // The side panel's width: ONE for the whole app, the plugin's own device setting, so it outlives a restart (`useKept` is only the window's
-  // own session storage). Read at the start and followed; written once when a drag or key press ends.
-  const [panelWidth, setPanelWidth] = useState<number | undefined>(undefined);
-  useEffect(() => {
-    let live = true;
-    const read = () => void Promise.resolve().then(() => api.settings.get<number>(PANEL_WIDTH_KEY)).then((v) => live && setPanelWidth(keptWidthOf(v)), () => undefined);
-    let stop: (() => void) | undefined;
-    try { stop = api.settings.watch(PANEL_WIDTH_KEY, read); } catch { /* no watch: the start's read is enough */ }
-    read();
-    return () => { live = false; stop?.(); };
-  }, [api]);
-  const keepPanelWidth = useCallback((px: number | undefined) => {
-    setPanelWidth(px);
-    void Promise.resolve().then(() => api.settings.set(PANEL_WIDTH_KEY, px ?? null)).catch(() => undefined);
-  }, [api]);
+  // The side panel's and the sidebar's widths: ONE each for the whole app, the plugin's own device settings, so they outlive a restart
+  // (`useKept` is only the window's own session storage). Read at the start and followed; written once when a drag or key press ends.
+  const [panelWidth, keepPanelWidth] = useDeviceWidth(api, PANEL_WIDTH_KEY, keptWidthOf);
+  const [sidebarKept, keepSidebarWidth] = useDeviceWidth(api, SIDEBAR_WIDTH_KEY, keptSidebarWidthOf);
 
   // The code sessions, read once and followed through `sessions.watch` (`sessions.read`): one started outside the window
   // (the CLI, another window, a bot's coding task) is known at once.
@@ -498,14 +506,14 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const info = tab.page !== undefined ? pages.info[tab.page] : undefined;
     return { title: info?.title ?? nameOf(tab, o?.title ?? tab.kind), icon: o?.icon ?? <IconGlobe />, ...(info?.loading ? { mark: <span className="cl-panel-tabs__loading" aria-hidden="true" /> } : {}) };
   };
-  const frontKind = T.frontTab(model)?.kind;
-  const rowShortcuts = kind ? offeredShortcuts(kind, [...filled] as PanelViewId[]).map((id) => { const Icon = VIEW_ICONS[id]; return { id, label: S.views[id] ?? id, pressed: frontKind === id, icon: <Icon /> }; }) : [];
   const pressShortcut = (id: PanelViewId) => {
     setNote((p) => ({ n: p.n + 1, press: { id, to: "open" } }));
     openPanelTab(id);
   };
-  const row = <PanelTabRow shortcuts={rowShortcuts} onShortcut={(id) => pressShortcut(id as PanelViewId)} model={model} look={lookOf} onFront={(id) => setModel((m) => T.front(m, id))} onClose={closeTabAsking} onNew={() => setModel(T.showOptions)} onReorder={(id, to) => setModel((m) => T.reorder(m, id, to))} />;
-  const optionsPage = <PanelOptions options={options} onOpen={(id) => { setNote((p) => ({ n: p.n + 1, press: { id, to: "open" } })); openPanelTab(id, { fresh: true }); }} {...(kind && VIEWS_BY_KIND[kind].includes("session") && filled.has("session") ? { column: { open: column, onToggle: () => setColumnAsking(!column) } } : {})} />;
+  // The row: no shortcuts of its own (the bar draws them only while the panel is closed); + lists the same types the options page does.
+  const openFromPicker = (id: string) => { setNote((p) => ({ n: p.n + 1, press: { id, to: "open" } })); openPanelTab(id, { fresh: true }); };
+  const row = <PanelTabRow model={model} look={lookOf} types={options} onPick={openFromPicker} onFront={(id) => setModel((m) => T.front(m, id))} onClose={closeTabAsking} onNew={() => setModel(T.showOptions)} onClosePicker={() => setModel(T.closeOptions)} onReorder={(id, to) => setModel((m) => T.reorder(m, id, to))} />;
+  const optionsPage = <PanelOptions options={options} onOpen={openFromPicker} {...(kind && VIEWS_BY_KIND[kind].includes("session") && filled.has("session") ? { column: { open: column, onToggle: () => setColumnAsking(!column) } } : {})} />;
 
   const toggles = kind ? (
     <PanelToggles
@@ -635,6 +643,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       translucent={props.translucent}
       panelWidth={panelWidth}
       onPanelWidth={keepPanelWidth}
+      sidebarKept={sidebarKept}
+      onSidebarKept={keepSidebarWidth}
       shape={shape}
       provides={props.provides}
       onSidebarWidth={setSidebarWidth}

@@ -10,6 +10,7 @@ export const S = {
   sessionMenu: (title: string) => `${title}: options`,
   panelToggles: "Panels",
   resizePanel: "Resize the panel",
+  resizeSidebar: "Resize the sidebar",
   showSidebar: "Show the sidebar",
   hideSidebar: "Hide the sidebar",
   statusBar: "Status",
@@ -43,6 +44,10 @@ export const S = {
   /** The panel's tab row, its new-tab button, the options page and the bar's panel button. */
   panelTabs: "Panel tabs",
   newPanelTab: "New tab",
+  /** The tab + opens, whose page is the type picker; the + menu's name, and its last item (the picker). */
+  pickerTab: "New tab",
+  newTabTypes: "Tab types",
+  allTabTypes: "All tab types",
   morePanels: "More panels",
   panelOptions: "Open in the panel",
   noPanels: "No plugin adds a panel to this session yet.",

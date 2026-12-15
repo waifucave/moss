@@ -39,7 +39,7 @@ describe("the bar", () => {
     expect(onToggle).toHaveBeenCalledTimes(1);
   });
 
-  test("with the panel open the shortcuts are the panel row's, and the panel button is pressed", () => {
+  test("with the panel open the shortcuts are not drawn, and the panel button is pressed", () => {
     render(<PanelToggles kind="coding" shortcuts={["terminal"]} shown onShortcut={none} onPanel={none} />);
     expect(screen.queryByRole("button", { name: "Terminal" })).toBeNull();
     expect(screen.getByRole("button", { name: "Panel" }).getAttribute("aria-pressed")).toBe("true");
@@ -72,49 +72,89 @@ describe("the row, the options page and the host", () => {
     expect(onNew).toHaveBeenCalledTimes(1);
   });
 
-  const shortcuts = ["terminal", "diff", "files", "browser"].map((id) => ({ id, label: id === "diff" ? "Changes" : id[0]!.toUpperCase() + id.slice(1), pressed: id === "files", icon: <i /> }));
   /** Gives the row the width a layout would. */
   const widthed = (px: number, ui: ReactElement) => {
     const was = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
     Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => px });
     try { return render(ui); } finally { if (was) Object.defineProperty(HTMLElement.prototype, "clientWidth", was); else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth; }
   };
-  const row = (extra: Partial<Parameters<typeof PanelTabRow>[0]> = {}) => <PanelTabRow model={model} look={look} onFront={none} onClose={none} onNew={none} shortcuts={shortcuts} onShortcut={none} {...extra} />;
+  const TYPES = [{ id: "terminal", title: "Terminal", icon: <i /> }, { id: "diff", title: "Changes", icon: <i /> }, { id: "files", title: "Files", icon: <i /> }];
+  const row = (extra: Partial<Parameters<typeof PanelTabRow>[0]> = {}) => <PanelTabRow model={model} look={look} onFront={none} onClose={none} onNew={none} types={TYPES} {...extra} />;
 
-  test("the room decides: shortcuts beside readable tabs; then folded into + first; then icon-only tabs; a title is never cut below six letters", () => {
-    // Wide: shortcuts inline, full titles.
-    expect(layoutFor(900, 2, 4)).toEqual({ inline: true, compact: false });
-    // Two tabs need 2 x TAB_READABLE; four shortcuts 128 more; + and padding 52.
+  test("the room decides: readable tabs, then icon-only tabs; a title is never cut below six letters", () => {
+    // Two tabs need 2 x TAB_READABLE; + and padding 52.
     const need = 2 * TAB_READABLE;
-    expect(layoutFor(need + 128 + 52, 2, 4)).toEqual({ inline: true, compact: false });
-    expect(layoutFor(need + 128 + 51, 2, 4)).toEqual({ inline: false, compact: false });
-    expect(layoutFor(need + 52, 2, 4)).toEqual({ inline: false, compact: false });
-    expect(layoutFor(need + 51, 2, 4)).toEqual({ inline: false, compact: true });
-    expect(layoutFor(undefined, 9, 4)).toEqual({ inline: true, compact: false });
+    expect(layoutFor(900, 2)).toEqual({ compact: false });
+    expect(layoutFor(need + 52, 2)).toEqual({ compact: false });
+    expect(layoutFor(need + 51, 2)).toEqual({ compact: true });
+    expect(layoutFor(undefined, 9)).toEqual({ compact: false });
   });
 
-  test("wide: the shortcuts sit in the row, the front tab's pressed, and + opens the options page", () => {
+  test("the row draws no shortcuts (they are the bar's, while the panel is closed); a press on + opens the picker", () => {
     const onNew = mock(() => undefined);
     widthed(900, row({ onNew }));
-    expect(screen.getAllByRole("button", { name: /^(Terminal|Changes|Files|Browser)$/ }).map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "false", "true", "false"]);
+    expect(document.querySelectorAll(".cl-panel-tabs [data-shortcut]")).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "New tab" }));
+    expect(onNew).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  test("the + menu by keyboard: Enter, Space or the down arrow opens it on its first type; the arrows move; Escape closes it and gives the focus back", () => {
+    const onPick = mock((_id: string) => undefined);
+    const onNew = mock(() => undefined);
+    render(row({ onPick, onNew }));
+    const plus = screen.getByRole("button", { name: "New tab" });
+    expect(plus.getAttribute("aria-haspopup")).toBe("menu");
+    for (const key of ["Enter", " ", "ArrowDown"]) {
+      plus.focus();
+      fireEvent.keyDown(plus, { key });
+      expect([key, screen.getByRole("menu", { name: "Tab types" }) !== null, plus.getAttribute("aria-expanded")]).toEqual([key, true, "true"]);
+      expect([key, document.activeElement?.textContent]).toEqual([key, "Terminal"]);
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      expect([key, screen.queryByRole("menu")]).toEqual([key, null]);
+      expect(document.activeElement).toBe(plus);
+    }
+    expect(onNew).not.toHaveBeenCalled();
+    fireEvent.keyDown(plus, { key: "Enter" });
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(document.activeElement?.textContent).toBe("Changes");
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+    // Past the first, round to the last: the picker itself.
+    expect(document.activeElement?.textContent).toBe("All tab types");
+    fireEvent.keyDown(document.activeElement!, { key: "Home" });
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    fireEvent.click(document.activeElement!);
+    expect(onPick).toHaveBeenCalledWith("diff");
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.keyDown(plus, { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("menuitem", { name: "All tab types" }));
     expect(onNew).toHaveBeenCalledTimes(1);
   });
 
-  test("narrower: the shortcuts fold into the + menu, which marks what is showing; the tabs keep their titles", () => {
-    const onShortcut = mock((_id: string) => undefined);
-    const onNew = mock(() => undefined);
-    widthed(2 * TAB_READABLE + 60, row({ onShortcut, onNew }));
-    expect(document.querySelector('.cl-panel-tabs > [data-shortcut]')).toBeNull();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Terminal", "Files"]);
-    fireEvent.click(screen.getByRole("button", { name: "New tab" }));
-    expect(onNew).not.toHaveBeenCalled();
-    expect(screen.getAllByRole("menuitemcheckbox").map((i) => `${i.textContent}:${i.getAttribute("aria-checked")}`)).toEqual(["Terminal:false", "Changes:false", "Files:true", "Browser:false"]);
-    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Browser" }));
-    expect(onShortcut).toHaveBeenCalledWith("browser");
-    fireEvent.click(screen.getByRole("button", { name: "New tab" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "More panels" }));
-    expect(onNew).toHaveBeenCalledTimes(1);
+  test("the picker is a tab of its own while no panel tab is in front; its close mark goes back", () => {
+    const onClosePicker = mock(() => undefined);
+    render(<PanelTabRow model={T.showOptions(model)} look={look} onFront={none} onClose={none} onNew={none} onClosePicker={onClosePicker} />);
+    const picker = document.querySelector("[data-panel-picker] [role=tab]")!;
+    expect(picker.getAttribute("aria-selected")).toBe("true");
+    expect(picker.textContent).toBe("New tab");
+    // Not one of the panel's own tabs (the rows that find a panel's tab by its title read [data-panel-tab]).
+    expect([...document.querySelectorAll("[data-panel-tab] [role=tab]")].map((t) => t.textContent)).toEqual(["Terminal", "Files"]);
+    fireEvent.click(screen.getByRole("button", { name: "Close New tab" }));
+    expect(onClosePicker).toHaveBeenCalledTimes(1);
+    expect(T.closeOptions(T.showOptions(model)).front).toBe(model.front);
+    expect(T.closeOptions(T.showOptions(T.EMPTY_TABS)).shown).toBe(false);
+  });
+
+  test("a panel tab and a session tab are one component: the same pill, its name, its close mark", () => {
+    render(row());
+    const pills = [...document.querySelectorAll(".cl-panel-tabs [data-panel-tab]")];
+    for (const p of pills) {
+      expect(p.hasAttribute("data-pill")).toBe(true);
+      expect(p.classList.contains("cl-tab")).toBe(true);
+      expect(p.querySelector(":scope > button.cl-tab__main[role=tab] .cl-tab__title")).not.toBeNull();
+      expect(p.querySelector(":scope > button.cl-tab__close")).not.toBeNull();
+    }
   });
 
   test("too narrow for readable titles: each tab is its icon alone, named on hover and for a screen reader", () => {

@@ -111,6 +111,13 @@ export function showOptions(s: PanelTabs): PanelTabs {
   return { ...s, front: null, shown: true, ...(s.front !== null ? { anchor: s.front } : {}) };
 }
 
+/** The options page's own tab closed: the tab that was in front before it comes back, else the last one; with none, the panel hides. */
+export function closeOptions(s: PanelTabs): PanelTabs {
+  if (s.front !== null) return s;
+  const back = s.anchor !== undefined && s.tabs.some((t) => t.id === s.anchor) ? s.anchor : s.tabs[s.tabs.length - 1]?.id;
+  return back !== undefined ? front(s, back) : { ...s, shown: false };
+}
+
 /** Shows or hides the whole panel (`to`, else the other); the tabs stay. */
 export function setShown(s: PanelTabs, to?: boolean): PanelTabs {
   const shown = to ?? !s.shown;
