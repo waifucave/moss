@@ -3111,8 +3111,9 @@ jobs:
         env:
           MOSS_WIN_PEER_PROBE: "1"
 
-  # The upgrade pair from source (scripts/acceptance/upgrade.ts): the old build (`from`, default try 31) runs the acceptance with
-  # --keep-state, then this checkout starts on the state it left, with the upgrade rows (steps.ts UPGRADE_STEPS: a bot's memory
+  # The upgrade pair from source (scripts/acceptance/upgrade.ts): the old build (`from`, default try 31) makes only the state the
+  # new half reads (--keep-state: state.ts OLD_HALF_PLAN, and a row of it that doesn't fails the job by its name), then this
+  # checkout starts on the state it left, with the upgrade rows (steps.ts UPGRADE_STEPS: a bot's memory
   # note, a routine on a schedule and a pairing with a second engine among them). Only when asked (`scripts/ci/lane start --only
   # acceptance-upgrade`): never on a push, a merge-queue group, an own, scoped or full run, or the twice-a-day one; in neither gate.
   # It proves the engines' state across the update, not the packaged apps: its summary names what only the pair on a Mac proves.
@@ -3121,8 +3122,9 @@ jobs:
     needs: changes
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'acceptance-upgrade'
     runs-on: macos-latest
-    # run 49640649976: the old half (a full unsharded run) took 123 minutes and the job 129; the kept rows add about 15
-    timeout-minutes: 180
+    # The old half runs only the rows that make the state the new half reads (state.ts OLD_HALF_PLAN): about 25 minutes in all,
+    # the first measured run decides the limit (it was a full run of 123 minutes before, run 49640649976).
+    timeout-minutes: 50
     env:
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TICK_MIN: "10"

@@ -164,7 +164,7 @@ import { OUTSIDE_SPAWNS_STEP, outsideSpawnsStep } from "./outside-spawns-step";
 import { CONVERSATION_COPY_STEP, conversationCopyStep } from "./conversation-copy-step";
 import { STAGE_COPY_STEP, stageCopyStep } from "./stage-copy-step";
 import { AGENT_STEP, COLD_START_STEP, COPY_UPGRADE_STEPS, FULL_STEPS, IDLE_STEP, OUTSIDE_STEP, REOPEN_STEPS, SHELL_STEP, STAGE_STEP, UPGRADE_STEPS, finishTable, stepNumber, type Row, type Status } from "./steps";
-import { DISTRUST, answerKeyFileFor, keepStateProblem, oldHalfRow, readState, settingsWithFake, socketPathProblem, statePaths, treeDigest, writeState, type KeptState } from "./state";
+import { DISTRUST, OLD_HALF_STATE_STEPS, answerKeyFileFor, keepStateProblem, oldHalfRow, readState, settingsWithFake, socketPathProblem, statePaths, treeDigest, writeState, type KeptState } from "./state";
 import { FAKE_ARTICLE_TEXT, FAKE_HIT_PATH, FAKE_PRIVATE_ADDRESS, FAKE_PRIVATE_SITE, FAKE_PUBLIC_SITE, FAKE_SEARCH_HIT, serveOutsideWorld, type OutsideWorld } from "./fake-exa";
 import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
 import { KeyHandover, sessionLockPid } from "./key-handover";
@@ -3368,6 +3368,18 @@ async function main(): Promise<void> {
     } catch (err) {
       record(6, statusOf(err), why(err));
     }
+  }
+
+  // The upgrade pair's old half runs ONLY the rows that make the state the new half reads (state.ts OLD_HALF_PLAN, the one
+  // list): the restart, the window's Settings row and the kept-state rows are what is left of them. Every other row is the
+  // build under test's, which an old build need not have, and the pair is not about them (about 2 h of a runner's time).
+  if (oldHalf) {
+    c.close();
+    const restarted = await restartStep(daemon, appProc.proc, session);
+    await uiPhase(app, restarted, session, pressing && pluginOk && turnsWork, new Set([UI_STEPS.indexOf(SETTINGS_UI_STEP)]), botSession);
+    await keepFacts(session, pluginOk ? pluginId : undefined);
+    await keepForUpgrade(botSession, turnsWork);
+    return;
   }
 
   // The command hook step (recorded at the end): step 6's turn started with the fixture's `turn.start` command hook,
@@ -9595,6 +9607,13 @@ async function upgradeKeptRows(c: MossClient): Promise<void> {
 /** When the upgrade's own engine started (step 1): a routine's run on this build starts after it. */
 let upgradeBootAt: number | undefined;
 
+/** The window's Settings row, the one window row the upgrade's old half runs (state.ts OLD_HALF_PLAN). */
+const SETTINGS_UI_STEP = "a setting changed in Settings is still there when it is opened again";
+/** The table rows of the upgrade's old half: OLD_HALF_PLAN's steps, by their place in the full run. */
+function oldHalfRowNumbers(): number[] {
+  return OLD_HALF_STATE_STEPS.map((p) => FULL_STEPS.findIndex((s) => s.startsWith(p)) + 1).filter((n) => n > 0);
+}
+
 /** A --keep-state run's facts for the upgrade run, read from the restarted daemon after the window's steps (the setting
  *  step 12 changed). Best effort: what can't be read is left out, and the upgrade run says so for that step. */
 async function keepFacts(session: string | undefined, pluginId: string | undefined): Promise<void> {
@@ -9846,7 +9865,7 @@ try {
   }
 }
 // One row per step (a --cold-start run: the cold-start row alone); a step recorded twice reads FAIL (steps.ts).
-rows.splice(0, rows.length, ...finishTable(rows, STEPS, coldOnly ? stepNumber(FULL_STEPS, COLD_START_STEP) : stageOnly ? stepNumber(FULL_STEPS, STAGE_STEP) : workshopOnly ? stepNumber(FULL_STEPS, WORKSHOP_STEP) : tabFlashOnly ? stepNumber(FULL_STEPS, TAB_FLASH_STEP) : codeAdapterOnly ? stepNumber(FULL_STEPS, CODE_ADAPTER_STEP) : thirdPartyOnly ? stepNumber(FULL_STEPS, THIRD_PARTY_MODEL_STEP) : oauthOnly ? stepNumber(FULL_STEPS, OAUTH_SIGN_IN_STEP) : browserOnly ? stepNumber(FULL_STEPS, BROWSER_STEP) : routineOnly ? stepNumber(FULL_STEPS, SCHEDULED_ROUTINE_STEP) : botRecordsOnly ? stepNumber(FULL_STEPS, BOT_RECORDS_STEP) : installOnly ? [1, 2, 3, 4, 5] : manifestOnly ? [1, 2, 3, 4, stepNumber(FULL_STEPS, MANIFEST_FIELDS_STEP), FULL_STEPS.findIndex((x) => x.startsWith(CLI_PREFIX)) + 1] : onlyUi !== undefined ? uiRowNumbers(onlyUi) : appRowsOnly !== undefined ? appRowsOnly.map((n) => stepNumber(FULL_STEPS, n)) : undefined));
+rows.splice(0, rows.length, ...finishTable(rows, STEPS, oldHalf ? oldHalfRowNumbers() : coldOnly ? stepNumber(FULL_STEPS, COLD_START_STEP) : stageOnly ? stepNumber(FULL_STEPS, STAGE_STEP) : workshopOnly ? stepNumber(FULL_STEPS, WORKSHOP_STEP) : tabFlashOnly ? stepNumber(FULL_STEPS, TAB_FLASH_STEP) : codeAdapterOnly ? stepNumber(FULL_STEPS, CODE_ADAPTER_STEP) : thirdPartyOnly ? stepNumber(FULL_STEPS, THIRD_PARTY_MODEL_STEP) : oauthOnly ? stepNumber(FULL_STEPS, OAUTH_SIGN_IN_STEP) : browserOnly ? stepNumber(FULL_STEPS, BROWSER_STEP) : routineOnly ? stepNumber(FULL_STEPS, SCHEDULED_ROUTINE_STEP) : botRecordsOnly ? stepNumber(FULL_STEPS, BOT_RECORDS_STEP) : installOnly ? [1, 2, 3, 4, 5] : manifestOnly ? [1, 2, 3, 4, stepNumber(FULL_STEPS, MANIFEST_FIELDS_STEP), FULL_STEPS.findIndex((x) => x.startsWith(CLI_PREFIX)) + 1] : onlyUi !== undefined ? uiRowNumbers(onlyUi) : appRowsOnly !== undefined ? appRowsOnly.map((n) => stepNumber(FULL_STEPS, n)) : undefined));
 // A shard's table: its own units' rows alone (the sharded run merges them, and the others are another shard's).
 if (shardUnits !== undefined) rows.splice(0, rows.length, ...rows.filter((r) => runs(unitOf(r.name))));
 // The computers unit's packaged form runs its own rows (mount-step.ts PACKAGED_COMPUTERS_STEPS): the others are its source form's.

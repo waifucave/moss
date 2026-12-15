@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { OLD_INSTALL_HOME_DIR, OLD_INSTALL_LOGIN_LABEL } from "../../packages/core/src/other-installs";
-import { KEEP_STEPS } from "./upgrade-kept-step";
+import { KEEP_STEPS, UPGRADE_KEPT_STEPS as UPGRADE_KEPT_NAMES } from "./upgrade-kept-step";
 
 export const STATE_FILE = "state.json";
 
@@ -169,19 +169,72 @@ export function settingsWithFake(existing: string | undefined, fakeUrl: string, 
 /** The daemon's lines that say it distrusts state an earlier build signed (the registry's MAC, the device key). */
 export const DISTRUST = /[^\n]*(?:was changed outside MOSS|belongs to another device key|isn't trusted)[^\n]*/;
 
-/** The full run's steps the upgrade's OLD half (`--keep-state`) must pass: the ones whose state the new half reads (the
- *  app paired, the key, the conversation, the approved plugin and its tool's "Always" rule, a daemon that boots again
- *  on the same home). Every other step tests a feature of the build under test, which an earlier build may not have. */
-export const OLD_HALF_STATE_STEPS: readonly string[] = [
-  "first start: the app pairs and finishes setup",
-  "a model key added through the app's methods",
-  "a bot turn gets the fake provider's reply",
-  "a plugin installs from a folder, its OK card approved; a plugin whose host.start says each starts at once with no call; a plugin trigger arms a routine and fires it",
-  "the bot calls the plugin's MCP tool",
-  "the daemon restarts on the same home and boots",
+/** What the old half leaves on the home that the new half reads. */
+export type KeptThing =
+  | "home" // the home the first start made: its settings, its bots, the app's pairing with the engine
+  | "answerKey" // the app's answer key in the run's file (MOSS_TEST_ANSWER_KEY), so the new app presses its cards for real
+  | "deviceKey" // the device key the engine signs with, made at its first start
+  | "key" // the run's dummy model key in the run's keychain file
+  | "session" // the conversation the first turns ran in
+  | "plugin" // the folder-installed plugin, approved: its registry entry (signed) and its server
+  | "always" // the "Always allow" rule saved on the plugin tool call's card
+  | "setting" // notifications.needsYou as the Settings page flipped it
+  | "memory" // a bot's memory note (upgrade-kept-step.ts)
+  | "routine" // a routine on a schedule
+  | "peer"; // a pairing with a second engine
+
+/** THE list of what the upgrade pair's old half (`--keep-state`) runs: only the rows that make state the new half reads,
+ *  in the full run's order, each with what it makes and why it is here. Nothing else runs in the old half (run.ts): a
+ *  row of these that doesn't make its state fails the pair by its name (upgrade.ts). `restart` makes nothing new but is
+ *  the boot the window's Settings row and the kept-state rows run on, as a person's engine restarts between builds. */
+export const OLD_HALF_PLAN: readonly { step: string; makes: readonly KeptThing[]; why: string }[] = [
+  { step: "first start: the app pairs and finishes setup", makes: ["home", "answerKey", "deviceKey"], why: "the home, the app's pairing and answer key and the engine's device key: every upgrade row starts on them" },
+  { step: "a model key added through the app's methods", makes: ["key"], why: "the key the new build must use with no re-entry, and every turn of both halves" },
+  { step: "a bot turn gets the fake provider's reply", makes: ["session"], why: "the conversation the new build lists and opens, and the bot session the kept-state rows write through" },
+  { step: "a plugin installs from a folder, its OK card approved; a plugin whose host.start says each starts at once with no call; a plugin trigger arms a routine and fires it", makes: ["plugin"], why: "the approved plugin the new build must keep with no new OK card, whose signed registry entry it must trust" },
+  { step: "the bot calls the plugin's MCP tool", makes: ["always"], why: "its card answered \"Always allow\": the rule the new build is asked about" },
+  { step: "the daemon restarts on the same home and boots", makes: [], why: "the restarted engine the window's Settings row runs on (as in the full run)" },
+  { step: "window: a setting changed in Settings is still there when it is opened again", makes: ["setting"], why: "the setting the new build must still hold" },
   // The old half's parts of the memory, schedule and pairing rows (upgrade-kept-step.ts).
-  ...KEEP_STEPS,
+  { step: KEEP_STEPS[0]!, makes: ["memory"], why: "the memory note the new build must keep byte for byte" },
+  { step: KEEP_STEPS[1]!, makes: ["routine"], why: "the scheduled routine the new build must list and fire" },
+  { step: KEEP_STEPS[2]!, makes: ["peer"], why: "the pairing the new build must keep with no new card" },
 ];
+
+/** What each row of the upgrade's new half (steps.ts UPGRADE_STEPS, by name) reads of the old half's state. A unit row
+ *  holds every name to UPGRADE_STEPS and every thing to a step of OLD_HALF_PLAN that makes it. */
+export const UPGRADE_READS: Readonly<Record<string, readonly KeptThing[]>> = {
+  "upgrade cold start: the app opens first on the old home, the daemon after, and the shell fills the window": ["home", "answerKey"],
+  "the old run's model key works with no re-entry": ["key"],
+  "the old conversation is listed and opens in MOSS: the default bot's record is on the old conversation, the engine's page of it holds the old turns, and MOSS (the bots app, beside MOSS Code) draws them in her conversation; the old run's code sessions, if any, are listed for MOSS Code": ["session"],
+  "a new turn runs on the upgraded home": ["key", "session"],
+  "the old run's plugin is still installed and its tool answers, with no new OK card": ["plugin", "session"],
+  "a fenced write still raises an approval card, then lands": ["session"],
+  "the bundled web tools and the old plugin's server list within 5 s, and the first turn offers them": ["plugin", "session"],
+  "a setting the old run changed is still set": ["setting"],
+  "an \"Always allow\" the old build saved still answers the same call (asking again is acceptable; an error is not)": ["always", "plugin"],
+  // the web companion is on by default: the first start's home has it on
+  "a bundled plugin this build parks (the web companion, on in the old run) is listed as not available, its switch kept on, with no card": ["home"],
+  "the daemon trusts the state the old build signed (plugin registry, device key)": ["plugin", "deviceKey"],
+  [UPGRADE_KEPT_NAMES[0]!]: ["memory", "session"],
+  [UPGRADE_KEPT_NAMES[1]!]: ["routine"],
+  [UPGRADE_KEPT_NAMES[2]!]: ["peer"],
+};
+
+/** The full run's steps the upgrade's old half must pass: OLD_HALF_PLAN's, whose state the new half reads. */
+export const OLD_HALF_STATE_STEPS: readonly string[] = OLD_HALF_PLAN.map((p) => p.step);
+
+/** The old half's rows that didn't make their state (upgrade.ts fails the pair on each, by name): a state step's row that
+ *  isn't PASS, or that the old run left out. A BLOCKED "not run: ..." is the old build lacking the part (the new half's
+ *  row then says "not run" too), not a failure. */
+export function oldHalfMissed(rows: readonly { name: string; status: string; detail: string }[]): { step: string; status: string; detail: string }[] {
+  return OLD_HALF_STATE_STEPS.flatMap((step) => {
+    const row = rows.find((r) => r.name.startsWith(step));
+    if (row === undefined) return [{ step, status: "MISSING", detail: "the old run's table has no row for it" }];
+    if (row.status === "PASS" || (row.status === "BLOCKED" && row.detail.startsWith("not run:"))) return [];
+    return [{ step, status: row.status, detail: row.detail }];
+  });
+}
 
 export const NOT_ASSERTED_ON_OLD = "not asserted on the old build (a feature of a newer build)";
 
