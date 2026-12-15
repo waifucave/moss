@@ -469,10 +469,18 @@ export class ModelPlugins {
       (prepared) => {
         if (this.#preparing !== mine || prepared === undefined) return; // stopped (and maybe started again) meanwhile
         this.#preparing = undefined;
-        this.#begin(prepared);
         if (this.#again) {
+          // The registry moved while this build was read: it is not published (its set stays in memory for the rerun to
+          // reuse if nothing else moved), and the callers wait for the rerun's catalog.
           this.#again = false;
           this.#runAgain();
+          return;
+        }
+        try {
+          this.#begin(prepared);
+        } catch (err) {
+          // Off the call that asked for it now, a throw (a listener of `changed`) settles the callers instead.
+          this.#settle(this.#gen, { err });
         }
       },
       (err: unknown) => {

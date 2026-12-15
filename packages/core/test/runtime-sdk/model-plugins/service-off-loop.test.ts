@@ -48,12 +48,13 @@ async function registryOf(extra: FakePluginInput[] = third()): Promise<FakePlugi
   return registry;
 }
 
-function service(registry: FakePluginRegistry, o: { offLoop: boolean; keep?: boolean; home?: string }): { plugins: ModelPlugins; home: string; log: string[] } {
+function service(registry: FakePluginRegistry, o: { offLoop: boolean; keep?: boolean; home?: string; changed?: () => void }): { plugins: ModelPlugins; home: string; log: string[] } {
   const home = o.home ?? tempDir("moss-off-loop-");
   const log: string[] = [];
   const plugins = new ModelPlugins({
     registry, host: new FakePluginHost({ clock: new FakeClock() }), home, serveCodeAdapters: false, log: (l) => log.push(l),
     ...(o.offLoop ? { readOffLoop: true } : {}),
+    ...(o.changed !== undefined ? { changed: o.changed } : {}),
     ...(o.keep === true ? { keptCatalogKey: new Uint8Array(randomBytes(32)) } : {}),
   });
   return { plugins, home, log };
@@ -163,6 +164,38 @@ describe("the catalog read off the event loop", () => {
       expect(snaps[0]!.set.byProvider.has("acme")).toBe(true);
       expect(off.plugins.snapshot).toBe(snaps[0]);
       expect(off.plugins.buildStats.read).toBe(2);
+      expect(off.plugins.rebuilding).toBe(false);
+    } finally {
+      off.plugins.stop();
+    }
+  });
+
+  test("a refresh asked during a read publishes only the rerun's catalog", async () => {
+    const registry = await registryOf([]);
+    const seen: boolean[] = [];
+    let plugins: ModelPlugins | undefined;
+    const off = service(registry, { offLoop: true, changed: () => { seen.push(plugins!.snapshot!.set.byProvider.has("acme")); } });
+    plugins = off.plugins;
+    try {
+      const first = off.plugins.refresh();
+      registry.put(model("acme-models", "acme", { catalog: rowsFor("acme") }));
+      const second = off.plugins.refresh();
+      // The first publish, which the start waits for, is the rerun's.
+      expect((await off.plugins.whenPublished()).set.byProvider.has("acme")).toBe(true);
+      await Promise.all([first, second]);
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen.every((hasAcme) => hasAcme)).toBe(true);
+      expect(off.plugins.buildStats.read).toBe(2);
+    } finally {
+      off.plugins.stop();
+    }
+  });
+
+  test("a throw from the catalog's listener on a build read off the loop settles its callers with the error", async () => {
+    const registry = await registryOf();
+    const off = service(registry, { offLoop: true, changed: () => { throw new Error("a listener failed"); } });
+    try {
+      await expect(off.plugins.refresh()).rejects.toThrow("a listener failed");
       expect(off.plugins.rebuilding).toBe(false);
     } finally {
       off.plugins.stop();
