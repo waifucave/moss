@@ -39,7 +39,7 @@ on:
         options: [all, scoped, own]
         default: all
       areas:
-        description: "with scope=own: these areas run too (a comma list of ci-changes.ts area names, or parity), e.g. packages,installers"
+        description: "with scope=own: these areas run too (a comma list of ci-changes.ts area names, or parity), e.g. packages,installers. On a lane branch, naming areas also counts as the reason for a scoped or full run"
         type: string
         default: ""
       base:
@@ -52,6 +52,12 @@ on:
         description: "true: also run the parked areas (swift, cowork), whatever changed"
         type: boolean
         default: false
+      # A `scoped` or `all` run started by hand on a lane's branch (`lane/**`) is an OWN run unless the starter says why: this input (free text) or
+      # `areas`. Never on main, an integration branch, a queue group or a push (scripts/ci-changes.ts effectiveScope).
+      why:
+        description: "a reason for a scoped or full run on a lane's branch (it runs as an OWN run without one): what the extra checks are for"
+        type: string
+        default: ""
 
 # A manual run says what it is in its title (`CI · all · all` is a full run), so the twice-a-day workflow and the lane gate can tell a
 # full run from a scoped or single-area one; every other event keeps GitHub's own title.
@@ -114,6 +120,12 @@ jobs:
     name: changes
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # `actions: write` for this job alone: the steps below that cancel the lane's queued runs on older heads and dispatch the workflow its own
+    # run covers (scripts/ci/lane-runs.ts); every other job keeps the workflow's read-only token.
+    permissions:
+      contents: read
+      packages: read
+      actions: write
     outputs:
       workspaces: ${{ steps.areas.outputs.workspaces }}
       daemon: ${{ steps.areas.outputs.daemon }}
@@ -150,6 +162,7 @@ jobs:
       windows_legs: ${{ steps.areas.outputs.windows_legs }}
       windows_fence: ${{ steps.areas.outputs.windows_fence }}
       parity_rows: ${{ steps.areas.outputs.parity_rows }}
+      corelinux_reads: ${{ steps.areas.outputs.corelinux_reads }}
       # The acceptance units this run starts (a JSON list: the matrix of `acceptance` and `acceptance-linux`) and what the run says
       # about its own size (printed by `lane gate`, so a green gate is never mistaken for a full run).
       acceptance_units: ${{ steps.areas.outputs.acceptance_units }}
@@ -176,7 +189,17 @@ jobs:
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           ACCEPT_UNITS: ${{ github.event.inputs.units }}
           AREAS: ${{ github.event.inputs.areas }}
+          WHY_IN: ${{ github.event.inputs.why }}
+          REF_NAME: ${{ github.head_ref || github.ref_name }}
         run: |
+          # A scoped or full run by hand on a lane's branch is an OWN run unless it says why (scripts/ci-changes.ts effectiveScope, the one place
+          # that decides); the scope line then says which scope really ran.
+          lowered=""
+          if [ "$EVENT" = workflow_dispatch ]; then
+            eff="$(bun scripts/ci-changes.ts --effective-scope "$SCOPE" --ref "$REF_NAME" --event "$EVENT" ${BASE:+--has-base} --why-input "$WHY_IN" --areas-input "$AREAS")"
+            SCOPE="$(printf '%s\n' "$eff" | sed -n 's/^scope=//p')"
+            lowered="$(printf '%s\n' "$eff" | sed -n 's/^lowered=//p')"
+          fi
           # The parked areas take only their own sources from the diff (the lane's base, or the pull request's or group's); `parked: true` runs them.
           parked=""; [ "$PARKED_IN" = true ] && parked="--parked"
           case "$EVENT" in
@@ -196,13 +219,13 @@ jobs:
                elif [ "$SCOPE" = own ] && [ -n "$BASE" ]; then
                  # The lane's own checks for its changes since its merge-base (ci-changes.ts ownAreasFor); a base this runner cannot fetch runs everything.
                  git fetch --no-tags --depth=1 origin "$BASE" || true
-                 bun scripts/ci-changes.ts --own --refuse-empty --base "$BASE" --areas "$AREAS" $parked --why "a lane's own run"
+                 bun scripts/ci-changes.ts --own --refuse-empty --base "$BASE" --areas "$AREAS" --lowered "$lowered" $parked --why "a lane's own run${WHY_IN:+: $WHY_IN}"
                elif [ "$SCOPE" = own ]; then
                  bun scripts/ci-changes.ts --all --parked --why "an own run with no base commit: fail closed"
                elif [ "$SCOPE" = scoped ] && [ -n "$BASE" ]; then
                  # The lane's own changes since its merge-base with the integration branch; a base this runner cannot fetch runs everything.
                  git fetch --no-tags --depth=1 origin "$BASE" || true
-                 bun scripts/ci-changes.ts --refuse-empty --base "$BASE" $parked --why "a manual scoped run"
+                 bun scripts/ci-changes.ts --refuse-empty --base "$BASE" $parked --why "a manual scoped run${WHY_IN:+: $WHY_IN}"
                elif [ "$SCOPE" = scoped ]; then
                  bun scripts/ci-changes.ts --all --parked --why "a scoped run with no base commit: fail closed"
                elif [ -n "$BASE" ]; then
@@ -212,6 +235,28 @@ jobs:
                  bun scripts/ci-changes.ts --all $parked --why "a manual run of everything"
                fi ;;
           esac
+
+      # A newer head cancels the lane's QUEUED runs on older heads (every workflow, every kind; never a run in progress or one with at least half
+      # of its jobs finished, main, an integration branch, the merge queue or a schedule), and the workflow this run covers in place of its own push trigger is dispatched when the diff touches
+      # its paths. A failure of either is a warning: it never fails the run.
+      - name: Older heads' queued runs, and the workflows this run covers
+        if: ${{ startsWith(github.head_ref || github.ref_name, 'lane/') && github.event_name != 'merge_group' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ github.head_ref || github.ref_name }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.inputs.base }}
+          ONLY: ${{ github.event.inputs.only }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          created="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .created_at 2>/dev/null || true)"
+          bun scripts/ci/lane-runs.ts cancel-older --ref "$REF_NAME" --sha "$SHA" --created-at "$created" --event "$EVENT" --repo "$REPO" || true
+          if [ "$EVENT" = workflow_dispatch ] && [ "$ONLY" = all ] && [ -n "$BASE" ]; then
+            bun scripts/ci/lane-runs.ts dispatch-covered --ref "$REF_NAME" --sha "$SHA" --base "$BASE" --repo "$REPO" || true
+          fi
 
   # Always, whatever changed: the rename's residue and the live install's names over every tracked file, the rename's
   # rules, the layout's conventions and the CI areas. On Linux, in a minute or two, so a docs-only or report-only change
@@ -1813,8 +1858,12 @@ jobs:
   # throwaway stores use), with bubblewrap for the Bash fence and a git identity for the tests' throwaway repos.
   # packages/core/test/platform-ci.json holds the reviewed lists: Linux product bugs the shards skip until fixed (shard
   # 1 runs each and fails if one now passes), the skips Linux may show, and the darwin mentions that gate nothing.
+  #
+  # An OWN run whose diff leaves the core's own sources alone (corelinux_reads, ci-changes.ts) runs this job as ONE leg that takes only the core
+  # test files that read, import or sit beside the changed files (scripts/ci/plan.ts --core-reads): the same set-up, the same runner script, the
+  # same timeout and platform-ci.json. The full run and the merge queue run the three shards.
   core-linux:
-    name: core · linux ${{ matrix.shard }}/3
+    name: core · linux ${{ needs.changes.outputs.corelinux_reads == 'true' && 'the tests that read the change' || format('{0}/3', matrix.shard) }}
     needs: changes
     # `core`: the core's sources and what its macOS tests read (the macOS legs run too); `corelinux`: what only these Linux shards read.
     if: needs.changes.outputs.core == 'true' || needs.changes.outputs.corelinux == 'true'
@@ -1824,7 +1873,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: ${{ fromJSON(needs.changes.outputs.corelinux_reads == 'true' && '[1]' || '[1,2,3]') }}
     env:
       GIT_AUTHOR_NAME: MOSS CI
       GIT_AUTHOR_EMAIL: ci@moss.invalid
@@ -1887,7 +1936,20 @@ jobs:
           echo "ptrace_scope=$(cat /proc/sys/kernel/yama/ptrace_scope 2>/dev/null || echo none)"
 
       - name: Core · test
+        if: needs.changes.outputs.corelinux_reads != 'true'
         run: scripts/with-private-secret-service.sh bun scripts/platform-tests.ts --root packages/core --cwd packages/core --not-darwin --shard ${{ matrix.shard }}/3 --config packages/core/test/platform-ci.json --timeout 20000 --slowest 10 ${{ matrix.shard == 1 && '--check-known-failures' || '' }}
+
+      # The own run's one leg: the core test files that read the change (the list is printed first; none is a pass that says so).
+      - name: Core · test, the files that read the change
+        if: needs.changes.outputs.corelinux_reads == 'true'
+        env:
+          BASE: ${{ github.event.inputs.base }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE"
+          # (a plain redirect, not a pipe to tee: a plan.ts that fails fails this step, it never leaves an empty list that passes as "nothing to run")
+          bun scripts/ci/plan.ts --core-reads --base "$BASE" > "$RUNNER_TEMP/core-reads.txt"
+          cat "$RUNNER_TEMP/core-reads.txt"
+          scripts/with-private-secret-service.sh bun scripts/platform-tests.ts --root packages/core --cwd packages/core --not-darwin --only-file "$RUNNER_TEMP/core-reads.txt" --config packages/core/test/platform-ci.json --timeout 20000 --slowest 10
 
   # A coding session started in the person's home on a bubblewrap WITHOUT `--bind-fd`, where the runtime binds an
   # allowed folder by path and leaves out of the shell every one with a writable folder above it (`path-recheck`): the
@@ -1898,7 +1960,7 @@ jobs:
   core-linux-old-bwrap:
     name: core · linux · bubblewrap without bind-fd (path-recheck)
     needs: changes
-    if: github.event_name != 'pull_request' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.corelinux == 'true')
+    if: github.event_name != 'pull_request' && needs.changes.outputs.corelinux_reads != 'true' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.corelinux == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
