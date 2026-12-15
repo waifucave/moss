@@ -149,7 +149,7 @@ interface Held {
 }
 
 export interface IndexClientOptions {
-  store: Pick<RegistryStore, "loadIndexes" | "saveIndexes">;
+  store: Pick<RegistryStore, "loadIndexes" | "saveIndexes" | "settled">;
   /** Where the last good copies are kept (`plugins-state/index-cache/`). */
   cacheDir: string;
   fetch?: IndexFetch;
@@ -325,6 +325,11 @@ export class IndexClient {
   /** The updates coming up (`indexes/update.ts`), as kept in the MAC'd state. */
   updating(): Readonly<NonNullable<IndexesStateFile["updating"]>> {
     return this.#state.updating ?? {};
+  }
+
+  /** Resolves once the records written so far are on disk (an update's `updating`, before its renames). */
+  recorded(): Promise<void> {
+    return this.#o.store.settled?.() ?? Promise.resolve();
   }
 
   setUpdating(id: string, kept: NonNullable<IndexesStateFile["updating"]>[string] | undefined): void {

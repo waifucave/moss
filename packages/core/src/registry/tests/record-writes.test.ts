@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { IndexClient } from "../indexes/client";
 import { fileRegistryStore, registryWritesSettled, type RecordIo } from "../state";
 
 const dirs: string[] = [];
@@ -76,6 +77,17 @@ describe("the registry's record writes", () => {
     await registryWritesSettled();
     expect(told).toEqual([{ "installed.json": 1 }]);
     expect(existsSync(join(dir, "installed.json"))).toBe(true);
+  });
+
+  test("an update's record is on disk when the client says it is recorded (its renames come after)", async () => {
+    const dir = temp();
+    const store = fileRegistryStore(dir, { io: recordingIo(40).io });
+    const client = new IndexClient({ store, cacheDir: temp() });
+    client.setUpdating("tarot", { previous: ".tarot.previous-0a0b0c0d0e0f", treeHash: `sha256:${"a".repeat(64)}`, provenance: {}, to: `sha256:${"b".repeat(64)}` });
+    expect(existsSync(join(dir, "indexes.json"))).toBe(false);
+    await client.recorded();
+    const onDisk = JSON.parse(JSON.parse(readFileSync(join(dir, "indexes.json"), "utf8")).body) as { updating?: Record<string, unknown> };
+    expect(Object.keys(onDisk.updating ?? {})).toEqual(["tarot"]);
   });
 
   test("an engine killed between the tmp write and the rename leaves the old file whole, and a start reads it", async () => {

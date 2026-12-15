@@ -118,7 +118,7 @@ export async function openPluginRegistry(o: OpenRegistryOptions): Promise<Opened
   // An old install's home copied in (`migration/old-home/`): its plugins' switches and picks, carried, are written now
   // through this store, signed with this engine's key, before the registry reads them; once.
   try {
-    applyCarry(o.mossHome, store, o.log);
+    await applyCarry(o.mossHome, store, o.log);
   } catch (err) {
     o.log?.(`plugins: the old home's carried switches weren't written (${(err as Error)?.message ?? String(err)}); plugins keep this home's`);
   }

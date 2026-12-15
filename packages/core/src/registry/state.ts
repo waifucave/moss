@@ -125,6 +125,9 @@ export interface RegistryStore {
   /** The synced plugin list's values (`synced.json`, `synced-list.ts`); a store without them keeps none. */
   loadSynced?(): SyncedListFile;
   saveSynced?(state: SyncedListFile): void;
+  /** Resolves once every write this store queued so far is on disk: a record that an action after it relies on at the
+   *  next start (an update's `updating` before its renames, the carry before its file goes) is awaited there. */
+  settled?(): Promise<void>;
 }
 
 export const emptyIndexesState = (): IndexesStateFile => ({ v: 1, added: [] });
@@ -399,6 +402,7 @@ export function fileRegistryStore(stateDir: string, opts: RegistryStoreOptions =
     saveSynced(state) {
       write(synced, state);
     },
+    settled: () => registryWritesSettled(),
   };
 }
 

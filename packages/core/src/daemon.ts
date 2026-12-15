@@ -5896,6 +5896,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const registry = partsRegistry;
         partsRegistry = undefined;
         registry?.close();
+        await registryWritesSettled().catch(() => undefined);
         await untilStoreAnswers(opts.pluginRetryMs);
         if (partsStopping) return undefined;
       }
