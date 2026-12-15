@@ -253,12 +253,11 @@ private val BOT_CAPSULE_OVERLAP = 14.dp
 private fun BotTop(bot: Bot, browser: Boolean, onBack: () -> Unit, onBrowser: () -> Unit) {
     val c = MossTheme.colors
     Box(Modifier.fillMaxWidth().testTag("bot-top")) {
-        Box(
-            Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT + 28.dp).background(
-                // Solid behind the face and the capsule, then a short fade: what passes under the top is covered where the name is read.
-                Brush.verticalGradient(0f to c.background, 0.74f to c.background.copy(alpha = 0.97f), 1f to c.background.copy(alpha = 0f))
-            )
-        )
+        // Solid behind the face and the capsule (what passes under them is covered where the name is read), then a short fade.
+        Column(Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT - 6.dp).background(c.background))
+            Box(Modifier.fillMaxWidth().height(34.dp).background(Brush.verticalGradient(listOf(c.background, c.background.copy(alpha = 0f)))))
+        }
         Box(Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT).padding(horizontal = 8.dp)) {
             Box(Modifier.align(Alignment.TopStart).padding(top = 12.dp)) { RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack) }
             if (browser) Box(Modifier.align(Alignment.TopEnd).padding(top = 12.dp)) { RoundButton(Icons.Outlined.Language, "Browser", onClick = onBrowser) }
