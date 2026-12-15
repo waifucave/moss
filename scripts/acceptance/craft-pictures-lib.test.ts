@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { deflateSync } from "node:zlib";
-import { blankPicture, DRAWER_WIDTH, EDITORS, expectedPictures, indexMarkdown, nextWindowWidth, parseEditors, pictureName, pngSize, selectorsOf, versionOf, widthReached } from "./craft-pictures-lib";
+import { ALL_PANELS, blankPicture, DRAWER_WIDTH, EDITORS, expectedPictures, indexMarkdown, measuresMarkdown, nextWindowWidth, OTHER_PANELS, outsideHosts, panelHere, parseEditors, parseSystem, pictureName, pngSize, selectorsOf, versionOf, widthReached, type Measure } from "./craft-pictures-lib";
 
 const crcTable = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 const crc32 = (b: Uint8Array): number => { let c = 0xffffffff; for (const x of b) c = crcTable[(c ^ x) & 0xff]! ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
@@ -47,9 +47,9 @@ describe("the editors", () => {
     expect(EDITORS.filter((e) => e.plugin === "media").map((e) => e.key)).toEqual(["video", "motion"]);
   });
   test("the editors input: empty or all is every editor; a list keeps the order of the table; a wrong word throws", () => {
-    expect(parseEditors("").length).toBe(9);
-    expect(parseEditors(undefined).length).toBe(9);
-    expect(parseEditors("all").length).toBe(9);
+    expect(parseEditors("").length).toBe(13);
+    expect(parseEditors(undefined).length).toBe(13);
+    expect(parseEditors("all").length).toBe(13);
     expect(parseEditors("motion, Sheets").map((e) => e.key)).toEqual(["sheets", "motion"]);
     expect(() => parseEditors("sheets,excel")).toThrow(/excel/);
   });
@@ -57,6 +57,40 @@ describe("the editors", () => {
     expect(selectorsOf(EDITORS[1]!)).toEqual({ view: '[data-view="office#sheets"]', root: "[data-office-panel=gridcraft]", stateAttr: "data-office-state", primary: "button.office__primary", name: ".office__name", progress: "[data-office-progress]", dirty: "[data-office-dirty]" });
     expect(selectorsOf(EDITORS[6]!).root).toBe("[data-creative-panel=lightcraft]");
     expect(selectorsOf(EDITORS[8]!).stateAttr).toBe("data-media-state");
+  });
+});
+
+describe("the other panels, the measures and the systems", () => {
+  test("four other panels, each key and view once, and Device preview is the macOS one", () => {
+    expect(OTHER_PANELS.map((e) => e.key)).toEqual(["mochi", "vscode", "scene", "preview"]);
+    expect(new Set(ALL_PANELS.map((e) => e.key)).size).toBe(13);
+    expect(new Set(ALL_PANELS.map((e) => selectorsOf(e).view)).size).toBe(13);
+    expect(selectorsOf(OTHER_PANELS[1]!).view).toBe('[data-view="vscode#vscode"]');
+    expect(OTHER_PANELS.filter((e) => e.system === "darwin").map((e) => e.key)).toEqual(["preview"]);
+    expect(panelHere(OTHER_PANELS[3]!, "linux")).toBe(false);
+    expect(panelHere(OTHER_PANELS[3]!, "macos")).toBe(true);
+    expect(panelHere(EDITORS[0]!, "windows")).toBe(true);
+  });
+  test("a full run's pictures: 13 panels x 4 and the Files panel's 2", () => {
+    expect(expectedPictures(ALL_PANELS).length).toBe(54);
+  });
+  test("the system input", () => {
+    expect(parseSystem(undefined)).toBe("linux");
+    expect(parseSystem("")).toBe("linux");
+    expect(parseSystem("MacOS")).toBe("macos");
+    expect(() => parseSystem("beos")).toThrow(/beos/);
+  });
+  test("only addresses that left the computer count", () => {
+    expect(outsideHosts(["http://127.0.0.1:5000/a.js", "moss-plugin://x/y", "https://github.com/a/b", "https://objects.githubusercontent.com/x", "http://localhost/z", "not a url"])).toEqual(["github.com", "objects.githubusercontent.com"]);
+  });
+  test("the measures table names each panel's opens, network and asks; a panel that did not open says why", () => {
+    const rows: Measure[] = [
+      { key: "sheets", panel: "Sheets", plugin: "office", os: "linux", status: "opened", reason: "", firstMs: 41000, firstIncludes: "a press of Get the editor and the engine's download of gridcraft", warmMs: 2100, network: "yes", networkWhat: "the engine downloaded gridcraft", asked: "yes", askedWhat: "a press of Get the editor" },
+      { key: "preview", panel: "Device preview", plugin: "preview", os: "linux", status: "did not open", reason: "No simulators | here", firstIncludes: "", network: "no", networkWhat: "", asked: "no", askedWhat: "" },
+    ];
+    const md = measuresMarkdown(rows);
+    expect(md).toContain("| Sheets | yes | 41000 | a press of Get the editor and the engine's download of gridcraft | 2100 | yes: the engine downloaded gridcraft | yes: a press of Get the editor |");
+    expect(md).toContain("| Device preview | did not open: No simulators / here |");
   });
 });
 

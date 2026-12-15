@@ -16,16 +16,18 @@
 // The failures that fail the job: a picture missing, an editor that never answered ready, a document the panel never showed, a picture
 // that is (near) one colour, a window that would not take the width, light and dark that came out the same bytes.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { callTurn, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
-import { minimalDocx, minimalXlsx, pptxWithPicture } from "./office-step";
+import { richDocx, richXlsx, titledPptx } from "./craft-fixtures";
 import { designRestJson, onePagePdf, smallSvg, solidPng } from "./creative-step";
 import { smallPng } from "./media-step";
+import { pluginDownloadsFolder } from "../../packages/core/src/plugin-downloads/paths";
+import { thisPlatform } from "../../packages/core/src/registry/core";
 import {
-  blankPicture, DRAWER_WIDTH, EDITORS, expectedPictures, indexMarkdown, nextWindowWidth, parseEditors, pictureName, pngSize, SCHEMES, selectorsOf, versionOf, WINDOW, widthReached,
-  type EditorSpec, type PictureLine, type Scheme, type Width,
+  ALL_PANELS, blankPicture, DRAWER_WIDTH, expectedPictures, indexMarkdown, nextWindowWidth, outsideHosts, parseEditors, pictureName, pngSize, SCHEMES, selectorsOf, systemOfPlatform, versionOf, WINDOW, widthReached,
+  type EditorSpec, type Measure, type PictureLine, type Scheme, type Width,
 } from "./craft-pictures-lib";
 
 const REPO = resolve(import.meta.dir, "..", "..");
@@ -52,9 +54,9 @@ const DOCS = { documents: "Report.docx", sheets: "Budget.xlsx", slides: "Deck.pp
 /** The small real documents, generated here (no file of the repository's): written into the coding session's folder. */
 function fixtures(): Record<string, Uint8Array> {
   return {
-    [DOCS.documents]: minimalDocx(),
-    [DOCS.sheets]: minimalXlsx(),
-    [DOCS.slides]: pptxWithPicture(solidPng(64, 48, [40, 120, 200])),
+    [DOCS.documents]: richDocx(),
+    [DOCS.sheets]: richXlsx(),
+    [DOCS.slides]: titledPptx(solidPng(96, 72, [40, 120, 200])),
     [DOCS.vector]: smallSvg("Logo"),
     [DOCS.pdf]: onePagePdf("CRAFT PICTURE"),
     [DOCS.design]: designRestJson("Design"),
@@ -121,9 +123,9 @@ async function closeEditor(ctx: ExampleCtx, e: EditorSpec): Promise<void> {
   if (await isOpen(ctx, e)) fail(`the ${e.title} panel would not close`);
 }
 
-/** Every editor panel closed: the panel column holds the Files panel and one editor at most. */
+/** Every other panel closed: the panel column holds the Files panel and one more at most. */
 async function closeAllEditors(ctx: ExampleCtx): Promise<void> {
-  for (const e of EDITORS) if (await isOpen(ctx, e)) await closeEditor(ctx, e);
+  for (const e of ALL_PANELS) if (await isOpen(ctx, e)) await closeEditor(ctx, e);
 }
 
 async function filesPanelOpen(ctx: ExampleCtx): Promise<void> {
@@ -148,37 +150,120 @@ async function openPanel(ctx: ExampleCtx, e: EditorSpec): Promise<string> {
   return fail(`the ${e.title} panel didn't open (${why})`);
 }
 
-/** THE PLACE where an editor's files come from. Today: the person's own path, the panel's "Get the editor" press, and the engine fetches
+/** A panel that did not open on this system: the plugin's own words, kept as a measured row. */
+class DidNotOpen extends Error {}
+
+/** Where a panel says it stands: ready, still waiting, or failed with the plugin's words. */
+async function readyOf(ctx: ExampleCtx, e: EditorSpec): Promise<{ state: "ready" | "waiting" | "failed"; why: string }> {
+  if (e.ready === "craft") {
+    const v = await stateOf(ctx, e);
+    if (v === "ready") return { state: "ready", why: "" };
+    if (v === "download-failed" || v === "failed") {
+      const s = selectorsOf(e);
+      const why = await inLayer<string>(ctx, e.plugin, `[...document.querySelectorAll(${JSON.stringify(`${s.root} [role=alert]`)})].map((x) => x.textContent).join(' | ')`);
+      return { state: "failed", why: `the panel says ${v}: ${why ?? "no reason shown"}` };
+    }
+    return { state: "waiting", why: v ?? "no frame" };
+  }
+  const r = await inLayer<string>(ctx, e.plugin, PROBES[e.ready]!);
+  if (r === undefined) return { state: "waiting", why: "no frame" };
+  try { return JSON.parse(r) as { state: "ready" | "waiting" | "failed"; why: string }; } catch { return { state: "waiting", why: `unreadable: ${String(r).slice(0, 80)}` }; }
+}
+
+/** Each other plugin's own marks of a panel that is up, still starting, or failed (in the plugin's frame): a JSON `{ state, why }`. */
+const PROBES: Record<string, string> = {
+  mochi: `(() => { const st = document.querySelector('[role=status]'); const t = st ? (st.textContent || '').trim() : ''; const out = (state, why) => JSON.stringify({ state, why }); if (!st) return out(document.querySelector('iframe') ? 'ready' : 'waiting', ''); return /^Opening Mochi Maker/.test(t) ? out('waiting', t) : out('failed', t); })()`,
+  vscode: `(() => { const out = (state, why) => JSON.stringify({ state, why }); if (document.querySelector('[data-vscode=frame]')) return out('ready', ''); const st = document.querySelector('[data-vscode]'); const k = st ? st.getAttribute('data-vscode') : ''; if (!st || k === 'loading') return out('waiting', k || 'no frame'); return out('failed', (st.textContent || '').trim()); })()`,
+  scene: `(() => { const out = (state, why) => JSON.stringify({ state, why }); if (document.querySelector('.moss-scene__bar')) { const h = document.querySelector('.moss-scene__view .moss-scene__hint'); return out('ready', h ? (h.textContent || '').trim() : ''); } const h = document.querySelector('.moss-scene__hint'); return h ? out('failed', (h.textContent || '').trim()) : out('waiting', 'no panel'); })()`,
+  preview: `(() => { const out = (state, why) => JSON.stringify({ state, why }); if (document.querySelector('.pv__bar')) return out('ready', ''); const st = document.querySelector('[data-preview=status]'); const t = st ? (st.textContent || '').trim() : ''; if (!st || /Looking for simulators/.test(t)) return out('waiting', t || 'no frame'); return out('ready', t); })()`,
+};
+
+/** What a Craft editor panel's first open did: pressed "Get the editor" or not, and the state it opened in. */
+interface CraftOpen { pressed: boolean; initial: string }
+
+/** THE PLACE where a Craft editor's files come from. Today: the person's own path, the panel's "Get the editor" press, and the engine fetches
  *  the pinned upstream build (the "before" set). A later lane that pictures a locally built editor changes this one function: it puts its
  *  build in place of the download (or tells the panel where it is) before the panel is opened, and returns what it used as `source`. */
-async function getEditor(ctx: ExampleCtx, e: EditorSpec): Promise<{ source: string; ms: number }> {
+async function getEditor(ctx: ExampleCtx, e: EditorSpec): Promise<{ source: string; ms: number } & CraftOpen> {
   const s = selectorsOf(e);
+  // The clock starts at the press that opens the panel and stops when its frame answers ready: a press of Get the editor and the download count.
+  const t0 = Date.now();
   let state = await openPanel(ctx, e);
   say(`${e.key} panel_state_at_open=${state}`);
+  const initial = state;
   // A new panel says "download-checking" until the engine has answered whether the editor is downloaded: waited for, never pressed over.
   if (state === "download-checking") state = await until(`the ${e.title} panel's check of the download`, 30_000, async () => {
     const v = await stateOf(ctx, e);
     return v !== undefined && v !== "download-checking" ? v : undefined;
   });
+  let pressed = false;
   if (state === "download-absent" || state === "download-failed") {
     await pressInLayer(ctx, e.plugin, "Get the editor", `${s.root} ${s.primary}`);
+    pressed = true;
     say(`${e.key} pressed=Get the editor`);
   }
-  const t0 = Date.now();
   let progress = "";
-  await until(`the ${e.title} editor ready`, 8 * 60_000, async () => {
-    const v = await stateOf(ctx, e);
-    const g = await inLayer<string>(ctx, e.plugin, `(document.querySelector(${JSON.stringify(`${s.root} ${s.progress}`)}) || {}).textContent || ''`);
-    if (g !== undefined && g !== progress) { progress = g; say(`${e.key} progress=${g}`); }
-    if (v === "download-failed" || v === "failed") {
-      const why = await inLayer<string>(ctx, e.plugin, `[...document.querySelectorAll(${JSON.stringify(`${s.root} [role=alert]`)})].map((x) => x.textContent).join(' | ')`);
-      fail(`the ${e.title} panel says ${v}: ${why ?? "no reason shown"}`);
-    }
-    return v === "ready" ? v : undefined;
-  }, async () => `state ${(await stateOf(ctx, e)) ?? "no frame"}; ${await dumpFrames(ctx.cdp)}`);
+  await waitReady(ctx, e, 8 * 60_000, (g) => { if (g !== progress) { progress = g; say(`${e.key} progress=${g}`); } });
   const ms = Date.now() - t0;
   say(`${e.key} ready_after_ms=${ms}`);
-  return { source: "the pinned upstream build, fetched by the engine on Get the editor", ms };
+  return { source: "the pinned upstream build, fetched by the engine on Get the editor", ms, pressed, initial };
+}
+
+/** Waits for the panel to say ready; a panel that says failed ends the wait with a DidNotOpen carrying its words. */
+async function waitReady(ctx: ExampleCtx, e: EditorSpec, ms: number, progress?: (line: string) => void): Promise<void> {
+  const s = selectorsOf(e);
+  try {
+    await until(`the ${e.title} panel ready`, ms, async () => {
+      if (e.ready === "craft" && progress !== undefined) {
+        const g = await inLayer<string>(ctx, e.plugin, `(document.querySelector(${JSON.stringify(`${s.root} ${s.progress}`)}) || {}).textContent || ''`);
+        if (g !== undefined) progress(g);
+      }
+      const r = await readyOf(ctx, e);
+      if (r.state === "failed") throw new DidNotOpen(r.why);
+      return r.state === "ready" ? r : undefined;
+    }, async () => `${JSON.stringify(await readyOf(ctx, e))}; ${await dumpFrames(ctx.cdp)}`);
+  } catch (err) {
+    if (err instanceof DidNotOpen) throw err;
+    throw new DidNotOpen(`never answered ready (${String((err as Error).message).slice(0, 240)})`);
+  }
+}
+
+/** The other panels' first open: the press that opens the panel, until its frame says ready. */
+async function startPanel(ctx: ExampleCtx, e: EditorSpec): Promise<{ ms: number; note: string }> {
+  const t0 = Date.now();
+  await openPanel(ctx, e).catch((err) => { throw new DidNotOpen(`the panel did not open (${String((err as Error).message).slice(0, 200)})`); });
+  await waitReady(ctx, e, 12 * 60_000);
+  const ms = Date.now() - t0;
+  const r = await readyOf(ctx, e);
+  say(`${e.key} ready_after_ms=${ms} ${r.why}`);
+  return { ms, note: r.why };
+}
+
+/** The second, warm open: the panel closed and opened again. */
+async function warmOpen(ctx: ExampleCtx, e: EditorSpec): Promise<number> {
+  await closeEditor(ctx, e);
+  await sleep(1_000);
+  const t0 = Date.now();
+  await openPanel(ctx, e);
+  await waitReady(ctx, e, 5 * 60_000);
+  return Date.now() - t0;
+}
+
+/** The names the engine holds as this plugin's downloads (`<home>/run/plugin-downloads/<plugin>/`). */
+function downloadsOf(ctx: ExampleCtx, plugin: string): string[] {
+  try { return readdirSync(pluginDownloadsFolder(ctx.home, plugin)); } catch { return []; }
+}
+
+const cardIds = async (ctx: ExampleCtx): Promise<Set<string>> => new Set((await ctx.rpc.request<{ cards: { id: string }[] }>("card.list").catch(() => ({ cards: [] as { id: string }[] }))).cards.map((c) => c.id));
+
+/** The addresses the plugin's frames loaded that are not this computer's (what the page asked of the network on its own). */
+async function outsideRequests(ctx: ExampleCtx, plugin: string): Promise<string[]> {
+  const urls: string[] = [];
+  for (const d of await layerDocs(ctx.cdp, plugin)) {
+    const v = await ctx.cdp.evaluate(d.session, "JSON.stringify(performance.getEntriesByType('resource').map((x) => x.name))").catch(() => undefined);
+    try { urls.push(...(JSON.parse(String(v)) as string[])); } catch { /* a frame that said nothing */ }
+  }
+  return outsideHosts(urls);
 }
 
 // ---- a small real document in each editor ----
@@ -241,6 +326,7 @@ async function openDocument(ctx: ExampleCtx, run: Run, e: EditorSpec): Promise<s
       await tool(ctx, run, "MediaExecute", { app: "video", command: "file.newSequenceFromClip", params: { items: [item] } });
       return "a clip imported and a sequence made of it";
     }
+    case "none": return "no document of the job's: the panel as it opens";
     case "motion": {
       await tool(ctx, run, "MediaExecute", { app: "motion", command: "comp.new", params: { name: "Picture", width: 960, height: 540, frameRate: 24, duration: 2 } });
       await tool(ctx, run, "MediaExecute", { app: "motion", command: "layer.newSolid", params: { color: "#ff8800" } }, true);
@@ -342,11 +428,14 @@ async function pictureWidth(ctx: ExampleCtx, seams: CraftSeams, o: CraftOptions,
   if (shas.length === 2 && shas[0] === shas[1]) into.problems.push(`${pictureName(panel, width, "light")} and ${pictureName(panel, width, "dark")} are the same bytes: the appearance did not change what was drawn`);
 }
 
-/** The manifest's pinned download title for an editor (`WordCraft 0.21.0 (word processor)`). */
+/** The manifest's pinned download title for a panel (`WordCraft 0.21.0 (word processor)`); for a plugin with none, its own version. */
 function pinnedTitle(e: EditorSpec): string {
   try {
-    const m = JSON.parse(readFileSync(join(REPO, "plugins", e.plugin, "moss.json"), "utf8")) as { downloads?: Record<string, { title?: string }> };
-    return m.downloads?.[e.app]?.title ?? e.app;
+    const m = JSON.parse(readFileSync(join(REPO, "plugins", e.plugin, "moss.json"), "utf8")) as { version?: string; downloads?: Record<string, { title?: string }> };
+    const keys = Object.keys(m.downloads ?? {});
+    const key = e.app !== "" ? e.app : keys.find((k) => k.endsWith(String(thisPlatform()))) ?? keys[0];
+    const t = key === undefined ? undefined : m.downloads?.[key]?.title;
+    return t ?? `plugin ${m.version ?? "(unversioned)"}`;
   } catch {
     return e.app;
   }
@@ -354,10 +443,12 @@ function pinnedTitle(e: EditorSpec): string {
 
 export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: CraftOptions): Promise<string> {
   mkdirSync(o.out, { recursive: true });
+  const os = systemOfPlatform();
   const taken: Taken = { lines: [], problems: [] };
   const editorRows: { key: string; title: string; version: string; source: string; note: string }[] = [];
+  const measures: Measure[] = [];
   const run = await codingTab(ctx);
-  say(`coding_session=${run.session}; window ${WINDOW.width}x${WINDOW.height}; editors ${o.editors.map((e) => e.key).join(",")}`);
+  say(`coding_session=${run.session}; os ${os}; window ${WINDOW.width}x${WINDOW.height}; panels ${o.editors.map((e) => e.key).join(",")}`);
 
   // The Files panel alone: the MOSS-native reference.
   try {
@@ -372,17 +463,57 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
   for (const e of o.editors) {
     const title = pinnedTitle(e);
     const version = versionOf(title);
-    const row = { key: e.key, title: e.title, version, source: "", note: "" };
+    const row = { key: e.key, title: e.label ?? e.title, version, source: "", note: "" };
     editorRows.push(row);
+    const m: Measure = { key: e.key, panel: e.label ?? e.title, plugin: e.plugin, os, status: "opened", reason: "", firstIncludes: "", network: "no", networkWhat: "", asked: "no", askedWhat: "" };
+    measures.push(m);
     say(`== ${e.key}: ${title}`);
     try {
       await closeAllEditors(ctx);
       await filesPanelOpen(ctx);
       await sizeWindow(ctx, seams, WINDOW.width, WINDOW.height);
-      const got = await getEditor(ctx, e);
-      row.source = got.source;
+      const cardsBefore = await cardIds(ctx);
+      const downloadsBefore = new Set(downloadsOf(ctx, e.plugin));
+      // (a) the first open: from the press that opens the panel to its frame answering ready.
+      let pressed = false;
+      try {
+        if (e.ready === "craft") {
+          const got = await getEditor(ctx, e);
+          row.source = got.source;
+          m.firstMs = got.ms;
+          pressed = got.pressed;
+          row.note = `ready after ${Math.round(got.ms / 1000)} s`;
+        } else {
+          const got = await startPanel(ctx, e);
+          row.source = "the plugin's own start";
+          m.firstMs = got.ms;
+          m.reason = got.note.slice(0, 160);
+          row.note = `ready after ${Math.round(got.ms / 1000)} s`;
+        }
+      } catch (err) {
+        if (!(err instanceof DidNotOpen)) throw err;
+        m.status = "did not open";
+        m.reason = err.message.slice(0, 300);
+        row.note = `did not open: ${m.reason}`;
+        // The nine editors work on Linux: there a panel that never answered ready fails the job. Elsewhere, and for the other plugins, it is a measured row.
+        if (os === "linux" && e.ready === "craft") taken.problems.push(`${e.key}: did not open: ${m.reason}`);
+        say(`${e.key} did not open: ${m.reason}`);
+        continue;
+      }
+      // (b) the first open's network and what it asked of the person.
+      const fetched = downloadsOf(ctx, e.plugin).filter((n) => !downloadsBefore.has(n));
+      const hosts = await outsideRequests(ctx, e.plugin);
+      const newCards = [...(await cardIds(ctx))].filter((id) => !cardsBefore.has(id));
+      m.firstIncludes = pressed ? `a press of Get the editor and the engine's download of ${fetched.join(", ") || "the editor"}` : fetched.length > 0 ? `the engine's download of ${fetched.join(", ")} (no press: the panel fetched it itself)` : "a start only (nothing to download)";
+      m.network = fetched.length > 0 || hosts.length > 0 ? "yes" : "no";
+      m.networkWhat = [fetched.length > 0 ? `the engine downloaded ${fetched.join(", ")}` : "", hosts.length > 0 ? `the page asked ${hosts.join(", ")}` : ""].filter((x) => x !== "").join("; ");
+      const asks = [pressed ? "a press of Get the editor" : "", newCards.length > 0 ? `${newCards.length} card(s)` : ""].filter((x) => x !== "");
+      m.asked = asks.length > 0 ? "yes" : "no";
+      m.askedWhat = asks.join(" and ");
+      // The second open, warm.
+      try { m.warmMs = await warmOpen(ctx, e); say(`${e.key} warm_ms=${m.warmMs}`); } catch (err) { m.reason = `${m.reason}${m.reason === "" ? "" : "; "}the warm open: ${(err as Error).message.slice(0, 160)}`; await openPanel(ctx, e).catch(() => undefined); }
       const doc = await openDocument(ctx, run, e);
-      row.note = `ready after ${Math.round(got.ms / 1000)} s; ${doc}`;
+      row.note = `${row.note}; ${doc}`;
       if (doc.startsWith("NOT SHOWN")) taken.problems.push(`${e.key}: ${doc}`);
       await sleep(2_500);
       // The column layout's width, in the full window; then the drawer's, the window narrowed until the panel measures 460.
@@ -398,13 +529,15 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
     }
   }
 
-  // Every picture asked for is there.
-  for (const name of expectedPictures(o.editors)) {
+  // Every picture of a panel that opened is there.
+  const opened = o.editors.filter((e) => measures.find((m) => m.key === e.key)?.status === "opened");
+  for (const name of expectedPictures(opened)) {
     if (!existsSync(join(o.out, name))) taken.problems.push(`missing: ${name}`);
   }
-  writeFileSync(join(o.out, "index.md"), indexMarkdown({ when: new Date().toISOString(), ref: o.ref, windowSize: `${WINDOW.width}x${WINDOW.height}`, lines: taken.lines, editors: editorRows, problems: taken.problems }));
-  writeFileSync(join(o.out, "result.json"), JSON.stringify({ problems: taken.problems, pictures: taken.lines.length, expected: expectedPictures(o.editors).length }, null, 2));
-  say(`pictures ${taken.lines.length} of ${expectedPictures(o.editors).length}; problems ${taken.problems.length}`);
+  writeFileSync(join(o.out, "measures.json"), JSON.stringify({ os, window: `${WINDOW.width}x${WINDOW.height}`, rows: measures }, null, 2));
+  writeFileSync(join(o.out, "index.md"), indexMarkdown({ when: new Date().toISOString(), ref: o.ref, os, measures, windowSize: `${WINDOW.width}x${WINDOW.height}`, lines: taken.lines, editors: editorRows, problems: taken.problems }));
+  writeFileSync(join(o.out, "result.json"), JSON.stringify({ os, problems: taken.problems, pictures: taken.lines.length, expected: expectedPictures(opened).length, notOpened: measures.filter((m) => m.status !== "opened").map((m) => m.key) }, null, 2));
+  say(`pictures ${taken.lines.length} of ${expectedPictures(opened).length}; panels that did not open ${measures.filter((m) => m.status !== "opened").length}; problems ${taken.problems.length}`);
   for (const p of taken.problems) say(`PROBLEM ${p}`);
   if (taken.problems.length > 0) fail(`${taken.problems.length} problem(s): ${taken.problems.slice(0, 6).join(" | ").slice(0, 900)}`);
   return `${taken.lines.length} pictures`;

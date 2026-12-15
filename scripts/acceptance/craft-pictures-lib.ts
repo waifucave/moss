@@ -5,43 +5,63 @@ import { readPng } from "./ui-steps";
 
 /** The three plugins that bring the nine Craft-based editor panels. */
 export type CraftPlugin = "office" | "creative" | "media";
+/** The other built-in plugins that draw a panel. */
+export type OtherPlugin = "mochi-maker" | "vscode" | "scene" | "preview";
 
 /** How one editor's document is opened so the editor is not empty. */
-export type OpenKind = "office" | "creative" | "library" | "video" | "motion";
+export type OpenKind = "office" | "creative" | "library" | "video" | "motion" | "none";
 
 export interface EditorSpec {
   /** The picture name's first part, and the `editors` input's word. */
   key: string;
-  plugin: CraftPlugin;
+  plugin: CraftPlugin | OtherPlugin;
   /** The panel's title in the panel bar (the Other panels menu names it the same). */
   title: string;
   /** The panel's key in its plugin's manifest (`<plugin>#<panelKey>`). */
   panelKey: string;
-  /** The editor's own name: the value of the panel root's `data-<plugin>-panel` and the manifest's download name. */
+  /** The editor's own name: the value of the panel root's `data-<plugin>-panel` and the manifest's download name ("" for a panel that is no Craft editor). */
   app: string;
   open: OpenKind;
+  /** How the panel says it is ready: a Craft editor's `data-<plugin>-state`, or the plugin's own markers (see craft-pictures.ts `readyOf`). */
+  ready: "craft" | "mochi" | "vscode" | "scene" | "preview";
+  /** The only system the panel can show anything on (`darwin`): elsewhere its honest state is pictured and measured. */
+  system?: "darwin";
+  /** What the plugin is called in the index (the Craft editors: the editor's own name). */
+  label?: string;
 }
 
-/** The nine editors, in the order the pictures are taken. */
+/** The nine Craft editors, in the order the pictures are taken. */
 export const EDITORS: readonly EditorSpec[] = [
-  { key: "documents", plugin: "office", title: "Documents", panelKey: "documents", app: "wordcraft", open: "office" },
-  { key: "sheets", plugin: "office", title: "Sheets", panelKey: "sheets", app: "gridcraft", open: "office" },
-  { key: "slides", plugin: "office", title: "Slides", panelKey: "slides", app: "deckcraft", open: "office" },
-  { key: "vector", plugin: "creative", title: "Vector", panelKey: "vector", app: "vectorcraft", open: "creative" },
-  { key: "pdf", plugin: "creative", title: "PDF", panelKey: "pdf", app: "pdfcraft", open: "creative" },
-  { key: "design", plugin: "creative", title: "Design", panelKey: "design", app: "figcraft", open: "creative" },
-  { key: "photos", plugin: "creative", title: "Photo library", panelKey: "photos", app: "lightcraft", open: "library" },
-  { key: "video", plugin: "media", title: "Video", panelKey: "video", app: "filmcraft", open: "video" },
-  { key: "motion", plugin: "media", title: "Motion", panelKey: "motion", app: "effectcraft", open: "motion" },
+  { key: "documents", plugin: "office", title: "Documents", panelKey: "documents", app: "wordcraft", open: "office", ready: "craft" },
+  { key: "sheets", plugin: "office", title: "Sheets", panelKey: "sheets", app: "gridcraft", open: "office", ready: "craft" },
+  { key: "slides", plugin: "office", title: "Slides", panelKey: "slides", app: "deckcraft", open: "office", ready: "craft" },
+  { key: "vector", plugin: "creative", title: "Vector", panelKey: "vector", app: "vectorcraft", open: "creative", ready: "craft" },
+  { key: "pdf", plugin: "creative", title: "PDF", panelKey: "pdf", app: "pdfcraft", open: "creative", ready: "craft" },
+  { key: "design", plugin: "creative", title: "Design", panelKey: "design", app: "figcraft", open: "creative", ready: "craft" },
+  { key: "photos", plugin: "creative", title: "Photo library", panelKey: "photos", app: "lightcraft", open: "library", ready: "craft" },
+  { key: "video", plugin: "media", title: "Video", panelKey: "video", app: "filmcraft", open: "video", ready: "craft" },
+  { key: "motion", plugin: "media", title: "Motion", panelKey: "motion", app: "effectcraft", open: "motion", ready: "craft" },
 ];
 
-/** The `editors` input: a comma list of keys, empty or `all` for every editor. Throws on a word that is no editor. */
+/** The other panels the job pictures and measures: Mochi Maker, MOSS Editor, the 3D panel (with its 3D files buttons: scene and scene-files)
+ *  and Device preview (a macOS tool: elsewhere its honest state is the picture). They open on their own, with no document of the job's. */
+export const OTHER_PANELS: readonly EditorSpec[] = [
+  { key: "mochi", plugin: "mochi-maker", title: "Mochi Maker", panelKey: "mochi-maker", app: "", open: "none", ready: "mochi", label: "Mochi Maker" },
+  { key: "vscode", plugin: "vscode", title: "MOSS Editor", panelKey: "vscode", app: "", open: "none", ready: "vscode", label: "MOSS Editor" },
+  { key: "scene", plugin: "scene", title: "3D", panelKey: "scene", app: "", open: "none", ready: "scene", label: "3D (with the 3D files buttons)" },
+  { key: "preview", plugin: "preview", title: "Device preview", panelKey: "preview", app: "", open: "none", ready: "preview", system: "darwin", label: "Device preview" },
+];
+
+/** Every panel the job knows: the nine Craft editors, then the others. */
+export const ALL_PANELS: readonly EditorSpec[] = [...EDITORS, ...OTHER_PANELS];
+
+/** The `editors` input: a comma list of keys, empty or `all` for every panel. Throws on a word that is no panel. */
 export function parseEditors(input: string | undefined): EditorSpec[] {
   const words = (input ?? "").split(",").map((w) => w.trim().toLowerCase()).filter((w) => w !== "");
-  if (words.length === 0 || words.includes("all")) return [...EDITORS];
-  const bad = words.filter((w) => !EDITORS.some((e) => e.key === w));
-  if (bad.length > 0) throw new Error(`no editor named ${bad.join(", ")} (the editors are ${EDITORS.map((e) => e.key).join(", ")})`);
-  return EDITORS.filter((e) => words.includes(e.key));
+  if (words.length === 0 || words.includes("all")) return [...ALL_PANELS];
+  const bad = words.filter((w) => !ALL_PANELS.some((e) => e.key === w));
+  if (bad.length > 0) throw new Error(`no panel named ${bad.join(", ")} (the panels are ${ALL_PANELS.map((e) => e.key).join(", ")})`);
+  return ALL_PANELS.filter((e) => words.includes(e.key));
 }
 
 /** The selectors of an editor panel: its view in the window, and its root, state, button, name and progress in the plugin's frame. */
@@ -121,11 +141,11 @@ export function colourSpread(png: Uint8Array, minShare = 0.001): { top: number; 
   return { top: total === 0 ? 1 : top / total, colours, width, height };
 }
 
-/** A picture that is (near) one colour: the most common colour holds 97 % of it or more, or fewer than 3 colours each hold a thousandth.
+/** A picture that is (near) one colour: the most common colour holds 99.5 % of it or more and fewer than 4 colours each hold a thousandth (a mostly white window with text and a list is not).
  *  A whole MOSS window with an editor in it is never that. Says why in `reason`. */
 export function blankPicture(png: Uint8Array): { blank: boolean; reason: string } {
   const s = colourSpread(png);
-  const blank = s.top >= 0.97 || s.colours < 3;
+  const blank = s.top >= 0.995 && s.colours < 4;
   return { blank, reason: `${s.width}x${s.height}, the commonest colour holds ${(s.top * 100).toFixed(1)}%, ${s.colours} colours each hold 0.1% or more` };
 }
 
@@ -148,12 +168,14 @@ export interface PictureLine {
 }
 
 /** The artifact's index.md: each picture with the editor's version, and what each editor's run said. */
-export function indexMarkdown(o: { when: string; ref: string; windowSize: string; lines: readonly PictureLine[]; editors: readonly { key: string; title: string; version: string; source: string; note: string }[]; problems: readonly string[] }): string {
+export function indexMarkdown(o: { when: string; ref: string; os?: string; measures?: readonly Measure[]; windowSize: string; lines: readonly PictureLine[]; editors: readonly { key: string; title: string; version: string; source: string; note: string }[]; problems: readonly string[] }): string {
   const out: string[] = [];
   out.push("# Craft editor pictures", "");
   out.push(`Taken ${o.when} from ${o.ref}. The window is ${o.windowSize} (content size); each picture is the whole MOSS window, captured by the app's own capture, with the Files panel and the editor's panel open.`);
   out.push("Widths: `460` is the drawer's default panel width; `column` is the column layout's width at the window's full size. Appearance is the app's own Theme setting (light or dark).", "");
-  out.push("## Editors", "", "| editor | panel | version | editor files from | note |", "|---|---|---|---|---|");
+  if (o.os !== undefined) out.push(`System: ${o.os}.`, "");
+  if (o.measures !== undefined && o.measures.length > 0) out.push("## Measures", "", measuresMarkdown(o.measures), "");
+  out.push("## Panels", "", "| key | panel | version | files from | note |", "|---|---|---|---|---|");
   for (const e of o.editors) out.push(`| ${e.key} | ${e.title} | ${e.version} | ${e.source} | ${e.note.replace(/\|/g, "/")} |`);
   out.push("", "## Pictures", "", "| file | panel | width | appearance | version | panel px | window | picture |", "|---|---|---|---|---|---|---|---|");
   for (const l of o.lines) out.push(`| ${l.file} | ${l.panel} | ${l.width} | ${l.scheme} | ${l.version} | ${l.panelWidth ?? ""} | ${l.window ?? ""} | ${l.size ?? ""} |`);
@@ -163,3 +185,60 @@ export function indexMarkdown(o: { when: string; ref: string; windowSize: string
   out.push("");
   return out.join("\n");
 }
+
+/** One panel's measures: how long its first open took (from the press that opens it to the plugin's frame answering ready) and its second
+ *  (warm), and whether the first open went to the network or asked the person for anything. */
+export interface Measure {
+  key: string;
+  panel: string;
+  plugin: string;
+  os: string;
+  status: "opened" | "did not open";
+  /** Why a panel did not open (the plugin's own words), or what honest state it showed. */
+  reason: string;
+  firstMs?: number;
+  /** What the first open counted: a press of "Get the editor" and the engine's download, the engine's download alone, or a start only. */
+  firstIncludes: string;
+  warmMs?: number;
+  network: "yes" | "no";
+  networkWhat: string;
+  asked: "yes" | "no";
+  askedWhat: string;
+}
+
+/** The measures as a table for index.md. */
+export function measuresMarkdown(rows: readonly Measure[]): string {
+  const out = ["| panel | opened | first open (ms) | the first open counted | warm open (ms) | network on first open | asked the person |", "|---|---|---|---|---|---|---|"];
+  for (const m of rows) {
+    const opened = m.status === "opened" ? `yes${m.reason !== "" ? ` (${m.reason})` : ""}` : `did not open: ${m.reason}`;
+    out.push(`| ${m.panel} | ${opened.replace(/\|/g, "/")} | ${m.firstMs ?? ""} | ${m.firstIncludes} | ${m.warmMs ?? ""} | ${m.network}${m.networkWhat !== "" ? `: ${m.networkWhat}` : ""} | ${m.asked}${m.askedWhat !== "" ? `: ${m.askedWhat}` : ""} |`.replace(/\n/g, " "));
+  }
+  return out.join("\n");
+}
+
+/** Resource addresses a page loaded that left the computer: the host of each http(s) address that is not this computer's own. */
+export function outsideHosts(urls: readonly string[]): string[] {
+  const hosts = new Set<string>();
+  for (const u of urls) {
+    let url: URL;
+    try { url = new URL(u); } catch { continue; }
+    if (url.protocol !== "http:" && url.protocol !== "https:") continue;
+    const h = url.hostname;
+    if (h === "localhost" || h === "127.0.0.1" || h === "[::1]" || h === "::1" || h.endsWith(".localhost")) continue;
+    hosts.add(h);
+  }
+  return [...hosts].sort();
+}
+
+/** The systems the job runs on, and the runner each is. */
+export const SYSTEMS = ["linux", "windows", "macos"] as const;
+export type System = (typeof SYSTEMS)[number];
+export const parseSystem = (v: string | undefined): System => {
+  const w = (v ?? "").trim().toLowerCase();
+  if (w === "") return "linux";
+  if ((SYSTEMS as readonly string[]).includes(w)) return w as System;
+  throw new Error(`no system named ${w} (linux, windows or macos)`);
+};
+export const systemOfPlatform = (p: NodeJS.Platform = process.platform): System => (p === "win32" ? "windows" : p === "darwin" ? "macos" : "linux");
+/** Whether a panel can show anything here (Device preview is a macOS tool). */
+export const panelHere = (e: EditorSpec, sys: System): boolean => e.system === undefined || (e.system === "darwin" && sys === "macos");
