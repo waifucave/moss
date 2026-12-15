@@ -12,11 +12,17 @@ import SwiftUI
 
 // MARK: Layout and text
 
-/// The box everything sits in: the root of every program.
+/// The catalogue's colour names, in its order.
+enum VAColor: String, OpenUIChoice {
+    case gold, coral, sky, mint, violet, lagoon, lime, orchid, ember, iris
+}
+
+/// The box everything sits in: the root of every program. color sets the whole card's accent (its first chart series, primary buttons and figures). Names: gold, coral, sky, mint, violet, lagoon, lime, orchid, ember, iris. Use one only when colour carries meaning; left out, the default stands.
 @OpenUIName("Card")
 @OpenUIComponent
 struct VACard: View {
     var children: OpenUIChildren
+    var color: VAColor?  // drawn in the next slice
     var body: some View {
         VStack(alignment: .leading, spacing: 12) { children }
             .padding(14)
@@ -51,7 +57,7 @@ enum VATextSize: String, OpenUIChoice {
     case large
 }
 
-/// A paragraph of plain text (no Markdown).
+/// A paragraph of text; it takes inline Markdown: bold, italic, code, links (no headings, lists or code blocks).
 @OpenUIName("TextContent")
 @OpenUIComponent
 struct VATextContent: View {
@@ -71,7 +77,7 @@ enum VACalloutVariant: String, OpenUIChoice {
     case info, success, warning, error
 }
 
-/// A short highlighted note.
+/// A short highlighted note; title and description take inline Markdown: bold, italic, code, links. Its variant gives its meaning.
 @OpenUIName("Callout")
 @OpenUIComponent
 struct VACallout: View {
@@ -110,12 +116,13 @@ enum VAScalar {
     }
 }
 
-/// One figure with its label, e.g. a total or a result.
+/// One figure with its label, e.g. a total or a result. color sets the figure's colour (the card's accent when left out). Names: gold, coral, sky, mint, violet, lagoon, lime, orchid, ember, iris. Use one only when colour carries meaning; left out, the default stands.
 @OpenUIName("Stat")
 @OpenUIComponent
 struct VAStat: View {
     var label: String
     var value: VAScalar
+    var color: VAColor?  // drawn in the next slice
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: label).font(.caption).foregroundStyle(VisualTheme.subtle)
@@ -175,7 +182,7 @@ struct VAList: View {
     }
 }
 
-/// One row of a List; with an action it is pressable.
+/// One row of a List; title and subtitle take inline Markdown: bold, italic, code, links (links show as plain text in a pressable row); with an action it is pressable.
 @OpenUIName("ListItem")
 @OpenUIComponent
 struct VAListItem: View {
@@ -226,7 +233,7 @@ struct VAListItem: View {
     }
 }
 
-/// A table: column headers, then rows of cells in the same order.
+/// A table: column headers, then rows of cells in the same order; text cells take inline Markdown: bold, italic, code, links.
 @OpenUIName("Table")
 @OpenUIComponent
 struct VATable: View {
@@ -265,12 +272,13 @@ struct VATable: View {
     }
 }
 
-/// One named row of numbers for a chart, one per label.
+/// One named row of numbers for a chart, one per label. color sets this series' colour; without it the first series wears the card's accent and the rest take the next colours in a fixed order. Names: gold, coral, sky, mint, violet, lagoon, lime, orchid, ember, iris. Use one only when colour carries meaning; left out, the default stands.
 @OpenUIName("Series")
 @OpenUIModel
 struct VASeries {
     var name: String
     var values: [Double]
+    var color: VAColor?  // drawn in the next slice
 }
 
 /// Bars per label; several series sit side by side.
@@ -300,13 +308,14 @@ enum VAButtonVariant: String, OpenUIChoice {
     case primary, secondary
 }
 
-/// A button. Pressing it sends its label as the person's message unless its action says otherwise.
+/// A button. Pressing it sends its label as the person's message unless its action says otherwise. color fills a primary button and outlines a secondary one (the card's accent when left out). Names: gold, coral, sky, mint, violet, lagoon, lime, orchid, ember, iris. Use one only when colour carries meaning; left out, the default stands.
 @OpenUIName("Button")
 @OpenUIComponent
 struct VAButton: View {
     var label: String
     var action: OpenUIActionPlan?
     var variant: VAButtonVariant?
+    var color: VAColor?  // drawn in the next slice
     @Environment(\.visualBlock) private var block
     @Environment(\.visualForm) private var form
     @Environment(\.openUITrigger) private var trigger
