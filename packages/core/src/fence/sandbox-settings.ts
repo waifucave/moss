@@ -307,7 +307,8 @@ function settingsOfPolicy(policy: SandboxPolicy, home: string, o: SandboxSetting
   // (one the home's entries listed) holds nothing, and a name under it would never resolve.
   // Every `.git/hooks` under a root, by name: unless the caller draws `.git` by the level (a bot's shell: `botSandboxSettings`, ruled 2026-12-15), which holds
   // the hooks of a repository that was there and nothing of one the command makes (`git init` copies its sample hooks into the new one).
-  const hooks = o.gitHooks === false ? [] : blocking("bot sandbox: hook folders", () => [...new Set(hookRoots)].filter((r) => !file(r)).map((r) => `${r}${p.sep}**${p.sep}*.git${p.sep}hooks`));
+  // (The step is named and counted either way: the draw's table of named steps lists it, with no work when it holds none.)
+  const hooks = blocking("bot sandbox: hook folders", () => (o.gitHooks === false ? [] : [...new Set(hookRoots)].filter((r) => !file(r)).map((r) => `${r}${p.sep}**${p.sep}*.git${p.sep}hooks`)));
   const pins = blocking("bot sandbox: kept folder pins", () => [...writeKeep.filter((k) => !same(k, home)), ...listedRoots].filter((k) => !file(k)).map((k) => p.join(k, KEPT_FOLDER_PIN)));
 
   // Lane XC's live folders (the security review's condition 2): every scratch folder's `home/` and the mount points in

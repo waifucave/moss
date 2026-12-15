@@ -178,6 +178,25 @@ describe("a folder the look can't read is a look that didn't finish", () => {
   });
 });
 
+describe("a root the look can't stand in", () => {
+  posixTest("a root that isn't there leaves the look complete; one whose own stat is refused (no search permission on its parent) makes it incomplete", () => {
+    if (process.getuid?.() === 0) return; // the superuser searches any folder: nothing to prove
+    const w = world();
+    const missing = join(w.home, "not-made-yet");
+    const first = draw(w, "ask-risky", [w.root, missing]);
+    expect(first.some(isGitGlob)).toBe(false);
+    const fenced = join(w.home, "no-search");
+    mkdirSync(join(fenced, "inside"), { recursive: true });
+    chmodSync(fenced, 0o000);
+    try {
+      const d = draw(w, "ask-risky", [w.root, join(fenced, "inside")]);
+      expect(d.some(isGitGlob)).toBe(true);
+    } finally {
+      chmodSync(fenced, 0o755);
+    }
+  });
+});
+
 describe("every system's draw", () => {
   for (const os of ["macos", "linux", "windows"] as const) {
     test(`${os}: the names glob goes at fully automatic and below it when no repository is in the way, and stays with no level`, () => {
