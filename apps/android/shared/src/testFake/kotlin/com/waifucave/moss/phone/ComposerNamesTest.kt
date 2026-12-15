@@ -96,8 +96,8 @@ class ComposerNamesTest {
         val list = compose.onNodeWithTag("conversation-list").getBoundsInRoot()
         val first = compose.onNodeWithText("Can you check the docs for the same typo?").getBoundsInRoot()
         println("SHORT CHAT: list $list, first message $first")
-        // Under the time divider (about 30 dp) and the list's own padding, not at the bottom of the screen.
-        assertTrue("the first message is at the top of the list: $first in $list", first.top - list.top < 120.dp)
+        // Under the header, the time divider and the list's own padding (about 130 dp), not at the bottom of the screen (about 400 dp).
+        assertTrue("the first message is at the top of the list: $first in $list", first.top - list.top < 170.dp)
     }
 
     @Test fun aLongConversationStillOpensAtItsEnd() {
