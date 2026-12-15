@@ -5,7 +5,10 @@ import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.fetchSemanticsNode
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -47,5 +50,11 @@ class SessionTopTest {
         val sub = compose.onNodeWithTag("session-subtitle", useUnmergedTree = true).getBoundsInRoot()
         assertTrue("the title ends above the subtitle: title $title, subtitle $sub", title.bottom <= sub.top + 1.dp)
         assertTrue("the subtitle ends inside the top: subtitle $sub, top $top", sub.bottom <= top.bottom + 1.dp)
+        // A text squeezed into less room than its lines need overflows its box and is drawn over what is next to it.
+        for (tag in listOf("session-title", "session-subtitle")) {
+            val results = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+            assertTrue("$tag has its own room (no vertical overflow)", results.isNotEmpty() && !results.first().didOverflowHeight)
+        }
     }
 }
