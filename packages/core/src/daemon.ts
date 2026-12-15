@@ -192,6 +192,7 @@ import { PluginSecretFiles } from "./registry/secret-files";
 import { pluginStdioPrepare, reapStdioMcpLeftovers, StdioMcpLauncher, stdioMcpRecordsDir, stdioStderrLog } from "./computers/stdio-mcp";
 import { filePluginSettings } from "./plugin-host/api/settings";
 import { startSettingsSync, type SettingsSync } from "./sync/settings";
+import { SessionIcons, sessionIconsPath } from "./sessions/session-icons";
 import { startBotSync, type BotSync } from "./sync/bots";
 import { PluginReviews } from "./registry/plugin-review";
 import { pluginDataFolder } from "./plugin-host/paths";
@@ -4050,6 +4051,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // The person's settings, plugin settings and plugin stores on his paired computers (lead L12's settings sync): started
   // once the links and the plugin host are both up, closed before the plugin host.
   let settingsSync: SettingsSync | undefined;
+  /** The person's session icons (`session.setIcon`): the bot side's host shows them on every view, and the settings sync carries them as `i:` records. */
+  const sessionIcons = new SessionIcons(sessionIconsPath(mossHome));
   let settingsSyncStarting = false;
   /** Stops the announcing of origin changes to the sign-in rows (below, where the plugin sign-ins are made). */
   let stopOriginAnnounce: (() => void) | undefined;
@@ -4587,6 +4590,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       pendingPath: join(mossHome, "settings", "plugin-settings-pending.json"),
       registry: host.registry,
       pluginSettings: filePluginSettings(mossHome),
+      icons: sessionIcons,
       pluginSettingsHost: () => pluginHost?.settings,
       // The plugin host's own handle on the stores: a store from another computer is written through it, so the plugin's
       // `storage.synced.watch` and its layer's `plugin_store_changed` hear it; its own writes are told to the sync at once.
@@ -5180,6 +5184,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The engine titles a code session after a turn of it ends (§9.5 "Titles"), on the light model of its own model's
       // family (the default's when its provider can't serve it), never when the person turned titles off.
       ...(internalRouter === null ? {} : { titles: mossSessionTitles(internalRouter, () => settings) }),
+      icons: sessionIcons,
       // The drop: the folders bots made in the plugins folder that the registry hasn't recorded yet (the fence lets their
       // sessions go on writing inside them).
       drops: { pending: (bot: string) => partsRegistry?.folders.pendingDrops(bot) ?? [] },

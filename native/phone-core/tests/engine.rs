@@ -241,6 +241,16 @@ async fn pairs_calls_hears_and_answers_cards_then_is_revoked() {
         assert_eq!(raw["open"], json!([]));
         assert!(conn.open_questions(b.main_session.clone()).await.expect("open_questions()").is_empty());
         assert!(conn.pending_question(b.main_session.clone()).await.expect("pending_question()").is_none());
+        // The person's icon for a session: set through the typed call, read back by the engine's own views, then cleared.
+        conn.set_session_icon(b.main_session.clone(), Some("rocket".into())).await.expect("set_session_icon()");
+        let got: Value = serde_json::from_str(&conn.call("session.get".into(), json!({ "id": b.main_session }).to_string()).await.expect("session.get")).unwrap();
+        assert_eq!(got["session"]["icon"], json!("rocket"));
+        if let Some(row) = conn.sessions().await.expect("sessions()").into_iter().find(|r| r.id == b.main_session) {
+            assert_eq!(row.icon.as_deref(), Some("rocket"));
+        }
+        conn.set_session_icon(b.main_session.clone(), None).await.expect("set_session_icon(None)");
+        let got: Value = serde_json::from_str(&conn.call("session.get".into(), json!({ "id": b.main_session }).to_string()).await.expect("session.get")).unwrap();
+        assert!(got["session"].get("icon").is_none());
     }
     match conn.call("plugin.install".into(), "{}".into()).await {
         Err(CoreError::Rpc { .. }) => {}

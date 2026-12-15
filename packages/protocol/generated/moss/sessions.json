@@ -782,6 +782,10 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "icon": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,31}$"
                 }
               },
               "required": [
@@ -1387,6 +1391,10 @@
                   ],
                   "additionalProperties": false
                 }
+              },
+              "icon": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$"
               }
             },
             "required": [
@@ -2336,6 +2344,58 @@
         "required": [
           "id",
           "model"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "session.setIcon": {
+      "doc": "Sets the icon the person chose for a session, or clears it (`icon: null`): the person's own app, terminal or phone only (a bot, a plugin's page or another session is refused). The icon is one record on the settings stream, so every computer and phone shows it; it may be set for a copy of a session another computer runs.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "icon"
         ]
       },
       "result": {
@@ -5605,6 +5665,10 @@
                     "startedAt"
                   ]
                 }
+              },
+              "icon": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$"
               }
             },
             "required": [
