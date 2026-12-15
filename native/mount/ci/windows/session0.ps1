@@ -111,7 +111,9 @@ Write-Output "[wme] status.before.saysInstallWinFsp=$saysAbsent"
 $setup = Invoke-Captured "first run for $name, by the administrator" $icore @('sandbox', 'first-run', '--owner', $ownerSid) 1200
 if ($setup.code -ne 0) { throw "the first run for the standard user exited $($setup.code)" }
 if (-not (Test-Path -LiteralPath (Join-Path $prot "winfsp-$WinFspVersion.msi"))) { throw "the first run did not copy WinFsp's installer to the protected copy" }
-$installedBySetup = $setup.out -match "sandbox setup: WinFsp $([regex]::Escape($WinFspVersion)) installed for live folders"
+# WinFsp is no longer installed by the sandbox's setup: the runner asks for it on purpose (the product asks through a prompt when the person picks by-folder).
+$ins = Invoke-Captured "install WinFsp for $name, by the administrator" $icore @('sandbox', 'install-winfsp') 1200
+$installedBySetup = $ins.out -match "sandbox install-winfsp: WinFsp $([regex]::Escape($WinFspVersion)) installed for live folders"
 $dll = Test-Path 'C:\Program Files (x86)\WinFsp\bin\winfsp-x64.dll'
 Write-Output "[wme] setup.installedWinFsp=$installedBySetup dll=$dll"
 $after = Status-AsUser 'status-after'

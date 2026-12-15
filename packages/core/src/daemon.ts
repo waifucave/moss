@@ -6,7 +6,9 @@ import { mountSupportHere, mountWiring, type MountWiring } from "./mount/engine-
 import { combineCommandSandboxes, type CommandSandboxHook } from "./mount/command-sandbox";
 import { HelperStarter } from "./mount/helper-starter";
 import { MountError, type MountRequests } from "./mount/link";
-import { setWindowsMountLeaser, windowsLeaser, windowsMountPiece, windowsMountTreePath, WindowsStarter } from "./mount/windows-mounts";
+import { setWindowsMountLeaser, windowsLeaser, windowsMountPiece, windowsMountTreePath, WindowsStarter, winfspInstalled } from "./mount/windows-mounts";
+import { MountStatusTracker, mountStatusSource } from "./mount/mount-status";
+import { installWinFspWithPrompt, runLinesOf } from "./mount/winfsp-setup";
 import { strictestLevel } from "./contracts/approval-broker";
 import type { MountManager, SessionMounts } from "./mount/manager";
 import { MountInvalidators } from "./mount/invalidators";
@@ -5634,10 +5636,22 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             holds: (account, key) => mountWired.holds(account, key), tell: (session, line) => mounts.tell(session, line), log: mountLog,
           }));
         }
+        // This computer's mount as the Settings row reads it (`computers.mountStatus`, `computers_mount_changed`); on Windows WinFsp is installed
+        // here, through one prompt, when the person picks by-folder (never at sandbox setup).
+        if (mounts !== undefined) {
+          const tracker = new MountStatusTracker({
+            os: hostOs(), mode: () => computersModeFrom(settings), byFolderSessions: () => mounts.sessionCount(), support: mountSupport,
+            winfspInstalled: () => winfspInstalled({ exists: existsSync }),
+            ...(hostOs() === "windows" ? { installWinFsp: (onApproved: () => void) => installWinFspWithPrompt({ runLines: runLinesOf }, onApproved) } : {}),
+            emit: (s) => void mossServer?.coreEvent({ type: "computers_mount_changed", ...s }), log: mountLog,
+          });
+          mountStatusSource.current = tracker;
+          settingsChangeListeners.add(() => tracker.settingsChanged());
+        }
         const sessionMounts: SessionMounts | undefined = mounts === undefined ? undefined : {
-          canMount: () => mounts.canMount(), before: (s, scratch, o) => mounts.before(s, scratch, o), notes: (s) => mounts.notes(s),
+          canMount: () => mounts.canMount(), before: async (s, scratch, o) => { await mounts.before(s, scratch, o); mountStatusSource.current?.refresh(); }, notes: (s) => mounts.notes(s),
           folders: (s) => mounts.folders(s), homeHeld: () => mounts.homeHeld(),
-          close: async (s) => { mountSessions.delete(s); await mounts.close(s); },
+          close: async (s) => { mountSessions.delete(s); await mounts.close(s); mountStatusSource.current?.refresh(); },
         };
         const makeDriver = botDriverFactory({
         home: mossHome,

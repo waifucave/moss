@@ -177,6 +177,11 @@ export function peerTakesTreeCall(method: string, params: unknown, features: rea
  *  user's answer signed for the receiver's own card (`levelRaiseCall`), or it is refused with `NeedsAnswer`. */
 const PeerSetLevel = z.strictObject({ level: Level, answer: SignedCardAnswer.optional(), fence: FencingToken.optional() });
 
+/** What a computer's live-folder mount is now (per computer, never synced): the Settings row for the shell mode reads it. */
+export const MountStatusKind = z.enum(["off", "ready", "installing", "waiting-for-approval", "declined", "failed", "unsupported"]);
+export type MountStatusKind = z.infer<typeof MountStatusKind>;
+export const MountStatusView = z.object({ status: MountStatusKind, detail: utf16(500) });
+export type MountStatusView = z.infer<typeof MountStatusView>;
 export const COMPUTERS_METHODS = {
   computerList: defineMethod({
     name: "computer.list", owner: "J", roles: ["app", "cli", "remote", "layer"], capability: "computers.read",
@@ -379,6 +384,11 @@ export const COMPUTERS_METHODS = {
     result: z.object({ output: z.unknown(), isError: z.boolean() }),
     doc: "Runs a tool call (Bash, a local MCP server's tool) on the computer that holds its folder; output streams as `tool_output`.",
   }),
+  computersMountStatus: defineMethod({
+    name: "computers.mountStatus", owner: "J", roles: ["app", "cli", "remote"], capability: "computers.read",
+    params: Empty, result: MountStatusView,
+    doc: "This computer's live-folder mount: off (the mode is attached and no by-folder session needs it), ready, installing, waiting-for-approval (Windows: the WinFsp prompt is up), declined, failed or unsupported, with one plain sentence. Per computer, never synced; read it when the page opens, then follow `computers_mount_changed`.",
+  }),
   toolCancel: defineMethod({
     name: "tool.cancel", owner: "J", roles: ["peer"],
     params: z.object({ callId: utf16(128, 1), session: SessionId.optional() }), result: Ok,
@@ -504,6 +514,7 @@ export const COMPUTERS_METHODS = {
   }),
 } as const;
 
+export const MountStatusChangedEvent = coreEvent("computers_mount_changed", { status: MountStatusKind, detail: utf16(500) });
 export const ComputerChangedEvent = coreEvent("computer_changed", { computer: ComputerView });
 export const ComputerRemovedEvent = coreEvent("computer_removed", { name: ComputerName });
 export const HoldsChangedEvent = coreEvent("holds_changed", { computer: ComputerName, holds: z.array(HoldView), userWorking: z.boolean() });
@@ -550,6 +561,11 @@ export const ComputerHelloEvent = coreEvent("computer_hello", {
 export const TerminalOutputEvent = coreEvent("terminal_output", { terminalId: TerminalId, data: utf16(1_000_000), exited: z.object({ code: z.number().int().nullable() }).optional(), pipes: z.literal(true).optional() });
 
 export const COMPUTERS_EVENTS = {
+  mountStatusChanged: defineEvent({
+    type: "computers_mount_changed", owner: "J", roles: ["app", "cli", "remote"], capability: "computers.read", schema: MountStatusChangedEvent,
+    fixture: { type: "computers_mount_changed", ts: 1781270000000, status: "waiting-for-approval", detail: "Windows is asking for your OK to add the file system the live folders use." },
+    doc: "This computer's live-folder mount changed state (its Settings row follows it; nothing polls).",
+  }),
   computerChanged: defineEvent({
     type: "computer_changed", owner: "J", roles: ["app", "cli", "remote", "layer"], capability: "computers.read", schema: ComputerChangedEvent,
     fixture: { type: "computer_changed", ts: 1781270000000, computer: { name: "Desktop1", aliases: ["Gaming-PC"], device: "d1sk7t0p3a5b7c9d1e3f5a7b9c1d3e5f", os: "windows", hasDisplay: true, agents: ["claude-code", "codex"], level: "ask-risky", state: "online", link: "lan", isMain: false, secrets: { backend: "encrypted-file", keySource: "credential-manager", plaintext: false, state: "unlocked" } } },

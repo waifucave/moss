@@ -208,7 +208,7 @@ export function otherScratchHomeRefusal(name: string, raw: string, path: string,
   // The scratch folder and the session's own, each as written and as it resolves (a temp folder behind a link).
   const roots = [...new Set([key(written), key(realPathOf(written, ownScratch))])];
   const owns = new Set([key(ownScratch), key(realPathOf(ownScratch, ownScratch))]);
-  const refusal = `${name} was not run: ${raw} is in another scratch folder's home/, the live folders of another bot or session, which this session never reads.`;
+  const refusal = `${name} was not run: ${raw} is in another scratch folder's home/, which belongs to another bot or session and which this session never reads.`;
   for (const p of new Set([key(path), key(realPathOf(path, ownScratch))])) {
     for (const root of roots) {
       // A search from the MOSS home or its scratch folder walks into every scratch. One from above the MOSS home (the
