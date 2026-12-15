@@ -5,7 +5,8 @@ name: phone core
 # core, or what it is checked against, changes.
 on:
   push:
-    branches: ["lane/pc*", "lane/pc*/**", "lane-int/**"]
+    # The integration branch (lane-int/moss) runs this twice a day from nightly-lane-int.yml (workflow_dispatch); a push to it does not start it.
+    branches: ["lane/pc*", "lane/pc*/**"]
     paths:
       - native/phone-core/**
       - native/link/**

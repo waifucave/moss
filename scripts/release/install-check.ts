@@ -14,7 +14,7 @@ import { engineFile } from "./lib";
 import { launcherProblem } from "../../packages/core/src/fence/windows-launcher";
 import { installersOf, type AppKey } from "./artifacts";
 import { HOST_HELPER, HOST_TREE_DIR, hostExecutableName } from "./two-apps";
-import { attachDmg, detachDmg, type Runner } from "./disk-image";
+import { attachDmg, attachWithRetry, detachDmg, type Runner } from "./disk-image";
 
 const APPS: Readonly<Record<AppKey, { product: string; identifier: string }>> = {
   code: { product: "MOSS Code", identifier: "com.waifucave.moss.code" },
@@ -64,8 +64,9 @@ export function checkMac(dist: string, version: string): void {
       const mount = join(work, `mount-${key}`);
       mkdirSync(mount);
       // Read-only, not browsable, never opened: mounted and detached in this step.
-      const attached = attachDmg(dmg, mount, diskImageRunner);
-      must(`${dmg} mounts read-only`, attached.ok, attached.why);
+      // Asked again while the runner's disk-image service is busy with its own images (disk-image.ts ATTACH_WAITS), as the name scan does.
+      const attached = attachWithRetry(() => attachDmg(dmg, mount, diskImageRunner));
+      must(`${dmg} mounts read-only`, attached.ok, attached.tries > 1 ? `${attached.why}; ${attached.tries} tries` : attached.why);
       console.log(`install-check: ${app.product}'s dmg mounted read-only and not browsable with ${attached.tool === "diskutil" ? "diskutil image attach" : "hdiutil attach (diskutil image did not mount it here)"}`);
       try {
         const bundle = join(mount, `${app.product}.app`);

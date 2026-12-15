@@ -44,6 +44,7 @@ concurrency:
 permissions:
   contents: read
   packages: read
+  actions: read
 
 env:
   RUST_TOOLCHAIN: 1.99.1
@@ -98,8 +99,14 @@ jobs:
           # The bundled plugins' inputs are checked against the tarballs bun.lock pins (#285): GitHub Packages needs
           # the token to read the @waifucave ones, as for the install.
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # A CI artifact of a run is read with this token (a plugin's build file, plugin-staging.ts); only a run off main
+          # may ship one in its build (a dry run), never a release from main.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OFF_MAIN: ${{ inputs.off_main && 'true' || 'false' }}
         run: |
-          bun scripts/release/build.ts --channel "$CHANNEL"
+          allow=""
+          if [ "$OFF_MAIN" = "true" ]; then allow="--allow-ci-artifacts"; fi
+          bun scripts/release/build.ts --channel "$CHANNEL" $allow
           test "$(cat apps/desktop/out/dist/BUILD-COMMIT-${{ matrix.os }}.txt)" = "$GITHUB_SHA"
           # Both apps' files and the engine's, exactly the artifact table's (scripts/release/artifacts.ts), before anything is uploaded.
           bun scripts/release/check-artifacts.ts --os ${{ matrix.os }} --channel "$CHANNEL"
@@ -191,8 +198,12 @@ jobs:
           # The bundled plugins' inputs are checked against the tarballs bun.lock pins (#285): GitHub Packages needs
           # the token to read the @waifucave ones, as for the install.
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OFF_MAIN: ${{ inputs.off_main && 'true' || 'false' }}
         run: |
-          bun scripts/build-packages.ts --arch ${{ matrix.arch }} --channel "$CHANNEL" --check --require-keyring
+          allow=""
+          if [ "$OFF_MAIN" = "true" ]; then allow="--allow-ci-artifacts"; fi
+          bun scripts/build-packages.ts --arch ${{ matrix.arch }} --channel "$CHANNEL" --check --require-keyring $allow
           bun scripts/release/check-artifacts.ts --os linux-${{ matrix.arch }} --channel "$CHANNEL"
           version=$(bun -e 'console.log(require("./apps/desktop/package.json").version)')
           bun scripts/release/check-plugins-tarball.ts "$(ls apps/desktop/out/dist/moss-core-"$version"-linux-*)" "$(ls apps/desktop/out/dist/moss-plugins-"$version"-linux-*.tar.gz)"

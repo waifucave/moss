@@ -48,6 +48,8 @@
 #   --build-only is the quick install's build (the owner, 2026-11-22: small look and text changes need no two-hour try):
 #   1 and 2 only (the signed real build and its static checks); no test twin, no packaged run, no upgrade pair. What it
 #   does not prove is said in its summary; GitHub's run of the same commit from source is the tests' judge.
+#   A try is cut only from a commit that has a GREEN FULL RUN on GitHub (the twice-a-day run of lane-int/moss's tip, or one started with
+#   `gh workflow run ci.yml --ref <branch> -f only=all -f scope=all`; a push to an integration branch runs only the tip checks, which are not one).
 #   --plan prints what the try would run (the real build's arguments, its notary profile, its folder, verify's mode, the
 #   twin and the runs) and exits before anything is built, locked or checked.
 #   Exit status: 0 only when every stage passed. A failed stage (the real build, the verify, the twin's build, an
@@ -327,11 +329,15 @@ cleanup; trap - EXIT
 KEPTLEFT=0; [ -z "$KEPTDIR" ] || KEPTLEFT=$(registered_under "$KEPTDIR")
 LEFT=$(( $(registered_under "$DESKTOP/out") + $(registered_under "$MOSSOUT") + $(registered_under "$WORK") + KEPTLEFT ))
 # Beyond the try's own folders: every registered copy of MOSS Code or MOSS (their bundle ids), anywhere, but the owner's installed apps in /Applications
-# (allowed, never touched). One in the try's folders or the temp folder is unregistered; any other is printed and left (scripts/try/ls-leftovers.ts).
+# (allowed, never touched). One in the try's folders or the temp folder is unregistered, and counts when it stays; any other was not made by the try: it is
+# printed and left, and does not count (scripts/try/ls-leftovers.ts).
 OTHERLEFT=0
 while IFS= read -r p; do
   [ -n "$p" ] || continue
-  echo "try: still registered with Launch Services: $p"; OTHERLEFT=$((OTHERLEFT + 1))
+  case "$p" in
+    "not the try's: "*) echo "try: registered with Launch Services, not made by this try (left as it is, not counted): ${p#not the try\'s: }" ;;
+    *) echo "try: still registered with Launch Services: $p"; OTHERLEFT=$((OTHERLEFT + 1)) ;;
+  esac
 done < <(scripts/pinned-bun scripts/try/ls-leftovers.ts --unregister "$DESKTOP/out" "$MOSSOUT" "$WORK" "$OUT" ${KEPTDIR:+"$KEPTDIR"} 2>/dev/null)
 LEFT=$((LEFT + OTHERLEFT))
 # Which stages failed: every timed stage that exited non-zero (the real build, the verify, the twin's build, each acceptance run, the cold start, the

@@ -6,7 +6,9 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
-const ROOTS = ["apps/moss", "apps/desktop", "plugins/moss/plugins", "packages/plugin-sdk"];
+// `plugins` is every shipped plugin: MOSS's own (plugins/moss/plugins), and the top-level ones (alpha, creative, media, mochi-maker, office, preview,
+// scene, scene-files, usage-*, vscode). plugins/vscode is MOSS's own small plugin (the editor build it opens is downloaded, never in the tree), so it is judged too.
+const ROOTS = ["apps/moss", "apps/desktop", "plugins", "packages/plugin-sdk"];
 const EXT = /\.(ts|tsx|css|html|mjs|json|svg)$/;
 const SKIP_DIRS = new Set(["node_modules", "test", "tests", "gallery", "fixtures", "generated", "dist", "out", "build", "scripts", "e2e"]);
 /** The hue band that reads as blue, in degrees, and the least saturation and spread that counts as a colour. */
@@ -21,6 +23,7 @@ const THIRD_PARTY_BRAND = /^plugins\/moss\/plugins\/agent-[a-z0-9-]+\/(moss\.jso
 /** One value in one file, with the reason. */
 const ALLOWED_VALUES: Record<string, string> = {
   "plugins/moss/plugins/base-theme/theme.json #161A33": "plugin.moss.mark: MOSS's own mark, Night on light (docs/moss-brand.md), kept on the owner's word",
+  "plugins/moss/plugins/base-theme/tokens.resolved.json #161A33": "the same plugin.moss.mark, as the generated resolved file holds it (generated from theme.json)",
   "plugins/moss/plugins/conversation/client/styles.css #1981E7": "the card palette (conversation styles.css, one block): the bots' face colour sky, light theme, which a card in a bot's reply wears, as the faces kit has it; inside cards only, never chrome",
   "plugins/moss/plugins/conversation/client/styles.css #4A9CEC": "the card palette (conversation styles.css, one block): the bots' face colour sky, dark theme, which a card in a bot's reply wears, as the faces kit has it; inside cards only, never chrome",
   "plugins/moss/plugins/conversation/client/styles.css #5F70E2": "the card palette (conversation styles.css, one block): the bots' face colour iris, light theme, which a card in a bot's reply wears, as the faces kit has it; inside cards only, never chrome",
@@ -29,6 +32,17 @@ const ALLOWED_VALUES: Record<string, string> = {
 
 /** A file allowed to hold blues, with the reason. Add a line only with a reason. */
 const ALLOWED: Record<string, string> = {
+  // Alpha, the default bot, wears her own palette (a night-sky navy and violet): a bot's tab is dressed by its bot's theme, and her room, her mood
+  // swatches and her art are her look, not MOSS's chrome. Per file, so a new blue elsewhere in her folder is still caught. Whether her palette
+  // should follow the neutral theme is the owner's call; until then these are allowed.
+  "plugins/alpha/tab/theme.json": "Alpha's own bot theme: the palette her tab wears",
+  "plugins/alpha/tab/pane.json": "Alpha's own pane theme: the palette her room panel wears",
+  "plugins/alpha/client/room.tsx": "Alpha's room: her own night-sky palette",
+  "plugins/alpha/client/controls.tsx": "Alpha's room controls: her own palette, inside her tab",
+  "plugins/alpha/client/backdrop.tsx": "Alpha's room backdrop artwork (sky and mist)",
+  "plugins/alpha/client/meadow-art.ts": "Alpha's meadow artwork (night sky, pond, hills)",
+  "plugins/alpha/server/stage.ts": "Alpha's mood swatches: the character's calm, focused and sad colours",
+  "plugins/alpha/assets/pin.svg": "Alpha's pin artwork",
   "plugins/moss/plugins/vrm/src/placeholder/model.ts": "the placeholder character's own artwork (her navy outfit and violet palette), not the app's chrome",
 };
 
@@ -69,6 +83,15 @@ export function blues(line: string): string[] {
   for (const m of line.matchAll(/rgba?\(\s*(\d+(?:\.\d+)?)[\s,]+(\d+(?:\.\d+)?)[\s,]+(\d+(?:\.\d+)?)/g)) {
     if (isBlue(rgbToHsl(Number(m[1]), Number(m[2]), Number(m[3])))) out.push(m[0] + ")");
   }
+  // 0-1 floats, as a canvas or a GPU call takes them: `rgb(0.05, 0.33, 1.0)` (three numbers, each 0 to 1, with a decimal point somewhere:
+  // `rgb(0, 0, 1)` is a near-black in CSS and stays one) and `[0.05, 0.33, 1.0]` on a line that names a colour.
+  const unit = "(0(?:\\.\\d+)?|1(?:\\.0+)?|\\.\\d+)";
+  const three = `${unit}\\s*,\\s*${unit}\\s*,\\s*${unit}`;
+  const floatBlue = (m: RegExpMatchArray) => /\./.test(`${m[1]}${m[2]}${m[3]}`) && isBlue(rgbToHsl(Number(m[1]) * 255, Number(m[2]) * 255, Number(m[3]) * 255));
+  for (const m of line.matchAll(new RegExp(`rgba?\\(\\s*${three}\\s*(?:,\\s*[\\d.]+\\s*)?\\)`, "g"))) if (floatBlue(m)) out.push(m[0]);
+  if (/colou?r|tint|fill|stroke|palette|tail|body|hot\b|ink|glow|rgb|background/i.test(line)) {
+    for (const m of line.matchAll(new RegExp(`\\[\\s*${three}\\s*(?:,\\s*[\\d.]+\\s*)?\\]`, "g"))) if (floatBlue(m)) out.push(m[0]);
+  }
   for (const m of line.matchAll(/hsla?\(\s*(\d+(?:\.\d+)?)(?:deg)?[\s,]+(\d+(?:\.\d+)?)%[\s,]+(\d+(?:\.\d+)?)%/g)) {
     if (isBlue({ h: Number(m[1]) % 360, s: Number(m[2]) / 100, l: Number(m[3]) / 100 })) out.push(m[0] + ")");
   }
@@ -81,6 +104,12 @@ describe("no blue anywhere a person can see", () => {
     expect(blues("c: #4180e3 #36f")).toEqual(["#4180e3", "#36f"]);
     expect(blues("c: rgba(13, 84, 255, 0.5)")).toEqual(["rgba(13, 84, 255)"]);
     expect(blues("c: hsl(215 80% 50%)")).toEqual(["hsl(215 80% 50%)"]);
+    // 0-1 floats, in a call and in an array beside a colour's name; a violet, a grey, an integer-only call and an array with no colour word are not.
+    expect(blues("const a = rgb(0.05, 0.33, 1.0)")).toEqual(["rgb(0.05, 0.33, 1.0)"]);
+    expect(blues("tail: [0.16, 0.55, 1.0],")).toEqual(["[0.16, 0.55, 1.0]"]);
+    expect(blues("c: rgba(0.1, 0.4, 0.9, 0.5)")).toEqual(["rgba(0.1, 0.4, 0.9, 0.5)"]);
+    expect(blues("violet: rgb(0.36, 0.12, 0.92) grey: rgb(0.29, 0.29, 0.29) mint: [0.15, 0.84, 0.7] colour: rgb(0, 0, 1)")).toEqual([]);
+    expect(blues("const size = [0.16, 0.55, 1.0];")).toEqual([]);
     expect(blues("c: #F5F5F5 #0A0A0A #00000012 #FFFFFF1F #6F52C4 #B19EDE #C27C00 #FFC747")).toEqual([]);
   });
 

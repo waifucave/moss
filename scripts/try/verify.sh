@@ -238,8 +238,8 @@ for root in "${ROOTS[@]}"; do
   n=$($LSR -dump 2>/dev/null | grep -E '^path:' | grep -cF "$root/"); left=$((left + n))
 done
 # Any other registered copy of MOSS Code or MOSS (their bundle ids), but the installed apps in /Applications: unregistered when it is in one of the roots
-# above or the temp folder, printed when not (scripts/try/ls-leftovers.ts).
-while IFS= read -r p; do [ -n "$p" ] || continue; echo "launch services: still registered: $p"; left=$((left + 1)); done < <("$W/scripts/pinned-bun" "$W/scripts/try/ls-leftovers.ts" --unregister "${ROOTS[@]}" 2>/dev/null)
+# above or the temp folder (counted when it stays), printed and not counted when it is elsewhere: not made by the try (scripts/try/ls-leftovers.ts).
+while IFS= read -r p; do [ -n "$p" ] || continue; case "$p" in "not the try's: "*) echo "launch services: registered, not made by this try (left, not counted): ${p#not the try\'s: }" ;; *) echo "launch services: still registered: $p"; left=$((left + 1)) ;; esac; done < <("$W/scripts/pinned-bun" "$W/scripts/try/ls-leftovers.ts" --unregister "${ROOTS[@]}" 2>/dev/null)
 [ "$left" = 0 ] && note "launch services: none of the try's copies registered: true" || bad "launch services: none of the try's copies registered: false ($left)"
 echo "verify: $([ $fail = 0 ] && echo PASS || echo FAIL)"
 exit $fail

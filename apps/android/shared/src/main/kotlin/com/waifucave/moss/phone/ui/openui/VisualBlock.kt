@@ -55,6 +55,8 @@ class ReplyInterface(
     val newestReplyId: String?,
     val running: Boolean,
     val canPress: Boolean,
+    /** The colour a card in a bot's reply wears: one of the ten names, or null (an agent's reply, or a face colour pinned as a hex). */
+    val accent: String? = null,
     val send: suspend (String) -> Boolean,
 )
 
@@ -80,6 +82,7 @@ fun VisualBlock(
     canSend: Boolean,
     send: suspend (String) -> Boolean,
     blocks: ReplyBlocks,
+    accent: String? = null,
     fallback: @Composable () -> Unit,
     /** How wide the block is drawn: MOSS's bubbles fill their column; MOSS Code's reading column lets a form and a small card be narrower. */
     width: VisualWidth = VisualWidth.Fill,
@@ -98,7 +101,9 @@ fun VisualBlock(
     }
     LaunchedEffect(live) { gate.turnChanged() }
     val api = remember(gate, live, gate.sent, canSend) { VisualBlockApi(live = live || gate.sent, canSend = canSend, press = gate::press, plain = gate::plain) }
-    CompositionLocalProvider(LocalVisualBlock provides api) {
+    // The bot's colour: given here, else the conversation's (null in a coding session, whose replies have no bot face).
+    val botAccent = accent ?: LocalReplyInterface.current?.accent
+    CompositionLocalProvider(LocalVisualBlock provides api, LocalCardAccent provides botAccent) {
         val drawn: @Composable () -> Unit = {
             Box(Modifier.fillMaxWidth().semantics { contentDescription = VisualStrings.REGION; isTraversalGroup = true }) {
                 OpenUIView(

@@ -16,6 +16,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { fetchWithRetry } from "./fetch-retry";
 
 export const PIN_FILE = "plugins/moss/plugins/browser/headless-shell.pins.json";
 /** Lane L's headless browser's integrity file: once it exists, so must the pin. */
@@ -108,7 +109,8 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
   const load = async (flag: string, url: string): Promise<unknown> => {
     const at = argv.indexOf(flag);
     if (at >= 0) return JSON.parse(readFileSync(argv[at + 1]!, "utf8"));
-    const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    // The names job runs this on every change: a busy host (429, 503) or a dropped connection is asked again, bounded (scripts/fetch-retry.ts).
+    const res = await fetchWithRetry(url, {}, { timeoutMs: FETCH_TIMEOUT_MS, log: (line) => console.log(`check-headless-pin: ${line}`) });
     if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
     return res.json();
   };

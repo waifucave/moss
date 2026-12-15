@@ -3,7 +3,7 @@
 // to. Nothing runs. The reader is how the folder is reached: the real file system for the CLI and the registry, or an
 // in-memory folder in tests.
 import { MAX_CHILD_PLUGINS, type ValidationIssue } from "@waifucave/moss-protocol";
-import { TOKENS, TOKEN_TYPES, type TokenValue, isTokenValue, isPluginTokenName, isValueForToken } from "../catalogs/tokens";
+import { TOKENS, THEMEABLE_TOKEN_TYPES, type TokenValue, isTokenValue, isPluginTokenName, isValueForToken } from "../catalogs/tokens";
 import { LocaleSchema, localeKeyOwner } from "../formats/locale";
 import { resolveShell, SHELL_NOT_OFFERED, SHELL_NOT_OFFERED_WORDS } from "../formats/shell";
 import { ThemeSchema, setsCardTokens } from "../formats/theme";
@@ -234,7 +234,7 @@ async function checkTheme(reader: PluginFolderReader, base: string, path: string
       const type = TOKEN_TYPE.get(name);
       if (type === undefined) {
         if (!isPluginTokenName(name, topId)) f.error(full, "entry", "token_unknown", [...where, name], `"${name}" is no token of the catalog, nor one of this plugin's (plugin.${topId}.…)`);
-        else if (!TOKEN_TYPES.some((type) => isTokenValue(type, v))) f.error(full, "entry", "token_value", [...where, name], "this value isn't a safe token value");
+        else if (!THEMEABLE_TOKEN_TYPES.some((type) => isTokenValue(type, v))) f.error(full, "entry", "token_value", [...where, name], "this value isn't a safe token value");
       } else if (!isValueForToken(name, v)) {
         f.error(full, "entry", "token_value", [...where, name], `"${v}" is not a ${type}`);
       }

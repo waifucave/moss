@@ -128,26 +128,48 @@ describe("the update helper", () => {
   });
 });
 
+/** An apt update on a line, options before the verb included (`-qq`, `-o Acquire::Retries=3`). */
+const APT_UPDATE = /\bapt(-get)?\s+(-o\s+\S+\s+|-\S+\s+)*update\b/;
+
 describe("workflows: an apt update on a hosted Ubuntu runner goes through the helper", () => {
   // The steps that run an apt update on their own on purpose: inside a container, or in a VM the job boots, or pinned by another test.
   const OWN_UPDATE = [
-    { file: "ci.yml", has: "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends gpgv sqv apt-utils ca-certificates unzip" }, // the container legs
+    { file: "ci.yml", has: "apt-get -o Acquire::Retries=3 install -y -qq --no-install-recommends gpgv sqv apt-utils ca-certificates unzip && break" }, // the container legs
     { file: "ci.yml", has: "docker run --rm debian:12" }, // inside a Debian container
-    { file: "parity.yml", has: "apt-get install -y -qq --no-install-recommends ca-certificates unzip git" }, // the no-systemd leg's Debian container
+    { file: "parity.yml", has: "apt-get -o Acquire::Retries=3 install -y -qq --no-install-recommends ca-certificates unzip git && break" }, // the no-systemd leg's Debian container
     { file: "deb-mount.yml", has: "ci@127.0.0.1" }, // inside the cloud image's VM
     { file: "cowork-guest-image-build.yml", has: "sudo apt-get update -qq" }, // its two host-tool lines are pinned by guest-image-build-gates.test.ts
   ];
+  test("an option with a value before the verb (`apt-get -o Acquire::Retries=3 update`) is still an update", () => {
+    const update = APT_UPDATE;
+    expect(update.test("apt-get -o Acquire::Retries=3 update -qq")).toBe(true);
+    expect(update.test("sudo apt-get -qq update")).toBe(true);
+    expect(update.test("apt-get install -y update-notifier")).toBe(false);
+  });
   test("no step calls apt-get update or apt update except the listed ones", () => {
     const dir = join(root, ".github", "workflows");
     const found: string[] = [];
     for (const f of readdirSync(dir).filter((n) => n.endsWith(".yml"))) {
       for (const line of readFileSync(join(dir, f), "utf8").split("\n")) {
-        if (/^\s*(#|- name:)/.test(line) || !/\bapt(-get)?\s+(-\S+\s+)*update\b/.test(line) || line.includes("apt-retry.sh")) continue;
+        if (/^\s*(#|- name:)/.test(line) || !APT_UPDATE.test(line) || line.includes("apt-retry.sh")) continue;
         if (OWN_UPDATE.some((o) => o.file === f && line.includes(o.has))) continue;
         found.push(`${f}: ${line.trim()}`);
       }
     }
     expect(found).toEqual([]);
+  });
+
+  // A container's own update and install (no checkout yet, so no helper) take the helper's way inline: tried three times, and a tool still
+  // missing fails by name. Once a failed update skipped the install, and the next line's `sqv --version` failed as exit 127.
+  test("a container step's own apt install is tried three times and names a tool still missing", () => {
+    for (const { file, has } of OWN_UPDATE.filter((o) => o.has.endsWith("&& break"))) {
+      const text = readFileSync(join(root, ".github", "workflows", file), "utf8");
+      const at = text.indexOf(has);
+      expect(at).toBeGreaterThan(0);
+      const step = text.slice(text.lastIndexOf("- name:", at), text.indexOf("\n\n", at));
+      expect(step).toContain("for try in 1 2 3; do");
+      expect(step).toContain("is not installed after the apt install");
+    }
   });
 
   // A script a job runs can update apt itself: Playwright's `install --with-deps` does, as root. The files that call it are listed here

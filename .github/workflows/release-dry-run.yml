@@ -34,6 +34,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      actions: read
 
   walk:
     name: dry run · the release walked on the real files

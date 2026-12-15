@@ -132,7 +132,7 @@ afterAll(async () => {
   await harness?.stop();
   cleanup();
   for (const dir of [dist, profile]) if (dir) rmSync(dir, { recursive: true, force: true });
-});
+}, 30_000);
 
 describe.skipIf(!enabled)("the web companion in headless Chrome", () => {
   test("pairs, connects over WebRTC, lists the bots and sends a message", async () => {

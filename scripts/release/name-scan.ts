@@ -73,7 +73,7 @@ import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, op
 import { homedir, tmpdir } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { nameScanPlan } from "../release-lib";
-import { attachDmg, detachDmg } from "./disk-image";
+import { ATTACH_BUSY, attachDmg, attachWithRetry, detachDmg } from "./disk-image";
 
 export const NAME_SCAN_ACCEPTED: readonly RegExp[] = [/(^|\/)resources\/daemon\/srt-win\.THIRD_PARTY_NOTICES\.txt$/];
 export const MAX_DEPTH = 4;
@@ -618,22 +618,8 @@ function shWhy(cmd: string[]): { ok: boolean; why: string } {
   return { ok, why: ok ? "" : `${cmd[0]}${r.status === null ? " was killed" : ` exit ${r.status}`}${first !== "" ? `: ${first.slice(0, 200)}` : ""}` };
 }
 
-/** The refusals of the runner's disk-image service for a moment (not of the image): asked again after a short wait. */
-const ATTACH_BUSY = /temporarily unavailable|resource busy|EAGAIN/i;
-
-/** An attach asked again while the service says it is busy (1, 2, 4, 8 s by default), and how many tries it took; any other refusal ends it at
- *  once. `attach` and `wait` are seams for the test (a stand-in attach that fails twice and then works). */
-export function attachWithRetry(attach: () => { ok: boolean; why: string }, waits: readonly number[] = [1_000, 2_000, 4_000, 8_000], wait: (ms: number) => void = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)): { ok: boolean; why: string; tries: number } {
-  let tries = 1;
-  let r = attach();
-  for (const ms of waits) {
-    if (r.ok || !ATTACH_BUSY.test(r.why)) break;
-    wait(ms);
-    tries++;
-    r = attach();
-  }
-  return { ...r, tries };
-}
+// The busy-service retry lives with the attach itself (disk-image.ts), for every check that mounts a dmg; re-exported for this file's test.
+export { attachWithRetry };
 
 /** What holds the disk-image service, for the log when an attach is still refused after its retries: `hdiutil info` (the images attached, by image path
  *  and mount point: this run's own temp folders and whatever else the machine has attached), and the disk-image processes by NAME and AGE only
@@ -717,7 +703,7 @@ export function nameScan(assets: readonly string[], apps: readonly string[], opt
       switch (how) {
         case "dmg": {
           // The disk-image service answers "Resource temporarily unavailable" (or busy) while it serves another mount: that is the runner's
-          // service for a moment, not this image, so the attach is asked again after a short wait (1, 2, 4, 8 s). Any other refusal is said at once.
+          // service for a moment, not this image, so the attach is asked again after a wait (disk-image.ts ATTACH_WAITS). Any other refusal is said at once.
           const attached = attachWithRetry(() => attachDmg(file, into, shWhy));
           if (!attached.ok && ATTACH_BUSY.test(attached.why)) console.error(`the identity scan's attach of ${basename(file)} was refused after ${attached.tries} tries; the disk-image service holds:\n${readDiskImageState()}`);
           if (!attached.ok) { openFailure = `${attached.why}; ${attached.tries} ${attached.tries === 1 ? "try" : "tries"}`; return false; }
