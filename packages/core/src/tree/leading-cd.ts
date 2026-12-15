@@ -4,13 +4,13 @@
 //
 // The accepted syntax (the bot's prompt promises it, `otherComputersLine`): `cd <folder>` alone, or followed by `&&`, `;`
 // or a new line and the rest of the command. The folder is one word: bare, 'single-quoted' or "double-quoted".
-const LEADING_CD = /^\s*cd\s+("([^"]+)"|'([^']+)'|([^\s;&|]+))[ \t]*(?:(&&|;|\n)\s*([\s\S]*))?\s*$/;
+const LEADING_CD = /^\s*cd\s+("([^"]+)"|'([^']+)'|([^\s;&|]+))[ \t]*(?:(&&|;|\r?\n)\s*([\s\S]*))?\s*$/;
 
 export interface LeadingCd {
   /** The folder as written (a tree path, or a path relative to the session's folder). */
   folder: string;
   /** What joins the `cd` to the rest of the command, when something does. */
-  separator?: "&&" | ";" | "\n";
+  separator?: "&&" | ";" | "\n" | "\r\n";
   /** The rest of the command, trimmed; absent when nothing follows the `cd` (and no separator), `""` when a separator
    *  ends the text. */
   rest?: string;
@@ -22,7 +22,7 @@ export interface LeadingCd {
 export function parseLeadingCd(command: string): LeadingCd | null {
   const m = LEADING_CD.exec(command);
   if (m === null) return null;
-  const separator = m[5] as "&&" | ";" | "\n" | undefined;
+  const separator = m[5] as "&&" | ";" | "\n" | "\r\n" | undefined;
   const rest = m[6]?.trim();
   return {
     folder: m[2] ?? m[3] ?? m[4]!,
@@ -54,6 +54,7 @@ export function movesFolder(command: string): boolean {
     const c = command[i]!;
     if (c === "\n" || c === ";" || c === "&" || c === "|" || c === "(" || c === ")" || c === "`") { atCommand = true; i++; continue; }
     if (c === " " || c === "\t" || c === "\r") { i++; continue; }
+    if (c === "\\" && command[i + 1] === "\n") { i += 2; continue; } // a line continuation
     // A comment runs to the end of its line.
     if (c === "#") {
       while (i < n && command[i] !== "\n") i++;

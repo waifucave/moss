@@ -15,6 +15,8 @@ describe("parseLeadingCd", () => {
     expect(parseLeadingCd("cd home/Beta/proj && cat who")).toEqual({ folder: "home/Beta/proj", separator: "&&", rest: "cat who", incomplete: false });
     expect(parseLeadingCd("cd home/Beta/proj; npm run build")).toEqual({ folder: "home/Beta/proj", separator: ";", rest: "npm run build", incomplete: false });
     expect(parseLeadingCd("cd home/Gamma/proj\ncat who")).toEqual({ folder: "home/Gamma/proj", separator: "\n", rest: "cat who", incomplete: false });
+    expect(parseLeadingCd("cd home/Gamma/proj\r\ncat who")).toEqual({ folder: "home/Gamma/proj", separator: "\r\n", rest: "cat who", incomplete: false });
+    expect(bashTarget("cd home/Gamma/proj\r\ncat who", "home/Beta/proj")).toEqual({ cwd: "home/Gamma/proj", command: "cat who" });
     expect(parseLeadingCd("cd 'home/Beta/my proj' && ls")).toMatchObject({ folder: "home/Beta/my proj", rest: "ls" });
     expect(parseLeadingCd('cd "home/Beta/my proj"')).toMatchObject({ folder: "home/Beta/my proj" });
     expect(parseLeadingCd("cd home/Beta/proj\n  npm run build\n")).toMatchObject({ separator: "\n", rest: "npm run build" });
@@ -45,7 +47,7 @@ describe("movesFolder", () => {
   test("a word that can move the shell, where a command starts", () => {
     for (const command of [
       "cd /tmp", "ls && cd x", "FOO=1 cd x", "if true; then cd x; fi", "pushd x", "popd", "echo hi\ncd x", "(cd x; ls)", "ls | cd x",
-      'eval "cd x"', "cd home/Beta/x && cd sub",
+      'eval "cd x"', "ls && \\\ncd x", "cd home/Beta/x && cd sub",
     ]) expect([command, movesFolder(command)]).toEqual([command, true]);
   });
 

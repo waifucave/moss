@@ -121,13 +121,21 @@ describeWithEmbeddedRuntime("a Bash call's leading cd picks the computer, and on
         expect((second as { text: string }).text).not.toContain("Beta");
       }
 
+      // A CRLF after the cd is a line end too.
+      const crlf = await s.bash("cd home/Beta/proj && cat who");
+      expect(crlf).toMatchObject({ kind: "ran", isError: false });
+      const beforeCrlf = ran.Beta.length;
+      const third = await s.bash("cd home/Gamma/proj\r\ncat who");
+      expect(ran.Beta).toHaveLength(beforeCrlf);
+      if (third.kind === "ran") expect((third as { text: string }).text).toContain("Gamma");
+
       // The same with a write on the second line: Beta's folder is never touched.
       const again = await s.bash("cd home/Beta/proj && cat who");
       expect(again).toMatchObject({ kind: "ran", isError: false });
-      expect(ran.Beta).toHaveLength(2);
+      const beforeWrite = ran.Beta.length;
       const write = await s.bash("cd home/Gamma/proj\necho x > mark");
       expect(existsSync(join(beta.home, "proj", "mark"))).toBe(false);
-      expect(ran.Beta).toHaveLength(2);
+      expect(ran.Beta).toHaveLength(beforeWrite);
       if (write.kind === "refused") expect(existsSync(join(gamma.home, "proj", "mark"))).toBe(false);
       else {
         expect(write.kind).toBe("ran");
