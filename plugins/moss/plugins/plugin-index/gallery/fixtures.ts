@@ -77,7 +77,7 @@ export const INSTALLED_SETTINGS: Record<string, SettingRow[]> = {
 
 /** A choice with many options (long enough to wrap), one current: the picture of a plugin's choice setting. */
 export const CHOICE_SETTINGS: SettingRow[] = [
-  { key: "deck", type: "enum", title: "Card back", scope: "account", options: ["Classic", "Marseille", "Rider–Waite", "Thoth", "Visconti", "Wirth", "Lenormand", "Etteilla", "Tarot Noir", "Sola Busca", "Mantegna", "Minchiate", "Oracle", "Moonlit"], value: "Thoth", set: true },
+  { key: "deck", type: "enum", title: "Card back", scope: "account", options: ["Classic", "Marseille", "Rider–Waite", "Thoth", "Visconti", "Wirth", "Etteilla", "Tarot Noir", "Sola Busca", "Mantegna", "Minchiate", "Oracle", "Moonlit"], value: "Thoth", set: true },
   { key: "reversed", type: "boolean", title: "Reversed cards", scope: "account", value: false, set: false },
 ];
 

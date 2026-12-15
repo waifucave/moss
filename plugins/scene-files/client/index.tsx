@@ -17,6 +17,16 @@ const S = {
 interface Grant { token: string; name: string; kind?: string }
 const isGrant = (g: unknown): g is Grant => typeof g === "object" && g !== null && typeof (g as Grant).token === "string" && typeof (g as Grant).name === "string";
 
+/** One button per export format, not a menu: the save dialog is asked for from the person's own press on a button (a pick in a native
+ *  menu is not a press in this page, and a gated call must leave from one). No hooks: its press is `onSave(format)`, the format as listed. */
+export function SaveAsButtons({ exports, onSave }: { exports: readonly string[]; onSave: (format: string) => void }) {
+  return (
+    <span role="group" aria-label={S.saveAs} className="moss-scene-files__saves">
+      {exports.map((ext) => <button key={ext} type="button" className="moss-scene-files__control" onClick={() => onSave(ext)}>{S.saveAsFormat(ext.toUpperCase())}</button>)}
+    </span>
+  );
+}
+
 export function SceneFileButtons({ props }: { props?: SceneFileButtonsProps }) {
   const api = usePluginApi();
   const [message, setMessage] = useState<string | null>(null);
@@ -60,10 +70,7 @@ export function SceneFileButtons({ props }: { props?: SceneFileButtonsProps }) {
   return (
     <span className="moss-scene-files" onDragOver={(e) => e.preventDefault()}>
       <button type="button" className="moss-scene-files__control" onClick={() => void openModel()}>{S.open}</button>
-      {/* One button per format, not a menu: the save dialog is asked for from the person's own press on it (a pick in a native menu is not a press in this page). */}
-      <span role="group" aria-label={S.saveAs} className="moss-scene-files__saves">
-        {(props?.exports ?? []).map((ext) => <button key={ext} type="button" className="moss-scene-files__control" onClick={() => void saveAs(ext)}>{S.saveAsFormat(ext.toUpperCase())}</button>)}
-      </span>
+      <SaveAsButtons exports={props?.exports ?? []} onSave={(ext) => void saveAs(ext)} />
       {message !== null ? <span className="moss-scene-files__note" role="status">{message}</span> : null}
     </span>
   );

@@ -3,7 +3,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { validateManifest } from "@waifucave/moss-plugin-sdk";
 import * as host from "../host/index";
-import { SceneFileButtons } from "../client";
+import { SaveAsButtons, SceneFileButtons } from "../client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { containedToolsHold } from "@waifucave/moss-plugin-sdk";
 import { FILE_TOOLS } from "../host/tools";
 
@@ -47,7 +48,9 @@ describe("the look", () => {
     expect(manifest.client.css).toEqual(["client/styles.css"]);
     const source = readFileSync(join(root, "client", "index.tsx"), "utf8");
     expect(source).toMatch(/<button type="button" className="moss-scene-files__control"/);
-    expect(source).toMatch(/<select className="moss-scene-files__control"/);
+    // Save as is a button per format in the same class (a native menu is not drawn here: see "Save as" below).
+    expect(source).toMatch(/<button key=\{ext\} type="button" className="moss-scene-files__control"/);
+    expect(source).not.toMatch(/<select/);
     const css = readFileSync(join(root, "client", "styles.css"), "utf8");
     expect(css).toMatch(/\.moss-scene-files__control \{[^}]*background: var\(--moss-color-raised\)/);
     const known = new Set([...TOKEN_NAMES].map((name) => `--moss-${name.replaceAll(".", "-")}`));
@@ -55,5 +58,35 @@ describe("the look", () => {
     expect(named.length).toBeGreaterThan(3);
     expect(named.filter((p) => !known.has(p))).toEqual([]);
     expect(named.some((p) => /accent/.test(p))).toBe(false);
+  });
+});
+
+describe("Save as", () => {
+  type El = { type: unknown; props: { children?: unknown; onClick?: () => void } };
+  const buttons = (node: unknown): El[] => {
+    if (Array.isArray(node)) return node.flatMap(buttons);
+    if (typeof node !== "object" || node === null) return [];
+    const el = node as El;
+    return [...(el.type === "button" ? [el] : []), ...buttons(el.props.children)];
+  };
+
+  test("a button per format, each asking for its format at its own press (no select, no menu)", () => {
+    const asked: string[] = [];
+    const tree = SaveAsButtons({ exports: ["glb", "obj", "stl"], onSave: (f) => asked.push(f) });
+    const html = renderToStaticMarkup(tree);
+    expect(html).not.toContain("<select");
+    expect([...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1])).toEqual(["Save as GLB…", "Save as OBJ…", "Save as STL…"]);
+    const pressed = buttons(tree);
+    expect(pressed).toHaveLength(3);
+    pressed[1]!.props.onClick!();
+    expect(asked).toEqual(["obj"]);
+    pressed[0]!.props.onClick!();
+    expect(asked).toEqual(["obj", "glb"]);
+  });
+
+  test("the picker is asked from that press: saveAs calls files.pickSave with the format's name", () => {
+    const source = readFileSync(join(root, "client", "index.tsx"), "utf8");
+    expect(source).toMatch(/onSave=\{\(ext\) => void saveAs\(ext\)\}/);
+    expect(source).toMatch(/pickSave\(\{ suggestedName: `scene\.\$\{ext\}`/);
   });
 });
