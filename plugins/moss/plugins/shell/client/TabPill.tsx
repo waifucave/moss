@@ -129,6 +129,19 @@ export function TabPill({ row, title, others, selected, icon, lead, mark, compac
     const w = floatEl.current.getBoundingClientRect().width;
     setShift(Math.min(0, room - (float.left + w)));
   }, [float]);
+  // A neighbour the copy covers only in part draws nothing while it floats (its box stays, so the row never moves): no half a name or a
+  // close mark peeks out past the copy's edge.
+  useLayoutEffect(() => {
+    const el = pill.current;
+    if (float === null || floatEl.current === null || el === null || el.parentElement === null) return;
+    const f = floatEl.current.getBoundingClientRect();
+    const covered = [...el.parentElement.children].filter((n): n is HTMLElement => n !== el && n instanceof HTMLElement && n.hasAttribute("data-pill")).filter((n) => {
+      const r = n.getBoundingClientRect();
+      return r.width > 0 && r.left < f.right - 0.5 && r.right > f.left + 0.5;
+    });
+    for (const n of covered) n.setAttribute("data-covered", "");
+    return () => { for (const n of covered) n.removeAttribute("data-covered"); };
+  }, [float, shift]);
   const cls = (session: string, own: string) => (panel ? `${session} ${own}` : session);
   const titled = !compact;
   return (

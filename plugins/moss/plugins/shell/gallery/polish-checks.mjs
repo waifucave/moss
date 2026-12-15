@@ -191,6 +191,14 @@ export async function checkFloat(page, id) {
       const shown = [...under.querySelectorAll(".cl-tab__title, .cl-tab__close, .cl-tab__main > svg")].filter((e) => getComputedStyle(e).visibility !== "hidden" && e.getBoundingClientRect().width > 0);
       if (shown.length > 0) out.push(`the tab under its copy still draws ${shown.map((e) => e.className.baseVal ?? e.className).join(", ")}: its name or close mark shows twice`);
     }
+    // Nothing of a neighbour the copy covers in part peeks out past the copy's edge.
+    const f = float.getBoundingClientRect();
+    for (const n of story.querySelectorAll(".cl-tab[data-pill]:not([data-floating])")) {
+      const r = n.getBoundingClientRect();
+      if (r.width === 0 || r.left >= f.right - 0.5 || r.right <= f.left + 0.5) continue;
+      const peek = [...n.querySelectorAll(".cl-tab__title, .cl-tab__close")].filter((e) => getComputedStyle(e).visibility !== "hidden" && e.getBoundingClientRect().right > f.right + 0.5);
+      if (peek.length > 0) out.push(`a neighbour under the copy shows past its edge: "${n.textContent}"`);
+    }
     const max = Number.parseFloat(getComputedStyle(float).maxWidth);
     const scale = float.getBoundingClientRect().width / float.offsetWidth || 1;
     const width = float.getBoundingClientRect().width / scale;

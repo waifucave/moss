@@ -432,10 +432,13 @@ button.cl-tab--start[data-selected] {
   visibility: visible;
 }
 
-/* While its copy floats over the row, the pill under it draws nothing (its box stays, so no tab moves): the name and the close mark show once.
+/* While its copy floats over the row, the pill under it and any neighbour the copy covers in part draw nothing (their boxes stay, so no tab
+   moves): the name and the close mark show once, and nothing peeks out past the copy's edge.
    After the rules above, at their weight, so a selected or front pill's close mark hides too. */
 .cl-tab[data-floating] > *,
-.cl-tab[data-floating] .cl-tab__close {
+.cl-tab[data-floating] .cl-tab__close,
+.cl-tab[data-covered] > *,
+.cl-tab[data-covered] .cl-tab__close {
   visibility: hidden;
 }
 
