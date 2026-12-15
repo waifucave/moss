@@ -84,8 +84,8 @@ describe("a panel opens", () => {
     expect(arm.served[0]!.program).toBe("staged:server/node");
     const win = setup({ platform: "win32", arch: "x64" });
     await win.host.open({ lease: "p", computer: "Mac", root: "home/Mac/proj" });
-    expect(win.served[0]!.program).toBe("staged:server/node.exe");
-    expect(win.served[0]!.opts.name).toBe("editor-windows");
+    expect(win.served[0]!.program).toBe("staged:server/node");
+    expect(win.served[0]!.opts.name).toBe("editor");
   });
 
   test("a second panel gets the same server again (the engine answers the running one)", async () => {

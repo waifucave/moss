@@ -393,3 +393,25 @@ test("with no user home named, a program runs in an empty stand-in folder, never
   expect(r.stdout.trim()).toBe(realpathSync(join(tmpdir(), "moss-no-user-home")));
   expect(r.stdout.trim()).not.toBe(realpathSync(homedir()));
 });
+
+test("on Windows a staged program is named without its extension: `staged:server/node` is the node.exe the build staged; on any other system it is not", async () => {
+  const { createHash } = await import("node:crypto");
+  const { resolveStagedProgramAsync, resolveStagedProgram } = await import("../api/outside");
+  const dir = join(temp("cf-out-win-"), "bundled-plugins");
+  const folder = join(dir, "kit", "server");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "node.exe"), "exe");
+  const sha = (p: string) => createHash("sha256").update(readFileSync(p)).digest("hex");
+  const staged = { dir, digests: new Map([[join(folder, "node.exe"), sha(join(folder, "node.exe"))]]), built: (id: string) => id === "kit" };
+  const real = process.platform;
+  const as = (p: string) => Object.defineProperty(process, "platform", { value: p, configurable: true });
+  try {
+    as("win32");
+    expect(await resolveStagedProgramAsync("staged:server/node", "server/node", "kit", staged)).toBe(join(folder, "node.exe"));
+    expect(resolveStagedProgram("staged:server/node", "server/node", "kit", staged)).toBe(join(folder, "node.exe"));
+    as("linux");
+    await expect(resolveStagedProgramAsync("staged:server/node", "server/node", "kit", staged)).rejects.toThrow("isn't a file MOSS's build staged");
+  } finally {
+    as(real);
+  }
+});

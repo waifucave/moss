@@ -19,10 +19,6 @@
         {
           "name": "editor",
           "program": "staged:server/node"
-        },
-        {
-          "name": "editor-windows",
-          "program": "staged:server/node.exe"
         }
       ]
     }

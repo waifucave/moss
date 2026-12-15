@@ -8,7 +8,7 @@ describe("the server entry for this computer's system", () => {
     expect(serverEntryFor("darwin", "arm64")).toEqual({ platform: "darwin-arm64", name: "editor", program: "staged:server/node", node: "node" });
     expect(serverEntryFor("linux", "x64")?.program).toBe("staged:server/node");
     expect(serverEntryFor("linux", "arm64")?.program).toBe("staged:server/node");
-    expect(serverEntryFor("win32", "x64")).toEqual({ platform: "windows-x64", name: "editor-windows", program: "staged:server/node.exe", node: "node.exe" });
+    expect(serverEntryFor("win32", "x64")).toEqual({ platform: "windows-x64", name: "editor", program: "staged:server/node", node: "node.exe" });
   });
 
   test("macOS on Intel and a system with no build have no entry", () => {

@@ -81,7 +81,9 @@ function stagedSite(program: string, path: string, pluginId: string, staged: Sta
     throw new ContractError("refused", `${program} isn't staged on this computer, so it doesn't run`);
   }
   if (tree === copy || !inside(tree, copy)) throw new ContractError("refused", `${program} isn't in MOSS's verified build, so it doesn't run`);
-  const at = join(tree, ...path.split("/"));
+  let at = join(tree, ...path.split("/"));
+  // On Windows a program is named without its extension, as a bare program name is found (`node` is `node.exe`): the staged file is the one the build staged under that name.
+  if (process.platform === "win32" && !staged.digests.has(at) && staged.digests.has(`${at}.exe`)) at = `${at}.exe`;
   const folder = dirname(at);
   const notStaged = () => new ContractError("refused", `${program} isn't a file MOSS's build staged, so it doesn't run`);
   if (!staged.digests.has(at)) throw notStaged();

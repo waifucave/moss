@@ -19,8 +19,9 @@ export interface ServerEntry {
 /** The folder the release unpacks the server into, from the plugin's top folder. */
 export const SERVER_FOLDER = "server";
 
-// A program's name carries its extension, and a manifest names one program for a server: Windows has a server of its own.
-const entry = (platform: MossPlatform, node: string): ServerEntry => ({ platform, name: platform === "windows-x64" ? "editor-windows" : "editor", program: `staged:${SERVER_FOLDER}/${node}`, node });
+// The program is named without an extension on every system (`staged:server/node`: on Windows the engine takes the `node.exe` the build staged
+// under that name), so one server entry serves them all.
+const entry = (platform: MossPlatform, node: string): ServerEntry => ({ platform, name: "editor", program: `staged:${SERVER_FOLDER}/node`, node });
 
 /** One entry for each system the editor is built for. */
 export const SERVER_ENTRIES: readonly ServerEntry[] = [

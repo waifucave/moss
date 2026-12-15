@@ -11,7 +11,7 @@ Unsaved text and the editor's own settings, keybindings, snippets and layout are
 - The editor is a small web server that runs on this computer, as you. The release stages the build for each system
   (macOS on Apple silicon, Linux on x64 and arm64, Windows on x64) into this plugin's `server/` folder (`moss.build.json`; the
   folder is not in git), and the plugin declares its node as a file the build staged (`host.outside.servers`:
-  `staged:server/node`, `staged:server/node.exe` on Windows). The engine checks every file of that folder against the digests the
+  `staged:server/node`: on Windows the engine takes the `node.exe` the build staged under that name). The engine checks every file of that folder against the digests the
   release measured, once per engine run, and runs it with that folder as its working directory. The folder belongs to the signed
   app: the server writes nothing there. A Mac with an Intel chip has no build. On macOS the node is signed with allow-jit and
   allow-unsigned-executable-memory, which V8 needs to compile and run JavaScript.
@@ -43,7 +43,7 @@ This plugin's own code is Apache-2.0 (the repository's LICENSE).
 
 | File | What it is |
 |---|---|
-| `moss.json` | The manifest: the panel and its two servers (`editor`, and `editor-windows` for `node.exe`). |
+| `moss.json` | The manifest: the panel and its one server (`editor`). |
 | `moss.build.json` | What the release stages: each system's pinned server archive, into `server/`. |
 | `host/index.ts` | The host half: opens the server, answers the page to frame, counts the panels. |
 | `host/idle.ts` | The 15-minute stop (leases and a clock the tests replace). |
