@@ -3,8 +3,9 @@
 // (`when.session`). The host half starts the server , shares it between panels and
 // stops it 15 minutes after the last one closed; this half asks it for the page, says it is still open, and shows a Reload
 // bar when the engine started the server again.
-import { usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState } from "react";
+import { lookOf } from "../shared/look";
 import { BEAT_MS, elsewhereLine, RESTARTED_EVENT, type OpenAnswer } from "../shared/protocol";
 
 export interface EditorPanelProps { session?: string }
@@ -21,6 +22,11 @@ const centered = { position: "absolute", inset: 0, display: "grid", placeItems: 
 
 export function EditorPanel({ props }: { props: EditorPanelProps }) {
   const api = usePluginApi();
+  const tokens = useTokens();
+  const look = useRef(lookOf(tokens));
+  look.current = lookOf(tokens);
+  /** The look the host half last got (with the open, or after a change). */
+  const lookGiven = useRef<string | undefined>(undefined);
   const lease = useRef(newLease());
   /** What the panel opened with (the session's computer and folder), and the page it frames now. */
   const opened = useRef<{ computer?: string; root?: string }>({});
@@ -42,7 +48,9 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
           ...(session?.computer !== undefined ? { computer: session.computer } : {}),
           ...(session?.root !== undefined ? { root: session.root } : {}),
         };
-        const answer = await api.host.call<OpenAnswer>("open", { lease: lease.current, ...opened.current }, { timeoutMs: OPEN_TIMEOUT_MS });
+        // The look goes with the open, so the workbench's first frame is MOSS's.
+        const answer = await api.host.call<OpenAnswer>("open", { lease: lease.current, ...opened.current, look: look.current.settings }, { timeoutMs: OPEN_TIMEOUT_MS });
+        lookGiven.current = JSON.stringify(look.current.settings);
         if (live) {
           framed.current = answer.kind === "ready" ? answer.src : undefined;
           setView(answer);
@@ -72,6 +80,14 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
     }, BEAT_MS);
     return () => clearInterval(t);
   }, [view.kind, api]);
+
+  // MOSS's look changed (light or dark, a theme, the accent): the running workbench reads the new settings live.
+  const looked = JSON.stringify(look.current.settings);
+  useEffect(() => {
+    if (view.kind !== "ready" || lookGiven.current === looked) return;
+    lookGiven.current = looked;
+    void api.host.call("look", { settings: look.current.settings }).catch(() => undefined);
+  }, [api, looked, view.kind]);
 
   // Closed.
   useEffect(() => {

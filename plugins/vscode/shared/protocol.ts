@@ -28,6 +28,8 @@ export interface OpenArgs {
   /** The session's computer and its folder as the tree names it (`home/<computer>/…`). */
   computer?: string;
   root?: string;
+  /** The editor's settings in MOSS's look (`shared/look.ts`), kept as the server's machine settings before it is served. */
+  look?: Record<string, unknown>;
 }
 
 /** The line a session on another computer shows in place of a frame. */

@@ -1,0 +1,158 @@
+// How MOSS Editor looks like MOSS: the live layer tokens (the same ones MOSS's own panels are drawn with, light or dark) turned
+// into the editor's colour customizations and a few product settings. Pure. The host half writes the result as the server's
+// MACHINE settings (`<data>/server/data/Machine/settings.json`), which the person's own settings override, and the workbench
+// reads live; nothing of it needs a new build of the editor. Neutral colours only (no blue), MOSS's own focus ring and fonts.
+/** The layer's tokens by name (`useTokens()`): strings and numbers. */
+export type Tokens = Readonly<Record<string, string | number>>;
+
+/** What the host half writes: the scheme the tokens are for and the settings object. */
+export interface Look { scheme: "dark" | "light"; settings: Record<string, unknown> }
+
+const HEX = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+const hex = (tokens: Tokens, name: string): string | undefined => {
+  const v = tokens[name];
+  return typeof v === "string" && HEX.test(v.trim()) ? v.trim() : undefined;
+};
+
+/** Dark or light, from how bright the canvas is (a canvas the tokens don't give is light). */
+export function schemeOf(tokens: Tokens): "dark" | "light" {
+  const c = hex(tokens, "color.canvas")?.slice(1);
+  if (c === undefined) return "light";
+  const full = c.length <= 4 ? [...c.slice(0, 3)].map((ch) => ch + ch).join("") : c.slice(0, 6);
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16));
+  return 0.299 * r! + 0.587 * g! + 0.114 * b! < 128 ? "dark" : "light";
+}
+
+/** The editor's colour keys and the MOSS token each is drawn from. */
+export const COLOR_KEYS: Readonly<Record<string, string>> = {
+  "editor.background": "color.surface",
+  "editor.foreground": "color.text",
+  "editorCursor.foreground": "color.text",
+  "editor.lineHighlightBackground": "color.hover",
+  "editor.selectionBackground": "color.selected",
+  "editorLineNumber.foreground": "color.text.muted",
+  "editorLineNumber.activeForeground": "color.text",
+  "editorIndentGuide.background1": "color.hairline",
+  "editorWidget.background": "color.float",
+  "editorWidget.border": "color.hairline.raised",
+  "editorGroupHeader.tabsBackground": "color.canvas",
+  "editorGroup.border": "color.hairline",
+  "tab.activeBackground": "color.surface",
+  "tab.inactiveBackground": "color.canvas",
+  "tab.activeForeground": "color.text",
+  "tab.inactiveForeground": "color.text.muted",
+  "tab.border": "color.hairline",
+  "tab.activeBorderTop": "color.accent.fill",
+  "sideBar.background": "color.canvas",
+  "sideBar.foreground": "color.text.secondary",
+  "sideBar.border": "color.hairline",
+  "sideBarSectionHeader.background": "color.canvas",
+  "sideBarTitle.foreground": "color.text.muted",
+  "activityBar.background": "color.canvas",
+  "activityBar.foreground": "color.text",
+  "activityBar.inactiveForeground": "color.text.muted",
+  "activityBar.border": "color.hairline",
+  "activityBar.activeBorder": "color.accent.fill",
+  "activityBarBadge.background": "color.accent.fill",
+  "activityBarBadge.foreground": "color.accent.contrast",
+  "titleBar.activeBackground": "color.canvas",
+  "titleBar.activeForeground": "color.text.secondary",
+  "titleBar.inactiveBackground": "color.canvas",
+  "titleBar.border": "color.hairline",
+  "statusBar.background": "color.canvas",
+  "statusBar.foreground": "color.text.muted",
+  "statusBar.border": "color.hairline",
+  "statusBar.noFolderBackground": "color.canvas",
+  "panel.background": "color.surface",
+  "panel.border": "color.hairline",
+  "panelTitle.activeForeground": "color.text",
+  "panelTitle.inactiveForeground": "color.text.muted",
+  "panelTitle.activeBorder": "color.accent.fill",
+  "terminal.background": "color.surface",
+  "terminal.foreground": "color.text",
+  "list.hoverBackground": "color.hover",
+  "list.activeSelectionBackground": "color.selected",
+  "list.activeSelectionForeground": "color.text",
+  "list.inactiveSelectionBackground": "color.selected",
+  "list.inactiveSelectionForeground": "color.text",
+  "list.focusOutline": "color.focus",
+  "focusBorder": "color.focus",
+  "button.background": "color.accent.fill",
+  "button.foreground": "color.accent.contrast",
+  "button.secondaryBackground": "color.control",
+  "button.secondaryForeground": "color.text",
+  "input.background": "color.control",
+  "input.foreground": "color.text",
+  "input.border": "color.hairline.raised",
+  "input.placeholderForeground": "color.text.placeholder",
+  "dropdown.background": "color.float",
+  "dropdown.foreground": "color.text",
+  "dropdown.border": "color.hairline.raised",
+  "menu.background": "color.float",
+  "menu.foreground": "color.text",
+  "menu.selectionBackground": "color.selected",
+  "menu.selectionForeground": "color.text",
+  "menu.border": "color.hairline.raised",
+  "quickInput.background": "color.float",
+  "quickInput.foreground": "color.text",
+  "quickInputList.focusBackground": "color.selected",
+  "quickInputList.focusForeground": "color.text",
+  "textLink.foreground": "color.text",
+  "textLink.activeForeground": "color.text.secondary",
+  "progressBar.background": "color.accent.fill",
+  "badge.background": "color.accent.fill",
+  "badge.foreground": "color.accent.contrast",
+  "scrollbarSlider.background": "color.hover",
+  "scrollbarSlider.hoverBackground": "color.selected",
+  "scrollbarSlider.activeBackground": "color.selected",
+  "widget.border": "color.hairline.raised",
+  "notifications.background": "color.float",
+  "notifications.foreground": "color.text",
+  "notifications.border": "color.hairline.raised",
+  "descriptionForeground": "color.text.muted",
+  "errorForeground": "color.danger",
+  "gitDecoration.addedResourceForeground": "color.diff.added",
+  "gitDecoration.deletedResourceForeground": "color.diff.removed",
+  "gitDecoration.modifiedResourceForeground": "color.attention.text",
+  "diffEditor.insertedLineBackground": "color.diff.added",
+  "diffEditor.removedLineBackground": "color.diff.removed",
+};
+
+const font = (tokens: Tokens, name: string): string | undefined => {
+  const v = tokens[name];
+  return typeof v === "string" && v.length < 300 && !/[;{}<>]/.test(v) ? v : undefined;
+};
+
+/** The editor's look for these tokens. A token that is missing or isn't a hex colour leaves its key out (the theme's own stays). */
+export function lookOf(tokens: Tokens): Look {
+  const scheme = schemeOf(tokens);
+  const colors: Record<string, string> = {};
+  for (const [key, token] of Object.entries(COLOR_KEYS)) {
+    const v = hex(tokens, token);
+    if (v !== undefined) colors[key] = key.startsWith("diffEditor.") ? `${v.slice(0, 7)}22` : v;
+  }
+  const mono = font(tokens, "font.mono");
+  const settings: Record<string, unknown> = {
+    // The scheme's own built-in theme, with MOSS's colours over it; MOSS's light or dark decides it, never the browser's.
+    "workbench.colorTheme": scheme === "dark" ? "Default Dark Modern" : "Default Light Modern",
+    "window.autoDetectColorScheme": false,
+    "workbench.colorCustomizations": colors,
+    // The editor's own welcome, tips, title bar controls and menu are not MOSS's: the panel is a part of MOSS's window.
+    "workbench.startupEditor": "none",
+    "workbench.tips.enabled": false,
+    "workbench.layoutControl.enabled": false,
+    "window.commandCenter": false,
+    "window.menuBarVisibility": "hidden",
+    "telemetry.telemetryLevel": "off",
+    "update.mode": "none",
+    "editor.minimap.enabled": false,
+    "workbench.activityBar.iconClickBehavior": "toggle",
+  };
+  if (mono !== undefined) settings["editor.fontFamily"] = mono;
+  if (mono !== undefined) settings["terminal.integrated.fontFamily"] = mono;
+  return { scheme, settings };
+}
+
+/** The file the host half writes, inside the server's data folder (`--server-data-dir`): the MACHINE settings, under which the
+ *  person's own settings still win. */
+export const MACHINE_SETTINGS = ["data", "Machine", "settings.json"] as const;

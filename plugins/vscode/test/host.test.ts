@@ -226,3 +226,27 @@ describe("the lease and the stop", () => {
     expect((await host.beat(null)).kind).toBe("failed");
   });
 });
+
+describe("the editor's look", () => {
+  test("a panel's open writes the look as the server's machine settings in the plugin's data folder, once; a later call with the same look writes nothing", async () => {
+    const { mkdtempSync, readFileSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const data = mkdtempSync(join(tmpdir(), "moss-editor-look-"));
+    try {
+      const t = setup({ data });
+      const settings = { "workbench.colorTheme": "Default Light Modern", "workbench.colorCustomizations": { "editor.background": "#FFFFFF" } };
+      expect((await t.host.open({ lease: "p1", computer: "Mac", root: "home/Mac/proj", look: settings })).kind).toBe("ready");
+      const file = join(data, "server", "data", "Machine", "settings.json");
+      expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(settings);
+      expect(t.host.look({ settings })).toEqual({ written: false });
+      const dark = { ...settings, "workbench.colorTheme": "Default Dark Modern" };
+      expect(t.host.look({ settings: dark })).toEqual({ written: true });
+      expect(JSON.parse(readFileSync(file, "utf8"))["workbench.colorTheme"]).toBe("Default Dark Modern");
+      // A look that isn't an object is ignored.
+      expect(t.host.look({ settings: "no" })).toEqual({ written: false });
+    } finally {
+      rmSync(data, { recursive: true, force: true });
+    }
+  });
+});
