@@ -349,16 +349,21 @@ describe("pairing links: the files a phone's Camera needs", () => {
     expect(appleAppSiteAssociation(base)).toEqual(aasa);
   }, 60_000);
 
-  test("the Android file is JSON that names both packages with their certificate fingerprints", async () => {
+  test("the Android file names both packages with their certificate fingerprints once one is known, and nothing before", async () => {
     const r = await build("unreleased", { state: "unreleased" });
-    const links = JSON.parse(readFileSync(join(r.out, ".well-known", "assetlinks.json"), "utf8"));
+    // No fingerprint known yet: the file is an empty list, so Android opens the /pair/ page and nothing false is claimed.
+    expect(base.phones.androidSha256).toEqual([]);
+    expect(JSON.parse(readFileSync(join(r.out, ".well-known", "assetlinks.json"), "utf8"))).toEqual([]);
+    const known = await buildSite({ out: join(root, "known"), config: filled });
+    const links = JSON.parse(readFileSync(join(known.out, ".well-known", "assetlinks.json"), "utf8"));
     expect(links.map((l: { target: { package_name: string } }) => l.target.package_name)).toEqual(["com.waifucave.moss.android", "com.waifucave.moss.code.android"]);
     for (const l of links) {
       expect(l.relation).toEqual(["delegate_permission/common.handle_all_urls"]);
       expect(l.target.namespace).toBe("android_app");
-      expect(l.target.sha256_cert_fingerprints).toEqual(base.phones.androidSha256);
+      expect(l.target.sha256_cert_fingerprints).toEqual([REAL]);
     }
-    expect(assetLinks(filled)).toEqual(links.map((l: { target: object }) => ({ ...l, target: { ...l.target, sha256_cert_fingerprints: [REAL] } })));
+    expect(assetLinks(filled)).toEqual(links);
+    expect(checkSite(known.out).problems).toEqual([]);
   }, 60_000);
 
   test("the QR the computers show points at this site, at each app's own path (the computer's and the site's lists agree)", () => {
@@ -431,21 +436,34 @@ describe("pairing links: the files a phone's Camera needs", () => {
     expect(pairingProblems(dir).join("\n")).toContain("no-store");
   }, 60_000);
 
-  test("a released build is refused while a placeholder is left, and passes with the real values", async () => {
-    expect(placeholdersIn(base).length).toBeGreaterThan(0);
-    const released = await build("released", { state: "released" });
-    const left = placeholderProblems(released.out);
-    expect(left.join("\n")).toContain("REPLACE_WITH_ANDROID_SIGNING_SHA256");
-    const filledBuild = await buildSite({ out: join(root, "filled"), config: withSwitches(filled, { state: "released" }) });
+  test("a value that isn't real never ships: a placeholder is left out of the files, and the check fails if one is in a file", async () => {
+    const stand = { ...base, phones: { appleTeamId: "REPLACE_WITH_APPLE_TEAM_ID", androidSha256: ["REPLACE_WITH_ANDROID_SIGNING_SHA256"] } };
+    expect(configProblem(stand)).toBeUndefined();
+    expect(placeholdersIn(stand).length).toBe(2);
+    // Both files name no app; a released build passes, and the Camera opens the /pair/ page on each phone.
+    const released = await buildSite({ out: join(root, "stand"), config: withSwitches(stand, { state: "released" }) });
+    expect(JSON.parse(readFileSync(join(released.out, ".well-known", "apple-app-site-association"), "utf8"))).toEqual({ applinks: { details: [] } });
+    expect(JSON.parse(readFileSync(join(released.out, ".well-known", "assetlinks.json"), "utf8"))).toEqual([]);
+    expect(placeholderProblems(released.out)).toEqual([]);
+    expect(checkSite(released.out).problems).toEqual([]);
+    // And a placeholder written into either file is caught.
+    const aasa = join(released.out, ".well-known", "apple-app-site-association");
+    const original = readFileSync(aasa, "utf8");
+    writeFileSync(aasa, original.replace("[]", '[{"appIDs":["REPLACE_WITH_APPLE_TEAM_ID.com.waifucave.moss.ios"]}]'));
+    expect(placeholderProblems(released.out).join("\n")).toContain("REPLACE_WITH_APPLE_TEAM_ID");
+    expect(checkSite(released.out).problems.join("\n")).toContain("a placeholder must never ship");
+    writeFileSync(aasa, original);
+    // With real values both files name both apps.
+    const real = await buildSite({ out: join(root, "filled"), config: withSwitches(filled, { state: "released" }) });
     expect(placeholdersIn(filled)).toEqual([]);
-    expect(placeholderProblems(filledBuild.out)).toEqual([]);
-    expect(checkSite(filledBuild.out).problems).toEqual([]);
+    expect(placeholderProblems(real.out)).toEqual([]);
+    expect(checkSite(real.out).problems).toEqual([]);
   }, 60_000);
 
   test("site.json's phones: a team id that isn't ten characters or a fingerprint that isn't 32 bytes is named", () => {
     expect(configProblem({ ...base, phones: { ...base.phones, appleTeamId: "abc" } })).toContain("phones.appleTeamId");
     expect(configProblem({ ...base, phones: { ...base.phones, androidSha256: ["AB:CD"] } })).toContain("phones.androidSha256");
-    expect(configProblem({ ...base, phones: { ...base.phones, androidSha256: [] } })).toContain("phones.androidSha256");
+    expect(configProblem({ ...base, phones: { ...base.phones, androidSha256: [] } })).toBeUndefined();
     expect(configProblem(filled)).toBeUndefined();
   });
 });

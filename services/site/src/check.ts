@@ -15,10 +15,10 @@
 //   * the size of each page with what it loads, against a budget;
 //   * the pairing links' files (pairing.ts): the two /.well-known/ files are JSON that names each phone app with its own
 //     path only, `_headers` serves them as application/json, and the two /pair/ pages have no script;
-//   * with --release (or when site.json says "released"): that no placeholder is left in them (`placeholderProblems`).
+//   * that no REPLACE_WITH_ placeholder ships in them (`placeholderProblems`): a value that isn't known is left out, never written.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, posix, relative, sep } from "node:path";
-import { isPlaceholder, readConfig } from "./config";
+import { isPlaceholder } from "./config";
 import { AASA_PATH, ASSETLINKS_PATH, PHONE_APPS, pairPath } from "./pairing";
 
 export interface CheckResult {
@@ -110,8 +110,9 @@ export function pairingProblems(dist: string): string[] {
   if (aasa === undefined || aasa === null) problems.push(`${AASA_PATH} is ${aasa === null ? "not valid JSON" : "missing"}`);
   else {
     const details = aasa.applinks?.details ?? [];
-    if (details.length !== PHONE_APPS.length) problems.push(`${AASA_PATH}: ${details.length} apps, ${PHONE_APPS.length} expected`);
-    for (const app of PHONE_APPS) {
+    // Nothing named while the Apple team is not known (the Camera then opens the page); otherwise both apps, each on its own path.
+    if (details.length !== 0 && details.length !== PHONE_APPS.length) problems.push(`${AASA_PATH}: ${details.length} apps, ${PHONE_APPS.length} expected`);
+    for (const app of details.length === 0 ? [] : PHONE_APPS) {
       const d = details.find((x) => (x.appIDs ?? []).some((id) => id.endsWith(`.${app.ios}`)));
       if (d === undefined) { problems.push(`${AASA_PATH}: no entry for ${app.ios}`); continue; }
       const paths = (d.components ?? []).map((c) => c["/"]).sort();
@@ -122,8 +123,8 @@ export function pairingProblems(dist: string): string[] {
   const links = readJson(dist, ASSETLINKS_PATH) as { target?: { package_name?: string; sha256_cert_fingerprints?: string[] } }[] | null | undefined;
   if (links === undefined || links === null || !Array.isArray(links)) problems.push(`${ASSETLINKS_PATH} is ${links === undefined ? "missing" : "not a JSON list"}`);
   else {
-    if (links.length !== PHONE_APPS.length) problems.push(`${ASSETLINKS_PATH}: ${links.length} apps, ${PHONE_APPS.length} expected`);
-    for (const app of PHONE_APPS) {
+    if (links.length !== 0 && links.length !== PHONE_APPS.length) problems.push(`${ASSETLINKS_PATH}: ${links.length} apps, ${PHONE_APPS.length} expected`);
+    for (const app of links.length === 0 ? [] : PHONE_APPS) {
       const l = links.find((x) => x.target?.package_name === app.android);
       if (l === undefined) problems.push(`${ASSETLINKS_PATH}: no entry for ${app.android}`);
       else if ((l.target?.sha256_cert_fingerprints ?? []).length === 0) problems.push(`${ASSETLINKS_PATH}: ${app.android} has no fingerprint`);
@@ -145,15 +146,15 @@ export function pairingProblems(dist: string): string[] {
   return problems;
 }
 
-/** For a released build: the values in the pairing files that are still a placeholder for the owner's own (the Apple team,
- *  the Android signing certificate's fingerprint). A phone that can't verify the site's files won't open pairing links. */
+/** A placeholder for the owner's own value (the Apple team, the Android signing certificate's fingerprint) that would ship in
+ *  the pairing files. None is written: a value that isn't known is left out, and the phone opens the page instead of the app. */
 export function placeholderProblems(dist: string): string[] {
   const problems: string[] = [];
   for (const p of [AASA_PATH, ASSETLINKS_PATH]) {
     const file = join(dist, ...p.split("/").filter(Boolean));
     if (!existsSync(file)) continue;
     const left = [...new Set([...readFileSync(file, "utf8").matchAll(/REPLACE_WITH_[A-Z0-9_]+/g)].map((m) => m[0]))].filter(isPlaceholder);
-    for (const v of left) problems.push(`${p} still holds ${v}: put the real value in site.json's phones before a release`);
+    for (const v of left) problems.push(`${p} still holds ${v}: a placeholder must never ship: leave the value out`);
   }
   return problems;
 }
@@ -252,17 +253,15 @@ export function checkSite(dist: string): CheckResult {
     }
   }
   for (const want of ["index.html", "404.html", "favicon.svg", join("docs", "index.html")]) if (!existsSync(join(dist, want))) problems.push(`${want} is missing`);
-  problems.push(...pairingProblems(dist));
+  problems.push(...pairingProblems(dist), ...placeholderProblems(dist));
 
   return { problems, loads, outbound: [...outbound].sort(), weight };
 }
 
 if (import.meta.main) {
   const dist = process.argv[2];
-  if (dist === undefined) throw new Error("usage: bun src/check.ts <dist> [--release]");
+  if (dist === undefined) throw new Error("usage: bun src/check.ts <dist>");
   const r = checkSite(dist);
-  // A released build must carry no placeholder: the state is site.json's, unless --release asks for the stricter check.
-  if (process.argv.includes("--release") || readConfig().release.state === "released") r.problems.push(...placeholderProblems(dist));
   const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`;
   for (const [page, w] of Object.entries(r.weight)) console.log(`${page}  html ${kb(w.html)}  css ${kb(w.css)}  js ${kb(w.js)}  pictures ${kb(w.images)}`);
   console.log(`\nlinks out (followed by a person, never loaded): ${r.outbound.length}`);

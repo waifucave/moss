@@ -34,6 +34,8 @@ export const ASSETLINKS_PATH = "/.well-known/assetlinks.json";
  *  fragment is matched on, so the code in the fragment never matters to it. */
 export function appleAppSiteAssociation(config: SiteConfig): unknown {
   const team = config.phones.appleTeamId;
+  // A team id that isn't real never ships: with none, the file names no app, and the Camera opens the /pair/ page instead.
+  if (isPlaceholder(team)) return { applinks: { details: [] } };
   return {
     applinks: {
       details: PHONE_APPS.map((a) => ({
@@ -46,13 +48,16 @@ export function appleAppSiteAssociation(config: SiteConfig): unknown {
 
 /** The Android file: each package with the fingerprint(s) of the certificate that signs it. */
 export function assetLinks(config: SiteConfig): unknown {
+  const prints = config.phones.androidSha256.filter((f) => !isPlaceholder(f));
+  // With no certificate fingerprint known, the file names no app (a list with nothing in it), and the Camera opens the /pair/ page.
+  if (prints.length === 0) return [];
   return PHONE_APPS.map((a) => ({
     relation: ["delegate_permission/common.handle_all_urls"],
-    target: { namespace: "android_app", package_name: a.android, sha256_cert_fingerprints: [...config.phones.androidSha256] },
+    target: { namespace: "android_app", package_name: a.android, sha256_cert_fingerprints: prints },
   }));
 }
 
-/** The values still standing in for the owner's own (the Apple team, the Android certificate). */
+/** The values still standing in for the owner's own (the Apple team, the Android certificate): they are left out of the files. */
 export function placeholdersIn(config: SiteConfig): string[] {
   return [config.phones.appleTeamId, ...config.phones.androidSha256].filter(isPlaceholder);
 }

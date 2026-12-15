@@ -45,7 +45,7 @@ export function configProblem(value: unknown): string | undefined {
   const ph = v.phones;
   if (ph === undefined || typeof ph !== "object" || ph === null) return "site.json has no phones";
   if (typeof ph.appleTeamId !== "string" || !(/^[A-Z0-9]{10}$/.test(ph.appleTeamId) || isPlaceholder(ph.appleTeamId))) return `phones.appleTeamId ${JSON.stringify(ph.appleTeamId)} is not an Apple team id (ten letters and digits)`;
-  if (!Array.isArray(ph.androidSha256) || ph.androidSha256.length === 0) return "phones.androidSha256 is a list of at least one fingerprint";
+  if (!Array.isArray(ph.androidSha256)) return "phones.androidSha256 is a list of fingerprints (empty while none is known)";
   for (const f of ph.androidSha256) if (typeof f !== "string" || !(/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(f) || isPlaceholder(f))) return `phones.androidSha256 holds ${JSON.stringify(f)}, which is not 32 colon-separated hex bytes`;
   return undefined;
 }

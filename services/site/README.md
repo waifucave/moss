@@ -44,8 +44,9 @@ app isn't there ([`src/pairing.ts`](src/pairing.ts); the built files are in `dis
 * `/.well-known/apple-app-site-association` (iPhone) and `/.well-known/assetlinks.json` (Android), made from `site.json`'s
   `phones` (the Apple team id and the Android signing certificate's SHA-256). `_headers` serves both as `application/json`.
 * `/pair/moss/` and `/pair/code/`: a page with no script, for a phone that opened the link without the app.
-* `bun run check` fails a build whose `site.json` says `"released"` while a `REPLACE_WITH_...` placeholder is left in `phones`
-  (nothing signs the Android apps for release yet, so the fingerprint is one), or `bun src/check.ts dist --release` on any build.
+* A value that isn't known is left out, never written: with no Apple team id (a `REPLACE_WITH_` placeholder) the Apple file names no
+  app, and with no Android fingerprint (`phones.androidSha256` is empty until a release key exists) `assetlinks.json` is `[]`. The
+  phone's Camera then opens the `/pair/` page. `bun run check` fails if a `REPLACE_WITH_` string is in either file.
 * After a deploy: `curl -sI https://moss.waifucave.com/.well-known/apple-app-site-association` must answer 200 with
   `content-type: application/json` (the same for `assetlinks.json`): Cloudflare serves a file with no extension as it is told.
 
