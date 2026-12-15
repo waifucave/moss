@@ -86,3 +86,11 @@ export function panelUrl(server: string, token: string, folder?: string): string
   if (folder !== undefined) q.push(`folder=${encodeURIComponent(folderParam(folder))}`);
   return `${base}?${q.join("&")}`;
 }
+
+/** The page the frame shows once the server has sent its token cookie: the same address with no token and no redirect (a token in the
+ *  address makes the server send the person on to this one, which the app's frames cannot follow; the cookie does the rest, and the
+ *  server still answers nothing without it). */
+export function pageUrl(server: string, folder?: string): string {
+  const base = server.endsWith("/") ? server : `${server}/`;
+  return folder === undefined ? base : `${base}?folder=${encodeURIComponent(folderParam(folder))}`;
+}

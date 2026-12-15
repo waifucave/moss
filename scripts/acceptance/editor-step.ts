@@ -14,7 +14,7 @@ import { dirname, join } from "node:path";
 import { closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
 
-export const EDITOR_OPEN_STEP = "editor: MOSS Editor opens in the coding session's panel with no fetch (the plugin has no download, its server is a file MOSS ships): the panel's frame is on the server, which answers the page's address with the session's folder and its token cookie; the cold and the warm open times are printed";
+export const EDITOR_OPEN_STEP = "editor: MOSS Editor opens in the coding session's panel with no fetch (the plugin has no download, its server is a file MOSS ships): the panel's frame is on the server's page for the session's folder, with no token in its address; the cold and the warm open times are printed";
 export const EDITOR_EDIT_STEP = "editor: the editor's workbench is drawn in the panel, a file of the session's folder is opened in it, edited and saved, and the new text is on disk";
 export const EDITOR_FOLDER_STEP = "editor: after the open, the edit and the panel's close, the editor server's own folder in MOSS's build holds the same files: the same names, sizes and SHA-256 as before it was opened";
 export const EDITOR_STEPS = [EDITOR_OPEN_STEP, EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP] as const;
@@ -265,12 +265,9 @@ async function openFrame(ctx: ExampleCtx): Promise<{ ms: number; src: string; an
   if (!(await inTreeHas(ctx, VIEW))) await openOwnPanel(ctx.cdp, TITLE, 60_000);
   const src = await until("the panel's frame on the editor's server", OPEN_LIMIT_MS, () => frameSrc(ctx));
   const ms = Date.now() - t0;
-  // Asked from the run, not through the app: the server answers its address, with the token, by sending the person to the folder and setting the token's cookie.
-  const r = await fetch(src, { redirect: "manual" });
-  const where = r.headers.get("location") ?? "";
-  const cookie = (r.headers.get("set-cookie") ?? "").startsWith("vscode-tkn=");
-  const answer = `${r.status} location=${where.replace(/^\/\?folder=.*(alpha-files-work).*$/, "/?folder=…/$1")} token_cookie=${cookie}`;
-  if (!((r.status === 302 && where.includes("folder=") && cookie) || r.status === 200)) fail(`the editor's server answered its page's address with ${r.status} (location ${where.slice(0, 120)}; the token cookie ${cookie ? "set" : "missing"})`);
+  // The frame shows the page with no token in its address (the token was sent first, out of sight, and the server's cookie carries it).
+  if (!/^http:\/\/127\.0\.0\.1:\d+\//.test(src) || /tkn=/.test(src)) fail(`the panel's frame is on ${src.replace(/[?#].*$/, "")} with${/tkn=/.test(src) ? "" : "out"} a token in its address, not on the loopback page with no token`);
+  const answer = `framed ${src.replace(/^http:\/\/127\.0\.0\.1:\d+/, "").replace(/folder=[^&]*/, "folder=…")}`;
   return { ms, src, answer };
 }
 
@@ -292,13 +289,13 @@ export async function editorOpenStep(ctx: ExampleCtx): Promise<string> {
     await toCodingSession(ctx.cdp, code, (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms));
 
     const cold = await openFrame(ctx);
-    out(`cold_open_ms=${cold.ms} (press to the frame on the server) server_answer=${cold.answer}`);
+    out(`cold_open_ms=${cold.ms} (press to the frame on the server) ${cold.answer}`);
     // Warm: the panel closed and opened again while the server runs.
     await closeOwnPanel(ctx.cdp, TITLE, 30_000);
     await until("the panel closed", 20_000, async () => ((await inTreeHas(ctx, VIEW)) ? undefined : true));
     const warm = await openFrame(ctx);
     out(`warm_open_ms=${warm.ms} (press to the frame on the server)`);
-    return `editor ${osName()}: MOSS Editor opened with no fetch: the panel's frame was on the server in ${cold.ms} ms cold and ${warm.ms} ms warm, and the server answered its page's address (${cold.answer})`;
+    return `editor ${osName()}: MOSS Editor opened with no fetch: the panel's frame was on the server in ${cold.ms} ms cold and ${warm.ms} ms warm, and ${cold.answer}`;
   } catch (e) {
     run.failed = "open";
     throw e;

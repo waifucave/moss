@@ -13,8 +13,9 @@ export const LEASE_MS = 3 * BEAT_MS;
 
 /** What the host half answers a panel's `open`. */
 export type OpenAnswer =
-  /** The page to frame: the server's address with the connection token and the session's folder. */
-  | { kind: "ready"; src: string; server: string }
+  /** `src`: the server's address with the connection token and the session's folder, which the server answers by setting its token cookie and sending
+   *  the person on; `page`: where it sends them, the page to frame once that cookie is set (the app's frames can't follow the redirect). */
+  | { kind: "ready"; src: string; page: string; server: string }
   /** The session is on another computer: its panel shows a line, never a frame. */
   | { kind: "elsewhere"; computer: string }
   /** No editor server is built for this computer's system. */

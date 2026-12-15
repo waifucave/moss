@@ -65,7 +65,7 @@ describe("a panel opens", () => {
       "--accept-server-license-terms", "--telemetry-level", "off", "--server-data-dir", "/Users/me/.moss/plugin-data/vscode/server",
     ]);
     expect(served[0]!.opts).toMatchObject({ env: { MOSS_EDITOR_FRAMED: "1" }, name: "editor" });
-    expect(answer).toEqual({ kind: "ready", server: "http://127.0.0.1:43111", src: "http://127.0.0.1:43111/?tkn=tok%2Fen%2B1&folder=%2FUsers%2Fme%2Fproj%2Fmy%20app" });
+    expect(answer).toEqual({ kind: "ready", server: "http://127.0.0.1:43111", src: "http://127.0.0.1:43111/?tkn=tok%2Fen%2B1&folder=%2FUsers%2Fme%2Fproj%2Fmy%20app", page: "http://127.0.0.1:43111/?folder=%2FUsers%2Fme%2Fproj%2Fmy%20app" });
   });
 
   test("on Windows the data folder is a Windows path and the server's data folder is joined to it with backslashes", async () => {
@@ -124,7 +124,7 @@ describe("a panel opens", () => {
 
   test("a session with no known folder opens the editor with none, and a call with no name for the panel is refused", async () => {
     const { host } = setup();
-    expect(await host.open({ lease: "p1" })).toEqual({ kind: "ready", server: "http://127.0.0.1:43111", src: "http://127.0.0.1:43111/?tkn=tok%2Fen%2B1" });
+    expect(await host.open({ lease: "p1" })).toEqual({ kind: "ready", server: "http://127.0.0.1:43111", src: "http://127.0.0.1:43111/?tkn=tok%2Fen%2B1", page: "http://127.0.0.1:43111/" });
     expect((await host.open({})).kind).toBe("failed");
     expect((await host.open(undefined)).kind).toBe("failed");
   });

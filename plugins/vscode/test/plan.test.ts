@@ -1,7 +1,7 @@
 // What this computer runs and how: the server entry for each system, the arguments and environment it is given, the
 // session's folder on this computer's disk and the address the panel frames. Pure functions; nothing starts.
 import { describe, expect, test } from "bun:test";
-import { nativeFolder, panelUrl, SERVE_ENV, serveArgs, SERVER_ENTRIES, serverEntryFor } from "../shared/plan";
+import { nativeFolder, pageUrl, panelUrl, SERVE_ENV, serveArgs, SERVER_ENTRIES, serverEntryFor } from "../shared/plan";
 
 describe("the server entry for this computer's system", () => {
   test("each system the editor is built for picks its own entry; Windows is windows-x64 in MOSS's names and win32 in Node's", () => {
@@ -77,5 +77,14 @@ describe("the page the panel frames", () => {
 
   test("with no folder it opens the editor with none", () => {
     expect(panelUrl("http://127.0.0.1:5000", "t")).toBe("http://127.0.0.1:5000/?tkn=t");
+  });
+});
+
+describe("the page the frame shows once the token cookie is set", () => {
+  test("it is the server's address and the folder, with no token", () => {
+    expect(pageUrl("http://127.0.0.1:41234", "/Users/me/my proj")).toBe("http://127.0.0.1:41234/?folder=%2FUsers%2Fme%2Fmy%20proj");
+    expect(pageUrl("http://127.0.0.1:41234/")).toBe("http://127.0.0.1:41234/");
+    expect(pageUrl("http://127.0.0.1:5000", "C:\\Users\\me\\proj")).toBe("http://127.0.0.1:5000/?folder=%2Fc%3A%2FUsers%2Fme%2Fproj");
+    expect(pageUrl("http://127.0.0.1:5000", "/p")).not.toContain("tkn");
   });
 });

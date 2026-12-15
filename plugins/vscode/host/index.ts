@@ -11,7 +11,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, posix, win32 } from "node:path";
 import { IDLE_STOP_MS, LEASE_MS, type OpenAnswer, type OpenArgs } from "../shared/protocol";
-import { nativeFolder, panelUrl, SERVE_ENV, serveArgs, serverEntryFor, type ServerEntry } from "../shared/plan";
+import { nativeFolder, pageUrl, panelUrl, SERVE_ENV, serveArgs, serverEntryFor, type ServerEntry } from "../shared/plan";
 import { MACHINE_SETTINGS } from "../shared/look";
 import { IdleStop, realIdleClock, type IdleClock } from "./idle";
 
@@ -102,7 +102,7 @@ export class EditorHost {
     try {
       const { url, token } = await this.#api.outside.serve(this.#entry.program, serveArgs(data, this.#world.platform === "win32" ? win32.join : posix.join), { env: SERVE_ENV, name: this.#entry.name });
       const folder = computer === undefined ? undefined : nativeFolder(text(a.root, 4096), computer, this.#world.userHome, this.#world.platform);
-      return { kind: "ready", src: panelUrl(url, token, folder), server: url };
+      return { kind: "ready", src: panelUrl(url, token, folder), page: pageUrl(url, folder), server: url };
     } catch (err) {
       return { kind: "failed", message: err instanceof Error ? err.message : String(err) };
     }
