@@ -52,7 +52,7 @@ describe("which hooks need a timeout", () => {
   });
 
   test("a hook that spawns a process with no timeout is flagged", () => {
-    expect(untimedSlowHooks("beforeAll(() => { child = Bun.spawn(['moss-core']); });")).toHaveLength(1);
+    expect(untimedSlowHooks("beforeAll(() => { child = Bun.spawn(['some-tool']); });")).toHaveLength(1);
   });
 
   test("an in-process build helper in a hook is not flagged", () => {
