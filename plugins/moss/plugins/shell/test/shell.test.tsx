@@ -1033,6 +1033,26 @@ describe("the session tabs in the top bar", () => {
     expect(core.calls.filter((c) => /^session\./.test(c.method))).toEqual([]);
   });
 
+  test("exactly one tab has the selected state: the start page's, a session's, or a page's; a tab that is only hovered is not selected", async () => {
+    const selected = () => document.querySelectorAll(".cl-window__bar .cl-tab[data-selected]").length;
+    await mount({ route: { route: "start", params: {} } });
+    expect(selected()).toBe(1);
+    await press("go code");
+    await press("go older");
+    await press("go agent");
+    expect(selected()).toBe(1);
+    fireEvent.mouseOver(document.querySelector('.cl-tab[data-tab="code-1"]')!);
+    expect(selected()).toBe(1);
+    expect(document.querySelector(".cl-tab[data-selected]")?.getAttribute("data-tab")).toBe("agent-1");
+    await press("go plugins");
+    expect(selected()).toBe(1);
+    expect(document.querySelector(".cl-tab[data-selected]")?.hasAttribute("data-page")).toBe(true);
+    fireEvent.click(document.querySelector(".cl-tab--start")!);
+    await act(() => settle(20));
+    expect(selected()).toBe(1);
+    expect(document.querySelector(".cl-tab--start[data-selected]")).not.toBeNull();
+  });
+
   test("a middle click closes a tab; the start page's tab has no close and a middle click does nothing to it", async () => {
     await mount({ route: { route: "agent", params: { session: "code-1" } } });
     await press("go older");

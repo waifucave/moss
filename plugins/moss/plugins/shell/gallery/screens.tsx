@@ -344,7 +344,7 @@ const MANY_TITLES = [
 ];
 const MANY: SessionView[] = MANY_TITLES.map((title, i): SessionView => ({
   id: `many-${i}`, kind: "coding", computer: "Studio", backend: "Codex", root: "home/Studio/projects/moss", title: title === "Untitled" ? "" : title,
-  status: i % 5 === 2 ? "prompting" : "idle", startedAt: NOW - (i + 2) * 3_600_000, updatedAt: NOW - (i + 1) * 600_000,
+  model: "openai/gpt-6", effort: "high", status: i % 5 === 2 ? "prompting" : "idle", startedAt: NOW - (i + 2) * 3_600_000, updatedAt: NOW - (i + 1) * 600_000,
   ...(i === 4 ? { needsYou: { cards: 1, questions: 0 } } : {}),
 }));
 const tabbed = (tabs: string[], session: string | undefined, transcripts: Record<string, { items: readonly ConversationItem[]; running?: boolean }>, extraSessions?: SessionView[]): ScreenConfig => ({

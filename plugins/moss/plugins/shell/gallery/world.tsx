@@ -168,10 +168,10 @@ export const SESSIONS: SessionView[] = [
   session("task-digest", { kind: "side-thread", parent: "s_alpha", bot: "alpha", title: "Weekly notes digest" }),
   session("agent-lint", { parent: "s_alpha", bot: "alpha", backend: "OpenCode", computer: "Laptop", title: "Fix the lint warnings", status: "prompting", needsYou: { cards: 1, questions: 0 } }),
   session("session-panels", { kind: "coding", backend: "Codex", title: "The panels as plugins", root: ROOT, status: "idle", model: "openai/gpt-6", effort: "high" }),
-  session("session-hub", { kind: "coding", backend: "Codex", title: "Hub migrations on staging", root: ROOT, needsYou: { cards: 1, questions: 0 } }),
-  session("session-docs", { kind: "coding", backend: "Claude Code", title: "README for the plugin index", root: ROOT }),
-  session("session-spread", { kind: "coding", backend: "Codex", computer: "Laptop", title: "Three-card spread layout", root: "home/Laptop/code/tarot-panel" }),
-  session("session-icons", { kind: "coding", backend: "Codex", computer: "Laptop", title: "Card icons at every size", root: "home/Laptop/code/tarot-panel", status: "failed" }),
+  session("session-hub", { kind: "coding", backend: "Codex", title: "Hub migrations on staging", root: ROOT, needsYou: { cards: 1, questions: 0 }, model: "openai/gpt-6", effort: "high" }),
+  session("session-docs", { kind: "coding", backend: "Claude Code", title: "README for the plugin index", root: ROOT, model: "openai/gpt-6", effort: "high" }),
+  session("session-spread", { kind: "coding", backend: "Codex", computer: "Laptop", title: "Three-card spread layout", root: "home/Laptop/code/tarot-panel", model: "openai/gpt-6", effort: "high" }),
+  session("session-icons", { kind: "coding", backend: "Codex", computer: "Laptop", title: "Card icons at every size", root: "home/Laptop/code/tarot-panel", status: "failed", model: "openai/gpt-6", effort: "high" }),
 ];
 
 const COMPUTERS: ComputerView[] = [

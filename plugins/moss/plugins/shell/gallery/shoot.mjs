@@ -119,6 +119,8 @@ for (const theme of ["light", "dark"]) {
   for (const id of ids) {
     const frame = page.locator(`[data-story="${id}"] .g-frame`);
     await frame.scrollIntoViewIfNeeded();
+    // No story is shot with the pointer over something (a tab shaded by hover would read as selected): it rests at the page corner.
+    await page.mouse.move(0, 0);
     if (id.startsWith("screen/")) {
       const card = await checkCard(page, id);
       if (card.has) {
