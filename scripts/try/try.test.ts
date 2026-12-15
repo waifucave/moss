@@ -213,7 +213,7 @@ describe("scripts/try", () => {
     const root = mkdtempSync(join(tmpdir(), "moss-kept-looks-"));
     try {
       const probe = (dir: string) => spawnSync("bash", ["-c", `${fn}\nlooks_kept_twin "$1"`, "_", dir]).status;
-      const empty = join(root, "empty"), other = join(root, "docs"), withCommit = join(root, "c"), withApp = join(root, "a");
+      const empty = join(root, "empty"), other = join(root, "elsewhere"), withCommit = join(root, "c"), withApp = join(root, "a");
       for (const d of [empty, other, withCommit, join(withApp, "MOSS Code.app")]) mkdirSync(d, { recursive: true });
       writeFileSync(join(other, "notes.txt"), "x");
       writeFileSync(join(withCommit, "BUILD-COMMIT"), "abc\n");
