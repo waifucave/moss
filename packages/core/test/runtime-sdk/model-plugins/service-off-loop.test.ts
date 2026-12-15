@@ -154,9 +154,11 @@ describe("the catalog read off the event loop", () => {
       off.plugins.stop();
     }
     expect(names).toContain("model plugins: build the catalog");
-    expect(names).toContain("model plugins: catalog read");
-    expect(names).toContain("model plugins: snapshot");
-    expect(names).toContain("model plugins: write the catalog");
+    // A cold build's parts, named in the order they run.
+    const parts = ["model plugins: sdk catalog identity", "model plugins: inputs key", "model plugins: catalog read", "model plugins: set build", "model plugins: described read", "model plugins: snapshot", "model plugins: write the catalog"];
+    const at = parts.map((n) => names.indexOf(n));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
   });
 
   test("a build started while one is being read is folded into one more, and the latest wins", async () => {

@@ -36,7 +36,7 @@ import type { PluginHost } from "../../contracts/plugin-host";
 import type { PluginRecord, PluginRegistry } from "../../contracts/plugin-registry";
 import { describeModelAdapter, pluginHostModelAdapter } from "./host-adapter";
 import { buildModelPluginSet, planModelPluginReads, readModelPlugins, readModelPluginsAsync, type ModelPluginSet, type PlannedModelEntry } from "./load";
-import { buildInputsOf, finishBuildInputs, planBuildInputs, readKeptCatalog, readPlannedInputsAsync, setFromKept, writeKeptCatalog, type BuildInputs, type InputsPlan } from "./kept-catalog";
+import { buildInputsOf, finishBuildInputs, planBuildInputs, readKeptCatalog, readPlannedInputsAsync, sdkCatalogIdentity, setFromKept, writeKeptCatalog, type BuildInputs, type InputsPlan } from "./kept-catalog";
 import { modelPluginId } from "./bundled";
 
 /** A served code adapter: which plugin's handler it is, and who it says it is. */
@@ -490,7 +490,7 @@ export class ModelPlugins {
         const texts = await during("model plugins: catalog inputs", () => readPlannedInputsAsync(first.plan, first.readFile));
         if (epoch !== this.#epoch || this.#gone()) return undefined;
         const next = blocking("model plugins: build the catalog", () => {
-          const set = this.#buildSetFrom(finishBuildInputs(first.plan, texts, first.options), first.readPlan);
+          const set = this.#buildSetFrom(this.#keyOf(() => finishBuildInputs(first.plan, texts, first.options)), first.readPlan);
           return set instanceof PendingRead ? set : this.#preparedOf(set);
         });
         if (!(next instanceof PendingRead)) return next;
@@ -500,7 +500,7 @@ export class ModelPlugins {
       }
       const read = await during("model plugins: catalog read", () => readModelPluginsAsync(pending.plan, pending.readFile));
       if (epoch !== this.#epoch || this.#gone()) return undefined;
-      return blocking("model plugins: build the catalog", () => this.#preparedOf(this.#adopt(buildModelPluginSet(read), pending.inputs, pending.why)));
+      return blocking("model plugins: build the catalog", () => this.#preparedOf(this.#adopt(blocking("model plugins: set build", () => buildModelPluginSet(read)), pending.inputs, pending.why)));
     })();
     this.#preparing = mine;
     void mine.then(
@@ -609,14 +609,21 @@ export class ModelPlugins {
     let set: ModelPluginSet | PendingRead;
     if (this.#o.readOffLoop === true) {
       // What the key and the read are made of is taken now, together; the files they need are read after, off the loop.
-      const plan = planBuildInputs(this.#o.registry);
+      const plan = this.#keyOf(() => planBuildInputs(this.#o.registry));
       const readPlan = planModelPluginReads(this.#o.registry);
       if (plan.items.some((item) => item.path !== undefined)) return new PendingInputs(plan, readPlan, options, this.#readLater());
-      set = this.#buildSetFrom(finishBuildInputs(plan, [], options), readPlan);
+      set = this.#buildSetFrom(this.#keyOf(() => finishBuildInputs(plan, [], options)), readPlan);
     } else {
-      set = this.#buildSetFrom(buildInputsOf(this.#o.registry, this.#o.readFile ?? ((p: string) => readFileSync(p, "utf8")), options));
+      set = this.#buildSetFrom(this.#keyOf(() => buildInputsOf(this.#o.registry, this.#o.readFile ?? ((p: string) => readFileSync(p, "utf8")), options)));
     }
     return set instanceof PendingRead ? set : this.#preparedOf(set);
+  }
+
+  /** A step of the key of a build, named for the loop watch; the SDK catalog's identity, which the key holds and which is
+   *  made once per process, is named apart before it. */
+  #keyOf<T>(fn: () => T): T {
+    if (this.#o.sdkCatalogIdentity === undefined) blocking("model plugins: sdk catalog identity", () => sdkCatalogIdentity());
+    return blocking("model plugins: inputs key", fn);
   }
 
   /** A file read asynchronously: the bytes read for the key when there are such, else from disk (or the test's seam). */
@@ -692,7 +699,10 @@ export class ModelPlugins {
       // The entries are taken now, the files are read after (`readOffLoop`): the same set of this moment's registry.
       return new PendingRead(inputs, why, readPlan ?? planModelPluginReads(this.#o.registry), this.#readLater(inputs));
     }
-    const set = blocking("model plugins: catalog read", () => buildModelPluginSet(readModelPlugins(this.#o.registry, read)));
+    const set = blocking("model plugins: catalog read", () => {
+      const entries = readModelPlugins(this.#o.registry, read);
+      return blocking("model plugins: set build", () => buildModelPluginSet(entries));
+    });
     return this.#adopt(set, inputs, why);
   }
 
@@ -816,20 +826,22 @@ export class ModelPlugins {
   #rememberedNow(): Map<string, RememberedDescription> {
     if (this.#remembered !== undefined) return this.#remembered;
     const out = new Map<string, RememberedDescription>();
-    try {
-      const path = join(this.#o.home, "run", "models", DESCRIBED_FILE);
-      if (statSync(path).size <= DESCRIBED_FILE_MAX) {
-        const parsed = JSON.parse(readFileSync(path, "utf8")) as { v?: unknown; adapters?: unknown };
-        if (parsed.v === 1 && parsed.adapters !== null && typeof parsed.adapters === "object") {
-          for (const [id, r] of Object.entries(parsed.adapters as Record<string, unknown>)) {
-            const x = r as { key?: unknown; description?: unknown } | null;
-            if (x !== null && typeof x === "object" && typeof x.key === "string" && x.description !== null && typeof x.description === "object") out.set(id, { key: x.key, description: x.description as ModelAdapterDescription });
+    blocking("model plugins: described read", () => {
+      try {
+        const path = join(this.#o.home, "run", "models", DESCRIBED_FILE);
+        if (statSync(path).size <= DESCRIBED_FILE_MAX) {
+          const parsed = JSON.parse(readFileSync(path, "utf8")) as { v?: unknown; adapters?: unknown };
+          if (parsed.v === 1 && parsed.adapters !== null && typeof parsed.adapters === "object") {
+            for (const [id, r] of Object.entries(parsed.adapters as Record<string, unknown>)) {
+              const x = r as { key?: unknown; description?: unknown } | null;
+              if (x !== null && typeof x === "object" && typeof x.key === "string" && x.description !== null && typeof x.description === "object") out.set(id, { key: x.key, description: x.description as ModelAdapterDescription });
+            }
           }
         }
+      } catch {
+        // none yet, or unreadable: every code adapter is asked before it is served
       }
-    } catch {
-      // none yet, or unreadable: every code adapter is asked before it is served
-    }
+    });
     this.#remembered = out;
     return out;
   }
