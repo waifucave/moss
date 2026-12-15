@@ -24,6 +24,7 @@
 //   own (`clearLeftover`).
 // The helper's command line on macOS is lane FS's to settle (its Linux form is `--socket`, `--mount`, `--ready-fd`; this
 // uses the same).
+import { helperReason } from "./refusal-line";
 import { spawn as nodeSpawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { realpathSync } from "node:fs";
@@ -160,8 +161,7 @@ export function stuckMountLine(computer: string, point: string): string {
   return `MOSS couldn't take down the live folder for ${computer} (${point}). Nothing serves it now, but it stays attached until this Mac restarts: restart this Mac to remove it.`;
 }
 
-/** The reason a helper gave: its first line that is not a test build's `moss-mount trace:` line (those come first there). */
-const firstLine = (s: string) => s.split("\n").map((l) => l.trim()).find((l) => l !== "" && !l.startsWith("moss-mount trace:"))?.slice(0, 200);
+const firstLine = (s: string) => helperReason(s, 200);
 const named = (point: string) => `home/${point.split("/").pop() ?? ""} in your scratch folder`;
 
 export class HelperStarter implements MountStarter {

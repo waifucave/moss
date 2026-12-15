@@ -155,6 +155,22 @@ describe("the Windows starter", () => {
     await expect(starter(f, j, { exitAtStart: err }).start({ computer: "Studio", point: POINT, expect: "1:2,1:3", sessions: ["b_luna"] })).rejects.toThrow("the mount was refused (input/output error)");
   });
 
+  const STATUS = "moss-mount: deadline 2000 ms a request, the kernel's limit 9000 ms a request\r\nmoss-mount: hardened: ok\r\nmoss-mount: kept for 1000 ms: file information and attributes (security and listings never)\r\n";
+
+  test("a refusal behind the deadline/hardened/kept-for lines is the reason the manager retries", async () => {
+    const f = fake(), j = { closed: false };
+    const why = await starter(f, j, { exitAtStart: `${STATUS}moss-mount: the mount was refused (input/output error)\r\n` }).start({ computer: "Studio", point: POINT, expect: "1:2,1:3", sessions: ["b_luna"] }).then(() => "", (e: Error) => e.message);
+    expect(why).toBe("the mount was refused (input/output error)");
+    expect(/mount was refused|input\/output error|timed out/i.test(why)).toBe(true);
+  });
+
+  test("a final failure behind status lines shows its own error, never a status line", async () => {
+    const f = fake(), j = { closed: false };
+    const why = await starter(f, j, { exitAtStart: `${STATUS}moss-mount: creating the volume: NTSTATUS 0xc0000001\r\n` }).start({ computer: "Studio", point: POINT, expect: "1:2,1:3", sessions: ["b_luna"] }).then(() => "", (e: Error) => e.message);
+    expect(why).toBe("creating the volume: NTSTATUS 0xc0000001");
+    expect(/mount was refused|input\/output error|timed out/i.test(why)).toBe(false);
+  });
+
   test("no job for the helper: no helper is started", async () => {
     const f = fake();
     const s = new WindowsStarter({ helperPath: () => "C:\\m.exe", requests: () => async () => ({ ok: true }), writable: () => true, spawn: fakeSpawn(f), job: () => null });
