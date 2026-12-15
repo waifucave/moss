@@ -79,7 +79,8 @@ describe.skipIf(!harnessReady())("against lane M's sign-in stub", () => {
     if (service && (rowFailed || rowsOpen > 0)) service.report("a row did not pass");
     await service?.stop();
     stub?.stop();
-  });
+    // The harness's stop waits up to 10 s for the Worker's process to exit.
+  }, 30_000);
 
   async function signedIn(): Promise<{ access: string; account: string }> {
     const email = `e2e-${crypto.randomUUID()}@example.test`;

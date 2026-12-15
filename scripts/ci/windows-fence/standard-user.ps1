@@ -9,7 +9,7 @@
 # 25-30 minutes on the shared runner, and together they outgrew one step's cap as tests were added.
 # -Part (the Session 0 pass only; the interactive pass always runs everything, and fails closed at the first launch):
 # "rows-a" (no-placeholders, new-folders, automatic-level), "rows-b" (win-path, read-rules), "suite" (win-fenced.e2e.test.ts, the long
-# one) or "all". The workflow runs the three as parallel jobs, each with its own runner, setup, 5400 s task and removal. They were two
+# one) or "all". The workflow runs the three as parallel jobs, each with its own runner, setup, 5,760 s task (was 5,400) and removal. They were two
 # ("rows": five files, 3,742 to 3,987 s on a 5,400 s task; "suite": win-fenced, 2,541 s, 5,016 s once a sixth file joined it), and every
 # run waited for the slowest. Three parts of about 1,500, 2,200 and 2,500 s each leave about 2,900 s of margin and the run waits for the
 # longest of them. Each part prints its own total (the "[part]" line).
@@ -225,7 +225,10 @@ if ($Pass -ne "interactive") {
   # the stack's 20 new rows passed: 5249 s of row time and 15 rows to go). Now two parts, each in a job of its own: "rows" (the four
   # small files, about 2,160 s (run 46883195497): npm, cargo and go builds, ten more commands, a junction row, the engine stop's forgets, the
   # new-folder rows on a populated profile) and "suite" (win-fenced, about 2,420 s on that run). Neither is near 5400 s.
-  $limit = 5400
+  # Now 5,760 s (96 minutes): the part's clock was 3,546 to 3,814 s in the last runs ("suite" 3,814 s, "rows-a" 3,718 s, "rows-b" 2,378 s, from the
+  # "[part]" lines), 71% of 5,400 s, so the next slow runner would have ended a part that was still passing. The limit follows the measured time with
+  # room (3,814 s x 1.5, up to the minute); the step's 130 minutes and the job's 150 hold it with the setup (11 to 13 minutes) and the removal (4 to 5).
+  $limit = 5760
   $clock = [System.Diagnostics.Stopwatch]::StartNew()
   $code = Invoke-AsUser "e2e" $e2e $limit
   $clock.Stop()

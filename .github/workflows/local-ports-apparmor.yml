@@ -9,9 +9,12 @@ on:
     - cron: "23 5 * * 1"   # weekly: Ubuntu's own AppArmor changes
   workflow_dispatch:
   push:
-    # The integration branches and any lane's branch: a push that touches the feature's code, its packaging, its runtime pin or a lockfile (a runtime pin moves in the
-    # lockfiles) runs it, as `deb mount` does for the launcher.
-    branches: ["main", "lane-int/**", "lane/**"]
+    # Main and any lane's branch: a push that touches the feature's code, its packaging, its runtime pin or a lockfile (a runtime pin moves in the
+    # lockfiles) runs it, as `deb mount` does for the launcher. Not a push to an integration branch: that runs ci.yml's quick checks only; this runs
+    # in the merge queue and in the twice-a-day run (nightly-lane-int.yml).
+    branches: ["main", "lane/**"]
+  merge_group:
+    types: [checks_requested]
     paths: ["packages/core/test/fence/local-ports.apparmor.test.ts", "packages/core/src/fence/session-network.ts", "packages/core/src/runtime-sdk/versions.ts", "packaging/linux/**", "bun.lock", "pnpm-lock.yaml", ".github/workflows/local-ports-apparmor.yml"]
 
 permissions:

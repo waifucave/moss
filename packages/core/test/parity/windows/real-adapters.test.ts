@@ -18,8 +18,21 @@ import { bundledBackends } from "../../../src/agents/testing/bundled-backends";
 const on = process.platform === "win32" && process.env["MOSS_REAL_ADAPTERS"] === "1";
 setDefaultTimeout(600_000);
 const temps: string[] = [];
+// Windows holds the folder of a binary that has just exited for a moment (EBUSY on the stand-in codex.exe's folder, as the CLI's
+// compile-core cleanup met): the removal is tried again, bounded; any other error, or the last try's, is thrown.
+function removeFolder(path: string): void {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      rmSync(path, { recursive: true, force: true });
+      return;
+    } catch (e) {
+      if (attempt >= 10 || !["EBUSY", "EPERM", "EACCES", "ENOTEMPTY"].includes((e as NodeJS.ErrnoException).code ?? "")) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+    }
+  }
+}
 afterAll(() => {
-  for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true });
+  for (const d of temps.splice(0)) removeFolder(d);
 });
 const put = (path: string, body: string) => {
   mkdirSync(dirname(path), { recursive: true });

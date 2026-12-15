@@ -55,6 +55,7 @@
         "id": "figure",
         "key": "figure",
         "title": "Avatar",
+        "icon": "assets/panel.svg",
         "component": "FigurePanel",
         "declares": {
           "moss.character.renderer": {

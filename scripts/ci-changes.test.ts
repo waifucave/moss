@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { units } from "./acceptance/shards";
 import { NOT_ON_GITHUB, ON_GITHUB } from "./ci/acceptance-units";
 import { planForFiles } from "./ci/plan";
-import { acceptanceUnits, ALSO_DISPATCH, alsoDispatchFor, areasFor, CI_AREA_NAMES, isKnown, matches, matchesAny, PARKED, queueAreasFor, scopeOf, TIP_AREAS, unmapped, type CiArea } from "./ci-changes";
+import { acceptanceUnits, ALSO_DISPATCH, alsoDispatchFor, areasFor, CI_AREA_NAMES, isKnown, matches, matchesAny, OWN_OUTPUTS, PARKED, queueAreasFor, scopeOf, TIP_AREAS, unmapped, type CiArea } from "./ci-changes";
 
 const on = (changed: string[]): CiArea[] => CI_AREA_NAMES.filter((a) => areasFor(changed)[a]);
 /** Every area but the PARKED ones: what a run of everything takes (the parked ones only for their own sources). */
@@ -286,7 +286,8 @@ describe("ci-changes", () => {
     const jobs = (Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", ".github", "workflows", "ci.yml"), "utf8")) as { jobs: Record<string, { if?: string; needs?: string | string[] }> }).jobs;
     // A job may serve several areas (`… == 'true' || … == 'true'`), each step taking its own.
     const gated = Object.values(jobs).flatMap((j) => [...(j.if ?? "").matchAll(/needs\.changes\.outputs\.(\w+) == 'true'/g)].map((m) => m[1]!));
-    expect([...new Set(gated)].sort()).toEqual([...CI_AREA_NAMES].sort());
+    // (and the two an own run prints to turn a job ON: `workspaces-pr` on a manual run, the parity workflow for its own sources)
+    expect([...new Set(gated)].sort()).toEqual([...CI_AREA_NAMES, "workspaceslinux", "parity_rows"].sort());
     const gateNeeds = jobs.gate?.needs;
     // (computers-windows and its packaged twin: out of `gate` until lane LS is merged, see the comment above `gate` in ci.yml)
     const all = Object.keys(jobs).filter((id) => !["gate", "acceptance-windows", "win-peer-probe", "lane-gate", "swift-cowork-launcher", "libkrun-queue", "preview-device", "computers-windows", "computers-windows-packaged"].includes(id));
@@ -305,8 +306,8 @@ describe("CI on a merge-queue group", () => {
   test("the changes job hands on every area: its outputs are exactly the areas ci-changes.ts writes", () => {
     // A job keyed to an area the outputs leave out reads an empty string, is skipped every time, and the gate passes.
     const outputs = ci.jobs.changes?.outputs ?? {};
-    // …and the acceptance units the run starts and its scope, which the acceptance jobs' matrix and the lane gate read.
-    expect(Object.keys(outputs).sort()).toEqual([...CI_AREA_NAMES, "acceptance_units", "scope", "scope_ran", "scope_skipped"].sort());
+    // …and the acceptance units the run starts and its scope, which the acceptance jobs' matrix and the lane gate read, and an own run's outputs.
+    expect(Object.keys(outputs).sort()).toEqual([...CI_AREA_NAMES, ...OWN_OUTPUTS, "acceptance_units", "scope", "scope_ran", "scope_skipped"].sort());
     for (const [name, value] of Object.entries(outputs)) expect(value, name).toBe(`\${{ steps.areas.outputs.${name} }}`);
   });
 
@@ -351,9 +352,10 @@ describe("CI for the lanes", () => {
     expect(ci.concurrency.group).toContain("github.event.inputs.only");
     // A re-run (attempt 2 on) is a group of its own, one per run: it never takes the branch's waiting place or cancels the newer run in it.
     expect(ci.concurrency.group).toEndWith("${{ github.run_attempt != '1' && format('-rerun-{0}', github.run_id) || '' }}");
-    expect(Object.keys(ci.on.workflow_dispatch?.inputs ?? {})).toEqual(["only", "units", "scope", "base", "parked"]);
-    // The scope input defaults to everything: only `scripts/ci/lane start` asks for a scoped run, with the base it counts from.
+    expect(Object.keys(ci.on.workflow_dispatch?.inputs ?? {})).toEqual(["only", "units", "scope", "areas", "base", "parked"]);
+    // The scope input defaults to everything: only `scripts/ci/lane start` asks for an own or a scoped run, with the base it counts from.
     expect((ci.on.workflow_dispatch!.inputs!.scope as { default: string }).default).toBe("all");
+    expect((ci.on.workflow_dispatch!.inputs!.scope as { options: string[] }).options).toEqual(["all", "scoped", "own"]);
   });
 
   test("a full run's lane gate names the merges it covers since the branch's last completed full run, read only, and never fails for it", () => {
@@ -416,7 +418,12 @@ describe("CI for the lanes", () => {
     // checks or the Windows launcher's sources, so one that weakens the fence can't reach an integration branch green.
     // (the jobs the queue's full run adds to `gate` stay out of it: a lane reads its own scoped run through the lane gate as before; `acceptance` is in both)
     const queueOnly = ["cli-linux", "cli-windows", "mount-tests", "acceptance-packaged", "acceptance-linux", "acceptance-linux-packaged", "computers-windows", "computers-windows-packaged"];
-    expect(lane.sort()).toEqual([...gate.filter((id) => !windows.includes(id) && !queueOnly.includes(id) && id !== "acceptance"), "acceptance", "windows-fence-guard"].sort());
+    // The Linux ones of those the lane gate waits for too, and counts in an own run only (there they can be the lane's own checks): its last step drops them otherwise.
+    const ownOnly = ["cli-linux", "mount-tests", "acceptance-packaged", "acceptance-linux", "acceptance-linux-packaged"];
+    expect(lane.sort()).toEqual([...gate.filter((id) => !windows.includes(id) && !queueOnly.includes(id) && id !== "acceptance"), "acceptance", "windows-fence-guard", ...ownOnly].sort());
+    const verdict = (ci.jobs["lane-gate"] as Job & { steps: Array<{ name?: string; run?: string; env?: Record<string, string> }> }).steps.find((st) => st.name === "Every job passed, or was not needed")!;
+    expect(verdict.env!.OWN).toBe("${{ needs.changes.outputs.own }}");
+    expect(verdict.run).toContain(`if [ "$OWN" != true ]; then NEEDS="$(echo "$NEEDS" | jq 'del(${ownOnly.map((id) => `.["${id}"]`).join(", ")})')"; fi`);
     expect(ci.jobs["windows-fence-guard"]!.if).toContain("needs.changes.outputs.fenceguard == 'true'");
     expect((ci.jobs["windows-fence-guard"] as { with?: Record<string, unknown> }).with).toEqual({ only: "e2e" });
     // Every job the full gate needs is a Windows job or the lane gate's too: nothing weakens `gate`.
@@ -802,20 +809,67 @@ describe("the shape of the full run", () => {
     expect(nightly.on.workflow_dispatch.inputs.force!.default).toBe(false);
     const body = text("nightly-lane-int.yml");
     for (const cmd of ['start ci.yml "CI · all · all" -f only=all -f scope=all', 'start ci.yml "CI · acceptance-windows · all" -f only=acceptance-windows', 'start ios.yml ""', 'start ios-engine.yml ""', 'start phone-core.yml ""', 'start wm-win-mount-rows.yml ""']) expect(body).toContain(cmd);
-    for (const f of ["ios.yml", "ios-engine.yml", "phone-core.yml", "wm-win-mount-rows.yml"]) {
-      const doc = Bun.YAML.parse(text(f)) as { on: { push: { branches: string[] }; workflow_dispatch: unknown } };
-      expect([f, doc.on.push.branches.some((b) => b.startsWith("lane-int")), "workflow_dispatch" in doc.on]).toEqual([f, false, true]);
+    const left = ["ios.yml", "ios-engine.yml", "phone-core.yml", "wm-win-mount-rows.yml", "android.yml", "android-engine.yml", "deb-mount.yml", "fedora-mount.yml", "local-ports-apparmor.yml", "services-dry-run.yml"];
+    for (const f of left) {
+      expect(body).toContain(`start ${f} ""`);
+      const doc = Bun.YAML.parse(text(f)) as { on: { push: { branches?: string[]; "branches-ignore"?: string[] }; workflow_dispatch: unknown } };
+      const onLaneInt = doc.on.push.branches === undefined ? !(doc.on.push["branches-ignore"] ?? []).includes("lane-int/**") : doc.on.push.branches.some((b) => b.startsWith("lane-int"));
+      expect([f, onLaneInt, "workflow_dispatch" in doc.on]).toEqual([f, false, true]);
     }
+    // The job-limits check runs here and fails on a job over 70% of its limit, so the committed table cannot go stale unseen.
+    expect(body).toContain("bun scripts/ci/job-limits.ts --rows \"$RUNNER_TEMP/rows.tsv\" --fail-on-flag");
     // ci.yml names a manual run, so the skip check can tell a full run from a scoped one.
     expect(text("ci.yml")).toContain("run-name: ${{ github.event_name == 'workflow_dispatch' && format('CI · {0} · {1}', inputs.only, inputs.scope) || '' }}");
   });
 
-  test("the workflows that stay on a push to lane-int are path-filtered Linux ones", () => {
-    const stays = ["android.yml", "android-engine.yml", "deb-mount.yml", "fedora-mount.yml", "local-ports-apparmor.yml"];
+  test("a push to lane-int starts ci.yml's quick checks and no other workflow (the rest run in the merge queue and twice a day)", () => {
     for (const f of readdirSync(join(root, ".github", "workflows")).filter((x) => x.endsWith(".yml") && x !== "ci.yml")) {
-      const doc = Bun.YAML.parse(text(f)) as { on?: { push?: { branches?: string[]; paths?: string[] } } };
-      const lane = (doc.on?.push?.branches ?? []).some((b) => b.startsWith("lane-int"));
-      if (lane) expect([f, stays.includes(f), (doc.on?.push?.paths ?? []).length > 0]).toEqual([f, true, true]);
+      const doc = Bun.YAML.parse(text(f)) as { on?: string | string[] | { push?: { branches?: string[]; "branches-ignore"?: string[] } | null } };
+      // A bare `on: push` (or `on: [push, …]`, or `push:` with nothing under it) is every branch, lane-int too.
+      const bare = doc.on === "push" || (Array.isArray(doc.on) && doc.on.includes("push")) || (typeof doc.on === "object" && !Array.isArray(doc.on) && doc.on !== null && "push" in doc.on && doc.on.push === null);
+      const push = bare ? {} : typeof doc.on === "object" && !Array.isArray(doc.on) && doc.on !== null ? (doc.on.push ?? undefined) : undefined;
+      // `push:` with no branch list is every branch, lane-int too, unless branches-ignore names it.
+      const onLaneInt = push === undefined ? false
+        : push.branches !== undefined ? push.branches.some((b) => b.startsWith("lane-int") || b === "**" || b === "*")
+        : !(push["branches-ignore"] ?? []).includes("lane-int/**");
+      expect([f, onLaneInt]).toEqual([f, false]);
     }
+  });
+});
+
+// A lane's own run (`--own`, ownAreasFor): what the script prints, and the lane gate's count of it.
+describe("own runs", () => {
+  const run = (args: string[]) => Bun.spawnSync([process.execPath, join(import.meta.dir, "ci-changes.ts"), ...args], { cwd: join(import.meta.dir, ".."), stdout: "pipe", stderr: "pipe", env: { ...process.env, GITHUB_OUTPUT: "" } });
+  const keys = (out: string) => out.split("\n").map((l) => l.split("=")[0]!);
+
+  test("only an own run prints the own outputs; every other kind prints exactly what it did", () => {
+    for (const args of [["--all"], ["--tip"], ["--only-acceptance"], ["--refuse-empty", "--base", "HEAD"], ["--all", "--queue"]]) {
+      const out = run(args).stdout.toString();
+      for (const o of OWN_OUTPUTS) expect([args.join(" "), o, keys(out).includes(o)]).toEqual([args.join(" "), o, false]);
+    }
+    // A base that counts no file is every job (as a scoped run's), said as an own run that is not a full run, every leg on.
+    const out = run(["--own", "--refuse-empty", "--base", "HEAD", "--why", "a lane's own run"]).stdout.toString();
+    for (const o of OWN_OUTPUTS) expect(out).toContain(`${o}=${o !== "workspaceslinux"}`);
+    expect(out).toMatch(/^scope=OWN RUN, NOT A FULL RUN, as big as a scoped run \(fail closed: no diff to go on\)/m);
+  });
+
+  test("an area or a unit the lane names that does not exist is refused before anything runs", () => {
+    const bad = run(["--own", "--base", "HEAD", "--areas", "nope"]);
+    expect(bad.exitCode).toBe(2);
+    expect(bad.stderr.toString()).toContain("--areas takes area names");
+    const units = Bun.spawnSync([process.execPath, join(import.meta.dir, "ci-changes.ts"), "--own", "--base", "HEAD", "--refuse-empty"], { cwd: join(import.meta.dir, ".."), stdout: "pipe", stderr: "pipe", env: { ...process.env, GITHUB_OUTPUT: "", ACCEPT_UNITS: "cards,nope" } });
+    expect(units.exitCode).toBe(2);
+    expect(units.stderr.toString()).toContain("--units takes acceptance units");
+  });
+
+  test("the lane gate counts the Linux jobs the queue adds in an own run only", () => {
+    const ci = Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", ".github", "workflows", "ci.yml"), "utf8")) as { jobs: Record<string, { steps?: Array<{ name?: string; run?: string }> }> };
+    const step = ci.jobs["lane-gate"]!.steps!.find((s) => s.name === "Every job passed, or was not needed")!;
+    const verdict = (own: string, needs: Record<string, string>) => Bun.spawnSync(["bash", "-c", step.run!], { stdout: "pipe", stderr: "pipe", env: { ...process.env, OWN: own, NEEDS: JSON.stringify(Object.fromEntries(Object.entries(needs).map(([k, v]) => [k, { result: v }]))) } }).exitCode;
+    const red = { changes: "success", "core-linux": "success", "cli-linux": "failure" };
+    expect(verdict("true", red)).toBe(1);
+    expect(verdict("", red)).toBe(0);
+    expect(verdict("true", { ...red, "cli-linux": "skipped" })).toBe(0);
+    expect(verdict("", { ...red, "core-linux": "failure" })).toBe(1);
   });
 });

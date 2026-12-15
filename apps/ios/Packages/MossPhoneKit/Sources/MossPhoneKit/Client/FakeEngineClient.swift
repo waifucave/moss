@@ -47,6 +47,9 @@ public actor FakeEngineClient: EngineClient {
         /// Paired; Alpha's conversation (and MOSS Code's session c2) holds replies with interface: the desktop
         /// gallery's table and chart, form, calculator and a block that can't be drawn, and last a choice to press.
         case visualReply
+        /// Paired; the trip card in the replies of Alpha (coral), Wren (sky) and Ember (violet), a chart in Wren's colours, a text
+        /// card in Alpha's, and a chart the coding session c2's agent coloured itself.
+        case cardColours
         /// Paired; Alpha's conversation holds four notes about commands that waited for the person: allowed, finished (exit 0 and 2) and declined.
         case approvals
         /// Paired; Alpha's and the coding session c2's conversations hold a Queued message, a Not delivered one and a Not run one.
@@ -151,6 +154,16 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             conversations["s_alpha"] = SampleData.visualConversation(role: .bot)
             conversations["c2"] = SampleData.visualConversation(role: .agent)
+        case .cardColours:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = SampleData.cardColoursConversation(role: .bot, extra: ("x2", "Here is what changed:", SampleData.colourText))
+            conversations["s_wren"] = SampleData.cardColoursConversation(role: .bot, extra: ("l2", "And the steps:", SampleData.colourLines))
+            conversations["s_ember"] = SampleData.cardColoursConversation(role: .bot)
+            conversations["c2"] = [
+                ChatMessage(id: "l1", role: .user, text: "Chart the steps, in colours you pick.", at: SampleData.ago(900)),
+                ChatMessage(id: "l2", role: .agent, text: "Here it is:\n\n\(SampleData.fenced(SampleData.colourPicked))", at: SampleData.ago(400)),
+            ]
         case .approvals:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []

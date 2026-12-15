@@ -1,9 +1,10 @@
 // Builds the gallery into a static page: `bun gallery/build.ts [outdir]` (default gallery/dist).
 // The parts are separate workspace packages, each with its dependencies beside it, so React is pinned
 // to this package's copy here: one React for every part in the bundle.
-import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { BunPlugin } from "bun";
+import { bundledPanels } from "./bundled-icons";
 
 const here = import.meta.dir;
 const shell = join(here, "..");
@@ -28,6 +29,7 @@ const HTML = `<!doctype html>
   </head>
   <body>
     <div id="root"></div>
+    <script src="plugin-icons.js"></script>
     <script src="main.js" defer></script>
   </body>
 </html>
@@ -66,6 +68,13 @@ export async function buildGallery(outdir = join(here, "dist"), options: { produ
     mkdirSync(join(outdir, "plugin-assets", plugin, dirname(to)), { recursive: true });
     copyFileSync(join(shell, "..", from), join(outdir, "plugin-assets", plugin, to));
   }
+  // The panel icons every bundled plugin declares, as data addresses (a mask image is not drawn from a file page): `own-icons.ts` reads them.
+  const icons: Record<string, string> = {};
+  for (const p of bundledPanels()) {
+    if (p.icon === undefined || !existsSync(join(p.folder, p.icon))) continue;
+    icons[`${p.pluginId}/${p.icon}`] = `data:image/svg+xml;base64,${readFileSync(join(p.folder, p.icon)).toString("base64")}`;
+  }
+  writeFileSync(join(outdir, "plugin-icons.js"), `window.__mossPluginIcons=${JSON.stringify(icons)};\n`);
   return { outdir, files: [...result.outputs.map((o) => o.path), join(outdir, "index.html")] };
 }
 

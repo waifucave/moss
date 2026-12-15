@@ -1,7 +1,7 @@
 // The whole gallery, as CI renders it: built with one React for every part (as the screenshot job
 // builds it, but in development mode so React's warnings show), then run under happy-dom. Every
 // story must mount, none may fail, and nothing may log an error.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { fireEvent, within } from "@testing-library/dom";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,6 +32,10 @@ import * as settingsTokens from "../../settings/client/tokens";
 import * as sidebarTokens from "../../sidebar/client/tokens";
 import * as shellTokens from "../client/tokens";
 
+// Each test walks every story of the whole gallery in the test DOM: on a loaded macOS runner one walk took 9 s, past bun's 5 s
+// default, and the row failed as a timeout with every check in it passing. The walks are given the time a slow runner needs.
+setDefaultTimeout(60_000);
+
 const outdir = mkdtempSync(join(tmpdir(), "lane-f-gallery-"));
 const errors: string[] = [];
 let root: HTMLElement | undefined;
@@ -46,7 +50,11 @@ async function until(check: () => boolean, ms = 10_000) {
   }
 }
 
+// The test DOM refuses to load any image (every `Image` errors), which the bar's picture probe reads as a file that is gone: a picture
+// that loads is what the page does in a browser, so the probe is given one here.
+const RealImage = globalThis.Image;
 beforeAll(async () => {
+  globalThis.Image = class { onerror: (() => void) | null = null; onload: (() => void) | null = null; set src(_v: string) { /* loads */ } } as unknown as typeof Image;
   await buildGallery(outdir, { production: false });
   root = document.createElement("div");
   root.id = "root";
@@ -66,11 +74,14 @@ beforeAll(async () => {
   } finally {
     console.error = original;
   }
-});
+  // The build of every part's gallery, then up to 30 s for it to render: past bun's 5 s default on a loaded runner, which
+  // failed the file as "(fail) (unnamed) [5001 ms]". Above the render's own 30 s, so its message is the one a slow run shows.
+}, 120_000);
 
 // Every test file shares one document: take the gallery out of it, so no other file finds it.
 afterAll(async () => {
   Date.now = realNow;
+  globalThis.Image = RealImage;
   // Unmount the gallery's React tree (its effects, among them the document's Escape listener of every dialog story, are removed with it), then let
   // React run the cleanups it schedules; removing the node alone leaves them live for the next file (window.test.tsx's Escape test saw one).
   (globalThis as { __galleryUnmount?: () => void }).__galleryUnmount?.();
@@ -78,7 +89,7 @@ afterAll(async () => {
   root?.remove();
   document.documentElement.removeAttribute("data-theme");
   rmSync(outdir, { recursive: true, force: true });
-});
+}, 30_000);
 
 describe("the gallery", () => {
   const all = [
@@ -108,7 +119,7 @@ describe("the gallery", () => {
   });
 
   test("every whole-window screen holds the sidebar; every tab's, the toggles, the conversation and the composer", () => {
-    expect(screenStories.length).toBe(65); // with the two 1024-wide bar-menu stories (Office with Sheets open, Creative with Files open)
+    expect(screenStories.length).toBe(66); // with the two 1024-wide bar-menu stories (Office with Sheets open, Creative with Files open)
     expect(M2_SCREENS).toHaveLength(16); // with settings-screen (the Devices page opened at the Screen row)
     expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(3);
     for (const story of screenStories) expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window .cl-sidebar`) !== null]).toEqual([story.id, true]);
@@ -148,8 +159,8 @@ describe("the gallery", () => {
   });
 
   test("no screen shows a bot's tab (MOSS Code's window has none); a code session has the terminal, the changes and the files (the owner's scope ruling)", () => {
-    const OWN_BAR = ["screen/own-panels-900", "screen/own-panels-other-900", "screen/own-panels-1440", "screen/own-panels-menu-1440"];
-    const OWN_PLUGIN_BUTTONS = ["Office", "Creative", "Mochi Maker", "Screen", "3D", "MOSS Editor"];
+    const OWN_BAR = ["screen/own-panels-900", "screen/own-panels-other-900", "screen/own-panels-1024", "screen/own-panels-1440", "screen/own-panels-menu-1440"];
+    const OWN_PLUGIN_BUTTONS = ["Office", "Creative", "Media", "Mochi Maker", "Device preview", "Screen", "3D", "MOSS Editor"];
     const toggles = (story: Element) => [...story.querySelectorAll(".cl-window__toggles .cl-panel-toggles .cl-panel-toggle")].map((b) => b.getAttribute("aria-label"));
     for (const story of screenStories) {
       const frame = root!.querySelector(`[data-story="${story.id}"]`)!;
@@ -175,12 +186,15 @@ describe("the gallery", () => {
         const all = toggles(frame);
         expect([story.id, all.filter((t) => !OWN_PLUGIN_BUTTONS.includes(t!))]).toEqual([story.id, ["Session", "Terminal", "Changes", "Files", "Avatar"]]);
         expect([story.id, all.filter((t) => OWN_PLUGIN_BUTTONS.includes(t!)).sort()]).toEqual([story.id, [...OWN_PLUGIN_BUTTONS].sort()]);
+        // Every plugin's button draws its own picture, never the stock glyph (the row for "the same icon on every button").
+        const bare = [...frame.querySelectorAll(".cl-panel-toggles--own button.cl-panel-toggle")].filter((b) => b.querySelector(".cl-panel-toggle__image") === null && b.getAttribute("aria-label") !== "Other panels").map((b) => b.getAttribute("aria-label"));
+        expect([story.id, bare]).toEqual([story.id, []]);
       } else {
         expect([story.id, toggles(frame)]).toEqual([story.id, ["Session", "Terminal", "Changes", "Files", "Avatar"]]);
       }
     }
     const kinds = (k: string) => screenStories.filter((s) => root!.querySelector(`[data-story="${s.id}"] .cl-panel-toggles[data-kind="${k}"]`)).length;
-    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 56]); // with the tab strip's screens (seven stories, two sizes: the start-page one has no toggles)
+    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 57]); // with the tab strip's screens (seven stories, two sizes: the start-page one has no toggles)
   });
 
   test("the card-under-bar screen has a waiting card with more of the transcript after it", () => {

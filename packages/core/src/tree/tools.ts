@@ -13,6 +13,7 @@
 // * A computer that is off answers `computer_offline` at once.
 import { fenceParam, type ActFence } from "./fencing";
 import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { HereJudge } from "./here-judge";
 import { secretReadPlaces } from "../contracts/fence";
@@ -24,6 +25,7 @@ import type { LinkTransport } from "../contracts/link-transport";
 import { splitTreePath, type TreeData } from "../contracts/tree";
 import { notText, strictText, type LocalHolder } from "./holder";
 import { offlineAs } from "./remote";
+import { incompleteCdMessage, movesFolder, parseLeadingCd } from "./leading-cd";
 import { runKey, type ToolExecutor } from "./service";
 import { withAnswer, type AnswerAsker } from "./judge";
 import type { TurnOrigin } from "@waifucave/moss-protocol";
@@ -68,6 +70,9 @@ export interface TreeToolResult {
   computer: string;
   /** Bash only: the working folder after the call, when a leading `cd` moved it. */
   cwd?: string;
+  /** Bash only: the command itself changed folder after it started (a `cd` of its own after the leading one), so `cwd`,
+   *  the folder it started in, is not where its shell ended. Only `cwd` is kept for the next command. */
+  movedInside?: true;
 }
 
 export interface TreeToolsOptions {
@@ -131,16 +136,23 @@ export function treePathFor(path: string, cwd?: string): string {
   return joined;
 }
 
-/** A Bash command's folder: a leading `cd <folder>` followed by `&&` or `;` moves it, and the rest runs there. */
+/** A Bash command's folder: a leading `cd <folder>` followed by `&&`, `;` or a new line moves it, and the rest runs there.
+ *  The leading `cd` is read by `parseLeadingCd`, the same reading the router chose the computer by (`route.ts`).
+ *  (`bashPlan` also says whether the command began with one: that folder is the command's own, to be checked before
+ *  anything runs.) */
 export function bashTarget(command: string, cwd: string | undefined): { cwd: string; command: string | null } {
-  const m = /^\s*cd\s+("([^"]+)"|'([^']+)'|([^\s;&|]+))\s*(?:(&&|;)\s*([\s\S]*))?$/.exec(command);
-  if (!m) {
+  const { cwd: folder, command: rest } = bashPlan(command, cwd);
+  return { cwd: folder, command: rest };
+}
+
+function bashPlan(command: string, cwd: string | undefined): { cwd: string; command: string | null; leadingCd: boolean } {
+  const m = parseLeadingCd(command);
+  if (m === null) {
     if (cwd === undefined) throw new ContractError("invalid", "Bash on the folder tree needs a working folder");
-    return { cwd, command };
+    return { cwd, command, leadingCd: false };
   }
-  const folder = treePathFor(m[2] ?? m[3] ?? m[4]!, cwd);
-  const rest = m[6]?.trim();
-  return { cwd: folder, command: rest ? rest : null };
+  if (m.incomplete) throw new ContractError("invalid", incompleteCdMessage(command));
+  return { cwd: treePathFor(m.folder, cwd), command: m.rest ? m.rest : null, leadingCd: true };
 }
 
 /** A `cp` or `mv` between tree paths, as one simple command: its flags and its paths. */
@@ -164,8 +176,9 @@ export interface Transfer {
 const TRANSFER_FLAGS = new Set(["r", "R", "a", "f", "p", "n", "i", "v"]);
 
 /** A command as words, when it is ONE simple command: quoted words ('…', or "…" without $, ` or \) kept whole, and
- *  whether each unquoted word has glob characters. Undefined when it has anything a shell would read as more than a
- *  list of words (a pipe, a redirect, `;`, `&`, a subshell, a substitution, a backslash). */
+ *  whether each unquoted word has glob characters. A trailing `# comment` is not part of the words. Undefined when it
+ *  has anything a shell would read as more than a list of words (a pipe, a redirect, `;`, `&`, a subshell, a
+ *  substitution, a backslash). */
 export function simpleWords(command: string): { text: string; quoted: boolean }[] | undefined {
   const words: { text: string; quoted: boolean }[] = [];
   const re = /\s*(?:"([^"$`\\]*)"|'([^']*)'|([^\s"';&|<>()`\\]+))(?=\s|$)/y;
@@ -174,7 +187,10 @@ export function simpleWords(command: string): { text: string; quoted: boolean }[
   // A newline (or any control character but a tab) ends a shell command: never one simple command, even inside quotes
   // (the review's should-fix 5: `cp a b⏎rm -rf c` is two commands, not one cp with three sources).
   if (/[\u0000-\u0008\u000a-\u001f\u007f\u2028\u2029]/.test(rest)) return undefined;
+  while (at < rest.length && /\s/.test(rest[at]!)) at++;
   while (at < rest.length) {
+    // An unquoted `#` at the start of a word begins a comment: it and the rest of the line are not words of the command.
+    if (rest[at] === "#") break;
     re.lastIndex = at;
     const m = re.exec(rest);
     if (m === null) return undefined;
@@ -392,7 +408,7 @@ export class TreeTools {
           throw new ContractError("not_installed", `${tool} doesn't run on the folder tree`);
       }
     } catch (e) {
-      if (isContractError(e)) return { output: { error: e.code, message: e.message, ...(e.detail ? { detail: e.detail } : {}) }, isError: true, computer: safeWhere(where, i, ctx) };
+      if (isContractError(e)) return { output: { error: e.code, message: e.message, ...(e.detail ? { detail: e.detail } : {}) }, isError: true, computer: safeWhere(where, i, ctx, tool) };
       throw e;
     }
   }
@@ -450,7 +466,8 @@ export class TreeTools {
   }
 
   async #bash(i: Record<string, unknown>, ctx: TreeToolContext, as: Caller): Promise<TreeToolResult> {
-    const { cwd, command } = bashTarget(str(i.command, "command"), ctx.cwd);
+    const target = bashPlan(str(i.command, "command"), ctx.cwd);
+    const { cwd, command } = target;
     const loc = { computer: this.#o.tree.computersFor([cwd])[0]! };
     const c = this.#o.directory.get(loc.computer);
     if (!c?.online) throw new ContractError("computer_offline", `${loc.computer} is offline`, { computer: loc.computer });
@@ -460,6 +477,10 @@ export class TreeTools {
       return { output: "", isError: false, computer: loc.computer, cwd };
     }
     const direct = transferParse(command, cwd);
+    // A `cd <folder> && cp|mv …` takes the direct path with no shell to fail the `cd`: the folder is checked first, so a
+    // folder that isn't there ends the call before a file moves, and it never becomes the session's folder (the refusal
+    // of a transfer below carries `cwd` too: a folder the `cd` reached).
+    if (direct !== null && target.leadingCd) await this.#folderIsThere(cwd, ctx, as);
     if (direct !== null && "refused" in direct) return { output: direct.refused, isError: true, computer: loc.computer, cwd };
     if (direct !== null) {
       const ends = [...direct.sources.map((x) => x.path), direct.to].map((p) => this.#o.tree.computersFor([p])[0]!);
@@ -495,7 +516,7 @@ export class TreeTools {
         session: ctx.session, callId: ctx.callId, epoch: ctx.epoch ?? 0, tool: "Bash", input, level, ...fenceParam(this.#o.fence),
         ...((answer ?? ctx.answer) === undefined ? {} : { answer: answer ?? ctx.answer }),
       }, { priority: "control" }));
-      return { ...r, computer: loc.computer, cwd };
+      return { ...r, computer: loc.computer, cwd, ...(movesFolder(command) ? { movedInside: true as const } : {}) };
     } catch (e) {
       throw offlineAs(loc.computer, e);
     } finally {
@@ -503,6 +524,25 @@ export class TreeTools {
       this.#outputs.delete(key);
     }
   }
+  /** Throws `not_found` unless `cwd` is a folder that is there: on another computer by a listing there, on this one by
+   *  looking at the folder's real path (no judgement: only whether it is a folder, before a transfer from it starts). */
+  async #folderIsThere(cwd: string, ctx: TreeToolContext, as: Caller): Promise<void> {
+    const local = this.#o.local;
+    if (this.#o.tree.computersFor([cwd])[0] === this.#o.directory.self() && local !== undefined) {
+      let folder = false;
+      // Off the main thread: the folder may be anywhere under this computer's tree, a live folder among them (never a
+      // synchronous call that can wait on one).
+      try { folder = (await stat(local.holder.realPathOf(cwd, as))).isDirectory(); } catch { /* not there */ }
+      if (!folder) throw new ContractError("not_found", `${cwd} isn't a folder`);
+      return;
+    }
+    await this.#o.tree.list(cwd, {
+      as, ...(ctx.level === undefined ? {} : { level: ctx.level }), ...(ctx.answer === undefined ? {} : { answer: ctx.answer }),
+      ...(ctx.origin === undefined ? {} : { origin: ctx.origin }), ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
+      ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }), ...(ctx.here === undefined ? {} : { here: ctx.here }),
+    });
+  }
+
   /** `mv` or `cp` between computers by the direct path, answering the way the shell would: a pattern expanded on the
    *  computer that holds it, several sources into a folder, an existing file kept unless `-f` (skipped with `-n`). */
   async #transfer(d: Transfer, ctx: TreeToolContext, as: Caller, computer: string, cwd: string): Promise<TreeToolResult> {
@@ -759,8 +799,13 @@ function onAbort(signal: AbortSignal, fn: () => void): Unsubscribe {
   return () => signal.removeEventListener("abort", fn);
 }
 
-function safeWhere(where: (p: string) => string, i: Record<string, unknown>, ctx: TreeToolContext): string {
-  for (const p of [i.file_path, i.path, ctx.cwd]) {
+function safeWhere(where: (p: string) => string, i: Record<string, unknown>, ctx: TreeToolContext, tool?: string): string {
+  // A Bash call's computer is its own folder's (a leading `cd` names it), never the session's earlier folder.
+  const own: string[] = [];
+  if (tool === "Bash" && typeof i.command === "string") {
+    try { own.push(bashTarget(i.command, ctx.cwd).cwd); } catch { /* no folder to name */ }
+  }
+  for (const p of [...own, i.file_path, i.path, ctx.cwd]) {
     if (typeof p !== "string") continue;
     try {
       return where(treePathFor(p, ctx.cwd));

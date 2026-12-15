@@ -222,6 +222,26 @@ describe("the plume (the Swift reference's PropulsionPlume and WorkingAnimationM
     expect(childPalette(-1)).toBe(childPalette(6));
   });
 
+  test("no plume palette is blue: none is named blue, and no stop of any palette or of the child rotation has a blue hue", () => {
+    const hue = ([r, g, b]: readonly number[]): number | undefined => {
+      const max = Math.max(r!, g!, b!), min = Math.min(r!, g!, b!), d = max - min;
+      if (d === 0) return undefined;
+      const h = max === r ? ((g! - b!) / d + 6) % 6 : max === g ? (b! - r!) / d + 2 : (r! - g!) / d + 4;
+      return h * 60;
+    };
+    const saturated = (c: readonly number[]) => {
+      const max = Math.max(...c), min = Math.min(...c), l = (max + min) / 2;
+      return max !== min && (max - min) / (1 - Math.abs(2 * l - 1)) >= 0.15 && l > 0.02 && l < 0.98;
+    };
+    expect(Object.keys(PALETTES)).not.toContain("blue");
+    for (const palette of [...Object.values(PALETTES), ...CHILD_PALETTES, childPalette(0), childPalette(3), childPalette(-4)]) {
+      for (const stop of [palette.tail, palette.body, palette.hot]) {
+        const h = hue(stop);
+        expect(h === undefined || !saturated(stop) || h < 190 || h > 250, JSON.stringify(stop)).toBe(true);
+      }
+    }
+  });
+
   test("the glow is a blurred disc: brightest in the middle, gone at its edge", () => {
     expect(GLOW_REACH).toBeGreaterThan(1);
     for (let i = 1; i < GLOW_ALPHAS.length; i++) expect(GLOW_ALPHAS[i]!).toBeLessThanOrEqual(GLOW_ALPHAS[i - 1]! + 1e-9);
