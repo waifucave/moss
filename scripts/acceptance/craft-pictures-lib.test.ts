@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { deflateSync } from "node:zlib";
-import { ALL_PANELS, blankPicture, DRAWER_WIDTH, EDITORS, expectedPictures, indexMarkdown, measuresMarkdown, nextWindowWidth, OTHER_PANELS, outsideHosts, panelHere, parseEditors, parseSystem, pictureName, pngSize, selectorsOf, versionOf, widthReached, type Measure } from "./craft-pictures-lib";
+import { ACCENT_FLAG, ALL_PANELS, blankPicture, regionStats, themeFollows, DRAWER_WIDTH, EDITORS, expectedPictures, indexMarkdown, measuresMarkdown, nextWindowWidth, OTHER_PANELS, outsideHosts, panelHere, parseEditors, parseSystem, pictureName, pngSize, selectorsOf, versionOf, widthReached, type Measure } from "./craft-pictures-lib";
 
 const crcTable = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 const crc32 = (b: Uint8Array): number => { let c = 0xffffffff; for (const x of b) c = crcTable[(c ^ x) & 0xff]! ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
@@ -27,13 +27,14 @@ describe("the picture names", () => {
     expect(pictureName("documents", "drawer", "light")).toBe("documents-460-light.png");
     expect(pictureName("sheets", "column", "dark")).toBe("sheets-column-dark.png");
     expect(pictureName("files", "column", "light")).toBe("files-column-light.png");
+    expect(pictureName("vector", "full", "dark")).toBe("vector-full-dark.png");
   });
-  test("a full run makes 36 editor pictures and 2 of the Files panel, every name once", () => {
+  test("a full run makes 54 editor pictures (3 layouts) and 2 of the Files panel, every name once", () => {
     const names = expectedPictures(EDITORS);
-    expect(names.length).toBe(38);
-    expect(new Set(names).size).toBe(38);
-    expect(expectedPictures(EDITORS, false).length).toBe(36);
-    expect(expectedPictures(parseEditors("sheets"), false)).toEqual(["sheets-460-light.png", "sheets-460-dark.png", "sheets-column-light.png", "sheets-column-dark.png"]);
+    expect(names.length).toBe(56);
+    expect(new Set(names).size).toBe(56);
+    expect(expectedPictures(EDITORS, false).length).toBe(54);
+    expect(expectedPictures(parseEditors("sheets"), false)).toEqual(["sheets-460-light.png", "sheets-460-dark.png", "sheets-column-light.png", "sheets-column-dark.png", "sheets-full-light.png", "sheets-full-dark.png"]);
   });
 });
 
@@ -71,8 +72,8 @@ describe("the other panels, the measures and the systems", () => {
     expect(panelHere(OTHER_PANELS[3]!, "macos")).toBe(true);
     expect(panelHere(EDITORS[0]!, "windows")).toBe(true);
   });
-  test("a full run's pictures: 13 panels x 4 and the Files panel's 2", () => {
-    expect(expectedPictures(ALL_PANELS).length).toBe(54);
+  test("a full run's pictures: 13 panels x 6 and the Files panel's 2", () => {
+    expect(expectedPictures(ALL_PANELS).length).toBe(80);
   });
   test("the system input", () => {
     expect(parseSystem(undefined)).toBe("linux");
@@ -85,12 +86,36 @@ describe("the other panels, the measures and the systems", () => {
   });
   test("the measures table names each panel's opens, network and asks; a panel that did not open says why", () => {
     const rows: Measure[] = [
-      { key: "sheets", panel: "Sheets", plugin: "office", os: "linux", status: "opened", reason: "", firstMs: 41000, firstIncludes: "a press of Get the editor and the engine's download of gridcraft", warmMs: 2100, network: "yes", networkWhat: "the engine downloaded gridcraft", asked: "yes", askedWhat: "a press of Get the editor" },
-      { key: "preview", panel: "Device preview", plugin: "preview", os: "linux", status: "did not open", reason: "No simulators | here", firstIncludes: "", network: "no", networkWhat: "", asked: "no", askedWhat: "" },
+      { key: "sheets", panel: "Sheets", plugin: "office", os: "linux", status: "opened", reason: "", firstMs: 41000, firstIncludes: "a press of Get the editor and the engine's download of gridcraft", warmMs: 2100, network: "yes", networkWhat: "the engine downloaded gridcraft", asked: "yes", askedWhat: "a press of Get the editor", theme: { light: 0.9, dark: 0.2, follows: true }, accent: { light: 0.01, dark: 0.02 }, facts: ["26 photos"] },
+      { key: "preview", panel: "Device preview", plugin: "preview", os: "linux", status: "did not open", reason: "No simulators | here", firstIncludes: "", network: "no", networkWhat: "", asked: "no", askedWhat: "", facts: [] },
     ];
     const md = measuresMarkdown(rows);
     expect(md).toContain("| Sheets | yes | 41000 | a press of Get the editor and the engine's download of gridcraft | 2100 | yes: the engine downloaded gridcraft | yes: a press of Get the editor |");
     expect(md).toContain("| Device preview | did not open: No simulators / here |");
+  });
+});
+
+describe("the panel's look", () => {
+  test("lightness and saturated share of a region, in CSS pixels at a scale", () => {
+    // left half white, right half pure blue, 2 pixels per CSS pixel
+    const p = png(100, 40, (x) => (x < 50 ? [255, 255, 255] : [20, 40, 230]));
+    const left = regionStats(p, { x: 0, y: 0, width: 25, height: 20 }, 2);
+    const right = regionStats(p, { x: 25, y: 0, width: 25, height: 20 }, 2);
+    expect(left.lightness).toBeGreaterThan(0.99);
+    expect(left.saturated).toBe(0);
+    expect(right.lightness).toBeLessThan(0.25);
+    expect(right.saturated).toBe(1);
+    expect(regionStats(p, { x: 500, y: 0, width: 5, height: 5 }, 2).pixels).toBe(0);
+  });
+  test("light must be clearly lighter than dark", () => {
+    expect(themeFollows(0.92, 0.15)).toBe(true);
+    expect(themeFollows(0.2, 0.18)).toBe(false);
+    expect(themeFollows(0.3, 0.9)).toBe(false);
+  });
+  test("an accent is flagged from 4 percent", () => { expect(ACCENT_FLAG).toBe(0.04); });
+  test("the measures table carries the theme, the accent and the facts, and flags a panel that does not follow", () => {
+    const md = measuresMarkdown([{ key: "vector", panel: "Vector", plugin: "creative", os: "linux", status: "opened", reason: "", firstMs: 1, firstIncludes: "x", warmMs: 2, network: "no", networkWhat: "", asked: "no", askedWhat: "", theme: { light: 0.2, dark: 0.18, follows: false }, accent: { light: 0.1, dark: 0.0 }, facts: ["26 photos"] }]);
+    expect(md).toContain("0.20 / 0.18 | NO: light is not clearly lighter than dark | 10.0% / 0.0% ACCENT | 26 photos |");
   });
 });
 

@@ -80,9 +80,9 @@ export function selectorsOf(e: EditorSpec): { view: string; root: string; stateA
 export type Scheme = "light" | "dark";
 export const SCHEMES: readonly Scheme[] = ["light", "dark"];
 
-/** The two panel widths. `drawer` is the drawer's default (shell styles.css `.cl-window[data-panel-mode="drawer"] .cl-window__panel`, 460 px);
+/** The panel layouts. `full` is the panel alone at the window's full height (the Files panel closed). `drawer` is the drawer's default (shell styles.css `.cl-window[data-panel-mode="drawer"] .cl-window__panel`, 460 px);
  *  `column` is whatever the column layout gives at the window's width (`minmax(360px, 2fr) minmax(0, 3fr)`). */
-export type Width = "drawer" | "column";
+export type Width = "drawer" | "column" | "full";
 export const DRAWER_WIDTH = 460;
 /** The window the pictures are taken in (content size, CSS pixels); the column layout's picture is taken here as it stands. */
 export const WINDOW = { width: 1440, height: 900 } as const;
@@ -99,15 +99,15 @@ export function nextWindowWidth(current: number, measured: number, target: numbe
 /** Whether a measured panel width is near enough the asked one. */
 export const widthReached = (measured: number, target: number): boolean => Math.abs(measured - target) <= WIDTH_TOLERANCE;
 
-/** `<panel>-<width>-<light|dark>.png`: `documents-460-light.png`, `sheets-column-dark.png`, `files-column-light.png`. */
+/** `<panel>-<width>-<light|dark>.png`: `documents-460-light.png`, `sheets-column-dark.png`, `vector-full-light.png`, `files-column-light.png`. */
 export function pictureName(panel: string, width: Width, scheme: Scheme): string {
-  return `${panel}-${width === "drawer" ? String(DRAWER_WIDTH) : "column"}-${scheme}.png`;
+  return `${panel}-${width === "drawer" ? String(DRAWER_WIDTH) : width}-${scheme}.png`;
 }
 
-/** Every picture a full run makes: 9 editors x 2 widths x 2 schemes, and the Files panel alone once per scheme. */
+/** Every picture a full run makes: each panel x 3 layouts x 2 schemes, and the Files panel alone once per scheme. */
 export function expectedPictures(editors: readonly EditorSpec[], withFiles = true): string[] {
   const names: string[] = [];
-  for (const e of editors) for (const w of ["drawer", "column"] as const) for (const s of SCHEMES) names.push(pictureName(e.key, w, s));
+  for (const e of editors) for (const w of ["drawer", "column", "full"] as const) for (const s of SCHEMES) names.push(pictureName(e.key, w, s));
   if (withFiles) for (const s of SCHEMES) names.push(pictureName("files", "column", s));
   return names;
 }
@@ -172,7 +172,7 @@ export function indexMarkdown(o: { when: string; ref: string; os?: string; measu
   const out: string[] = [];
   out.push("# Craft editor pictures", "");
   out.push(`Taken ${o.when} from ${o.ref}. The window is ${o.windowSize} (content size); each picture is the whole MOSS window, captured by the app's own capture, with the Files panel and the editor's panel open.`);
-  out.push("Widths: `460` is the drawer's default panel width; `column` is the column layout's width at the window's full size. Appearance is the app's own Theme setting (light or dark).", "");
+  out.push("Widths: `460` is the drawer's default panel width; `column` is the column layout's width at the window's full size, the Files panel and the panel one above the other; `full` is the panel alone at the window's full height (the Files panel closed). Appearance is the app's own Theme setting (light or dark).", "");
   if (o.os !== undefined) out.push(`System: ${o.os}.`, "");
   if (o.measures !== undefined && o.measures.length > 0) out.push("## Measures", "", measuresMarkdown(o.measures), "");
   out.push("## Panels", "", "| key | panel | version | files from | note |", "|---|---|---|---|---|");
@@ -204,14 +204,50 @@ export interface Measure {
   networkWhat: string;
   asked: "yes" | "no";
   askedWhat: string;
+  /** Mean lightness (0 to 1) of the panel's own region in the light and in the dark appearance, and whether light is clearly lighter. */
+  theme?: { light: number; dark: number; follows: boolean };
+  /** The share of strongly saturated pixels in the panel's top strip (its own toolbar), light and dark. */
+  accent?: { light: number; dark: number };
+  /** Other facts the job read (a library's count, and the like). */
+  facts: string[];
+}
+
+/** The margin by which light must be lighter than dark to count as following the theme. */
+export const THEME_MARGIN = 0.1;
+export const themeFollows = (light: number, dark: number): boolean => light - dark >= THEME_MARGIN;
+/** A strip's saturated share above this flags an accent of the panel's own (MOSS is neutral). */
+export const ACCENT_FLAG = 0.04;
+
+/** A rectangle in the window's CSS pixels. */
+export interface Rect { x: number; y: number; width: number; height: number }
+
+/** The mean lightness (relative luminance, 0 to 1) and the share of strongly saturated pixels (saturation 0.5 or more, not near black) in a
+ *  rectangle of a picture; `scale` is the picture's pixels per CSS pixel. Reads pixels only, never text. */
+export function regionStats(png: Uint8Array, rect: Rect, scale: number): { lightness: number; saturated: number; pixels: number } {
+  const { width, height, bpp, rows } = readPng(Buffer.from(png.buffer, png.byteOffset, png.byteLength));
+  const x0 = Math.max(0, Math.floor(rect.x * scale)), y0 = Math.max(0, Math.floor(rect.y * scale));
+  const x1 = Math.min(width, Math.ceil((rect.x + rect.width) * scale)), y1 = Math.min(height, Math.ceil((rect.y + rect.height) * scale));
+  let n = 0, lum = 0, sat = 0;
+  for (let y = y0; y < y1; y++) {
+    const line = rows[y]!;
+    for (let x = x0; x < x1; x++) {
+      const o = x * bpp;
+      const r = line[o]! / 255, g = line[o + 1]! / 255, b = line[o + 2]! / 255;
+      const max = Math.max(r, g, b), min = Math.min(r, g, b);
+      lum += 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      if (max >= 0.25 && (max - min) / max >= 0.5) sat++;
+      n++;
+    }
+  }
+  return n === 0 ? { lightness: 0, saturated: 0, pixels: 0 } : { lightness: lum / n, saturated: sat / n, pixels: n };
 }
 
 /** The measures as a table for index.md. */
 export function measuresMarkdown(rows: readonly Measure[]): string {
-  const out = ["| panel | opened | first open (ms) | the first open counted | warm open (ms) | network on first open | asked the person |", "|---|---|---|---|---|---|---|"];
+  const out = ["| panel | opened | first open (ms) | the first open counted | warm open (ms) | network on first open | asked the person | lightness light / dark | follows the theme | saturated share, top strip (light / dark) | other facts |", "|---|---|---|---|---|---|---|---|---|---|---|"];
   for (const m of rows) {
     const opened = m.status === "opened" ? `yes${m.reason !== "" ? ` (${m.reason})` : ""}` : `did not open: ${m.reason}`;
-    out.push(`| ${m.panel} | ${opened.replace(/\|/g, "/")} | ${m.firstMs ?? ""} | ${m.firstIncludes} | ${m.warmMs ?? ""} | ${m.network}${m.networkWhat !== "" ? `: ${m.networkWhat}` : ""} | ${m.asked}${m.askedWhat !== "" ? `: ${m.askedWhat}` : ""} |`.replace(/\n/g, " "));
+    out.push(`| ${m.panel} | ${opened.replace(/\|/g, "/")} | ${m.firstMs ?? ""} | ${m.firstIncludes} | ${m.warmMs ?? ""} | ${m.network}${m.networkWhat !== "" ? `: ${m.networkWhat}` : ""} | ${m.asked}${m.askedWhat !== "" ? `: ${m.askedWhat}` : ""} | ${m.theme === undefined ? "" : `${m.theme.light.toFixed(2)} / ${m.theme.dark.toFixed(2)}`} | ${m.theme === undefined ? "" : m.theme.follows ? "yes" : "NO: light is not clearly lighter than dark"} | ${m.accent === undefined ? "" : `${(m.accent.light * 100).toFixed(1)}% / ${(m.accent.dark * 100).toFixed(1)}%${Math.max(m.accent.light, m.accent.dark) >= ACCENT_FLAG ? " ACCENT" : ""}`} | ${m.facts.join("; ").replace(/\|/g, "/")} |`.replace(/\n/g, " "));
   }
   return out.join("\n");
 }

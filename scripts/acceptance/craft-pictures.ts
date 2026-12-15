@@ -26,8 +26,8 @@ import { smallPng } from "./media-step";
 import { pluginDownloadsFolder } from "../../packages/core/src/plugin-downloads/paths";
 import { thisPlatform } from "../../packages/core/src/registry/core";
 import {
-  ALL_PANELS, blankPicture, DRAWER_WIDTH, expectedPictures, indexMarkdown, nextWindowWidth, outsideHosts, parseEditors, pictureName, pngSize, SCHEMES, selectorsOf, systemOfPlatform, versionOf, WINDOW, widthReached,
-  type EditorSpec, type Measure, type PictureLine, type Scheme, type Width,
+  ACCENT_FLAG, ALL_PANELS, blankPicture, DRAWER_WIDTH, expectedPictures, indexMarkdown, nextWindowWidth, outsideHosts, parseEditors, pictureName, pngSize, regionStats, SCHEMES, selectorsOf, systemOfPlatform, themeFollows, versionOf, WINDOW, widthReached,
+  type EditorSpec, type Measure, type PictureLine, type Rect, type Scheme, type Width,
 } from "./craft-pictures-lib";
 
 const REPO = resolve(import.meta.dir, "..", "..");
@@ -312,7 +312,7 @@ const FILE_OF: Record<string, string> = { documents: DOCS.documents, sheets: DOC
 const nameIn = async (ctx: ExampleCtx, e: EditorSpec): Promise<string> => (await inLayer<string>(ctx, e.plugin, `(document.querySelector(${JSON.stringify(`${selectorsOf(e).root} ${selectorsOf(e).name}`)}) || {}).textContent || ''`)) ?? "";
 
 /** Opens the editor's small document through the coding session's own tool (as a bot does), and says what the panel then shows. */
-async function openDocument(ctx: ExampleCtx, run: Run, e: EditorSpec): Promise<string> {
+async function openDocument(ctx: ExampleCtx, run: Run, e: EditorSpec, facts: string[]): Promise<string> {
   switch (e.open) {
     case "office": {
       const opened = await tool(ctx, run, "OfficeOpen", { path: await treePath(ctx, FILE_OF[e.key]!), app: e.key, discard: true });
@@ -325,10 +325,19 @@ async function openDocument(ctx: ExampleCtx, run: Run, e: EditorSpec): Promise<s
       break;
     }
     case "library": {
+      const count = async (): Promise<string> => {
+        const t = (await tool(ctx, run, "LibraryStatus", {}, true)).text;
+        const m = /^panel[^\n]*, (\d+) photos/m.exec(t);
+        return m === null ? `unread (${t.split("\n")[0]?.slice(0, 120)})` : m[1]!;
+      };
+      const before = await count();
       for (const name of [DOCS.photoA, DOCS.photoB]) {
         const added = await tool(ctx, run, "LibraryAdd", { path: await treePath(ctx, name) });
         if (!added.text.startsWith(`Added ${name} to the library`)) fail(`LibraryAdd ${name}: ${added.text.slice(0, 200)}`);
       }
+      const after = await count();
+      facts.push(`the library held ${before} photos when its editor first opened and ${after} after the job's two imports (a person's library should start empty)`);
+      say(`photos library_before=${before} library_after=${after}`);
       return "two photos added to the library";
     }
     case "video": {
@@ -401,6 +410,12 @@ async function setScheme(ctx: ExampleCtx, scheme: Scheme, plugin: string | undef
   await sleep(1_500);
 }
 
+/** The panel's view in the window (CSS pixels), where the panel stack puts it; undefined when it is not there. */
+async function viewRect(ctx: ExampleCtx, e: EditorSpec): Promise<Rect | undefined> {
+  const v = await inTree<string>(ctx, `(() => { const v = document.querySelector(${JSON.stringify(selectorsOf(e).view)}); if (!v) return ''; const r = v.getBoundingClientRect(); return JSON.stringify({ x: r.x, y: r.y, width: r.width, height: r.height }); })()`);
+  return v === undefined ? undefined : (JSON.parse(v) as Rect);
+}
+
 /** A frame drawn after the change (an offscreen window with nothing new to paint can hand back its last frame), then the app's own capture of the main window. */
 async function capture(ctx: ExampleCtx): Promise<Uint8Array> {
   for (const d of await treeDocs(ctx.cdp)) await ctx.cdp.evaluate(d.session, "(() => { const b = document.body; b.style.outline = '1px solid transparent'; return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => { b.style.outline = ''; r(true); }))); })()").catch(() => undefined);
@@ -419,27 +434,53 @@ const sha = (b: Uint8Array): string => createHash("sha256").update(b).digest("he
 
 interface Taken { lines: PictureLine[]; problems: string[] }
 
-/** One width of one panel (an editor's or the Files panel alone), both appearances: the pictures saved, each checked. */
-async function pictureWidth(ctx: ExampleCtx, seams: CraftSeams, o: CraftOptions, panel: string, width: Width, version: string, plugin: string | undefined, into: Taken): Promise<void> {
+/** What one panel's pictures said of its look: the lightness of its region and the saturated share of its top strip, per appearance. */
+type Looks = Partial<Record<Scheme, { lightness: number; accent: number }>>;
+
+/** The editor frame's top strip as the job measures it: below the panel's own header rows (title, file name and its buttons) and as tall as an editor's toolbars. */
+const stripOf = (r: Rect): Rect => ({ x: r.x, y: r.y + 96, width: r.width, height: Math.max(0, Math.min(150, r.height - 96)) });
+
+/** One layout of one panel (an editor's or the Files panel alone), both appearances: the pictures saved, each checked, and read for lightness and accent. */
+async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec | undefined, name0: string, width: Width, version: string, into: Taken): Promise<Looks> {
   const shas: string[] = [];
+  const looks: Looks = {};
   for (const scheme of SCHEMES) {
-    const name = pictureName(panel, width, scheme);
+    const name = pictureName(name0, width, scheme);
     try {
-      await setScheme(ctx, scheme, plugin);
+      await setScheme(ctx, scheme, panel?.plugin);
       const l = await readLayout(ctx);
+      const rect = panel === undefined ? undefined : await viewRect(ctx, panel);
       const png = await capture(ctx);
       writeFileSync(join(o.out, name), png);
       const size = pngSize(png);
       const blank = size === undefined ? { blank: true, reason: "not a PNG" } : blankPicture(png);
       shas.push(sha(png));
-      into.lines.push({ file: name, panel, width: width === "drawer" ? String(DRAWER_WIDTH) : "column", scheme, version, panelWidth: Math.round(l.panel), window: `${l.inner[0]}x${l.inner[1]}`, size: size === undefined ? "?" : `${size.width}x${size.height}` });
+      into.lines.push({ file: name, panel: name0, width: width === "drawer" ? String(DRAWER_WIDTH) : width, scheme, version, panelWidth: Math.round(l.panel), window: `${l.inner[0]}x${l.inner[1]}`, size: size === undefined ? "?" : `${size.width}x${size.height}` });
       say(`${name}: ${blank.reason}; panel ${Math.round(l.panel)}px; window ${l.inner.join("x")}`);
       if (blank.blank) into.problems.push(`${name} is blank (${blank.reason})`);
+      if (rect !== undefined && size !== undefined && width === "column") {
+        const scale = size.width / l.inner[0];
+        const whole = regionStats(png, rect, scale);
+        const strip = regionStats(png, stripOf(rect), scale);
+        looks[scheme] = { lightness: whole.lightness, accent: strip.saturated };
+        say(`${name}: the panel's region ${Math.round(rect.width)}x${Math.round(rect.height)} lightness ${whole.lightness.toFixed(3)}; top strip saturated ${(strip.saturated * 100).toFixed(2)}%`);
+      }
     } catch (err) {
       into.problems.push(`${name}: ${(err as Error).message.slice(0, 300)}`);
     }
   }
-  if (shas.length === 2 && shas[0] === shas[1]) into.problems.push(`${pictureName(panel, width, "light")} and ${pictureName(panel, width, "dark")} are the same bytes: the appearance did not change what was drawn`);
+  if (shas.length === 2 && shas[0] === shas[1]) into.problems.push(`${pictureName(name0, width, "light")} and ${pictureName(name0, width, "dark")} are the same bytes: the appearance did not change what was drawn`);
+  return looks;
+}
+
+/** The Files panel closed or open again, by its own toggle. */
+async function setFiles(ctx: ExampleCtx, open: boolean): Promise<void> {
+  await until(`the Files panel ${open ? "open" : "closed"}`, 30_000, async () => {
+    if (await inTreeHas(ctx, `button.cl-panel-toggle[aria-label=Files][aria-pressed=${open}]`)) return true;
+    await pressInTree(ctx, "the Files toggle", `button.cl-panel-toggle[aria-label=Files][aria-pressed=${!open}]`, undefined, 5_000).catch(() => undefined);
+    return undefined;
+  });
+  await sleep(1_000);
 }
 
 /** The manifest's pinned download title for a panel (`WordCraft 0.21.0 (word processor)`); for a plugin with none, its own version. */
@@ -469,7 +510,7 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
     await closeAllEditors(ctx);
     await filesPanelOpen(ctx);
     await sizeWindow(ctx, seams, WINDOW.width, WINDOW.height);
-    await pictureWidth(ctx, seams, o, "files", "column", "MOSS", undefined, taken);
+    await pictureWidth(ctx, o, undefined, "files", "column", "MOSS", taken);
   } catch (err) {
     taken.problems.push(`the Files panel alone: ${(err as Error).message.slice(0, 300)}`);
   }
@@ -479,7 +520,7 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
     const version = versionOf(title);
     const row = { key: e.key, title: e.label ?? e.title, version, source: "", note: "" };
     editorRows.push(row);
-    const m: Measure = { key: e.key, panel: e.label ?? e.title, plugin: e.plugin, os, status: "opened", reason: "", firstIncludes: "", network: "no", networkWhat: "", asked: "no", askedWhat: "" };
+    const m: Measure = { key: e.key, panel: e.label ?? e.title, plugin: e.plugin, os, status: "opened", reason: "", firstIncludes: "", network: "no", networkWhat: "", asked: "no", askedWhat: "", facts: [] };
     measures.push(m);
     say(`== ${e.key}: ${title}`);
     try {
@@ -526,15 +567,24 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
       m.askedWhat = asks.join(" and ");
       // The second open, warm.
       try { m.warmMs = await warmOpen(ctx, e); say(`${e.key} warm_ms=${m.warmMs}`); } catch (err) { m.reason = `${m.reason}${m.reason === "" ? "" : "; "}the warm open: ${(err as Error).message.slice(0, 160)}`; await openPanel(ctx, e).catch(() => undefined); }
-      const doc = await openDocument(ctx, run, e);
+      const doc = await openDocument(ctx, run, e, m.facts);
       row.note = `${row.note}; ${doc}`;
       if (doc.startsWith("NOT SHOWN")) taken.problems.push(`${e.key}: ${doc}`);
       await sleep(2_500);
       // The column layout's width, in the full window; then the drawer's, the window narrowed until the panel measures 460.
       await sizeWindow(ctx, seams, WINDOW.width, WINDOW.height);
-      await pictureWidth(ctx, seams, o, e.key, "column", version, e.plugin, taken);
+      const looks = await pictureWidth(ctx, o, e, e.key, "column", version, taken);
+      if (looks.light !== undefined && looks.dark !== undefined) {
+        m.theme = { light: looks.light.lightness, dark: looks.dark.lightness, follows: themeFollows(looks.light.lightness, looks.dark.lightness) };
+        m.accent = { light: looks.light.accent, dark: looks.dark.accent };
+        say(`${e.key} theme light ${m.theme.light.toFixed(3)} dark ${m.theme.dark.toFixed(3)} follows ${m.theme.follows}; accent ${(m.accent.light * 100).toFixed(2)}% / ${(m.accent.dark * 100).toFixed(2)}%${Math.max(m.accent.light, m.accent.dark) >= ACCENT_FLAG ? " ACCENT" : ""}`);
+      }
       await fitPanel(ctx, seams, DRAWER_WIDTH, WINDOW.width);
-      await pictureWidth(ctx, seams, o, e.key, "drawer", version, e.plugin, taken);
+      await pictureWidth(ctx, o, e, e.key, "drawer", version, taken);
+      // The third layout: the panel alone, at the window's full height (the Files panel closed), in the full window.
+      await sizeWindow(ctx, seams, WINDOW.width, WINDOW.height);
+      await setFiles(ctx, false);
+      try { await pictureWidth(ctx, o, e, e.key, "full", version, taken); } finally { await setFiles(ctx, true); }
     } catch (err) {
       const why = `${e.key}: ${(err as Error).message.slice(0, 500)}`;
       say(`FAILED ${why}`);
