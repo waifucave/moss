@@ -29,6 +29,12 @@ export interface CapturedRequest {
   keys: Record<string, string>;
   /** Whether the needle (the server's name) occurs in the body's tools, instructions and input. */
   has: { tools: boolean; instructions: boolean; input: boolean };
+  /** The last tool output's full length in characters, its last 100, and whether it carries a picture. */
+  lastOutputChars?: number;
+  lastOutputTail?: string;
+  lastOutputHasImage?: boolean;
+  /** Where the marker text sits in the request: `instructions`, `tools`, or `input[i]:<role>`. */
+  markerAt?: string[];
 }
 
 export type ScriptedCall =
@@ -63,7 +69,7 @@ function outputText(item: Record<string, unknown>): string {
 
 const mentions = (v: unknown, needle: string): boolean => { try { return JSON.stringify(v ?? null).includes(needle); } catch { return false; } };
 
-export function capture(path: string, body: unknown, at = Date.now(), needle = "moss_m1"): CapturedRequest {
+export function capture(path: string, body: unknown, at = Date.now(), needle = "moss_m1", marker?: string): CapturedRequest {
   const b = (body ?? {}) as Record<string, unknown>;
   const text = (b.text ?? {}) as { format?: { type?: string } };
   const keys: Record<string, string> = {};
@@ -77,7 +83,8 @@ export function capture(path: string, body: unknown, at = Date.now(), needle = "
     at, path, guardian: text.format?.type === "json_schema" || /guardian/i.test(String(b.instructions ?? "").slice(0, 2000)), keys,
     has: { tools: mentions(b.tools, needle), instructions: mentions(b.instructions, needle), input: mentions(b.input, needle) },
     ...(typeof b.model === "string" ? { model: b.model } : {}), tools: declaredOf(b.tools), outputs: outs.length,
-    ...(last ? { lastOutput: outputText(last).slice(0, 3000) } : {}),
+    ...(last ? { lastOutput: outputText(last).slice(0, 3000), lastOutputChars: outputText(last).length, lastOutputTail: outputText(last).slice(-100), lastOutputHasImage: JSON.stringify(last).includes("input_image") } : {}),
+    ...(marker === undefined ? {} : { markerAt: [...(mentions(b.instructions, marker) ? ["instructions"] : []), ...(mentions(b.tools, marker) ? ["tools"] : []), ...input.flatMap((it, i) => (mentions(it, marker) ? [`input[${i}]:${String(it.role ?? it.type)}`] : []))] }),
   };
 }
 
@@ -110,7 +117,7 @@ export interface FakeResponses {
   stop(): void;
 }
 
-export function startFakeResponses(script: Script, onServe?: (req: CapturedRequest, reply: Reply) => void, needle = "moss_m1"): FakeResponses {
+export function startFakeResponses(script: Script, onServe?: (req: CapturedRequest, reply: Reply) => void, needle = "moss_m1", marker?: string): FakeResponses {
   const requests: CapturedRequest[] = [];
   const other: string[] = [];
   const raws: FakeResponses["raws"] = [];
@@ -122,7 +129,7 @@ export function startFakeResponses(script: Script, onServe?: (req: CapturedReque
       if (req.method === "POST" && path.endsWith("/responses")) {
         let body: unknown;
         try { body = await req.json(); } catch { body = {}; }
-        const cap = capture(path, body, Date.now(), needle);
+        const cap = capture(path, body, Date.now(), needle, marker);
         requests.push(cap);
         const kind = cap.guardian ? "guardian" : "first";
         if (!raws.some((r) => r.kind === kind)) raws.push({ kind, at: cap.at, body: JSON.stringify(body).slice(0, 600_000) });

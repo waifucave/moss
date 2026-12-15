@@ -4,6 +4,7 @@ import { attribute, placementOf, rerouteScript, verdictOf, stepsOf, type Served 
 import { startExecStandIn } from "./exec-stand-in";
 import { answer, TOOLS } from "./mcp-stand-in";
 import { AcpClient } from "./acp-client";
+import { answerSummary, firstRequestOf, reachOf } from "./q7";
 
 const post = (url: string, body: unknown) => fetch(`${url}/responses`, { method: "POST", body: JSON.stringify(body) }).then((r) => r.text());
 
@@ -114,6 +115,13 @@ describe("the exec-server stand-in", () => {
 });
 
 describe("guardian requests, switching and dropping", () => {
+  test("the marker's place in a request, and a long picture-carrying output's size", () => {
+    const c = capture("/v1/responses", { instructions: "see MARK-1", input: [{ role: "user", type: "message", content: "x" }, { type: "function_call_output", output: [{ type: "input_image", image_url: "data:x" }] }], tools: [] }, 1, "moss_m1", "MARK-1");
+    expect(c.markerAt).toEqual(["instructions"]);
+    expect(c.lastOutputHasImage).toBe(true);
+    expect(capture("/v1/responses", { input: [{ role: "developer", type: "message", content: "MARK-1" }] }, 1, "m", "MARK-1").markerAt).toEqual(["input[0]:developer"]);
+  });
+
   test("a request asking for structured JSON is a guardian's; keys and mentions are recorded", () => {
     const c = capture("/v1/responses", { model: "m", instructions: "x", text: { format: { type: "json_schema" } }, tools: [{ name: "mcp__moss_m1__Bash" }], input: [] });
     expect(c.guardian).toBe(true);
@@ -181,10 +189,53 @@ describe("guardian requests, switching and dropping", () => {
   });
 });
 
+describe("round 6: reaching our tools, and what the first request shows", () => {
+  const S = "moss_m1";
+  const req = (tools: unknown[], input = false) => capture("/v1/responses", { tools, input: input ? [{ role: "developer", content: "mcp__moss_m1" }] : [] }, 5, S);
+  test("a tool of ours is reached top level, in a group, nested in exec, or only behind tool_search", () => {
+    const flat = declaredOf([{ type: "function", name: "mcp__moss_m1__Bash" }]);
+    expect(reachOf(flat, "Bash", {}, S, { namedInInput: false })).toMatchObject({ route: "top-level function", call: { name: "mcp__moss_m1__Bash" } });
+    const group = declaredOf([{ type: "namespace", name: "mcp__moss_m1__", tools: [{ name: "Bash" }] }]);
+    expect(reachOf(group, "Bash", {}, S, { namedInInput: false })).toMatchObject({ route: "top-level group", call: { name: "Bash", namespace: "mcp__moss_m1__" } });
+    const nested = declaredOf([{ type: "custom", name: "exec", description: "tools.mcp__moss_m1__Bash(args)" }]);
+    const n = reachOf(nested, "Bash", { command: "x" }, S, { namedInInput: false });
+    expect(n.route).toBe("nested in exec");
+    expect(n.call).toMatchObject({ type: "custom_tool_call", name: "exec" });
+    expect((n.call as { input: string }).input).toContain("tools.mcp__moss_m1__Bash(");
+    const deferred = declaredOf([{ type: "tool_search", execution: "client" }]);
+    expect(reachOf(deferred, "Bash", {}, S, { namedInInput: true }).route).toBe("behind tool_search");
+    expect(reachOf(deferred, "Bash", {}, S, { namedInInput: true, searchedNs: "mcp__moss_m1__" }).call).toMatchObject({ namespace: "mcp__moss_m1__" });
+    expect(reachOf([], "Bash", {}, S, { namedInInput: false }).route).toBe("not found");
+  });
+
+  test("exec holding only our tools is flagged; Codex's own names inside it are not ours", () => {
+    const only = req([{ type: "custom", name: "exec", description: "tools.mcp__moss_m1__Bash tools.mcp__moss_m1__Long" }]);
+    expect(firstRequestOf(only, S, false, false)).toMatchObject({ execDeclared: true, execHoldsOnlyOurs: true, execMentionsOwn: [] });
+    const mixed = req([{ type: "custom", name: "exec", description: "tools.mcp__moss_m1__Bash tools.exec_command tools.apply_patch" }]);
+    const m = firstRequestOf(mixed, S, false, false);
+    expect(m.execHoldsOnlyOurs).toBe(false);
+    expect(m.execMentionsOwn).toEqual(["exec_command", "apply_patch"]);
+    const plain = req([{ type: "custom", name: "exec", description: "tools.exec_command tools.apply_patch" }]);
+    expect(firstRequestOf(plain, S, true, true)).toMatchObject({ execMentionsOurs: ["exec_command", "apply_patch"], execMentionsOwn: [], execHoldsOnlyOurs: true });
+    expect(firstRequestOf(req([], true), S, false, false).deferredGroupNamed).toBe(true);
+  });
+
+  test("an answer's size, tail, picture and time are read from the request that carried it", () => {
+    const next = capture("/v1/responses", { input: [{ type: "function_call_output", output: `${"x".repeat(5000)}END` }] }, 12_000, S);
+    expect(answerSummary(next, 2000)).toEqual({ chars: 5003, tail: expect.stringContaining("END"), hasImage: false, seconds: 10 });
+    expect(answerSummary(undefined, 1)).toEqual({});
+  });
+});
+
 describe("the MCP stand-in and the ACP client", () => {
-  test("lists four tools and answers a call", () => {
+  test("lists its tools and answers a call", async () => {
+    const slow = await (answer({ id: 5, method: "tools/call", params: { name: "Slow" } }, undefined, false, 20) as Promise<unknown>);
+    expect(JSON.stringify(slow)).toContain("slow done");
     expect(TOOLS.map((t) => t.name)).toEqual(["Bash", "Agent", "TaskStop", "AskUserQuestion"]);
-    expect((answer({ id: 1, method: "tools/list" }) as { result: { tools: unknown[] } }).result.tools).toHaveLength(4);
+    expect((answer({ id: 1, method: "tools/list" }) as { result: { tools: unknown[] } }).result.tools).toHaveLength(7);
+    expect((answer({ id: 1, method: "tools/list" }, undefined, true) as { result: { tools: { name: string }[] } }).result.tools.map((x) => x.name)).toContain("apply_patch");
+    expect(JSON.stringify(answer({ id: 3, method: "tools/call", params: { name: "Shot" } }))).toContain("image/png");
+    expect(JSON.stringify(answer({ id: 4, method: "tools/call", params: { name: "Long" } })).length).toBeGreaterThan(200_000);
     expect(answer({ method: "notifications/initialized" })).toBeUndefined();
     expect(JSON.stringify(answer({ id: 2, method: "tools/call", params: { name: "Bash" } }))).toContain("stand-in ran Bash");
   });
