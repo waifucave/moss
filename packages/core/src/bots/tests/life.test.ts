@@ -125,7 +125,9 @@ describe("the main computer (§6.4, the lease faked until H-M2)", () => {
   test("when no computer runs the bot (this one is the main but has not started it), the message is refused in plain words, not with a code", async () => {
     const clock = new FakeClock();
     const authority = new FakeLeaseAuthority({ clock, main: "devlaptop000000000" });
-    const main = new LeaseMainComputer({ lease: authority.lease("devlaptop000000000"), self: "Laptop", computerOf: (d) => (d === "devlaptop000000000" ? "Laptop" : undefined) });
+    // No handshake: the lease reports no scope (a fake stands for it).
+    const noScope = new Proxy(authority.lease("devlaptop000000000"), { get: (t, k) => { const v = Reflect.get(t, k) as unknown; if (k === "hasScope") return () => false; return typeof v === "function" ? v.bind(t) : v; } });
+    const main = new LeaseMainComputer({ lease: noScope, self: "Laptop", computerOf: (d) => (d === "devlaptop000000000" ? "Laptop" : undefined) });
     const laptop = await boot({ home: tempDir(), plugins: await alpha(), clock, computer: "Laptop", main });
     const err = await thrown(laptop.bots.sendUserTo("alpha", { text: "hi", device: "devlaptop000000000", sentAt: clock.now(), clientMessageId: "h" }, msg("hi", "h")));
     expect(isContractError(err) && err.code).toBe("not_main");
@@ -140,7 +142,15 @@ describe("the main computer (§6.4, the lease faked until H-M2)", () => {
     const withExpected = new LeaseMainComputer({ lease: authority.lease("devlaptop000000000"), self: "Laptop", computerOf: names, expected: () => "devstudio000000000" });
     expect(withExpected.main()).toBe("Laptop");
     expect(withExpected.expectedRunner()).toBe("Studio");
-    expect(withExpected.runner()).toBe("Studio");
+    // With a handshake (a fake stands for the lease with a record) and the holder lapsed, the message goes where it always went: the main.
+    expect(withExpected.runner()).toBe("Laptop");
+    // With no handshake it goes where the bots are expected.
+    const noScope = new Proxy(authority.lease("devlaptop000000000"), { get: (t, k) => { const v = Reflect.get(t, k) as unknown; if (k === "hasScope") return () => false; return typeof v === "function" ? v.bind(t) : v; } });
+    const noHandshake = new LeaseMainComputer({ lease: noScope, self: "Laptop", computerOf: names, expected: () => "devstudio000000000" });
+    expect(noHandshake.noHandshake()).toBe(true);
+    expect(noHandshake.runner()).toBe("Studio");
+    // With a handshake (the lease has a record, or a fake with none to report) the order is the one it always was, whatever is expected: the holder, else the main.
+    expect(withExpected.noHandshake()).toBe(false);
     // With no memory to offer, the main is the fallback, as before.
     const without = new LeaseMainComputer({ lease: authority.lease("devlaptop000000000"), self: "Laptop", computerOf: names });
     expect(without.runner()).toBe("Laptop");
@@ -152,7 +162,7 @@ describe("the main computer (§6.4, the lease faked until H-M2)", () => {
       holder: "Studio",
       mainFor: (name, lease, computerOf) => {
         if (name !== "Laptop") return undefined;
-        const handing = new Proxy(lease, { get: (t, k) => { const v = Reflect.get(t, k) as unknown; if (k === "state") return () => ({ ...t.state(), state: "handing-over" as const }); return typeof v === "function" ? v.bind(t) : v; } });
+        const handing = new Proxy(lease, { get: (t, k) => { const v = Reflect.get(t, k) as unknown; if (k === "state") return () => ({ ...t.state(), state: "handing-over" as const }); if (k === "hasScope") return () => false; return typeof v === "function" ? v.bind(t) : v; } });
         return new LeaseMainComputer({ lease: handing, self: "Laptop", computerOf, expected: () => "devstudio000000000" });
       },
     });

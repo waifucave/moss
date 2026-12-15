@@ -620,7 +620,7 @@ export class BotService {
     const runner = this.#remoteRunner();
     // No computer runs the bots at this moment (this one is the main but has not started them yet, or the main is not known): said in words
     // that tell the person what to do, never a refusal naming a code.
-    if (runner === undefined && !this.#o.gate.main.runsHere()) {
+    if (runner === undefined && !this.#o.gate.main.runsHere() && this.#o.gate.main.noHandshake?.() === true) {
       const next = this.#o.gate.main.expectedRunner?.();
       const press = `open Settings > Devices and press "Make main" on ${this.#o.computer} to run ${id} here`;
       const what = next === undefined ? `no computer is set to start it; ${press}` : next === this.#o.computer ? "this computer is starting it now; send the message again in a moment" : `waiting for ${next} to start it; send the message again in a moment, or if ${next} is off, ${press}`;

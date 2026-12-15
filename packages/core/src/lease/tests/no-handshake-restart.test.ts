@@ -37,7 +37,7 @@ async function pair(names: string[] = ["Alpha", "Beta"], atClock: Clock = clock)
   const start = (name: string): MainComputerHandle => {
     const device = c.devices.get(name)!;
     const mc = startMainComputer({
-      home: homes[name], self: device.id, registry: device.registry, transport: device.transport, clock: atClock, scope: () => undefined,
+      home: homes[name]!, self: device.id, registry: device.registry, transport: device.transport, clock: atClock, scope: () => undefined,
       monotonic: () => performance.now(), watchSleep: false, timings: TIMINGS,
     });
     live.set(name, mc);
@@ -45,7 +45,7 @@ async function pair(names: string[] = ["Alpha", "Beta"], atClock: Clock = clock)
   };
   const stop = (name: string) => { live.get(name)?.close(); live.delete(name); };
   stops.push(() => { for (const m of live.values()) m.close(); });
-  const id = (n: string) => c.devices.get(n)!.id;
+  const id = (n: string): string => c.devices.get(n)!.id;
   const cut = (n: string, on: boolean) => { const k = c.devices.get(n)!.key.publicKey; if (on) c.net.partition(k); else c.net.heal(k); };
   /** What Beta's coordinator sends a computer whose link comes up (a restart makes a new link; the in-memory wire here keeps its link, so the same message is sent by hand). */
   const claim = async (from: string, to: string) => {
@@ -97,7 +97,7 @@ describe("a paired pair with no handshake service", () => {
     w.start("Alpha");
     await waitFor(() => w.holds("Alpha"));
     w.cut("Beta", false);
-    await Bun.sleep(1_500);
+    await waitFor(() => w.live.get("Beta")!.choice.current() === w.id("Alpha"), 10_000);
     expect({ alpha: w.holds("Alpha"), main: w.live.get("Beta")!.choice.current() === w.id("Alpha") }).toEqual({ alpha: true, main: true });
   }, 20_000);
 
@@ -121,8 +121,8 @@ describe("a paired pair with no handshake service", () => {
     const w = await pair();
     const at = Date.now();
     for (const n of ["Alpha", "Beta"] as const) {
-      mkdirSync(join(w.homes[n], "lease"), { recursive: true });
-      writeFileSync(join(w.homes[n], "lease", "main.json"), JSON.stringify({ device: w.id(n), at, via: "user" }));
+      mkdirSync(join(w.homes[n]!, "lease"), { recursive: true });
+      writeFileSync(join(w.homes[n]!, "lease", "main.json"), JSON.stringify({ device: w.id(n), at, via: "user" }));
     }
     w.start("Alpha"); w.start("Beta");
     await w.claim("Alpha", "Beta");
@@ -160,14 +160,14 @@ describe("a paired pair with no handshake service", () => {
     expect(w.holds(other)).toBe(false);
     w.stop(other);
     // The other computer ran the bots before (the field `lastRunner` in its main.json): after the restart they start there again.
-    mkdirSync(join(w.homes[other], "lease"), { recursive: true });
-    writeFileSync(join(w.homes[other], "lease", "main.json"), JSON.stringify({ lastRunner: w.id(other) }));
+    mkdirSync(join(w.homes[other]!, "lease"), { recursive: true });
+    writeFileSync(join(w.homes[other]!, "lease", "main.json"), JSON.stringify({ lastRunner: w.id(other) }));
     w.start(other);
     await waitFor(() => w.holds(other), 10_000);
     expect(w.holds(auto_)).toBe(false);
     // What it remembers is written beside a choice and an older reader's fields: a record in the file still reads as the choice.
     w.stop(other);
-    writeFileSync(join(w.homes[other], "lease", "main.json"), JSON.stringify({ device: w.id(auto_), at: 5, via: "claim", lastRunner: w.id(other) }));
+    writeFileSync(join(w.homes[other]!, "lease", "main.json"), JSON.stringify({ device: w.id(auto_), at: 5, via: "claim", lastRunner: w.id(other) }));
     w.start(other);
     expect(w.live.get(other)!.choice.record()).toEqual({ device: w.id(auto_), at: 5, via: "claim" });
     expect(w.live.get(other)!.choice.expected()).toBe(w.id(auto_));
@@ -176,8 +176,8 @@ describe("a paired pair with no handshake service", () => {
 
   /** Each computer's own memory of where the bots ran: itself (they both ran them alone before they were paired). */
   const remember = (w: Awaited<ReturnType<typeof pair>>, n: string, device: string) => {
-    mkdirSync(join(w.homes[n], "lease"), { recursive: true });
-    writeFileSync(join(w.homes[n], "lease", "main.json"), JSON.stringify({ lastRunner: device }));
+    mkdirSync(join(w.homes[n]!, "lease"), { recursive: true });
+    writeFileSync(join(w.homes[n]!, "lease", "main.json"), JSON.stringify({ lastRunner: device }));
   };
   const link = async (w: Awaited<ReturnType<typeof pair>>) => {
     await w.c.devices.get("Alpha")!.transport.connect(w.id("Beta"));

@@ -34,11 +34,11 @@ import type { LeaseState } from "../contracts/lease";
 import { MainLease } from "./lease";
 import type { MainChoice } from "./main-choice";
 
-/** The link's own messages for the lease (they never leave the link; not protocol methods). */
 /** With no handshake to ask, how long after its start the main computer waits for a linked computer's later claim before it starts the bots (a computer
  *  that cannot be reached in that time does not hold it back). */
 export const NO_SCOPE_GRACE_MS = 6_000;
 
+/** The link's own messages for the lease (they never leave the link; not protocol methods). */
 export const LEASE_LINK = {
   /** request `{scope?}` → `{ready}`: can the receiver take the lease now (it reaches the handshake, and it is on the
    *  asker's lease record, `scope`; an older asker names none)? */

@@ -25,6 +25,8 @@ export interface MainComputer {
   main(): string | undefined;
   /** The computer that should run the bots while nobody does (the person's choice, else where they ran last, else the automatic main), by name. */
   expectedRunner?(): string | undefined;
+  /** Whether there is no handshake to ask (no lease record: no account and no account-less pair), so the lease lives on the links alone. */
+  noHandshake?(): boolean;
   /** Whether this computer runs the bots now. */
   runsHere(): boolean;
   /** The lease epoch every record carries (§6.4 "Events carry their lease epoch"); none without a lease. */
@@ -80,8 +82,17 @@ export class LeaseMainComputer implements MainComputer {
     return this.#o.computerOf(device);
   }
 
+  /** With no handshake service only (a real lease that reports no scope); a fake or a lease with a record keeps the order it always had. */
+  noHandshake(): boolean {
+    return (this.#o.lease as { hasScope?: () => boolean }).hasScope?.() === false;
+  }
+
   runner(): string | undefined {
     const state = this.#state();
+    if (!this.noHandshake()) {
+      if (this.runsHere()) return this.self;
+      return this.#name(state.holder) ?? this.#name(state.main);
+    }
     // This computer lost the bots to another (the lease is handing over, and the keeper is named): from that moment every message goes to the
     // keeper, never to this computer, while the turns already running end where they are.
     if (state.state === "handing-over") {
