@@ -261,7 +261,8 @@ final class CardColoursTests: XCTestCase {
     }
 
     @MainActor func testAnAgentRepliesChartWithNoPicksStaysNeutral() async throws {
-        XCTAssertFalse(showsAnyName(try await picture(lines, accent: nil)))
+        let p = try await picture(lines, accent: nil)
+        XCTAssertFalse(showsAnyName(p))
     }
 
     @MainActor func testAnAgentRepliesChartWearsOnlyTheColoursItPicked() async throws {
