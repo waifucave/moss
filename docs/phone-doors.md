@@ -65,7 +65,7 @@ These are open to a paired phone today and were not changed by PH2 or PH3:
   passed on as sent).
 
 - Choose a session's icon (`session.setIcon`: a short name, `^[a-z][a-z0-9-]{0,31}$`, or `null` to clear it): the person's own call (never a bot, a plugin or
-  another session). The icon is one record on the signed settings stream, so it shows the same on every computer and phone, and a copy of a
+  another session). The icon is one record on the signed icons stream, so it shows the same on every computer and phone, and a copy of a
   session another computer runs can carry one too; every `SessionView` has it as `icon`, and `session_changed` follows a change. The phone owns
   its drawings: a name it doesn't have draws as its default. Changes nothing but that one record.
 

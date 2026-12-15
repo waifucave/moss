@@ -1,13 +1,13 @@
 // Settings sync between a person's computers (lead L12, lane KS4; spec §8.5 "Settings and access", §5.4). One signed
 // record stream (`sync/record-stream.ts`, prefix `settings:`, state file `sync/settings-records.json`) over one source
-// with four kinds of record: `s:<path>` one per synced settings key (`SYNCED_SETTINGS_KEYS`), `p:<json>` one per
-// plugin account/bot setting, `t:<plugin id>` one per plugin synced store, `i:<session id>` one per session icon. Nothing here signs, orders or sends: the stream
+// with three kinds of record: `s:<path>` one per synced settings key (`SYNCED_SETTINGS_KEYS`), `p:<json>` one per
+// plugin account/bot setting, `t:<plugin id>` one per plugin synced store. Nothing here signs, orders or sends: the stream
 // does (the later write on the shared clock wins, then the writer id), and calls `apply` for a record that won. A remote value is written through the same doors a local
 // edit uses (`loadSettings`/`saveSettings`, `PluginSettings.set`, `SyncedStores.replaceFromSync`), so the file watcher's live
 // reload and the plugins' own change events fire as for any change; there is no second reader of settings.json.
 import { settingTemplated, SYNCED_STORE_LIMIT_BYTES } from "@waifucave/moss-plugin-sdk";
 import type { Unsubscribe } from "../contracts/common";
-import { AnyPluginId, BotId, SessionIcon, SessionId } from "@waifucave/moss-protocol";
+import { AnyPluginId, BotId } from "@waifucave/moss-protocol";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -15,7 +15,6 @@ import type { PluginRegistry } from "../contracts/plugin-registry";
 import type { PluginSettings, PluginSettingsBackend } from "../plugin-host/api/settings";
 import type { SyncedStores } from "../plugin-host/api/storage";
 import { loadSettings, saveSettings, Settings, SYNCED_SETTINGS_KEYS } from "../settings";
-import type { SessionIcons } from "../sessions/session-icons";
 import type { NoticeInput } from "../engine-notices/store";
 import { computerNameIn, ConflictNotifier } from "./conflict-notices";
 import { RecordStream, type RecordFrom, type RecordSource, type RecordStreamOptions } from "./record-stream";
@@ -306,25 +305,7 @@ export function pluginStoresSource(d: PluginStoresSourceDeps): PartSource<Record
 }
 
 
-// ---- session icons ------------------------------------------------------------------------------------------------------
-
-/** One record per session with an icon: the id is the session's id, the value the icon's name. The icon lives beside the
- *  settings and not on the session's log because only the computer running a session writes that log, while any of the
- *  person's devices may pick an icon, a copy of another computer's session included (sessions/session-icons.ts). A
- *  removal (the person deleted the session) arrives as an apply of undefined and clears the icon here too. */
-export function sessionIconsSource(icons: Pick<SessionIcons, "list" | "read" | "set">): PartSource<string> {
-  return {
-    list: () => icons.list(),
-    read: (id) => icons.read(id),
-    apply(id, value) {
-      // `decode` already took only a valid name; a removal clears. Never a throw the stream would count as a failed apply for a bad value.
-      if (value !== undefined && !SessionIcon.safeParse(value).success) return;
-      icons.set(id, value);
-    },
-  };
-}
-
-// ---- one source over the four kinds, and the wiring --------------------------------------------------------------------- ---------------------------------------------------------------------
+// ---- one source over the three kinds, and the wiring ---------------------------------------------------------------------
 
 /** The stream's prefix on the sync methods and its state file (`<home>/sync/settings-records.json`). */
 export const SETTINGS_STREAM_PREFIX = "settings:";
@@ -332,18 +313,16 @@ export const SETTINGS_STREAM_FILE = "settings-records";
 /** The most a plugin's store may hold as a record: the store's own limit and the JSON around it. */
 const STORE_RECORD_BYTES = SYNCED_STORE_LIMIT_BYTES + 4_096;
 
-type Kind = "s" | "p" | "t" | "i";
-const kindOf = (id: string): Kind | undefined => (id.startsWith("s:") ? "s" : id.startsWith("p:") ? "p" : id.startsWith("t:") ? "t" : id.startsWith("i:") ? "i" : undefined);
+type Kind = "s" | "p" | "t";
+const kindOf = (id: string): Kind | undefined => (id.startsWith("s:") ? "s" : id.startsWith("p:") ? "p" : id.startsWith("t:") ? "t" : undefined);
 
 export interface SettingsParts {
   settings: SettingsSource;
   plugin: Pick<PluginSettingsPart, "list" | "read" | "apply"> & Partial<Pick<PluginSettingsPart, "accepts">>;
   stores: PartSource<Record<string, unknown>>;
-  /** `i:<session id>`: the person's session icons. Without it this computer takes and offers none (as an engine from before icons). */
-  icons?: PartSource<string>;
 }
 
-/** The four kinds as the one `RecordSource` the stream takes. `list` and `read` throw while settings.json has never been
+/** The three kinds as the one `RecordSource` the stream takes. `list` and `read` throw while settings.json has never been
  *  readable. A part's `apply` never awaits the stream (the stream's queue runs it). */
 export function settingsRecordSource(parts: SettingsParts): RecordSource<unknown> {
   return {
@@ -351,14 +330,12 @@ export function settingsRecordSource(parts: SettingsParts): RecordSource<unknown
       ...parts.settings.list().map((k) => `s:${k}`),
       ...parts.plugin.list().map((i) => `p:${i}`),
       ...parts.stores.list().map((i) => `t:${i}`),
-      ...(parts.icons?.list() ?? []).map((i) => `i:${i}`),
     ],
     read(id) {
       switch (kindOf(id)) {
         case "s": return parts.settings.read(id.slice(2));
         case "p": return parts.plugin.read(id.slice(2));
         case "t": return parts.stores.read(id.slice(2));
-        case "i": return parts.icons?.read(id.slice(2));
         default: return undefined;
       }
     },
@@ -367,7 +344,6 @@ export function settingsRecordSource(parts: SettingsParts): RecordSource<unknown
         case "s": return parts.settings.apply(id.slice(2), value, from.writer);
         case "p": return parts.plugin.apply(id.slice(2), value, from.writer);
         case "t": return parts.stores.apply(id.slice(2), value as Record<string, unknown> | undefined, from.writer);
-        case "i": return parts.icons?.apply(id.slice(2), value as string | undefined, from.writer);
         default: return undefined;
       }
     },
@@ -376,7 +352,6 @@ export function settingsRecordSource(parts: SettingsParts): RecordSource<unknown
       try {
         const v: unknown = JSON.parse(text);
         if (kindOf(id) === "t" && !isObject(v)) return undefined;
-        if (kindOf(id) === "i" && !(typeof v === "string" && SessionIcon.safeParse(v).success)) return undefined;
         return v;
       } catch {
         return undefined;
@@ -387,7 +362,6 @@ export function settingsRecordSource(parts: SettingsParts): RecordSource<unknown
         case "s": return (SYNCED_SETTINGS_KEYS as readonly string[]).includes(id.slice(2));
         case "p": return parts.plugin.accepts?.(id.slice(2)) ?? parseSettingId(id.slice(2)) !== undefined;
         case "t": return AnyPluginId.safeParse(id.slice(2)).success;
-        case "i": return parts.icons !== undefined && SessionId.safeParse(id.slice(2)).success;
         default: return false;
       }
     },
@@ -401,8 +375,6 @@ export interface SettingsSyncDeps extends SettingsSourceDeps {
   /** Values for plugins this computer doesn't know yet wait in this file (under the settings folder). */
   pendingPath?: string;
   stores: Pick<SyncedStores, "syncedView" | "replaceFromSync" | "watchAll">;
-  /** The person's session icons, as one `i:<session id>` record each. Without it the stream carries none. */
-  icons?: Pick<SessionIcons, "list" | "read" | "set" | "watch">;
   /** Calls `fn` after each settled change of settings.json (the settings watcher's apply). */
   onSettingsChanged(fn: () => void): Unsubscribe;
   /** What `RecordStream.start` needs besides the source and the prefix: home, self, key, store, transport, registry, now,
@@ -456,7 +428,6 @@ export function settingRecordWords(id: string, registry: Pick<PluginRegistry, "g
       return `${words !== undefined && words !== "" ? words : p.key} setting of ${plugin(p.pluginId)}`;
     }
     case "t": return `${plugin(id.slice(2))} saved data`;
-    case "i": return "session icon";
     default: return "setting";
   }
 }
@@ -479,12 +450,11 @@ export async function startSettingsSync(d: SettingsSyncDeps): Promise<SettingsSy
   const stream = await RecordStream.start<unknown>({
     ...d.stream,
     onConflict: (id, kept, dropped) => {
-      // An icon clash is no notice: the later write simply wins.
-      if (kindOf(id) !== "i") clashes.add(settingRecordWords(id, d.registry), kept, dropped);
+      clashes.add(settingRecordWords(id, d.registry), kept, dropped);
       d.stream.onConflict?.(id, kept, dropped);
     },
     prefix: SETTINGS_STREAM_PREFIX, fileName: SETTINGS_STREAM_FILE, limits: { valueBytes: STORE_RECORD_BYTES },
-    source: settingsRecordSource({ settings, plugin, stores, ...(d.icons ? { icons: sessionIconsSource(d.icons) } : {}) }),
+    source: settingsRecordSource({ settings, plugin, stores }),
   });
   const offs: Unsubscribe[] = [];
   // A plugin that arrives (or whose manifest changes) settles what waited for it.
@@ -502,7 +472,6 @@ export async function startSettingsSync(d: SettingsSyncDeps): Promise<SettingsSy
     }));
   }
   offs.push(d.stores.watchAll((pluginId) => void stream.changed(`t:${pluginId}`)));
-  if (d.icons !== undefined) offs.push(d.icons.watch((session) => void stream.changed(`i:${session}`)));
   return {
     stream,
     stop() {

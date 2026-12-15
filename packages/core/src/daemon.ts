@@ -192,6 +192,7 @@ import { PluginSecretFiles } from "./registry/secret-files";
 import { pluginStdioPrepare, reapStdioMcpLeftovers, StdioMcpLauncher, stdioMcpRecordsDir, stdioStderrLog } from "./computers/stdio-mcp";
 import { filePluginSettings } from "./plugin-host/api/settings";
 import { startSettingsSync, type SettingsSync } from "./sync/settings";
+import { startIconSync, type IconSync } from "./sync/icons";
 import { SessionIcons, sessionIconsPath } from "./sessions/session-icons";
 import { startBotSync, type BotSync } from "./sync/bots";
 import { PluginReviews } from "./registry/plugin-review";
@@ -4051,8 +4052,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // The person's settings, plugin settings and plugin stores on his paired computers (lead L12's settings sync): started
   // once the links and the plugin host are both up, closed before the plugin host.
   let settingsSync: SettingsSync | undefined;
-  /** The person's session icons (`session.setIcon`): the bot side's host shows them on every view, and the settings sync carries them as `i:` records. */
+  /** The person's session icons (`session.setIcon`): the bot side's host shows them on every view, and the icons' own record stream (sync/icons.ts) carries them to the other computers. */
   const sessionIcons = new SessionIcons(sessionIconsPath(mossHome));
+  /** The icons' own record stream (sync/icons.ts): it needs the links only, and never shares a cap with the settings'. */
+  let iconSync: IconSync | undefined;
+  let iconSyncStarting = false;
   let settingsSyncStarting = false;
   /** Stops the announcing of origin changes to the sign-in rows (below, where the plugin sign-ins are made). */
   let stopOriginAnnounce: (() => void) | undefined;
@@ -4580,7 +4584,23 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let clientBuilds: ClientBuilds | undefined;
   let stopRegistryEvents: (() => void) | undefined;
   let partsStopping = false;
+  const maybeStartIconSync = (): void => {
+    const links = daemonLinks?.links ?? undefined;
+    if (iconSync !== undefined || iconSyncStarting || partsStopping || links === undefined) return;
+    iconSyncStarting = true;
+    void startIconSync({
+      icons: sessionIcons,
+      stream: { home: dirs.home, self: links.key.id, key: links.key, store: contractSecrets, transport: links.transport, registry: links.registry, now: () => links.clock.now(), scanEveryMs: 60_000, log: (line) => console.error(line) },
+    }).then(
+      (s) => {
+        if (partsStopping || (daemonLinks?.links ?? undefined) !== links) s.stop();
+        else iconSync = s;
+      },
+      (err: unknown) => { console.error(`[icons sync] not started (${err instanceof Error ? err.name : "error"})`); },
+    ).finally(() => { iconSyncStarting = false; });
+  };
   const maybeStartSettingsSync = (): void => {
+    maybeStartIconSync();
     const links = daemonLinks?.links ?? undefined;
     const host = pluginHost;
     if (settingsSync !== undefined || settingsSyncStarting || partsStopping || links === undefined || host === undefined) return;
@@ -4590,7 +4610,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       pendingPath: join(mossHome, "settings", "plugin-settings-pending.json"),
       registry: host.registry,
       pluginSettings: filePluginSettings(mossHome),
-      icons: sessionIcons,
       pluginSettingsHost: () => pluginHost?.settings,
       // The plugin host's own handle on the stores: a store from another computer is written through it, so the plugin's
       // `storage.synced.watch` and its layer's `plugin_store_changed` hear it; its own writes are told to the sync at once.
@@ -5801,6 +5820,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     stopRegistryEvents = undefined;
     settingsSync?.stop();
     settingsSync = undefined;
+    iconSync?.stop();
+    iconSync = undefined;
     stopOriginAnnounce?.();
     stopOriginAnnounce = undefined;
     // The synced plugin list stops before the plugins and the registry it reads close.

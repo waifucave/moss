@@ -4,7 +4,7 @@
 // Why a store of its own and not a field on the session's log (as `title` is): only the computer that runs a session writes
 // its log ("Another computer's session is never written here", durable-host.ts), but any of the person's devices may pick an
 // icon, a copy of a session another computer runs included. So the icon lives beside the settings, and travels as one record per
-// session (`i:<session id>`) on the signed settings stream (sync/settings.ts), where the later write on the shared clock wins.
+// session on a signed record stream of its own (sync/icons.ts), where the later write on the shared clock wins.
 //
 // The store stands alone: it works with no links and no stream (a single computer, a test daemon). `watch` is how the host
 // re-sends the session's view and how the stream hears a local change.
@@ -51,7 +51,7 @@ export class SessionIcons {
     }
   }
 
-  /** A session's icon for the settings stream: unlike `get`, a store that was never readable THROWS (never "none"). */
+  /** A session's icon for the icons' sync stream: unlike `get`, a store that was never readable THROWS (never "none"). */
   read(id: string): string | undefined {
     return this.#read().get(id);
   }

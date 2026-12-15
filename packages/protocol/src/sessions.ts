@@ -176,8 +176,8 @@ export const SessionView = z.object({
   waiting: SessionWaiting.optional(),
   /** The subagents its agent reported through its tool calls, oldest first: rows under it, never sessions. */
   subagents: z.array(SessionSubagent).max(SUBAGENTS_MAX).optional(),
-  /** The icon the person chose for it (`session.setIcon`), the same on every computer and phone (it travels on the settings
-   *  stream, beside the session's own log). Absent: none chosen, and a client draws its default. A change reaches every reader as
+  /** The icon the person chose for it (`session.setIcon`), the same on every computer and phone (it travels on a record stream of its own,
+   *  beside the session's own log). Absent: none chosen, and a client draws its default. A change reaches every reader as
    *  `session_changed`. */
   icon: SessionIcon.optional(),
 });
@@ -541,7 +541,7 @@ export const SESSIONS_METHODS = {
     name: "session.setIcon", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     params: z.object({ id: SessionId, icon: SessionIcon.nullable() }),
     result: Ok,
-    doc: "Sets the icon the person chose for a session, or clears it (`icon: null`): the person's own app, terminal or phone only (a bot, a plugin's page or another session is refused). The icon is one record on the settings stream, so every computer and phone shows it; it may be set for a copy of a session another computer runs.",
+    doc: "Sets the icon the person chose for a session, or clears it (`icon: null`): the person's own app, terminal or phone only (a bot, a plugin's page or another session is refused). The icon is one record on a signed record stream of its own, so every computer and phone shows it; it may be set for a copy of a session another computer runs.",
   }),
   sessionSetConfig: defineMethod({
     name: "session.setConfig", owner: "D", roles: ["app", "cli"], userOnly: true,
