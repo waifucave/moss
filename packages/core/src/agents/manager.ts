@@ -84,6 +84,9 @@ import { StepTimer } from "./start-timing";
 import { RESERVED_BACKEND_IDS } from "./plugin-backends";
 import { secretPlaceOf } from "../fence/secret-reads";
 import { sessionScratchDir } from "../bots/paths";
+import type { BotSessionContext } from "../bots/service";
+import { mintHereJudge, type HereJudgeOp } from "../tree/here-judge";
+import { agentCheckContext } from "./plugin-reach";
 import { remoteReadsFolder, rootCovered, runLaterByName } from "../fence/sandbox-settings";
 import { writable } from "./sandbox/writers";
 import { UNCLASSIFIED_TOOL_KIND } from "../contracts/agent-backend";
@@ -144,6 +147,9 @@ export interface AgentManagerOptions {
    *  exec_command, write_stdin, apply_patch, view_image and transfer_files beside SendMessage, ListSessions and Glossary, and
    *  `attachedElsewhere` is read from the door's own state. Without it a harness is fed what it always was. */
   group?: { routing: AgentRoutingFactory; exec?: MossExecTools };
+  /** This computer's judgement of what a harness session's transfer reads or writes on this disk: the daemon's `botPathsJudge` (the bots' approval check
+   *  over the agent's own context). Without it a transfer that touches this disk is refused. */
+  judgeHere?: (ctx: BotSessionContext, origin: () => TurnOrigin | undefined, signal?: AbortSignal) => (op: HereJudgeOp) => Promise<void>;
   /** The computer a harness session is attached to when that is not this one (its name), or undefined: the guard shows its own tools'
    *  calls as `ran on this computer` only while this answers. */
   attachedElsewhere?: (session: string) => string | undefined;
@@ -2001,7 +2007,8 @@ export class AgentManager {
           const input = (typeof c.input === "object" && c.input !== null ? c.input : {}) as Record<string, unknown>;
           const r = await group.call(c.tool, input, { callId: c.callId, signal: signal ?? e.gone.signal });
           // What the conversation shows beside the call (the computer, the command or the file): kept for the agent's own record of it.
-          if (r.display !== undefined && !r.isError) e.shows.put(c.tool, c.input, r.display);
+          // Even a failed call is shown with its computer (the chip names where it was meant to act).
+          if (r.display !== undefined) e.shows.put(c.tool, c.input, r.display);
           return { content: r.content, isError: r.isError };
         }
         const r = await source.call(id, c, {
@@ -2095,6 +2102,9 @@ export class AgentManager {
       hold: async () => { try { await this.#hold(e); return true; } catch { return false; } },
       attachedChanged: (device) => { try { host.update?.(e.id, { attachedComputer: device }); } catch { /* an ended session records nothing */ } },
       harness: true,
+      ...(this.#o.judgeHere === undefined ? {} : {
+        here: (command: string, signal?: AbortSignal) => mintHereJudge(command, this.#o.judgeHere!(agentCheckContext(this.#facts(e), level), () => e.driver.currentOrigin(), signal)),
+      }),
     });
     if (routing === undefined) return undefined;
     const group = new HarnessGroup({

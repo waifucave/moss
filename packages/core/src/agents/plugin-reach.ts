@@ -24,6 +24,8 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import type { CanUseTool } from "@waifucave/clover-agent-sdk";
 import type { Caller, TurnOrigin } from "@waifucave/moss-protocol";
 import type { BotSessionContext } from "../bots/service";
+import type { HereJudgeOp } from "../tree/here-judge";
+import { ContractError } from "../contracts/common";
 import { toolOffMessage } from "../approvals/tool-settings";
 import type { PluginRegistry } from "../contracts/plugin-registry";
 import { glossaryIndex, parseFrontmatter, resolveGlossary, SKILL_BODY_MAX_CHARS, type GlossaryItem } from "../runtime-sdk/turn-loop/glossary";
@@ -68,6 +70,9 @@ export interface AgentPluginReachDeps {
   /** J's router: runs a call where its server is. */
   runner: McpRunner;
   judge: AgentToolJudge;
+  /** This computer's judgement of what a harness session's transfer reads or writes on this disk: the bots' `botPathsJudge` over the agent's own
+   *  check context (the same level, fence and read rules as the session's own Read or Write of that path). Absent: such a transfer is refused. */
+  judgeHere?: (ctx: BotSessionContext, origin: () => TurnOrigin | undefined, signal?: AbortSignal) => (op: HereJudgeOp) => Promise<void>;
   /** MCP Apps (`mcp-apps/`): where a plugin tool's page is bound, and the plugin MCP's own reads (`PluginMcp.uiTools`, `readUi`). Without
    *  them a result shows as text. */
   mcpApps?: { service: McpAppsService; ui: { tools(server: string, tool: string): { name: string; ui?: { resourceUri?: string; visibility: readonly ("model" | "app")[] } }[]; read(server: string, tool: string, uri: string, as: Caller, o?: { signal?: AbortSignal }): Promise<UiResourceContent[]> } };
@@ -536,7 +541,7 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
 
 /** The three for an agents manager made before the deps are (the daemon makes the bot side's approval check with its
  *  drivers): each reads them at each call, and gives nothing while there are none. `watch` is the registry's. */
-export function lateAgentPlugins(deps: () => AgentPluginReachDeps | undefined, watch?: (fn: () => void) => () => void): { pluginTools: BridgeToolSource; pluginParts: PluginPartsSource; glossary: ReturnType<typeof agentGlossary> } {
+export function lateAgentPlugins(deps: () => AgentPluginReachDeps | undefined, watch?: (fn: () => void) => () => void): { pluginTools: BridgeToolSource; pluginParts: PluginPartsSource; judgeHere: NonNullable<AgentPluginReachDeps["judgeHere"]>; glossary: ReturnType<typeof agentGlossary> } {
   return {
     pluginTools: {
       tools: async (id, s) => { const d = deps(); return d === undefined ? [] : agentPluginTools(d).tools(id, s); },
@@ -554,6 +559,11 @@ export function lateAgentPlugins(deps: () => AgentPluginReachDeps | undefined, w
     pluginParts: {
       parts: async (id, s) => { const d = deps(); return d === undefined ? NO_PARTS : agentPluginParts(d).parts(id, s); },
       ...(watch === undefined ? {} : { watch }),
+    },
+    // Late as the rest: until the approvals run, a transfer's read or write of this disk is refused, never let through unjudged.
+    judgeHere: (ctx, origin, signal) => (op) => {
+      const j = deps()?.judgeHere;
+      return j === undefined ? Promise.reject(new ContractError("refused", "this computer's approvals aren't running for agents yet; try again in a moment.")) : j(ctx, origin, signal)(op);
     },
     glossary: async (id, q, s) => { const d = deps(); return d === undefined ? { results: [], loaded: [] } : agentGlossary(d)(id, q, s); },
   };

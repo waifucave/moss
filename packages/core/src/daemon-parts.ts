@@ -313,7 +313,7 @@ export interface DaemonAgentsInput {
   turnStarted?: AgentsOptions["turnStarted"];
   /** How the plugins reach the agents (spec §9.3, agents/plugin-reach.ts): their tools on the bridge, their skills and
    *  agent definitions placed where a backend reads its own, and `Glossary` on the bridge. */
-  plugins?: Pick<AgentsOptions, "pluginTools" | "pluginParts" | "glossary">;
+  plugins?: Pick<AgentsOptions, "pluginTools" | "pluginParts" | "glossary" | "judgeHere">;
   /** The tarball fetch for an adapter MOSS provides (agents/adapter): the pinned public fetch by default; a test build's
    *  own outside world through the same pinned fetch, as the plugins' npm downloads reach theirs. */
   adapterDownload?: AgentsOptions["adapterDownload"];
@@ -728,6 +728,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(a.turnStarted ? { turnStarted: a.turnStarted } : {}),
             depths: d.host.depths,
             ...(a.plugins?.pluginTools ? { pluginTools: a.plugins.pluginTools } : {}),
+            // A harness session's transfer from this computer's disk is judged as the same session's own Read of that path (the bots' `botPathsJudge`).
+            ...(a.plugins?.judgeHere ? { judgeHere: a.plugins.judgeHere } : {}),
             ...(a.plugins?.pluginParts ? { pluginParts: a.plugins.pluginParts } : {}),
             ...(a.plugins?.glossary ? { glossary: a.plugins.glossary } : {}),
             log: (line) => log(`[agents] ${line}`),

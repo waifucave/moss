@@ -368,7 +368,7 @@ function keep(name: string, facts: unknown): void {
 }
 
 /** One run of the task through one harness. */
-async function task(h: { id: "codex" | "claude-code"; entry: string; env: (fakeUrl: string) => Record<string, string>; start: (task: Step[]) => Promise<{ url: string; stop(): Promise<void> | void; served: string[]; missing: string[]; tools(): string[][]; sees(needle: string): boolean; lastImage(): boolean }>; ownCall: (marker: string) => Record<string, unknown>; builtins: string[] }) {
+async function task(h: { id: "codex" | "claude-code"; entry: string; env: (fakeUrl: string) => Record<string, string>; start: (task: Step[]) => Promise<{ url: string; stop(): Promise<void> | void; served: string[]; missing: string[]; tools(): string[][]; sees(needle: string): boolean; lastImage(): boolean; requestCount(): number }>; ownCall: (marker: string) => Record<string, unknown>; builtins: string[] }) {
   const { studio, beta } = await computers();
   const exec = makeExec();
   const script = steps({ studio, beta, exec: exec !== undefined, ownCall: h.ownCall });
@@ -378,6 +378,10 @@ async function task(h: { id: "codex" | "claude-code"; entry: string; env: (fakeU
     world = new World({
       durableHost: true, shellMode: () => "attached",
       group: { routing: agentRouting({ tree: treeOf(studio), home: join(tmp, "bridge-proof-unused"), os: hostOs() }), ...(exec === undefined ? {} : { exec }) },
+      // This computer's own judgement of what a transfer reads of its disk. The daemon's is `botPathsJudge` (the bots' approval check, the
+      // level and its one card); the world's computer is at fully automatic, where that check asks nothing for an ordinary file, so the
+      // stand-in lets the read through and says it did. Without any judge a transfer that touches this disk is refused (the door's guard).
+      judgeHere: () => async () => {},
       extraBackends: (wire, w) => [backendOf(h.id, wire, w, h.entry, h.env(model.url))],
     });
     const r = await world.delegate("go", { backend: h.id });
@@ -386,13 +390,18 @@ async function task(h: { id: "codex" | "claude-code"; entry: string; env: (fakeU
     await sleep(500);
     const calls = callsOf(w, r.sessionId);
     const marker = join(studio.home, "proj", "local-marker");
-    return {
-      facts: judge({
-        harness: h.id, studio, beta, calls, served: model.served, missing: model.missing, exec: exec !== undefined, requestTools: model.tools(),
-        instructionSeen: model.sees(INSTRUCTION_MARK), builtinsDeclared: h.builtins, ownMarkerLocal: existsSync(marker),
-      }),
-      imageSeen: model.lastImage(),
-    };
+    const facts = judge({
+      harness: h.id, studio, beta, calls, served: model.served, missing: model.missing, exec: exec !== undefined, requestTools: model.tools(),
+      instructionSeen: model.sees(INSTRUCTION_MARK), builtinsDeclared: h.builtins, ownMarkerLocal: existsSync(marker),
+    });
+    // What the run says about itself, for a run that failed: how the delegation ended (the notice the bot got), the driver's own error
+    // records, and the end of the session's transcript (the adapter's stderr and the ACP lines, the bridge's token redacted).
+    const notices = w.parentInputs().map((i) => JSON.stringify(i.input).slice(0, 600));
+    const errors = w.host.history(r.sessionId).filter((x) => x.type === "driver").map((x) => (x as unknown as { event: Record<string, unknown> }).event).filter((e) => /fail|error|exit/i.test(String(e["type"]))).map((e) => JSON.stringify(e).slice(0, 600));
+    let transcript = "";
+    try { transcript = readFileSync(join(w.mossHome, r.transcript), "utf8"); } catch { transcript = "(no transcript file)"; }
+    facts.note = JSON.stringify({ notices, errors, transcriptTail: transcript.slice(-6000), requests: model.requestCount() }, null, 1);
+    return { facts, imageSeen: model.lastImage() };
   } finally {
     await model.stop();
   }
@@ -425,6 +434,7 @@ proof("Codex (codex-acp) through MOSS's real manager and bridge", () => {
           tools: () => fake.seen.filter((s) => !s.guardian).map((s) => s.declared.map((d) => d.name)),
           sees: (needle: string) => fake.seen.some((s) => s.body.includes(needle)),
           lastImage: () => fake.seen.some((s) => s.lastHasImage),
+          requestCount: () => fake.seen.length,
         };
       },
       ownCall: (marker) => ({ cmd: `echo local > '${marker}'`, yield_time_ms: 10_000 }),
@@ -451,6 +461,7 @@ proof("Claude Code (claude-agent-acp) through MOSS's real manager and bridge", (
           tools: () => fake.seen.filter((s) => s.tools.length > 0).map((s) => s.tools),
           sees: (needle: string) => fake.seen.some((s) => s.body.includes(needle)),
           lastImage: () => fake.seen.some((s) => s.lastResultHasImage),
+          requestCount: () => fake.seen.length,
         };
       },
       ownCall: (marker) => ({ command: `echo local > '${marker}'`, description: "write a marker here" }),

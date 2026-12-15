@@ -106,6 +106,10 @@ const ENTRIES: UiEntry[] = [
   entry("moss/settings", "main", "Settings", { key: "settings" }),
 ];
 
+/** The plugin's own settings the next `mount` starts with (the side panel's kept width is one). */
+let startSettings: Record<string, unknown> = {};
+afterEach(() => { startSettings = {}; });
+
 /** Held back by a test: the sessions list answers only after it is released. */
 let listGate: Promise<void> | undefined;
 
@@ -113,6 +117,7 @@ async function mount(start?: ShellStart, extra: UiEntry[] = [], sessions: Sessio
   const core = fakeCore({ "session.interrupt": () => ({ ok: true }), "session.stop": () => ({ ok: true }), ...handlers });
   const approvals = fakeApprovals();
   const api = fakeApi({
+    settings: startSettings,
     sessions: { list: async () => { await listGate; return sessions; }, get: async (id: string) => sessions.find((x) => x.id === id)!, watch: (l: (v: SessionView) => void) => { onWatch?.(l); return () => undefined; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, ...sessionsApi } as never,
   });
   const runtime = runtimeWith({
@@ -133,7 +138,7 @@ async function mount(start?: ShellStart, extra: UiEntry[] = [], sessions: Sessio
   await act(() => settle(20));
   /** The window's `act` prop arriving after it has drawn (what a plugin frame's `shell.openPanel` becomes). */
   const send = async (extraProps: Record<string, unknown>) => { rendered.rerender(tree(extraProps)); await act(() => settle(20)); };
-  return { core, approvals, send };
+  return { core, approvals, send, api };
 }
 
 /** The shown tab's name: the selected tab of the strip in the title bar. */
@@ -1136,5 +1141,53 @@ describe("the session tabs in the top bar", () => {
     expect(line({ status: "prompting", needsYou: { cards: 0, questions: 1 } })).toBe("Waiting for you");
     expect(line({ status: "prompting", needsYou: { cards: 0, questions: 0 } })).toBe("Working");
     expect(line({ status: "idle", failure: "crashed", needsYou: { cards: 1, questions: 0 } })).toBe("Crashed");
+  });
+});
+
+describe("the side panel's kept width", () => {
+  const proto = HTMLElement.prototype as unknown as { getBoundingClientRect: () => DOMRect };
+  const was = proto.getBoundingClientRect;
+  afterEach(() => { proto.getBoundingClientRect = was; });
+  const lay = (win: number) => {
+    proto.getBoundingClientRect = function (this: HTMLElement) {
+      const width = this.classList.contains("cl-window") ? win : this.classList.contains("cl-window__sidebar") ? 247 : this.classList.contains("cl-window__panel") ? 600 : 0;
+      return { width, height: 0, top: 0, left: 0, right: width, bottom: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    };
+  };
+  const code = { route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] };
+
+  test("is read back at the start, and a double click on the edge clears it", async () => {
+    lay(1440);
+    startSettings = { panelWidth: 520 };
+    const { api } = await mount(code);
+    const w = document.querySelector(".cl-window") as HTMLElement;
+    expect(w.style.getPropertyValue("--cl-panel-w")).toBe("520px");
+    expect(w.hasAttribute("data-panel-sized")).toBe(true);
+    fireEvent.doubleClick(document.querySelector(".cl-panel-resizer")!);
+    await act(() => settle(5));
+    expect(w.hasAttribute("data-panel-sized")).toBe(false);
+    expect(api.stored.get("panelWidth") ?? null).toBeNull();
+  });
+
+  test("a width set with the keys is written once, on release, as the one app-wide value", async () => {
+    lay(1440);
+    const { api } = await mount(code);
+    const w = document.querySelector(".cl-window") as HTMLElement;
+    expect(w.hasAttribute("data-panel-sized")).toBe(false);
+    const edge = document.querySelector(".cl-panel-resizer")!;
+    fireEvent.keyDown(edge, { key: "ArrowLeft", shiftKey: true });
+    fireEvent.keyDown(edge, { key: "ArrowLeft", shiftKey: true });
+    expect(api.stored.has("panelWidth")).toBe(false);
+    fireEvent.keyUp(edge, { key: "ArrowLeft" });
+    await act(() => settle(5));
+    expect(api.stored.get("panelWidth")).toBe(715);
+    expect(w.style.getPropertyValue("--cl-panel-w")).toBe("715px");
+  });
+
+  test("a stored value out of range is ignored", async () => {
+    lay(1440);
+    startSettings = { panelWidth: 12 };
+    await mount(code);
+    expect((document.querySelector(".cl-window") as HTMLElement).hasAttribute("data-panel-sized")).toBe(false);
   });
 });

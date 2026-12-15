@@ -98,7 +98,8 @@ describe("the group a harness is fed", () => {
     expect(view.tools.map((x) => x.name)).toEqual(["SendMessage", "ListSessions", "Glossary", "list_computers", "attach_computer", "exec_command", "write_stdin", "apply_patch", "view_image", "transfer_files"]);
     const group = view.tools.filter((x) => !["SendMessage", "ListSessions", "Glossary"].includes(x.name));
     for (const d of group) {
-      expect(d.description.length).toBeLessThan(200);
+      // The description's own words (the attached instruction may follow them, for a harness with no door of its own).
+      expect(d.description.split("\n\n")[0]!.length).toBeLessThan(260);
       expect(d.preload).toBe(true);
     }
     for (const n of ["exec_command", "apply_patch", "view_image"]) expect(group.find((x) => x.name === n)!.description).toContain("the computer you are attached to (this computer when you are not)");

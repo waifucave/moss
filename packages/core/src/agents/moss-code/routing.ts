@@ -19,6 +19,7 @@ import type { Os } from "@waifucave/moss-protocol";
 import { NO_HOOKS, type TurnHooks } from "../../runtime-sdk/turn-loop/hooks";
 import type { CoreToolDef } from "../../runtime-sdk/turn-loop/servers";
 import { TreeDoor, type DoorTreeDeps } from "../../tree/door";
+import type { HereJudge } from "../../tree/here-judge";
 import { TreeRouter, shellModeOf } from "../../tree/route";
 import type { AgentPauseGate } from "../manager";
 
@@ -46,6 +47,9 @@ export interface AgentRoutingSession {
   attachedChanged?(device: string): void;
   /** The session is a coding harness's (Codex, Claude Code, …): its attach and detach results add a clause about its built-in tools. */
   harness?: true;
+  /** This computer's judgement of what a call does on its own disk (`tree/here-judge.ts`), for a transfer that reads or writes it. Without
+   *  one, such a transfer is refused (the door's guard). */
+  here?(command: string, signal?: AbortSignal): HereJudge | undefined;
 }
 
 export interface AgentRouting {
@@ -101,7 +105,7 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
       gate: async (signal) => ((await s.hold(signal)) ? undefined : PAUSED),
       // This computer's judgement of what a call does on its own disk is not given to a coding session yet: a transfer that
       // would read or write this disk is refused with that reason, one between other computers goes.
-      here: () => undefined,
+      here: (command, signal) => s.here?.(command, signal),
       origin: () => undefined,
       log: (line) => d.log?.(line),
       hooks: d.hooks ?? NO_HOOKS,

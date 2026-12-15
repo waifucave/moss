@@ -63,6 +63,8 @@ export interface WorldOptions {
   attachedOf?: AgentManagerOptions["attachedOf"];
   /** `AgentManagerOptions.group`: the tool group the coding harnesses are fed (`bridge/group.ts`). */
   group?: AgentManagerOptions["group"];
+  /** `AgentManagerOptions.judgeHere`: this computer's judgement of a harness transfer's reads and writes on this disk. */
+  judgeHere?: AgentManagerOptions["judgeHere"];
   /** `AgentManagerOptions.attachedElsewhere`: the computer a harness session is attached to when it is not this one. */
   attachedElsewhere?: AgentManagerOptions["attachedElsewhere"];
   /** `AgentManagerOptions.bundledPlugin`: which plugin ids are of the bundled tree (default none, so every card title is the fixed one). */
@@ -221,6 +223,7 @@ export class World {
       ...(o.attachedOf ? { attachedOf: o.attachedOf } : {}),
       ...(o.attachedElsewhere ? { attachedElsewhere: o.attachedElsewhere } : {}),
       ...(o.group ? { group: o.group } : {}),
+      ...(o.judgeHere ? { judgeHere: o.judgeHere } : {}),
       ...(o.readRulesGap ? { readRulesGap: o.readRulesGap } : {}),
       ...(o.bundledPlugin ? { bundledPlugin: o.bundledPlugin } : {}),
       ...(o.noApprovals ? {} : { pluginTools: o.pluginTools ?? ALLOWS_SENDS }),
