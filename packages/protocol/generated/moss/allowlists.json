@@ -812,6 +812,7 @@
       "terminal.resize",
       "terminal.write",
       "tool.cancel",
+      "tool.input",
       "tool.run",
       "tree.create",
       "tree.glob",
