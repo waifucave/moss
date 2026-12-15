@@ -3,7 +3,7 @@
 import type { BotRef } from "./local";
 import type { EntryProps, SessionView } from "@waifucave/moss-plugin-sdk";
 import { failureEndWhenIdle, END_LABEL } from "@waifucave/moss-plugin-sdk/session-words";
-import { Spot, useBackendNames, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { Spot, useApprovals, useBackendNames, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useLoad } from "./data";
 import { S } from "./strings";
 import { BotTab } from "./Window";
@@ -18,10 +18,15 @@ export function AgentStatus({ session, quiet = false }: { session: SessionView; 
   const nameOf = useBackendNames();
   // A failure is named before the live word when no turn runs (the engine keeps it while the next turn runs): a crashed session that sits idle is not "Waiting for you".
   const named = failureEndWhenIdle(session);
+  // The engine keeps a turn that is blocked on a card at "prompting"; to the person it is waiting for them: a card or a question open in this session (its own count, or a card the window
+  // hears of) reads "Waiting for you" with the waiting dot. A failure's name still comes first, and after the answer the engine's own word returns.
+  const { cards } = useApprovals();
+  const waiting = named === undefined && ((session.needsYou !== undefined && session.needsYou.cards + session.needsYou.questions > 0) || cards.some((c) => c.session === session.id));
+  const status = waiting ? "idle" : session.status;
   return (
     <div className="cl-agent-tab__status" data-quiet={quiet || undefined}>
-      <span className="cl-agent-tab__dot" data-status={session.status} aria-hidden="true" />
-      <span className="cl-agent-tab__state">{named ? END_LABEL[named] : (S.agentStatus[session.status] ?? session.status)}</span>
+      <span className="cl-agent-tab__dot" data-status={status} aria-hidden="true" />
+      <span className="cl-agent-tab__state">{named ? END_LABEL[named] : (S.agentStatus[status] ?? status)}</span>
       {!quiet && session.backend && <span className="cl-agent-tab__where" title={S.agentOn(nameOf(session.backend) ?? session.backend, session.computer)}>{S.agentOn(nameOf(session.backend) ?? session.backend, session.computer)}</span>}
     </div>
   );

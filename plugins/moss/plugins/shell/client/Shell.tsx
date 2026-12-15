@@ -260,11 +260,13 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   })();
 
   // The strip's tabs: a session whose record the loaded list lacks has none (it was deleted), except the one shown.
+  const cardSessions = new Set(cards.flatMap((c) => (c.session !== undefined ? [c.session] : [])));
   const openTabs: OpenTab[] = tabIds
     .filter((id) => id === shownId || sessions === undefined || sessions.some((x) => x.id === id))
     .map((id) => {
       const x = sessions?.find((y) => y.id === id);
-      const mark = x !== undefined ? markOf(x) : undefined;
+      // A card waiting in a session marks its tab as the sidebar's row does (the engine keeps such a turn at "prompting"), unless the session ended badly.
+      const mark = x !== undefined ? (cardSessions.has(id) && (markOf(x) === undefined || markOf(x) === "running") ? "needs-you" as const : markOf(x)) : undefined;
       return { id, title: x?.title?.trim() ? x.title : S.untitled, ...(mark !== undefined ? { mark } : {}) };
     });
   // Closing a tab only closes the tab: the session stays in the sidebar. The selected tab's neighbour takes over (the right one, else the left),

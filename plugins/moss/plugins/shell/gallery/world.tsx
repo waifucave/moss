@@ -356,7 +356,9 @@ export function world(options: WorldOptions = {}): UiRuntime {
     cards = [...cards, card(id, { issuedAt: NOW })];
     for (const l of listeners) l();
   };
-  const sessions = [...SESSIONS, ...(options.extraSessions ?? [])].map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s));
+  // A session with a card waiting carries its count, as the core's session list does (the sidebar's badge, the tab's mark).
+  const waitingCards = (id: string) => (options.cards ?? []).filter((c) => c.session === id).length;
+  const sessions = [...SESSIONS, ...(options.extraSessions ?? [])].map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s)).map((s) => (waitingCards(s.id) > 0 ? { ...s, needsYou: { cards: waitingCards(s.id), questions: 0 } } : s));
 
   const core: CoreClient = {
     call(method, params) {

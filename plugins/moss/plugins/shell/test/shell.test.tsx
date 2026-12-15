@@ -1108,4 +1108,33 @@ describe("the session tabs in the top bar", () => {
     expect(toolbar.firstElementChild?.classList.contains("cl-panel-toggles")).toBe(true);
     expect(toggles()).toContain("Terminal");
   });
+
+  test("a turn blocked on a card reads Waiting for you, in the line and on the tab's mark, though the engine keeps it at prompting; after the answer the engine's word returns", async () => {
+    const working = [s("code-1", { kind: "coding", root: "home/Studio/projects/moss", title: "The panels", backend: "Codex", startedAt: 5, status: "prompting" })];
+    const { approvals } = await mount({ route: { route: "agent", params: { session: "code-1" } } }, [], working);
+    const line = () => document.querySelector(".cl-agent-tab__status")?.textContent ?? null;
+    const mark = () => document.querySelector('.cl-tab[data-tab="code-1"] .cl-tab__dot')?.getAttribute("data-status") ?? null;
+    await waitFor(() => expect(line()).toBe("Working"));
+    expect(mark()).toBe("running");
+    act(() => approvals.set([card("c-wait", { session: "code-1" })]));
+    await act(() => settle(20));
+    expect(line()).toBe("Waiting for you");
+    expect(mark()).toBe("needs-you");
+    act(() => approvals.set([]));
+    await act(() => settle(20));
+    expect(line()).toBe("Working");
+    expect(mark()).toBe("running");
+  });
+
+  test("a session whose own list says a card or question waits reads Waiting for you; a failure's name still comes first", () => {
+    const line = (extra: Partial<SessionView>) => {
+      cleanup();
+      render(<TestLayer runtime={runtimeWith({ api: () => fakeApi({}) })}><AgentStatus session={s("a", extra)} /></TestLayer>);
+      return document.querySelector(".cl-agent-tab__state")?.textContent;
+    };
+    expect(line({ status: "prompting", needsYou: { cards: 1, questions: 0 } })).toBe("Waiting for you");
+    expect(line({ status: "prompting", needsYou: { cards: 0, questions: 1 } })).toBe("Waiting for you");
+    expect(line({ status: "prompting", needsYou: { cards: 0, questions: 0 } })).toBe("Working");
+    expect(line({ status: "idle", failure: "crashed", needsYou: { cards: 1, questions: 0 } })).toBe("Crashed");
+  });
 });
