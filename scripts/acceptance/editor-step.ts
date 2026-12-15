@@ -108,6 +108,24 @@ async function openTimed(ctx: ExampleCtx): Promise<{ session: string; ms: number
       const h = await ctx.cdp.evaluate(f.session, "fetch(location.pathname + '?tkn=' + new URLSearchParams(location.search).get('tkn')).then((r) => r.status + ' ' + r.headers.get('content-type') + ' ' + [...r.headers].filter((x) => /security|frame|opener|embedder|resource/i.test(x[0])).map((x) => x[0] + '=' + x[1].slice(0, 120)).join('; ')).catch((e) => 'fetch failed: ' + e.message)").catch((e: Error) => `unreadable: ${e.message.slice(0, 80)}`);
       seen.push(`its own page again: ${String(h).slice(0, 500)}`);
     }
+    // The frame loaded again with its network watched: what it asked for, what answered, and what was refused.
+    for (const f of loop.slice(0, 1)) {
+      const events: string[] = [];
+      const listen = (m: { method: string; params: any; sessionId?: string }): void => {
+        if (m.sessionId !== f.session) return;
+        const p = m.params;
+        const short = (u: string) => String(u).replace(/^https?:\/\/[^/]+/, "").replace(/tkn=[^&]*/, "tkn=…").slice(0, 70);
+        if (m.method === "Network.requestWillBeSent") events.push(`ask ${p.request?.method} ${short(p.request?.url)}${p.redirectResponse ? ` (after ${p.redirectResponse.status})` : ""}`);
+        else if (m.method === "Network.responseReceived") events.push(`got ${p.response?.status} ${short(p.response?.url)} ${p.response?.mimeType} ${Object.entries(p.response?.headers ?? {}).filter(([k]) => /^(cross-origin|content-security|x-frame|set-cookie|location)/i.test(k)).map(([k, v]) => `${k}=${String(v).slice(0, 60)}`).join(";")}`);
+        else if (m.method === "Network.loadingFailed") events.push(`failed ${p.errorText} ${p.blockedReason ?? ""} ${p.corsErrorStatus?.corsError ?? ""}`);
+      };
+      ctx.cdp.listeners.push(listen);
+      await ctx.cdp.send("Network.enable", {}, f.session).catch(() => undefined);
+      await ctx.cdp.send("Page.reload", { ignoreCache: true }, f.session).catch((e: Error) => events.push(`reload: ${e.message.slice(0, 60)}`));
+      await sleep(6_000);
+      ctx.cdp.listeners.splice(ctx.cdp.listeners.indexOf(listen), 1);
+      seen.push(`reloaded: ${events.slice(0, 14).join(" ; ")}`);
+    }
     return `the panel is ${(await inTreeHas(ctx, VIEW)) ? "open" : "not open"}; the server's frames: ${seen.join(" || ") || "none"}; the last console errors: ${errs.join(" || ") || "none"}`;
   });
   return { session, ms: Date.now() - t0 };
