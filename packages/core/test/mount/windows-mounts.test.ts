@@ -149,6 +149,12 @@ describe("the Windows starter", () => {
     expect(j.closed).toBe(true);
   });
 
+  test("a refusal behind a test build's trace lines: the reason is the refusal line, not the trace", async () => {
+    const f = fake(), j = { closed: false };
+    const err = "moss-mount trace: stage hello answered at +3 ms\r\nmoss-mount: the mount was refused (input/output error)\r\n";
+    await expect(starter(f, j, { exitAtStart: err }).start({ computer: "Studio", point: POINT, expect: "1:2,1:3", sessions: ["b_luna"] })).rejects.toThrow("the mount was refused (input/output error)");
+  });
+
   test("no job for the helper: no helper is started", async () => {
     const f = fake();
     const s = new WindowsStarter({ helperPath: () => "C:\\m.exe", requests: () => async () => ({ ok: true }), writable: () => true, spawn: fakeSpawn(f), job: () => null });

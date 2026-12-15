@@ -160,7 +160,8 @@ export function stuckMountLine(computer: string, point: string): string {
   return `MOSS couldn't take down the live folder for ${computer} (${point}). Nothing serves it now, but it stays attached until this Mac restarts: restart this Mac to remove it.`;
 }
 
-const firstLine = (s: string) => s.split("\n").map((l) => l.trim()).find((l) => l !== "")?.slice(0, 200);
+/** The reason a helper gave: its first line that is not a test build's `moss-mount trace:` line (those come first there). */
+const firstLine = (s: string) => s.split("\n").map((l) => l.trim()).find((l) => l !== "" && !l.startsWith("moss-mount trace:"))?.slice(0, 200);
 const named = (point: string) => `home/${point.split("/").pop() ?? ""} in your scratch folder`;
 
 export class HelperStarter implements MountStarter {
