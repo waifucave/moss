@@ -1890,16 +1890,16 @@ const DRAW_TABLE: Record<Os, string> = {
   draw-crowded automatic allowWrite=127#bea61446 denyWrite=819#3519e08d denyRead=294#8b4769e7
 `,
   linux: `
-  draw-home read-only allowWrite=7#18af8782 denyWrite=455#1685082f denyRead=271#ab5aa192
-  draw-home ask allowWrite=7#18af8782 denyWrite=455#1685082f denyRead=271#ab5aa192
-  draw-home ask-risky allowWrite=7#18af8782 denyWrite=455#1685082f denyRead=271#ab5aa192
-  draw-home accept-edits allowWrite=11#11e14bb8 denyWrite=466#042762a9 denyRead=271#ab5aa192
-  draw-home automatic allowWrite=14#88698a95 denyWrite=486#ced7622f denyRead=271#ab5aa192
-  draw-crowded read-only allowWrite=126#988f2532 denyWrite=814#a1d8958a denyRead=271#adc507cd
-  draw-crowded ask allowWrite=126#988f2532 denyWrite=814#a1d8958a denyRead=271#adc507cd
-  draw-crowded ask-risky allowWrite=126#988f2532 denyWrite=814#a1d8958a denyRead=271#adc507cd
-  draw-crowded accept-edits allowWrite=130#b16365ee denyWrite=825#863102c4 denyRead=271#adc507cd
-  draw-crowded automatic allowWrite=127#0b3d6234 denyWrite=829#5dca8d4d denyRead=271#adc507cd
+  draw-home read-only allowWrite=7#18af8782 denyWrite=450#8cb8942d denyRead=271#ab5aa192
+  draw-home ask allowWrite=7#18af8782 denyWrite=450#8cb8942d denyRead=271#ab5aa192
+  draw-home ask-risky allowWrite=7#18af8782 denyWrite=450#8cb8942d denyRead=271#ab5aa192
+  draw-home accept-edits allowWrite=11#11e14bb8 denyWrite=462#f73ea880 denyRead=271#ab5aa192
+  draw-home automatic allowWrite=14#88698a95 denyWrite=468#0a986b59 denyRead=271#ab5aa192
+  draw-crowded read-only allowWrite=126#988f2532 denyWrite=690#03603f69 denyRead=271#adc507cd
+  draw-crowded ask allowWrite=126#988f2532 denyWrite=690#03603f69 denyRead=271#adc507cd
+  draw-crowded ask-risky allowWrite=126#988f2532 denyWrite=690#03603f69 denyRead=271#adc507cd
+  draw-crowded accept-edits allowWrite=130#b16365ee denyWrite=702#52d8ad54 denyRead=271#adc507cd
+  draw-crowded automatic allowWrite=127#0b3d6234 denyWrite=700#bbc2183c denyRead=271#adc507cd
 `,
   windows: ``,
 };
