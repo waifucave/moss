@@ -84,7 +84,8 @@ import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { asarFiles, asarMarkerProblems, releaseMarkerProblems, testBuildMarkerProblems } from "../test-build";
+import { asarFiles, asarMarkerProblems, releaseMarkerProblems, TEST_TWIN_IDENTIFIERS, testBuildMarkerProblems } from "../test-build";
+import { feedGuardProblems, readIfThere } from "./feed-guard";
 import { daemonOutput, runScriptLine, type DaemonTarget } from "../build-daemon";
 import { MOSS_TEAM_ID } from "../../packages/core/src/auth/app-token-acl";
 import { BUNDLED_MANIFEST_FILE, type BundledManifest } from "../../packages/core/src/bundled-plugins-dir";
@@ -128,6 +129,20 @@ export const MOSS_BOTS_DEV_SIGNED_REQUIREMENT = appRequirement("dist", MOSS_TEAM
 /** The requirement an app is checked against after it is signed. */
 function requirementOf(app: ReleaseApp, dev: boolean): string {
   return app.program === "moss" ? (dev ? MOSS_BOTS_DEV_SIGNED_REQUIREMENT : MOSS_BOTS_REQUIREMENT) : (dev ? MOSS_APP_DEV_SIGNED_REQUIREMENT : MOSS_APP_REQUIREMENT);
+}
+
+/** The test twin's bundle id for an app (`--test-build`'s `-c.appId`). */
+export function twinIdentifierOf(app: ReleaseApp): string {
+  return app.program === "moss" ? TEST_TWIN_IDENTIFIERS.moss : TEST_TWIN_IDENTIFIERS.code;
+}
+
+/** The test twin's requirement: the app's own (Apple's chain, the Developer ID leaf, MOSS's team) under the twin's id. */
+export function twinRequirementOf(app: ReleaseApp): string {
+  const real = requirementOf(app, false);
+  const id = app.program === "moss" ? MOSS_PROGRAM_IDENTIFIERS.moss.dist : MOSS_PROGRAM_IDENTIFIERS.code.dist;
+  const twin = real.replace(`identifier "${id}" and `, `identifier "${twinIdentifierOf(app)}" and `);
+  if (twin === real) throw new Error(`the requirement ${real} doesn't start with ${id}`);
+  return twin;
 }
 
 export interface ReleaseBuildArgs {
@@ -296,7 +311,9 @@ export function releaseBuilderArgs(a: ReleaseBuildArgs, env: Record<string, stri
   // electron-builder takes the identity without its "Developer ID Application: " prefix (it refuses one that has it,
   // and picks the certificate type itself); codesign takes the full name.
   // A test build: the Developer ID, never notarized, into its own folder.
-  if (a.os === "mac" && a.testBuild) return [...out, `-c.mac.identity=${builderIdentity(env.MOSS_MAC_IDENTITY ?? "")}`, "-c.mac.notarize=false", "-c.mac.timestamp=none", `-c.directories.output=${TEST_BUILD_OUT}`, ...(app.program === "moss" ? MOSS_TEST_BUILD_ARTIFACT_ARGS : TEST_BUILD_ARTIFACT_ARGS)];
+  // Its own bundle id, never the installed app's (scripts/test-build.ts TEST_TWIN_IDENTIFIERS): what the updater names after
+  // the id (Squirrel's `<id>.ShipIt` job and folder) is then the twin's alone.
+  if (a.os === "mac" && a.testBuild) return [...out, `-c.appId=${twinIdentifierOf(app)}`, `-c.mac.identity=${builderIdentity(env.MOSS_MAC_IDENTITY ?? "")}`, "-c.mac.notarize=false", "-c.mac.timestamp=none", `-c.directories.output=${TEST_BUILD_OUT}`, ...(app.program === "moss" ? MOSS_TEST_BUILD_ARTIFACT_ARGS : TEST_BUILD_ARTIFACT_ARGS)];
   // A sign-only build: the Developer ID, never notarized, into its own folder.
   if (a.os === "mac" && a.signOnly) return [...out, `-c.mac.identity=${builderIdentity(env.MOSS_MAC_IDENTITY ?? "")}`, "-c.mac.notarize=false", `-c.directories.output=${SIGN_ONLY_OUT}`];
   if (a.os === "mac") return [...out, `-c.mac.identity=${builderIdentity(env.MOSS_MAC_IDENTITY ?? "")}`, "-c.mac.notarize=true"];
@@ -518,12 +535,14 @@ function verifyMac(outDir: string, version: string, teamId: string, root: string
 function verifyMacTest(outDir: string, version: string, teamId: string, root: string, signOnly = false): string[] {
   const problems: string[] = [];
   for (const app of [CODE_APP, MOSS_BOTS_APP]) {
-    problems.push(...verifyMacApp(`${app.product}.app`, join(outDir, "mac-arm64", `${app.product}.app`), teamId, root, outDir, false, false, requirementOf(app, false), !signOnly));
+    // A test twin carries its own bundle id (twinRequirementOf); a sign-only build the app's own.
+    const requirement = signOnly ? requirementOf(app, false) : twinRequirementOf(app);
+    problems.push(...verifyMacApp(`${app.product}.app`, join(outDir, "mac-arm64", `${app.product}.app`), teamId, root, outDir, false, false, requirement, !signOnly));
     const unzipped = mkdtempSync(join(tmpdir(), "moss-release-zip-"));
     try {
       const zip = signOnly ? `${app.artifact}-${version}-mac.zip` : app.program === "moss" ? mossTestBuildArtifacts(version).zip : testBuildArtifacts(version).zip;
       if (run(["ditto", "-x", "-k", join(outDir, zip), unzipped], outDir).status !== 0) problems.push(`${zip} doesn't unpack`);
-      else problems.push(...verifyMacApp(`the zip's ${app.product}.app`, join(unzipped, `${app.product}.app`), teamId, root, outDir, false, false, requirementOf(app, false), !signOnly));
+      else problems.push(...verifyMacApp(`the zip's ${app.product}.app`, join(unzipped, `${app.product}.app`), teamId, root, outDir, false, false, requirement, !signOnly));
     } finally {
       unregisterApps(unzipped);
       rmSync(unzipped, { recursive: true, force: true });
@@ -787,10 +806,13 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
         if (a.os === "win" && windowsMountFileProblems(join(resources, "daemon")).length > 0) throw new Error(`the mount's files, in ${label}: ${windowsMountFileProblems(join(resources, "daemon")).join("; ")}`);
         // The marker gate on the app's own code (its app.asar) and on the core as the app carries it.
         const asar = new Uint8Array(readFileSync(join(resources, "app.asar")));
+        const coreBytes = new Uint8Array(readFileSync(join(resources, "daemon", `moss-core${exe}`)));
         const appMarker = [
           ...asarMarkerProblems(`${label}'s app.asar`, asar, a.testBuild === true),
           ...releaseMarkerProblems(`${label}'s app.asar`, asar, a.testBuild !== true),
-          ...testBuildMarkerProblems(`${label}'s moss-core`, new Uint8Array(readFileSync(join(resources, "daemon", `moss-core${exe}`))), a.testBuild === true),
+          ...testBuildMarkerProblems(`${label}'s moss-core`, coreBytes, a.testBuild === true),
+          // The feed guard (feed-guard.ts): a real build carries no feed seam, no other feed key, no local feed and no test twin id.
+          ...(a.testBuild === true ? [] : feedGuardProblems({ label, asar, core: coreBytes, appUpdateYml: readIfThere(join(resources, "app-update.yml")), infoPlist: a.os === "mac" ? readIfThere(join(resources, "..", "Info.plist")) : undefined, program: label === "the built MOSS" ? "moss" : "code" })),
         ];
         if (appMarker.length > 0) throw new Error(appMarker.join("; "));
       }
