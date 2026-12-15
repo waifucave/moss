@@ -219,7 +219,8 @@ describe("a holder too old for disk paths", () => {
         cluster.net.endpoint(laptop.device).handle(method, () => { throw new ContractError("invalid", `${method}: Invalid string: must match pattern /^(home|bots)(\\/|$)/`); });
       }
       const ctx = { session: "s_alpha", sessionKind: "bot" as const, callId: "c1", cwd: "home/Studio" };
-      const r = await studio.node.tools.run("Read", { file_path: "disk/Laptop1/etc/hosts" }, ctx);
+      // The path in the holder's own OS form (a Windows holder's disk path starts with its drive letter: the caller refuses another shape before it asks).
+      const r = await studio.node.tools.run("Read", { file_path: hostOs() === "windows" ? "disk/Laptop1/C/etc/hosts" : "disk/Laptop1/etc/hosts" }, ctx);
       expect(r.isError).toBe(true);
       expect((r.output as { message: string }).message).toBe(OLDER_HOLDER_DISK("Laptop1"));
       expect(OLDER_HOLDER_DISK("Laptop1")).toBe("Laptop1 needs a newer MOSS to open files outside its home: update MOSS on Laptop1, or read it with a command in your shell, which runs on Laptop1.");

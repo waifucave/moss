@@ -463,7 +463,7 @@ export class LocalHolder implements Holder {
 
   /** A folder's real path, for a command run there: it must exist, be a folder, and pass the fence for a listing. */
   async realFolder(path: string, call: HolderCall): Promise<string> {
-    this.#caller(call);
+    this.#caller(call, path);
     const r = await this.#resolve(path, call, { follow: true });
     this.#fenced({ op: "list", path: r.real }, call);
     await this.#sessionRead(call, [r.real]);
@@ -473,7 +473,7 @@ export class LocalHolder implements Holder {
   }
 
   async watch(path: string, call: HolderCall, fn: (e: TreeWatchEvent) => void): Promise<Unsubscribe> {
-    this.#caller(call);
+    this.#caller(call, path);
     const r = await this.#resolve(path, call, { follow: true });
     // A project's folder, never a whole home or a bot's whole folder (review minor 2): a recursive watch of those
     // costs the disk everything.
@@ -486,7 +486,7 @@ export class LocalHolder implements Holder {
   /** An entry's real path for the direct path (`transfer.ts`): resolved, inside its area and through the fence for
    *  `op`, as a write, a read or a delete would be. */
   async realEntry(path: string, call: HolderCall, op: "read" | "write" | "delete"): Promise<{ real: string; root: string; exists: boolean; dir: boolean }> {
-    this.#caller(call);
+    this.#caller(call, path);
     const r = await this.#resolve(path, call, { follow: false, create: op === "write" });
     if (r.real === r.root && op !== "read") throw new ContractError("invalid", `${path} is a whole area of the tree`);
     this.#fenced({ op, path: r.real }, call);
@@ -570,7 +570,7 @@ export class LocalHolder implements Holder {
   }
 
   async stat(path: string, call: HolderCall & { noFollow?: boolean }): Promise<FileStat | null> {
-    this.#caller(call);
+    this.#caller(call, path);
     if (call.noFollow) {
       const w = await this.#walkNoFollow(path, call, "stat");
       await this.#sessionRead(call, [w.real]);
@@ -605,7 +605,7 @@ export class LocalHolder implements Holder {
   }
 
   async #read(path: string, call: HolderCall & { encoding?: "utf8" | "base64"; offset?: number; length?: number; noFollow?: boolean }, laps: Laps | undefined): Promise<TreeData> {
-    this.#caller(call);
+    this.#caller(call, path);
     let fh: fsp.FileHandle;
     // A peer's read leaves its file open for the next piece of a large read (`#takeKept`); see `KEEP_OPEN_MS`.
     const keepKey = this.#keepKey(path, call);
@@ -705,7 +705,7 @@ export class LocalHolder implements Holder {
   }
 
   async write(path: string, data: TreeData, call: HolderCall & { executable?: boolean }): Promise<void> {
-    this.#caller(call);
+    this.#caller(call, path);
     this.#namesChanged("write", call, [path]);
     const bytes = data.encoding === "utf8" ? new TextEncoder().encode(data.text) : Buffer.from(data.data, "base64");
     if (bytes.length > TREE_IO_MAX) throw new ContractError("invalid", `${path}: a write carries at most ${TREE_IO_MAX} bytes`);
@@ -745,7 +745,7 @@ export class LocalHolder implements Holder {
   }
 
   async #writeAt(path: string, offset: number, data: TreeData, call: HolderCall, laps: Laps | undefined): Promise<FileStat> {
-    this.#caller(call);
+    this.#caller(call, path);
     const bytes = data.encoding === "utf8" ? new TextEncoder().encode(data.text) : Buffer.from(data.data, "base64");
     laps?.lap("decode");
     if (bytes.length > TREE_IO_MAX) throw new ContractError("invalid", `${path}: a write carries at most ${TREE_IO_MAX} bytes`);
@@ -817,7 +817,7 @@ export class LocalHolder implements Holder {
   }
 
   async create(path: string, call: HolderCall & { exclusive: boolean; executable?: boolean }): Promise<FileStat> {
-    this.#caller(call);
+    this.#caller(call, path);
     this.#namesChanged("create", call, [path]);
     const r = await this.#resolve(path, call, { follow: false, create: true });
     this.#fenced({ op: "write", path: r.real }, call);
@@ -842,7 +842,7 @@ export class LocalHolder implements Holder {
   }
 
   async setattr(path: string, call: HolderCall & { size?: number; mtime?: number; atime?: number; executable?: boolean }): Promise<FileStat> {
-    this.#caller(call);
+    this.#caller(call, path);
     this.#namesChanged("setattr", call, [path]);
     const r = await this.#resolve(path, call, { follow: false });
     this.#fenced({ op: "write", path: r.real }, call);
@@ -898,7 +898,7 @@ export class LocalHolder implements Holder {
   }
 
   async mkdir(path: string, call: HolderCall & { exact?: boolean }): Promise<void> {
-    this.#caller(call);
+    this.#caller(call, path);
     this.#namesChanged("mkdir", call, [path]);
     const r = await this.#resolve(path, call, { follow: false, create: true });
     this.#fenced({ op: "write", path: r.real }, call);
@@ -919,7 +919,7 @@ export class LocalHolder implements Holder {
   }
 
   async walk(path: string, call: HolderCall & { depth?: number; cookie?: string; limit?: number; inlineMax?: number }): Promise<{ entries: TreeWalkEntry[]; cookie?: string }> {
-    this.#caller(call);
+    this.#caller(call, path);
     const r = await this.#resolve(path, call, { follow: true });
     this.#fenced({ op: "list", path: r.real }, call);
     await this.#sessionRead(call, [r.real]);
@@ -992,7 +992,7 @@ export class LocalHolder implements Holder {
   }
 
   async list(path: string, call: HolderCall): Promise<FileStat[]> {
-    this.#caller(call);
+    this.#caller(call, path);
     const r = await this.#resolve(path, call, { follow: true });
     this.#fenced({ op: "list", path: r.real }, call);
     await this.#sessionRead(call, [r.real]);
@@ -1022,7 +1022,7 @@ export class LocalHolder implements Holder {
   }
 
   async remove(path: string, call: HolderCall & { recursive?: boolean; kind?: "file" | "dir" }): Promise<void> {
-    this.#caller(call);
+    this.#caller(call, path);
     this.#namesChanged("remove", call, [path]);
     const r = await this.#resolve(path, call, { follow: false });
     this.#fenced({ op: "delete", path: r.real }, call);
@@ -1056,7 +1056,7 @@ export class LocalHolder implements Holder {
   }
 
   async move(from: string, to: string, call: HolderCall & { replace?: boolean }): Promise<void> {
-    this.#caller(call);
+    this.#caller(call, from, to);
     this.#namesChanged("move", call, [from, to]);
     const src = await this.#resolve(from, call, { follow: false });
     const dst = await this.#resolve(to, call, { follow: false, create: true });
@@ -1163,7 +1163,7 @@ export class LocalHolder implements Holder {
   }
 
   async readlink(path: string, call: HolderCall): Promise<string> {
-    this.#caller(call);
+    this.#caller(call, path);
     const r = await this.#resolve(path, call, { follow: false });
     this.#fenced({ op: "read", path: r.real }, call);
     await this.#sessionRead(call, [r.real]);
@@ -1173,7 +1173,7 @@ export class LocalHolder implements Holder {
   }
 
   async symlink(path: string, target: string, call: HolderCall): Promise<void> {
-    this.#caller(call);
+    this.#caller(call, path);
     this.#namesChanged("symlink", call, [path]);
     if (target === "" || target.includes("\0") || isAbsolute(target) || /^[A-Za-z]:/.test(target) || target.includes("\\")) {
       throw new ContractError("invalid", "a link's target is a relative path inside the tree");
@@ -1195,7 +1195,7 @@ export class LocalHolder implements Holder {
   }
 
   async glob(pattern: string, call: HolderCall & { cwd: string; limit?: number }): Promise<{ paths: string[]; truncated: boolean }> {
-    this.#caller(call);
+    this.#caller(call, pattern);
     if (pattern.includes("\0") || pattern.split("/").includes("..") || isAbsolute(pattern)) throw new ContractError("invalid", "a glob stays inside its folder");
     const r = await this.#resolve(call.cwd, call, { follow: true });
     this.#fenced({ op: "list", path: r.real }, call);
@@ -1226,7 +1226,7 @@ export class LocalHolder implements Holder {
   }
 
   async grep(pattern: string, call: HolderCall & { cwd: string; glob?: string; ignoreCase?: boolean; limit?: number }): Promise<{ matches: { path: string; line: number; text: string }[]; truncated: boolean }> {
-    this.#caller(call);
+    this.#caller(call, path);
     let re: RegExp;
     try {
       re = new RegExp(pattern, call.ignoreCase ? "i" : "");
@@ -1657,8 +1657,13 @@ export class LocalHolder implements Holder {
    *    reads meet that check's read refusals, and its only change is a transfer landing here, judged as the session's
    *    own Write of each path that lands (`landingsAllowed`); any other change is refused;
    *  - any other kind: refused. */
-  #caller(call: HolderCall | undefined): void {
+  #caller(call: HolderCall | undefined, ...paths: string[]): void {
     if (!call || typeof call.as !== "object" || call.as === null) throw new ContractError("invalid", "a tree call says whom it is for (`as`)");
+    // Who may name the disk area is settled before any fence: only another computer's call gets a `disk/<Computer>/…` path, and the rest are told it isn't in the tree.
+    if (call.as.kind !== "peer") {
+      const disk = paths.find((p) => splitTreePath(p)?.area === "disk");
+      if (disk !== undefined) throw new ContractError("invalid", `${disk} isn't in the folder tree (home/<Computer>/… or bots/<bot>/…)`);
+    }
     switch (call.as.kind) {
       case "user": case "core": case "peer": case "plugin":
         return;
