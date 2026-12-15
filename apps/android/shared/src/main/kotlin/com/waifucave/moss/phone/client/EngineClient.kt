@@ -103,6 +103,13 @@ interface EngineClient {
     /** Starts watching a display (`screen.watch`) and opens its input and cursor stream. One watch of a display at a time. */
     suspend fun watchScreen(display: Long): ScreenWatching = throw ScreenNotOffered()
 
+    /** `notices.list`: what the engine has to tell the person, newest first. A client that doesn't offer it has none. */
+    suspend fun notices(): List<EngineNotice> = emptyList()
+    /** `notices.seen`: one notice, or every one when `id` is `null`. */
+    suspend fun noticesSeen(id: String? = null) {}
+    /** `notices.dismiss`: one notice, or every one when `id` is `null`. */
+    suspend fun noticesDismiss(id: String? = null) {}
+
     /** The state of the link now (`events()` tells the changes), and forgetting this computer. */
     suspend fun connectionState(): ConnectionState
     suspend fun unpair()

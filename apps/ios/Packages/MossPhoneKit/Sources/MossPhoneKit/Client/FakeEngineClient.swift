@@ -53,6 +53,8 @@ public actor FakeEngineClient: EngineClient {
         case delivery
         /// Paired; the computer shares its two displays (Settings, Screen): still pictures, the pointer and its shape.
         case screenShare
+        /// Paired; the engine has three notices for the person (one with where names, one said 3 times, one with "and 2 more").
+        case notices
     }
 
     public struct Failure: Error, Equatable, Sendable { public var message: String; public init(_ m: String) { message = m } }
@@ -63,6 +65,7 @@ public actor FakeEngineClient: EngineClient {
     private var conversations: [String: [ChatMessage]] = [:]      // by session id
     private var sessionList: [SessionRow]
     private var cardList: [Card]
+    private var noticeList: [EngineNotice] = []
     private var statusLines: [String: String] = [:]               // by session id
     private var continuations: [UUID: AsyncStream<EngineEvent>.Continuation] = [:]
     private let clock: @Sendable () -> Int64
@@ -77,6 +80,8 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var stopped: [String] = []
     public private(set) var answered: [(card: String, option: String)] = []
     public private(set) var markedRead: [String] = []
+    /// What the client was asked to do to the engine's notices: `("seen", id)` or `("dismiss", id)`, a nil id meaning all.
+    public private(set) var noticeCalls: [(call: String, id: String?)] = []
     /// When set, the next call that can fail throws it, once.
     public private(set) var failNext: Failure?
     public func setFail(_ f: Failure?) { failNext = f }
@@ -158,6 +163,9 @@ public actor FakeEngineClient: EngineClient {
         case .screenShare:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
+        case .notices:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            noticeList = SampleData.notices
         }
         if paired != nil, scenario != .unreachable, scenario != .empty { paired?.lastSeen = SampleData.now - 20_000 }
     }
@@ -205,6 +213,18 @@ public actor FakeEngineClient: EngineClient {
             summaryList[i].unread = false
             emit(.botSummaryChanged(summaryList[i]))
         }
+    }
+
+    // MARK: Notices
+
+    public func notices() async throws -> [EngineNotice] { try await maybeFail(); return noticeList }
+    public func noticesSeen(id: String?) async throws {
+        noticeCalls.append(("seen", id))
+        for i in noticeList.indices where id == nil || noticeList[i].id == id { noticeList[i].seen = true }
+    }
+    public func noticesDismiss(id: String?) async throws {
+        noticeCalls.append(("dismiss", id))
+        noticeList.removeAll { id == nil || $0.id == id }
     }
 
     // MARK: Sessions

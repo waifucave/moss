@@ -92,6 +92,12 @@ public protocol EngineClient: AnyObject, Sendable {
     /// Starts watching a display (`screen.watch`) and opens its input and cursor stream. One watch of a display at a time.
     func watchScreen(display: UInt32) async throws -> ScreenWatching
 
+    /// `notices.list`: what the engine has to tell the person, newest first. A client that doesn't offer it has none.
+    func notices() async throws -> [EngineNotice]
+    /// `notices.seen` and `notices.dismiss`: one notice, or every one when `id` is nil.
+    func noticesSeen(id: String?) async throws
+    func noticesDismiss(id: String?) async throws
+
     /// The state of the link now (`events()` tells the changes), and forgetting this computer.
     func connectionState() async -> ConnectionState
     func unpair() async
@@ -111,4 +117,8 @@ public extension EngineClient {
     /// A client that doesn't watch screens yet offers none.
     func computerDisplays() async throws -> ComputerDisplays { throw ScreenNotOffered() }
     func watchScreen(display: UInt32) async throws -> ScreenWatching { throw ScreenNotOffered() }
+    /// A client that doesn't know the engine's notices has none.
+    func notices() async throws -> [EngineNotice] { [] }
+    func noticesSeen(id: String?) async throws {}
+    func noticesDismiss(id: String?) async throws {}
 }

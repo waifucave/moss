@@ -24,6 +24,7 @@ import com.waifucave.moss.phonecore.RecentStart as CRecent
 import com.waifucave.moss.phonecore.SessionKind as CKind
 import com.waifucave.moss.phonecore.SessionRow as CRow
 import com.waifucave.moss.phonecore.SessionStatus as CStatus
+import com.waifucave.moss.phonecore.Notice as CNotice
 
 /**
  * The core's typed records (`native/phone-core/src/engine.rs`, decoded once in Rust for both phones) as the screens'
@@ -39,6 +40,10 @@ object Typed {
         is CBotState.Paused -> BotState.paused
         else -> null
     }
+
+    /** An engine notice: counts clamped into an Int (the core caps a list at 200; a count is the engine's own number). */
+    fun notice(n: CNotice) = EngineNotice(n.id, n.text, n.names, n.more?.toLong()?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt(), n.first, n.at,
+        n.count.toLong().coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), n.seen)
 
     fun bot(b: CBot) = Bot(b.id, b.name, b.model, b.effort, face(b.face), state(b.state), b.computer, b.mainSession)
 

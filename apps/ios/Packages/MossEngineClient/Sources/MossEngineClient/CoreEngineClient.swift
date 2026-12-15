@@ -167,6 +167,8 @@ public actor CoreEngineClient: EngineClient {
             botOfSession[id] = nil
             unfollow(id)
             emit(.sessionRemoved(id: id))
+        case .noticeChanged(let notices, let gone):
+            emit(.noticesChanged(notices, gone: gone))
         case .notification, .tamperedCard, .messageDropped, .lagged, .closed:
             break
         }
@@ -479,6 +481,10 @@ public actor CoreEngineClient: EngineClient {
     }
 
     public func markRead(bot: String) async throws { try await link().markRead(bot: bot, at: now()) }
+
+    public func notices() async throws -> [EngineNotice] { try await link().notices() }
+    public func noticesSeen(id: String?) async throws { try await link().noticesSeen(id: id) }
+    public func noticesDismiss(id: String?) async throws { try await link().noticesDismiss(id: id) }
 
     public func sessions() async throws -> [SessionRow] { try await link().sessions() }
 

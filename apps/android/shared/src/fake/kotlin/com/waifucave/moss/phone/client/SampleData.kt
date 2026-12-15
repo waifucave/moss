@@ -150,6 +150,13 @@ object SampleData {
         ChatMessage("v8", role, "Pick a weekend, or fill in the booking:\n\n${fenced(visualChoice)}", ago(110)),
     )
 
+    /** Engine notices as the desktop would list them: one with where names, one said 3 times, one with "and 2 more", newest first. */
+    val notices: List<EngineNotice> = listOf(
+        EngineNotice("n3", "A folder on another computer was not checked before it was shared.", names = "\"Laptop\" · \"/Users/sam/Projects/site\"", first = ago(600), at = ago(120)),
+        EngineNotice("n2", "Two relays are on, so MOSS keeps no mail for your computers that are off. Turn one off.", first = ago(7200), at = ago(1800), count = 3),
+        EngineNotice("n1", "A file was moved aside because another computer changed it too.", names = "\"Laptop\" · \"notes.md\"", more = 2, first = ago(86400), at = ago(5400), seen = true),
+    )
+
     /** A conversation with a message waiting for the next turn, one dropped with the engine's reason, and one the person's Stop dropped. */
     fun deliveryConversation(role: MessageRole): List<ChatMessage> = listOf(
         ChatMessage("d1", MessageRole.user, "Can you ship the docs fix tonight?", ago(900)),

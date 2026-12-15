@@ -13,10 +13,13 @@ public struct BotsScreen: View {
     let onBell: () -> Void
     let onNew: () -> Void
     let onOpen: (Bot) -> Void
+    let notices: NoticesModel?
+    let onNotices: () -> Void
 
     public init(model: BotsListModel, cards: CardsModel, computer: String?, onSettings: @escaping () -> Void = {}, onBell: @escaping () -> Void = {},
-                onNew: @escaping () -> Void = {}, onOpen: @escaping (Bot) -> Void = { _ in }) {
+                onNew: @escaping () -> Void = {}, onOpen: @escaping (Bot) -> Void = { _ in }, notices: NoticesModel? = nil, onNotices: @escaping () -> Void = {}) {
         self.model = model; self.cards = cards; self.computer = computer; self.onSettings = onSettings; self.onBell = onBell; self.onNew = onNew; self.onOpen = onOpen
+        self.notices = notices; self.onNotices = onNotices
     }
 
     private var since: Int64? { if case .unreachable(let s) = model.connection { return s } else { return nil } }
@@ -42,6 +45,7 @@ public struct BotsScreen: View {
             TopBar(waiting: cards.waitingCount, plusLabel: "New bot", onSettings: onSettings, onBell: onBell,
                    onSearch: { searching = true }, onPlus: onNew)
                 .listRow()
+            if let notices, !notices.notices.isEmpty, !searchingNow { NoticesRow(model: notices, onOpen: onNotices).listRow() }
             if searchingNow {
                 SearchField(text: $query, prompt: "Search bots and what was said", onCancel: { searching = false; query = "" })
                     .listRow(top: 8, bottom: 8)

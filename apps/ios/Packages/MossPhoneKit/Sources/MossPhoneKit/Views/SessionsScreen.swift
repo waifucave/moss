@@ -9,12 +9,16 @@ public struct SessionsScreen: View {
     let onSettings: () -> Void
     let onBell: () -> Void
     let onNew: () -> Void
+    let notices: NoticesModel?
+    let onNotices: () -> Void
     @Environment(\.nowMs) private var nowOverride
     @State private var searching = false
     @State private var query = ""
 
-    public init(model: SessionsListModel, cards: CardsModel, computer: String?, onSettings: @escaping () -> Void = {}, onBell: @escaping () -> Void = {}, onNew: @escaping () -> Void = {}) {
+    public init(model: SessionsListModel, cards: CardsModel, computer: String?, onSettings: @escaping () -> Void = {}, onBell: @escaping () -> Void = {}, onNew: @escaping () -> Void = {},
+                notices: NoticesModel? = nil, onNotices: @escaping () -> Void = {}) {
         self.model = model; self.cards = cards; self.computer = computer; self.onSettings = onSettings; self.onBell = onBell; self.onNew = onNew
+        self.notices = notices; self.onNotices = onNotices
     }
     private var since: Int64? { if case .unreachable(let s) = model.connection { return s } else { return nil } }
     private var now: Int64 { nowOverride ?? Int64(Date().timeIntervalSince1970 * 1000) }
@@ -33,6 +37,7 @@ public struct SessionsScreen: View {
         List {
             TopBar(waiting: cards.waitingCount, plusLabel: "New session", onSettings: onSettings, onBell: onBell, onSearch: { searching = true }, onPlus: onNew)
                 .listRow()
+            if let notices, !notices.notices.isEmpty, !searching { NoticesRow(model: notices, onOpen: onNotices).listRow() }
             if searching {
                 SearchField(text: $query, prompt: "Search sessions", onCancel: { searching = false; query = "" }).listRow(top: 8, bottom: 8)
             }

@@ -459,6 +459,8 @@ public enum EngineEvent: Hashable, Sendable {
     /// open conversation says it is gone.
     case botRemoved(id: String)
     case sessionRemoved(id: String)
+    /// The engine's notices changed (`notice_changed`): each as it is now, or (`gone`) removed.
+    case noticesChanged([EngineNotice], gone: Bool)
 }
 
 

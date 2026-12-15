@@ -184,6 +184,13 @@ public enum SampleData {
     /// A conversation whose replies draw interface: the desktop's gallery replies (a table and a bar chart, a form, a
     /// calculator with a line chart, a block that can't be drawn), and last the phone's own choice. `role` is the
     /// replies' (a bot's or a coding agent's).
+    /// Engine notices as the desktop would list them: one with where names, one said 3 times, one with "and 2 more", newest first.
+    public static let notices: [EngineNotice] = [
+        EngineNotice(id: "n3", text: "A folder on another computer was not checked before it was shared.", names: "\"Laptop\" · \"/Users/sam/Projects/site\"", first: ago(600), at: ago(120)),
+        EngineNotice(id: "n2", text: "Two relays are on, so MOSS keeps no mail for your computers that are off. Turn one off.", first: ago(7200), at: ago(1800), count: 3),
+        EngineNotice(id: "n1", text: "A file was moved aside because another computer changed it too.", names: "\"Laptop\" · \"notes.md\"", more: 2, first: ago(86400), at: ago(5400), seen: true),
+    ]
+
     /// A conversation with a message waiting for the next turn, one dropped with the engine's reason, and one the person's Stop dropped.
     public static func deliveryConversation(role: MessageRole) -> [ChatMessage] {
         [

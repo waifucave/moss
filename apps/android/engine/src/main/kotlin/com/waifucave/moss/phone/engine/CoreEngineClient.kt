@@ -222,6 +222,7 @@ class CoreEngineClient(
                 if (s.bot == null) events.tryEmit(EngineEvent.StatusLine(s.id, if (s.motion == SessionMotion.running) "Working" else null))
             }
             is ConnEvent.SessionEvent -> sessionItem(e.item)
+            is ConnEvent.NoticeChanged -> events.tryEmit(EngineEvent.NoticesChanged(e.notices.map(Typed::notice), e.gone))
             is ConnEvent.Notification -> if (e.method == "core.event" && e.paramsJson.contains("\"device_")) synchronized(this) { devices = null }
             is ConnEvent.Lagged -> scope.launch { afterUp() }
             // A deleted session (`session_removed`): the Android lists don't drop it live yet; they do on their next read.
@@ -243,6 +244,12 @@ class CoreEngineClient(
             for (r in conn.sessions()) { val s = Typed.session(r); remember(s); events.tryEmit(EngineEvent.SessionChanged(s)) }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             Log.w(tag, "re-reading after a connect failed: ${e.javaClass.simpleName}")
+        }
+        // Its own read: an earlier failure above must not skip it, nor its failure the lists above.
+        try {
+            events.tryEmit(EngineEvent.NoticesListed(c().notices().notices.map(Typed::notice)))
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            Log.w(tag, "re-reading the notices after a connect failed: ${e.javaClass.simpleName}")
         }
     }
 
@@ -391,6 +398,10 @@ class CoreEngineClient(
     }
 
     override suspend fun markRead(bot: String): Unit = io { c().markRead(bot, System.currentTimeMillis()) }
+
+    override suspend fun notices(): List<EngineNotice> = io { c().notices().notices.map(Typed::notice) }
+    override suspend fun noticesSeen(id: String?): Unit = io { c().noticesSeen(id); Unit }
+    override suspend fun noticesDismiss(id: String?): Unit = io { c().noticesDismiss(id); Unit }
 
     // Sessions
 
