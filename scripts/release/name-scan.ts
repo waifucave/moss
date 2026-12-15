@@ -19,7 +19,7 @@
 // blind.
 //
 // What it reads, for each asset: the asset's own bytes, and everything inside it, opened without running anything:
-//   dmg        mounted read-only and unbrowsed (hdiutil attach -readonly -nobrowse), its whole tree, .DS_Store too
+//   dmg        mounted read-only and unbrowsed (diskutil image attach, hdiutil attach where that is missing: disk-image.ts), its whole tree, .DS_Store too
 //   zip, 7z    extracted (bsdtar, 7z); the Windows installer (NSIS) through 7z, and the app archive inside it
 //   deb, ar    its control and data archives, each extracted (and decompressed, and the tar inside opened)
 //   rpm, tar   extracted (bsdtar)
@@ -73,6 +73,7 @@ import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, op
 import { homedir, tmpdir } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { nameScanPlan } from "../release-lib";
+import { attachDmg, detachDmg } from "./disk-image";
 
 export const NAME_SCAN_ACCEPTED: readonly RegExp[] = [/(^|\/)resources\/daemon\/srt-win\.THIRD_PARTY_NOTICES\.txt$/];
 export const MAX_DEPTH = 4;
@@ -717,13 +718,13 @@ export function nameScan(assets: readonly string[], apps: readonly string[], opt
         case "dmg": {
           // The disk-image service answers "Resource temporarily unavailable" (or busy) while it serves another mount: that is the runner's
           // service for a moment, not this image, so the attach is asked again after a short wait (1, 2, 4, 8 s). Any other refusal is said at once.
-          const attached = attachWithRetry(() => shWhy(["hdiutil", "attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", into, file]));
+          const attached = attachWithRetry(() => attachDmg(file, into, shWhy));
           if (!attached.ok && ATTACH_BUSY.test(attached.why)) console.error(`the identity scan's attach of ${basename(file)} was refused after ${attached.tries} tries; the disk-image service holds:\n${readDiskImageState()}`);
           if (!attached.ok) { openFailure = `${attached.why}; ${attached.tries} ${attached.tries === 1 ? "try" : "tries"}`; return false; }
           if (attached.tries > 1) console.error(`the identity scan attached ${basename(file)} on try ${attached.tries} (the disk-image service was busy)`);
           dmgRoots.add(into);
           // A mount that doesn't let go is said, never ignored: the next image's mount is the one that would fail for it.
-          cleanup.push(() => { const d = shWhy(["hdiutil", "detach", into, "-force"]); if (!d.ok) console.error(`the identity scan couldn't unmount ${basename(file)}: ${d.why}`); });
+          cleanup.push(() => { const d = detachDmg(into, shWhy, { force: true }); if (!d.ok) console.error(`the identity scan couldn't unmount ${basename(file)}: ${d.why}`); });
           return true;
         }
         case "zip": case "rpm": case "tar": case "ar": return sh(["bsdtar", "-xf", file, "-C", into]);
