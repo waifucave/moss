@@ -60,6 +60,8 @@ public actor FakeEngineClient: EngineClient {
         case notices
         /// Paired; MOSS Code's tab bar: four sessions running (two with an icon of their own).
         case tabBar
+        /// Paired; two bots and three sessions whose names are longer than their rows (the names fade out at their ends).
+        case longNames
         /// Paired; MOSS Code's tab bar the person made his own, seven long, and sixty more sessions on three computers.
         case tabBarMany
     }
@@ -187,6 +189,14 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             sessionList = SampleData.tabBarSessions
+        case .longNames:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            botList = SampleData.longNameBots + SampleData.bots
+            summaryList = SampleData.longNameSummaries + SampleData.summaries
+            sessionList = SampleData.longNameSessions + SampleData.sessions
+            for b in SampleData.longNameBots { conversations[b.mainSession] = SampleData.conversation(for: b.id) }
+            for s in SampleData.longNameSessions { conversations[s.id] = SampleData.sessionMessages(for: s.id) }
         case .tabBarMany:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []

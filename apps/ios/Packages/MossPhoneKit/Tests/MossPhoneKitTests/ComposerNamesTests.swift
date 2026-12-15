@@ -1,0 +1,109 @@
+import SwiftUI
+import UIKit
+import XCTest
+@testable import MossPhoneKit
+
+/// The composer's one row at the largest text sizes, and the names that fade out.
+@MainActor
+final class ComposerNamesTests: XCTestCase {
+    /// Every size from the default to the largest accessibility size.
+    private let sizes: [UIContentSizeCategory] = [.large, .extraLarge, .extraExtraLarge, .extraExtraExtraLarge, .accessibilityMedium,
+                                                  .accessibilityLarge, .accessibilityExtraLarge, .accessibilityExtraExtraLarge, .accessibilityExtraExtraExtraLarge]
+    private func capped(_ size: UIContentSizeCategory, at cap: UIContentSizeCategory) -> UIContentSizeCategory { size > cap ? cap : size }
+    private func traits(_ c: UIContentSizeCategory) -> UITraitCollection { UITraitCollection(preferredContentSizeCategory: c) }
+
+    func testTheCapsAreTheSameInSwiftUIAndUIKit() {
+        XCTAssertEqual(DynamicTypeSize(ComposerMetrics.iconCapCategory), ComposerMetrics.iconCap)
+        XCTAssertEqual(DynamicTypeSize(ComposerMetrics.fieldCapCategory), ComposerMetrics.fieldCap)
+    }
+
+    /// A symbol as the composer draws it: its font's size at the size category, then the symbol scale.
+    private func glyph(_ name: String, style: UIFont.TextStyle, weight: UIFont.Weight, scale: UIImage.SymbolScale, category: UIContentSizeCategory) -> CGSize {
+        let font = UIFont.preferredFont(forTextStyle: style, compatibleWith: traits(category))
+        let config = UIImage.SymbolConfiguration(font: UIFont.systemFont(ofSize: font.pointSize, weight: weight), scale: scale)
+        return UIImage(systemName: name, withConfiguration: config)?.size ?? .zero
+    }
+
+    func testTheIconsStayInsideTheirSlotsAtEverySize() {
+        for size in sizes {
+            let c = capped(size, at: ComposerMetrics.iconCapCategory)
+            // The plus and the microphone: a callout glyph, large scale, in a 36 pt slot (left a little room).
+            for name in ["plus", "mic"] {
+                let g = glyph(name, style: .callout, weight: .medium, scale: .large, category: c)
+                XCTAssertLessThanOrEqual(max(g.width, g.height), ComposerMetrics.iconSlot * 0.85, "\(name) at \(size.rawValue): \(g)")
+            }
+            // Send, stop and the voice orb sit in a dark circle (36 pt, the orb 34): the glyph stays well inside it.
+            for (name, weight) in [("arrow.up", UIFont.Weight.semibold), ("stop.fill", .semibold), ("waveform", .bold)] {
+                let g = glyph(name, style: .body, weight: weight, scale: .medium, category: c)
+                XCTAssertLessThanOrEqual(max(g.width, g.height), 34 * 0.75, "\(name) at \(size.rawValue): \(g)")
+            }
+        }
+    }
+
+    func testTheHintFitsItsOneLineAtEverySize() {
+        // The room the field has in the narrowest phone: the pill (screen less 2 x 36), less the plus, the microphone and the orb.
+        let screen: CGFloat = 375
+        let room = screen - 72 - (6 + ComposerMetrics.iconSlot + 8 + 8 + ComposerMetrics.iconSlot + 4 + ComposerMetrics.primarySlot + 2)
+        for hint in ["Message", "Message Alpha", "Message Quarterly Receipts And Travel Planning Helper"] {
+            for size in sizes {
+                let c = capped(size, at: ComposerMetrics.fieldCapCategory)
+                let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits(c))
+                // A hint wraps at its spaces: the longest word is the least width it needs.
+                let longest = hint.split(separator: " ").map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+                XCTAssertLessThanOrEqual(longest, room, "the hint '\(hint)' at \(size.rawValue): its longest word needs \(longest) pt, the field has \(room) pt")
+            }
+        }
+    }
+
+    // MARK: Names that fade
+
+    private struct Ink { var width: Int; var height: Int; var dark: [Double] }  // 0 = paper, 1 = black, row-major
+
+    /// A view drawn black on white at 1 pixel per point.
+    private func render<V: View>(_ view: V, width: CGFloat, height: CGFloat) throws -> Ink {
+        let r = ImageRenderer(content: view.frame(width: width, height: height, alignment: .leading).background(Color.white).environment(\.colorScheme, .light))
+        r.scale = 1
+        let image = try XCTUnwrap(r.uiImage?.cgImage)
+        let w = image.width, h = image.height
+        var raw = [UInt8](repeating: 0, count: w * h * 4)
+        let ctx = CGContext(data: &raw, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var dark = [Double](repeating: 0, count: w * h)
+        for i in 0..<(w * h) { dark[i] = 1 - (Double(raw[i * 4]) + Double(raw[i * 4 + 1]) + Double(raw[i * 4 + 2])) / (3 * 255) }
+        return Ink(width: w, height: h, dark: dark)
+    }
+    private func strongest(_ ink: Ink, columns: Range<Int>) -> Double {
+        var m = 0.0
+        for y in 0..<ink.height { for x in columns where x < ink.width { m = max(m, ink.dark[y * ink.width + x]) } }
+        return m
+    }
+
+    private let long = "Move the whole settings page to the new form component and delete the old form folder afterwards"
+
+    func testALongNameFadesOutAtItsEndInsteadOfEndingInAnEllipsis() throws {
+        let fade = try render(Text(long).font(.body).foregroundStyle(.black).fadesWhenLong(wrapLines: 1), width: 180, height: 30)
+        XCTAssertGreaterThan(strongest(fade, columns: 20..<120), 0.8, "the name is drawn at full strength where it fits")
+        XCTAssertLessThan(strongest(fade, columns: 174..<180), 0.2, "and has faded to nothing at its end: no letter and no ellipsis is left there")
+        let whole = try render(Text(long).font(.body).foregroundStyle(.black).lineLimit(1).fixedSize(horizontal: true, vertical: false), width: 180, height: 30)
+        // Over the part before the fade begins the name is the whole name's own pixels (it is cut, not shortened).
+        var different = 0
+        for y in 0..<fade.height { for x in 0..<(180 - Int(FadingName.fadeWidth)) where abs(fade.dark[y * fade.width + x] - whole.dark[y * whole.width + x]) > 0.05 { different += 1 } }
+        XCTAssertEqual(different, 0, "the letters before the fade are the whole name's letters")
+    }
+
+    func testAShortNameIsDrawnAsItWasWithNoFade() throws {
+        let width: CGFloat = 180
+        let fade = try render(Text("Alpha").font(.body).foregroundStyle(.black).fadesWhenLong(wrapLines: 1), width: width, height: 30)
+        let plain = try render(Text("Alpha").font(.body).foregroundStyle(.black).lineLimit(1), width: width, height: 30)
+        XCTAssertEqual(fade.dark.count, plain.dark.count)
+        var different = 0
+        for i in fade.dark.indices where abs(fade.dark[i] - plain.dark[i]) > 0.02 { different += 1 }
+        XCTAssertEqual(different, 0, "a name that fits is not masked")
+    }
+
+    func testAtTheAccessibilitySizesANameWrapsAndIsNotFaded() throws {
+        let wrapped = try render(Text(long).font(.body).foregroundStyle(.black).fadesWhenLong(wrapLines: 3).environment(\.dynamicTypeSize, .accessibility3), width: 180, height: 400)
+        XCTAssertGreaterThan(strongest(wrapped, columns: 150..<180), 0.8, "letters reach the right edge at full strength: it wraps, it does not fade")
+    }
+}

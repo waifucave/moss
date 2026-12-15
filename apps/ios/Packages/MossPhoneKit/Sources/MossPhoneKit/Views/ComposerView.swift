@@ -16,6 +16,21 @@ extension EnvironmentValues {
     var composerPreset: ComposerPreset { get { self[ComposerPresetKey.self] } set { self[ComposerPresetKey.self] = newValue } }
 }
 
+/// How the composer's one row scales: the icons and the field's text stop growing at their caps, so at the largest text sizes
+/// the row stays one control (the + , the microphone and the voice orb inside their own slots, the hint inside the field's room)
+/// and the pill grows only for what is typed.
+enum ComposerMetrics {
+    /// Icons (the plus, the microphone, the send, stop and voice glyphs) stop growing here.
+    static let iconCap: DynamicTypeSize = .accessibility5
+    static let iconCapCategory: UIContentSizeCategory = .accessibilityExtraExtraExtraLarge
+    /// The field's text (and its hint) stops growing here.
+    static let fieldCap: DynamicTypeSize = .accessibility5
+    static let fieldCapCategory: UIContentSizeCategory = .accessibilityExtraExtraExtraLarge
+    /// The slot an icon sits in, and the send and stop slot.
+    static let iconSlot: CGFloat = 36
+    static let primarySlot: CGFloat = 44
+}
+
 /// The composer of both apps, ported from the earlier phone app's: neutral Liquid Glass that rests as a compact pill, then
 /// grows into a rounded rectangle while its field is focused or the keyboard is up. The plus opens its own picker; a row is
 /// shown only when the conversation or session in front offers it (`ComposerOffers`), and the microphone and the voice orb are
@@ -108,6 +123,8 @@ struct ComposerView: View {
             }
         }
         .frame(height: isExpanded ? nil : Self.restingHeight)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("composer-row")
         .modifier(ComposerChrome(horizontal: isExpanded ? 12 : 36, bottom: isExpanded ? 12 : 6, radius: isExpanded ? 28 : 999))
         .animation(.snappy(duration: 0.25), value: isExpanded)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
@@ -122,6 +139,7 @@ struct ComposerView: View {
         TextField(placeholder, text: $model.draft, prompt: Text(placeholder).foregroundStyle(.secondary), axis: .vertical)
             .textFieldStyle(.plain)
             .font(.body)
+            .dynamicTypeSize(...ComposerMetrics.fieldCap)
             .lineLimit(1...5)
             .focused($focused)
             .submitLabel(.send)
@@ -130,7 +148,8 @@ struct ComposerView: View {
 
     private func composerIcon(_ symbol: String, font: Font) -> some View {
         Image(systemName: symbol).font(font).imageScale(.large).foregroundStyle(.primary)
-            .frame(width: 36, height: 36).contentShape(.circle)
+            .dynamicTypeSize(...ComposerMetrics.iconCap)
+            .frame(width: ComposerMetrics.iconSlot, height: ComposerMetrics.iconSlot).contentShape(.circle)
     }
 
     /// A bare 36 pt decorative glyph slot (the microphone): hidden from VoiceOver so it never presents as a dead control.
@@ -260,14 +279,16 @@ struct ComposerView: View {
                     if model.isInterrupting { ProgressView().tint(Color(uiColor: .systemBackground)) }
                     else { Image(systemName: "stop.fill").font(Font.body.weight(.semibold)).foregroundStyle(Color(uiColor: .systemBackground)) }
                 }
-                .frame(width: 44, height: 44).contentShape(.circle)
+                .dynamicTypeSize(...ComposerMetrics.iconCap)
+                .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Stop")
         } else if !text.isEmpty {
             Button(action: send) {
                 darkCircle { Image(systemName: "arrow.up").font(Font.body.weight(.semibold)).foregroundStyle(Color(uiColor: .systemBackground)) }
-                    .frame(width: 44, height: 44).contentShape(.circle)
+                    .dynamicTypeSize(...ComposerMetrics.iconCap)
+                    .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
             }
             .buttonStyle(.plain)
             .disabled(!canSend).opacity(canSend ? 1 : 0.5)
@@ -276,7 +297,8 @@ struct ComposerView: View {
             darkCircle(diameter: Self.waveformButtonDiameter) {
                 Image(systemName: "waveform").font(Font.body.weight(.bold)).foregroundStyle(Color(uiColor: .systemBackground))
             }
-            .frame(width: 44, height: 44)
+            .dynamicTypeSize(...ComposerMetrics.iconCap)
+            .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot)
             .accessibilityHidden(true)   // the voice orb is visual only
         }
     }

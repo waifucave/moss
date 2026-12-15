@@ -124,6 +124,13 @@ for AP in light dark; do
   shoot $AP code $CODE bar-edit -screen barEdit -scenario tabBarMany
   # The largest accessibility text size (AX5): the last answer is above the composer, which is above the bar.
   shoot $AP code $CODE bar-largest -screen session -open c2 -scenario tabBar -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP moss $MOSS composer-largest -screen conversation -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  # Names longer than their rows fade out at their ends: the lists, a bot's conversation, a session's, and Edit bar.
+  shoot $AP moss $MOSS names-home -screen home -scenario longNames
+  shoot $AP moss $MOSS names-conversation -screen conversation -scenario longNames -open longbot
+  shoot $AP code $CODE names-sessions -screen sessions -scenario longNames
+  shoot $AP code $CODE names-session -screen session -scenario longNames -open ln1
+  shoot $AP code $CODE names-edit -screen barEdit -scenario longNames -open ln1
   # MOSS Code answers run the reading width with no bubble: a table and chart take it all, a small card is as wide as its content.
   shoot $AP code $CODE fullwidth-tip -screen session -scenario visualReply -scrollTo v4
   shoot $AP code $CODE fullwidth-choice -screen session -scenario visualReply -scrollTo v8
