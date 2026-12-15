@@ -29,6 +29,8 @@ export function computerDeviceOf(devices: readonly DeviceRecord[], name: string)
   return devices.find((d) => isSyncComputer(d) && (d.computer ?? d.name) === name)?.id;
 }
 
+/** How often the plugin list stream scans and then pulls from every linked computer when the wiring gives no interval (a scan reads the in-memory list and hashes no trees). */
+export const PLUGIN_LIST_SCAN_MS = 5 * 60_000;
 /** How long a computer whose plugin list is empty at start waits to meet the others before it reads its own plugins into
  *  the list: a link comes up a few seconds after the engine starts (the dial and the key exchange), the sign-in
  *  refresher bounds its pull at 5 s (`catchUpMs`) with 15 s per ask, so 10 s lets a link that is coming up arrive and
@@ -138,7 +140,7 @@ export async function startPluginListSync(deps: PluginListSyncDeps): Promise<Plu
     stream = await RecordStream.start<SyncedPlugin>({
       home: deps.home, prefix: PLUGIN_LIST_PREFIX, fileName: PLUGIN_LIST_FILE, self, key, store: secrets, transport, registry: devices, now,
       source,
-      ...(scanEveryMs !== undefined ? { scanEveryMs } : {}),
+      scanEveryMs: scanEveryMs ?? PLUGIN_LIST_SCAN_MS,
       ...(firstScanInBackground === true ? { firstScanInBackground: true } : {}),
       onConflict: (id, kept, dropped) => {
         const n = opened.registry.get(id)?.manifest?.name;
