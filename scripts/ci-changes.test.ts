@@ -917,7 +917,7 @@ describe("own runs", () => {
     }
     // A base that counts no file is every job (as a scoped run's), said as an own run that is not a full run, every leg on.
     const out = run(["--own", "--refuse-empty", "--base", "HEAD", "--why", "a lane's own run"]).stdout.toString();
-    for (const o of OWN_OUTPUTS) expect(out).toContain(`${o}=${o !== "workspaceslinux"}`);
+    for (const o of OWN_OUTPUTS) expect(out).toContain(`${o}=${o !== "workspaceslinux" && o !== "corelinux_reads"}`);
     expect(out).toMatch(/^scope=OWN RUN, NOT A FULL RUN, as big as a scoped run \(fail closed: no diff to go on\)/m);
   });
 

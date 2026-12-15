@@ -162,6 +162,7 @@ jobs:
       windows_legs: ${{ steps.areas.outputs.windows_legs }}
       windows_fence: ${{ steps.areas.outputs.windows_fence }}
       parity_rows: ${{ steps.areas.outputs.parity_rows }}
+      corelinux_reads: ${{ steps.areas.outputs.corelinux_reads }}
       # The acceptance units this run starts (a JSON list: the matrix of `acceptance` and `acceptance-linux`) and what the run says
       # about its own size (printed by `lane gate`, so a green gate is never mistaken for a full run).
       acceptance_units: ${{ steps.areas.outputs.acceptance_units }}
@@ -1857,8 +1858,12 @@ jobs:
   # throwaway stores use), with bubblewrap for the Bash fence and a git identity for the tests' throwaway repos.
   # packages/core/test/platform-ci.json holds the reviewed lists: Linux product bugs the shards skip until fixed (shard
   # 1 runs each and fails if one now passes), the skips Linux may show, and the darwin mentions that gate nothing.
+  #
+  # An OWN run whose diff leaves the core's own sources alone (corelinux_reads, ci-changes.ts) runs this job as ONE leg that takes only the core
+  # test files that read, import or sit beside the changed files (scripts/ci/plan.ts --core-reads): the same set-up, the same runner script, the
+  # same timeout and platform-ci.json. The full run and the merge queue run the three shards.
   core-linux:
-    name: core · linux ${{ matrix.shard }}/3
+    name: core · linux ${{ needs.changes.outputs.corelinux_reads == 'true' && 'the tests that read the change' || format('{0}/3', matrix.shard) }}
     needs: changes
     # `core`: the core's sources and what its macOS tests read (the macOS legs run too); `corelinux`: what only these Linux shards read.
     if: needs.changes.outputs.core == 'true' || needs.changes.outputs.corelinux == 'true'
@@ -1868,7 +1873,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: ${{ fromJSON(needs.changes.outputs.corelinux_reads == 'true' && '[1]' || '[1,2,3]') }}
     env:
       GIT_AUTHOR_NAME: MOSS CI
       GIT_AUTHOR_EMAIL: ci@moss.invalid
@@ -1931,7 +1936,20 @@ jobs:
           echo "ptrace_scope=$(cat /proc/sys/kernel/yama/ptrace_scope 2>/dev/null || echo none)"
 
       - name: Core · test
+        if: needs.changes.outputs.corelinux_reads != 'true'
         run: scripts/with-private-secret-service.sh bun scripts/platform-tests.ts --root packages/core --cwd packages/core --not-darwin --shard ${{ matrix.shard }}/3 --config packages/core/test/platform-ci.json --timeout 20000 --slowest 10 ${{ matrix.shard == 1 && '--check-known-failures' || '' }}
+
+      # The own run's one leg: the core test files that read the change (the list is printed first; none is a pass that says so).
+      - name: Core · test, the files that read the change
+        if: needs.changes.outputs.corelinux_reads == 'true'
+        env:
+          BASE: ${{ github.event.inputs.base }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE"
+          # (a plain redirect, not a pipe to tee: a plan.ts that fails fails this step, it never leaves an empty list that passes as "nothing to run")
+          bun scripts/ci/plan.ts --core-reads --base "$BASE" > "$RUNNER_TEMP/core-reads.txt"
+          cat "$RUNNER_TEMP/core-reads.txt"
+          scripts/with-private-secret-service.sh bun scripts/platform-tests.ts --root packages/core --cwd packages/core --not-darwin --only-file "$RUNNER_TEMP/core-reads.txt" --config packages/core/test/platform-ci.json --timeout 20000 --slowest 10
 
   # A coding session started in the person's home on a bubblewrap WITHOUT `--bind-fd`, where the runtime binds an
   # allowed folder by path and leaves out of the shell every one with a writable folder above it (`path-recheck`): the
@@ -1942,7 +1960,7 @@ jobs:
   core-linux-old-bwrap:
     name: core · linux · bubblewrap without bind-fd (path-recheck)
     needs: changes
-    if: github.event_name != 'pull_request' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.corelinux == 'true')
+    if: github.event_name != 'pull_request' && needs.changes.outputs.corelinux_reads != 'true' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.corelinux == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
