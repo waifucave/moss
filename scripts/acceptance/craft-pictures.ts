@@ -437,6 +437,9 @@ interface Taken { lines: PictureLine[]; problems: string[] }
 /** What one panel's pictures said of its look: the lightness of its region and the saturated share of its top strip, per appearance. */
 type Looks = Partial<Record<Scheme, { lightness: number; accent: number }>>;
 
+/** The panel's body: its view below the panel's own header rows (title, file name and its buttons), which are MOSS's. */
+const bodyOf = (r: Rect): Rect => ({ x: r.x, y: r.y + 96, width: r.width, height: Math.max(0, r.height - 96) });
+
 /** The editor frame's top strip as the job measures it: below the panel's own header rows (title, file name and its buttons) and as tall as an editor's toolbars. */
 const stripOf = (r: Rect): Rect => ({ x: r.x, y: r.y + 96, width: r.width, height: Math.max(0, Math.min(150, r.height - 96)) });
 
@@ -460,10 +463,10 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
       if (blank.blank) into.problems.push(`${name} is blank (${blank.reason})`);
       if (rect !== undefined && size !== undefined && width === "column") {
         const scale = size.width / l.inner[0];
-        const whole = regionStats(png, rect, scale);
+        const whole = regionStats(png, bodyOf(rect), scale);
         const strip = regionStats(png, stripOf(rect), scale);
         looks[scheme] = { lightness: whole.lightness, accent: strip.saturated };
-        say(`${name}: the panel's region ${Math.round(rect.width)}x${Math.round(rect.height)} lightness ${whole.lightness.toFixed(3)}; top strip saturated ${(strip.saturated * 100).toFixed(2)}%`);
+        say(`${name}: the panel's body ${Math.round(rect.width)}x${Math.round(rect.height - 96)} lightness ${whole.lightness.toFixed(3)}; top strip saturated ${(strip.saturated * 100).toFixed(2)}%`);
       }
     } catch (err) {
       into.problems.push(`${name}: ${(err as Error).message.slice(0, 300)}`);

@@ -214,6 +214,9 @@ export interface Measure {
 
 /** The margin by which light must be lighter than dark to count as following the theme. */
 export const THEME_MARGIN = 0.1;
+/** A panel whose light appearance is this dark or darker, or whose dark appearance is this light or lighter, is flagged. */
+export const DARK_IN_LIGHT = 0.5;
+export const LIGHT_IN_DARK = 0.6;
 export const themeFollows = (light: number, dark: number): boolean => light - dark >= THEME_MARGIN;
 /** A strip's saturated share above this flags an accent of the panel's own (MOSS is neutral). */
 export const ACCENT_FLAG = 0.04;
@@ -247,7 +250,7 @@ export function measuresMarkdown(rows: readonly Measure[]): string {
   const out = ["| panel | opened | first open (ms) | the first open counted | warm open (ms) | network on first open | asked the person | lightness light / dark | follows the theme | saturated share, top strip (light / dark) | other facts |", "|---|---|---|---|---|---|---|---|---|---|---|"];
   for (const m of rows) {
     const opened = m.status === "opened" ? `yes${m.reason !== "" ? ` (${m.reason})` : ""}` : `did not open: ${m.reason}`;
-    out.push(`| ${m.panel} | ${opened.replace(/\|/g, "/")} | ${m.firstMs ?? ""} | ${m.firstIncludes} | ${m.warmMs ?? ""} | ${m.network}${m.networkWhat !== "" ? `: ${m.networkWhat}` : ""} | ${m.asked}${m.askedWhat !== "" ? `: ${m.askedWhat}` : ""} | ${m.theme === undefined ? "" : `${m.theme.light.toFixed(2)} / ${m.theme.dark.toFixed(2)}`} | ${m.theme === undefined ? "" : m.theme.follows ? "yes" : "NO: light is not clearly lighter than dark"} | ${m.accent === undefined ? "" : `${(m.accent.light * 100).toFixed(1)}% / ${(m.accent.dark * 100).toFixed(1)}%${Math.max(m.accent.light, m.accent.dark) >= ACCENT_FLAG ? " ACCENT" : ""}`} | ${m.facts.join("; ").replace(/\|/g, "/")} |`.replace(/\n/g, " "));
+    out.push(`| ${m.panel} | ${opened.replace(/\|/g, "/")} | ${m.firstMs ?? ""} | ${m.firstIncludes} | ${m.warmMs ?? ""} | ${m.network}${m.networkWhat !== "" ? `: ${m.networkWhat}` : ""} | ${m.asked}${m.askedWhat !== "" ? `: ${m.askedWhat}` : ""} | ${m.theme === undefined ? "" : `${m.theme.light.toFixed(2)} / ${m.theme.dark.toFixed(2)}`} | ${m.theme === undefined ? "" : [m.theme.follows ? "yes" : "NO: light is not clearly lighter than dark", m.theme.light < DARK_IN_LIGHT ? "DARK IN LIGHT" : "", m.theme.dark > LIGHT_IN_DARK ? "LIGHT IN DARK" : ""].filter((x) => x !== "").join("; ").replace(/^yes; /, "yes, but ")} | ${m.accent === undefined ? "" : `${(m.accent.light * 100).toFixed(1)}% / ${(m.accent.dark * 100).toFixed(1)}%${Math.max(m.accent.light, m.accent.dark) >= ACCENT_FLAG ? " ACCENT" : ""}`} | ${m.facts.join("; ").replace(/\|/g, "/")} |`.replace(/\n/g, " "));
   }
   return out.join("\n");
 }
