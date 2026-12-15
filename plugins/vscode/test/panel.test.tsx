@@ -5,11 +5,12 @@ import { bridgeCalls, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { EditorPanel } from "../client";
-import { BEAT_MS, elsewhereLine, RESTARTED_EVENT, type OpenAnswer } from "../shared/protocol";
+import { BEAT_MS, DIRTY_MS, elsewhereLine, RESTARTED_EVENT, type OpenAnswer } from "../shared/protocol";
 
 afterEach(cleanup);
 const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 5))));
 
+const dirtyNow = { value: false };
 function fakes(answer: OpenAnswer | (() => OpenAnswer), session: { computer: string; root: string } = { computer: "Mac", root: "home/Mac/proj" }) {
   const calls: { name: string; args: any }[] = [];
   const listeners = new Map<string, (d: unknown) => void>();
@@ -19,6 +20,7 @@ function fakes(answer: OpenAnswer | (() => OpenAnswer), session: { computer: str
       call: async (name: string, args: any) => {
         calls.push({ name, args });
         if (name === "open" || name === "beat") return typeof answer === "function" ? answer() : answer;
+        if (name === "dirty") return { dirty: dirtyNow.value, count: dirtyNow.value ? 1 : 0 };
         return true;
       },
       on: (event: string, l: (d: unknown) => void) => { listeners.set(event, l); return () => void listeners.delete(event); },
@@ -48,14 +50,44 @@ describe("the MOSS Editor panel", () => {
     expect(screen.queryByText("Reload")).toBeNull();
   });
 
-  test("a shown editor does not hold the window awake: the shell asks about unsaved work for no tab change or close", async () => {
+  test("unsaved work in the editor holds the window awake while there is any, and lets go once it is saved", async () => {
+    const seen = () => bridgeCalls("holdAwake").map((c) => c.args[0]);
+    const before = seen().length;
+    dirtyNow.value = true;
+    const f = fakes(READY);
+    const realSet = globalThis.setInterval;
+    const timers: { fn: () => void; ms: number }[] = [];
+    (globalThis as { setInterval: unknown }).setInterval = ((fn: () => void, ms: number) => { timers.push({ fn, ms }); return timers.length; }) as unknown as typeof setInterval;
+    try {
+      const view = mount(f);
+      await flush();
+      expect(f.calls.some((c) => c.name === "dirty")).toBe(true);
+      expect(seen().slice(before)).toEqual([true]);
+      const ask = timers.find((t) => t.ms === DIRTY_MS)!;
+      expect(ask).toBeDefined();
+      dirtyNow.value = false;
+      ask.fn();
+      await flush();
+      expect(seen().slice(before)).toEqual([true, false]);
+      dirtyNow.value = true;
+      ask.fn();
+      await flush();
+      expect(seen().slice(before)).toEqual([true, false, true]);
+      view.unmount();
+    } finally {
+      (globalThis as { setInterval: unknown }).setInterval = realSet;
+      dirtyNow.value = false;
+    }
+  });
+
+  test("a shown editor with nothing unsaved holds nothing", async () => {
     const f = fakes(READY);
     const view = mount(f);
     await flush();
     expect(document.querySelector("iframe")).not.toBeNull();
-    expect(bridgeCalls("holdAwake")).toEqual([]);
+    const before = bridgeCalls("holdAwake").length;
     view.unmount();
-    expect(bridgeCalls("holdAwake")).toEqual([]);
+    expect(bridgeCalls("holdAwake").length).toBe(before);
   });
 
   test("a session on another computer shows the line and no frame", async () => {

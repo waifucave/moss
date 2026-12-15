@@ -6,11 +6,12 @@
 // Exports (the plugin SDK's `HostModule` and handlers):
 //   start(api) / stop()    the idle count, from the moment the host half starts
 //   ui                     what the panel calls: open (answers the page to frame), beat (it is still open: it serves the editor
-//                          again, with the page to frame, when the server isn't running), release (it closed)
+//                          again, with the page to frame, when the server isn't running), release (it closed), dirty (whether the editor holds unsaved work)
 import { homedir } from "node:os";
 import { posix, win32 } from "node:path";
 import { IDLE_STOP_MS, LEASE_MS, type OpenAnswer, type OpenArgs } from "../shared/protocol";
 import { nativeFolder, panelUrl, SERVE_ENV, serveArgs, serverEntryFor, type ServerEntry } from "../shared/plan";
+import { readDirty, type DirtyAnswer } from "./dirty";
 import { IdleStop, realIdleClock, type IdleClock } from "./idle";
 
 /** The parts of the plugin API this half uses. */
@@ -101,6 +102,11 @@ export class EditorHost {
     return this.open(args);
   }
 
+  /** Whether the editor holds unsaved work (its backups of unsaved buffers, `dirty.ts`). */
+  dirty(): Promise<DirtyAnswer> {
+    return readDirty(this.#api.storage.dataFolder);
+  }
+
   /** The panel closed. */
   release(args: unknown): void {
     const lease = text((args as { lease?: unknown } | null)?.lease, 80);
@@ -134,4 +140,5 @@ export const ui = {
   open: (a: unknown) => ready().open(a),
   beat: (a: unknown) => ready().beat(a),
   release: (a: unknown) => { ready().release(a); },
+  dirty: () => ready().dirty(),
 };
