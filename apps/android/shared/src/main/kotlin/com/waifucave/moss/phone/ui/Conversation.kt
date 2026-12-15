@@ -254,8 +254,9 @@ private fun BotTop(bot: Bot, browser: Boolean, onBack: () -> Unit, onBrowser: ()
     val c = MossTheme.colors
     Box(Modifier.fillMaxWidth().testTag("bot-top")) {
         Box(
-            Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT + 20.dp).background(
-                Brush.verticalGradient(0f to c.background, 0.72f to c.background.copy(alpha = 0.9f), 1f to c.background.copy(alpha = 0f))
+            Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT + 28.dp).background(
+                // Solid behind the face and the capsule, then a short fade: what passes under the top is covered where the name is read.
+                Brush.verticalGradient(0f to c.background, 0.74f to c.background.copy(alpha = 0.97f), 1f to c.background.copy(alpha = 0f))
             )
         )
         Box(Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT).padding(horizontal = 8.dp)) {
@@ -276,7 +277,8 @@ private fun BotTop(bot: Bot, browser: Boolean, onBack: () -> Unit, onBrowser: ()
                         bot.name, style = MossType.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .layout { m, constraints ->
-                                val p = m.measure(constraints)
+                                // The room under the face is shorter than the capsule (it overlaps the face): measured with no height limit.
+                                val p = m.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
                                 layout(p.width, p.height - overlap) { p.place(0, -overlap) }
                             }
                             .widthIn(max = 220.dp)
