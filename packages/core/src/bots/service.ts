@@ -647,10 +647,11 @@ export class BotService {
 
   /** Hands the bots back to the main, which is back (§6.4 "When the main returns"): no new turn starts here, each
    *  bot's running turn ends where it is, and then the lease goes, so the main takes each bot between its turns. */
-  async handBack(): Promise<void> {
+  async handBack(o: { to?: string } = {}): Promise<void> {
     const gate = this.#o.gate;
-    const main = gate.main.main();
-    if (!gate.main.runsHere() || main === undefined || main === gate.main.self || gate.handingBack) return;
+    // `to`: a computer that keeps the bots by an earlier automatic start (lease/coordinator.ts `link.lease.runner`), named by the lease.
+    const main = o.to ?? gate.main.main();
+    if (!gate.main.runsHere() || main === undefined || (o.to === undefined && main === gate.main.self) || gate.handingBack) return;
     gate.setHandingBack(true);
     try {
       const idle = await Promise.race([

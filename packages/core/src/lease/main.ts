@@ -43,7 +43,7 @@ export interface MainComputerHandle {
   /** Holds the machine awake while a turn, an agent or a routine runs (lanes D and K call `hold`, §6.4 "Sleep"). */
   power: PowerKeeper;
   /** Lane D's `BotService.handBack`, once the bot service exists. */
-  setHandBack(fn: (() => Promise<void>) | undefined): void;
+  setHandBack(fn: ((o?: { to?: string }) => Promise<void>) | undefined): void;
   /** The scope changed (signed in or out, a group made or merged). */
   scopeChanged(): void;
   /** Just before an update's restart (lane M's `UpdateGate.beforeRestart`): a holder renews now, so the restart runs

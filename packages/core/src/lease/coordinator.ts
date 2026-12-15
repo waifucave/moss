@@ -50,6 +50,14 @@ export const LEASE_LINK = {
   handBack: "link.lease.handBack",
   /** notify `{at}`: the sender is the main the user chose, since `at`. */
   main: "link.lease.main",
+  /** notify `{startedAt}` (the shared clock, ms): the sender runs the bots because it started them by itself, with no handshake and no choice of the
+   *  person's, since `startedAt`. Sent when it starts them and again to each link that comes up while it holds them so. The receiver only compares
+   *  in memory and stores no choice: of two such starts the earlier keeps the bots (a tie goes to the lower device id), the later lets go between turns
+   *  and both remember the keeper as the last runner (main-choice.ts `lastRunner`); a person's choice, held or made anywhere, is never settled by it.
+   *  It is a message of its own and not a field on `link.lease.main`, because an older receiver takes any `link.lease.main {at}` for the person's choice
+   *  and stores it; an older receiver has no handler for this one and drops it silently (the transport delivers a notification to its handlers and to
+   *  none when there is none: links/transport.ts `deliverNotify`), so a pair with an older computer behaves as it did before. */
+  runner: "link.lease.runner",
   /** notify `{scope, epoch}`: a lease epoch, newer than the sender knew before. Every computer sends each new
    *  (scope, epoch) it learns, from the service or a peer, once, to every live link but the one it came from, so a main
    *  cut off from the handshake stops even when it never paired with the computer that took over (checks 4 and 5). */
@@ -79,7 +87,7 @@ export interface LeaseCoordinatorOptions {
   userActive?(): boolean;
   /** Lane D's `BotService.handBack`: no new turn, the running one ends, then it releases the lease. Without it the
    *  lease is released at once. */
-  handBack?(): Promise<void>;
+  handBack?(o?: { to?: string }): Promise<void>;
   renewEveryMs?: number;
   /** How often a computer that doesn't hold the lease reads it when nothing is due sooner. */
   readEveryMs?: number;
@@ -124,11 +132,14 @@ export class LeaseCoordinator {
   #claimReadTimer: TimerHandle | undefined;
   /** Until when (monotonic) not to try a new tenure again, after the service said this computer doesn't vote yet. */
   #notVoterUntil = Number.NEGATIVE_INFINITY;
-  #handBackHook: (() => Promise<void>) | undefined;
+  #handBackHook: ((o?: { to?: string }) => Promise<void>) | undefined;
   #handBackTriedAt = Number.NEGATIVE_INFINITY;
   /** When this coordinator started (monotonic): a computer that is the main by the person's choice, with no handshake, waits this long for its linked
    *  computers' claims before it starts the bots by itself (`NO_SCOPE_GRACE_MS`). */
   #startedAt = Number.NEGATIVE_INFINITY;
+  /** When this computer started the bots by itself (no choice of the person's), on the shared clock; undefined while it does not hold them so. */
+  #autoSince: number | undefined;
+  #lettingGo = false;
   /** After a hand-over (a quit or a sleep): don't take the lease back until a wake, or until no one took it. */
   #yieldedAt: number | undefined;
   /** The holder and epoch the main last asked to hand back, so it asks once each. */
@@ -162,6 +173,7 @@ export class LeaseCoordinator {
       if (!v.up) this.#peerScopes.delete(v.peer);
       this.lease.recheck();
       if (v.up) this.#announceTo(v.peer);
+      if (v.up) this.#announceRunnerTo(v.peer);
       // A link that comes up hears the lease record this computer is on, and its newest epoch there.
       if (v.up) this.#announceEpochTo(v.peer);
       this.#kick();
@@ -200,6 +212,7 @@ export class LeaseCoordinator {
       void this.#handBackTo(from);
       return { ok: true };
     }));
+    this.#offs.push(t.onNotify(LEASE_LINK.runner, (p, from) => this.#onRunner(from, (p as { startedAt?: unknown } | undefined)?.startedAt)));
     this.#offs.push(t.onNotify(LEASE_LINK.main, (p, from) => {
       const at = (p as { at?: unknown } | undefined)?.at;
       if (typeof at === "number" && this.choice.acceptClaim(from, at)) this.choice.noteRunner(from);
@@ -207,7 +220,7 @@ export class LeaseCoordinator {
   }
 
   /** Lane D's hand-back (`BotService.handBack`), once the bot service exists. */
-  setHandBack(fn: (() => Promise<void>) | undefined): void {
+  setHandBack(fn: ((o?: { to?: string }) => Promise<void>) | undefined): void {
     this.#handBackHook = fn;
   }
 
@@ -339,6 +352,8 @@ export class LeaseCoordinator {
    *  (`checkChooseSelf`), and nothing changes: not the lease, and not the main computer the others know. */
   async chooseSelf(): Promise<LeaseState> {
     await this.checkChooseSelf();
+    // The person's choice is no automatic start: it beats one, and is never settled by one.
+    this.#autoSince = undefined;
     const rec = this.choice.chooseSelf(this.#o.clock.now());
     for (const l of this.#o.transport.links()) if (l.up) this.#announceTo(l.peer, rec.at);
     // A hand-back to the main this computer had before (one chosen automatically, or by another computer) may be on its
@@ -455,27 +470,73 @@ export class LeaseCoordinator {
     const lease = this.lease;
     const others = this.#otherComputers();
     const readEvery = this.#o.readEveryMs ?? 15_000;
+    if (!lease.holds()) this.#autoSince = undefined;
     if (!lease.holds()) {
-      if (others.length === 0) await lease.acquire({ byUser: true }).catch(() => undefined);
+      let took = false;
+      if (others.length === 0) took = await lease.acquire({ byUser: true }).then(() => true, () => false);
       else if (this.choice.expected() === this.#o.self) {
         const grace = this.#o.noScopeGraceMs ?? NO_SCOPE_GRACE_MS;
         const waited = this.#o.clock.monotonic() - this.#startedAt;
         if (waited < grace) return Math.min(readEvery, grace - waited + 50);
         this.#log("no handshake to ask, and this computer is where the bots run (the person's choice, else where they ran last, else the automatic main): it starts them by itself");
-        await lease.acquire({ byUser: true }).catch(() => undefined);
+        took = await lease.acquire({ byUser: true }).then(() => true, () => false);
+      }
+      // An automatic start (the person chose nothing here): told to the linked computers, which keep the earlier start.
+      if (took && !this.choice.chosen()) {
+        this.#autoSince = this.#o.clock.now();
+        for (const l of this.#o.transport.links()) if (l.up) this.#announceRunnerTo(l.peer);
       }
     } else if (others.length > 0 && this.choice.chosen() && this.choice.current() !== this.#o.self && !this.#handingBack) {
       // Another computer's later choice (its claim reached this one): it keeps the bots, this one lets go.
       this.#log(`${this.choice.current()} was made the main later: this computer lets the bots go to it`);
-      this.lease.setHandingOver(true);
-      try {
-        if (this.#handBackHook) await this.#handBackHook();
-        else await lease.release();
-      } catch (err) {
-        this.#log(`letting the bots go failed: ${err instanceof Error ? err.message : String(err)}`);
-      } finally { this.lease.setHandingOver(false); }
+      await this.#letGo(this.choice.current()!);
     }
     return readEvery;
+  }
+
+  /** Lets the bots go to `to`: remembered as the last runner first (so this computer is not the one expected), then the hand-back, which starts no new
+   *  turn here and ends each running one where it is before the lease goes. */
+  async #letGo(to: string): Promise<void> {
+    if (this.#lettingGo) return;
+    this.#lettingGo = true;
+    this.choice.noteRunner(to);
+    this.lease.setHandingOver(true);
+    try {
+      if (this.#handBackHook) await this.#handBackHook({ to });
+      else await this.lease.release();
+    } catch (err) {
+      this.#log(`letting the bots go failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      this.lease.setHandingOver(false);
+      this.#lettingGo = false;
+      this.#autoSince = undefined;
+    }
+  }
+
+  /** Tells a linked computer this one runs the bots by an automatic start, since when (`LEASE_LINK.runner`). */
+  #announceRunnerTo(peer: string): void {
+    if (this.#autoSince === undefined || !this.lease.holds() || this.lease.hasScope() || !this.#isComputer(peer)) return;
+    this.#notify(peer, LEASE_LINK.runner, { startedAt: this.#autoSince });
+  }
+
+  /** A linked computer says it runs the bots by an automatic start since `startedAt`. Compared here and stored nowhere but the last runner. */
+  #onRunner(from: string, startedAt: unknown): void {
+    if (!this.#isComputer(from) || this.lease.hasScope() || typeof startedAt !== "number" || !Number.isFinite(startedAt)) return;
+    // A person's choice, held here or made anywhere, is not for an automatic start to settle.
+    if (this.choice.chosen()) return;
+    if (this.lease.holds() && this.#autoSince !== undefined) {
+      const mine = this.#autoSince;
+      if (startedAt < mine || (startedAt === mine && from < this.#o.self)) {
+        this.#log(`${from} has run the bots longer: this computer lets them go to it`);
+        void this.#letGo(from).then(() => this.#kick());
+      } else this.#announceRunnerTo(from);
+      return;
+    }
+    // Not running them here: they run there, which is where they start again after a restart.
+    if (!this.lease.holds()) {
+      this.choice.noteRunner(from);
+      this.#kick();
+    }
   }
 
   /** One pass; how long until the next. */

@@ -783,7 +783,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       }
       if (links?.main) {
         const handle = links.main;
-        handle.setHandBack(() => s.bots.handBack());
+        handle.setHandBack((o) => s.bots.handBack(o));
         closers.push(() => handle.setHandBack(undefined));
       }
       if (links) {

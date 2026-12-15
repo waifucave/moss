@@ -171,4 +171,66 @@ describe("a paired pair with no handshake service", () => {
     expect(w.live.get(other)!.choice.expected()).toBe(w.id(auto_));
     expect(w.live.get(other)!.choice.lastRunner()).toBe(w.id(other));
   }, 30_000);
+
+  /** Each computer's own memory of where the bots ran: itself (they both ran them alone before they were paired). */
+  const remember = (w: Awaited<ReturnType<typeof pair>>, n: "Alpha" | "Beta", device: string) => {
+    mkdirSync(join(w.homes[n], "lease"), { recursive: true });
+    writeFileSync(join(w.homes[n], "lease", "main.json"), JSON.stringify({ lastRunner: device }));
+  };
+  const link = async (w: Awaited<ReturnType<typeof pair>>) => {
+    await w.c.devices.get("Alpha")!.transport.connect(w.id("Beta"));
+  };
+
+  test("two linked computers restart, each with itself as the last runner and no choice: exactly one keeps the bots, the earlier start, and both name it", async () => {
+    const w = await pair();
+    remember(w, "Alpha", w.id("Alpha"));
+    remember(w, "Beta", w.id("Beta"));
+    w.start("Alpha");
+    await Bun.sleep(150);
+    w.start("Beta");
+    await link(w);
+    await waitFor(() => w.holds("Alpha") && !w.holds("Beta"), 15_000);
+    await Bun.sleep(1_500);
+    expect({ alpha: w.holds("Alpha"), beta: w.holds("Beta") }).toEqual({ alpha: true, beta: false });
+    expect(w.live.get("Alpha")!.choice.lastRunner()).toBe(w.id("Alpha"));
+    expect(w.live.get("Beta")!.choice.lastRunner()).toBe(w.id("Alpha"));
+    expect(w.live.get("Beta")!.choice.record()).toBeUndefined();
+  }, 30_000);
+
+  test("one computer has run the bots all day; the other restarts with itself as the last runner, linked: nothing moves", async () => {
+    const w = await pair();
+    remember(w, "Alpha", w.id("Alpha"));
+    remember(w, "Beta", w.id("Beta"));
+    w.start("Alpha");
+    await waitFor(() => w.holds("Alpha"), 15_000);
+    w.start("Beta");
+    await link(w);
+    await Bun.sleep(2_500);
+    expect({ alpha: w.holds("Alpha"), beta: w.holds("Beta") }).toEqual({ alpha: true, beta: false });
+    expect(w.live.get("Beta")!.choice.lastRunner()).toBe(w.id("Alpha"));
+  }, 30_000);
+
+  test("a person's choice on the restarted computer takes the bots at once, over an automatic start", async () => {
+    const w = await pair();
+    remember(w, "Alpha", w.id("Alpha"));
+    w.start("Alpha");
+    w.start("Beta");
+    await link(w);
+    await waitFor(() => w.holds("Alpha"), 15_000);
+    await w.live.get("Beta")!.coordinator.chooseSelf();
+    expect(w.holds("Beta")).toBe(true);
+    await w.claim("Beta", "Alpha");
+    await waitFor(() => !w.holds("Alpha") && w.holds("Beta"), 10_000);
+  }, 30_000);
+
+  test("a notification the receiver has no handler for is dropped, and the link stays up (what an older version does with link.lease.runner)", async () => {
+    const w = await pair();
+    w.start("Alpha"); w.start("Beta");
+    await link(w);
+    const to = await w.c.devices.get("Alpha")!.transport.connect(w.id("Beta"));
+    to.notify("link.lease.not-a-method-anyone-has", { startedAt: 1 });
+    await Bun.sleep(300);
+    expect(w.c.devices.get("Alpha")!.transport.links().some((l) => l.peer === w.id("Beta") && l.up)).toBe(true);
+    expect(await to.request<{ ready?: boolean }>("link.lease.ready", {}, { timeoutMs: 2_000 })).toBeDefined();
+  }, 20_000);
 });
