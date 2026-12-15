@@ -141,8 +141,9 @@ export function peerFolderFor(o: {
 /** What a peer's command under `folder` may not write, as `denyWrite` entries (macOS: Seatbelt holds them by pattern
  *  as each path opens; Linux: the agent runtime's sandbox, `peerFolderSpawnerLinux`): the local bot sandbox's own (`shellRunLaterDenies` for the folder, globs from `/`) and the
  *  user's secret places. */
-export function peerFolderDenies(folder: string, f: PeerFolderOptions): string[] {
-  const local = shellRunLaterDenies([folder], { userHome: f.userHome, mossHome: f.mossHome, os: f.os, pathFolders: f.pathFolders });
+export function peerFolderDenies(folder: string, f: PeerFolderOptions, level?: Level): string[] {
+  // The level the call was let through at decides `.git` as it does for a local bot's command (`shellRunLaterDenies`).
+  const local = shellRunLaterDenies([folder], { userHome: f.userHome, mossHome: f.mossHome, os: f.os, pathFolders: f.pathFolders, ...(level === undefined ? {} : { level }) });
   const secrets = secretReadPlaces(f.os, f.userHome).map((p) => p.path);
   return [...new Set([...local, ...secrets])];
 }

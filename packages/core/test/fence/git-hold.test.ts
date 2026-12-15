@@ -1,0 +1,161 @@
+// `.git` in a bot's sandboxed shell is decided by the LEVEL, the same under every root, this computer's or another's (ruled 2026-12-15
+// on the owner's standing rule: function wins at fully automatic, cards below). The draw (`shellRunLaterDenies`, and `botSandboxSettings`
+// and the peer folder's `peerFolderDenies` over it):
+//   * fully automatic: no hold on a `.git` or a bare repository: init, clone, commit, branch, remote and `push -u` work;
+//   * below it: ordinary git works with no card (objects, refs, the index, logs, HEAD; a repository the command makes); what git
+//     runs later is held where it is at the draw: the `hooks` folder and the `config` of each repository found under the roots,
+//     so writing those in a repository that was there before still asks (the outside-the-sandbox card); where the look could not
+//     go through everything, every `.git` is held whole again;
+//   * no level given: every `.git` whole, as before.
+// Everything else in the list is unchanged. The real shells (Seatbelt, bubblewrap) run these in shell-denies.e2e.test.ts (CI).
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Level, Os } from "@waifucave/moss-protocol";
+import { MossFence } from "../../src/fence/fence";
+import { pathWithin } from "../../src/fence/fold";
+import { peerFolderDenies } from "../../src/fence/peer-floor";
+import { botSandboxSettings, denyRegex, shellRunLaterDenies } from "../../src/fence/sandbox-settings";
+import { hostOs } from "../../src/tree/names";
+
+const temps: string[] = [];
+afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
+const posixTest = hostOs() === "windows" ? test.skip : test;
+
+/** Whether a deny list holds `path`: a glob by its regex, a path by what it holds. */
+const holds = (denies: readonly string[], path: string, os: Os): boolean =>
+  denies.some((d) => (d.includes("*") ? denyRegex(d, os).test(path) : pathWithin(path, d, os)));
+/** The `*.git` glob itself, in the spelling of any system. */
+const isGitGlob = (d: string): boolean => d.endsWith("*.git") || d.endsWith("*.[gG][iI][tT]");
+
+/** A write root with a repository that was there (`proj`, a working tree whose config names a hooks folder), a bare one by content, a
+ *  folder with nothing in it, and a repository nine folders down (past what the look walks). */
+function world() {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "x-git-hold-")));
+  temps.push(home);
+  const root = join(home, "work");
+  const repo = (git: string, config: string) => {
+    for (const d of ["objects", "refs", "hooks", "info", "logs"]) mkdirSync(join(git, d), { recursive: true });
+    writeFileSync(join(git, "HEAD"), "ref: refs/heads/main\n");
+    writeFileSync(join(git, "config"), config);
+  };
+  repo(join(root, "proj", ".git"), "[core]\n\thooksPath = tools/hooks\n");
+  mkdirSync(join(root, "proj", "tools", "hooks"), { recursive: true });
+  repo(join(root, "mirror"), "[core]\n\tbare = true\n");
+  mkdirSync(join(root, "empty"), { recursive: true });
+  const deep = join(root, "a", "b", "c", "d", "e", "f", "g", "h");
+  repo(join(deep, ".git"), "[core]\n\trepositoryformatversion = 0\n");
+  return { home, moss: join(home, ".moss"), root, deep };
+}
+
+const draw = (w: ReturnType<typeof world>, level: Level | undefined, roots: string[] = [w.root]) =>
+  shellRunLaterDenies(roots, { userHome: w.home, mossHome: w.moss, os: hostOs(), pathFolders: [], ...(level === undefined ? {} : { level }) });
+
+describe("the first check: before this, a bot's git writes were held whole at every level", () => {
+  posixTest("with no level every `.git` is held whole: objects, refs, HEAD, the index (so `git commit` could not run in the sandbox)", () => {
+    const w = world();
+    const d = draw(w, undefined);
+    const os = hostOs();
+    for (const p of ["proj/.git/objects/ab/cdef", "proj/.git/refs/heads/main", "proj/.git/HEAD", "proj/.git/index", "proj/.git/logs/HEAD", "empty/new/.git/config", "x.git/HEAD"]) {
+      expect([p, holds(d, join(w.root, p), os)]).toEqual([p, true]);
+    }
+  });
+});
+
+describe("at fully automatic nothing of a `.git` is held", () => {
+  posixTest("a repository that was there, a bare one, a new one and a deep one: init, commit, branch, remote and push -u have room", () => {
+    const w = world();
+    const d = draw(w, "automatic");
+    const os = hostOs();
+    for (const p of ["proj/.git/config", "proj/.git/hooks/pre-commit", "proj/.git/HEAD", "proj/.git/objects/ab/cdef", "proj/.git/refs/heads/main", "proj/.git/index",
+      "mirror/config", "mirror/hooks/x", "empty/new/.git/config", "empty/new/.git/hooks/x", "a/b/c/d/e/f/g/h/.git/hooks/x", "x.git/config"]) {
+      expect([p, holds(d, join(w.root, p), os)]).toEqual([p, false]);
+    }
+    expect(d.some(isGitGlob)).toBe(false);
+  });
+
+  posixTest("what a repository's config names for hooks is held still (core.hooksPath), and the other run-later names are as they were", () => {
+    const w = world();
+    const d = draw(w, "automatic");
+    const os = hostOs();
+    expect(holds(d, join(w.root, "proj", "tools", "hooks", "pre-commit"), os)).toBe(true);
+    for (const p of ["proj/.vscode/tasks.json", "proj/.envrc", "proj/Made.app/Contents/x", "proj/.idea/x"]) expect([p, holds(d, join(w.root, p), os)]).toEqual([p, true]);
+  });
+});
+
+describe("below fully automatic ordinary git works and only hooks and config of a repository that was there are held", () => {
+  for (const level of ["ask-risky", "accept-edits", "read-only"] as const) {
+    posixTest(`${level}: a working tree's hooks and config, a bare repository's, and a linked one's are held; objects, refs, HEAD, the index, logs and a new repository's are free`, () => {
+      const w = world();
+      const d = draw(w, level);
+      const os = hostOs();
+      for (const p of ["proj/.git/config", "proj/.git/config.worktree", "proj/.git/hooks/pre-commit", "proj/.git/hooks", "mirror/config", "mirror/hooks/x"]) {
+        expect([level, p, holds(d, join(w.root, p), os)]).toEqual([level, p, true]);
+      }
+      for (const p of ["proj/.git/HEAD", "proj/.git/objects/ab/cdef", "proj/.git/refs/heads/main", "proj/.git/index", "proj/.git/logs/HEAD", "proj/.git/COMMIT_EDITMSG", "proj/.git/info/exclude",
+        "mirror/HEAD", "mirror/objects/ab/cdef", "empty/new/.git/config", "empty/new/.git/hooks/x", "empty/new/.git/HEAD"]) {
+        expect([level, p, holds(d, join(w.root, p), os)]).toEqual([level, p, false]);
+      }
+      // The names glob is gone: a repository the command makes is the command's.
+      expect(d.some(isGitGlob)).toBe(false);
+    });
+  }
+
+  posixTest("a repository the look could not reach (nine folders down) puts every `.git` whole again, as before", () => {
+    const w = world();
+    const d = draw(w, "ask-risky");
+    const os = hostOs();
+    expect(d.some(isGitGlob)).toBe(true);
+    for (const p of ["proj/.git/HEAD", "empty/new/.git/config", "a/b/c/d/e/f/g/h/.git/objects/ab"]) expect([p, holds(d, join(w.root, p), os)]).toEqual([p, true]);
+  });
+
+  posixTest("the other run-later denies are exactly what they were, at every level", () => {
+    const w = world();
+    // Without the deep repository, so the look completes and the names glob is the only thing a level takes away.
+    rmSync(join(w.root, "a"), { recursive: true, force: true });
+    const base = draw(w, undefined);
+    const rest = base.filter((x) => !isGitGlob(x));
+    expect(rest.length).toBeGreaterThan(10);
+    for (const level of ["automatic", "ask-risky", "accept-edits"] as const) {
+      const d = draw(w, level);
+      expect([level, rest.filter((x) => !d.includes(x))]).toEqual([level, []]);
+    }
+  });
+});
+
+describe("every system's draw", () => {
+  for (const os of ["macos", "linux", "windows"] as const) {
+    test(`${os}: the names glob goes at fully automatic and below it when no repository is in the way, and stays with no level`, () => {
+      const root = "/r";
+      const o = { userHome: "/u", mossHome: "/u/.moss", os, pathFolders: [] as string[] };
+      expect(shellRunLaterDenies([root], o).some(isGitGlob)).toBe(true);
+      for (const level of ["automatic", "ask-risky"] as const) expect([os, level, shellRunLaterDenies([root], { ...o, level }).some(isGitGlob)]).toEqual([os, level, false]);
+    });
+  }
+});
+
+describe("the same rule where it is drawn from: the bot's sandbox and a peer's folder", () => {
+  posixTest("botSandboxSettings: the level reaches the draw (automatic frees the `.git`; ask-risky holds hooks and config of the repository that is there)", () => {
+    const w = world();
+    mkdirSync(w.moss, { recursive: true });
+    mkdirSync(join(w.home, "tmp"), { recursive: true });
+    const fence = new MossFence({ os: hostOs(), home: w.home, mossHome: w.moss, temp: join(w.home, "tmp") });
+    const settings = (level: Level) => botSandboxSettings(fence.policy(), { mossHome: w.moss, userHome: w.home, level, grantedWrite: [w.root], pathFolders: [], ownFolders: [] });
+    const os = hostOs();
+    const auto = settings("automatic").filesystem?.denyWrite ?? [];
+    const risky = settings("ask-risky").filesystem?.denyWrite ?? [];
+    expect([holds(auto, join(w.root, "proj/.git/hooks/x"), os), holds(auto, join(w.root, "proj/.git/config"), os)]).toEqual([false, false]);
+    expect([holds(risky, join(w.root, "proj/.git/hooks/x"), os), holds(risky, join(w.root, "proj/.git/config"), os), holds(risky, join(w.root, "proj/.git/HEAD"), os)]).toEqual([true, true, false]);
+  });
+
+  posixTest("peerFolderDenies, a command another computer runs in a folder here: the call's level decides, none given holds whole as before", () => {
+    const w = world();
+    const f = { userHome: w.home, mossHome: w.moss, os: hostOs(), pathFolders: [] as string[] };
+    const os = hostOs();
+    expect(holds(peerFolderDenies(w.root, f, "automatic"), join(w.root, "proj/.git/config"), os)).toBe(false);
+    const risky = peerFolderDenies(w.root, f, "ask-risky");
+    expect([holds(risky, join(w.root, "proj/.git/config"), os), holds(risky, join(w.root, "proj/.git/objects/ab"), os)]).toEqual([true, false]);
+    expect(holds(peerFolderDenies(w.root, f), join(w.root, "proj/.git/objects/ab"), os)).toBe(true);
+  });
+});

@@ -222,8 +222,10 @@ describe("the conversation's sandbox", () => {
     expect(granted.filesystem?.allowWrite).toContain(join(w.user, "Documents"));
     // Every deny still holds, and the new root's git hooks are denied too.
     expect(granted.filesystem?.denyWrite).toEqual(expect.arrayContaining(plain.filesystem?.denyWrite ?? []));
-    // Under every root, whole `.git` folders in any letter case (the glob from `/`).
-    if (os === "macos") expect(granted.filesystem?.denyWrite).toContain("/**/*.[gG][iI][tT]");
+    // Under every root, whole `.git` folders in any letter case (the glob from `/`) when no level says otherwise; a level decides it
+    // (ruled 2026-12-15: free at fully automatic, only hooks and config of a repository that was there below it: fence/git-hold.test.ts).
+    const noLevel = botSandboxSettings(policy, { mossHome: w.moss, userHome: w.user, level: undefined, grantedWrite: [join(w.user, "Documents")] });
+    if (os === "macos") expect(noLevel.filesystem?.denyWrite).toContain("/**/*.[gG][iI][tT]");
     // Never a network key, at any level: the runtime then denies the whole network, unix sockets included.
     for (const level of ["read-only", "ask", "ask-risky", "accept-edits", "automatic"] as const) {
       const at = botSandboxSettings(policy, { mossHome: w.moss, userHome: w.user, level, grantedWrite: [join(w.user, "Documents")] });
