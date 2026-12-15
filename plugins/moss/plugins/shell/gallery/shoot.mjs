@@ -283,7 +283,7 @@ for (const theme of ["light", "dark"]) {
       try {
         // Something else on the page (a terminal, a composer) may take the focus as it settles: focus the edge, press a modifier key (so the page is in
         // keyboard modality, as after a person's Tab), and look again until the edge still holds it.
-        const edge = page.locator(`[data-story="${id}"] [role="separator"]`).first();
+        const edge = page.locator(`[data-story="${id}"] .cl-panel-resizer`).first();
         let held = false;
         let who = "";
         for (let i = 0; i < 10 && !held; i++) {
@@ -307,7 +307,7 @@ for (const theme of ["light", "dark"]) {
     if (frameBox) {
       // The DRAWN result: in the picture itself, the column of pixels at the panel's edge (inside its hairline) must differ from the panel's own ground
       // a few pixels further in. (Read from the PNG, not from computed style.)
-      const rect = await page.locator(`[data-story="${id}"] [role="separator"]`).first().evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, h: r.height }; });
+      const rect = await page.locator(`[data-story="${id}"] .cl-panel-resizer`).first().evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, h: r.height }; });
       const px = await page.evaluate(async ([b64, x, y, dpr]) => {
         const img = new Image();
         await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
