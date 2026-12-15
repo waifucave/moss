@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
   bundledManifest, bundledPluginIds, bundledPluginsDir, EMPTY_BUNDLED_MANIFEST, formatBundledManifest, loadBundledManifest, loadEmbeddedManifest, measureBundledTree, nonPortablePath,
-  parseBundledManifest, readBundledFile, readBundledPlugin, validBundledPath, type BundledManifest,
+  parseBundledManifest, readBundledFile, readBundledFileAsync, readBundledPlugin, readBundledPluginAsync, validBundledPath, type BundledManifest,
 } from "../src/bundled-plugins-dir";
 
 const HOME = "/srv/moss-home";
@@ -174,6 +174,35 @@ describe("a bundled file counts only through its verified bytes", () => {
       expect(readBundledFile(plugins, rel, manifest).ok).toBe(false);
     }
     expect(readBundledPlugin(plugins, "../x", manifest).ok).toBe(false);
+  });
+});
+
+describe("the async reads give the sync reads' answers", () => {
+  test("a genuine tree, a changed byte, a size change, an extra file, a missing file and an unnamed plugin", async () => {
+    const { plugins, manifest } = install();
+    expect(await readBundledPluginAsync(plugins, "moss", manifest)).toEqual(readBundledPlugin(plugins, "moss", manifest));
+    expect((await readBundledPluginAsync(plugins, "moss", manifest)).ok).toBe(true);
+    writeFileSync(join(plugins, "moss", "host.js"), "export const ok = fals;\n");
+    expect(await readBundledFileAsync(plugins, "moss/host.js", manifest)).toEqual({ ok: false, refusal: "moss/host.js: its contents aren't the manifest's (SHA-256 differs)" });
+    writeFileSync(join(plugins, "alpha", "ui", "index.js"), "export default 12;\n");
+    expect(await readBundledFileAsync(plugins, "alpha/ui/index.js", manifest)).toEqual(readBundledFile(plugins, "alpha/ui/index.js", manifest));
+    writeFileSync(join(plugins, "moss", "extra.js"), "x");
+    expect(await readBundledPluginAsync(plugins, "moss", manifest)).toEqual({ ok: false, refusal: "moss: its folder holds what the manifest doesn't name: moss/extra.js" });
+    rmSync(join(plugins, "alpha", "moss.json"));
+    expect(await readBundledFileAsync(plugins, "alpha/moss.json", manifest)).toEqual({ ok: false, refusal: "alpha/moss.json: can't be opened (ENOENT)" });
+    expect((await readBundledPluginAsync(plugins, "nope", manifest)).ok).toBe(false);
+    expect((await readBundledPluginAsync(plugins, "../x", manifest)).ok).toBe(false);
+    for (const rel of ["../outside.js", "moss//host.js", ""]) expect((await readBundledFileAsync(plugins, rel, manifest)).ok).toBe(false);
+  });
+
+  posixTest("a symlink and a FIFO are refused as the sync read refuses them", async () => {
+    const { plugins, manifest } = install();
+    rmSync(join(plugins, "moss", "host.js"));
+    expect(Bun.spawnSync(["mkfifo", join(plugins, "moss", "host.js")]).exitCode).toBe(0);
+    expect(await readBundledFileAsync(plugins, "moss/host.js", manifest)).toEqual({ ok: false, refusal: "moss/host.js: not a regular file" });
+    rmSync(join(plugins, "moss", "host.js"));
+    symlinkSync(join(plugins, "moss", "moss.json"), join(plugins, "moss", "host.js"));
+    expect(await readBundledFileAsync(plugins, "moss/host.js", manifest)).toEqual(readBundledFile(plugins, "moss/host.js", manifest));
   });
 });
 
