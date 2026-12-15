@@ -119,13 +119,18 @@ export const HARNESS_LATE_FILE = "harness-late.txt";
 export function startHarnessTicker(
   now: () => number = Date.now,
   every: (tick: () => void) => () => void = (tick) => { const t = setInterval(tick, HARNESS_TICK_MS); (t as { unref?: () => void }).unref?.(); return () => clearInterval(t); },
+  onLate: (late: HarnessLate) => void = () => {},
 ): { stop(): HarnessLate[] } {
   let last = now();
   const lates: HarnessLate[] = [];
   const end = every(() => {
     const at = now();
     const late = at - last - HARNESS_TICK_MS;
-    if (late > 1000 && lates.length < 10_000) lates.push({ at: last + HARNESS_TICK_MS, ms: late });
+    if (late > 1000 && lates.length < 10_000) {
+      const l = { at: last + HARNESS_TICK_MS, ms: late };
+      lates.push(l);
+      try { onLate(l); } catch { /* a print only: a write that fails loses the line, never the run */ }
+    }
     last = at;
   });
   return { stop: () => { end(); return lates; } };
@@ -425,9 +430,11 @@ if (import.meta.main) {
   const out = resolve(outArg);
   mkdirSync(out, { recursive: true });
   installExitLine({ prefix: "acceptance-unit", fatalCode: 1 });
-  const ticker = startHarnessTicker();
+  // Each late stretch is written as it is seen, so a unit ended from outside still leaves them for `--judge`.
+  writeFileSync(join(out, HARNESS_LATE_FILE), "");
+  const ticker = startHarnessTicker(undefined, undefined, (l) => appendFileSync(join(out, HARNESS_LATE_FILE), renderHarnessLate([l])));
   const end = await runUnit(unit, out);
-  writeFileSync(join(out, HARNESS_LATE_FILE), renderHarnessLate(ticker.stop()));
+  ticker.stop();
   const { v, text } = judgeAttempt(unit, out, exitOf(end), expected, packaged !== undefined ? " (packaged)" : "", end);
   finish(text, v.ok, out);
 }

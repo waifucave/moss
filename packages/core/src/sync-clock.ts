@@ -2,7 +2,8 @@
 // (`execSync`, `execFileSync`, `spawnSync`), `Bun.spawnSync` and `Bun.sleepSync` is timed, two clock reads a call. Each call
 // adds to the loop watch's totals as `sync <call>`; one of 200 ms or more is kept, so a block the named steps don't account
 // for says which call was under way in it and the KIND of path it was given (loop-watch.ts `pathKind`), never the path.
-// While a call runs, `inFlight` holds its name and start (a diagnosis reads it; nothing waits on it).
+// While a call runs, `inFlight` holds its name and start (a diagnosis reads it; nothing waits on it). The watch stamps a
+// call on its own clock when it returns, so a call and a block are compared on one clock.
 //
 // It replaces the functions on the modules' own objects. A module that imports a function by name (`import { readFileSync }
 // from "node:fs"`) binds it when its graph is linked, so the clock covers it only when installed BEFORE that graph loads:
@@ -21,9 +22,8 @@ type Fn = (...args: unknown[]) => unknown;
 
 /** Where a timed call goes and the clock it is read on (the engine's own watch and `performance`; a test's own). */
 export interface ClockOptions {
-  sink?: (tallyName: string, name: string, arg: unknown, from: number, ms: number) => void;
+  sink?: (tallyName: string, name: string, arg: unknown, ms: number) => void;
   now?: () => number;
-  origin?: number;
 }
 
 /** `owner[key]` timed as `label`, its own properties (`realpathSync.native`) carried over and timed too. */
@@ -33,7 +33,6 @@ export function clockFunction(owner: Record<string, unknown>, key: string, label
   const tallyName = `sync ${label}`;
   const sink = o.sink ?? syncCallTimed;
   const now = o.now ?? (() => performance.now());
-  const origin = o.origin ?? performance.timeOrigin;
   const timed = function (this: unknown): unknown {
     const t0 = now();
     inFlight.name = label;
@@ -45,7 +44,7 @@ export function clockFunction(owner: Record<string, unknown>, key: string, label
       const ms = now() - t0;
       inFlight.name = undefined;
       // eslint-disable-next-line prefer-rest-params
-      sink(tallyName, label, arguments[0], origin + t0, ms);
+      sink(tallyName, label, arguments[0], ms);
     }
   };
   for (const k of Object.keys(orig)) (timed as unknown as Record<string, unknown>)[k] = (orig as unknown as Record<string, unknown>)[k];
@@ -55,8 +54,9 @@ export function clockFunction(owner: Record<string, unknown>, key: string, label
   owner[key] = timed;
 }
 
-/** Installs the clock once per thread; true when this call installed it. */
-export function installSyncClock(): boolean {
+/** Installs the clock once per thread; true when this call installed it. `beforeTheProgram`: called before the program's
+ *  modules loaded (sync-clock-preload.ts), so every call is timed and a block with none in it can say so. */
+export function installSyncClock(o: { beforeTheProgram?: boolean } = {}): boolean {
   if (installed) return false;
   installed = true;
   const req = createRequire(import.meta.url);
@@ -67,7 +67,7 @@ export function installSyncClock(): boolean {
   const bun = Bun as unknown as Record<string, unknown>;
   clockFunction(bun, "spawnSync", "Bun.spawnSync");
   clockFunction(bun, "sleepSync", "Bun.sleepSync");
-  syncClockInstalled();
+  syncClockInstalled(o.beforeTheProgram === true);
   return true;
 }
 

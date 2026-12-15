@@ -15,9 +15,9 @@ function watched(ms: number) {
   const k = clock();
   const said: string[] = [];
   const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
-  w.syncClockOn();
+  w.syncClockOn(true);
   const owner: Record<string, unknown> = { readFileSync: (_p: unknown) => { k.c.t += ms; return "x"; } };
-  clockFunction(owner, "readFileSync", "readFileSync", { sink: (t, n, a, f, d) => w.syncCall(t, n, a, f, d), now: k.now, origin: 0 });
+  clockFunction(owner, "readFileSync", "readFileSync", { sink: (t, n, a, d) => w.syncCall(t, n, a, d), now: k.now });
   return { k, said, w, read: owner.readFileSync as (p: unknown) => string };
 }
 
@@ -46,6 +46,23 @@ describe("the sync-call clock", () => {
     k.c.t += 3_250;
     w.tick();
     expect(said.find((l) => l.includes("the event loop was blocked"))).toEndWith("no named step ran in it; no sync call");
+  });
+
+  test("a clock installed after the modules loaded names a call it saw, and says nothing when it saw none", () => {
+    const k = clock();
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+    w.syncClockOn(false);
+    w.tick();
+    k.c.t += 3_250;
+    w.tick();
+    expect(said.find((l) => l.includes("the event loop was blocked"))).toEndWith("no named step ran in it");
+    said.length = 0;
+    k.c.t += 2_000;
+    w.syncCall("sync statSync", "statSync", "/x", 2_000);
+    k.c.t += 250;
+    w.tick();
+    expect(said.find((l) => l.includes("the event loop was blocked"))).toEndWith("no named step ran in it; a sync call was under way in it: statSync other 2.0 s");
   });
 
   test("with the clock off the block line says nothing of sync calls", () => {
@@ -120,7 +137,8 @@ describe("the path kind a block line names", () => {
 });
 
 describe("installed in a process", () => {
-  test("installed first, it times named, namespace, default and require imports alike of modules loaded after it", () => {
+  // From source; a compiled core's own bundle links its imports up front, so there the clock is installed by a preload.
+  test("installed first, it times named, namespace, default and require imports alike of modules loaded after it (from source)", () => {
     const dir = mkdtempSync(join(tmpdir(), "sync-clock-"));
     try {
       const src = join(import.meta.dir, "..", "src");
@@ -132,7 +150,7 @@ describe("installed in a process", () => {
         `import { startLoopWatch } from ${JSON.stringify(join(src, "loop-watch.ts"))};`,
         `import { installSyncClock } from ${JSON.stringify(join(src, "sync-clock.ts"))};`,
         `const stop = startLoopWatch();`,
-        `installSyncClock();`,
+        `installSyncClock({ beforeTheProgram: true });`,
         `const { each } = await import("./user.ts");`,
         `for (const [, f] of each()) f();`,
         `stop();`,

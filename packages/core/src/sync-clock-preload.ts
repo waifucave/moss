@@ -3,4 +3,4 @@
 // linked, so a clock installed later (startDaemon) reaches only `require(...)` and a default import's `fs.x`.
 import { installSyncClock } from "./sync-clock";
 
-installSyncClock();
+installSyncClock({ beforeTheProgram: true });

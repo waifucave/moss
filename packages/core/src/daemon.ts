@@ -6542,7 +6542,8 @@ export async function startDaemon(opts: Parameters<typeof startDaemonInner>[1] =
   const stopWatch = startLoopWatch();
   // The sync-call clock (sync-clock.ts): a block's line names the sync call under way in it, by the kind of its path. In
   // the product and the acceptance engines; a unit-test process, which shares its fs with the tests, only when asked
-  // (MOSS_SYNC_CLOCK=1). Installed here it covers what loads after it; an entry that installs it first covers it all.
+  // (MOSS_SYNC_CLOCK=1). Installed here, after the modules loaded, it times `require`d and default-imported functions
+  // and Bun's; a preload (sync-clock-preload.ts) installs it before them and times every call.
   if (process.env.MOSS_SYNC_CLOCK !== "0" && (!isUnitTestProcess() || process.env.MOSS_SYNC_CLOCK === "1")) installSyncClock();
   // C-M1 (review B1): before anything is spawned, so every child stays the daemon's: Linux's subreaper, the
   // daemon's own job on Windows.

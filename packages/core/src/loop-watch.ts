@@ -77,11 +77,13 @@ export interface LoopWatch {
   startSummary(): void;
   /** Says the run's records in one line: the longest block, the most a block had with no named step, the longest named step (the watch's stop). */
   sayRecords(): void;
-  /** One synchronous call the sync-call clock timed (sync-clock.ts): tallied as `tallyName`, and kept for the block line when it
-   *  took 200 ms or more. `from` is on this watch's clock. */
-  syncCall(tallyName: string, name: string, arg: unknown, from: number, ms: number): void;
-  /** The sync-call clock is installed: a block line says the sync call under way in it, or "no sync call". */
-  syncClockOn(): void;
+  /** One synchronous call the sync-call clock timed (sync-clock.ts), just returned after `ms`: tallied as `tallyName`, and
+   *  kept for the block line when it took 200 ms or more (stamped on this watch's own clock, ending now). */
+  syncCall(tallyName: string, name: string, arg: unknown, ms: number): void;
+  /** The sync-call clock is installed: a block line names the sync call under way in it. `complete` when it was installed
+   *  before the program's modules loaded (every call is timed), so a block with none in it says "no sync call"; a clock
+   *  installed later misses calls of functions imported by name, and says nothing when it saw none. */
+  syncClockOn(complete: boolean): void;
   /** One tick: says a line when this call came more than a second after it was due. */
   tick(): void;
   /** Starts the clock again from now (the first tick of a timer started late); a new start's summary is armed again. */
@@ -235,13 +237,13 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
     say(recordsLine("in this run"));
   };
   // The sync-call clock's slow calls (200 ms or more), newest last, and whether the clock is installed.
-  let syncOn = false;
+  let syncOn: "off" | "some" | "all" = "off";
   const syncCalls: { name: string; arg: unknown; from: number; to: number }[] = [];
   /** The longest slow sync call that overlaps `from`..`to`, as the block line says it; undefined with the clock off. */
   const syncIn = (from: number, to: number): string | undefined => {
-    if (!syncOn) return undefined;
+    if (syncOn === "off") return undefined;
     const inIt = syncCalls.filter((c) => c.to > from && c.from < to).sort((a, b) => (b.to - b.from) - (a.to - a.from));
-    if (inIt.length === 0) return "no sync call";
+    if (inIt.length === 0) return syncOn === "all" ? "no sync call" : undefined;
     const c = inIt[0]!;
     return `a sync call was under way in it: ${c.name} ${pathKind(c.arg)} ${seconds(c.to - c.from)}${inIt.length > 1 ? ` (and ${inIt.length - 1} more)` : ""}`;
   };
@@ -302,15 +304,16 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
     stopSummary,
     startSummary,
     sayRecords,
-    syncCall(tallyName: string, name: string, arg: unknown, from: number, ms: number): void {
+    syncCall(tallyName: string, name: string, arg: unknown, ms: number): void {
       tally(tallyName, ms, 0);
       if (ms >= NOTE_MS) {
-        syncCalls.push({ name, arg, from, to: from + ms });
+        const to = now();
+        syncCalls.push({ name, arg, from: to - ms, to });
         if (syncCalls.length > KEEP) syncCalls.shift();
       }
     },
-    syncClockOn(): void {
-      syncOn = true;
+    syncClockOn(complete: boolean): void {
+      if (syncOn !== "all") syncOn = complete ? "all" : "some";
     },
     tick() {
       const at = now();
@@ -439,9 +442,9 @@ export const blocking = <T>(name: string, fn: () => T): T => shared.blocking(nam
 export const during = <T>(name: string, fn: () => Promise<T>): Promise<T> => shared.during(name, fn);
 
 /** The engine's own watch, for the sync-call clock (sync-clock.ts): one timed call. */
-export const syncCallTimed = (tallyName: string, name: string, arg: unknown, from: number, ms: number): void => shared.syncCall(tallyName, name, arg, from, ms);
-/** The sync-call clock is installed on the engine's own watch. */
-export const syncClockInstalled = (): void => shared.syncClockOn();
+export const syncCallTimed = (tallyName: string, name: string, arg: unknown, ms: number): void => shared.syncCall(tallyName, name, arg, ms);
+/** The sync-call clock is installed on the engine's own watch (`complete`: before the program's modules loaded). */
+export const syncClockInstalled = (complete: boolean): void => shared.syncClockOn(complete);
 
 /** Says the start's named steps once (the model plugins' catalog is up); the watch says it itself 60 s after it started if this is not called. */
 export const sayStartSummary = (): void => shared.startSummary();

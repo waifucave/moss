@@ -232,8 +232,11 @@ describe("the acceptance unit's verdict", () => {
   test("the harness ticker keeps a tick more than a second late, with its wall start", () => {
     let t = 1_000_000;
     let tick = () => {};
-    const ticker = startHarnessTicker(() => t, (fn) => { tick = fn; return () => {}; });
+    const written: string[] = [];
+    const ticker = startHarnessTicker(() => t, (fn) => { tick = fn; return () => {}; }, (l) => written.push(renderHarnessLate([l])));
     for (const step of [100, 1_100, 100, 2_600, 100]) { t += step; tick(); }
+    // Written when seen, not at the end: a unit ended from outside still leaves it.
+    expect(written).toEqual([`${new Date(1_001_400).toISOString()} 2500\n`]);
     expect(ticker.stop()).toEqual([{ at: 1_001_400, ms: 2_500 }]);
   });
 });
