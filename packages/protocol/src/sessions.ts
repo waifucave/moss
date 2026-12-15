@@ -155,6 +155,10 @@ export const SessionView = z.object({
   changes: z.number().int().nonnegative().optional(),
   /** A routine run's routine. */
   routine: utf16(128).optional(),
+  /** How the session's calls pick their computer, as recorded when it started: `attached` (one current computer) or
+   *  `by-folder` (the folder a call names). Absent: `by-folder`. A plain string and not an enum on purpose: a value a later
+   *  release records (it may add a third) must still parse here, and reads as `by-folder`. */
+  shellMode: utf16(32).optional(),
   /** A background agent started from a plugin's agent definition: `<plugin>:<id>`, as the core read it from the
    *  plugin registry (never the bot's words). */
   definition: utf16(200).optional(),

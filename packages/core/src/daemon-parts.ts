@@ -119,6 +119,8 @@ export interface DaemonBotsInput {
    *  C's shell grants). Its result is called when the side closes. */
   sideUp?(side: BotSide): () => void;
   defaultModel: BotSideOptions["defaultModel"];
+  /** The person's stored `computers.mode`, read live (settings.ts `computersModeFrom`). */
+  shellMode?: BotSideOptions["shellMode"];
   hasKeyFor?: BotSideOptions["hasKeyFor"];
   /** Whether a model can be set as a bot's (`bot.setUserLayer`; models-list.ts `modelOffer`). */
   modelOffer?: BotSideOptions["modelOffer"];
@@ -711,6 +713,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         // The same reading as the manager's (the switch first; with it on, Linux's launcher pair).
         ...(node ? { canMount: ((support) => () => "scope" in support())(mountSupportHere(hostOs(), { log: (line) => console.error(`[mounts] ${line}`) })) } : {}),
         defaultModel: b.defaultModel,
+        ...(b.shellMode ? { shellMode: b.shellMode } : {}),
         // Lane C's broker (#267): the bot side's one SessionGrants asks through it (the browser's person's partition).
         ...(broker ? { approvals: broker } : {}),
         ...(b.hasKeyFor ? { hasKeyFor: b.hasKeyFor } : {}),

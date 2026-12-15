@@ -213,6 +213,9 @@ export interface SessionMeta {
   root?: string;
   routine?: string;
   definition?: string;
+  /** `SessionView.shellMode`: how its calls pick their computer, recorded at its first open. Absent: by-folder. A value this
+   *  version doesn't know is kept as it is when the meta is saved again. */
+  shellMode?: string;
   startedAt: number;
   /** Who started it (§9.5), set at the start and never changed; a meta from before revision 20 has none, and reads as
    *  its kind, bot, parent and routine say (`derivedStarter`). */
@@ -834,6 +837,9 @@ function readMeta(path: string): SessionMeta | undefined {
   }
   if (v === undefined || v.meta !== SESSION_META_VERSION || typeof v.id !== "string" || typeof v.kind !== "string" || typeof v.computer !== "string" || typeof v.startedAt !== "number") return undefined;
   const meta = v as SessionMeta;
+  // How its calls pick their computer: a short plain string, kept as it is (a value a later release wrote stays); anything
+  // else is dropped, which reads as by-folder (a view never carries what it can't parse).
+  if (meta.shellMode !== undefined && (typeof meta.shellMode !== "string" || meta.shellMode.length === 0 || meta.shellMode.length > 32)) delete meta.shellMode;
   // A damaged or edited record never widens who may reach a bot: only plain bot ids are kept, at most `WROTE_BOTS_MAX`.
   if (meta.wroteBy !== undefined) {
     const ids = Array.isArray(meta.wroteBy) ? [...new Set(meta.wroteBy.filter((b): b is string => typeof b === "string" && b !== "" && b.length <= 200))].slice(0, WROTE_BOTS_MAX) : [];
@@ -956,6 +962,9 @@ export class DurableSessionHost implements SessionHost {
     if (spec.parent !== undefined) meta.parent = spec.parent;
     // Who started it is the engine's, set once here: the opener's word, or what its kind, bot and parent say.
     meta.startedBy = spec.startedBy ?? derivedStarter(meta);
+    // How its calls pick their computer is recorded here, at its first open, and only here: a later open of the same session
+    // (a restart, a takeover) never changes it, so a session from before the field stays by-folder.
+    if (spec.shellMode !== undefined) meta.shellMode = spec.shellMode;
     // A title it opens with is its starter's (a spawn's, a definition's: often a model's words): plain, one line, or none;
     // the engine never replaces it.
     if (meta.title !== undefined) {
@@ -1895,7 +1904,7 @@ export class DurableSessionHost implements SessionHost {
         meta: SESSION_META_VERSION, id: view.id, kind: view.kind, startedAt: view.startedAt, computer: view.computer,
         ...(view.bot === undefined ? {} : { bot: view.bot }), ...(view.parent === undefined ? {} : { parent: view.parent }),
       };
-      for (const k of ["backend", "model", "effort", "root", "routine", "definition"] as const) if (view[k] !== undefined) meta[k] = view[k];
+      for (const k of ["backend", "model", "effort", "root", "routine", "definition", "shellMode"] as const) if (view[k] !== undefined) meta[k] = view[k];
       // Another computer's title is words it sent: one plain line, or none, as every title here.
       const title = view.title === undefined ? "" : titleText(view.title, 200);
       if (title !== "") meta.title = title;
@@ -3033,6 +3042,7 @@ function viewOfMeta(meta: SessionMeta, status: SessionStatus, updatedAt: number,
     ...(meta.backend === undefined ? {} : { backend: meta.backend }),
     ...(meta.model === undefined ? {} : { model: meta.model }),
     ...(meta.effort === undefined ? {} : { effort: meta.effort }),
+    ...(meta.shellMode === undefined ? {} : { shellMode: meta.shellMode }),
     ...(meta.root === undefined ? {} : { root: meta.root }),
     ...(meta.routine === undefined ? {} : { routine: meta.routine }),
     ...(meta.definition === undefined ? {} : { definition: meta.definition }),
