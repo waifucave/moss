@@ -78,6 +78,12 @@ for AP in light dark; do
   shoot $AP moss $MOSS visual-trip -screen conversation -scenario visualReply -scrollTo v2
   shoot $AP moss $MOSS visual-tip -screen conversation -scenario visualReply -scrollTo v4
   shoot $AP moss $MOSS visual-fallback -screen conversation -scenario visualReply -scrollTo v6
+  # Cards in colour: the trip card for three bots (coral, sky, violet), a chart in a bot's colours, a text card with formatted words.
+  shoot $AP moss $MOSS colours-trip-coral -screen conversation -scenario cardColours -scrollTo t2
+  shoot $AP moss $MOSS colours-trip-sky -screen conversation -scenario cardColours -open wren -scrollTo t2
+  shoot $AP moss $MOSS colours-trip-violet -screen conversation -scenario cardColours -open ember -scrollTo t2
+  shoot $AP moss $MOSS colours-lines -screen conversation -scenario cardColours -open wren -scrollTo l2
+  shoot $AP moss $MOSS colours-text -screen conversation -scenario cardColours -scrollTo x2
   # Commands that waited for the person: allowed, finished (exit 0, exit 2, a long command cut), declined; in their words.
   shoot $AP moss $MOSS approvals -screen conversation -scenario approvals
   # A message waiting for the next turn ("Queued"), one dropped ("Not delivered: why"), one the person's Stop dropped ("Not run").
@@ -103,6 +109,7 @@ for AP in light dark; do
   shoot $AP code $CODE new-session -screen newSession
   shoot $AP code $CODE visual-reply -screen session -scenario visualReply
   shoot $AP code $CODE visual-trip -screen session -scenario visualReply -scrollTo v2
+  shoot $AP code $CODE colours-lines-picked -screen session -scenario cardColours -open c2 -scrollTo l2
   shoot $AP code $CODE delivery -screen session -scenario delivery -open c2
   shoot $AP code $CODE notices-row -screen sessions -scenario notices
   shoot $AP code $CODE notices -screen notices -scenario notices
