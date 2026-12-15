@@ -268,7 +268,7 @@ export class TreeRouter {
   /** The attached computer's route: this computer's own shell and tools (local), or the other computer's, in its home. */
   /** An absolute (or `~`) path as the attached computer's tree path, or why it can't be: a file tool or a workdir reaches only a
    *  computer's home folder (`home/<Computer>/…`); the rest of its disk is for a shell command there. */
-  #attachedReal(path: string, at: string): { tree: string } | { refused: string } {
+  #attachedReal(path: string, at: string, what: "file" | "workdir" = "file"): { tree: string } | { refused: string } {
     const c = this.#d.directory.get(at);
     let real = path;
     if (path === "~" || path.startsWith("~/") || path.startsWith("~\\")) {
@@ -277,7 +277,9 @@ export class TreeRouter {
     }
     const t = this.#d.toTreePath?.(at, real);
     if (typeof t === "string") return { tree: t };
-    return { refused: `${path} is outside ${at}'s home folder: a file tool reaches only home/${at}/… there (a shell command on ${at} reaches the rest of its disk)` };
+    return { refused: what === "workdir"
+      ? `${path} is outside ${at}'s home; a workdir is a folder under home/${at}/… (a command in your shell, which runs on ${at}, reaches the rest of its disk)`
+      : `${path} is outside ${at}'s home; the file tools reach home/${at}/… only — read it with a command (cat, ls) in your shell, which runs on ${at}.` };
   }
 
   #otherOn(at: string, cwd: string, input?: Record<string, unknown>): TreeRoute {
@@ -299,7 +301,7 @@ export class TreeRouter {
         if (on !== at) return { kind: "refused", reason: `cd to '${workdir}' was refused: it is on ${on}, and this call runs on ${at}; a workdir is a folder of the computer the call runs on and never moves it (attach to ${on}, or name that computer for this call)` };
         cwd = workdir.replace(/\/+$/, "");
       } else if (isAbsoluteish(workdir)) {
-        const m = this.#attachedReal(workdir, at);
+        const m = this.#attachedReal(workdir, at, "workdir");
         if ("refused" in m) return { kind: "refused", reason: `cd to '${workdir}' was refused: ${m.refused}` };
         cwd = m.tree.replace(/\/+$/, "");
       } else {

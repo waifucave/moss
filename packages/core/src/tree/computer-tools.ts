@@ -138,7 +138,7 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
         const start = folder ?? `home/${c.name}`;
         return text(
           `Attached to ${c.name}${system === undefined ? "" : ` (${system})`}. Your shell commands run there, starting in ${start}${folder === undefined ? " (its home folder)" : ""}, and your file tools act there.\n`
-          + `A path you give (/…, ~, C:\\… or a relative one) is ${c.name}'s; this computer's own files are home/${self()}/…, and the places MOSS named to you here (your scratch folder, your memory, saved tool output, what the person sent) still open here. transfer_files moves files between computers.`,
+          + `A path you give (/…, ~, C:\\… or a relative one) is ${c.name}'s; this computer's own files are home/${self()}/…, and the places MOSS named to you here (your scratch folder, your memory, saved tool output, what the person sent) still open here. Files outside ${c.name}'s home are reached with a command (cat, ls) in your shell, not with the file tools. transfer_files moves files between computers.`,
         );
       },
     },

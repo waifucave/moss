@@ -63,7 +63,7 @@ describe("attached: where each call goes", () => {
     expect(r.route("Read", { file_path: "/Users/beta/proj/who" })).toEqual(betaIn({ file_path: "home/Beta/proj/who" }));
     expect(r.route("Read", { file_path: "~/proj/who" })).toEqual(betaIn({ file_path: "home/Beta/proj/who" }));
     expect(r.route("Write", { file_path: "/Users/beta/out.txt", content: "x" })).toEqual(betaIn({ file_path: "home/Beta/out.txt", content: "x" }));
-    expect(r.route("Read", { file_path: "/etc/hosts" })).toMatchObject({ kind: "refused", reason: expect.stringContaining("/etc/hosts is outside Beta's home folder") });
+    expect(r.route("Read", { file_path: "/etc/hosts" })).toMatchObject({ kind: "refused", reason: expect.stringContaining("/etc/hosts is outside Beta's home; the file tools reach home/Beta/… only — read it with a command (cat, ls) in your shell, which runs on Beta.") });
     expect(r.route("Read", { file_path: "/Users/alpha/x" })).toMatchObject({ kind: "refused" });
     // The places MOSS named to the session open here, though the same path may exist on Beta; this computer is also home/Alpha/….
     expect(r.route("Read", { file_path: "/engine/scratch/luna/out.txt" })).toEqual({ kind: "local" });

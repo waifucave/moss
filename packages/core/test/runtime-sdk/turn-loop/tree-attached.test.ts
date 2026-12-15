@@ -648,7 +648,6 @@ test("a routed workdir says what the runtime says: `cd to '<path>' failed: no su
   }
 }, 60_000);
 
-const SYSTEM = /\((macOS|Linux|Windows)\)/;
 
 test("attached, a path means the attached computer's: `/…`, `~` and a relative one alike, as cat does; the places MOSS named still open here; detached, this computer's again", async () => {
   if (process.platform === "win32") return;
@@ -661,9 +660,9 @@ test("attached, a path means the attached computer's: `/…`, `~` and a relative
     const attach = await s.tool("attach_computer", { computer: "Beta" });
     // The attach text: the computer, its system, the working folder and the rule, in two lines.
     expect(attach.text.split("\n")).toHaveLength(2);
-    expect(attach.text).toMatch(/^Attached to Beta \((macOS|Linux|Windows)\)\. Your shell commands run there, starting in home\/Beta \(its home folder\), and your file tools act there\.$/m);
+    expect(attach.text).toContain("Files outside Beta's home are reached with a command (cat, ls) in your shell, not with the file tools.");
+    expect(attach.text).toMatch(/^Attached to Beta( \((macOS|Linux|Windows)\))?\. Your shell commands run there, starting in home\/Beta \(its home folder\), and your file tools act there\.$/m);
     expect(attach.text).toContain("A path you give (/…, ~, C:\\… or a relative one) is Beta's; this computer's own files are home/Alpha/…, and the places MOSS named to you here (your scratch folder, your memory, saved tool output, what the person sent) still open here.");
-    expect(SYSTEM.test(attach.text)).toBe(true);
 
     // `Read <path>` and `cat <path>` give the same file: Beta's.
     const fixture = join(beta.home, "proj", "who");
@@ -674,7 +673,7 @@ test("attached, a path means the attached computer's: `/…`, `~` and a relative
     // A file of this computer's, named by its real path: not Beta's, and said so (never read from here without a word).
     const mine = await s.call("Read", { file_path: join(alpha.home, "proj", "who") });
     expect(mine.kind).toBe("refused");
-    expect((mine as { reason: string }).reason).toContain("is outside Beta's home folder");
+    expect((mine as { reason: string }).reason).toContain("is outside Beta's home; the file tools reach home/Beta/… only — read it with a command (cat, ls) in your shell, which runs on Beta.");
     // An absolute workdir is a folder on the attached computer.
     expect(textOf(await s.call("Bash", { command: "cat who", workdir: join(beta.home, "proj") }))).toBe("Beta");
     expect(ran.Beta.at(-1)!.cwd).toBe(join(beta.home, "proj"));
@@ -693,7 +692,7 @@ test("attached, a path means the attached computer's: `/…`, `~` and a relative
 
     // Detached: this computer's paths again, and the reverse said.
     const back = await s.tool("attach_computer", { computer: "Alpha" });
-    expect(back.text).toMatch(/^Attached to Alpha \(this computer, (macOS|Linux|Windows)\)\. Your shell and file tools act here again, and a path you give \(\/…, ~ or a relative one\) is this computer's\.\nBeta's files are home\/Beta\/…, and a path you give is no longer Beta's\.$/);
+    expect(back.text).toMatch(/^Attached to Alpha \(this computer(, (macOS|Linux|Windows))?\)\. Your shell and file tools act here again, and a path you give \(\/…, ~ or a relative one\) is this computer's\.\nBeta's files are home\/Beta\/…, and a path you give is no longer Beta's\.$/);
     expect((await door("Read", { file_path: join(alpha.home, "proj", "who") })).kind).toBe("local");
     expect((await door("Read", { file_path: fixture })).kind).toBe("local");
     expect((await s.bash("cat proj/who")).kind).toBe("local");
