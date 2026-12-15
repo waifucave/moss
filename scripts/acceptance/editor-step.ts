@@ -10,7 +10,7 @@
 // printed as an evidence line, `editor <os> <fact>=<value>`; the open times are `cold_open_ms` and `warm_open_ms`.
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
 
@@ -205,8 +205,8 @@ async function answerTrust(ctx: ExampleCtx, session: string): Promise<void> {
 }
 
 /** A key press as the page's own shortcuts see it (Cmd on a Mac, Ctrl elsewhere). */
-async function chord(ctx: ExampleCtx, session: string, key: string, code: string, vk: number): Promise<void> {
-  const modifiers = process.platform === "darwin" ? 4 : 2;
+async function chord(ctx: ExampleCtx, session: string, key: string, code: string, vk: number, withModifier = true): Promise<void> {
+  const modifiers = !withModifier ? 0 : process.platform === "darwin" ? 4 : 2;
   const base = { key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers };
   await ctx.cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...base }, session);
   await ctx.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...base }, session);
@@ -302,6 +302,46 @@ export async function editorOpenStep(ctx: ExampleCtx): Promise<string> {
   }
 }
 
+/** Every file under `root` (bounded) that holds the mark: where a save really wrote. */
+function whereWritten(root: string, mark: string): string[] {
+  const found: string[] = [];
+  let seen = 0;
+  const walk = (d: string): void => {
+    let names: string[] = [];
+    try { names = readdirSync(d); } catch { return; }
+    for (const n of names) {
+      if (found.length >= 5 || seen > 20_000) return;
+      const p = join(d, n);
+      let st;
+      try { st = lstatSync(p); } catch { continue; }
+      if (st.isDirectory()) walk(p);
+      else if (st.isFile() && st.size < 1_000_000) { seen++; try { if (readFileSync(p, "utf8").includes(mark)) found.push(relative(root, p)); } catch { /* unreadable */ } }
+    }
+  };
+  walk(root);
+  return found;
+}
+
+/** What the editor and the disk say after the typing and the save: whether the keys arrived (the editor's text, a dirty tab), the folder it
+ *  opened, what it told the person, and where the mark was written. Facts only; the token never. */
+async function saveEvidence(ctx: ExampleCtx, session: string, folder: string, when: string): Promise<void> {
+  const ui = await ctx.cdp.evaluate(session, `JSON.stringify({
+    title: document.title,
+    tabs: [...document.querySelectorAll('.tabs-container .tab')].map((t) => (t.getAttribute('aria-label') || '') + ' dirty=' + t.classList.contains('dirty') + ' active=' + t.classList.contains('active')).slice(0, 4),
+    textHasMark: [...document.querySelectorAll('.editor-instance .monaco-editor .view-lines')].some((e) => (e.textContent || '').includes(${JSON.stringify(EDITOR_MARK)})),
+    notifications: [...document.querySelectorAll('.notifications-toasts .notification-list-item-message, .notifications-center .notification-list-item-message')].map((e) => (e.textContent || '').slice(0, 160)).slice(0, 3),
+    dialogs: [...document.querySelectorAll('.monaco-dialog-box')].map((e) => (e.textContent || '').replace(/\\s+/g, ' ').slice(0, 160)).slice(0, 2),
+    status: [...document.querySelectorAll('.statusbar-item')].map((e) => (e.textContent || '').trim()).filter(Boolean).slice(0, 8),
+    folderParam: new URLSearchParams(location.search).get('folder'),
+    path: location.pathname,
+  })`).catch((e: Error) => `unreadable: ${e.message.slice(0, 80)}`);
+  const data = join(ctx.home, "plugin-data", PLUGIN_ID);
+  const inFolder = whereWritten(folder, EDITOR_MARK);
+  const inData = whereWritten(data, EDITOR_MARK);
+  const file = join(folder, EDITOR_FILE);
+  out(`save_evidence(${when}) editor=${String(ui).slice(0, 700)} session_folder=${folder.replace(/\\/g, "/")} on_disk_has_mark=${readFileSync(file, "utf8").includes(EDITOR_MARK)} mark_under_session_folder=${JSON.stringify(inFolder)} mark_under_server_data=${JSON.stringify(inData)}`);
+}
+
 export async function editorEditStep(ctx: ExampleCtx): Promise<string> {
   if (run.failed !== undefined || run.folder === undefined) fail(`needs the row before (${run.failed ?? "not run"})`);
   const folder = run.folder!;
@@ -313,7 +353,22 @@ export async function editorEditStep(ctx: ExampleCtx): Promise<string> {
   out(`file_opened_by=${await openFile(ctx, session)}`);
   await typeAndSave(ctx, session);
   const file = join(folder, EDITOR_FILE);
-  const onDisk = await until(`${EDITOR_MARK} on disk`, 30_000, async () => (readFileSync(file, "utf8").includes(EDITOR_MARK) ? readFileSync(file, "utf8") : undefined), async () => `the file holds ${JSON.stringify(readFileSync(file, "utf8").slice(0, 200))}`);
+  const marked = () => readFileSync(file, "utf8").includes(EDITOR_MARK);
+  const waitDisk = async (ms: number): Promise<boolean> => { for (let t = 0; t < ms && !marked(); t += 500) await sleep(500); return marked(); };
+  if (!(await waitDisk(8_000))) {
+    await saveEvidence(ctx, session, folder, "after Ctrl+S");
+    // The command palette's own Save, to tell the chord from the save: F1, the command's name, Enter.
+    await chord(ctx, session, "F1", "F1", 112, false);
+    await sleep(500);
+    await ctx.cdp.send("Input.insertText", { text: "File: Save" }, session);
+    await sleep(800);
+    await ctx.cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, session);
+    await ctx.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, session);
+    const saved = await waitDisk(10_000);
+    out(`save_by_palette=${saved}`);
+    if (!saved) await saveEvidence(ctx, session, folder, "after the palette's Save");
+  }
+  const onDisk = await until(`${EDITOR_MARK} on disk`, 5_000, async () => (marked() ? readFileSync(file, "utf8") : undefined), async () => `the file holds ${JSON.stringify(readFileSync(file, "utf8").slice(0, 200))}`);
   out(`saved_bytes=${onDisk.length}`);
   if (!onDisk.startsWith("first line")) fail(`the saved file lost its first line: ${JSON.stringify(onDisk.slice(0, 120))}`);
   return `editor ${osName()}: the workbench was drawn (${Date.now() - t0} ms after the press), ${EDITOR_FILE} of the session's folder was opened, edited and saved in it, and the file on disk holds ${EDITOR_MARK}`;
