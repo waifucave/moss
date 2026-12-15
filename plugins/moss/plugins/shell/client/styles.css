@@ -442,6 +442,11 @@ button.cl-tab--start[data-selected] {
   visibility: hidden;
 }
 
+/* A covered neighbour's fill goes too (a selected one's would show past the copy as an empty pill). */
+.cl-tab[data-covered] {
+  background: transparent;
+}
+
 .cl-tab__close:hover {
   background: var(--moss-color-control);
   color: var(--moss-color-text);
