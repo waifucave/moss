@@ -28,7 +28,8 @@ describe("a card page's scheme is told by the app", () => {
     expect(isCardFrame("moss-sealed://placeholder/x")).toBe(false);
   });
   test("the card pages' styles follow data-scheme, with the media query only as the guess before it arrives", () => {
-    const css = readFileSync(new URL("../src/main/sealed-pages.ts", import.meta.url), "utf8");
+    // The card pages' look lives in the SDK's one source (sealed-pages.ts imports it).
+    const css = readFileSync(new URL("../../../packages/plugin-sdk/src/sealed-look.ts", import.meta.url), "utf8");
     expect(css).toContain(':root[data-scheme="dark"] { --seal-surface');
     expect(css).toContain(":root:not([data-scheme]) { --seal-surface");
     expect(css).not.toMatch(/@media \(prefers-color-scheme: dark\) \{\s*:root \{/);
@@ -77,7 +78,7 @@ describe("a card page never waits for the scheme", () => {
 });
 
 describe("every colour variable the card pages' dark rule sets has a light value, and the three forms agree", () => {
-  const css = readFileSync(new URL("../src/main/sealed-pages.ts", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../../../packages/plugin-sdk/src/sealed-look.ts", import.meta.url), "utf8");
   const vars = (block: string) => [...block.matchAll(/(--seal-[a-z-]+):/g)].map((m) => m[1]!).sort();
   const base = /PAGE_CSS = `\n:root \{([^}]*)\}/.exec(css)![1]!;
   const dark = /:root\[data-scheme="dark"\] \{ (--seal-surface[^}]*)\}/.exec(css)![1]!;
