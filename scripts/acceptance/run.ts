@@ -537,9 +537,31 @@ watchTimeouts((what) => {
 // (MOSS_ACCEPT_DIAGNOSE): its own [loop] lines (loop-watch.ts) into the run's progress, so they are read without the kept logs.
 // At most 40 per daemon and 400 in a run.
 let loopLinesShown = 0;
-function printLoopLines(name: string, log: string): void {
-  let lines: string[];
-  try { lines = readFileSync(log, "utf8").split(/\r?\n/).filter((l) => l.includes("[loop] ")); } catch { return; }
+/** The bytes and files under `dir` (links not followed; 0 when it isn't there). */
+function treeBytes(dir: string): { bytes: number; files: number } {
+  const out = { bytes: 0, files: 0 };
+  const walk = (d: string): void => {
+    let names: string[];
+    try { names = readdirSync(d); } catch { return; }
+    for (const n of names) {
+      const p = join(d, n);
+      let st: ReturnType<typeof lstatSync>;
+      try { st = lstatSync(p); } catch { continue; }
+      if (st.isDirectory()) walk(p);
+      else { out.files++; out.bytes += st.size; }
+    }
+  };
+  walk(dir);
+  return out;
+}
+function printLoopLines(name: string, log: string, mossHome?: string): void {
+  let text: string;
+  try { text = readFileSync(log, "utf8"); } catch { return; }
+  // The start's staging evidence (registry/bundled-stage.ts `stageEvidence`) and what the home holds after it: the before/after
+  // measure of where the bundled plugins' bytes go (lane CE6). Printed beside the [loop] lines, outside their cap.
+  for (const l of text.split(/\r?\n/).filter((x) => x.includes("[plugins] stage evidence: "))) say(`${name}: ${l.slice(0, 300)}`);
+  if (mossHome !== undefined) say(`${name}: home bytes: ${["", "bin/plugins", "run/bundled-plugins", "run/dev-bundled"].map((rel) => { const t = treeBytes(join(mossHome, ...rel.split("/").filter(Boolean))); return `${rel || "all"} ${(t.bytes / 1024 / 1024).toFixed(1)} MB in ${t.files} files`; }).join("; ")}`);
+  const lines = text.split(/\r?\n/).filter((l) => l.includes("[loop] "));
   if (lines.length === 0) { say(`${name} ended: its [loop] lines: none`); return; }
   const room = Math.max(0, Math.min(40, 400 - loopLinesShown));
   const shown = room === 0 ? [] : lines.slice(-room);
@@ -625,7 +647,7 @@ function startChild(name: string, cmd: string, args: string[], env: Record<strin
   const proc = spawn(cmd, args, { cwd, env, detached: true, windowsHide: true, stdio: ["ignore", fd, fd] });
   closeSync(fd);
   children.push({ name, proc });
-  if (diagnosing() && /^daemon/.test(name)) proc.once("exit", () => printLoopLines(name, log));
+  if (diagnosing() && /^daemon/.test(name)) proc.once("exit", () => printLoopLines(name, log, env.MOSS_HOME));
   // On a CI runner: an app (one with a DevTools port) that stops answering for 2 s is looked at while it is stuck (stall-watch.ts).
   const port = /--remote-debugging-port=(\d+)/.exec(args.join(" "))?.[1];
   if (diagnosing() && port !== undefined && proc.pid !== undefined) watchAppStall({ name, pid: proc.pid, port: Number(port), logs, say, alive: () => alive(proc) });

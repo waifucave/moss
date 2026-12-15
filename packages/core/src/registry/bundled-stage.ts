@@ -32,15 +32,20 @@ export function devBundledDir(mossHome: string): string {
   return join(mossHome, "run", "dev-bundled");
 }
 
+/** What a staging did: the copy's folder (undefined when the manifest names no plugin), the plugins staged and refused, every
+ *  verified file's digest by its real path, and what it read and wrote (each copied file is read once and written once). */
+export interface StageResult { dir: string | undefined; staged: string[]; refused: string[]; digests: ReadonlyMap<string, string>; written: { files: number; bytes: number } }
+
 /** Copies every bundled plugin that verifies against `manifest` into `out`, replacing what was there, and returns `out`
  *  (undefined when the manifest names none). A plugin that fails is left out with its refusal, never copied in part.
  *  `digests` holds each copied file's SHA-256 by its real path, as verified: the plugin host runs a bundled plugin's
  *  entry only from bytes that match it (#322's review, S2), so a file rewritten after staging doesn't run. */
-export function stageBundledPlugins(o: { root: string; manifest: BundledManifest; out: string; log?: (line: string) => void }): { dir: string | undefined; staged: string[]; refused: string[]; digests: ReadonlyMap<string, string> } {
+export function stageBundledPlugins(o: { root: string; manifest: BundledManifest; out: string; log?: (line: string) => void }): StageResult {
   const ids = bundledPluginIds(o.manifest);
   rmSync(o.out, { recursive: true, force: true });
   const digests = new Map<string, string>();
-  if (ids.length === 0) return { dir: undefined, staged: [], refused: [], digests };
+  const written = { files: 0, bytes: 0 };
+  if (ids.length === 0) return { dir: undefined, staged: [], refused: [], digests, written };
   const verified: string[] = [];
   const tmp = `${o.out}.tmp-${process.pid}`;
   rmSync(tmp, { recursive: true, force: true });
@@ -60,6 +65,8 @@ export function stageBundledPlugins(o: { root: string; manifest: BundledManifest
         mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
         // A file that is executable in the bundled tree (a helper app's binary) stays executable for its owner.
         writeFileSync(file, bytes, { mode: read.executable.has(rel) ? 0o700 : 0o600 });
+        written.files++;
+        written.bytes += bytes.length;
         verified.push(rel);
       }
       staged.push(id);
@@ -71,16 +78,17 @@ export function stageBundledPlugins(o: { root: string; manifest: BundledManifest
   }
   const out = realpathSync(o.out);
   for (const rel of verified) digests.set(join(out, ...rel.split("/")), o.manifest.files[rel]!.sha256);
-  return { dir: o.out, staged, refused, digests };
+  return { dir: o.out, staged, refused, digests, written };
 }
 
 /** `stageBundledPlugins` on node:fs/promises, for the daemon's start: the same order, the same all-or-nothing tmp folder,
  *  the same modes, refusals, log lines and `digests`, but each file's I/O yields the event loop instead of holding it. */
-export async function stageBundledPluginsAsync(o: { root: string; manifest: BundledManifest; out: string; log?: (line: string) => void }): Promise<{ dir: string | undefined; staged: string[]; refused: string[]; digests: ReadonlyMap<string, string> }> {
+export async function stageBundledPluginsAsync(o: { root: string; manifest: BundledManifest; out: string; log?: (line: string) => void }): Promise<StageResult> {
   const ids = bundledPluginIds(o.manifest);
   await rm(o.out, { recursive: true, force: true });
   const digests = new Map<string, string>();
-  if (ids.length === 0) return { dir: undefined, staged: [], refused: [], digests };
+  const written = { files: 0, bytes: 0 };
+  if (ids.length === 0) return { dir: undefined, staged: [], refused: [], digests, written };
   const verified: string[] = [];
   const tmp = `${o.out}.tmp-${process.pid}`;
   await rm(tmp, { recursive: true, force: true });
@@ -99,6 +107,8 @@ export async function stageBundledPluginsAsync(o: { root: string; manifest: Bund
         const file = join(tmp, ...rel.split("/"));
         await mkdir(dirname(file), { recursive: true, mode: 0o700 });
         await writeFile(file, bytes, { mode: read.executable.has(rel) ? 0o700 : 0o600 });
+        written.files++;
+        written.bytes += bytes.length;
         verified.push(rel);
       }
       staged.push(id);
@@ -110,7 +120,7 @@ export async function stageBundledPluginsAsync(o: { root: string; manifest: Bund
   }
   const out = await realpath(o.out);
   for (const rel of verified) digests.set(join(out, ...rel.split("/")), o.manifest.files[rel]!.sha256);
-  return { dir: o.out, staged, refused, digests };
+  return { dir: o.out, staged, refused, digests, written };
 }
 
 /** The dev stage's root and manifest, or undefined when there is none (or it's unreadable). */
@@ -194,4 +204,20 @@ export function stagedBotChoice(o: { folder: string; stagedDir: string; digests:
   } catch {
     return undefined;
   }
+}
+
+const mb = (bytes: number): string => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+
+/** The start's one evidence line for the staging (beside the step "plugins: stage the bundled trees", whose name stays as it
+ *  is): how long it took, what it read and wrote, and this engine's memory (its peak so far and now). Cheap: counters the
+ *  staging kept and the process's own figures, nothing read from the disk. */
+export function stageEvidence(ms: number, r: Pick<StageResult, "written">, mem: { peak?: number; now: number } = engineMemory()): string {
+  return `stage evidence: ${ms} ms; read and wrote ${r.written.files} files (${mb(r.written.bytes)}); memory peak ${mem.peak === undefined ? "unknown" : mb(mem.peak)}, now ${mb(mem.now)}`;
+}
+
+function engineMemory(): { peak?: number; now: number } {
+  let peak: number | undefined;
+  // `maxRSS` is in kilobytes on every system.
+  try { peak = process.resourceUsage().maxRSS * 1024; } catch { /* not given here */ }
+  return { ...(peak !== undefined ? { peak } : {}), now: process.memoryUsage().rss };
 }
