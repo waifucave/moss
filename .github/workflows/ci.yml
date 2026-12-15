@@ -24,17 +24,24 @@ on:
         options: [all, acceptance, acceptance-linux, acceptance-windows, computers-windows, win-peer-probe, preview-device]
         default: all
       units:
-        description: "with only=acceptance or acceptance-linux: just these acceptance units (comma list, e.g. surface-copy-host,browser-host); empty runs every unit"
+        description: "with only=acceptance or acceptance-linux: just these acceptance units (comma list, e.g. surface-copy-host,browser-host); empty runs every unit. With scope=own: these units run too"
         type: string
         default: ""
-      # scripts/ci/lane start sets these two: a lane's run is as big as its change. `scoped` runs the jobs the files changed since `base`
-      # need (scripts/ci-changes.ts: the same areas a pull request gets, with every one's FULL checks and the acceptance units it
-      # touches); a path no area maps, or a base that cannot be read, runs everything. `all` (the default here) runs every job.
+      # scripts/ci/lane start sets these two: a lane's run is as big as its change. `own` (lane start's default) runs the lane's OWN checks:
+      # the Linux tests of what changed since `base`, the macOS and Windows legs only for a changed file that names that system, and the
+      # builds, packages, parity and acceptance units only for their own sources (scripts/ci-changes.ts ownAreasFor). `scoped` runs the jobs
+      # the files changed need (the same areas a pull request gets, with every one's FULL checks and the acceptance units it touches). For
+      # both, a path no area maps, CI's own definition, or a base that cannot be read runs everything a scoped run would. `all` (the default
+      # here) runs every job. A green OWN or SCOPED run is never a full run: the merge queue's is.
       scope:
-        description: "all: every area. scoped: only the areas the files changed since `base` touch (a path no area maps runs everything)"
+        description: "all: every area. scoped: only the areas the files changed since `base` touch (a path no area maps runs everything). own: only the lane's own checks for those files (Linux first; see ci-changes.ts ownAreasFor)"
         type: choice
-        options: [all, scoped]
+        options: [all, scoped, own]
         default: all
+      areas:
+        description: "with scope=own: these areas run too (a comma list of ci-changes.ts area names, or parity), e.g. packages,installers"
+        type: string
+        default: ""
       base:
         description: "the commit the lane's changes are counted from (its merge-base with the integration branch); `all` with a base still runs the parked areas for their own sources changed since it"
         type: string
@@ -133,6 +140,14 @@ jobs:
       fenceguard: ${{ steps.areas.outputs.fenceguard }}
       corelinux: ${{ steps.areas.outputs.corelinux }}
       previewdevice: ${{ steps.areas.outputs.previewdevice }}
+      # An own run's (scope=own) outputs, ci-changes.ts OWN_OUTPUTS: no other run prints them, and a job reads each so that an empty one
+      # changes nothing (`!= 'false'` keeps a job's own condition; `== 'true'` turns one on).
+      own: ${{ steps.areas.outputs.own }}
+      workspaceslinux: ${{ steps.areas.outputs.workspaceslinux }}
+      macos_legs: ${{ steps.areas.outputs.macos_legs }}
+      windows_legs: ${{ steps.areas.outputs.windows_legs }}
+      windows_fence: ${{ steps.areas.outputs.windows_fence }}
+      parity_rows: ${{ steps.areas.outputs.parity_rows }}
       # The acceptance units this run starts (a JSON list: the matrix of `acceptance` and `acceptance-linux`) and what the run says
       # about its own size (printed by `lane gate`, so a green gate is never mistaken for a full run).
       acceptance_units: ${{ steps.areas.outputs.acceptance_units }}
@@ -158,6 +173,7 @@ jobs:
           PARKED_IN: ${{ github.event.inputs.parked }}
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           ACCEPT_UNITS: ${{ github.event.inputs.units }}
+          AREAS: ${{ github.event.inputs.areas }}
         run: |
           # The parked areas take only their own sources from the diff (the lane's base, or the pull request's or group's); `parked: true` runs them.
           parked=""; [ "$PARKED_IN" = true ] && parked="--parked"
@@ -175,6 +191,12 @@ jobs:
                  bun scripts/ci-changes.ts --only-area previewdevice --why "a manual run of only: $ONLY"
                elif [ "$ONLY" = acceptance ] || [ "$ONLY" = acceptance-linux ] || [ "$ONLY" = acceptance-windows ] || [ "$ONLY" = computers-windows ] || [ "$ONLY" = win-peer-probe ]; then
                  bun scripts/ci-changes.ts --only-acceptance --why "a manual run of only: $ONLY"
+               elif [ "$SCOPE" = own ] && [ -n "$BASE" ]; then
+                 # The lane's own checks for its changes since its merge-base (ci-changes.ts ownAreasFor); a base this runner cannot fetch runs everything.
+                 git fetch --no-tags --depth=1 origin "$BASE" || true
+                 bun scripts/ci-changes.ts --own --refuse-empty --base "$BASE" --areas "$AREAS" $parked --why "a lane's own run"
+               elif [ "$SCOPE" = own ]; then
+                 bun scripts/ci-changes.ts --all --parked --why "an own run with no base commit: fail closed"
                elif [ "$SCOPE" = scoped ] && [ -n "$BASE" ]; then
                  # The lane's own changes since its merge-base with the integration branch; a base this runner cannot fetch runs everything.
                  git fetch --no-tags --depth=1 origin "$BASE" || true
@@ -244,7 +266,7 @@ jobs:
     name: ${{ matrix.target }} (workspaces, daemon, app)
     needs: changes
     # Not on a pull request (its workspaces' tests run in `workspaces-pr`, on linux-x64): the merge queue and a manual run.
-    if: &machine-if github.event_name != 'pull_request' && (needs.changes.outputs.workspaces == 'true' || needs.changes.outputs.daemon == 'true' || needs.changes.outputs.app == 'true')
+    if: github.event_name != 'pull_request' && (needs.changes.outputs.workspaces == 'true' || needs.changes.outputs.daemon == 'true' || needs.changes.outputs.app == 'true')
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 50
     strategy:
@@ -504,7 +526,8 @@ jobs:
   machine-windows:
     name: ${{ matrix.target }} (workspaces, daemon, app)
     needs: changes
-    if: *machine-if
+    # (an own run: only when a changed file names Windows, or the daemon's or the app's build changed)
+    if: github.event_name != 'pull_request' && (needs.changes.outputs.workspaces == 'true' || needs.changes.outputs.daemon == 'true' || needs.changes.outputs.app == 'true') && needs.changes.outputs.windows_legs != 'false'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 50
     strategy:
@@ -579,7 +602,8 @@ jobs:
   workspaces-pr:
     name: workspaces · linux-x64 (pull request)
     needs: changes
-    if: github.event_name == 'pull_request' && needs.changes.outputs.workspaces == 'true'
+    # (and a lane's own run: its workspaces' tests on linux-x64, the machines only when a changed file names their system)
+    if: (github.event_name == 'pull_request' && needs.changes.outputs.workspaces == 'true') || needs.changes.outputs.workspaceslinux == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -1202,7 +1226,7 @@ jobs:
     name: tree · ${{ matrix.runner }}
     needs: changes
     # Not on a pull request: the merge queue and a manual run.
-    if: &tree-if github.event_name != 'pull_request' && needs.changes.outputs.tree == 'true'
+    if: github.event_name != 'pull_request' && needs.changes.outputs.tree == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
@@ -1285,7 +1309,7 @@ jobs:
   tree-windows:
     name: tree · ${{ matrix.runner }}
     needs: changes
-    if: *tree-if
+    if: github.event_name != 'pull_request' && needs.changes.outputs.tree == 'true' && needs.changes.outputs.windows_legs != 'false'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
@@ -1302,7 +1326,7 @@ jobs:
   windows-fence:
     name: windows fence
     needs: changes
-    if: github.event_name != 'pull_request' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.cli == 'true' || needs.changes.outputs.windows == 'true')
+    if: github.event_name != 'pull_request' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.cli == 'true' || needs.changes.outputs.windows == 'true') && needs.changes.outputs.windows_fence != 'false'
     uses: ./.github/workflows/windows-fence.yml
     with:
       skip_e2e: ${{ needs.changes.outputs.fenceguard == 'true' }}
@@ -1324,7 +1348,8 @@ jobs:
   parity:
     name: parity
     needs: changes
-    if: github.event_name != 'pull_request' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.cli == 'true' || needs.changes.outputs.windows == 'true' || needs.changes.outputs.workspaces == 'true' || needs.changes.outputs.daemon == 'true' || needs.changes.outputs.corelinux == 'true')
+    # (an own run: only for parity's own sources, ci-changes.ts OWN_SOURCES.parity, or when the lane names it)
+    if: github.event_name != 'pull_request' && (needs.changes.outputs.parity_rows == 'true' || (needs.changes.outputs.parity_rows != 'false' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.cli == 'true' || needs.changes.outputs.windows == 'true' || needs.changes.outputs.workspaces == 'true' || needs.changes.outputs.daemon == 'true' || needs.changes.outputs.corelinux == 'true')))
     uses: ./.github/workflows/parity.yml
 
   # The link sidecar (native/link, lane H's moss-link, iroh) on Windows and Linux, x64 and arm64: it is built, and
@@ -1336,7 +1361,7 @@ jobs:
     name: link · ${{ matrix.runner }}
     needs: changes
     # Not on a pull request: the merge queue and a manual run.
-    if: &link-if github.event_name != 'pull_request' && needs.changes.outputs.link == 'true'
+    if: github.event_name != 'pull_request' && needs.changes.outputs.link == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
@@ -1382,7 +1407,7 @@ jobs:
   link-windows:
     name: link · ${{ matrix.runner }}
     needs: changes
-    if: *link-if
+    if: github.event_name != 'pull_request' && needs.changes.outputs.link == 'true' && needs.changes.outputs.windows_legs != 'false'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
@@ -1597,7 +1622,8 @@ jobs:
     name: macOS (core, cli, scripts, verify, link) ${{ matrix.shard }}/3
     needs: changes
     # Not on a pull request: the lane runs it on its own Mac (the local gate); the merge queue runs it here.
-    if: github.event_name != 'pull_request' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.cli == 'true' || needs.changes.outputs.scriptsmac == 'true' || needs.changes.outputs.verify == 'true' || needs.changes.outputs.link == 'true' || needs.changes.outputs.adapters == 'true')
+    # (an own run: only when a changed file names macOS, or the compiled gates' own sources changed)
+    if: github.event_name != 'pull_request' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.cli == 'true' || needs.changes.outputs.scriptsmac == 'true' || needs.changes.outputs.verify == 'true' || needs.changes.outputs.link == 'true' || needs.changes.outputs.adapters == 'true') && needs.changes.outputs.macos_legs != 'false'
     runs-on: macos-latest
     timeout-minutes: 60
     strategy:
@@ -1958,7 +1984,7 @@ jobs:
   cli-windows:
     name: cli · windows-x64
     needs: changes
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') && needs.changes.outputs.cli == 'true'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') && needs.changes.outputs.cli == 'true' && needs.changes.outputs.windows_legs != 'false'
     runs-on: windows-latest
     timeout-minutes: 40
     defaults:
@@ -3071,7 +3097,8 @@ jobs:
   lane-gate:
     name: lane gate
     if: ${{ always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
-    needs: [changes, names, machine, sealed-core, workspaces-pr, packages, stock-ubuntu-26, installers, tree, link, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-old-bwrap, scripts, protocol-codegen, swift, acceptance, agent-adapters, windows-fence-guard]
+    # (the last five count only in an own run: there a Linux job the queue adds can be the lane's own check; see "Every job passed")
+    needs: [changes, names, machine, sealed-core, workspaces-pr, packages, stock-ubuntu-26, installers, tree, link, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-old-bwrap, scripts, protocol-codegen, swift, acceptance, agent-adapters, windows-fence-guard, cli-linux, mount-tests, acceptance-packaged, acceptance-linux, acceptance-linux-packaged]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -3143,10 +3170,14 @@ jobs:
             head -60 merges.txt | sed 's/^/- /'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # An own run (scope=own) counts the Linux jobs the merge queue adds too (the CLI's, the mount's, the Linux and packaged acceptance): there
+      # they run only as the lane's own checks. Every other run counts what it always did. The Windows jobs stay out of the lane gate.
       - name: Every job passed, or was not needed
         env:
           NEEDS: ${{ toJSON(needs) }}
+          OWN: ${{ needs.changes.outputs.own }}
         run: |
+          if [ "$OWN" != true ]; then NEEDS="$(echo "$NEEDS" | jq 'del(.["cli-linux"], .["mount-tests"], .["acceptance-packaged"], .["acceptance-linux"], .["acceptance-linux-packaged"])')"; fi
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           echo "$NEEDS" | jq -e 'all(.[]; .result == "success" or .result == "skipped")' > /dev/null
 

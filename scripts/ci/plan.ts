@@ -4,11 +4,14 @@
 // areas to the jobs behind them.
 //
 //   bun scripts/ci/plan.ts [--base <rev> | --all | --files a,b] [--event workflow_dispatch|push|pull_request|merge_group] [--only all|acceptance|acceptance-linux] [--list]
+//                          [--own [--areas a,b] [--units u,v]]
 //
-// Prints the checks and the macOS runners the run would start; `--list` also names every job.
+// Prints the checks and the macOS runners the run would start; `--list` also names every job. `--own` sizes a lane's OWN run (ci-changes.ts
+// ownAreasFor: `scripts/ci/lane start`'s default) and prints its scope line; `--areas` and `--units` are what the lane names.
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { acceptanceUnits, alsoDispatchFor, areasFor, CI_AREA_NAMES, type CiArea } from "../ci-changes";
+import { execFileSync } from "node:child_process";
+import { acceptanceUnits, alsoDispatchFor, areasFor, CI_AREA_NAMES, OWN_OUTPUTS, ownAreasFor, ownScopeOf, type CiArea, type OwnScope, type ReadFile } from "../ci-changes";
 import { ON_GITHUB } from "./acceptance-units";
 
 export type PlanEvent = "pull_request" | "merge_group" | "workflow_dispatch" | "push";
@@ -93,7 +96,7 @@ function legs(job: Job, units: readonly string[]): string[] {
 }
 
 /** What the run starts for `areas` (and the acceptance `units`), on `event`. */
-export function planFor(areas: Record<CiArea, boolean>, units: readonly string[], event: PlanEvent, only = "all", root = ROOT): Plan {
+export function planFor(areas: Record<CiArea, boolean> & Partial<Record<string, boolean>>, units: readonly string[], event: PlanEvent, only = "all", root = ROOT): Plan {
   const wf = readWorkflow("ci.yml", root);
   const ctx = { event, only, areas: { ...areas } as Record<string, boolean | string>, units };
   for (const [k, v] of Object.entries(ctx.areas)) ctx.areas[k] = String(v);
@@ -116,6 +119,16 @@ export function planFor(areas: Record<CiArea, boolean>, units: readonly string[]
   return { jobs, skipped, checks: sum((j) => j.checks), macos: sum((j) => j.macos), windows: sum((j) => j.windows) };
 }
 
+/** The plan of a lane's OWN run for the files changed (ci-changes.ts ownAreasFor; `read` gives a changed file's text, by default the
+ *  working tree's), with the areas and units the lane names. */
+export function planForOwn(changed: readonly string[] | undefined, opts: { read?: ReadFile; force?: readonly string[]; units?: readonly string[]; parked?: readonly string[] | "all"; root?: string } = {}): Plan & { areas: CiArea[]; units: string[]; own: OwnScope } {
+  const root = opts.root ?? ROOT;
+  const read: ReadFile = opts.read ?? ((p) => { try { return readFileSync(join(root, p), "utf8"); } catch { return undefined; } });
+  const own = ownAreasFor(changed, { read, root, ...(opts.force !== undefined ? { force: opts.force } : {}), ...(opts.units !== undefined ? { units: opts.units } : {}), ...(opts.parked !== undefined ? { parked: opts.parked } : {}) });
+  const outputs = Object.fromEntries(OWN_OUTPUTS.map((o) => [o, own.outputs[o]]));
+  return { ...planFor({ ...own.areas, ...outputs }, own.units, "workflow_dispatch", "all", root), areas: CI_AREA_NAMES.filter((a) => own.areas[a]), units: own.units, own };
+}
+
 /** The plan for the files changed (`undefined`: every area) as a lane's manual run takes them: the areas ci-changes.ts selects. */
 export function planForFiles(changed: readonly string[] | undefined, event: PlanEvent = "workflow_dispatch", only = "all", root = ROOT, parked?: readonly string[] | "all"): Plan & { areas: CiArea[]; units: string[] } {
   const areas = areasFor(changed, parked);
@@ -126,7 +139,6 @@ export function planForFiles(changed: readonly string[] | undefined, event: Plan
 if (import.meta.main) {
   const argv = process.argv.slice(2);
   const flag = (name: string): string | undefined => { const at = argv.indexOf(name); return at === -1 ? undefined : (argv[at + 1] ?? ""); };
-  const { execFileSync } = await import("node:child_process");
   const base = flag("--base");
   const files = flag("--files");
   const changed = argv.includes("--all") ? undefined
@@ -137,7 +149,17 @@ if (import.meta.main) {
   // The parked areas (ci-changes.ts PARKED): `--parked-base` is the lane's own diff when `--all` is given; `--parked` runs them.
   const parkedBase = flag("--parked-base");
   const parkedDiff = parkedBase === undefined ? undefined : (() => { try { return execFileSync("git", ["diff", "--name-only", "--no-renames", parkedBase, "HEAD"], { encoding: "utf8" }).split("\n").filter(Boolean); } catch { return "all" as const; } })();
-  const p = planForFiles(changed, event, flag("--only") ?? "all", ROOT, argv.includes("--parked") ? "all" : parkedDiff);
+  const list = (name: string) => (flag(name) ?? "").split(",").map((x) => x.trim()).filter((x) => x !== "");
+  const parked = argv.includes("--parked") ? "all" as const : parkedDiff;
+  let p: Plan & { areas: CiArea[]; units: string[] };
+  if (argv.includes("--own")) {
+    let own: ReturnType<typeof planForOwn>;
+    try {
+      own = planForOwn(changed, { force: list("--areas"), units: list("--units"), ...(parked !== undefined ? { parked } : {}) });
+    } catch (e) { console.error((e as Error).message); process.exit(2); }
+    p = own;
+    console.log(ownScopeOf({ changed, own: own.own, why: "plan.ts", ...(base !== undefined && changed !== undefined ? { base: base.slice(0, 9) } : {}) }).scope);
+  } else p = planForFiles(changed, event, flag("--only") ?? "all", ROOT, parked);
   console.log(`${p.checks} checks start (${p.macos} on macOS, ${p.windows} on Windows), ${p.skipped.length} jobs skipped; areas: ${p.areas.join(" ") || "none"}; acceptance units: ${p.units.length} of ${ON_GITHUB.length}`);
   const also = alsoDispatchFor(changed ?? (Array.isArray(parkedDiff) ? parkedDiff : undefined), ROOT);
   if (also.length > 0) console.log(`also dispatch on this head by hand (the diff hits their paths; not part of this run): ${also.join(", ")}`);
