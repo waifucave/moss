@@ -169,7 +169,10 @@ fun ConversationScreen(
     LaunchedEffect(list, startsAtTop, scrollTo) {
         if (startsAtTop || scrollTo != null) return@LaunchedEffect
         snapshotFlow { list.canScrollForward }.collect { can ->
-            if (can && following && !list.isScrollInProgress && !liveCardShown()) scrollToEnd()
+            if (!can) return@collect
+            // Not from inside the layout pass that changed it (a scroll there asks for a layout in the middle of one): next frame.
+            withFrameNanos { }
+            if (list.canScrollForward && following && !list.isScrollInProgress && !liveCardShown()) scrollToEnd()
         }
     }
 
