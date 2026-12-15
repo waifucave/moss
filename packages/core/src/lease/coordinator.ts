@@ -359,7 +359,7 @@ export class LeaseCoordinator {
     const live = k.holderRaw !== null && k.expiresAt !== null && this.#o.clock.now() < k.expiresAt;
     // Said only from a record still live here, and only as what it last showed.
     const was = live && k.holder !== null && k.holder !== this.#o.self ? ` ${this.#nameOf(k.holder)} was holding the lease.` : "";
-    throw new ContractError("offline", `${who.Subject} can't become the main computer now: ${who.it} can't reach the handshake service, which the main computer's lease moves through.${was} Try again once ${who.subject} reaches the service.`);
+    throw new ContractError("offline", `Your bots are paused: ${who.subject} can't reach ${this.#otherNames()}, or the MOSS service that says which computer runs them. They start again as soon as it reaches either.`);
   }
 
   /** The user made this computer the main one (`main.set` here). When the lease can't move here, it says so and why
@@ -506,6 +506,12 @@ export class LeaseCoordinator {
       await this.#letGo(this.choice.current()!);
     }
     return readEvery;
+  }
+
+  /** The other paired computer's name, or "your other computers", for the sentence a refused choice reads. */
+  #otherNames(): string {
+    const names = this.#otherComputers().map((d) => this.#nameOf(d.id));
+    return names.length === 1 ? names[0]! : "your other computers";
   }
 
   /** Lets the bots go to `to`: remembered as the last runner first (so this computer is not the one expected), then the hand-back, which starts no new

@@ -173,8 +173,8 @@ describe("main.set when the lease can't move", () => {
     const r = await refusal(b.call("main.set", { device: b.links.key.id }, app));
     console.log(`Laptop's answer: ${JSON.stringify(r)}`);
     const text = "refused" in r ? r.refused : "";
-    expect(r).toMatchObject({ refused: expect.stringContaining("can't reach the handshake service") });
-    expect(text).toContain("Try again once this computer reaches the service");
+    expect(r).toMatchObject({ refused: expect.stringContaining("Your bots are paused: this computer can't reach") });
+    expect(text).toContain("or the MOSS service that says which computer runs them. They start again as soon as it reaches either.");
     expect(mainCards(b)).toEqual([]);
     expect(a.links.main!.lease.canAct()).toBe(true);
     expect(b.links.main!.choice.current()).toBe(a.links.key.id);
@@ -185,7 +185,7 @@ describe("main.set when the lease can't move", () => {
     stop();
     const r = await refusal(b.call("main.set", { device: b.links.key.id }, terminal));
     console.log(`Laptop's answer: ${JSON.stringify(r)}`);
-    expect(r).toMatchObject({ refused: expect.stringContaining("can't reach the handshake service") });
+    expect(r).toMatchObject({ refused: expect.stringContaining("Your bots are paused: this computer can't reach") });
     expect(mainCards(b)).toEqual([]);
   }, 45_000);
 
@@ -196,8 +196,8 @@ describe("main.set when the lease can't move", () => {
     const r = await refusal(a.call("main.set", { device: b.links.key.id }, app));
     console.log(`Studio's answer: ${JSON.stringify(r)}`);
     const text = "refused" in r ? r.refused : "";
-    expect(text).toContain("Laptop can't become the main computer now: Laptop can't reach the handshake service");
-    expect(text).toContain("Try again once Laptop reaches the service");
+    expect(text).toContain("Your bots are paused: Laptop can't reach");
+    expect(text).toContain("They start again as soon as it reaches either.");
     expect(text).not.toContain("This computer");
     expect([...mainCards(a), ...mainCards(b)]).toEqual([]);
     expect(a.links.main!.lease.canAct()).toBe(true);
@@ -213,7 +213,7 @@ describe("main.set when the lease can't move", () => {
       console.error(`Laptop's lines: ${JSON.stringify(b.logs)}; Laptop's lease: ${JSON.stringify(b.links.main!.lease.state())}`);
       throw e;
     });
-    expect(b.logs.find((l) => l.includes("couldn't become the main computer"))).toContain("can't reach the handshake service");
+    expect(b.logs.find((l) => l.includes("couldn't become the main computer"))).toContain("or the MOSS service that says which computer runs them");
     expect(a.links.main!.lease.canAct()).toBe(true);
   }, 45_000);
 });

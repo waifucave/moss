@@ -620,6 +620,9 @@ export class BotService {
     const runner = this.#remoteRunner();
     // No computer runs the bots at this moment (this one is the main but has not started them yet, or the main is not known): said in words
     // that tell the person what to do, never a refusal naming a code.
+    // Where the lease has a record but its service can't be reached from here and no computer is known to run the bots (the main stopped
+    // past its window, its peer off): refused at once in plain words, the message not taken, so the person's draft stays in the composer.
+    if (this.#botsWaitOnReach()) throw new ContractError("not_main", this.#pausedSentence());
     if (runner === undefined && !this.#o.gate.main.runsHere() && this.#o.gate.main.noHandshake?.() === true) {
       const next = this.#o.gate.main.expectedRunner?.();
       const press = `open Settings > Devices and press "Make main" on ${this.#o.computer} to run ${id} here`;
@@ -1550,9 +1553,22 @@ export class BotService {
     this.#o.host.update(live.mainSession, { title: plainText(eff.name).slice(0, 200), model: eff.model, effort: eff.effort ?? null });
   }
 
+  /** No computer runs the bots and this one can't reach the service that says which does (nor, if it is off, the other computer). */
+  #botsWaitOnReach(): boolean {
+    const main = this.#o.gate.main;
+    return this.#remoteRunner() === undefined && !main.runsHere() && main.noHandshake?.() !== true && main.serviceOutOfReach?.() === true;
+  }
+
+  /** What the person is told then, with the other computer's name when there is one other. */
+  #pausedSentence(): string {
+    const others = this.#o.gate.main.otherComputers?.() ?? [];
+    const who = others.length === 1 ? others[0]! : "your other computers";
+    return `Your bots are paused: this computer can't reach ${who}, or the MOSS service that says which computer runs them. They start again as soon as it reaches either.`;
+  }
+
   #state(live: Live): BotView["state"] {
     const host = this.#o.host;
-    if (this.#o.gate.paused) return "paused";
+    if (this.#o.gate.paused || this.#botsWaitOnReach()) return "paused";
     if (host.isAsleep(live.mainSession)) return "asleep";
     const status = host.get(live.mainSession)?.status;
     return status === "prompting" || status === "cancelling" || status === "starting" ? "thinking" : "idle";

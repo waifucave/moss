@@ -766,7 +766,8 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
   const secs = (since: number) => `${((Date.now() - since) / 1000).toFixed(1)} s`;
 
   /** Two engines, paired into a group over the service, the bot on exactly one of them. */
-  async function rig(tag: string) {
+  async function rig(tag: string, o: { service?: boolean; separateStarts?: boolean } = {}) {
+    const withService = o.service !== false;
     const root = realpathSync(mkdtempSync(join(tmpdir(), `moss-svc-${tag}-`)));
     let service: HandshakeHarness | undefined = await startHandshake();
     let serviceUp = true;
@@ -780,7 +781,7 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
     const engines = new Map<Name, Engine>();
     const start = async (n: Name) => {
       const e = await withPluginBots(() => engine(root, n, ports[n], keys[n], drivers[n], undefined, {
-        timings: LEASE_TIMINGS, handshakeClient: new HandshakeClient({ baseUrl: service!.url, clock: { now: () => Date.now() } }),
+        timings: LEASE_TIMINGS, ...(withService ? { handshakeClient: new HandshakeClient({ baseUrl: service!.url, clock: { now: () => Date.now() } }) } : {}),
       }));
       engines.set(n, e);
       return e;
@@ -798,11 +799,22 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
     const runs = (n: Name) => engines.has(n) && (engines.get(n)!.daemon.mossParts.bots()?.bots.botsRunHere().includes("alpha") ?? false);
     const look = () => [...engines].map(([n, e]) => { const b = e.daemon.mossParts.bots(); return b === undefined ? `${n}: no bot side` : leaseLine(n, e, b); }).join("; ");
     const wait = <T>(what: string, f: () => T | undefined | Promise<T | undefined>, ms?: number) => until(what, async () => { lastSeenText = look(); return f(); }, ms);
-    await start("Alpha");
-    await start("Beta");
+    let aloneSince: number | undefined;
+    if (o.separateStarts === true) {
+      // Each computer runs the bots on its own before they are paired: Alpha first, Beta a while later.
+      await start("Alpha");
+      await wait("Alpha running the bot alone", () => (runs("Alpha") ? true : undefined), 120_000);
+      aloneSince = Date.now();
+      await Bun.sleep(3_000);
+      await start("Beta");
+      await wait("Beta running the bot alone", () => (runs("Beta") ? true : undefined), 120_000);
+    } else {
+      await start("Alpha");
+      await start("Beta");
+    }
     await pairEngines(engines.get("Alpha")!, engines.get("Beta")!);
-    await wait("both engines holding the bot and the group's lease scope", () => (names.every((n) => { const e = engines.get(n)!; const l = e.daemon.mossParts.links(); return e.daemon.mossParts.bots()?.bots.has("alpha") === true && l?.registry.group() !== undefined && l.main?.lease.hasScope() === true; }) ? true : undefined), 90_000);
-    await wait("exactly one engine running the bot", () => (names.filter(runs).length === 1 ? true : undefined), 90_000);
+    if (withService) await wait("both engines holding the bot and the group's lease scope", () => (names.every((n) => { const e = engines.get(n)!; const l = e.daemon.mossParts.links(); return e.daemon.mossParts.bots()?.bots.has("alpha") === true && l?.registry.group() !== undefined && l.main?.lease.hasScope() === true; }) ? true : undefined), 90_000);
+    await wait("exactly one engine running the bot", () => (names.filter(runs).length === 1 ? true : undefined), 120_000);
     const holder = names.find(runs)!;
     /** The person's message to the bot through `n`'s own IPC; the provider card answered as the person does; seconds until the turn ran. */
     const answered = async (n: Name, text: string, id: string, ms = 60_000): Promise<string> => {
@@ -816,7 +828,7 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
       return secs(at);
     };
     const turnsOf = (n: Name, text: string) => turnsWith(drivers[n], text).length;
-    return { root, names, holder, other, start, stop, stopService, side, runs, look, wait, answered, turnsOf, drivers, engines, secs };
+    return { root, names, holder, aloneSince, other, start, stop, stopService, side, runs, look, wait, answered, turnsOf, drivers, engines, secs };
   }
 
   test("row 1: the peer is off and the main restarts: a bot answers on the main", async () => {
@@ -913,9 +925,29 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
     const err = r["error"] as { message?: string; code?: number } | undefined;
     const said = err === undefined ? "(no refusal: the message was taken)" : String(err.message ?? "");
     console.log(`[service row 5] the person sees: ${said}`);
-    // One plain sentence with the way out; never silence, never a raw error.
+    const status = w.side(main).bots.get("alpha")?.state;
+    console.log(`[service row 5] the bot's status line reads: ${status}`);
+    // One plain sentence, the message refused (not taken, so the draft stays in the composer); never silence, never a raw error.
     expect(err).toBeDefined();
-    expect(said).toMatch(/Make main/);
-    expect(said).not.toMatch(/unreachable|-32\d{3}|lease|Error:|ECONN|undefined/i);
+    expect(said).toContain(`Your bots are paused: this computer can't reach ${w.other(main)}, or the MOSS service that says which computer runs them. They start again as soon as it reaches either.`);
+    expect(said).not.toMatch(/handshake|lease|unreachable|-32\d{3}|Error:|ECONN|undefined/i);
+    expect(status).toBe("paused");
   }, 400_000);
+
+  for (const withService of [true, false]) {
+    test(`after pairing, the bots stay on the computer that already ran them (${withService ? "with" : "without"} the handshake service)`, async () => {
+      const w = await rig(`pair${withService ? "S" : "N"}`, { service: withService, separateStarts: true });
+      const at = Date.now();
+      // Settled, and then watched: the first computer keeps the bots and the one that joined runs none.
+      let seen = 0;
+      while (Date.now() - at < 30_000) {
+        const n = w.names.filter(w.runs).length;
+        if (n === 2) seen++;
+        await Bun.sleep(500);
+      }
+      console.log(`[service pairing ${withService ? "with" : "without"}] after pairing the bots run on ${w.holder}; both ran at ${seen} of 60 samples`);
+      expect(w.holder).toBe("Alpha");
+      expect({ alpha: w.runs("Alpha"), beta: w.runs("Beta") }).toEqual({ alpha: true, beta: false });
+    }, 400_000);
+  }
 });

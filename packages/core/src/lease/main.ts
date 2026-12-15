@@ -40,6 +40,8 @@ export interface MainComputerHandle {
   coordinator: LeaseCoordinator;
   /** A device's tree name (`DeviceRecord.computer`), for lane D's `LeaseMainComputer.computerOf`. */
   computerOf(device: string): string | undefined;
+  /** The tree names of the other paired computers that run MOSS (the bots' pause sentence names the one other computer). */
+  otherComputers(): string[];
   /** Holds the machine awake while a turn, an agent or a routine runs (lanes D and K call `hold`, §6.4 "Sleep"). */
   power: PowerKeeper;
   /** Lane D's `BotService.handBack`, once the bot service exists. */
@@ -94,6 +96,7 @@ export function startMainComputer(o: MainComputerOptions): MainComputerHandle {
       const d = o.registry.get(device);
       return d && d.revokedAt === undefined ? d.computer : undefined;
     },
+    otherComputers: () => o.registry.list().filter((d) => d.id !== o.self && d.runsCore && d.revokedAt === undefined && d.computer !== undefined).map((d) => d.computer!),
     setHandBack: (fn) => c.setHandBack(fn),
     scopeChanged: () => {
       lease.scopeChanged();
