@@ -199,10 +199,10 @@ describe("the gallery", () => {
 
   test("the card-under-bar screen has a waiting card with more of the transcript after it", () => {
     const frame = root!.querySelector('[data-story="screen/card-under-bar-1512"]')!;
-    const units = [...frame.querySelectorAll(".cl-window__content .cl-conv__unit")];
-    const pending = units.findIndex((u) => u.hasAttribute("data-pending"));
-    expect(pending).toBeGreaterThan(0);
-    expect(units.length - pending).toBeGreaterThan(3);
+    // The waiting card is drawn once, in the pinned stack; the transcript goes on under it.
+    expect(frame.querySelectorAll(".cl-window__content .cl-conv__stack .cl-conv__unit[data-pending]").length).toBe(1);
+    expect(frame.querySelectorAll(".cl-window__content .cl-conv__column .cl-conv__unit[data-pending]").length).toBe(0);
+    expect(frame.querySelectorAll(".cl-window__content .cl-conv__column .cl-conv__unit").length).toBeGreaterThan(3);
     expect(frame.querySelectorAll('iframe[data-moss-sealed^="button:"]').length).toBe(3);
   });
 

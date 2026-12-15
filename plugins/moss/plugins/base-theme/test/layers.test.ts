@@ -23,20 +23,20 @@ describe("the bar's backing", () => {
   }
 });
 
-describe("the conversation's pinned card", () => {
+describe("the conversation's stack of waiting cards", () => {
   const css = readFileSync(join(import.meta.dir, "../../conversation/client/styles.css"), "utf8");
   const rule = (selector: string): string => {
     const at = css.indexOf(`\n${selector} {`);
     return at < 0 ? "" : css.slice(at, css.indexOf("}", at));
   };
   test("its fade below is a shadow in the surface token, its ground and the band above it are the surface token, from tokens only", () => {
-    const r = rule(".cl-conv__unit[data-pending]");
+    const r = rule(".cl-conv__stack");
     expect(r).toMatch(/box-shadow: [^;]*var\(--moss-color-surface\)/);
     expect(r).toContain("background: var(--moss-color-surface)");
     expect(r).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgb/);
   });
-  test("its height has a maximum, and its words scroll above the buttons", () => {
-    expect(rule(".cl-conv__unit[data-pending] .cl-conv-approval__card")).toMatch(/max-height: calc\(100cqh /);
+  test("its height has a maximum, and a card's words scroll between its title row and its buttons", () => {
+    expect(rule(".cl-conv__stack")).toMatch(/max-height: calc\(100cqh /);
     expect(rule(".cl-conv__unit[data-pending] .cl-conv-approval__body")).toContain("overflow-y: auto");
   });
 });

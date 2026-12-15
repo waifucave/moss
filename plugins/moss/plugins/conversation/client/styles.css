@@ -69,33 +69,68 @@
   padding: calc(var(--cl-inset-top, 0px) + var(--moss-space-xl)) 36px var(--moss-space-l);
 }
 
-/* A pending card pins just below the bar when the transcript scrolls past it, and a jump to it stops
-   there too: no part of the bar ever covers it. It paints over what scrolls under it, a later message's
-   positioned parts (another plugin's tool result, say) included.
-   Its box is the card with a band of the content plane's colour above it (the gap to the bar shows no line of the transcript passing
-   beneath) and the same colour behind it (the card's rounded corners and anything below its border show no text either). Below it, a
-   band of about 32px runs from that colour to nothing: a shadow in `color.surface`, as wide as the card plus its spread so a line's
-   first letters at the card's side are covered too, pushed down so it shows below the box and hardly above it, never over the card
-   or its frames. The first 8px under the card are solid, so no part of a line touches its border, then it fades; the room under
-   the card holds the band, so the next message in the flow starts past it. */
-.cl-conv__unit[data-pending] {
+/* Every waiting card, in order, is one stack pinned just below the bar: it is the first thing in the view and stays there while the
+   transcript scrolls under it, so no card is ever off the screen or under another. The stack is as tall as its cards, up to the room
+   under the bar; past that each card gives up its share by scrolling its words (its title row and its buttons stay), and a hairline
+   separates one card from the next. It paints over what scrolls under it, a later message's positioned parts (another plugin's tool
+   result, say) included.
+   Its box is the cards with a band of the content plane's colour above them (the gap to the bar shows no line of the transcript passing
+   beneath) and the same colour behind them (the cards' rounded corners and anything below a border show no text either). Below it, a
+   band of about 32px runs from that colour to nothing: a shadow in `color.surface`, as wide as the stack plus its spread so a line's
+   first letters at its side are covered too, pushed down so it shows below the box and hardly above it, never over a card or its
+   frames. The first 8px under the stack are solid, so no part of a line touches a border, then it fades; the room under the stack holds
+   the band, so the transcript starts past it. */
+.cl-conv__stack {
   position: sticky;
   top: var(--cl-inset-top, 0px);
   z-index: 1;
-  scroll-margin-top: var(--moss-space-s);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--moss-space-s);
+  max-width: 800px;
+  max-height: calc(100cqh - var(--cl-inset-top, 0px) - var(--moss-space-s) - var(--moss-space-l) - var(--moss-space-xl) - var(--moss-space-xs) - var(--moss-space-s));
+  margin: var(--cl-inset-top, 0px) auto calc(var(--moss-space-xl) + var(--moss-space-xs));
+  padding: 0 36px;
   border-top: var(--moss-space-s) solid var(--moss-color-surface);
   background: var(--moss-color-surface);
   box-shadow: 0 var(--moss-space-l) var(--moss-space-l) var(--moss-space-l) var(--moss-color-surface);
-  margin-bottom: calc(var(--moss-space-xl) + var(--moss-space-xs));
 }
 
-/* The card's height is its content's, up to what the view has room for under the bar. A card taller than that keeps its full border
-   and its corners: its words scroll inside it, in their own box above the buttons, and the buttons stay at its foot, always inside
-   the box it shows. */
+/* The transcript starts under the stack with the room the stack already left. */
+.cl-conv__stack + .cl-conv__column {
+  padding-top: var(--moss-space-s);
+}
+
+.cl-conv__stack > .cl-conv__unit {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.cl-conv__stack > .cl-conv__unit + .cl-conv__unit {
+  padding-top: var(--moss-space-s);
+  border-top: 1px solid var(--moss-color-hairline);
+}
+
+/* The chain from a unit down to its card lets the card shrink to its share of the room: each is a column that may be shorter than its content. */
+.cl-conv__stack .cl-conv-approval,
+.cl-conv__stack [data-moss-card] {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .cl-conv-approval__card {
   box-sizing: border-box;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
+/* A card that has to give up room keeps its title row and its buttons and its border and corners whole: only its words scroll, in their
+   own box between them. */
 .cl-conv-approval__body {
   display: flex;
   flex: 1 1 auto;
@@ -104,20 +139,14 @@
   min-height: 0;
 }
 
-.cl-conv__unit[data-pending] .cl-conv-approval__card {
-  max-height: calc(100cqh - var(--cl-inset-top, 0px) - var(--moss-space-s) - var(--moss-space-l) - var(--moss-space-xl) - var(--moss-space-xs) - var(--moss-space-s));
-}
-
-.cl-conv__unit[data-pending] .cl-conv-approval__body {
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
 
 /* The words' box always carries a transparent 1px border above and below (its height never changes), and while more of the words lie
    below the box, above it, or both (the view marks it: `data-more`), the edge that has more takes the hairline colour, so a line cut by
    that edge meets a defined rule, as in any scrolled list. The margin takes the border's room back, so a card whose words fit
    keeps its old spacing. Nothing lies over the words (a mask or an overlay over a card's frames is never used). */
 .cl-conv__unit[data-pending] .cl-conv-approval__body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin-block: -1px;
   border-block: 1px solid transparent;
 }
@@ -130,20 +159,6 @@
 .cl-conv__unit[data-pending] .cl-conv-approval__body[data-more="below"],
 .cl-conv__unit[data-pending] .cl-conv-approval__body[data-more="both"] {
   border-bottom-color: var(--moss-color-hairline);
-}
-
-/* With more than one card waiting, only the first pins: the later ones stay in the flow under it (two stuck at the same place would
-   cover one another's buttons), and each takes at most half the room, so the next card is never hidden under a tall one. */
-.cl-conv__unit[data-pending] ~ .cl-conv__unit[data-pending] {
-  position: relative;
-  top: auto;
-  z-index: 0;
-  /* Past the band the card above fades into, so its title is never under that fade. */
-  margin-top: var(--moss-space-l);
-}
-
-.cl-conv__column:has(.cl-conv__unit[data-pending] ~ .cl-conv__unit[data-pending]) .cl-conv__unit[data-pending] .cl-conv-approval__card {
-  max-height: calc((100cqh - var(--cl-inset-top, 0px) - var(--moss-space-l) - var(--moss-space-l)) / 2);
 }
 
 /* A long transcript costs what shows, not its length: a row off screen is left out of layout and paint and keeps

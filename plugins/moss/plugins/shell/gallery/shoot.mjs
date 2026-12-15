@@ -93,11 +93,13 @@ async function checkLayers(page, id) {
     let buttonsChecked = 0;
     const at0 = viewport.scrollTop;
     for (const unit of units) {
-      const cs = getComputedStyle(unit);
+      const stack = unit.closest(".cl-conv__stack");
+      if (!stack) { failures.push("a waiting card is not in the pinned stack"); continue; }
+      const cs = getComputedStyle(stack);
       const edge = cs.boxShadow !== "none" && cs.boxShadow.includes(surface);
-      if (!edge) failures.push(`a pinned card's edge is not a fade in the surface token (box-shadow: ${cs.boxShadow})`);
-      const h = unit.getBoundingClientRect().height;
-      if (h > room + 1) failures.push(`a pinned card is ${h.toFixed(1)} px tall for ${room.toFixed(1)} px of room under the bar`);
+      if (!edge) failures.push(`the stack's edge is not a fade in the surface token (box-shadow: ${cs.boxShadow})`);
+      const h = stack.getBoundingClientRect().height;
+      if (h > room + 1) failures.push(`the stack of waiting cards is ${h.toFixed(1)} px tall for ${room.toFixed(1)} px of room under the bar`);
       // Its buttons are always inside the box the card shows and inside the view: the card's body scrolls, the button row stays at its foot. Read with
       // the card's own scroll at its start (the worst case: the most body below the fold), the card brought into view.
       unit.scrollTop = 0;
@@ -146,6 +148,27 @@ async function checkLayers(page, id) {
           const range = document.createRange();
           range.selectNodeContents(n);
           for (const r of range.getClientRects()) if (r.height > 0 && r.top < box.bottom - 0.5 && r.bottom > box.bottom + 0.5 && r.right > box.left && r.left < box.right) straddled++;
+        }
+      }
+    }
+    // With two or more waiting cards, at the end of the transcript and at its start: every card's title row and every button is inside the view,
+    // and what lies at the centre of each is that card's own (a title row, a button frame), never another card.
+    if (units.length > 1) {
+      const max = viewport.scrollHeight - viewport.clientHeight;
+      for (const at of [max, 0]) {
+        viewport.scrollTop = at;
+        await settle();
+        const view = viewport.getBoundingClientRect();
+        for (const [n, unit] of units.entries()) {
+          const parts = [["title row", unit.querySelector(".cl-conv-approval__head")], ...[...unit.querySelectorAll('iframe[data-moss-sealed^="button:"]')].map((b) => [b.getAttribute("data-moss-sealed"), b])];
+          for (const [what, el] of parts) {
+            if (!el) { failures.push(`card ${n + 1} has no ${what}`); continue; }
+            const r = el.getBoundingClientRect();
+            const label = `card ${n + 1}'s ${what} (scrolled to ${at === 0 ? "the start" : "the end"})`;
+            if (r.height === 0 || r.top < view.top - 1 || r.bottom > view.bottom + 1) { failures.push(`${label} is not inside the view`); continue; }
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            if (!hit || !unit.contains(hit)) failures.push(`${label} is covered by ${hit ? hit.tagName.toLowerCase() + (typeof hit.className === "string" && hit.className ? "." + hit.className.trim().split(/\s+/)[0] : "") : "nothing"}`);
+          }
         }
       }
     }
