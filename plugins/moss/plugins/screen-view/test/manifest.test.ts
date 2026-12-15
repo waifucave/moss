@@ -18,7 +18,7 @@ describe("moss.json (spec §5.9, format 1)", () => {
 
   test("fills the panel spot keyed screen, and asks for the screen's streams and the person's computers, nothing more", () => {
     expect(manifest.capabilities).toEqual(["screen.remote", "computers.read"]);
-    expect(manifest.contributes.ui).toEqual([{ spot: "panel", key: "screen", title: "Screen", component: "ScreenPanel" }]);
+    expect(manifest.contributes.ui).toEqual([{ spot: "panel", key: "screen", icon: "assets/panel.svg", title: "Screen", component: "ScreenPanel" }]);
     for (const c of manifest.capabilities) expect(CAPABILITIES.has(c)).toBe(true);
   });
 

@@ -26,11 +26,33 @@ export function groupOwn(own: readonly OwnPanel[]): OwnPlugin[] {
   return out;
 }
 
-/** The plugin's picture: the first of its panels' icons the shell can draw. */
-export const SAFE_ASSET = /^(blob:|data:image\/|moss-asset:)/i;
+/** What the shell draws as a plugin's picture: an address the app already holds as an image, or the app's own route for a file
+ *  of the plugin's folder (`/_t/<plugin id>/<relative path>`, made only by `panelIconUrl`). */
+export const SAFE_ASSET = /^(?:blob:|data:image\/|moss-asset:|(?!.*(?:\/\.\.?(?:\/|$)|%2e))\/_t\/[^/?#]+\/[A-Za-z0-9._%-]+(?:\/[A-Za-z0-9._%-]+)*\.(?:png|jpe?g|webp|gif|avif|svg)$)/i;
 export function iconOf(plugin: OwnPlugin): string | undefined {
   return plugin.panels.find((p) => p.icon !== undefined && SAFE_ASSET.test(p.icon))?.icon;
 }
+
+/** A relative image path inside a plugin's own folder: no `..`, no scheme, no leading slash. */
+const FOLDER_IMAGE = /^(?!.*(?:^|\/)\.\.?(?:\/|$))[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*\.(?:png|jpe?g|webp|gif|avif|svg)$/i;
+
+/**
+ * The picture a panel entry declares (`fields.icon`, a path in the plugin's folder) as a value the shell can draw anywhere (a bar
+ * button, a tab, a menu item): the app's `/_t/<plugin id>/<path>` route, which serves exactly the icons entries name. An address
+ * the app already holds as an image passes as it is; a remote address, a path leaving the folder or a non-image gives `undefined`.
+ */
+export function panelIconUrl(pluginId: string, icon: unknown): string | undefined {
+  if (typeof icon !== "string") return undefined;
+  if (/^(blob:|data:image\/|moss-asset:)/i.test(icon)) return icon;
+  if (!FOLDER_IMAGE.test(icon)) return undefined;
+  return `/_t/${encodeURIComponent(pluginId)}/${icon.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+let resolveSeam: ((url: string) => string) | undefined;
+/** For the gallery, whose static page has no `/_t/` server: where an icon address is drawn from. `undefined` draws the address itself. */
+export function setOwnIconResolver(fn: ((url: string) => string) | undefined): void { resolveSeam = fn; }
+/** The address an icon is drawn from. */
+export const drawnIcon = (url: string): string => (resolveSeam === undefined ? url : resolveSeam(url));
 
 /** How many plugin buttons the bar shows when `fit` of them would fit: all when they all do, else one slot less, which the
  *  "Other panels" button takes. */

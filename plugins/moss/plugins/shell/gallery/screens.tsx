@@ -14,6 +14,14 @@ import { useEffect, useRef, useState } from "react";
 import type { ConversationItem } from "../../conversation/client/types";
 import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, approval, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
 import type { ShellStart } from "../client/Shell";
+import creativeManifest from "../../../../creative/moss.json";
+import mediaManifest from "../../../../media/moss.json";
+import mochiManifest from "../../../../mochi-maker/moss.json";
+import officeManifest from "../../../../office/moss.json";
+import previewManifest from "../../../../preview/moss.json";
+import sceneManifest from "../../../../scene/moss.json";
+import vscodeManifest from "../../../../vscode/moss.json";
+import screenViewManifest from "../../screen-view/moss.json";
 import type { Story } from "./story";
 import { TestLayer, computerView } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { NOW, waitingCard, world, type WorldOptions } from "./world";
@@ -312,24 +320,29 @@ const M2: { id: string; title: string; notes: string; config: ScreenConfig }[] =
 
 // The panels plugins add (the single-panel plugins first, then Creative, then Office, so in a narrow bar the several-panel ones are the ones in Other panels), as the real plugins list them on a coding tab: nine panels from six plugins (Office 3, Creative 2, four with one), beside the Avatar the world already has.
 const PanelStub: EntryComponent = () => <div style={{ padding: 16 }}>A plugin's panel</div>;
-const addedPanels = (pluginId: string, pluginName: string, order: number, panels: [key: string, title: string][]): NonNullable<WorldOptions["extra"]>[number] => ({
+// The plugins' panels are read from their real manifests (id, name, each panel's key, title and icon), so the bar here draws what the app does.
+type PanelManifest = { id?: string; name: string; contributes: { ui: { spot: string; key?: string; title?: string; icon?: string }[] } };
+const addedPanels = (pluginId: string, manifest: PanelManifest, order: number): NonNullable<WorldOptions["extra"]>[number] => ({
   pluginId,
   components: { PanelStub },
-  entries: panels.map(([key, title]) => ({ id: `panel-${key}`, key, spot: "panel", component: "PanelStub", pluginName, order, fields: { title }, when: { session: ["coding"] } })),
+  entries: manifest.contributes.ui.filter((e) => e.spot === "panel" && e.key !== undefined && e.title !== undefined).map((e) => ({ id: `panel-${e.key}`, key: e.key!, spot: "panel", component: "PanelStub", pluginName: manifest.name, order, fields: { title: e.title!, ...(e.icon !== undefined ? { icon: e.icon } : {}) }, when: { session: ["coding"] } })),
 });
 const OWN_PANEL_PLUGINS = [
-  addedPanels("office", "Office", 300, [["documents", "Documents"], ["sheets", "Sheets"], ["slides", "Slides"]]),
-  addedPanels("creative", "Creative", 200, [["vector", "Vector"], ["pdf", "PDF"]]),
-  addedPanels("mochi-maker", "Mochi Maker", 100, [["mochi", "Mochi Maker"]]),
-  addedPanels("screen-view", "Screen View", 100, [["screen", "Screen"]]),
-  addedPanels("scene", "Scene", 100, [["scene", "3D"]]),
-  addedPanels("vscode", "MOSS Editor", 100, [["editor", "MOSS Editor"]]),
+  addedPanels("office", officeManifest, 300),
+  addedPanels("creative", creativeManifest, 200),
+  addedPanels("media", mediaManifest, 150),
+  addedPanels("mochi-maker", mochiManifest, 100),
+  addedPanels("preview", previewManifest, 100),
+  addedPanels("moss/screen-view", screenViewManifest, 100),
+  addedPanels("scene", sceneManifest, 100),
+  addedPanels("vscode", vscodeManifest, 100),
 ];
 const ownPanels = (pressOpen?: string): ScreenConfig => ({ start: { route: CODE_TAB, panels: [] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, extra: OWN_PANEL_PLUGINS }, ...(pressOpen !== undefined ? { pressOpen } : {}) });
 /** The title bar's buttons for added panels: narrow (some plugins in Other panels), wide (all fit), and the Office menu open. */
 const PANEL_BAR: { id: string; title: string; notes: string; width: number; height: number; config: ScreenConfig }[] = [
-  { id: "own-panels-900", title: "Plugins' panel buttons, a narrow window", notes: "A coding tab with nine added panels from six plugins (Office 3, Creative 2, four with one): one button per plugin; those that don't fit the bar go into the Other panels button.", width: 900, height: 700, config: ownPanels() },
-  { id: "own-panels-1440", title: "Plugins' panel buttons, a wide window", notes: "The same nine panels in a wide window: every plugin has its button.", width: 1440, height: 900, config: ownPanels() },
+  { id: "own-panels-900", title: "Plugins' panel buttons, a narrow window", notes: "A coding tab with the added panels of eight plugins (Office 3, Creative 4, Media 2, four with one): one button per plugin; those that don't fit the bar go into the Other panels button.", width: 900, height: 700, config: ownPanels() },
+  { id: "own-panels-1024", title: "Plugins' panel buttons, a 1024 window", notes: "The same panels in a 1024 window: the bar's room decides how many plugins have a button, the rest are in Other panels; every button draws its plugin's own picture in the bar's ink.", width: 1024, height: 700, config: ownPanels() },
+  { id: "own-panels-1440", title: "Plugins' panel buttons, a wide window", notes: "The same panels in a wide window: every plugin has its button.", width: 1440, height: 900, config: ownPanels() },
   { id: "own-panels-other-900", title: "Plugins' panel buttons, the Other panels menu open", notes: "A narrow window: the plugins past the bar's room are in Other panels, a plugin with several panels grouped under its name.", width: 900, height: 700, config: ownPanels("Other panels") },
   { id: "own-panels-menu-1440", title: "Plugins' panel buttons, the Office menu open", notes: "A plugin with several panels opens a menu of them from its one button.", width: 1440, height: 900, config: ownPanels("Office") },
 ];

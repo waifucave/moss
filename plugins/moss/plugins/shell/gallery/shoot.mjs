@@ -228,6 +228,9 @@ for (const theme of ["light", "dark"]) {
     if (id.startsWith("screen/own-panels")) {
       const labels = await page.locator(`[data-story="${id}"] .cl-panel-toggles--own button.cl-panel-toggle`).evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label")));
       console.log(`own bar ${id} (${theme}): ${labels.join(" | ")}`);
+      // Every button (and menu item of a plugin) draws its plugin's own picture, and the picture is drawn (a mask that loaded has a size): none shows the stock glyph.
+      const bare = await page.locator(`[data-story="${id}"] .cl-panel-toggles--own button.cl-panel-toggle:not([aria-label="Other panels"]):not(:has(.cl-panel-toggle__image))`).evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label")));
+      if (bare.length > 0) problems.push(`${theme}/${id}: buttons with the stock glyph, not their plugin's own picture: ${bare.join(", ")}`);
     }
     if (id === "settings/levels" || id === "settings/appearance") {
       // A choice drawn as buttons: no option's box goes outside the dialog or the story's frame, and none covers its row's label.
