@@ -4,7 +4,8 @@
 //       a newer head cancels the lane's QUEUED runs on older heads, of every workflow and every kind (push or dispatch). Only on `lane/**`
 //       refs; never main, `lane-int/**`, the merge queue (`gh-readonly-queue/**`) or a schedule. Only runs GitHub reports as queued, waiting or
 //       pending, on another head and created before this one; the same head keeps its runs. GitHub reports a run as `queued` again whenever its
-//       remaining jobs wait for a machine, so each such run's jobs are read first: a run with at least half of its jobs finished is kept (one
+//       remaining jobs wait for a machine, so each such run's jobs are read first: a run with at least half of its jobs finished (skipped jobs
+//       not counted) is kept (one
 //       line says so), and a run whose jobs can't be read is kept too. One line per run cancelled or kept. A failure to read or to cancel is a
 //       warning and never fails the caller (ci.yml's `changes` job, `scripts/ci/lane start`).
 //   bun scripts/ci/lane-runs.ts dispatch-covered --ref lane/x --sha <head> --base <commit> [--repo owner/name]
@@ -37,11 +38,17 @@ export function supersededRuns(runs: readonly RunInfo[], cur: { ref: string; sha
 
 export interface Gh { (args: string[]): string }
 
-/** A run with at least half of its jobs finished is kept: GitHub shows it as `queued` while its last jobs wait for a machine. */
-export function halfFinished(jobStatuses: readonly string[]): boolean {
-  if (jobStatuses.length === 0) return false;
-  const done = jobStatuses.filter((s) => s === "completed").length;
-  return done * 2 >= jobStatuses.length;
+/** A run's jobs that count, each line "<status> <conclusion>" as the jobs list gives them: a skipped job (status `completed`, conclusion
+ *  `skipped`) counts neither as finished nor in the total, since an own run skips most of ci.yml's jobs from its first minute. */
+export function jobCounts(jobs: readonly string[]): { done: number; total: number } {
+  const counted = jobs.map((l) => l.trim().split(/\s+/)).filter(([status, conclusion]) => status !== undefined && status !== "" && conclusion !== "skipped");
+  return { done: counted.filter(([status]) => status === "completed").length, total: counted.length };
+}
+
+/** A run with at least half of its (not skipped) jobs finished is kept: GitHub shows it as `queued` while its last jobs wait for a machine. */
+export function halfFinished(jobs: readonly string[]): boolean {
+  const { done, total } = jobCounts(jobs);
+  return total > 0 && done * 2 >= total;
 }
 
 const repoPath = (repo?: string) => (repo === undefined || repo === "" ? "repos/{owner}/{repo}" : `repos/${repo}`);
@@ -64,15 +71,16 @@ export function cancelOlder(gh: Gh, cur: { ref: string; sha: string; createdAt: 
     for (const r of supersededRuns(runs, { ref: branch, sha: cur.sha, createdAt: cur.createdAt, event: cur.event })) {
       if (seen.has(r.id)) continue;
       seen.add(r.id);
-      let statuses: string[];
+      let jobs: string[];
       try {
-        statuses = gh(["api", "--method", "GET", "--paginate", `${repoPath(cur.repo)}/actions/runs/${r.id}/jobs`, "-f", "filter=latest", "-f", "per_page=30", "--jq", ".jobs[].status"]).split("\n").filter((l) => l.trim() !== "");
+        jobs = gh(["api", "--method", "GET", "--paginate", `${repoPath(cur.repo)}/actions/runs/${r.id}/jobs`, "-f", "filter=latest", "-f", "per_page=30", "--jq", ".jobs[] | \"\\(.status) \\(.conclusion // \"-\")\""]).split("\n").filter((l) => l.trim() !== "");
       } catch (e) {
         say(`lane-runs: warning: could not read the jobs of run ${r.id} (${(e as Error).message.split("\n")[0]}); kept`);
         continue;
       }
-      if (halfFinished(statuses)) {
-        say(`kept run ${r.id} (${r.name}, head ${r.head_sha.slice(0, 9)}): ${statuses.filter((s) => s === "completed").length} of ${statuses.length} jobs finished`);
+      if (halfFinished(jobs)) {
+        const { done, total } = jobCounts(jobs);
+        say(`kept run ${r.id} (${r.name}, head ${r.head_sha.slice(0, 9)}): ${done} of ${total} jobs finished (skipped jobs not counted)`);
         continue;
       }
       try {

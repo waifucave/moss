@@ -23,7 +23,7 @@
 #                                               macOS runners; own runs and the merge queue's full run are what a lane needs. Never lowered on
 #                                               lane-int/*, main, the queue or the twice-a-day run.
 #                                               A newer head also cancels this branch's QUEUED runs of older heads (every workflow; a run that is
-#                                               in progress, or one with at least half of its jobs finished, is kept: GitHub shows a run as queued
+#                                               in progress, or one with at least half of its jobs finished, skipped ones not counted, is kept: GitHub shows a run as queued
 #                                               again while its last jobs wait for a machine): lane start does it before it starts the run, and
 #                                               ci.yml's `changes` job does it for a push or a run started by hand. One line per run cancelled or kept.
 #                                               PARKED (swift, cowork): macOS jobs for parts the first release does not ship (the old Chrome
