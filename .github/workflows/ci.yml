@@ -19,9 +19,9 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "all: every job. acceptance: only the acceptance run (and the names and layout checks), to run it again alone. acceptance-linux: only the Linux acceptance (lane LX), which no other choice but `all` and `acceptance` runs. acceptance-windows: only the Windows acceptance (lane WA), likewise. computers-windows: only the `computers` unit with both engines on one Windows runner (lane XC, owed item 7), likewise. win-peer-probe: only the Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0), likewise. preview-device: only the device preview plugin against the real tool (its OK card and the engine's fetch of baguette), one macOS job on macos-26; a change to plugins/preview or the plugin host's outside code starts it in a scoped run too"
+        description: "all: every job. acceptance: only the acceptance run (and the names and layout checks), to run it again alone. acceptance-linux: only the Linux acceptance (lane LX), which no other choice but `all` and `acceptance` runs. acceptance-windows: only the Windows acceptance (lane WA), likewise. computers-windows: only the `computers` unit with both engines on one Windows runner (lane XC, owed item 7), likewise. win-peer-probe: only the Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0), likewise. preview-device: only the device preview plugin against the real tool (its OK card and the engine's fetch of baguette), one macOS job on macos-26; a change to plugins/preview or the plugin host's outside code starts it in a scoped run too. codex-measure: only the Codex measurement (spikes/codex-measure: where a fed tool group sits and which Codex tools follow its exec-server), a Linux and a macOS job, in no gate"
         type: choice
-        options: [all, acceptance, acceptance-linux, acceptance-windows, computers-windows, win-peer-probe, preview-device]
+        options: [all, acceptance, acceptance-linux, acceptance-windows, computers-windows, win-peer-probe, preview-device, codex-measure]
         default: all
       units:
         description: "with only=acceptance or acceptance-linux: just these acceptance units (comma list, e.g. surface-copy-host,browser-host); empty runs every unit"
@@ -171,7 +171,9 @@ jobs:
             # A push to an integration branch runs the tip checks only; the full run is the queue's and the twice-a-day one's.
             push) bun scripts/ci-changes.ts --tip --why "a push to an integration branch" ;;
             # A manual run of the acceptance alone: no change, so no area but the acceptance run (every unit of it).
-            *) if [ "$ONLY" = preview-device ]; then
+            *) if [ "$ONLY" = codex-measure ]; then
+                 bun scripts/ci-changes.ts --tip --why "a manual run of only: $ONLY"
+               elif [ "$ONLY" = preview-device ]; then
                  bun scripts/ci-changes.ts --only-area previewdevice --why "a manual run of only: $ONLY"
                elif [ "$ONLY" = acceptance ] || [ "$ONLY" = acceptance-linux ] || [ "$ONLY" = acceptance-windows ] || [ "$ONLY" = computers-windows ] || [ "$ONLY" = win-peer-probe ]; then
                  bun scripts/ci-changes.ts --only-acceptance --why "a manual run of only: $ONLY"
@@ -3010,6 +3012,58 @@ jobs:
         run: |
           echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
           { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
+
+  # The Codex measurement (lane CODEX-MEASURE; spikes/codex-measure/run.ts): Codex started the way MOSS starts it
+  # (codex-acp driving `codex app-server`, CODEX_CONFIG, a stdio MCP server at session/new) against a scripted Responses stand-in
+  # on loopback: (A) where a fed tool group sits, top level or nested in exec; (B) which of Codex's own tools follow
+  # CODEX_EXEC_SERVER_URL. A manual run's only (`only: codex-measure`); never a push, a pull request or a queue group; in no gate.
+  # No real credential; nothing beyond the runner. The versions are the env defaults below.
+  codex-measure:
+    name: codex measure · ${{ matrix.os }}
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'codex-measure'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, ubuntu-24.04]
+    env:
+      CODEX_VERSION: latest
+      CODEX_ACP_VERSION: 2.6.0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Stand-ins' unit tests
+        run: bun test spikes/codex-measure/measure.test.ts
+      - name: Install Codex and its adapter into a folder of their own
+        run: |
+          mkdir -p "$RUNNER_TEMP/codex"
+          cd "$RUNNER_TEMP/codex"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund "@openai/codex@$CODEX_VERSION" "@agentclientprotocol/codex-acp@$CODEX_ACP_VERSION"
+          ./node_modules/.bin/codex --version
+      - name: Measure
+        env:
+          OUT: ${{ runner.temp }}/codex-measure-results
+        run: |
+          export CODEX_PATH="$RUNNER_TEMP/codex/node_modules/.bin/codex"
+          export ACP_ENTRY="$RUNNER_TEMP/codex/node_modules/@agentclientprotocol/codex-acp/dist/index.js"
+          ls -la "$ACP_ENTRY"
+          bun spikes/codex-measure/run.ts
+      - name: Results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: codex-measure-${{ matrix.os }}
+          path: ${{ runner.temp }}/codex-measure-results
+          retention-days: 14
+          if-no-files-found: warn
 
   # The Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0): the facts the design rests on (file
   # identity by bigint lstat, links read as links, what a pool account can make in its write root, the quarantine's

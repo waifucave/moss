@@ -144,7 +144,7 @@ describe("ci-changes", () => {
     // What the merge queue takes besides what a pull request does: the acceptance runs, the CLI's and the mount's suites and the computers unit on Windows (the queue is the full run).
     const QUEUE_FULL = ["cli-linux", "cli-windows", "mount-tests", "acceptance", "acceptance-packaged", "acceptance-linux", "acceptance-linux-packaged", "computers-windows", "computers-windows-packaged"];
     // What a queue group never runs: the lane gate (a push's and a manual run's), the Windows acceptance, the peer probe and the device preview (manual runs by design).
-    const LANE_ONLY = ["lane-gate", "acceptance-windows", "win-peer-probe", "preview-device"];
+    const LANE_ONLY = ["lane-gate", "acceptance-windows", "win-peer-probe", "preview-device", "codex-measure"];
     expect(on("pull_request")).toEqual(["changes", "core-linux", "lockfiles", "names", "protocol-codegen", "scripts", "test-extension", "typecheck", "workspaces-pr"]);
     for (const id of on("pull_request")) expect([id, runners(jobs[id]!).every((r) => r.startsWith("ubuntu-24.04") && !r.endsWith("-arm"))]).toEqual([id, true]);
     // The merge queue: every job a change can take, but the PR-only one, the dispatch-only ones and the lane's two.
@@ -153,7 +153,7 @@ describe("ci-changes", () => {
       expect([id, on("merge_group").includes(id), on("workflow_dispatch").includes(id), on("push").includes(id), on("pull_request").includes(id)]).toEqual([id, true, true, true, false]);
     }
     // A push to an integration branch runs what a manual run does, but for the dispatch-only jobs (the Swift kits, Cowork).
-    expect(on("push")).toEqual(on("workflow_dispatch").filter((id) => !["swift", "swift-cowork-launcher", "libkrun-queue", "acceptance-windows", "win-peer-probe", "preview-device"].includes(id)));
+    expect(on("push")).toEqual(on("workflow_dispatch").filter((id) => !["swift", "swift-cowork-launcher", "libkrun-queue", "acceptance-windows", "win-peer-probe", "preview-device", "codex-measure"].includes(id)));
     expect(["lane-gate", on("pull_request").includes("lane-gate"), on("merge_group").includes("lane-gate"), on("push").includes("lane-gate"), on("workflow_dispatch").includes("lane-gate")]).toEqual(["lane-gate", false, false, true, true]);
     // The queue is the full run: every acceptance run, the CLI's and the mount's suites and the computers unit on Windows run in it, on a push's and a manual run's job types too, never on a pull request, and `gate` waits for each.
     for (const id of QUEUE_FULL) expect([id, on("pull_request").includes(id), on("merge_group").includes(id), on("push").includes(id), on("workflow_dispatch").includes(id)]).toEqual([id, false, true, true, true]);
@@ -163,6 +163,8 @@ describe("ci-changes", () => {
     expect(["win-peer-probe", on("pull_request").includes("win-peer-probe"), on("merge_group").includes("win-peer-probe"), on("push").includes("win-peer-probe"), on("workflow_dispatch").includes("win-peer-probe")]).toEqual(["win-peer-probe", false, false, false, true]);
     // The device preview against the real tool: a manual run's (and a scoped run that changes the plugin), never a push, a pull request or a queue group; in no gate.
     expect(["preview-device", on("pull_request").includes("preview-device"), on("merge_group").includes("preview-device"), on("push").includes("preview-device"), on("workflow_dispatch").includes("preview-device")]).toEqual(["preview-device", false, false, false, true]);
+    // The Codex measurement: a manual run's only (`only: codex-measure`), never a push, a pull request or a queue group; in no gate.
+    expect(["codex-measure", on("pull_request").includes("codex-measure"), on("merge_group").includes("codex-measure"), on("push").includes("codex-measure"), on("workflow_dispatch").includes("codex-measure")]).toEqual(["codex-measure", false, false, false, true]);
     // The machines: Windows is its own job, so the lane gate can leave it out.
     expect(runners(jobs.machine!).sort()).toEqual(["macos-latest", "ubuntu-24.04", "ubuntu-24.04-arm"]);
     expect(runners(jobs["machine-windows"]!)).toEqual(["windows-latest"]);
@@ -289,7 +291,7 @@ describe("ci-changes", () => {
     expect([...new Set(gated)].sort()).toEqual([...CI_AREA_NAMES].sort());
     const gateNeeds = jobs.gate?.needs;
     // (computers-windows and its packaged twin: out of `gate` until lane LS is merged, see the comment above `gate` in ci.yml)
-    const all = Object.keys(jobs).filter((id) => !["gate", "acceptance-windows", "win-peer-probe", "lane-gate", "swift-cowork-launcher", "libkrun-queue", "preview-device", "computers-windows", "computers-windows-packaged"].includes(id));
+    const all = Object.keys(jobs).filter((id) => !["gate", "acceptance-windows", "win-peer-probe", "lane-gate", "swift-cowork-launcher", "libkrun-queue", "preview-device", "codex-measure", "computers-windows", "computers-windows-packaged"].includes(id));
     expect([...(Array.isArray(gateNeeds) ? gateNeeds : [])].sort()).toEqual(all.sort());
   });
 });
