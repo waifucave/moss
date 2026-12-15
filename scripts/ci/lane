@@ -47,7 +47,7 @@
 #                                               several, else the newest): its id, address and state; each red job and each job that was cancelled or
 #                                               never started (skipped ones are normal and not listed); the run's scope line; the commits made after
 #                                               the last GREEN own run of the branch (or "no green own run"). An own run on an older head is named,
-#                                               with how many commits since. A run whose typecheck failed reads "cancelled: typecheck failed".
+#                                               with how many commits since. A red typecheck is listed as a red job; the macOS jobs show as skipped.
 #                                               Exit 0 when the own run on the head FINISHED (red or green: reds are printed for you to judge);
 #                                               non-zero when there is none, or it is queued, in progress or cancelled.
 #                                               --why "<reason>"  passes anyway (exit 0) and prints the reason in its first line.
@@ -127,12 +127,6 @@ print_scope() {
   else
     echo "scope: not reported by this run (it ran before scoped starts, or the annotation is not readable): read it as a full run only if it was started with --all"
   fi
-}
-
-# Did the run's typecheck job fail? (args: jobs_tsv's lines.) A failed typecheck on a lane's branch cancels the rest of its run (ci.yml's
-# typecheck-failed-cancel job), so a cancelled run with a red typecheck is that, not a newer run or a hand cancel.
-is_typecheck_failed() {
-  printf '%s\n' "$1" | awk -F'\t' '$3 == "typecheck" && $1 == "failure" {f = 1} END {exit !f}'
 }
 
 cmd="${1:-}"; [ $# -gt 0 ] && shift
@@ -282,10 +276,6 @@ case "$cmd" in
       exit 1
     fi
     printf '%s\n' "$rows" | awk -F'\t' '$1 != "skipped" {print $1 "\t" $2 "\t" $3}' | sort -t$'\t' -k3,3
-    if [ "$conclusion" = cancelled ] && is_typecheck_failed "$rows"; then
-      echo "lane gate: cancelled: typecheck failed (the rest of the run was cancelled so it uses no Mac or Windows machine; fix the types and start a new run: scripts/ci/lane start)"
-      exit 1
-    fi
     if [ "$conclusion" = cancelled ]; then
       echo "lane gate: cancelled (a newer run on this branch superseded it, or it was cancelled by hand): wait for the newer run: scripts/ci/lane wait"
       exit 1
@@ -352,9 +342,7 @@ case "$cmd" in
     elif [ -z "$finished" ]; then
       IFS=$'\t' read -r rid _ rst rcon rurl <<<"$(printf '%s\n' "$on_head" | head -1)"
       if [ "$rst" = completed ] && [ "$rcon" = cancelled ]; then
-        rrows="$(jobs_tsv "$rid" 2>/dev/null)" || rrows=""
-        if is_typecheck_failed "$rrows"; then echo "own run $rid: cancelled: typecheck failed  $rurl"
-        else echo "own run $rid: cancelled  $rurl"; fi
+        echo "own run $rid: cancelled  $rurl"
       else
         echo "own run $rid: $rst (not finished)  $rurl"
       fi

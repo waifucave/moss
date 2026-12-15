@@ -60,7 +60,7 @@ export function readWorkflow(file = "ci.yml", root = ROOT): { jobs: Record<strin
 export function evaluate(cond: string | undefined, ctx: { event: PlanEvent; only: string; areas: Record<string, boolean | string>; units?: readonly string[] }): boolean {
   if (cond === undefined) return true;
   const text = cond.trim().replace(/^\$\{\{\s*/, "").replace(/\s*\}\}$/, "");
-  const tokens = text.match(/contains\(fromJSON\(needs\.changes\.outputs\.acceptance_units\),\s*'[^']*'\)|startsWith\(github\.ref_name,\s*'[^']*'\)|\(|\)|&&|\|\||always\(\)|[A-Za-z_.]+\s*(?:==|!=)\s*'[^']*'/g) ?? [];
+  const tokens = text.match(/contains\(fromJSON\(needs\.changes\.outputs\.acceptance_units\),\s*'[^']*'\)|!cancelled\(\)|\(|\)|&&|\|\||always\(\)|[A-Za-z_.]+\s*(?:==|!=)\s*'[^']*'/g) ?? [];
   if (tokens.join("").replace(/\s/g, "") !== text.replace(/\s/g, "")) throw new Error(`plan: cannot read the condition ${JSON.stringify(cond)}`);
   let at = 0;
   const atom = (t: string): boolean => {
@@ -68,9 +68,8 @@ export function evaluate(cond: string | undefined, ctx: { event: PlanEvent; only
     // A job of one acceptance unit (the computers unit's packaged form): it runs when the run's units name it.
     const unit = /^contains\(fromJSON\(needs\.changes\.outputs\.acceptance_units\),\s*'([^']*)'\)$/.exec(t);
     if (unit !== null) return (ctx.units ?? []).includes(unit[1]!);
-    // A lane's own branch name: a plan models the run of areas and units, not a ref, and (below) a run in which every job passed; the one job
-    // that asks for either (typecheck-failed-cancel) starts no runner in it.
-    if (t.startsWith("startsWith(")) return false;
+    // The Mac jobs ask `!cancelled()` (so a skipped typecheck does not skip them) and `needs.typecheck.result != 'failure'`: a plan models a run in which every job passed.
+    if (t === "!cancelled()") return true;
     const m = /^([A-Za-z_.]+)\s*(==|!=)\s*'([^']*)'$/.exec(t)!;
     const left = m[1]!;
     let value: string;

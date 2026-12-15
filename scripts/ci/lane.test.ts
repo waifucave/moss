@@ -458,24 +458,10 @@ describe("lane gate", () => {
     expect(r.out).toContain("own run 104: completed / success");
   });
 
-  test("a run cancelled after its typecheck failed reads cancelled: typecheck failed, here and in wait", () => {
-    fixtures({ conclusion: "cancelled" });
-    const jobs = [check("100", 1, "typecheck", "failure"), check("100", 2, "macos", "cancelled"), check("100", 3, "lane gate", "cancelled")];
-    writeFileSync(join(fixDir, "jobs.json"), JSON.stringify({ jobs }));
-    put([run(100, sha, "completed", "cancelled")]);
-    const g = gate();
-    expect(g.code).not.toBe(0);
-    expect(g.out).toContain("own run 100: cancelled: typecheck failed");
-    const w = lane(["wait", "100"]);
-    expect(w.code).toBe(1);
-    expect(w.out).toContain("lane gate: cancelled: typecheck failed");
-  });
-
-  test("a run cancelled with a green typecheck is a plain cancel", () => {
+  test("a cancelled own run reads cancelled, in gate and in wait", () => {
     fixtures({ conclusion: "cancelled" });
     put([run(100, sha, "completed", "cancelled")]);
     expect(gate().out).toContain("own run 100: cancelled  ");
-    expect(gate().out).not.toContain("typecheck failed");
     expect(lane(["wait", "100"]).out).toContain("lane gate: cancelled (a newer");
   });
 
