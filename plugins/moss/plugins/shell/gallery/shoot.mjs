@@ -293,7 +293,15 @@ for (const theme of ["light", "dark"]) {
         problems.push(`${theme}/${id}: the panel edge could not be focused (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
       }
     }
-    const shot = await frame.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), animations: "disabled", caret: "hide" });
+    // A story whose panel edge is focused is shot as a clip of the page (the focus stays where it was put), and says whether the edge still held it.
+    const frameBox = focusEdges.has(id) ? await frame.boundingBox() : null;
+    const shot = frameBox
+      ? await page.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), clip: frameBox, animations: "disabled", caret: "hide" })
+      : await frame.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), animations: "disabled", caret: "hide" });
+    if (frameBox) {
+      const after = await page.locator(`[data-story="${id}"] [role="separator"]`).first().evaluate((e) => ({ focused: document.activeElement === e, visible: e.matches(":focus-visible"), image: getComputedStyle(e).backgroundImage.slice(0, 40), rect: JSON.stringify(e.getBoundingClientRect()) }));
+      console.log(`  ${theme}/${id}: after the shot ${JSON.stringify(after)}`);
+    }
     if (tabsAt !== undefined) {
       // From the picture itself (device pixels): the rows of the window above the selected tab's shape, and the rows between its bottom and the bar's line,
       // read down a column just inside the shape's left edge. They must be equal within one device pixel.
