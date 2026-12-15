@@ -83,6 +83,15 @@ async function checkLayers(page, id) {
     if (!viewport || !bar || units.length === 0) return { has: false };
     const settle = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const failures = [];
+    // A waiting card that is missing from the stack fails the story: the stack holds as many cards as the story waits on (two in `cards-two`, one elsewhere).
+    const expected = id.startsWith("screen/cards-two-") ? 2 : 1;
+    if (units.length !== expected) failures.push(`the stack holds ${units.length} waiting card(s), the story waits on ${expected}`);
+    for (const [n, unit] of units.entries()) {
+      const parts = unit.querySelectorAll('iframe[data-moss-sealed^="button:"]').length;
+      if (parts !== 3) failures.push(`card ${n + 1} draws ${parts} button frame(s), not 3`);
+      const r0 = unit.getBoundingClientRect();
+      if (r0.height < 40) failures.push(`card ${n + 1} is only ${r0.height.toFixed(1)} px tall`);
+    }
     const probe = document.createElement("i");
     probe.style.cssText = "position:absolute;visibility:hidden;color:var(--moss-color-surface)";
     story.append(probe);
@@ -127,6 +136,7 @@ async function checkLayers(page, id) {
         const h = head.getBoundingClientRect();
         if (h.height === 0 || h.top < c.top - 1 || h.bottom > c.bottom + 1) failures.push(`a waiting card's title row (${h.top.toFixed(1)}-${h.bottom.toFixed(1)}) is not inside the card's box (${c.top.toFixed(1)}-${c.bottom.toFixed(1)})`);
         if (h.top < view.top - 1 || h.bottom > view.bottom + 1) failures.push(`a waiting card's title row is not inside the view`);
+        if (c.top < view.top - 1 || c.bottom > view.bottom + 1) failures.push(`a waiting card's box (${c.top.toFixed(1)}-${c.bottom.toFixed(1)}) is cut by the view (${view.top.toFixed(1)}-${view.bottom.toFixed(1)}): its border at the foot is not drawn`);
       }
       if (body && row) {
         const fits = body.scrollHeight <= body.clientHeight + 1;
@@ -157,7 +167,15 @@ async function checkLayers(page, id) {
       // A card whose natural height is within an equal share of the stack's room is not capped: its words fit whole and carry no mark.
       const stack = units[0].closest(".cl-conv__stack");
       const scs = getComputedStyle(stack);
-      const room = Number.parseFloat(scs.maxHeight) - (Number.parseFloat(scs.borderTopWidth) || 0) - (Number.parseFloat(scs.rowGap) || 0) * (units.length - 1);
+      let stackMax = Number.parseFloat(scs.maxHeight);
+      if (!Number.isFinite(stackMax)) {
+        const probe = document.createElement("div");
+        probe.style.cssText = `position:absolute;visibility:hidden;pointer-events:none;width:0;height:${scs.maxHeight}`;
+        viewport.append(probe);
+        stackMax = probe.getBoundingClientRect().height;
+        probe.remove();
+      }
+      const room = stackMax - (Number.parseFloat(scs.borderTopWidth) || 0) - (Number.parseFloat(scs.rowGap) || 0) * (units.length - 1);
       const equal = room / units.length;
       for (const [n, unit] of units.entries()) {
         const body = unit.querySelector(".cl-conv-approval__body");
@@ -171,7 +189,7 @@ async function checkLayers(page, id) {
         await settle();
         const view = viewport.getBoundingClientRect();
         for (const [n, unit] of units.entries()) {
-          const parts = [["title row", unit.querySelector(".cl-conv-approval__head")], ...[...unit.querySelectorAll('iframe[data-moss-sealed^="button:"]')].map((b) => [b.getAttribute("data-moss-sealed"), b])];
+          const parts = [["title row", unit.querySelector(".cl-conv-approval__head")], ["bottom border", unit.querySelector(".cl-conv-approval__card")], ...[...unit.querySelectorAll('iframe[data-moss-sealed^="button:"]')].map((b) => [b.getAttribute("data-moss-sealed"), b])];
           for (const [what, el] of parts) {
             if (!el) { failures.push(`card ${n + 1} has no ${what}`); continue; }
             const r = el.getBoundingClientRect();

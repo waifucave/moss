@@ -147,8 +147,8 @@
   flex: 1 1 auto;
   flex-direction: column;
   gap: 8px;
-  /* Never under two lines of words: a card cannot be squeezed past that. */
-  min-height: 2lh;
+  /* The floor of its words is the unit's (the view sets it: two lines while all the cards' floors fit the room, else only the box's edge). */
+  min-height: 0;
 }
 
 

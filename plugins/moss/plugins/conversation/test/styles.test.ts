@@ -161,7 +161,7 @@ describe("the window's title bar over the view", () => {
     expect(decl(".cl-conv__stack > .cl-conv__unit", "min-height")).toBe("0");
     expect(decl(".cl-conv-approval__card", "min-height")).toBe("0");
     expect(decl(".cl-conv-approval__card", "box-sizing")).toBe("border-box");
-    expect(decl(".cl-conv-approval__body", "min-height")).toBe("2lh");
+    expect(decl(".cl-conv-approval__body", "min-height")).toBe("0");
     // Only then does the stack scroll as a whole, each card with its own buttons.
     expect(decl(".cl-conv__stack", "overflow-y")).toBe("auto");
     expect(decl(".cl-conv__unit[data-pending] .cl-conv-approval__body", "overflow-y")).toBe("auto");
