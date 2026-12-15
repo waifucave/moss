@@ -1108,15 +1108,4 @@ describe("the session tabs in the top bar", () => {
     expect(toolbar.firstElementChild?.classList.contains("cl-panel-toggles")).toBe(true);
     expect(toggles()).toContain("Terminal");
   });
-
-  test("a card waiting in the session holds the line's place: the status line is not drawn then (the card says what waits), and comes back when it is answered", async () => {
-    const { approvals } = await mount({ route: { route: "agent", params: { session: "code-1" } } });
-    await waitFor(() => expect(document.querySelector(".cl-agent-tab__status")).not.toBeNull());
-    act(() => approvals.set([card("c-status", { session: "code-1" })]));
-    await act(() => settle(20));
-    expect(document.querySelector(".cl-agent-tab__status")).toBeNull();
-    act(() => approvals.set([]));
-    await act(() => settle(20));
-    expect(document.querySelector(".cl-agent-tab__status")).not.toBeNull();
-  });
 });

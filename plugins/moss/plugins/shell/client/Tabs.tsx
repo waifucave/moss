@@ -3,7 +3,7 @@
 import type { BotRef } from "./local";
 import type { EntryProps, SessionView } from "@waifucave/moss-plugin-sdk";
 import { failureEndWhenIdle, END_LABEL } from "@waifucave/moss-plugin-sdk/session-words";
-import { Spot, useApprovals, useBackendNames, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { Spot, useBackendNames, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useLoad } from "./data";
 import { S } from "./strings";
 import { BotTab } from "./Window";
@@ -34,13 +34,11 @@ export function AgentTab({ props }: EntryProps<{ route?: string; params?: { sess
   const api = usePluginApi();
   const nameOf = useBackendNames();
   const session = useLoad(() => (id && api.sessions?.get ? api.sessions.get(id) : Promise.reject(new Error("no session"))), [api, id]);
-  // A card waiting in this session holds the line's place in main: it says what waits, and the transcript keeps the room (a pinned card must still fit a short window).
-  const waiting = useApprovals().cards.some((c) => c.session === id);
   if (!id || !session) return <div className="cl-shell-empty" role="status">{S.loading}</div>;
   const at = { bot: speaker(session, nameOf), session: id, sessionKind: session.kind };
   const inPanel = props.app === "agent";
   // The status sits over the composer, in the panel and in `main` (never in the title bar).
-  const status = inPanel || !waiting ? <AgentStatus session={session} quiet={!inPanel} /> : null;
+  const status = <AgentStatus session={session} quiet={!inPanel} />;
   return (
     <div className="cl-agent-tab" data-place={inPanel ? "panel" : "main"} data-status={session.status}>
       {/* The tab's top corner (spec revision 20, §9.5): small controls plugins add (the canvas's switch back to the start page), given the session, its kind and `navigate`. In `main` only. */}

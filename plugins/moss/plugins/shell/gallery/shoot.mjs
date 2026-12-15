@@ -63,7 +63,10 @@ async function checkCard(page, id) {
     }
     viewport.scrollTop = max;
     await settle();
-    return { has: true, inView, pinned, failures };
+    // What the pinned card's room is made of, said with a failure: the viewport, the card, the bar, the composer and the status line (heights, px).
+    const h = (el) => (el ? Math.round(el.getBoundingClientRect().height * 10) / 10 : null);
+    const diag = { max, viewport: h(viewport), viewportTop: Math.round((viewport.getBoundingClientRect().top - bar.getBoundingClientRect().top) * 10) / 10, card: h(card), bar: h(bar), composer: h(story.querySelector(".cl-bot-tab__composer")), status: h(story.querySelector(".cl-agent-tab__status")), inset: getComputedStyle(viewport).getPropertyValue("--cl-inset-top") || getComputedStyle(viewport.parentElement).getPropertyValue("--cl-inset-top"), padBottom: getComputedStyle(card.parentElement).paddingBottom, parent: card.parentElement.className };
+    return { has: true, inView, pinned, failures, diag };
   }, id);
 }
 
@@ -167,7 +170,7 @@ for (const theme of ["light", "dark"]) {
     if (id.startsWith("screen/")) {
       const card = await checkCard(page, id);
       if (card.has) {
-        for (const f of card.failures) problems.push(`${theme}/${id}: ${f}`);
+        for (const f of card.failures) problems.push(`${theme}/${id}: ${f} [${JSON.stringify(card.diag)}]`);
         if (card.inView === 0) problems.push(`${theme}/${id}: the waiting card was never in view`);
         if (PINNED.has(id) && !card.pinned) problems.push(`${theme}/${id}: at the transcript's end the card isn't pinned below the bar`);
         console.log(`  ${theme}/${id}: card checked at ${card.inView} positions${PINNED.has(id) ? (card.pinned ? ", pinned at the end" : ", NOT pinned") : ""}`);
