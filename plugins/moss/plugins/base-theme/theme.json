@@ -121,6 +121,8 @@
     "focus.ring.width": "2px",
     "focus.ring.offset": "1px",
 
+    "line.width": "1px",
+
     "icon.size": "24px",
     "icon.stroke": 2,
     "icon.size.bar": "18px",
