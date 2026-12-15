@@ -38,7 +38,7 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { compareReleases, testTwinIdentifier, type AppInstallRecord } from "@waifucave/moss-protocol";
+import { compareReleases, type AppInstallRecord } from "@waifucave/moss-protocol";
 import { DEVELOPER_ID_CLAUSES, MOSS_TEAM_ID, engineSidecars, type SidecarSpec } from "../bundled-identities";
 import { TEST_KEYCHAIN_ENV } from "../auth/test-isolation";
 import type { MossProfile } from "../profile";
@@ -293,8 +293,8 @@ export function sidecarCopyRequirement(profile: MossProfile, developerId: boolea
 /** The requirement an app bundle must meet on macOS before the host is launched from it: either app's identifier. */
 export function appBundleRequirement(profile: MossProfile, developerId: boolean): string {
   const real = profile === "dist" ? ["com.waifucave.moss", "com.waifucave.moss.code"] : ["com.waifucave.moss.dev", "com.waifucave.moss.code.dev"];
-  // A test-marked build (compiled out of a real one, the ids with it): the test twin's own ids too (protocol's testTwinIdentifier).
-  const ids = typeof __MOSS_TEST_BUILD__ === "string" ? [...real, testTwinIdentifier("moss"), testTwinIdentifier("code")] : real;
+  // A test-marked build (compiled out of a real one, the ids with it): the test twin's own ids too, spelled out in the folded branch (scripts/test-build.ts TEST_TWIN_IDENTIFIERS).
+  const ids = typeof __MOSS_TEST_BUILD__ === "string" ? [...real, "com.waifucave.moss-test-twin.moss", "com.waifucave.moss-test-twin.code"] : real;
   return `(${ids.map((i) => `identifier "${i}"`).join(" or ")}) and anchor apple generic${developerId ? ` and ${DEVELOPER_ID_CLAUSES}` : ""} and certificate leaf[subject.OU] = "${MOSS_TEAM_ID}"`;
 }
 

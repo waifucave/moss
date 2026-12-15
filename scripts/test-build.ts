@@ -119,8 +119,8 @@ export function testBuildMarkerProblems(what: string, bytes: Uint8Array, test: b
 
 /** The test twin's own bundle identifiers: `--test-build` gives MOSS Code and MOSS these in place of the installed apps'
  *  (`com.waifucave.moss.code`, `com.waifucave.moss`), so a test-marked app never shares an id with a real install, nor
- *  does what the updater names after the id (Squirrel's `<id>.ShipIt` job and its folder). The same table as the protocol's
- *  `testTwinIdentifier` (a test holds them equal), which the engine reads only behind the define. A real build carries
+ *  does what the updater names after the id (Squirrel's `<id>.ShipIt` job and its folder). The engine spells the same ids
+ *  out inside its define-folded branches (packages/core peer-signature.ts, update/engine-copy.ts; a test holds them equal). A real build carries
  *  neither (`TEST_ONLY_CORE_STRINGS`, and the release's feed guard, scripts/release/feed-guard.ts). */
 export const TEST_TWIN_IDENTIFIERS = { code: "com.waifucave.moss-test-twin.code", moss: "com.waifucave.moss-test-twin.moss" } as const;
 

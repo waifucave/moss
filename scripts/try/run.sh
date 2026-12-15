@@ -27,6 +27,18 @@
 #      the app first, the old key, conversation, plugin, fence, bundled tools and setting, and no distrust), each under
 #      the watchdog, into <out>/acceptance-test-twin/upgrade-old and upgrade-new. Without it, the pair is skipped and
 #      the summary says so.
+#      The feed step (in upgrade-new): the OLD twin updates itself to this try's through the real updater. The try makes
+#      its own feed key (scripts/try/test-feed-key.ts: Ed25519, the private half 0600 in the work folder, removed once
+#      the feed is signed and again at the end; never the release's key commands), signs this try's twin's zip and update
+#      files with it (scripts/try/feed-make.ts) and serves them on 127.0.0.1; the old twin, started on its kept home with
+#      the feed's address and public key (its feed seam, a test-marked build's only), finds, downloads and checks the
+#      update and installs it as it quits; the upgrade rows then start the installed app by its path. The twins carry
+#      their own bundle ids (com.waifucave.moss-test-twin.*), so the updater's launchd job and folder
+#      (com.waifucave.moss-test-twin.code.ShipIt) are theirs alone; the try removes both by name at its end and when it
+#      fails (scripts/try/ship-it.ts). An old twin without the seam, or with a real MOSS id, runs the pair as before and
+#      the summary says the feed step was not run, and why.
+#      NOT proven by the feed step: the app reopening by itself after an update (the twin installs as it quits; the try
+#      starts the new app by its path).
 #   --renders <dir> keeps the window pictures the full runs take (scripts/acceptance/ui-steps.ts, MOSS_ACCEPT_RENDERS:
 #   Alpha's tab, wide and narrow) in <dir>, from the packaged twin; each run writes over the one before.
 #   --twin-only skips 1 and 2 (no Developer ID release-shaped build, no verify): the twins and their runs only, for an
@@ -171,6 +183,15 @@ build() {
 unregister_under() { while IFS= read -r p; do $LSR -u "$p" 2>/dev/null; done < <($LSR -dump 2>/dev/null | grep -E '^path:' | grep -F "$1/" | sed -E 's/^path: *//; s/ \(0x[0-9a-f]+\)$//'); }
 registered_under() { $LSR -dump 2>/dev/null | grep -E '^path:' | grep -cF "$1/"; }
 UPSTATE=""
+# The feed step's key folder (the private half, 0600) and the updater's two names for the twin: removed by these literal
+# names at the end and when the try fails (scripts/try/ship-it.ts TWIN_SHIPIT_LABEL, TWIN_SHIPIT_FOLDER). Squirrel puts its
+# folder under the account's own home (the one the system names), whatever HOME says.
+FEEDKEY=""; FEED="not run (no --upgrade-from)"; FEEDPUB=""
+ACCOUNT_HOME="$(dscl . -read "/Users/$(id -un)" NFSHomeDirectory 2>/dev/null | sed -n 's/^NFSHomeDirectory: //p')"
+shipit_cleanup() {
+  launchctl remove com.waifucave.moss-test-twin.code.ShipIt 2>/dev/null
+  case "$ACCOUNT_HOME" in /Users/?*) rm -rf "$ACCOUNT_HOME/Library/Caches/com.waifucave.moss-test-twin.code.ShipIt" ;; esac
+}
 # Whether a folder is a kept twin: it holds the BUILD-COMMIT the keeping try wrote, or one of the two apps.
 looks_kept_twin() { [ -f "$1/BUILD-COMMIT" ] || compgen -G "$1/MOSS*.app" >/dev/null; }
 # Launch Services registers a bundle it comes across in a folder Spotlight indexes by itself (a checkout outside the
@@ -180,6 +201,8 @@ looks_kept_twin() { [ -f "$1/BUILD-COMMIT" ] || compgen -G "$1/MOSS*.app" >/dev/
 MOSSOUT="$ROOT/apps/moss/out"
 unregister_builds() { unregister_under "$DESKTOP/out"; unregister_under "$MOSSOUT"; }
 cleanup() {
+  [ -z "$FEEDKEY" ] || rm -rf "$FEEDKEY"
+  shipit_cleanup
   unregister_under "$WORK"; unregister_builds; [ -z "$KEPTDIR" ] || unregister_under "$KEPTDIR"
   # The previous try's worktree (under WORK) is let go of, and the upgrade's state dir (temp homes and a throwaway
   # keychain FILE that was never in the search list) goes.
@@ -198,6 +221,16 @@ if [ "$NOTARIZE" = true ]; then
 fi
 trap cleanup EXIT
 echo "try: $COMMIT ($(git rev-parse --short HEAD)) into $OUT; the identity: team $TEAM's Developer ID (found)"
+
+# The feed step's key, made first so the real build's checks refuse it too (verify.sh's feed guard reads the public half;
+# the private half stays in the work folder until the feed is signed).
+if [ -n "$UPFROM" ] && [ "$BUILDONLY" = false ]; then
+  FEEDKEY="$WORK/feed-key"
+  FEEDPUB="$(scripts/pinned-bun scripts/try/test-feed-key.ts make "$FEEDKEY" | sed -n 's/^public: //p')"
+  [ -n "$FEEDPUB" ] || die "the feed step's key couldn't be made (scripts/try/test-feed-key.ts)"
+  export MOSS_FEED_GUARD_REFUSE_KEYS="$FEEDPUB"
+  echo "try: the feed step's key made for this try (public half only shown: $FEEDPUB)"
+fi
 
 # ── 1-2. the real build and its checks ──────────────────────────────────────────────────────────────────────────
 VERIFY=0
@@ -224,6 +257,8 @@ if [ "$BUILDONLY" = false ]; then
 timed "twin build (test-marked, same commit)" build "$OUT/build-test-twin.log" --test-build || die "the test twin's build failed (build-test-twin.log)"
 mkdir -p "$WORK/twin" && ditto "$DESKTOP/out/test-build/mac-arm64/MOSS Code.app" "$WORK/twin/MOSS Code.app"
 ditto "$DESKTOP/out/test-build/mac-arm64/MOSS.app" "$WORK/twin/MOSS.app" || die "the test twin has no MOSS.app (one release builds both apps)"
+# The feed step's update: this twin's own zip, as the build made it (release/build.ts testBuildArtifacts).
+[ -z "$FEEDKEY" ] || { mkdir -p "$WORK/twin-zip" && cp "$DESKTOP/out/test-build/"MOSS-Code-*-TEST-mac.zip "$WORK/twin-zip/" 2>/dev/null; } || echo "try: the test twin's zip is missing: the feed step won't run"
 rm -rf "$DESKTOP/out/test-build" "$MOSSOUT/test-build"; unregister_builds
 else
   echo "try: --build-only: the signed build and its checks only (no test twin, no packaged run, no upgrade pair)"
@@ -233,6 +268,8 @@ if [ "$BUILDONLY" = false ]; then
   KEPTDIR="${KEEPTWIN:-$OUT/kept-twin}"
   mkdir -p "$KEPTDIR" && KEPTDIR="$(cd "$KEPTDIR" && pwd -P)" && ditto "$WORK/twin/MOSS Code.app" "$KEPTDIR/MOSS Code.app" && ditto "$WORK/twin/MOSS.app" "$KEPTDIR/MOSS.app" && printf '%s\n' "$want" > "$KEPTDIR/BUILD-COMMIT" || die "the twin pair couldn't be kept in $KEPTDIR"
   unregister_under "$KEPTDIR"
+  # A kept folder never holds the feed key's private half (kept-twin.ts refuses one that does).
+  scripts/pinned-bun scripts/try/kept-twin.ts --no-private "$KEPTDIR" | sed 's/^/try: kept twin: /'
   echo "try: the test twin pair kept in $KEPTDIR, unregistered from Launch Services (the next try's --kept-twin takes it and deletes it; until then it is a test-marked app: never install or open it)"
 fi
 
@@ -310,6 +347,30 @@ upgrade_pair() {
   git worktree remove --force "$WORK/old" 2>/dev/null; git worktree prune 2>/dev/null
   [ "$PROMPT" = false ] || return 1
   [ -f "$UPSTATE/state.json" ] || { echo "try: the previous try's run left no state (upgrade-old/run.out says why)"; return 1; }
+  # The feed step: the old twin updates itself to this try's twin from the try's own feed, when it carries the feed seam and its own
+  # bundle id (ship-it.ts ready); then the upgrade rows run on the app it installed. Otherwise the pair runs this try's twin as before.
+  local ready="" zip feeddir oldv newv
+  zip="$(ls "$WORK/twin-zip/"MOSS-Code-*-TEST-mac.zip 2>/dev/null | head -1)"
+  if [ -z "$FEEDKEY" ] || [ ! -f "$FEEDKEY/feed-key.pkcs8" ]; then FEED="not run: the feed step's key is gone"
+  elif [ -z "$zip" ]; then FEED="not run: the test twin's zip is missing"
+  else
+    ready="$(scripts/pinned-bun scripts/try/ship-it.ts ready "$WORK/old-twin/old-twin.app" 2>&1)" || { FEED="$ready"; [ -n "$FEED" ] || FEED="not run: the old twin could not be read"; ready=""; }
+  fi
+  if [ -n "$ready" ]; then
+    oldv="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$WORK/old-twin/old-twin.app/Contents/Info.plist")"
+    newv="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$WORK/twin/MOSS Code.app/Contents/Info.plist")"
+    feeddir="$WORK/feed"
+    if scripts/pinned-bun scripts/try/feed-make.ts "$FEEDKEY" "$zip" "$feeddir" --old-version "$oldv" --new-version "$newv" | sed 's/^/try: feed: /'; then
+      # Signed: the private half has nothing left to do.
+      rm -rf "$FEEDKEY"
+      FEED="ran (${ready#ready: }): the rows are in upgrade-new's table"
+      RUNAPP="$WORK/old-twin/old-twin.app"; accept "upgrade-new" --upgrade-from "$UPSTATE" --moss-app "$WORK/twin/MOSS.app" --feed "$feeddir" --feed-key "$FEEDPUB" --feed-new-app "$WORK/twin/MOSS Code.app"; UPCOLS+=("upgrade-new")
+      shipit_cleanup
+      return 0
+    fi
+    FEED="not run: the feed couldn't be made (feed-make.ts)"
+  fi
+  rm -rf "$FEEDKEY"
   RUNAPP="$WORK/twin/MOSS Code.app"; accept "upgrade-new" --upgrade-from "$UPSTATE" --moss-app "$WORK/twin/MOSS.app"; UPCOLS+=("upgrade-new")
 }
 UPGRADE="not run (no --upgrade-from)"
@@ -366,6 +427,9 @@ done
   [ ${#COLS2[@]} -gt 0 ] && scripts/pinned-bun scripts/try/table.ts "$ACC" "${COLS2[@]}"
   echo
   echo "the upgrade pair ($UPFROM → $COMMIT): $UPGRADE"
+  echo "the feed step (the old twin updates itself through the real updater): $FEED"
+  echo "  proven when its rows pass: find, download, check, replace on quit, and the new build on the person's data (the upgrade rows)"
+  echo "  NOT proven: the app reopening by itself after an update (the twin installs as it quits; the try starts the new app by its path)"
   for c in ${UPCOLS[@]+"${UPCOLS[@]}"}; do echo; scripts/pinned-bun scripts/try/table.ts "$ACC" "$c"; done
   echo
   echo "a keychain prompt appeared: $PROMPT"

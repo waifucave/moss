@@ -34,7 +34,6 @@
 //
 // Never throws: any failure (a symbol missing, a non-zero OSStatus) is "not the app".
 import { dlopen, FFIType, ptr, read, type Pointer } from "bun:ffi";
-import { testTwinIdentifier } from "@waifucave/moss-protocol";
 import { appRequirement, MOSS_TEAM_ID, DEVELOPER_ID_CLAUSES, type MossProgramName } from "../bundled-identities";
 import type { MossProfile } from "../profile";
 import type { PeerFacts } from "./caller-probe";
@@ -233,16 +232,19 @@ export function appPeerByRequirement(requirement: string): AppPeerCheck {
 export function appPeerRequirement(profile: MossProfile, selfDeveloperId: () => boolean = () => selfSatisfies(appRequirementSelf()), program: MossProgramName = "code"): string {
   const requirement = profile === "dist" ? appRequirement("dist", undefined, selfDeveloperId(), program) : appRequirement("dev", undefined, false, program);
   // A test-marked build (compiled out of a real one, `withTestTwinIdentifier` and the ids with it): the test twin's own id too.
-  return typeof __MOSS_TEST_BUILD__ === "string" ? withTestTwinIdentifier(requirement, program) : requirement;
+  // The ids are spelled out here, inside the folded branch, so a real build carries none of them (scripts/test-build.ts
+  // TEST_TWIN_IDENTIFIERS is the same table; a test holds them equal).
+  return typeof __MOSS_TEST_BUILD__ === "string"
+    ? withTestTwinIdentifier(requirement, program === "code" ? "com.waifucave.moss-test-twin.code" : program === "moss" ? "com.waifucave.moss-test-twin.moss" : undefined)
+    : requirement;
 }
 
 /** The test-marked build's caller check also takes the test twin (scripts/release/build.ts --test-build), which carries
- *  its own bundle id (`testTwinIdentifier`), never the installed apps': `identifier "<id>"` becomes `(identifier "<id>" or
- *  identifier "<twin's id>")`, the rest of the requirement (Apple's chain, the Developer ID leaf, MOSS's team) unchanged.
- *  The host keeps its one id. Only ever called behind the define. */
-export function withTestTwinIdentifier(requirement: string, program: MossProgramName): string {
-  if (program === "host") return requirement;
-  const twin = testTwinIdentifier(program);
+ *  its own bundle id, never the installed apps': `identifier "<id>"` becomes `(identifier "<id>" or identifier "<twin>")`,
+ *  the rest of the requirement (Apple's chain, the Developer ID leaf, MOSS's team) unchanged. The host (no twin id) keeps
+ *  its one id. Only ever called behind the define. */
+export function withTestTwinIdentifier(requirement: string, twin: string | undefined): string {
+  if (twin === undefined) return requirement;
   const m = /^identifier "([^"]+)" and /.exec(requirement);
   if (m === null) return requirement;
   return `(identifier "${m[1]}" or identifier "${twin}") and ${requirement.slice(m[0].length)}`;

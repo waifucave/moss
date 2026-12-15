@@ -47,14 +47,6 @@ export const PROGRAM_IDENTIFIERS: Readonly<Record<Program, { dist: string; dev: 
   host: { dist: "com.waifucave.moss.host", dev: "com.waifucave.moss.host.dev" },
 };
 
-/** The test twin's own bundle identifiers (scripts/release/build.ts --test-build gives both apps these, so a test-marked
- *  app never carries the installed apps' ids, nor do the updater's job and folder named after them). Called only behind
- *  the compile-time `__MOSS_TEST_BUILD__`, so a real build carries neither the ids nor this function; scripts/test-build.ts
- *  `TEST_TWIN_IDENTIFIERS` is the same table (a test holds them equal), and the release's guard refuses the ids in a real build. */
-export function testTwinIdentifier(program: "code" | "moss"): string {
-  return program === "code" ? "com.waifucave.moss-test-twin.code" : "com.waifucave.moss-test-twin.moss";
-}
-
 /** The program a signed identifier names, for the profile; undefined for any other identifier. */
 export function programOfIdentifier(identifier: string, profile: "dist" | "dev"): Program | undefined {
   for (const p of MOSS_PROGRAMS) if (PROGRAM_IDENTIFIERS[p][profile] === identifier) return p;

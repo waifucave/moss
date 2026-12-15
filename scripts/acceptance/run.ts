@@ -351,7 +351,8 @@ if (mossBundle !== undefined) {
   const m = plistOf(mossBundle), c = appBundle === undefined ? undefined : plistOf(appBundle);
   const problem = appBundle === undefined ? "--moss-app goes with --app (a packaged run of the same build)"
     : m === undefined ? `${mossBundle} isn't an app bundle`
-    : !/^com\.waifucave\.moss(\.dev)?$/.test(str(m, "CFBundleIdentifier") ?? "") ? `${mossBundle} isn't MOSS (its identifier is ${str(m, "CFBundleIdentifier") ?? "none"})`
+    // MOSS's own id, its dev form, or the test twin's own (scripts/test-build.ts TEST_TWIN_IDENTIFIERS.moss).
+    : !/^com\.waifucave\.moss(\.dev|-test-twin\.moss)?$/.test(str(m, "CFBundleIdentifier") ?? "") ? `${mossBundle} isn't MOSS (its identifier is ${str(m, "CFBundleIdentifier") ?? "none"})`
     // With --feed, `--app` is the old twin until it updates itself: MOSS is of the release the update installs (--feed-new-app).
     : str(m, "CFBundleShortVersionString") !== str(feeding ? plistOf(feedNewApp!) : c, "CFBundleShortVersionString") ? `MOSS is ${str(m, "CFBundleShortVersionString") ?? "?"} and MOSS Code ${str(c, "CFBundleShortVersionString") ?? "?"}: one release ships both apps, so a packaged run takes a pair of one build`
     : undefined;
