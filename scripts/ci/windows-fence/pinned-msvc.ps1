@@ -77,11 +77,39 @@ function Import-PinnedMsvcEnvironment([string]$Arch) {
   foreach ($l in $lines) {
     if ($l -match '^([^=]+)=(.*)$') { [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], "Process") }
   }
+  Assert-PinnedMsvcEnvironment
+  # Do not leave the choice of compiler and linker to PATH: cargo gets the pinned link.exe, and the cc crate (C code in a
+  # dependency's build script) the pinned cl.exe and lib.exe, by full path.
+  $triple = if ($Arch -eq "arm64") { "aarch64_pc_windows_msvc" } else { "x86_64_pc_windows_msvc" }
+  $link = (Get-Command link.exe).Source
+  $cl = (Get-Command cl.exe).Source
+  $lib = (Get-Command lib.exe -ErrorAction Stop).Source
+  if (-not $lib.StartsWith($p.Root, [StringComparison]::OrdinalIgnoreCase)) { throw "pinned-msvc: lib.exe resolves to $lib, not under $($p.Root)" }
+  [Environment]::SetEnvironmentVariable("CARGO_TARGET_$($triple.ToUpper())_LINKER", $link, "Process")
+  [Environment]::SetEnvironmentVariable("CC_$triple", $cl, "Process")
+  [Environment]::SetEnvironmentVariable("CXX_$triple", $cl, "Process")
+  [Environment]::SetEnvironmentVariable("AR_$triple", $lib, "Process")
+}
+
+# The loaded environment really is the pinned instance's: VCINSTALLDIR, VSINSTALLDIR and the tools on PATH are under its
+# folder. Also what a build run inside an environment loaded earlier (MOSS_PINNED_MSVC) checks before it trusts it.
+function Assert-PinnedMsvcEnvironment {
+  $p = $script:PinnedMsvc
+  if (-not $env:VCINSTALLDIR -or -not $env:VCINSTALLDIR.StartsWith($p.Root, [StringComparison]::OrdinalIgnoreCase)) { throw "pinned-msvc: VCINSTALLDIR is '$env:VCINSTALLDIR', not under $($p.Root)" }
+  if (-not $env:VSINSTALLDIR -or -not $env:VSINSTALLDIR.StartsWith($p.Root, [StringComparison]::OrdinalIgnoreCase)) { throw "pinned-msvc: VSINSTALLDIR is '$env:VSINSTALLDIR', not under $($p.Root)" }
   foreach ($t in @("link.exe", "cl.exe")) {
     $src = (Get-Command $t -ErrorAction Stop).Source
     if (-not $src.StartsWith($p.Root, [StringComparison]::OrdinalIgnoreCase)) { throw "pinned-msvc: $t resolves to $src, not under $($p.Root)" }
   }
-  if ($env:VSINSTALLDIR -and -not $env:VSINSTALLDIR.StartsWith($p.Root, [StringComparison]::OrdinalIgnoreCase)) { throw "pinned-msvc: VSINSTALLDIR is $env:VSINSTALLDIR, not under $($p.Root)" }
+}
+
+# The linker version the BUILT exe records (the PE optional header's MajorLinkerVersion.MinorLinkerVersion), printed beside
+# the pinned link.exe's own version: the two name a build that was not linked by the pinned link.exe.
+function Write-BuiltLinkerVersion([string]$Exe) {
+  $b = [System.IO.File]::ReadAllBytes($Exe)
+  $pe = [BitConverter]::ToInt32($b, 0x3C)
+  $opt = $pe + 24
+  Write-Output "inputs: built $Exe records linker $($b[$opt + 2]).$($b[$opt + 3]); pinned link.exe $((Get-Item (Get-Command link.exe).Source).VersionInfo.FileVersion)"
 }
 
 # One block in the log naming every input the launcher's bytes depend on besides the source, so a future drift names itself:
