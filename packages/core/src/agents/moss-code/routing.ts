@@ -13,6 +13,9 @@
 import type { HookCallbackMatcher } from "@waifucave/clover-agent-sdk";
 import type { Level } from "@waifucave/moss-protocol";
 import { otherComputersLine } from "../../bots/prompt";
+import { sessionScratchDir } from "../../bots/paths";
+import { insideEnginePlace } from "../../tree/engine-places";
+import type { Os } from "@waifucave/moss-protocol";
 import { NO_HOOKS, type TurnHooks } from "../../runtime-sdk/turn-loop/hooks";
 import type { CoreToolDef } from "../../runtime-sdk/turn-loop/servers";
 import { TreeDoor, type DoorTreeDeps } from "../../tree/door";
@@ -58,6 +61,11 @@ export interface AgentRouting {
 
 export interface AgentRoutingDeps {
   tree: DoorTreeDeps;
+  /** The MOSS home and this computer's OS: the places MOSS named to a session open here (`tree/engine-places.ts`). */
+  home: string;
+  os: Os;
+  /** The plugins' folders on this computer, read each time. */
+  pluginFolders?(): readonly string[];
   /** The plugins' hooks for a direct call through the door; none without them. */
   hooks?: TurnHooks;
   log?(line: string): void;
@@ -70,7 +78,8 @@ const PAUSED = "Stopped: the user paused bots and their agents.";
 export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
   return (s) => {
     if (shellModeOf(s.shellMode) !== "attached") return undefined;
-    const tree = d.tree;
+    const places = { home: d.home, os: d.os, sessionId: s.sessionId, scratch: sessionScratchDir(d.home, { id: s.sessionId, ...(s.bot === undefined ? {} : { bot: s.bot }) }), ...(d.pluginFolders === undefined ? {} : { pluginFolders: d.pluginFolders }) };
+    const tree: DoorTreeDeps = { ...d.tree, here: (p: string) => d.tree.here?.(p) === true || insideEnginePlace(p, places) };
     // Where it starts: the device recorded for it, looked up again by device. One no computer here has (unpaired) is not
     // followed: it starts on its own computer, and is told so.
     let attached: string | undefined;
@@ -111,7 +120,9 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
         if (r.kind === "other") {
           if (id === "") return deny(`${r.computer} holds that path, and this call has no id to run it there by; try it again`);
           marked.add(id);
-          return {};
+          // A path the router read as the attached computer's (`/…`, `~`) goes on as the tree path it means, so the hooks after this one
+          // (the fence's) judge that and not a string of this computer's own disk.
+          return r.input === undefined ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: r.input } };
         }
         if (r.kind === "here") return { hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: r.input } };
         return {};

@@ -35,7 +35,7 @@
 //   calls and results, the reply, thinking and the streaming deltas (which the host never logs).
 import { runtimeStderrSink } from "./runtime-stderr";
 import { constants as fsConstants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
-import { open, unlink, type FileHandle } from "node:fs/promises";
+import { open, stat as statAsync, unlink, type FileHandle } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { reservedMcpServerNames } from "../../capabilities/names";
 import { query as sdkQuery, requireBrand, type CanUseTool, type HookCallbackMatcher, type McpServerConfig, type Options, type Query, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
@@ -81,6 +81,7 @@ import { personReadDenied, personReadFileRefusal, type PersonReadRules } from ".
 import { noNetworkHint } from "./network-hint";
 import { TreeRouter, bashFailed, elsewhereHint, shellModeOf, treeBashFailed, type ShellMode, type TreeRoute, type TreeRouteDeps } from "../../tree/route";
 import { AttachmentBook } from "../../tree/computer-tools";
+import { insideEnginePlace } from "../../tree/engine-places";
 import { TreeDoor, treeResultText, type DoorTreeDeps, type RoutedCall, type RoutedOutcome, type TreeHandOffTools } from "../../tree/door";
 import type { TreeToolResult, TreeTools } from "../../tree/tools";
 import { mintHereJudge, type HereJudge, type HereJudgeOp } from "../../tree/here-judge";
@@ -959,7 +960,12 @@ export class BotSessionDriver implements SessionDriver {
         if (attached === undefined) this.#attachedLost = ctx.attachedComputer;
       } else if (ctx.parentSession !== undefined) attached = deps.tree.attachments?.get(ctx.parentSession);
     }
-    this.#router = deps.tree === undefined ? undefined : new TreeRouter(deps.tree, ctx.caller, { ...(shell === undefined ? {} : { shell }), ...(attached === undefined ? {} : { attached }) });
+    // The places this computer's engine named to the session open HERE whichever computer it is attached to (`tree/engine-places.ts`).
+    const places = {
+      home: deps.home, os: this.#hostOs(), sessionId: ctx.sessionId, scratch: ctx.paths.scratch, memory: ctx.paths.memory, agents: ctx.paths.agents,
+      pluginFolders: () => deps.registry?.list().map((r) => r.folder) ?? [],
+    };
+    this.#router = deps.tree === undefined ? undefined : new TreeRouter({ ...deps.tree, here: (p: string) => deps.tree!.here?.(p) === true || insideEnginePlace(p, places) }, ctx.caller, { ...(shell === undefined ? {} : { shell }), ...(attached === undefined ? {} : { attached }) });
     this.#door = deps.tree === undefined || this.#router === undefined ? undefined : new TreeDoor({
       sessionId: ctx.sessionId, sessionKind: ctx.caller.sessionKind, ...(ctx.caller.bot === undefined ? {} : { bot: ctx.caller.bot }), computer: ctx.computer,
       ...(ctx.level === undefined ? {} : { level: ctx.level }),
@@ -972,6 +978,7 @@ export class BotSessionDriver implements SessionDriver {
       askContext: () => ctx,
       copyForRead: (fetch, input, treeCtx, callId) => this.#copyForRead(fetch, input, treeCtx, callId),
       elsewhereHint: (input, ranOn) => this.#elsewhereHint(input, ranOn),
+      hereHint: (path) => this.#hereHint(path),
       ...(ctx.attachedChanged === undefined ? {} : { attachedChanged: (device) => ctx.attachedChanged!(device) }),
     }, this.#router, deps.tree);
     this.#log = deps.log ?? (() => {});
@@ -1424,6 +1431,23 @@ export class BotSessionDriver implements SessionDriver {
   /** An attached session's own tools (`list_computers`, `attach_computer`, `transfer_files`): none in a by-folder one. */
   #computerTools(): readonly CoreToolDef[] {
     return this.#door === undefined ? [] : this.#door.computerTools();
+  }
+
+  /** A READ that missed on the attached computer: where this computer holds the path, if it does and the session may read it. The
+   *  look is asynchronous; a path the file fence refuses is not told about. */
+  async #hereHint(path: string): Promise<string | undefined> {
+    const tree = this.#d.tree;
+    if (tree?.toTreePath === undefined) return undefined;
+    let real = path;
+    if (path === "~" || path.startsWith("~/")) {
+      const userHome = this.#fileFence?.userHome;
+      if (userHome === undefined) return undefined;
+      real = path === "~" ? userHome : join(userHome, path.slice(2));
+    }
+    if (!isAbsolute(real)) return undefined;
+    if (this.#fileFenceRefusal({ tool_name: "Read", tool_input: { file_path: real } }) !== undefined) return undefined;
+    try { await statAsync(real); } catch { return undefined; }
+    return tree.toTreePath(tree.directory.self(), real) ?? undefined;
   }
 
   /** The prompt's one line when the recorded attached computer is no longer paired. */

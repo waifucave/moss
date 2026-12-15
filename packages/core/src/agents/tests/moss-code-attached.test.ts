@@ -11,6 +11,7 @@ import type { HookCallbackMatcher, Options } from "@waifucave/clover-agent-sdk";
 import { FakeFence } from "../../contracts/fakes/fence";
 import { MossCodeBackend, type MossCodeDeps } from "../moss-code/backend";
 import { agentRouting } from "../moss-code/routing";
+import { hostOs } from "../../tree/names";
 import { Cluster, shellExecutor, until, type TestComputer } from "../../../test/tree/cluster-support";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-code-attached-")));
@@ -63,7 +64,7 @@ async function started(a: TestComputer, routing: { shellMode?: string; attachedC
   const backend = new MossCodeBackend({
     home: join(root, ".moss"), clock: { now: () => Date.now() } as never, defaultModel: () => MODEL, sandboxReady: () => true, pause: { mayAct: () => true },
     baseOptions: (o) => ({ model: o.model, cwd: o.cwd, env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin" }, settingSources: [] }) as Options,
-    query, routing: agentRouting({ tree: tree(a) }),
+    query, routing: agentRouting({ tree: tree(a), home: join(root, ".moss"), os: hostOs() }),
   });
   const s = await backend.start({
     sessionId: `s_code_${opened.length}`, root, bridge: { name: "moss_testbridge", command: "x", args: [], env: {}, tools: [] }, fence: fence.policy(),
@@ -157,7 +158,7 @@ test("a coding session that is by-folder, or has no record, is what it was: no h
 test("a recorded computer that is paired but off fails the call and stays; one that is no longer paired starts on its own computer and is told so", async () => {
   if (process.platform === "win32") return;
   const { alpha, beta, ran } = await computers();
-  const factory = agentRouting({ tree: tree(alpha) });
+  const factory = agentRouting({ tree: tree(alpha), home: join(root, ".moss"), os: hostOs() });
   const session = (attachedComputer: string) => factory({ sessionId: "s_x", kind: "coding", computer: "Alpha", shellMode: "attached", attachedComputer, gate: { mayAct: () => true }, hold: async () => true })!;
   const off = session(beta.node.registry.self().device);
   cluster!.net.partition(beta.device);

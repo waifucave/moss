@@ -14,6 +14,10 @@ import { NO_HOOKS, type TurnHooks } from "../../../src/runtime-sdk/turn-loop/hoo
 import { botPathsJudge } from "../../../src/approvals/bot-check";
 import type { ShellMode } from "../../../src/tree/route";
 import { AttachmentBook } from "../../../src/tree/computer-tools";
+import { storeProjectsDir } from "../../../src/agent/paths";
+import { receivedRootOf } from "../../../src/bots/staged-files";
+import { remoteReadsFolder } from "../../../src/fence/sandbox-settings";
+import { hostOs } from "../../../src/tree/names";
 import type { ToolExecutor } from "../../../src/tree/service";
 import { Cluster, shellExecutor, type TestComputer, until } from "../../tree/cluster-support";
 
@@ -74,6 +78,7 @@ function driverOn(c: TestComputer, o: { shell: ShellMode; attachments?: Attachme
       directory: n.peers.directory(), resolve: (p, as) => n.tree.resolve(p, as), names: () => n.registry.list().map((x) => x.name),
       tools: { run: (tool, input, rc) => n.tools.run(tool, input, rc), transferFiles: (input, rc) => n.tools.transferFiles(input, rc), checkFolder: (f, rc) => n.tools.checkFolder(f, rc) },
       deviceOf: (name) => n.registry.get(name)?.device, nameOfDevice: (device) => n.registry.byDevice(device)?.name,
+      toTreePath: (computer, real) => n.tree.toTreePath(computer, real),
       ...(o.hints === undefined ? {} : { runtimeHints: { apply: async (session: string, h: { localName: string; attachedComputer: string }) => { await Bun.sleep(30); o.hints!.push({ session, ...h, at: Date.now() }); } } }),
       judgeHere: (jctx, origin, signal) => botPathsJudge({ request: async () => ({ allowed: true, by: "level" as const }) })(jctx, origin, signal),
     },
@@ -640,5 +645,59 @@ test("a routed workdir says what the runtime says: `cd to '<path>' failed: no su
     expect(textOf(await a.bash("cat proj/who"))).toBe("Beta");
   } finally {
     await attached.stop();
+  }
+}, 60_000);
+
+const SYSTEM = /\((macOS|Linux|Windows)\)/;
+
+test("attached, a path means the attached computer's: `/…`, `~` and a relative one alike, as cat does; the places MOSS named still open here; detached, this computer's again", async () => {
+  if (process.platform === "win32") return;
+  const { alpha, beta, ran } = await threeComputers();
+  const driver = driverOn(alpha, { shell: "attached" });
+  const s = session(driver);
+  const paths = botPaths(alpha.mossHome, "luna");
+  const door = (name: string, input: Record<string, unknown>) => driver.dispatchRoutedCall({ name, input, callId: `abs-${++calls}` }, sig);
+  try {
+    const attach = await s.tool("attach_computer", { computer: "Beta" });
+    // The attach text: the computer, its system, the working folder and the rule, in two lines.
+    expect(attach.text.split("\n")).toHaveLength(2);
+    expect(attach.text).toMatch(/^Attached to Beta \((macOS|Linux|Windows)\)\. Your shell commands run there, starting in home\/Beta \(its home folder\), and your file tools act there\.$/m);
+    expect(attach.text).toContain("A path you give (/…, ~, C:\\… or a relative one) is Beta's; this computer's own files are home/Alpha/…, and the places MOSS named to you here (your scratch folder, your memory, saved tool output, what the person sent) still open here.");
+    expect(SYSTEM.test(attach.text)).toBe(true);
+
+    // `Read <path>` and `cat <path>` give the same file: Beta's.
+    const fixture = join(beta.home, "proj", "who");
+    expect(textOf(await s.call("Read", { file_path: fixture }))).toContain("Beta");
+    expect(textOf(await s.bash(`cat '${fixture}'`))).toBe("Beta");
+    expect(ran.Beta.at(-1)!.command).toBe(`cat '${fixture}'`);
+    expect(textOf(await s.call("Read", { file_path: "proj/who" }))).toContain("Beta");
+    // A file of this computer's, named by its real path: not Beta's, and said so (never read from here without a word).
+    const mine = await s.call("Read", { file_path: join(alpha.home, "proj", "who") });
+    expect(mine.kind).toBe("refused");
+    expect((mine as { reason: string }).reason).toContain("is outside Beta's home folder");
+    // An absolute workdir is a folder on the attached computer.
+    expect(textOf(await s.call("Bash", { command: "cat who", workdir: join(beta.home, "proj") }))).toBe("Beta");
+    expect(ran.Beta.at(-1)!.cwd).toBe(join(beta.home, "proj"));
+
+    // What MOSS itself named to the session opens here, whichever computer it is attached to.
+    const own = [
+      join(paths.scratch, "note.txt"), join(paths.memory, "MEMORY.md"), join(paths.agents, "a.jsonl"),
+      join(storeProjectsDir(alpha.mossHome), "k", "b_luna", "tool-results", "x.txt"),
+      join(remoteReadsFolder(alpha.mossHome, "b_luna", hostOs()), "copy.png"), join(receivedRootOf(alpha.mossHome), "s_1", "from-phone.pdf"),
+    ];
+    for (const path of own) expect([path, (await door("Read", { file_path: path })).kind]).toEqual([path, "local"]);
+    expect((await door("Write", { file_path: join(paths.scratch, "out.txt"), content: "x" })).kind).toBe("local");
+    // The same name in a folder MOSS didn't name is Beta's.
+    expect((await door("Read", { file_path: join(alpha.home, "proj", "who") })).kind).toBe("denied");
+    expect(ran.Alpha).toEqual([]);
+
+    // Detached: this computer's paths again, and the reverse said.
+    const back = await s.tool("attach_computer", { computer: "Alpha" });
+    expect(back.text).toMatch(/^Attached to Alpha \(this computer, (macOS|Linux|Windows)\)\. Your shell and file tools act here again, and a path you give \(\/…, ~ or a relative one\) is this computer's\.\nBeta's files are home\/Beta\/…, and a path you give is no longer Beta's\.$/);
+    expect((await door("Read", { file_path: join(alpha.home, "proj", "who") })).kind).toBe("local");
+    expect((await door("Read", { file_path: fixture })).kind).toBe("local");
+    expect((await s.bash("cat proj/who")).kind).toBe("local");
+  } finally {
+    await driver.stop();
   }
 }, 60_000);

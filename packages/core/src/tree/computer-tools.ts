@@ -73,6 +73,9 @@ export interface ComputerToolsDeps {
 
 const text = (t: string, isError = false) => ({ text: t, isError });
 
+const OS_NAMES: Record<string, string> = { macos: "macOS", linux: "Linux", windows: "Windows" };
+const osName = (os: string | undefined): string | undefined => (os === undefined ? undefined : (OS_NAMES[os] ?? os));
+
 export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
   const self = () => d.directory.self();
   return [
@@ -96,7 +99,7 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
     },
     {
       name: "attach_computer",
-      description: "Attaches to a computer: from now on your shell commands and file tools act there, until you attach to another. Its files are home/<Computer>/…; a relative path is the starting folder's (its home folder unless you name one). An offline computer can't be attached.",
+      description: "Attaches to a computer: from now on your shell commands and file tools act there, until you attach to another, and a path you give (/…, ~, C:\\… or a relative one) is that computer's; this computer's own files stay at home/<This computer>/…, and the places MOSS named to you here (your scratch folder, memory, saved tool output, what the person sent) still open here. A relative path starts in the folder you attach to (its home folder unless you name one). An offline computer can't be attached.",
       inputSchema: {
         type: "object",
         properties: {
@@ -123,12 +126,20 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
           if (why !== undefined) return text(`${why} Nothing changed: you are still attached to ${d.router.attachedTo}.`, true);
           folder = path;
         }
+        const before = d.router.attachedTo;
         d.router.attach(c.name, folder);
         // The runtime's lock key follows BEFORE this answers, so the calls after it get the new computer's key.
         await d.attached?.(c.name, folder);
-        return text(c.name === self()
-          ? `Attached to ${c.name} (this computer). Your shell and file tools act here again.`
-          : `Attached to ${c.name}. Your shell commands run there, starting in ${folder ?? `home/${c.name}`}${folder === undefined ? " (its home folder)" : ""}, and your file tools act there; a relative path is that folder's. Use transfer_files to move files between computers.`);
+        const system = osName(c.os);
+        if (c.name === self()) {
+          const was = before === c.name ? "" : `\n${before}'s files are home/${before}/…, and a path you give is no longer ${before}'s.`;
+          return text(`Attached to ${c.name} (this computer${system === undefined ? "" : `, ${system}`}). Your shell and file tools act here again, and a path you give (/…, ~ or a relative one) is this computer's.${was}`);
+        }
+        const start = folder ?? `home/${c.name}`;
+        return text(
+          `Attached to ${c.name}${system === undefined ? "" : ` (${system})`}. Your shell commands run there, starting in ${start}${folder === undefined ? " (its home folder)" : ""}, and your file tools act there.\n`
+          + `A path you give (/…, ~, C:\\… or a relative one) is ${c.name}'s; this computer's own files are home/${self()}/…, and the places MOSS named to you here (your scratch folder, your memory, saved tool output, what the person sent) still open here. transfer_files moves files between computers.`,
+        );
       },
     },
     {

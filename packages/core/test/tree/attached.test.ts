@@ -9,11 +9,18 @@ import { DEFAULT_SHELL_MODE, TreeRouter, elsewhereHint, shellModeOf, type ShellM
 const LUNA: Caller = { kind: "session", sessionId: "s_luna", sessionKind: "bot", bot: "luna" };
 const NAMES = ["Alpha", "Beta", "Gamma"];
 
+/** Each computer's home as this fake knows it: `/Users/<name>`; `toTreePath` is the tree's own rule, over those. */
+const homeOf = (n: string) => `/Users/${n.toLowerCase()}`;
+const toTreePath = (c: string, real: string): string | null => (real === homeOf(c) ? `home/${c}` : real.startsWith(`${homeOf(c)}/`) ? `home/${c}/${real.slice(homeOf(c).length + 1)}` : null);
+
 function router(shell: ShellMode | undefined, off: string[] = []): TreeRouter {
   return new TreeRouter({
-    directory: { self: () => "Alpha", get: (n) => (NAMES.includes(n) ? { name: n, aliases: [], online: !off.includes(n), level: "ask-risky" as never } : undefined) },
+    directory: { self: () => "Alpha", get: (n) => (NAMES.includes(n) ? { name: n, aliases: [], online: !off.includes(n), level: "ask-risky" as never, home: homeOf(n), os: "macos" as never } : undefined) },
     resolve: (p) => ({ computer: p.split("/")[1]!, path: `/${p}` }),
     names: () => NAMES,
+    toTreePath,
+    // The places this computer's engine named to the session: its scratch folder and its saved tool output.
+    here: (p) => p.startsWith("/engine/scratch/") || p.startsWith("/engine/sdk/projects/"),
   }, LUNA, shell === undefined ? {} : { shell });
 }
 
@@ -45,14 +52,31 @@ describe("attached: where each call goes", () => {
     expect(r.attachedTo).toBe("Beta");
     expect(r.attachedFolder).toBe("home/Beta");
     const beta: TreeRoute = { kind: "other", computer: "Beta", online: true, cwd: "home/Beta" };
+    const betaIn = (input: Record<string, unknown>): TreeRoute => ({ kind: "other", computer: "Beta", online: true, cwd: "home/Beta", input });
+    const betaAt = (cwd: string): TreeRoute => ({ kind: "other", computer: "Beta", online: true, cwd });
     for (const command of ["ls", "cd home/Gamma/proj && ls", "cd home/Alpha/proj; ls", "cd home/Gamma/proj\nls", "cd /tmp", "mv home/Beta/a home/Gamma/b"]) expect([command, r.route("Bash", { command })]).toEqual([command, beta]);
     expect(r.route("Read", { file_path: "proj/who" })).toEqual(beta);
     expect(r.route("Write", { file_path: "./out.txt", content: "x" })).toEqual(beta);
     expect(r.route("Glob", { pattern: "*.ts" })).toEqual(beta);
     expect(r.route("Grep", { pattern: "x" })).toEqual(beta);
-    // This computer's own absolute paths stay this computer's (its scratch folder, its real files).
-    expect(r.route("Read", { file_path: "/etc/hosts" })).toEqual({ kind: "local" });
-    expect(r.route("Read", { file_path: "~/x" })).toEqual({ kind: "local" });
+    // An absolute path or `~` means the attached computer's too, as its tree path; one outside its home folder is refused, never run here.
+    expect(r.route("Read", { file_path: "/Users/beta/proj/who" })).toEqual(betaIn({ file_path: "home/Beta/proj/who" }));
+    expect(r.route("Read", { file_path: "~/proj/who" })).toEqual(betaIn({ file_path: "home/Beta/proj/who" }));
+    expect(r.route("Write", { file_path: "/Users/beta/out.txt", content: "x" })).toEqual(betaIn({ file_path: "home/Beta/out.txt", content: "x" }));
+    expect(r.route("Read", { file_path: "/etc/hosts" })).toMatchObject({ kind: "refused", reason: expect.stringContaining("/etc/hosts is outside Beta's home folder") });
+    expect(r.route("Read", { file_path: "/Users/alpha/x" })).toMatchObject({ kind: "refused" });
+    // The places MOSS named to the session open here, though the same path may exist on Beta; this computer is also home/Alpha/….
+    expect(r.route("Read", { file_path: "/engine/scratch/luna/out.txt" })).toEqual({ kind: "local" });
+    expect(r.route("Read", { file_path: "/engine/sdk/projects/k/s_1/tool-results/a.txt" })).toEqual({ kind: "local" });
+    expect(r.route("Write", { file_path: "/engine/scratch/luna/note.md", content: "x" })).toEqual({ kind: "local" });
+    // A search's absolute folder or pattern is Beta's: its fixed folder becomes the tree path.
+    expect(r.route("Glob", { pattern: "/Users/beta/proj/*.ts" })).toEqual(betaIn({ pattern: "*.ts", path: "home/Beta/proj" }));
+    expect(r.route("Grep", { pattern: "x", path: "/Users/beta/proj" })).toEqual(betaIn({ pattern: "x", path: "home/Beta/proj" }));
+    expect(r.route("Glob", { pattern: "/engine/scratch/luna/*.md" })).toEqual({ kind: "local" });
+    // A workdir: absolute or `~` is Beta's folder; one outside its home is refused in the runtime's words.
+    expect(r.route("Bash", { command: "ls", workdir: "/Users/beta/proj" })).toEqual(betaAt("home/Beta/proj"));
+    expect(r.route("Bash", { command: "ls", workdir: "~" })).toEqual(betaAt("home/Beta"));
+    expect(r.route("Bash", { command: "ls", workdir: "/etc" })).toMatchObject({ kind: "refused", reason: expect.stringMatching(/^cd to '\/etc' was refused: /) });
     // A tree path or a search rooted in one names its computer.
     expect(r.route("Read", { file_path: "home/Gamma/proj/who" })).toEqual({ kind: "other", computer: "Gamma", online: true });
     expect(r.route("Grep", { pattern: "x", glob: "home/Gamma/src/*.ts" })).toEqual({ kind: "other", computer: "Gamma", online: true });

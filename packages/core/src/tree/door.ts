@@ -48,6 +48,8 @@ export type RoutedOutcome =
   | { kind: "local"; input?: unknown };
 
 /** The session behind the door. */
+const READ_TOOLS: ReadonlySet<string> = new Set(["Read", "Glob", "Grep"]);
+
 export interface DoorHost {
   readonly sessionId: string;
   readonly sessionKind: SessionKind;
@@ -72,6 +74,9 @@ export interface DoorHost {
   copyForRead?(fetch: NonNullable<TreeHandOffTools["fetchShownLocally"]>, input: unknown, ctx: Parameters<TreeTools["run"]>[2], callId: string): Promise<{ path: string; original: string } | undefined>;
   /** The line for a failed command that names another computer's path. */
   elsewhereHint?(input: unknown, ranOn: string): string | undefined;
+  /** A path (absolute or `~`) this computer holds, as its tree path (`home/<This>/…`), or undefined: only a path the session may read,
+   *  looked at without blocking (`fs/promises`). For the hint a READ that missed on the attached computer gets. */
+  hereHint?(path: string): Promise<string | undefined>;
   /** The session attached to another computer (its device id): the host records it. */
   attachedChanged?(device: string): void;
 }
@@ -152,12 +157,14 @@ export class TreeDoor {
     allowCopy: boolean,
   ): Promise<RoutedOutcome> {
     const { name, callId } = call;
+    // The input as it runs there: a path the router read as the attached computer's is its tree path now.
+    const input = route.input ?? input;
     const tools = this.#tree.tools;
     if (tools === undefined) return { kind: "denied", reason: "this computer can't reach another's tree" };
     if (!route.online) return { kind: "answered", text: `Error: computer offline: ${route.computer} is offline`, isError: true };
     // This computer's own floors for the call, before anything runs there (the review's should-fix 3): a write by a
     // file tool to a place that runs later is refused by name, as bot-check refuses it for a path it can't resolve.
-    const floor = this.#tree.remoteFloor?.(name, call.input, route.cwd);
+    const floor = this.#tree.remoteFloor?.(name, input, route.cwd);
     if (floor !== undefined) return { kind: "denied", reason: floor };
     // The pause and the lease again, right before the call goes (the earlier hooks took time).
     const held = await this.#h.gate(signal);
@@ -168,32 +175,32 @@ export class TreeDoor {
     if (pre.ask !== undefined) {
       const askHere = this.#tree.askHere;
       if (askHere === undefined) return { kind: "denied", reason: `a plugin asks before this call, and this computer can't show its card for a call on ${route.computer}` };
-      const yes = await askHere({ ctx: this.#h.askContext!(), tool: name, input: call.input, computer: route.computer, reason: pre.ask, ...(pre.askBy === undefined ? {} : { plugin: pre.askBy }), origin: this.#h.origin(), signal });
+      const yes = await askHere({ ctx: this.#h.askContext!(), tool: name, input: input, computer: route.computer, reason: pre.ask, ...(pre.askBy === undefined ? {} : { plugin: pre.askBy }), origin: this.#h.origin(), signal });
       if (!yes) return { kind: "denied", reason: `${name} was refused: the person declined the plugin's card for it` };
       const after = await this.#h.gate(signal);
       if (after !== undefined) return { kind: "denied", reason: after };
     }
     const level = this.#levelFor([route.computer]);
     const before = this.#router.treeCwd;
-    const command = typeof (call.input as { command?: unknown } | null)?.command === "string" ? (call.input as { command: string }).command : JSON.stringify(call.input ?? null);
+    const command = typeof (input as { command?: unknown } | null)?.command === "string" ? (input as { command: string }).command : JSON.stringify(input ?? null);
     const treeCtx = this.#treeCtxFor({ callId, judged: command, ...(route.cwd === undefined ? {} : { cwd: route.cwd }), ...(this.#router.shell === "attached" && name === "Bash" ? { attached: true as const } : {}), level, signal });
     // A picture or a PDF on another computer: its bytes come here into a copy the engine names, and the runtime's own
     // Read shows that copy (the same code, limits, shrinking and PDF note as a file of this computer's).
     if (allowCopy && name === "Read" && tools.fetchShownLocally !== undefined) {
       let copied: { path: string; original: string } | undefined;
       try {
-        copied = this.#h.copyForRead === undefined ? undefined : await this.#h.copyForRead(tools.fetchShownLocally.bind(tools), call.input, treeCtx, callId);
+        copied = this.#h.copyForRead === undefined ? undefined : await this.#h.copyForRead(tools.fetchShownLocally.bind(tools), input, treeCtx, callId);
       } catch (e) {
         return { kind: "answered", text: `Error: ${route.computer}: ${e instanceof Error ? e.message : String(e)}`, isError: true };
       }
       if (copied !== undefined) {
-        const updatedInput = { ...(call.input as Record<string, unknown>), file_path: copied.path };
+        const updatedInput = { ...(input as Record<string, unknown>), file_path: copied.path };
         return { kind: "copied", updatedInput, path: copied.path, original: copied.original };
       }
     }
     let r: TreeToolResult;
     try {
-      r = await tools.run(name, call.input, treeCtx);
+      r = await tools.run(name, input, treeCtx);
     } catch (e) {
       return { kind: "answered", text: `Error: ${route.computer}: ${e instanceof Error ? e.message : String(e)}`, isError: true };
     }
@@ -207,8 +214,17 @@ export class TreeDoor {
       if (r.movedInside === true && r.cwd !== undefined) head.push(`the command changed folder inside it: only the folder it started in, ${r.cwd}, is kept; the next command starts there`);
       if (head.length > 0) text = `${head.join("\n")}\n${text}`;
       // It failed and names another computer's path: where that path is, and how to use it.
-      const hint = r.isError || treeBashFailed(r.output) ? this.#h.elsewhereHint?.(call.input, r.computer) : undefined;
+      const hint = r.isError || treeBashFailed(r.output) ? this.#h.elsewhereHint?.(input, r.computer) : undefined;
       if (hint !== undefined) text = `${text}\n${hint}`;
+    }
+    // A READ whose path is not on the attached computer but is on this one: said, with where. Reads only: a write is never
+    // redirected, and nothing is guessed. The look at this computer is asynchronous (`hereHint`).
+    if (r.isError && READ_TOOLS.has(name) && this.#router.shell === "attached" && this.#h.hereHint !== undefined && typeof r.output === "object" && r.output !== null && (r.output as { error?: unknown }).error === "not_found") {
+      const given = (call.input as { file_path?: unknown; path?: unknown } | null)?.file_path ?? (call.input as { path?: unknown } | null)?.path;
+      if (typeof given === "string") {
+        const there = await this.#h.hereHint(given).catch(() => undefined);
+        if (there !== undefined) text = `${text}\n${given} is not on ${route.computer}; on this computer it is ${there}.`;
+      }
     }
     if (r.isError && typeof r.output === "object" && r.output !== null && (r.output as { error?: unknown }).error === "refused") return { kind: "denied", reason: text, held: true };
     return { kind: "answered", text, isError: r.isError };

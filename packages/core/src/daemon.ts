@@ -5723,6 +5723,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             tools: { ...liveFolderTreeTools(node.tools, (path) => windowsMountTreePath(liveMounts, hostOs(), path)), transferFiles: (i: Parameters<typeof node.tools.transferFiles>[0], c: Parameters<typeof node.tools.transferFiles>[1]) => node.tools.transferFiles(i, c), checkFolder: (f: string, c: Parameters<typeof node.tools.checkFolder>[1]) => node.tools.checkFolder(f, c) },
             // A computer's device id and back (this computer's included): an attached session records the device.
             deviceOf: (name: string) => node.registry.get(name)?.device, nameOfDevice: (device: string) => node.registry.byDevice(device)?.name,
+            // A real path on a computer as its tree path: attached, a path in a call means the attached computer's.
+            toTreePath: (computer: string, real: string) => node.tree.toTreePath(computer, real),
             // The attached computer of each session, for a side thread to begin on its bot conversation's.
             attachments,
             // A file tool given a live mount's real path goes to the computer that holds it (fence/live-mounts.ts).

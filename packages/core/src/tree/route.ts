@@ -54,6 +54,12 @@ export interface TreeRouteDeps {
   /** An absolute path under one of the engine's live mounts as its tree path (`LiveMounts.treePathOf`): a file tool
    *  given the mount's real path goes to the computer that holds it, never through the kernel from the engine. */
   mountTreePath?(path: string): string | undefined;
+  /** A real path on a computer as its tree path (`CoreTree.toTreePath`); null outside that computer's home. Attached, a
+   *  path in a call means the attached computer's, and this is how its real path becomes a tree path. */
+  toTreePath?(computer: string, realPath: string): string | null;
+  /** Whether a path is one of the places THIS computer's engine named to the session (its scratch folder, memory, saved tool
+   *  output, copies, what the person sent, a plugin's skills: `tree/engine-places.ts`). Attached, those open here. */
+  here?(path: string): boolean;
 }
 
 export type TreeRoute =
@@ -68,6 +74,8 @@ export type TreeRoute =
     kind: "other"; computer: string; online: boolean;
     /** Bash only: the session's tree folder the call runs in (its leading `cd` may move it). */
     cwd?: string;
+    /** The call's input as it runs there, when the router rewrote a path in it to the tree path it means (attached mode). */
+    input?: Record<string, unknown>;
     /** Bash only: the folder came from the call's `workdir`, which never changes the session's remembered folder. */
     transient?: true;
   }
@@ -93,6 +101,11 @@ export function shellModeOf(value: unknown): ShellMode {
 // the one reading the dispatch (`tools.ts` `bashTarget`) uses too. The bot's prompt promises these three forms
 // (`otherComputersLine`: "start the command with `cd home/<Computer>/…`: it runs on that computer"); route.test.ts pins them.
 const GLOB_CHARS = /[*?[\]{}!]/;
+
+/** A path that is not relative to a folder: `/…`, `~`, `\\…` or a drive. */
+function isAbsoluteish(p: string): boolean {
+  return p.startsWith("/") || p.startsWith("~") || p.startsWith("\\") || /^[A-Za-z]:[\\/]/.test(p);
+}
 
 /** A path in single quotes for a POSIX shell. */
 export function shellQuote(path: string): string {
@@ -253,12 +266,31 @@ export class TreeRouter {
   }
 
   /** The attached computer's route: this computer's own shell and tools (local), or the other computer's, in its home. */
+  /** An absolute (or `~`) path as the attached computer's tree path, or why it can't be: a file tool or a workdir reaches only a
+   *  computer's home folder (`home/<Computer>/…`); the rest of its disk is for a shell command there. */
+  #attachedReal(path: string, at: string): { tree: string } | { refused: string } {
+    const c = this.#d.directory.get(at);
+    let real = path;
+    if (path === "~" || path.startsWith("~/") || path.startsWith("~\\")) {
+      if (c?.home === undefined) return { refused: `${at} hasn't said where its home folder is yet; try again in a moment` };
+      real = path === "~" ? c.home : `${c.home.replace(/[\\/]+$/, "")}${c.os === "windows" ? "\\" : "/"}${path.slice(2)}`;
+    }
+    const t = this.#d.toTreePath?.(at, real);
+    if (typeof t === "string") return { tree: t };
+    return { refused: `${path} is outside ${at}'s home folder: a file tool reaches only home/${at}/… there (a shell command on ${at} reaches the rest of its disk)` };
+  }
+
+  #otherOn(at: string, cwd: string, input?: Record<string, unknown>): TreeRoute {
+    return { kind: "other", computer: at, online: this.#d.directory.get(at)?.online === true, cwd, ...(input === undefined ? {} : { input }) };
+  }
+
   #onAttached(at: string, workdir?: unknown): TreeRoute {
     if (at === this.#d.directory.self()) return LOCAL;
     const base = at === this.#attached ? (this.#folder ?? `home/${at}`) : `home/${at}`;
     let cwd = base;
     // A Bash call's `workdir` is a folder on THE CALL'S computer and never picks one: a tree path names that computer's
-    // folder (another computer's is refused), a relative one is the starting folder's.
+    // folder (another computer's is refused), an absolute or `~` path is that computer's own, a relative one is the
+    // starting folder's.
     if (typeof workdir === "string" && workdir !== "") {
       if (splitTreePath(workdir) !== null) {
         const p = this.#place(workdir);
@@ -266,34 +298,56 @@ export class TreeRouter {
         const on = "other" in p ? p.other : this.#d.directory.self();
         if (on !== at) return { kind: "refused", reason: `cd to '${workdir}' was refused: it is on ${on}, and this call runs on ${at}; a workdir is a folder of the computer the call runs on and never moves it (attach to ${on}, or name that computer for this call)` };
         cwd = workdir.replace(/\/+$/, "");
-      } else if (workdir.startsWith("/") || workdir.startsWith("~") || workdir.startsWith("\\") || /^[A-Za-z]:[\\/]/.test(workdir)) {
-        return { kind: "refused", reason: `cd to '${workdir}' was refused: on ${at} name the folder as home/${at}/… or relative to ${base}` };
+      } else if (isAbsoluteish(workdir)) {
+        const m = this.#attachedReal(workdir, at);
+        if ("refused" in m) return { kind: "refused", reason: `cd to '${workdir}' was refused: ${m.refused}` };
+        cwd = m.tree.replace(/\/+$/, "");
       } else {
         try { cwd = treePathFor(workdir, base); } catch (e) { return { kind: "refused", reason: `cd to '${workdir}' was refused: ${e instanceof Error ? e.message : String(e)}` }; }
       }
     }
-    return { kind: "other", computer: at, online: this.#d.directory.get(at)?.online === true, cwd };
+    return this.#otherOn(at, cwd);
   }
 
-  /** Attached mode: a tree path in a file tool's path names its computer as always; any other relative path, and a search
-   *  with no path, is the attached computer's; Bash is the attached computer's whatever its text starts with. */
+  /** Attached mode: a path in a call means the attached computer's (`/…`, `~`, `C:\…` and a relative one alike), except a
+   *  tree path (it names its own computer: this computer's files are `home/<This>/…`) and the places this computer's engine
+   *  named to the session (`here`), which open here. A search with no path is the attached computer's; Bash is the attached
+   *  computer's whatever its text starts with. */
   #attachedRoute(tool: string, i: Record<string, unknown>, at: string): TreeRoute {
     if (tool === "Bash") return typeof i.command === "string" ? this.#onAttached(at, i.workdir) : LOCAL;
     const field = PATH_FIELD[tool];
     if (field === undefined) return LOCAL;
+    const away = at !== this.#d.directory.self();
+    const base = at === this.#attached ? (this.#folder ?? `home/${at}`) : `home/${at}`;
     const path = i[field];
     if (typeof path === "string") {
       const named = this.#fileRoute(i, field, this.#d.mountTreePath?.(path) ?? path);
       if (named.kind !== "local") return named;
-      return at !== this.#d.directory.self() && !path.startsWith("/") && !path.startsWith("~") && !path.startsWith("\\") && !/^[A-Za-z]:[\\/]/.test(path)
-        ? this.#onAttached(at) : LOCAL;
+      if (!away) return LOCAL;
+      if (!isAbsoluteish(path)) return this.#onAttached(at);
+      if (!path.startsWith("~") && this.#d.here?.(path) === true) return LOCAL;
+      const m = this.#attachedReal(path, at);
+      if ("refused" in m) return { kind: "refused", reason: m.refused };
+      return this.#otherOn(at, base, { ...i, [field]: m.tree });
     }
     const key = tool === "Glob" ? "pattern" : tool === "Grep" ? "glob" : undefined;
     if (key !== undefined && typeof i[key] === "string") {
-      const split = splitPattern(i[key] as string);
+      const pattern = i[key] as string;
+      const split = splitPattern(pattern);
       if (split !== undefined) {
         const route = this.#fileRoute({ ...i, [key]: split.rest }, "path", split.root);
-        if (route.kind !== "local") return split.rest.split("/").includes("..") ? { kind: "refused", reason: `${i[key] as string}: a search pattern in the folder tree takes no ".." parts` } : route;
+        if (route.kind !== "local") return split.rest.split("/").includes("..") ? { kind: "refused", reason: `${pattern}: a search pattern in the folder tree takes no ".." parts` } : route;
+      } else if (away && isAbsoluteish(pattern)) {
+        // An absolute pattern: its fixed folder is the attached computer's (or one of this computer's engine places).
+        const parts = pattern.split("/");
+        let n = 0;
+        while (n < parts.length - 1 && !GLOB_CHARS.test(parts[n]!)) n++;
+        const root = parts.slice(0, n).join("/") || "/";
+        const rest = parts.slice(n).join("/");
+        if (!pattern.startsWith("~") && this.#d.here?.(root) === true) return LOCAL;
+        const m = this.#attachedReal(root, at);
+        if ("refused" in m) return { kind: "refused", reason: m.refused };
+        return this.#otherOn(at, base, { ...i, path: m.tree, [key]: rest === "" ? "*" : rest });
       }
     }
     return tool === "Glob" || tool === "Grep" ? this.#onAttached(at) : LOCAL;
