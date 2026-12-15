@@ -9,13 +9,13 @@
 //  4. The session's turn calls `mochi_run` with one `param.create`; the tool reaches the panel for THIS session and the
 //     editor's history shows it, authored as the agent.
 //  5. A second call, `mochi_query` on the new parameter, answers with it: read back through the tool, not the editor.
-//  6. The panel's own button is pressed again, as the person closes it: the model holds unsaved work, so the shell asks
+//  6. The panel's tab close mark is pressed, as the person closes it: the model holds unsaved work, so the shell asks
 //     "Close Mochi Maker? It has changes that aren't saved." first; "Close anyway" closes it and the panel's frames go.
 //     (It also leaves the window clear: while a panel holds unsaved work the shell asks before ANY tab change.)
 //
 // It passes only with the editor's download wired (the plugin's manifest `downloads`, `downloads.read` of its `index.html`,
 // the panel loading from the download's base).
-import { callTurn, clickTree, fail, layerDocs, openOwnPanel, pressOwnPanel, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { callTurn, clickTree, fail, layerDocs, openOwnPanel, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 
 export const MOCHI_MAKER_STEP = "the Mochi Maker panel is drawn in a coding session's tab and boots the editor from the plugin's download; one bot tool call (mochi_run) adds a parameter to the open model and a second (mochi_query) reads it back";
 
@@ -89,8 +89,8 @@ export async function mochiMakerStep(ctx: ExampleCtx): Promise<string> {
     }
     return undefined;
   };
-  const toggle = (): Promise<boolean> => pressOwnPanel(cdp, "Mochi Maker");
-  if (!(await toggle())) fail("the panel's button was not found to close the panel");
+  // The panel is a tab of the side panel's row, in front: the person closes it with the tab's close mark.
+  await clickTree(cdp, "the Mochi Maker tab's close mark", 'button.cl-panel-tabs__close[aria-label="Close Mochi Maker"]');
   const said = await until("the shell's question before the panel with unsaved work closes", 20_000, async () => (await asked()),
     async () => `the panel's frames: ${(await layerDocs(cdp, PLUGIN)).length}`);
   if (said !== question) fail(`the question was "${said}", not "${question}"`);
