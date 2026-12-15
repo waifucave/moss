@@ -729,4 +729,12 @@ describe("the card's width", () => {
     expect(ui()!.querySelectorAll("th").length).toBe(8);
     expect(ui()!.querySelectorAll("polyline.cl-conv-ui__line").length).toBe(2);
   });
+
+  test("a column of numbers has its header aligned like them; a column with any other cell does not", () => {
+    draw(VISUAL_PROGRAM_WIDE, { onAction: () => undefined });
+    const th = (name: string) => [...ui()!.querySelectorAll("th")].find((h) => h.textContent === name)!;
+    expect(th("Wind (km/h)").hasAttribute("data-number")).toBe(true);
+    expect(th("Weekend").hasAttribute("data-number")).toBe(false);
+    expect(th("Rain").hasAttribute("data-number")).toBe(false);
+  });
 });

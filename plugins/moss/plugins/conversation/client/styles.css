@@ -658,6 +658,7 @@
   font-size: var(--moss-font-size-caption);
 }
 
+.cl-conv-ui .cl-conv-ui__table th[data-number],
 .cl-conv-ui .cl-conv-ui__table td[data-number] {
   text-align: right;
   font-variant-numeric: tabular-nums;
