@@ -250,9 +250,20 @@ function Check-NoDynamicCrt {
   Write-Host "build-srt-win: no dynamic-CRT imports"
 }
 
+function Use-PinnedToolchain {
+  # The launcher's bytes follow the exact MSVC toolset and SDK it links with, and a hosted image's toolset moves with each
+  # Visual Studio update. On CI (the fence's jobs and the release build alike) the host build runs on the toolset the pin was
+  # measured on (scripts/ci/windows-fence/pinned-msvc.ps1); a build by hand, and a cross-build with -Target, use the machine's.
+  if ($env:GITHUB_ACTIONS -ne "true" -or $Target -ne "" -or $env:MOSS_PINNED_MSVC -eq "1") { return }
+  . (Join-Path $root "scripts/ci/windows-fence/pinned-msvc.ps1")
+  $a = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "x64" }
+  Use-PinnedMsvc -Arch $a
+}
+
 Check-Tools
 Sync-Source
 Apply-Patches
+Use-PinnedToolchain
 Build-Launcher
 Check-NoDynamicCrt
 
