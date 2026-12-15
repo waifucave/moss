@@ -370,6 +370,52 @@ describe("the catalog read off the event loop", () => {
   });
 });
 
+describe("the catalog build and the plugin host", () => {
+  /** The plugin host's lifecycle and channel calls, recorded: what a catalog build would do to a plugin's worker. */
+  function recorded(): { host: FakePluginHost; calls: string[] } {
+    const host = new FakePluginHost({ clock: new FakeClock() });
+    const calls: string[] = [];
+    for (const name of ["ensureStarted", "stop", "restart", "reload", "openMcp", "invoke"] as const) {
+      const original = (host as unknown as Record<string, (...a: unknown[]) => unknown>)[name]!.bind(host);
+      (host as unknown as Record<string, unknown>)[name] = (...a: unknown[]) => {
+        calls.push(`${name} ${typeof a[0] === "string" ? a[0] : (a[0] as { pluginId?: string } | undefined)?.pluginId ?? ""}`);
+        return original(...a);
+      };
+    }
+    return { host, calls };
+  }
+
+  /** Plugins put and removed one after the other, as a run's steps do, the catalog rebuilt after each. */
+  async function churn(offLoop: boolean): Promise<string[]> {
+    const registry = await registryOf();
+    const { host, calls } = recorded();
+    const plugins = new ModelPlugins({ registry, host, home: tempDir("moss-off-loop-host-"), serveCodeAdapters: false, ...(offLoop ? { readOffLoop: true } : {}) });
+    try {
+      await plugins.start();
+      for (const id of ["acc-a", "acc-b"]) {
+        registry.put({ id, manifest: { manifest: 1, id, name: id } as never, source: "local", approved: true });
+        await plugins.refresh();
+      }
+      registry.put({ ...model("acme-models", "acme", { catalog: rowsFor("acme") }), approved: true });
+      await plugins.refresh();
+      for (const id of ["acme-models", "acc-b", "acc-a"]) {
+        registry.remove(id);
+        await plugins.refresh();
+      }
+    } finally {
+      plugins.stop();
+    }
+    return calls;
+  }
+
+  test("the catalog built off the loop never starts, stops or reloads a plugin's worker, and makes the same host calls as the one built on it", async () => {
+    const on = await churn(false);
+    const off = await churn(true);
+    expect(off).toEqual(on);
+    expect(off.filter((c) => /^(ensureStarted|stop|restart|reload|openMcp) /.test(c))).toEqual([]);
+  });
+});
+
 describe("the set built in slices", () => {
   /** A build in one step and the same in slices of no time at all (one entry to a slice), with what the slicing did. */
   async function both(registry: FakePluginRegistry) {
