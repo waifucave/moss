@@ -938,12 +938,19 @@ export function rawOutputText(raw: unknown): string | undefined {
   if (typeof raw === "string") return cut(raw);
   if (raw === null || typeof raw !== "object") return undefined;
   const o = raw as Record<string, unknown>;
-  if (Array.isArray(o["content"])) {
-    const t = (o["content"] as unknown[]).map((c) => (c !== null && typeof c === "object" && (c as { type?: unknown }).type === "text" && typeof (c as { text?: unknown }).text === "string" ? (c as { text: string }).text : "")).join("");
-    if (t !== "") return cut(t);
-  }
-  for (const k of ["output", "stdout", "text"]) if (typeof o[k] === "string" && o[k] !== "") return cut(o[k] as string);
-  if (o["structuredContent"] !== undefined && o["structuredContent"] !== null) { try { return cut(JSON.stringify(o["structuredContent"])); } catch { return undefined; } }
+  const textOf = (v: unknown): string => {
+    if (!Array.isArray(v)) return "";
+    return v.map((c) => (c !== null && typeof c === "object" && (c as { type?: unknown }).type === "text" && typeof (c as { text?: unknown }).text === "string" ? (c as { text: string }).text : "")).join("");
+  };
+  // codex-acp's completed MCP call: `{ result: { content: [{ type: "text", text }], structuredContent }, error }`; a failure has a non-null `error`.
+  const err = o["error"];
+  if (err !== undefined && err !== null && err !== "") return cut(`[error] ${typeof err === "string" ? err : (() => { try { return JSON.stringify(err); } catch { return String(err); } })()}`);
+  const inner = o["result"] !== null && typeof o["result"] === "object" ? (o["result"] as Record<string, unknown>) : o;
+  const text = textOf(inner["content"]);
+  if (text !== "") return cut(text);
+  for (const k of ["output", "stdout", "text"]) if (typeof inner[k] === "string" && inner[k] !== "") return cut(inner[k] as string);
+  const structured = inner["structuredContent"];
+  if (structured !== undefined && structured !== null) { try { return cut(JSON.stringify(structured)); } catch { return undefined; } }
   return undefined;
 }
 

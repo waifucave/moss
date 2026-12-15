@@ -143,12 +143,13 @@ function responsesReply(item: Record<string, unknown>, n: number): Response {
 }
 const messageItem = (n: number, text: string) => ({ type: "message", id: `msg_${n}`, role: "assistant", content: [{ type: "output_text", text }] });
 
-interface Fake { url: string; seen: ResponsesSeen[]; served: string[]; missing: string[]; stop(): void }
+interface Fake { url: string; seen: ResponsesSeen[]; served: string[]; missing: string[]; stop(): void; builtinReply(): string | undefined }
 
 function startResponses(task: Step[]): Fake {
   const seen: ResponsesSeen[] = [];
   const served: string[] = [];
   const missing: string[] = [];
+  let builtinReply: string | undefined;
   let n = 0;
   const server = Bun.serve({
     port: 0, hostname: "127.0.0.1",
@@ -161,6 +162,8 @@ function startResponses(task: Step[]): Fake {
       seen.push(s);
       n++;
       if (s.guardian) return responsesReply(messageItem(n, JSON.stringify({ risk_level: "low", user_authorization: "high", outcome: "allow", p_deny: 0, rationale: "stand-in review: allowed" })), n);
+      // What Codex answered to the built-in call: the output of the request that follows it (why it refused it, if it did).
+      if (task[s.outputs - 1]?.label === "built-in" && builtinReply === undefined) builtinReply = s.lastOutput;
       const step = task[s.outputs];
       if (step === undefined) { served.push("done"); return responsesReply(messageItem(n, "done"), n); }
       const found = step.ours ? ours(s.declared, step.tool) : builtin(s.declared, "exec_command");
@@ -172,7 +175,7 @@ function startResponses(task: Step[]): Fake {
       return responsesReply({ type: "function_call", id: `fc_${n}`, call_id: `call_${n}`, name: found.name, ...(found.namespace === undefined ? {} : { namespace: found.namespace }), arguments: JSON.stringify(step.args) }, n);
     },
   });
-  return { url: `http://127.0.0.1:${server.port}/v1`, seen, served, missing, stop: () => void server.stop(true) };
+  return { url: `http://127.0.0.1:${server.port}/v1`, seen, served, missing, stop: () => void server.stop(true), builtinReply: () => builtinReply };
 }
 
 /** Our group's tool as the request declares it: a plain `mcp__moss_…__tool`-style function, or inside the server's namespace. */
@@ -311,7 +314,7 @@ interface Facts {
 }
 
 /** The three things, and the instruction, checked on what the run left: every failed check is a line of `problems`. */
-function judge(f: { harness: string; studio: TestComputer; beta: TestComputer; calls: Call[]; served: string[]; missing: string[]; exec: boolean; requestTools: string[][]; instructionSeen: boolean; builtinsDeclared: string[]; ownMarkerLocal: boolean }): Facts {
+function judge(f: { harness: string; studio: TestComputer; beta: TestComputer; calls: Call[]; served: string[]; missing: string[]; exec: boolean; requestTools: string[][]; instructionSeen: boolean; builtinsDeclared: string[]; ownMarkerLocal: boolean; builtinReply?: string }): Facts {
   const problems: string[] = [...f.missing];
   const fileOn = (c: TestComputer, rel: string) => existsSync(join(c.home, rel));
   // (a) the file changes only on Beta's disk; this computer's copy is untouched
@@ -334,7 +337,7 @@ function judge(f: { harness: string; studio: TestComputer; beta: TestComputer; c
   }
   const own = f.calls.filter((c) => c.kind === "execute" && !/moss_|mcp[_.]/.test(c.title));
   const ownLocal = own.find((c) => /local-marker/.test(`${c.title} ${c.rawInput} ${c.output ?? ""}`)) ?? (own.length === 1 ? own[0] : undefined);
-  if (ownLocal === undefined) problems.push(`(b) the harness's own built-in call isn't among the recorded calls (execute calls: ${own.map((c) => JSON.stringify(c.title)).join(", ") || "none"})`);
+  if (ownLocal === undefined) problems.push(`(b) the harness's own built-in call isn't among the recorded calls (execute calls: ${own.map((c) => JSON.stringify(c.title)).join(", ") || "none"}; what the harness answered the stand-in's call: ${f.builtinReply === undefined ? "no further request came" : JSON.stringify(f.builtinReply.slice(0, 600))})`);
   else if (!(ownLocal.displayTitle ?? "").endsWith("ran on this computer")) problems.push(`(b) the built-in call isn't shown as ran on this computer (title ${JSON.stringify(ownLocal.title)}, displayTitle ${JSON.stringify(ownLocal.displayTitle)})`);
   // (c) its own tools stay present, and its own call works and stays here
   for (const t of f.builtinsDeclared) if (!f.requestTools.some((r) => r.includes(t))) problems.push(`(c) the harness's own ${t} is missing from its request`);
@@ -353,7 +356,7 @@ function keep(name: string, facts: unknown): void {
 }
 
 /** One run of the task through one harness. */
-async function task(h: { id: "codex" | "claude-code"; entry: string; env: (fakeUrl: string) => Record<string, string>; start: (task: Step[]) => Promise<{ url: string; stop(): Promise<void> | void; served: string[]; missing: string[]; tools(): string[][]; sees(needle: string): boolean; lastImage(): boolean; requestCount(): number }>; ownCall: (marker: string) => Record<string, unknown>; builtins: string[] }) {
+async function task(h: { id: "codex" | "claude-code"; entry: string; env: (fakeUrl: string) => Record<string, string>; start: (task: Step[]) => Promise<{ url: string; stop(): Promise<void> | void; served: string[]; missing: string[]; tools(): string[][]; sees(needle: string): boolean; lastImage(): boolean; requestCount(): number; builtinReply?(): string | undefined }>; ownCall: (marker: string) => Record<string, unknown>; builtins: string[] }) {
   const { studio, beta } = await computers();
   const exec = makeExec();
   const script = steps({ studio, beta, exec: exec !== undefined, ownCall: h.ownCall });
@@ -377,7 +380,7 @@ async function task(h: { id: "codex" | "claude-code"; entry: string; env: (fakeU
     const marker = join(studio.home, "proj", "local-marker");
     const facts = judge({
       harness: h.id, studio, beta, calls, served: model.served, missing: model.missing, exec: exec !== undefined, requestTools: model.tools(),
-      instructionSeen: model.sees(INSTRUCTION_MARK), builtinsDeclared: h.builtins, ownMarkerLocal: existsSync(marker),
+      instructionSeen: model.sees(INSTRUCTION_MARK), builtinsDeclared: h.builtins, ownMarkerLocal: existsSync(marker), ...(model.builtinReply?.() === undefined ? {} : { builtinReply: model.builtinReply() }),
     });
     // What the run says about itself, for a run that failed: how the delegation ended (the notice the bot got), the driver's own error
     // records, and the end of the session's transcript (the adapter's stderr and the ACP lines, the bridge's token redacted).
@@ -420,6 +423,7 @@ proof("Codex (codex-acp) through MOSS's real manager and bridge", () => {
           sees: (needle: string) => fake.seen.some((s) => s.body.includes(needle)),
           lastImage: () => fake.seen.some((s) => s.lastHasImage),
           requestCount: () => fake.seen.length,
+          builtinReply: () => fake.builtinReply(),
         };
       },
       ownCall: (marker) => ({ cmd: `echo local > '${marker}'`, yield_time_ms: 10_000 }),

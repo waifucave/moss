@@ -684,6 +684,12 @@ describe("a tool's rawOutput, read only when its content held no text (rawOutput
     expect(rawOutputText("plain")).toBe("plain");
     expect(rawOutputText({ content: [{ type: "text", text: "a" }, { type: "image" }, { type: "text", text: "b" }] })).toBe("ab");
     expect(rawOutputText({ stdout: "out" })).toBe("out");
+    // codex-acp's completed MCP call, as it sends it: the text under `result.content`, an image block beside it, `error` null.
+    expect(rawOutputText({ result: { content: [{ type: "text", text: "Wall time: 0.02 seconds\nProcess exited with code 0\nOutput:\ngot:hello\nBeta\n" }], structuredContent: null, _meta: null }, error: null })).toBe("Wall time: 0.02 seconds\nProcess exited with code 0\nOutput:\ngot:hello\nBeta\n");
+    expect(rawOutputText({ result: { content: [{ type: "image", data: "AAAA", mimeType: "image/png" }, { type: "text", text: "pic" }] }, error: null })).toBe("pic");
+    // A failure: a non-null `error` is the output, marked.
+    expect(rawOutputText({ result: null, error: "the tool refused" })).toBe("[error] the tool refused");
+    expect(rawOutputText({ error: { message: "bad" } })).toBe('[error] {"message":"bad"}');
     expect(rawOutputText({ structuredContent: { n: 1 } })).toBe('{"n":1}');
     expect([rawOutputText(""), rawOutputText(undefined), rawOutputText(5), rawOutputText({}), rawOutputText({ content: [] })]).toEqual([undefined, undefined, undefined, undefined, undefined]);
     expect(rawOutputText("x".repeat(AGENT_TOOL_OUTPUT_MAX + 5))!.length).toBe(AGENT_TOOL_OUTPUT_MAX);
