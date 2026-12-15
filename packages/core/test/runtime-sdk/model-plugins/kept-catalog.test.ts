@@ -15,7 +15,7 @@ import { MemorySecretStore } from "../../../src/contracts/fakes/secret-store";
 import type { HostModule } from "../../../src/contracts/sdk-types";
 import { modelPluginApiHandlers, secretStoreCredentials } from "../../../src/runtime-sdk/model-plugins/plugin-api";
 import { serveApiHandlers } from "./api-handlers-host";
-import { envelopeMac, fileRegistryStore } from "../../../src/registry/state";
+import { envelopeMac, fileRegistryStore, registryWritesSettled } from "../../../src/registry/state";
 import { BUNDLED_CHILDREN_DIR, modelPluginId } from "../../../src/runtime-sdk/model-plugins/bundled";
 import { KEPT_CATALOG_FILE, KEPT_CATALOG_TAG, readKeptCatalog } from "../../../src/runtime-sdk/model-plugins/kept-catalog";
 import { ModelPlugins, type ModelPluginsSnapshot } from "../../../src/runtime-sdk/model-plugins/service";
@@ -282,6 +282,8 @@ describe("a kept record that fails its check is never trusted: the build runs in
     const tampered: string[] = [];
     const store = fileRegistryStore(stateDir, { macKey: KEY, onTampered: (f) => tampered.push(f) });
     store.save({ v: 1, order: ["acme-models"], plugins: { "acme-models": { enabled: true } }, dev: [] });
+    // The registry's records are written off the main thread: read from disk once the write has landed.
+    await registryWritesSettled();
     const stateText = readFileSync(join(stateDir, "installed.json"), "utf8");
     const keptText = readFileSync(keptPath(home), "utf8");
     // The state file, signed with the same key, put where the kept build goes.

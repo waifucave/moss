@@ -11,7 +11,7 @@ import { FakeApprovalBroker } from "../../../contracts/fakes/approval-broker";
 import { FakeClock } from "../../../contracts/fakes/clock";
 import { pluginRegistryMethods } from "../../../plugin-host/registry-methods";
 import { openPluginRegistry } from "../../open";
-import { fileRegistryStore, memoryRegistryStore } from "../../state";
+import { fileRegistryStore, memoryRegistryStore, registryWritesSettled } from "../../state";
 import { pinnedFetch } from "../../../plugin-host/pinned-fetch";
 import { httpsFetch, IndexClient, type IndexFetch } from "../client";
 
@@ -145,7 +145,7 @@ describe("the index client", () => {
     expect(store.loadIndexes!().added.map((a) => a.url)).toEqual([url]);
   });
 
-  test("the records are MAC'd: an indexes.json edited outside MOSS reads as empty; one an earlier build wrote reads, its signing records dropped", () => {
+  test("the records are MAC'd: an indexes.json edited outside MOSS reads as empty; one an earlier build wrote reads, its signing records dropped", async () => {
     const dir = temp("moss-idx-state-");
     const macKey = new Uint8Array(32).fill(3);
     let counters: Record<string, number> = {};
@@ -153,6 +153,8 @@ describe("the index client", () => {
     s1.saveIndexes!({ v: 1, added: [{ url: "https://a.test/i.json", addedAt: 1 }], pinned: ["luna"], ...({ accepted: { "index:https://a.test/i.json": { seq: 7 } }, overrides: { luna: H("a") } } as object) });
     expect(fileRegistryStore(dir, { macKey, counters }).loadIndexes!()).toEqual({ v: 1, added: [{ url: "https://a.test/i.json", addedAt: 1 }], pinned: ["luna"] });
     const path = join(dir, "indexes.json");
+    // Changed by hand on disk, once the store's write has landed.
+    await registryWritesSettled();
     writeFileSync(path, readFileSync(path, "utf8").replace("luna", "nova"));
     const tampered: string[] = [];
     expect(fileRegistryStore(dir, { macKey, counters, onTampered: (f) => tampered.push(f) }).loadIndexes!()).toEqual({ v: 1, added: [] });

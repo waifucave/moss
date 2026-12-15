@@ -1,0 +1,103 @@
+// The registry's records are written off the main thread (state.ts `queueWrite`): one queue per file, in call order, read
+// from the queued text until it lands, and on disk the same tmp-then-rename as before.
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileRegistryStore, registryWritesSettled, type RecordIo } from "../state";
+
+const dirs: string[] = [];
+const temp = () => { const d = mkdtempSync(join(tmpdir(), "moss-record-writes-")); dirs.push(d); return d; };
+afterAll(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
+
+const state = (order: string[]) => ({ v: 1 as const, order, plugins: {}, dev: [] });
+const bodyOf = (text: string) => (JSON.parse(JSON.parse(text).body) as { order: string[] }).order;
+
+/** node:fs/promises, recording each rename's text, the first write held `holdMs`. */
+function recordingIo(holdMs: number) {
+  const landed: string[][] = [];
+  let first = true;
+  const io: RecordIo = {
+    mkdir: (d) => mkdir(d, { recursive: true }),
+    writeFile: async (f, text) => {
+      if (first) { first = false; await Bun.sleep(holdMs); }
+      await writeFile(f, text, { mode: 0o600 });
+    },
+    rename: async (from, to) => {
+      landed.push(bodyOf(readFileSync(from, "utf8")));
+      await rename(from, to);
+    },
+    remove: (f) => rm(f, { force: true }),
+  };
+  return { io, landed };
+}
+
+describe("the registry's record writes", () => {
+  test("quick saves of one file land in call order: the newest supersedes one still waiting, never lands before an older one, and is read at once", async () => {
+    const dir = temp();
+    const { io, landed } = recordingIo(50);
+    const store = fileRegistryStore(dir, { io });
+    store.save(state(["a"]));
+    store.save(state(["a", "b"]));
+    store.save(state(["a", "b", "c"]));
+    // Read right after the saves, before any has landed: the newest.
+    expect(store.load().order).toEqual(["a", "b", "c"]);
+    expect(existsSync(join(dir, "installed.json"))).toBe(false);
+    await registryWritesSettled();
+    // The first was being written; the second waited and was superseded by the third, which landed after it.
+    expect(landed).toEqual([["a"], ["a", "b", "c"]]);
+    expect(bodyOf(readFileSync(join(dir, "installed.json"), "utf8"))).toEqual(["a", "b", "c"]);
+    // No tmp file is left beside it.
+    expect(readdirSync(dir).filter((f) => f.includes(".tmp-"))).toEqual([]);
+  });
+
+  test("a removal is queued behind the file's write, and read as gone at once", async () => {
+    const dir = temp();
+    const { io } = recordingIo(30);
+    const store = fileRegistryStore(dir, { io });
+    const snap = { okHash: "x", files: [], plugins: {}, cards: "", codePaths: [] };
+    store.saveOk("tarot", snap);
+    store.saveOk("tarot", undefined);
+    expect(store.loadOk("tarot")).toBeUndefined();
+    await registryWritesSettled();
+    expect(existsSync(join(dir, "oks", "tarot.json"))).toBe(false);
+    store.saveOk("tarot", snap);
+    await registryWritesSettled();
+    expect(store.loadOk("tarot")?.okHash).toBe("x");
+  });
+
+  test("a write's counter is told only once its file is on disk", async () => {
+    const dir = temp();
+    const told: Record<string, number>[] = [];
+    const store = fileRegistryStore(dir, { macKey: new Uint8Array(32).fill(5), onCounters: (c) => told.push(c), io: recordingIo(30).io });
+    store.save(state(["a"]));
+    expect(told).toEqual([]);
+    await registryWritesSettled();
+    expect(told).toEqual([{ "installed.json": 1 }]);
+    expect(existsSync(join(dir, "installed.json"))).toBe(true);
+  });
+
+  test("an engine killed between the tmp write and the rename leaves the old file whole, and a start reads it", async () => {
+    const dir = temp();
+    const store = fileRegistryStore(dir);
+    store.save(state(["old"]));
+    await registryWritesSettled();
+    const before = readFileSync(join(dir, "installed.json"), "utf8");
+    // A process of its own writes the next record and is killed (SIGKILL) where it would rename the tmp over the file.
+    const script = join(temp(), "kill.ts");
+    writeFileSync(script, [
+      `import { mkdir, writeFile } from "node:fs/promises";`,
+      `import { fileRegistryStore } from ${JSON.stringify(join(import.meta.dir, "..", "state.ts"))};`,
+      `const io = { mkdir: (d: string) => mkdir(d, { recursive: true }), writeFile: (f: string, t: string) => writeFile(f, t), rename: async () => { process.kill(process.pid, "SIGKILL"); await new Promise(() => {}); }, remove: async () => {} };`,
+      `fileRegistryStore(${JSON.stringify(dir)}, { io }).save({ v: 1, order: ["new"], plugins: {}, dev: [] });`,
+    ].join("\n"));
+    const r = Bun.spawnSync([process.execPath, script], { env: { PATH: process.env.PATH ?? "", HOME: dir }, stdout: "pipe", stderr: "pipe" });
+    // Killed, not ended: SIGKILL where there are signals, a forced end on Windows.
+    expect(process.platform === "win32" ? r.exitCode !== 0 : r.signalCode === "SIGKILL").toBe(true);
+    // The tmp was written, the rename never happened: the old file is whole, and a fresh start reads it.
+    expect(readdirSync(dir).some((f) => f.startsWith("installed.json.tmp-"))).toBe(true);
+    expect(readFileSync(join(dir, "installed.json"), "utf8")).toBe(before);
+    expect(fileRegistryStore(dir).load().order).toEqual(["old"]);
+  });
+});
