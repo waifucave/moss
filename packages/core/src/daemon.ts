@@ -4762,6 +4762,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     });
     notifyService = notify;
     // What the plugin processes left in their temp folders before this start is cleared first, before any process starts.
+    // The engine is stopping (the registry's open took the time): no plugin process is started, nothing is cleared.
+    if (partsStopping) return opened.registry;
     clearPluginTemp(mossHome, (line) => console.error(line));
     pluginHost = await (opts.pluginHost ?? ((registry) => startPluginHost({
       home: mossHome, computer: hostComputer, registry, secrets: contractSecrets,

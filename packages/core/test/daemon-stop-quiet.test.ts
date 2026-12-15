@@ -32,7 +32,10 @@ describe.skipIf(process.platform === "win32")("a stopped engine's home", () => {
         writeFileSync(join(home, "settings.json"), JSON.stringify({ titles: { enabled: false } }));
         const daemon = await startDaemon({ home, secrets: new FileSecretStore(join(home, "test-secrets")), agentProvider: null });
         if (afterStartMs > 0) await Bun.sleep(afterStartMs);
+        const t0 = performance.now();
         await daemon.stop();
+        // The stop does not sit out the bound a start under way is given: the plugin side's start ends with it.
+        expect(performance.now() - t0).toBeLessThan(4_500);
         const settled = treeOf(home);
         await Bun.sleep(1_500);
         const later = treeOf(home);
