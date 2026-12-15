@@ -1465,7 +1465,7 @@ export function winFencedSpawner(o: {
   // The root starts as the engine's own profile (it runs as the person: USERPROFILE) and is corrected by srt-win's own answer when that differs.
   let profileRoot: string | null = deps.profileDir ?? (process.platform === "win32" ? process.env.USERPROFILE ?? null : null);
   const insideProfile = (p: string): boolean => profileRoot === null || insideFolded(p, profileRoot);
-  const profileExcludes = (): string[] => uniq([...profileExcludeCandidates(fence), ...(homeReadDenies.get(grantKey) ?? [])]).filter((p) => (deps.pathExists ?? existsSync)(p)).filter(insideProfile).slice(0, 400);
+  const profileExcludes = (): string[] => blocking("win fence: profile excludes look", () => uniq([...profileExcludeCandidates(fence), ...(homeReadDenies.get(grantKey) ?? [])]).filter((p) => (deps.pathExists ?? existsSync)(p)).filter(insideProfile).slice(0, 400));
   const runProfileGrant = async (ex: readonly string[]): Promise<{ code: number; stdout: string; stderr: string }> => {
     const ask = (list: readonly string[]) => deps.exec([deps.launcher, "profile", "grant", "--quiet", "--json", ...list.filter(insideProfile).flatMap((p) => ["--exclude", p])], { timeoutMs: 1_800_000 });
     const r = await ask(ex);
@@ -2266,7 +2266,7 @@ export function winFencedSpawner(o: {
       if (r.signal?.aborted) return { kind: "refused", reason: "cancelled before it started" };
       if (r.network === true) return runAsPerson(r);
       point("win fence: command start");
-      const got = install();
+      const got = blocking("win fence: install look", () => install());
       if ("why" in got) return refuse(got.why);
       const com = await (deps.comProblem ?? comBlockProblem)();
       if (com !== null) return refuse(com);

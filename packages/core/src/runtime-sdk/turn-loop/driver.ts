@@ -1149,7 +1149,9 @@ export class BotSessionDriver implements SessionDriver {
         this.#remoteCalls.delete(opts.toolUseID!);
         return { behavior: "deny", message: "This call names another computer's path and wasn't run there; try it again." };
       }
+      point("bot driver: permission check asked");
       const r = await inner(name, input, opts);
+      point("bot driver: permission check answered");
       // A call refused at or under the scratch folder's held `home/`: the refusal says why, once per session.
       if (r !== null && r.behavior === "deny" && this.#homeHeldOnce(name, input)) return { ...r, message: `${r.message}\n${HOME_HELD_LINE}` };
       if (r === null || r.behavior !== "allow") return r;

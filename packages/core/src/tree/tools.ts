@@ -28,6 +28,7 @@ import { runKey, type ToolExecutor } from "./service";
 import { withAnswer, type AnswerAsker } from "./judge";
 import type { TurnOrigin } from "@waifucave/moss-protocol";
 import type { CoreTree, TreeDirectory } from "./tree";
+import { blocking } from "../loop-watch";
 
 /** The tools this layer runs on tree paths. */
 export const TREE_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "Bash"] as const;
@@ -547,7 +548,7 @@ export class TreeTools {
       if (ctx.here === undefined || local === undefined) return fail(`${verb}: this computer can't judge a read here for this call`);
       const leaving: string[] = [];
       for (const f of fromHere) {
-        const under = pathsUnder(local.holder.realPathOf(f, as));
+        const under = blocking("tree transfer: source walk", () => pathsUnder(local.holder.realPathOf(f, as)));
         if (under === undefined) return fail(`${verb}: ${f} holds more than ${TRANSFER_WALK_MAX} entries; move or copy its folders one by one`);
         // A FIFO, a socket or a device: never opened (opening a FIFO blocks), never judged as a file; the transfer's own
         // walk refuses it too.
@@ -574,12 +575,12 @@ export class TreeTools {
         const real = local.holder.realPathOf(end, as);
         // Through any link on the way, as the holder's read would follow it (a path not there yet: its nearest folder
         // that is, with the rest joined on).
-        const resolved = realNearest(real);
+        const resolved = blocking("tree transfer: real paths", () => realNearest(real));
         const os = local.holder.os;
-        const inside = places.find((p) => pathWithin(real, p, os) || pathWithin(resolved, p, os) || pathWithin(resolved, realOr(p), os));
+        const inside = blocking("tree transfer: secret places look", () => places.find((p) => pathWithin(real, p, os) || pathWithin(resolved, p, os) || pathWithin(resolved, realOr(p), os)));
         if (inside !== undefined) return fail(`${verb}: ${end} is in a place no bot reads or changes on this computer (${inside})`);
         // A source folder that holds one (`cp -r home/<This> …`) would carry it away whole.
-        const holds = end !== d.to ? places.find((p) => existsSync(p) && (pathWithin(p, real, os) || pathWithin(realOr(p), resolved, os))) : undefined;
+        const holds = end !== d.to ? blocking("tree transfer: secret places look", () => places.find((p) => existsSync(p) && (pathWithin(p, real, os) || pathWithin(realOr(p), resolved, os)))) : undefined;
         if (holds !== undefined) return fail(`${verb}: ${end} holds a place no bot reads on this computer (${holds}); copy the folders inside it you need instead`);
       }
     }

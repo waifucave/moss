@@ -228,7 +228,12 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
         ].join("; ");
         say(`[loop] the event loop was blocked ${seconds(late)}; this process used ${seconds(Math.max(0, total - lastCpu))} of CPU in the time; ${named}`);
         // A second or more the named steps don't account for: where the code was, by the points passed.
-        const namedMs = within.filter((s) => !s.async).reduce((n, s) => n + (Math.min(s.to, at) - Math.max(s.from, lastAt)), 0);
+        // The union of the named steps' time in the gap (a step nested in another counts once).
+        let namedMs = 0, reach = lastAt;
+        for (const s of within.filter((x) => !x.async).sort((a, b) => a.from - b.from)) {
+          const from = Math.max(s.from, reach), to = Math.min(s.to, at);
+          if (to > from) { namedMs += to - from; reach = to; }
+        }
         if (late - namedMs >= SAY_MS) {
           const line = pointsLine(lastAt, at);
           if (line !== undefined) say(line);

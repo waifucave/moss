@@ -63,6 +63,7 @@ import { peerReadRefusal, peerWriteRefusal } from "../fence/peer-floor";
 import { personReadDeniedMoving, personReadDenied, type PersonReadRules, type RuleIdentMemo } from "../fence/person-reads";
 import { mountTrace, mountTraceOn } from "../mount/trace";
 import { botFolders } from "../fence/layout";
+import { blocking } from "../loop-watch";
 
 /** How long a peer's allowed fence verdict for one file is reused by its next writes or reads to that same file (ms, from
  *  the verdict the fence itself gave), and the most such verdicts kept. */
@@ -330,6 +331,10 @@ export function diskError(err: unknown, what: string): ContractError {
 /** A path's real path, when it exists (`exact`); otherwise its nearest existing folder's real path with the rest
  *  joined on, which is what it will be once made. */
 function realOrNearest(path: string): { real: string; exact: boolean } {
+  return blocking("tree holder: real path", () => realOrNearestNow(path));
+}
+
+function realOrNearestNow(path: string): { real: string; exact: boolean } {
   const rest: string[] = [];
   for (let p = path; ; ) {
     try {
@@ -1998,7 +2003,7 @@ export class LocalHolder implements Holder {
     const home = realOrNearest(this.#o.mossHome ?? join(this.#o.home, MOSS_HOME_NAME)).real;
     const folder = peerFilesDir(home, device);
     try {
-      if (foldPath(realpathSync.native(folder), this.os) !== foldPath(folder, this.os)) return undefined;
+      if (foldPath(blocking("tree holder: peer files real path", () => realpathSync.native(folder)), this.os) !== foldPath(folder, this.os)) return undefined;
     } catch {
       return undefined;
     }
