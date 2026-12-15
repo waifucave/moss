@@ -69,8 +69,8 @@ describe("a title is one line of plain text", () => {
     expect(await made("Fix\tthe    login")).toBe("Fix the login");
   });
 
-  test("a 500-character answer is cut at 60; a multi-line answer keeps its first line; nothing left is no title", async () => {
-    expect((await made("a".repeat(500)))!.length).toBe(60);
+  test("a 500-character answer is cut at 32 (ENGINE_TITLE_MAX); a multi-line answer keeps its first line; nothing left is no title", async () => {
+    expect((await made("a".repeat(500)))!.length).toBe(32);
     expect(await made("\n\n  Fix the login loop\nIt loops because…\n")).toBe("Fix the login loop");
     expect(await made("Fix the second line")).toBe("Fix");
     expect(await made("\u001b‮​")).toBeUndefined();
