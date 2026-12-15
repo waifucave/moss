@@ -501,6 +501,12 @@ export function ConversationView(props: ConversationViewProps) {
       units.forEach((u, i) => {
         if (fits.has(i)) u.setAttribute("data-fits", "");
         else u.removeAttribute("data-fits");
+        // Its floor: its natural height with the words cut down to two lines.
+        const body = u.querySelector<HTMLElement>(".cl-conv-approval__body");
+        if (!body) return;
+        const bs = getComputedStyle(body);
+        const line = Number.parseFloat(bs.lineHeight) || (Number.parseFloat(bs.fontSize) || 14) * 1.38;
+        u.style.minHeight = `${Math.ceil(natural[i]! - Math.max(0, body.scrollHeight - 2 * line))}px`;
       });
     };
     share();

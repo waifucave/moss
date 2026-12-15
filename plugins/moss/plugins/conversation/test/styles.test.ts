@@ -157,6 +157,9 @@ describe("the window's title bar over the view", () => {
     expect(decl(".cl-conv__stack > .cl-conv__unit", "flex")).toBe("0 1 auto");
     // A card that fits its equal share keeps its height (marked data-fits by the view), the longer ones give up room; a words box is never under two lines.
     expect(decl(".cl-conv__stack > .cl-conv__unit[data-fits]", "flex-shrink")).toBe("0");
+    // A column's smallest height is its whole height, so the chain may shrink and the view sets each unit's floor (its title row, two lines of words, its buttons).
+    expect(decl(".cl-conv__stack > .cl-conv__unit", "min-height")).toBe("0");
+    expect(decl(".cl-conv-approval__card", "min-height")).toBe("0");
     expect(decl(".cl-conv-approval__card", "box-sizing")).toBe("border-box");
     expect(decl(".cl-conv-approval__body", "min-height")).toBe("2lh");
     // Only then does the stack scroll as a whole, each card with its own buttons.

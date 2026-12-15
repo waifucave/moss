@@ -111,6 +111,9 @@
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
+  /* A column's smallest height is its whole height, so each card says its own floor (its title row, two lines of words and its buttons: the view
+     sets `min-height` on the unit); past the floors the stack scrolls as a whole. */
+  min-height: 0;
 }
 
 .cl-conv__stack > .cl-conv__unit[data-fits] {
@@ -128,11 +131,13 @@
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
+  min-height: 0;
 }
 
 .cl-conv-approval__card {
   box-sizing: border-box;
   flex: 1 1 auto;
+  min-height: 0;
 }
 
 /* A card that has to give up room keeps its title row and its buttons and its border and corners whole: only its words scroll, in their
