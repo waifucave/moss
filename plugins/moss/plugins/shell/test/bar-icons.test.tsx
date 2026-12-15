@@ -36,7 +36,11 @@ describe("a bundled plugin's bar button", () => {
   test("the bar draws each plugin's own picture, and no button falls back to the stock glyph", () => {
     const own: OwnPanel[] = panels.map((p) => ({ id: `${p.pluginId}#${p.key}`, title: p.title, pluginId: p.pluginId, pluginName: p.pluginName, ...(panelIconUrl(p.pluginId, p.icon) !== undefined ? { icon: panelIconUrl(p.pluginId, p.icon)! } : {}) }));
     setOwnRoom(1000 * 32);
+    // The test DOM errors every image; the page's pictures load, so the probe gets one that does.
+    const RealImage = globalThis.Image;
+    globalThis.Image = class { onerror: (() => void) | null = null; set src(_v: string) { /* loads */ } } as unknown as typeof Image;
     const { container } = render(<OwnPanelToggles own={own} open={[]} onToggle={() => undefined} />);
+    globalThis.Image = RealImage;
     const buttons = [...container.querySelectorAll<HTMLElement>(".cl-panel-toggles--own > button.cl-panel-toggle, .cl-panel-toggles--own > .cl-panel-toggles__menu-wrap > button.cl-panel-toggle")];
     expect(buttons.length).toBe(new Set(panels.map((p) => p.pluginId)).size);
     for (const b of buttons) {

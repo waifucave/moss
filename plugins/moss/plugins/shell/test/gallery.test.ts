@@ -46,7 +46,11 @@ async function until(check: () => boolean, ms = 10_000) {
   }
 }
 
+// The test DOM refuses to load any image (every `Image` errors), which the bar's picture probe reads as a file that is gone: a picture
+// that loads is what the page does in a browser, so the probe is given one here.
+const RealImage = globalThis.Image;
 beforeAll(async () => {
+  globalThis.Image = class { onerror: (() => void) | null = null; onload: (() => void) | null = null; set src(_v: string) { /* loads */ } } as unknown as typeof Image;
   await buildGallery(outdir, { production: false });
   root = document.createElement("div");
   root.id = "root";
@@ -71,6 +75,7 @@ beforeAll(async () => {
 // Every test file shares one document: take the gallery out of it, so no other file finds it.
 afterAll(async () => {
   Date.now = realNow;
+  globalThis.Image = RealImage;
   // Unmount the gallery's React tree (its effects, among them the document's Escape listener of every dialog story, are removed with it), then let
   // React run the cleanups it schedules; removing the node alone leaves them live for the next file (window.test.tsx's Escape test saw one).
   (globalThis as { __galleryUnmount?: () => void }).__galleryUnmount?.();
