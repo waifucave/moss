@@ -1,0 +1,69 @@
+name: Spike · Codex measure
+
+# CODEX-MEASURE: Codex started the way MOSS starts it (codex-acp driving `codex app-server`, CODEX_CONFIG, a stdio MCP
+# server at session/new) against a scripted Responses stand-in on loopback. (A) where a fed tool group sits, top level or
+# nested in Codex's exec; (B) which of Codex's own tools follow CODEX_EXEC_SERVER_URL. Measurement only: gates nothing,
+# no real credential, nothing beyond the runner. Dispatch by hand on lane/codex-measure:
+#   gh workflow run spike-codex-measure.yml --ref lane/codex-measure [-f codex_version=<x.y.z>]
+# The results are in each job's summary and in the `codex-measure-<os>` artifact (summary-*.json, trace-*.txt).
+on:
+  workflow_dispatch:
+    inputs:
+      codex_version:
+        description: "@openai/codex version (the one MOSS's users have installed; their own `codex` is what codex-acp drives)"
+        default: latest
+      acp_version:
+        description: "@agentclientprotocol/codex-acp version (MOSS pins 2.6.0)"
+        default: 2.6.0
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    if: github.ref == 'refs/heads/lane/codex-measure'
+    name: codex measure · ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    continue-on-error: ${{ matrix.os == 'windows-2025' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5 (Node 24)
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Stand-ins' unit tests
+        run: bun test spikes/codex-measure/measure.test.ts
+      - name: Install Codex and its adapter into a folder of their own
+        run: |
+          mkdir -p "$RUNNER_TEMP/codex"
+          cd "$RUNNER_TEMP/codex"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund "@openai/codex@${{ inputs.codex_version }}" "@agentclientprotocol/codex-acp@${{ inputs.acp_version }}"
+          ls node_modules/.bin | head -20
+          ./node_modules/.bin/codex --version
+      - name: Measure
+        env:
+          OUT: ${{ runner.temp }}/codex-measure-results
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then export CODEX_PATH="$RUNNER_TEMP/codex/node_modules/.bin/codex.cmd"; else export CODEX_PATH="$RUNNER_TEMP/codex/node_modules/.bin/codex"; fi
+          export ACP_ENTRY="$RUNNER_TEMP/codex/node_modules/@agentclientprotocol/codex-acp/dist/index.js"
+          ls -la "$ACP_ENTRY"
+          bun spikes/codex-measure/run.ts
+      - name: Results
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6 (Node 24)
+        with:
+          name: codex-measure-${{ matrix.os }}
+          path: ${{ runner.temp }}/codex-measure-results
+          retention-days: 14
+          if-no-files-found: warn

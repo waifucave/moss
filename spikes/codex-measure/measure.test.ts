@@ -1,0 +1,137 @@
+import { describe, expect, test } from "bun:test";
+import { startFakeResponses, capture, declaredOf, replyBody } from "./fake-responses";
+import { attribute, placementOf, rerouteScript, verdictOf, stepsOf, type Served } from "./measure";
+import { startExecStandIn } from "./exec-stand-in";
+import { answer, TOOLS } from "./mcp-stand-in";
+import { AcpClient } from "./acp-client";
+
+const post = (url: string, body: unknown) => fetch(`${url}/responses`, { method: "POST", body: JSON.stringify(body) }).then((r) => r.text());
+
+describe("the Responses stand-in", () => {
+  test("records declared tools (functions and groups), answers a scripted call as server-sent events", async () => {
+    const fake = startFakeResponses((req) => req.outputs === 0 ? { kind: "call", call: { type: "function_call", name: "exec_command", arguments: "{}", label: "x" } } : { kind: "text", text: "done" });
+    const tools = [{ type: "function", name: "exec_command" }, { type: "namespace", name: "mcp__moss_m1__", tools: [{ name: "Bash" }, { name: "Agent" }] }, { type: "custom", name: "exec", description: "tools.mcp__moss_m1__Bash(...)" }];
+    const first = await post(fake.url, { model: "m", tools, input: [{ type: "message" }] });
+    expect(first).toContain("event: response.output_item.done");
+    expect(first).toContain('"type":"function_call"');
+    expect(first).toContain("response.completed");
+    const second = await post(fake.url, { model: "m", tools, input: [{ type: "function_call_output", call_id: "call_1", output: "hi" }] });
+    expect(second).toContain('"output_text"');
+    expect(fake.requests.map((r) => r.outputs)).toEqual([0, 1]);
+    expect(fake.requests[1]!.lastOutput).toBe("hi");
+    expect(fake.requests[0]!.tools.map((t) => t.name)).toEqual(["exec_command", "mcp__moss_m1__", "exec"]);
+    expect((await fetch(`${fake.url}/models`)).status).toBe(404);
+    expect(fake.other).toEqual(["GET /v1/models"]);
+    fake.stop();
+  });
+
+  test("a namespace's inner names are kept; a non-array is no tools", () => {
+    expect(declaredOf([{ type: "namespace", name: "g", tools: [{ name: "a" }] }])[0]!.tools).toEqual(["a"]);
+    expect(declaredOf(undefined)).toEqual([]);
+    expect(capture("/v1/responses", { input: [] }).outputs).toBe(0);
+    expect(replyBody({ kind: "text", text: "t" }, 1)).toContain("response.created");
+  });
+});
+
+describe("placement and verdict", () => {
+  test("top level, nested only, both, absent", () => {
+    const top = placementOf(declaredOf([{ type: "namespace", name: "mcp__moss_m1__", tools: [{ name: "Bash" }] }, { type: "custom", name: "exec", description: "plain" }]), "moss_m1");
+    expect(verdictOf(top)).toBe("top-level");
+    const nested = placementOf(declaredOf([{ type: "custom", name: "exec", description: "declare const tools: { mcp__moss_m1__Bash(): void }" }]), "moss_m1");
+    expect(verdictOf(nested)).toBe("nested-only");
+    expect(nested.execMention).toContain("moss_m1");
+    const both = placementOf(declaredOf([{ type: "function", name: "mcp__moss_m1__Bash" }, { type: "custom", name: "exec", description: "mcp__moss_m1__Bash" }]), "moss_m1");
+    expect(verdictOf(both)).toBe("both");
+    expect(verdictOf(placementOf([], "moss_m1"))).toBe("absent");
+  });
+});
+
+describe("the scripted calls and their attribution", () => {
+  test("a step whose tool isn't declared is left out; the script ends in text", () => {
+    const served: Served[] = [];
+    const script = rerouteScript("/w", "/", served);
+    const tools = declaredOf([{ type: "function", name: "exec_command" }, { type: "custom", name: "apply_patch" }]);
+    const r0 = script({ at: 1, path: "", tools, outputs: 0 });
+    const r1 = script({ at: 2, path: "", tools, outputs: 1 });
+    const r2 = script({ at: 3, path: "", tools, outputs: 2 });
+    const r3 = script({ at: 4, path: "", tools, outputs: 3 });
+    expect([r0, r1, r2].map((r) => (r.kind === "call" ? r.call.name : "text"))).toEqual(["exec_command", "exec_command", "apply_patch"]);
+    expect(r3.kind).toBe("text");
+    expect(served.map((s) => s.label)).toEqual(["exec_command", "exec_command (long)", "apply_patch"]);
+    const patch = r2.kind === "call" && r2.call.type === "custom_tool_call" ? r2.call.input : "";
+    expect(patch).toContain("*** Add File: patched.txt");
+  });
+
+  test("write_stdin takes the session id the long command answered with", () => {
+    const script = rerouteScript("/w", "/", []);
+    const tools = declaredOf([{ type: "function", name: "exec_command" }, { type: "function", name: "write_stdin" }]);
+    const r = script({ at: 1, path: "", tools, outputs: 2, lastOutput: '{"session_id": 4242, "output": ""}' });
+    expect(r.kind === "call" ? r.call : undefined).toMatchObject({ name: "write_stdin" });
+    expect(r.kind === "call" && r.call.type === "function_call" ? JSON.parse(r.call.arguments).session_id : 0).toBe(4242);
+    expect(stepsOf("C:\\w", "\\")[0]!.call(declaredOf([{ type: "function", name: "exec_command" }])[0]!, { at: 0, path: "", tools: [], outputs: 0 })).toMatchObject({ name: "exec_command" });
+  });
+
+  test("each step takes the exec-server methods between its call and the next", () => {
+    const log = [
+      { at: 10, dir: "c2s" as const, method: "process/start" },
+      { at: 11, dir: "s2c" as const, method: undefined },
+      { at: 25, dir: "c2s" as const, method: "fs/readFile" },
+    ];
+    const r = attribute([{ label: "a", at: 5 }, { label: "b", at: 20 }, { label: "c", at: 30 }], log, 40, ["ok"]);
+    expect(r.map((x) => x.execServerMethods)).toEqual([["process/start"], ["fs/readFile"], []]);
+    expect(r[0]!.answer).toBe("ok");
+  });
+});
+
+describe("the exec-server stand-in", () => {
+  const talk = (url: string, msgs: unknown[], wait = 200) => new Promise<string[]>((resolve) => {
+    const got: string[] = [];
+    const ws = new WebSocket(url);
+    ws.onopen = () => { for (const m of msgs) ws.send(JSON.stringify(m)); setTimeout(() => { ws.close(); resolve(got); }, wait); };
+    ws.onmessage = (e) => got.push(String(e.data));
+  });
+
+  test("deny: answers initialize far enough, refuses the rest, logs every method", async () => {
+    const s = startExecStandIn({ mode: "deny", cwd: process.cwd() });
+    const got = await talk(s.url, [{ jsonrpc: "2.0", id: 1, method: "initialize", params: { clientName: "t" } }, { jsonrpc: "2.0", method: "initialized", params: {} }, { jsonrpc: "2.0", id: 2, method: "process/start", params: { argv: ["bash", "-lc", "echo hi"] } }, { jsonrpc: "2.0", id: 3, method: "fs/readFile", params: {} }]);
+    expect(JSON.parse(got[0]!).result.sessionId).toBeTruthy();
+    expect(JSON.parse(got[1]!).error.code).toBe(-32601);
+    expect(s.log.filter((e) => e.dir === "c2s").map((e) => e.method)).toEqual(["initialize", "initialized", "process/start", "fs/readFile"]);
+    expect(s.log.find((e) => e.method === "process/start")?.note).toBe("echo hi");
+    expect(s.connections).toBe(1);
+    s.stop();
+  });
+
+  test("forward: relays both ways verbatim and logs what passes", async () => {
+    const up = Bun.serve<undefined>({ port: 0, hostname: "127.0.0.1", fetch: (req, srv) => (srv.upgrade(req) ? undefined : new Response("no")), websocket: { message(ws, m) { const q = JSON.parse(String(m)); ws.send(JSON.stringify({ jsonrpc: "2.0", id: q.id, result: { echoed: q.method } })); } } });
+    const s = startExecStandIn({ mode: "forward", upstream: `ws://127.0.0.1:${up.port}`, cwd: process.cwd() });
+    const got = await talk(s.url, [{ jsonrpc: "2.0", id: 7, method: "fs/readFile", params: {} }], 400);
+    expect(JSON.parse(got[0]!).result.echoed).toBe("fs/readFile");
+    expect(s.log.map((e) => `${e.dir}:${e.method ?? "reply"}`)).toEqual(["c2s:fs/readFile", "s2c:reply"]);
+    s.stop();
+    void up.stop(true);
+  });
+});
+
+describe("the MCP stand-in and the ACP client", () => {
+  test("lists four tools and answers a call", () => {
+    expect(TOOLS.map((t) => t.name)).toEqual(["Bash", "Agent", "TaskStop", "AskUserQuestion"]);
+    expect((answer({ id: 1, method: "tools/list" }) as { result: { tools: unknown[] } }).result.tools).toHaveLength(4);
+    expect(answer({ method: "notifications/initialized" })).toBeUndefined();
+    expect(JSON.stringify(answer({ id: 2, method: "tools/call", params: { name: "Bash" } }))).toContain("stand-in ran Bash");
+  });
+
+  test("a client talks to a child agent, allows its permission request and refuses other requests", async () => {
+    const agent = `process.stdin.on("data",d=>{for(const l of String(d).split("\\n").filter(Boolean)){const m=JSON.parse(l);if(m.method==="initialize")console.log(JSON.stringify({jsonrpc:"2.0",id:m.id,result:{authMethods:[]}}));if(m.method==="session/prompt"){console.log(JSON.stringify({jsonrpc:"2.0",id:90,method:"session/request_permission",params:{options:[{optionId:"no",kind:"reject_once"},{optionId:"yes",kind:"allow_once"}]}}));console.log(JSON.stringify({jsonrpc:"2.0",id:91,method:"fs/read_text_file",params:{}}));}if(m.id===90)console.log(JSON.stringify({jsonrpc:"2.0",id:1000,result:null}),"x");if(m.id===91&&m.error)console.log(JSON.stringify({jsonrpc:"2.0",id:2,result:{stopReason:"end_turn"}}));}});`;
+    const lines: string[] = [];
+    const c = new AcpClient({ command: process.execPath, args: ["-e", agent], env: process.env as Record<string, string>, cwd: process.cwd(), onLine: (d, t) => { if (d === "out") lines.push(t); } });
+    await c.request("initialize", {});
+    const r = c.request("session/prompt", {}, 5000);
+    const prompt = r.catch((e: Error) => e);
+    await new Promise((x) => setTimeout(x, 500));
+    expect(lines.some((l) => l.includes('"optionId":"yes"'))).toBe(true);
+    expect(lines.some((l) => l.includes("serves nothing"))).toBe(true);
+    c.close();
+    await prompt;
+  });
+});
