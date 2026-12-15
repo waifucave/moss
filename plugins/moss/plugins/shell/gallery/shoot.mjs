@@ -124,6 +124,7 @@ for (const theme of ["light", "dark"]) {
     await frame.scrollIntoViewIfNeeded();
     // No story is shot with the pointer over something (a tab shaded by hover would read as selected): it rests at the page corner.
     await page.mouse.move(0, 0);
+    let tabsAt;
     if (id.startsWith("screen/tabs-")) {
       // The selected tab's shaded shape stands in the bar's room (above its bottom line) with the same gap above and below, and its title's text box is
       // centred in it; an unselected tab's title sits on the same line as the selected one's. Read from the real layout; a story whose selected tab is
@@ -142,7 +143,8 @@ for (const theme of ["light", "dark"]) {
         // The bar's bottom line is its last pixel row; scale: the gallery may draw a frame smaller than it lays out.
         const scale = bar.offsetHeight > 0 ? b.height / bar.offsetHeight : 1;
         const line = b.bottom - scale;
-        const out = { has: true, top: p.top - b.top, bottom: line - p.bottom, scale };
+        const f = story?.querySelector(".g-frame")?.getBoundingClientRect() ?? b;
+        const out = { has: true, top: p.top - b.top, bottom: line - p.bottom, scale, x: p.left - f.left + 4, y: (p.top + p.bottom) / 2 - f.top };
         const title = pill.querySelector(".cl-tab__title");
         if (title) {
           const t = title.getBoundingClientRect();
@@ -153,8 +155,10 @@ for (const theme of ["light", "dark"]) {
         }
         return out;
       }, id);
+      if (m.has && !m.hidden) tabsAt = m;
       if (m.has) {
-        if (Math.abs(m.top - m.bottom) > scaleTol(m)) problems.push(`${theme}/${id}: the selected tab's shape has ${m.top.toFixed(2)} px above it and ${m.bottom.toFixed(2)} px below it in the bar`);
+        // The bar's content row stands 1px high (the bar pads 2px at its foot): 2px more room below the shape than above it, within the bar. The picture's own rows are read below.
+        if (Math.abs(m.bottom - m.top - 2) > scaleTol(m)) problems.push(`${theme}/${id}: the selected tab's shape has ${m.top.toFixed(2)} px above it and ${m.bottom.toFixed(2)} px below it in the bar (2 px more below expected)`);
         if (m.textOff !== undefined && Math.abs(m.textOff) > scaleTol(m)) problems.push(`${theme}/${id}: the selected tab's title is ${m.textOff.toFixed(2)} px off the centre of its shape`);
         if (m.lineOff !== undefined && Math.abs(m.lineOff) > scaleTol(m)) problems.push(`${theme}/${id}: an unselected tab's title sits ${m.lineOff.toFixed(2)} px off the selected one's line`);
         console.log(`  ${theme}/${id}: tab shape gaps above ${m.top.toFixed(2)} / below ${m.bottom.toFixed(2)}${m.textOff !== undefined ? `, title centre off by ${m.textOff.toFixed(2)}` : ""}${m.lineOff !== undefined ? `, other title line off by ${m.lineOff.toFixed(2)}` : ""}`);
@@ -219,7 +223,32 @@ for (const theme of ["light", "dark"]) {
         problems.push(`${theme}/${id}: the "${openName}" menu did not open (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
       }
     }
-    await frame.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), animations: "disabled", caret: "hide" });
+    const shot = await frame.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), animations: "disabled", caret: "hide" });
+    if (tabsAt !== undefined) {
+      // From the picture itself (device pixels): the rows of the window above the selected tab's shape, and the rows between its bottom and the bar's line,
+      // read down a column just inside the shape's left edge. They must be equal within one device pixel.
+      const px = await page.evaluate(async ([b64, x, y, dpr]) => {
+        const img = new Image();
+        await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
+        const c = document.createElement("canvas");
+        c.width = img.width; c.height = img.height;
+        const g = c.getContext("2d");
+        g.drawImage(img, 0, 0);
+        const col = Math.round(x * dpr);
+        const data = g.getImageData(col, 0, 1, img.height).data;
+        const at = (r) => [data[r * 4], data[r * 4 + 1], data[r * 4 + 2]];
+        const far = (a, b, tol) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) > tol;
+        const mid = Math.round(y * dpr);
+        const fill = at(mid);
+        let top = mid; while (top > 0 && !far(at(top - 1), fill, 10)) top--;
+        let bottom = mid; while (bottom < img.height - 1 && !far(at(bottom + 1), fill, 10)) bottom++;
+        const under = at(Math.min(img.height - 1, bottom + 3));
+        let line = bottom + 1; while (line < img.height - 1 && !far(at(line), under, 12)) line++;
+        return { above: top, below: line - bottom - 1, width: img.width };
+      }, [shot.toString("base64"), tabsAt.x, tabsAt.y, 2]);
+      if (Math.abs(px.above - px.below) > 1) problems.push(`${theme}/${id}: in the picture the selected tab's shape has ${px.above} px of the window above it and ${px.below} px between it and the bar's line (device pixels)`);
+      else console.log(`  ${theme}/${id}: picture rows above the shape ${px.above} / below it to the line ${px.below}`);
+    }
     if (openName !== undefined) await page.keyboard.press("Escape");
     console.log(`  ${theme}/${id}`);
   }

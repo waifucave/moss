@@ -72,7 +72,9 @@
   align-items: center;
   gap: var(--moss-space-s);
   height: var(--moss-plugin-moss-bar-height);
-  padding: 0 var(--moss-space-s) 0 14px;
+  /* The bar's content row stands 1px higher than its middle (2px below it): the window's own top edge sits above the bar, so the tab's shape
+     is centred between the window's visible top and the bar's bottom line. The bar's height and its line stay. */
+  padding: 0 var(--moss-space-s) 2px 14px;
   border-bottom: 1px solid var(--moss-color-hairline-raised);
   overflow: hidden;
   background: var(--moss-plugin-moss-bar-tint);
