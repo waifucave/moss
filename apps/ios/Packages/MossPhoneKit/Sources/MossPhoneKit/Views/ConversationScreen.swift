@@ -69,6 +69,8 @@ public struct ConversationScreen: View {
                 }
                 .padding(.horizontal, 16).padding(.top, 8)
                 .environment(\.replyInterface, replyInterface)
+                // MOSS Code answers run the reading width with no bubble (as on the desktop); MOSS's bots keep their bubbles.
+                .environment(\.replyStyle, ReplyStyle.of(model.kind))
                 .cardContent()
             }
             }
@@ -172,12 +174,39 @@ public struct ConversationScreen: View {
     }
 }
 
+/// How an agent's or bot's answer is drawn: in a grey bubble held short of the right edge (MOSS), or across the whole
+/// reading width with no bubble (MOSS Code, as the desktop draws it). The person's own message keeps its bubble in both.
+/// Interactive blocks (a card, table, chart, form) sit in the same column as the words, never narrower than it.
+enum ReplyStyle: Equatable {
+    case bubbles, fullWidth
+    var hasBubble: Bool { self == .bubbles }
+    /// What is kept free at the right of an answer: its words and its interactive blocks share this one column.
+    var trailingInset: CGFloat { self == .bubbles ? 64 : 0 }
+    /// MOSS Code's sessions run full width; a bot's conversation keeps its bubbles.
+    static func of(_ kind: ConversationKind) -> ReplyStyle { kind == .codingSession ? .fullWidth : .bubbles }
+}
+extension EnvironmentValues {
+    @Entry var replyStyle: ReplyStyle = .bubbles
+}
+private struct ReplyBubble: ViewModifier {
+    let style: ReplyStyle
+    func body(content: Content) -> some View {
+        if style.hasBubble {
+            content.padding(.horizontal, 14).padding(.vertical, 9)
+                .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        } else {
+            content.padding(.vertical, 4)
+        }
+    }
+}
+
 struct MessageRow: View {
     let message: ChatMessage
     let botName: String
     /// The question a message answers, by call id: its text, for the answer bubble's caption.
     var answered: [String: String] = [:]
     @Environment(\.replyInterface) private var visual
+    @Environment(\.replyStyle) private var style
 
     /// The reply cut at its top-level `openui-lang` blocks (nil outside a conversation that draws them).
     private var visualSegments: [MarkdownSegment]? {
@@ -200,13 +229,12 @@ struct MessageRow: View {
                     if let title = message.title { Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityHidden(true) }
                     MarkdownText(message.text, speaker: message.title ?? botName, renderFence: nestedFence).tint(Theme.link)
                 }
-                .padding(.horizontal, 14).padding(.vertical, 9)
-                .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .modifier(ReplyBubble(style: style))
             }
             if let f = message.file { FileCard(file: f) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.trailing, 64)
+        .padding(.trailing, style.trailingInset)
     }
 
     /// A reply with interface: its prose in bubbles and each `openui-lang` block in its own slot outside them, in order.
@@ -228,8 +256,7 @@ struct MessageRow: View {
                         MarkdownText(blocks: blocks, speaker: i == firstProse ? (message.title ?? botName) : nil, readAsOne: true,
                                      renderFence: nested).tint(Theme.link)
                     }
-                    .padding(.horizontal, 14).padding(.vertical, 9)
-                    .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .modifier(ReplyBubble(style: style))
                 case .visual(let code, let block):
                     visualSlot(code: code, block: block, messageID: message.id, context: context)
                 }
@@ -237,7 +264,7 @@ struct MessageRow: View {
             if let f = message.file { FileCard(file: f) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.trailing, 64)
+        .padding(.trailing, style.trailingInset)
     }
 
     var body: some View {

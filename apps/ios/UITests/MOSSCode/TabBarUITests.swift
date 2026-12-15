@@ -70,3 +70,18 @@ final class TabBarUITests: XCTestCase {
         XCTAssertEqual(barItems(app).count, 3)
     }
 }
+
+/// MOSS Code draws an answer across the whole reading width, so an interactive block does too.
+final class ReplyWidthCodeUITests: XCTestCase {
+    func testACardSpansTheReadingWidth() {
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        app.launchArguments = ["-screen", "session", "-scenario", "visualReply", "-scrollTo", "v2", "-stillMotion"]
+        app.launch()
+        let blocks = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Interface from the bot"))
+        XCTAssertTrue(blocks.firstMatch.waitForExistence(timeout: 30))
+        let window = app.windows.firstMatch.frame.width
+        let widest = blocks.allElementsBoundByIndex.map { $0.frame.width }.max() ?? 0
+        print("WIDTH code: window \(window), widest block \(widest)")
+        XCTAssertGreaterThanOrEqual(widest, window - 32 - 2, "the full reading width (the 16 pt margins only)")
+    }
+}
