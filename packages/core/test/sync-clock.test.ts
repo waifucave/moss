@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLoopWatch, pathKind, setSyncPathKinds } from "../src/loop-watch";
-import { callerFrames, clockFunction, frameFile, inFlight, syncClockLine, syncClockState } from "../src/sync-clock";
+import { NOTE_SINK, callerFrames, clockFfi, clockFunction, clockSqlite, databaseKind, frameFile, inFlight, packageOf, sayClockNote, syncClockLine, syncClockState } from "../src/sync-clock";
 
 const clock = () => {
   const c = { t: 1_000_000, cpu: 0 };
@@ -171,6 +172,202 @@ describe("the path kind a block line names", () => {
   });
 });
 
+describe("the rest of the class: a native call that can wait on the main thread", () => {
+  /** A Database of its own (the real `bun:sqlite` prototype untouched) with the clock's calls in it. */
+  const timedSqlite = (sink: (t: string, n: string, a: unknown, ms: number, where?: string) => void, note: (l: string) => void, now?: () => number) => {
+    class TimedDb extends Database {}
+    clockSqlite({ Database: TimedDb as unknown as { prototype: Record<string, unknown> } }, {
+      sink, note, ...(now === undefined ? {} : { now }),
+      header: (f) => { try { return new Uint8Array(readFileSync(f).subarray(0, 20)); } catch { return undefined; } },
+    });
+    return TimedDb;
+  };
+
+  test("a database's calls and its statements' are timed by the database's kind, never its path; its settings said once, after its PRAGMAs", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sync-clock-db-"));
+    try {
+      mkdirSync(join(dir, "sessions"));
+      const got: [string, unknown][] = [];
+      const notes: string[] = [];
+      const Db = timedSqlite((t, _n, a) => got.push([t, a]), (l) => notes.push(l));
+      const db = new Db(join(dir, "sessions", "index.db"), { create: true });
+      db.exec("PRAGMA journal_mode = WAL");
+      db.exec("PRAGMA busy_timeout = 1234");
+      expect(notes).toEqual([]);
+      db.run("CREATE TABLE t (a INTEGER)");
+      db.run("INSERT INTO t VALUES (1), (2)");
+      expect(db.query("SELECT a FROM t WHERE a > ?").get(0)).toEqual({ a: 1 });
+      expect(db.prepare("SELECT a FROM t").all()).toEqual([{ a: 1 }, { a: 2 }]);
+      expect(db.query("SELECT a FROM t").values()).toEqual([[1], [2]]);
+      expect([...db.query("SELECT a FROM t").iterate()].length).toBe(2);
+      db.query("SELECT a FROM t").run();
+      // The same cached statement again: its calls are timed once each, not twice.
+      db.query("SELECT a FROM t WHERE a > ?").get(0);
+      const names = got.map(([t]) => t);
+      for (const n of ["exec", "run", "query", "prepare", "Statement.get", "Statement.all", "Statement.values", "Statement.iterate", "Statement.iterate.next", "Statement.run"]) {
+        expect(names).toContain(`sync sqlite sessions ${n}`);
+      }
+      expect(names.filter((n) => n === "sync sqlite sessions Statement.get").length).toBe(2);
+      // No path is handed to the watch, and none is in a name.
+      expect(got.every(([, a]) => a === undefined)).toBe(true);
+      expect(names.some((n) => n.includes(dir))).toBe(false);
+      expect(notes).toEqual(["[loop] database sessions: busy_timeout 1234 ms, journal wal"]);
+      // A second connection with the same settings says nothing more.
+      const again = new Db(join(dir, "sessions", "index.db"));
+      again.exec("PRAGMA busy_timeout = 1234");
+      again.query("SELECT 1").get();
+      expect(notes.length).toBe(1);
+      again.close();
+      db.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a wait on a locked database is a timed call: a block line names it by its kind with no path kind", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sync-clock-lock-"));
+    try {
+      const file = join(dir, "routines.db");
+      const holder = new Database(file, { create: true });
+      holder.run("CREATE TABLE t (a INTEGER)");
+      holder.run("BEGIN EXCLUSIVE");
+      const k = clock();
+      const said: string[] = [];
+      const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+      w.syncClockOn(true);
+      const longest: number[] = [];
+      const Db = timedSqlite((t, n, a, ms, where) => { longest.push(ms); k.c.t += ms; w.syncCall(t, n, a, ms, where); }, () => {});
+      w.tick();
+      const waiter = new Db(file);
+      waiter.exec("PRAGMA busy_timeout = 300");
+      expect(() => waiter.query("SELECT a FROM t").all()).toThrow();
+      // The rest of a block of more than a second around it.
+      k.c.t += 1_250;
+      w.tick();
+      holder.run("COMMIT");
+      waiter.close();
+      holder.close();
+      // It waited out the busy timeout (on the performance clock), and the block says so.
+      expect(Math.max(...longest)).toBeGreaterThanOrEqual(250);
+      const block = said.find((l) => l.includes("the event loop was blocked"))!;
+      expect(block).toMatch(/a sync call was under way in it: sqlite routines (?:Statement\.all|query) 0\.\d s at /);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a database's kind: its file's name, its folder's for a generic one, never a path", () => {
+    expect(databaseKind("/Users/a/.moss/sessions/index.db")).toBe("sessions");
+    expect(databaseKind("C:\\Users\\a\\.moss\\usage\\moss.db")).toBe("moss");
+    expect(databaseKind("/x/runtime-state.db")).toBe("runtime-state");
+    expect(databaseKind("/x/cowork-admission.sqlite")).toBe("cowork-admission");
+    expect(databaseKind(":memory:")).toBe("in memory");
+    expect(databaseKind("")).toBe("in memory");
+    expect(databaseKind("/x/we ird$name.db")).toBe("we_ird_name");
+  });
+
+  test("Atomics.wait is timed, with no path", () => {
+    const got: [string, unknown, number][] = [];
+    const owner: Record<string, unknown> = { wait: Atomics.wait };
+    clockFunction(owner, "wait", "Atomics.wait", { sink: (t, _n, a, ms) => got.push([t, a, ms]), noPath: true });
+    const cell = new Int32Array(new SharedArrayBuffer(4));
+    expect((owner.wait as typeof Atomics.wait)(cell, 0, 0, 30)).toBe("timed-out");
+    expect(got.length).toBe(1);
+    expect(got[0]![0]).toBe("sync Atomics.wait");
+    expect(got[0]![1]).toBeUndefined();
+    expect(got[0]![2]).toBeGreaterThanOrEqual(25);
+  });
+
+  test("a native symbol from dlopen is timed as ffi <symbol>, its pointer carried", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const real = require("bun:ffi") as typeof import("bun:ffi");
+    const ffi: Record<string, unknown> = { dlopen: real.dlopen };
+    const got: string[] = [];
+    clockFfi(ffi, { sink: (t) => got.push(t) });
+    const dlopen = ffi.dlopen as typeof real.dlopen;
+    const [lib, name] = process.platform === "win32" ? ["kernel32.dll", "GetCurrentProcessId"] : process.platform === "darwin" ? ["/usr/lib/libSystem.B.dylib", "getpid"] : ["libc.so.6", "getpid"];
+    const opened = dlopen(lib, { [name]: { args: [], returns: real.FFIType.u32 } });
+    const fn = opened.symbols[name] as unknown as (() => number) & { ptr: unknown };
+    expect(fn()).toBe(process.pid);
+    expect(typeof fn.ptr).toBe("number");
+    expect(got).toEqual([`sync ffi ${name}`]);
+    opened.close();
+  });
+
+  test("a module's package: under node_modules, the checkout's packages/, the binary's root; anywhere else 'other'", () => {
+    expect(packageOf("/w/moss/node_modules/@waifucave/agent-sdk/dist/index.js")).toBe("@waifucave/agent-sdk");
+    expect(packageOf("/w/moss/node_modules/.bun/zod@4/node_modules/zod/v4/index.js")).toBe("zod");
+    expect(packageOf("/w/moss/packages/core/src/daemon.ts")).toBe("core");
+    expect(packageOf("C:\\w\\moss\\packages\\cli\\src\\main.ts")).toBe("cli");
+    expect(packageOf("/$bunfs/root/main.js")).toBe("the program");
+    expect(packageOf("/w/moss/scripts/acceptance/daemon.ts")).toBe("scripts");
+    expect(packageOf("/Users/someone/Studio/x.ts")).toBe("other");
+    expect(packageOf(undefined)).toBe("other");
+  });
+
+  test("a block with modules loading in it names their packages, the most first", () => {
+    const k = clock();
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+    w.tick();
+    k.c.t += 100;
+    for (let i = 0; i < 5; i++) w.moduleResolved("core");
+    w.moduleResolved("zod");
+    k.c.t += 2_150;
+    k.c.cpu += 1_900;
+    w.tick();
+    expect(said.find((l) => l.includes("the event loop was blocked"))).toEndWith("no named step ran in it; modules loaded in it: 6 imports resolved (core ×5, zod ×1)");
+    w.sayRecords();
+    expect(said.at(-1)).toStartWith("[loop] the longest block in this run: 2.0 s (1.9 s CPU), no named step; modules loaded in it: 6 imports resolved (core ×5, zod ×1);");
+  });
+
+  test("a line said before a watch takes them is kept, and said when one does", () => {
+    const g = globalThis as unknown as Record<symbol, unknown>;
+    const was = g[NOTE_SINK];
+    const st = syncClockState();
+    try {
+      delete g[NOTE_SINK];
+      sayClockNote("[loop] database x: busy_timeout 0 ms, journal rollback");
+      expect(st.notes).toContain("[loop] database x: busy_timeout 0 ms, journal rollback");
+    } finally {
+      st.notes.length = 0;
+      g[NOTE_SINK] = was;
+    }
+  });
+
+  test("what the clock costs a call (printed): a timed existsSync and a timed statement get, against the bare calls", () => {
+    const N = 20_000;
+    const fs = require("node:fs") as typeof import("node:fs");
+    const bare = fs.existsSync;
+    const owner: Record<string, unknown> = { existsSync: bare };
+    clockFunction(owner, "existsSync", "existsSync", { sink: () => {} });
+    const timedExists = owner.existsSync as typeof bare;
+    const db = new Database(":memory:");
+    const Db = timedSqlite(() => {}, () => {});
+    const tdb = new Db(":memory:");
+    const st = db.query("SELECT 1 AS a");
+    const tst = tdb.query("SELECT 1 AS a");
+    const per = (f: () => unknown): number => {
+      for (let i = 0; i < 2_000; i++) f();
+      let best = Infinity;
+      for (let r = 0; r < 5; r++) {
+        const t0 = Bun.nanoseconds();
+        for (let i = 0; i < N; i++) f();
+        best = Math.min(best, (Bun.nanoseconds() - t0) / N);
+      }
+      return best;
+    };
+    const fsBare = per(() => bare("/")), fsTimed = per(() => timedExists("/"));
+    const sqlBare = per(() => st.get()), sqlTimed = per(() => tst.get());
+    console.log(`sync clock cost: existsSync ${fsBare.toFixed(0)} ns bare, ${fsTimed.toFixed(0)} ns timed (+${(fsTimed - fsBare).toFixed(0)} ns/call); statement get ${sqlBare.toFixed(0)} ns bare, ${sqlTimed.toFixed(0)} ns timed (+${(sqlTimed - sqlBare).toFixed(0)} ns/call)`);
+    db.close();
+    tdb.close();
+    // A ceiling far above what it measures, so only a real regression (a stack read on every call) fails it.
+    expect(fsTimed - fsBare).toBeLessThan(2_000);
+    expect(sqlTimed - sqlBare).toBeLessThan(2_000);
+  });
+});
+
 describe("installed in a process", () => {
   // From source; a compiled core's own bundle links its imports up front, so there the clock is installed by a preload, an
   // entry of its own with its OWN copy of sync-clock.ts: here too the clock is installed from a copy of the file, and the
@@ -199,6 +396,55 @@ describe("installed in a process", () => {
       // Four calls, one by each form of import: all four went through the clock.
       expect(totals).toContain("sync existsSync ×4 (");
       expect(err.split("\n").filter((l) => l.startsWith("[loop] sync clock: "))).toEqual(["[loop] sync clock: installed before the program (complete)", "[loop] sync clock: installed before the program (complete)"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("installed first, it times a database, a native symbol and Atomics.wait imported by name, and hands the watch each package's module loads", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sync-clock-class-"));
+    try {
+      const src = join(import.meta.dir, "..", "src");
+      mkdirSync(join(dir, "node_modules", "fakepkg"), { recursive: true });
+      writeFileSync(join(dir, "node_modules", "fakepkg", "package.json"), JSON.stringify({ name: "fakepkg", main: "index.js" }));
+      writeFileSync(join(dir, "node_modules", "fakepkg", "index.js"), `const inner = require("./inner.js"); module.exports = { v: inner.v };`);
+      writeFileSync(join(dir, "node_modules", "fakepkg", "inner.js"), `module.exports = { v: 7 };`);
+      const [lib, sym] = process.platform === "win32" ? ["kernel32.dll", "GetCurrentProcessId"] : process.platform === "darwin" ? ["/usr/lib/libSystem.B.dylib", "getpid"] : ["libc.so.6", "getpid"];
+      writeFileSync(join(dir, "user.ts"), [
+        `import { Database } from "bun:sqlite";`, `import { dlopen, FFIType } from "bun:ffi";`, `import fp from "fakepkg";`,
+        `export function each(): number {`,
+        `  const db = new Database(":memory:"); db.query("SELECT 1").get(); db.close();`,
+        `  const l = dlopen(${JSON.stringify(lib)}, { ${sym}: { args: [], returns: FFIType.u32 } }); const pid = l.symbols.${sym}(); l.close();`,
+        `  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1);`,
+        `  return fp.v + (pid === process.pid ? 0 : 100);`,
+        `}`,
+      ].join("\n"));
+      writeFileSync(join(dir, "clock-copy.ts"), readFileSync(join(src, "sync-clock.ts"), "utf8"));
+      writeFileSync(join(dir, "entry.ts"), [
+        `import { preloadSyncClock } from "./clock-copy.ts";`,
+        `preloadSyncClock();`,
+        `const { startLoopWatch } = await import(${JSON.stringify(join(src, "loop-watch.ts"))});`,
+        `const stop = startLoopWatch();`,
+        `const seen: string[] = [];`,
+        `const g = globalThis as unknown as Record<symbol, (p: string) => void>;`,
+        `const watch = g[Symbol.for("moss.syncClock.module")]!;`,
+        `g[Symbol.for("moss.syncClock.module")] = (p) => { seen.push(p); watch(p); };`,
+        `const { each } = await import("./user.ts");`,
+        `console.log(JSON.stringify({ v: each(), seen: [...new Set(seen)] }));`,
+        `stop();`,
+      ].join("\n"));
+      const r = Bun.spawnSync([process.execPath, join(dir, "entry.ts")], { cwd: dir, env: { PATH: process.env.PATH ?? "", HOME: dir }, stdout: "pipe", stderr: "pipe" });
+      const err = r.stderr.toString();
+      const out = JSON.parse(r.stdout.toString().trim().split("\n").at(-1) ?? "{}") as { v?: number; seen?: string[] };
+      expect(out.v).toBe(7);
+      // fakepkg's own require of ./inner.js, by its package's name; the test's folder is "other", never its path.
+      expect(out.seen).toContain("fakepkg");
+      expect(out.seen?.some((p) => p.includes(dir))).toBe(false);
+      const totals = err.split("\n").find((l) => l.includes("named step totals")) ?? err;
+      expect(totals).toContain("sync sqlite in memory Statement.get ×1 (");
+      expect(totals).toContain(`sync ffi ${sym} ×1 (`);
+      expect(totals).toContain("sync Atomics.wait ×1 (");
+      expect(err).toContain("[loop] database in memory: busy_timeout 0 ms, journal in memory");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

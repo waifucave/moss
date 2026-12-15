@@ -75,7 +75,7 @@ describe("loop watch", () => {
     w.tick();
     expect(said).toEqual([
       "[loop] the event loop was blocked 3.0 s from 1970-01-01T00:16:40.950Z; this process used 0.0 s of CPU in the time; no named step ran in it",
-      "[loop] the longest block so far: 3.0 s, no named step, no point passed before it; the most a block had with no named step: 3.0 s; the longest named step: none",
+      "[loop] the longest block so far: 3.0 s (0.0 s CPU), no named step, no point passed before it; the most a block had with no named step: 3.0 s; the longest named step: none",
     ]);
   });
 
@@ -95,7 +95,7 @@ describe("loop watch", () => {
     expect(said).toEqual([
       "[loop] the event loop was blocked 40.3 s from 1970-01-01T00:16:40.500Z; this process used 0.0 s of CPU in the time; no named step ran in it",
       "[loop] points passed in it: b +0.1 s, c +40.1 s; the longest stretch 40.0 s, from b to c; the last point before it: a before (0.3 s before it)",
-      "[loop] the longest block so far: 40.3 s, no named step; points passed in it: b, c; the most a block had with no named step: 40.3 s; the longest named step: none",
+      "[loop] the longest block so far: 40.3 s (0.0 s CPU), no named step; points passed in it: b, c; the most a block had with no named step: 40.3 s; the longest named step: none",
     ]);
   });
 
@@ -122,22 +122,23 @@ describe("loop watch", () => {
     const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
     w.tick();
     // A 6 s block a 5 s named step mostly accounts for: the longest block, 1 s with no named step.
-    w.blocking("look", () => { k.c.t += 5_000; });
+    w.blocking("look", () => { k.c.t += 5_000; k.c.cpu += 4_500; });
     k.c.t += 1_250;
     w.tick();
-    expect(said.at(-1)).toBe("[loop] the longest block so far: 6.0 s, its longest named step look 5.0 s; the most a block had with no named step: 1.0 s; the longest named step: 5.0 s (look)");
+    // With the CPU the block used (4.5 s of its 6: work in this process, not a wait).
+    expect(said.at(-1)).toBe("[loop] the longest block so far: 6.0 s (4.5 s CPU), its longest named step look 5.0 s; the most a block had with no named step: 1.0 s; the longest named step: 5.0 s (look)");
     // A shorter block with no named step at all sets only that record.
     w.point("asked");
     k.c.t += 3_250;
     w.tick();
-    expect(said.at(-1)).toBe("[loop] the longest block so far: 6.0 s, its longest named step look 5.0 s; the most a block had with no named step: 3.0 s; the longest named step: 5.0 s (look)");
+    expect(said.at(-1)).toBe("[loop] the longest block so far: 6.0 s (4.5 s CPU), its longest named step look 5.0 s; the most a block had with no named step: 3.0 s; the longest named step: 5.0 s (look)");
     // A block under a second sets no record and says no line.
     const before = said.length;
     k.c.t += 700;
     w.tick();
     expect(said.length).toBe(before);
     w.sayRecords();
-    expect(said.at(-1)).toStartWith("[loop] the longest block in this run: 6.0 s, ");
+    expect(said.at(-1)).toStartWith("[loop] the longest block in this run: 6.0 s (4.5 s CPU), ");
     // A new start begins the records again.
     w.reset();
     w.sayRecords();
@@ -157,7 +158,7 @@ describe("loop watch", () => {
     // On time ticks to the interval line.
     const ticks = (n: number) => { for (let i = 0; i < n; i++) { k.c.t += 250; w.tick(); } };
     ticks(120);
-    expect(said.at(-1)).toBe("[loop] the longest block so far: 0.5 s, its longest named step small 0.3 s; the most a block had with no named step: 0.2 s; the longest named step: 0.3 s (small)");
+    expect(said.at(-1)).toBe("[loop] the longest block so far: 0.5 s (0.0 s CPU), its longest named step small 0.3 s; the most a block had with no named step: 0.2 s; the longest named step: 0.3 s (small)");
     // Unchanged since: the next interval line comes without it.
     w.count("turn");
     ticks(120);

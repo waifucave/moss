@@ -15,12 +15,27 @@
 // copy of this file, and the engine's copy (startDaemon) and the loop watch must see the clock the preload installed. The
 // watch registers where a timed call goes (`SYNC_SINK`); with none registered (a Worker, a CLI command) a call is only timed.
 // This file imports nothing of the core's, so the preload stays a few lines of code.
+//
+// The rest of the class "a native call that can wait on the main thread" is timed the same way, with no path: `bun:sqlite`
+// (a database's `run`/`exec`/`query`/`prepare` and its statements' `get`/`all`/`run`/`values`/`iterate`, named by the
+// database's kind, `databaseKind`, never its path; each kind's busy_timeout and journal mode said once, at its first
+// statement that isn't a PRAGMA), `Atomics.wait`, and every `bun:ffi` symbol a `dlopen` gives. Module loads are not timed
+// (Bun calls a plugin for an import's resolution, not around its load): each import a module resolves is handed to the watch
+// by the importing module's package name only (`packageOf`), so a block names the packages whose modules loaded in it.
 import { createRequire } from "node:module";
 
 const CLOCKED = Symbol.for("moss.syncClock");
 /** Where the engine's loop watch takes a timed call (loop-watch.ts registers it). */
 export const SYNC_SINK = Symbol.for("moss.syncClock.sink");
 const STATE = Symbol.for("moss.syncClock.state");
+/** Where the watch takes a line the clock says (a database's settings); said lines wait in the state until one is registered. */
+export const NOTE_SINK = Symbol.for("moss.syncClock.note");
+/** Where the watch takes an import a module resolved, by the importing module's package name. */
+export const MODULE_SINK = Symbol.for("moss.syncClock.module");
+export type NoteSink = (line: string) => void;
+export type ModuleSink = (pkg: string) => void;
+/** The lines kept for a watch not yet registered. */
+const NOTES_KEPT = 32;
 
 /** A timed call: its tally name, its name, its first argument (the watch keeps only its path's kind), how long it took,
  *  and for a slow one (200 ms or more) where it was called from (`callerFrames`). */
@@ -61,6 +76,8 @@ export interface SyncClockState {
   complete: boolean;
   /** The sync call running now, if any (its name and its start on the performance clock). */
   inFlight: { name: string | undefined; at: number };
+  /** Lines said before a watch took them (`NOTE_SINK`), oldest first. */
+  notes: string[];
 }
 
 const g = globalThis as unknown as Record<symbol, unknown>;
@@ -68,7 +85,7 @@ const g = globalThis as unknown as Record<symbol, unknown>;
 export function syncClockState(): SyncClockState {
   let s = g[STATE] as SyncClockState | undefined;
   if (s === undefined) {
-    s = { installed: false, complete: false, inFlight: { name: undefined, at: 0 } };
+    s = { installed: false, complete: false, inFlight: { name: undefined, at: 0 }, notes: [] };
     g[STATE] = s;
   }
   return s;
@@ -78,46 +95,234 @@ export const inFlight = syncClockState().inFlight;
 
 type Fn = (...args: unknown[]) => unknown;
 
-/** Where a timed call goes and the clock it is read on (the engine's watch through `SYNC_SINK` and `performance`; a test's own). */
+/** Where a timed call goes and the clock it is read on (the engine's watch through `SYNC_SINK` and `performance`; a test's own).
+ *  `noPath`: the call's first argument is not a path (a database's statement, `Atomics.wait`, a native symbol), so the watch
+ *  is given none. */
 export interface ClockOptions {
   sink?: SyncSink;
   now?: () => number;
+  noPath?: boolean;
 }
 
 const toWatch: SyncSink = (tallyName, name, arg, ms, where) => {
   const sink = g[SYNC_SINK] as SyncSink | undefined;
   if (sink !== undefined) sink(tallyName, name, arg, ms, where);
 };
+const perfNow = (): number => performance.now();
 
-/** `owner[key]` timed as `label`, its own properties (`realpathSync.native`) carried over and timed too. */
+/** Says `line` through the watch (`NOTE_SINK`), or keeps it until one is registered. */
+export function sayClockNote(line: string): void {
+  const sink = g[NOTE_SINK] as NoteSink | undefined;
+  if (sink !== undefined) { sink(line); return; }
+  const notes = syncClockState().notes;
+  if (notes.length < NOTES_KEPT) notes.push(line);
+}
+
+/** One call of `orig` timed as `label` (tallied as `tallyName`): two clock reads, the frames only for a slow one. */
+function runTimed(label: string, tallyName: string, orig: Fn, self: unknown, args: ArrayLike<unknown>, sink: SyncSink, now: () => number, noPath: boolean): unknown {
+  const flight = syncClockState().inFlight;
+  const t0 = now();
+  flight.name = label;
+  flight.at = t0;
+  try {
+    return orig.apply(self, args as unknown[]);
+  } finally {
+    const ms = now() - t0;
+    flight.name = undefined;
+    // Where a slow call came from: read only for one of 200 ms or more, so a quick call pays nothing for it.
+    const where = ms >= SLOW_SYNC_MS ? callerFrames(new Error().stack) : undefined;
+    sink(tallyName, label, noPath ? undefined : args[0], ms, where);
+  }
+}
+
+/** A function's own properties a timed copy carries (`realpathSync.native`, a native symbol's `ptr`), not its own shape. */
+const SHAPE = new Set(["length", "name", "prototype", "caller", "arguments"]);
+
+/** `owner[key]` timed as `label`, its own properties (`realpathSync.native`, a native symbol's `ptr`) carried over, and a
+ *  function among them (`.native`) timed too. */
 export function clockFunction(owner: Record<string, unknown>, key: string, label: string, o: ClockOptions = {}): void {
   const orig = owner[key] as Fn | undefined;
   if (typeof orig !== "function" || (orig as unknown as Record<symbol, unknown>)[CLOCKED] === true) return;
   const tallyName = `sync ${label}`;
   const sink = o.sink ?? toWatch;
-  const now = o.now ?? (() => performance.now());
-  const flight = syncClockState().inFlight;
+  const now = o.now ?? perfNow;
+  const noPath = o.noPath === true;
   const timed = function (this: unknown): unknown {
-    const t0 = now();
-    flight.name = label;
-    flight.at = t0;
-    try {
-      // eslint-disable-next-line prefer-rest-params
-      return orig.apply(this, arguments as unknown as unknown[]);
-    } finally {
-      const ms = now() - t0;
-      flight.name = undefined;
-      // Where a slow call came from: read only for one of 200 ms or more, so a quick call pays nothing for it.
-      const where = ms >= SLOW_SYNC_MS ? callerFrames(new Error().stack) : undefined;
-      // eslint-disable-next-line prefer-rest-params
-      sink(tallyName, label, arguments[0], ms, where);
-    }
+    // eslint-disable-next-line prefer-rest-params
+    return runTimed(label, tallyName, orig, this, arguments, sink, now, noPath);
   };
-  for (const k of Object.keys(orig)) (timed as unknown as Record<string, unknown>)[k] = (orig as unknown as Record<string, unknown>)[k];
+  for (const k of Object.getOwnPropertyNames(orig)) {
+    if (SHAPE.has(k)) continue;
+    const d = Object.getOwnPropertyDescriptor(orig, k)!;
+    Object.defineProperty(timed, k, "value" in d ? { value: d.value, writable: true, enumerable: d.enumerable === true, configurable: true } : d);
+  }
   Object.defineProperty(timed, CLOCKED, { value: true });
   Object.defineProperty(timed, "name", { value: orig.name });
-  if (typeof (orig as unknown as { native?: unknown }).native === "function") clockFunction(timed as unknown as Record<string, unknown>, "native", `${label}.native`, o);
+  // One level only: a native symbol's `.native` has a `.native` of its own.
+  if (!label.endsWith(".native") && typeof (orig as unknown as { native?: unknown }).native === "function") clockFunction(timed as unknown as Record<string, unknown>, "native", `${label}.native`, o);
   owner[key] = timed;
+}
+
+/** The file names a database is named by its folder for (`sessions/index.db` is "sessions"). */
+const GENERIC_DB = new Set(["index", "data", "db", "store", "state", "database"]);
+/** A database's kind as a line says it: its file's name without the extension (its folder's for a generic name), never its
+ *  path; "in memory" for one with no file. */
+export function databaseKind(filename: unknown): string {
+  if (typeof filename !== "string" || filename === "" || filename === ":memory:") return "in memory";
+  const parts = filename.replace(/\\/g, "/").split("/").filter((p) => p !== "");
+  let base = (parts.at(-1) ?? "").replace(/\.(?:db3?|sqlite3?)$/i, "");
+  if (GENERIC_DB.has(base.toLowerCase()) && parts.length > 1) base = parts.at(-2)!;
+  return base.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 40) || "unnamed";
+}
+
+/** The package a module belongs to, by its file: the package under its last `node_modules`, the checkout's `packages/<name>`,
+ *  "scripts", "the program" (a compiled binary's own root) or "other" (anywhere else: never a folder's name). */
+export function packageOf(file: unknown): string {
+  if (typeof file !== "string" || file === "") return "other";
+  const f = file.replace(/\\/g, "/");
+  const nm = f.lastIndexOf("/node_modules/");
+  if (nm >= 0) {
+    const [a = "", b] = f.slice(nm + "/node_modules/".length).split("/");
+    return (a.startsWith("@") && b !== undefined ? `${a}/${b}` : a) || "other";
+  }
+  if (f.includes("$bunfs/") || f.includes("~BUN/")) return "the program";
+  const pk = f.lastIndexOf("/packages/");
+  if (pk >= 0) return f.slice(pk + "/packages/".length).split("/")[0] || "other";
+  if (f.includes("/scripts/")) return "scripts";
+  return "other";
+}
+
+/** A database's journal mode, from its file's header (bytes 18 and 19: 2 is WAL), read with the untimed `fs`: no statement
+ *  is run, so reading it never waits on the database's lock. */
+type HeaderReader = (file: string) => Uint8Array | undefined;
+function journalOf(filename: unknown, header: HeaderReader | undefined): string {
+  if (typeof filename !== "string" || filename === "" || filename === ":memory:") return "in memory";
+  const h = header?.(filename);
+  if (h === undefined) return "unread";
+  if (h.length < 20) return "none yet (an empty file)";
+  return h[18] === 2 && h[19] === 2 ? "wal" : h[18] === 1 && h[19] === 1 ? "rollback" : "unknown";
+}
+
+const STATEMENT_CALLS = ["get", "all", "run", "values", "iterate"] as const;
+const DATABASE_CALLS = ["run", "exec", "query", "prepare"] as const;
+const PRAGMA = /^\s*pragma\b/i;
+
+/** `bun:sqlite` timed: the database's calls on its prototype, each statement's calls (they are its own properties) as
+ *  `query`/`prepare` hand it out, named `sqlite <kind> <call>`. */
+export function clockSqlite(sqlite: { Database?: { prototype: Record<string, unknown> } }, o: ClockOptions & { header?: HeaderReader; note?: NoteSink } = {}): void {
+  const proto = sqlite.Database?.prototype;
+  if (proto === undefined) return;
+  const sink = o.sink ?? toWatch;
+  const now = o.now ?? perfNow;
+  const note = o.note ?? sayClockNote;
+  type Named = { kind: string; labels: Map<string, [string, string]>; said: boolean };
+  const named = new WeakMap<object, Named>();
+  const said = new Set<string>();
+  const origPrepare = proto.prepare as Fn;
+  const nameOf = (db: object): Named => {
+    let n = named.get(db);
+    if (n === undefined) {
+      n = { kind: databaseKind((db as { filename?: unknown }).filename), labels: new Map(), said: false };
+      named.set(db, n);
+    }
+    return n;
+  };
+  const labelOf = (n: Named, call: string): [string, string] => {
+    let l = n.labels.get(call);
+    if (l === undefined) { l = [`sqlite ${n.kind} ${call}`, `sync sqlite ${n.kind} ${call}`]; n.labels.set(call, l); }
+    return l;
+  };
+  // Its busy_timeout (a setting of the connection: reading it touches no file) and its journal mode (its file's header).
+  const saySettings = (db: object, n: Named): void => {
+    n.said = true;
+    let busy = "unread";
+    try {
+      const st = origPrepare.call(db, "PRAGMA busy_timeout") as { get(): unknown; finalize?(): void };
+      const row = st.get();
+      st.finalize?.();
+      const v = row !== null && typeof row === "object" ? Object.values(row)[0] : undefined;
+      if (typeof v === "number") busy = `${v} ms`;
+    } catch { /* closed or not readable: said as unread */ }
+    const line = `[loop] database ${n.kind}: busy_timeout ${busy}, journal ${journalOf((db as { filename?: unknown }).filename, o.header)}`;
+    if (said.has(line) || said.size >= 64) return;
+    said.add(line);
+    note(line);
+  };
+  const clockStatement = (st: Record<string, unknown>, n: Named): void => {
+    for (const call of STATEMENT_CALLS) {
+      const orig = st[call] as Fn | undefined;
+      if (typeof orig !== "function" || (orig as unknown as Record<symbol, unknown>)[CLOCKED] === true) continue;
+      const [label, tallyName] = labelOf(n, `Statement.${call}`);
+      const timed = function (this: unknown): unknown {
+        // eslint-disable-next-line prefer-rest-params
+        const out = runTimed(label, tallyName, orig, this, arguments, sink, now, true);
+        // `iterate` steps the statement in each `next`: each step is timed.
+        if (call === "iterate" && out !== null && typeof out === "object" && typeof (out as { next?: unknown }).next === "function") {
+          const it = out as { next: Fn };
+          const step = it.next;
+          const [stepLabel, stepTally] = labelOf(n, "Statement.iterate.next");
+          it.next = function (this: unknown): unknown {
+            // eslint-disable-next-line prefer-rest-params
+            return runTimed(stepLabel, stepTally, step, this, arguments, sink, now, true);
+          };
+        }
+        return out;
+      };
+      Object.defineProperty(timed, CLOCKED, { value: true });
+      st[call] = timed;
+    }
+  };
+  for (const call of DATABASE_CALLS) {
+    const orig = proto[call] as Fn | undefined;
+    if (typeof orig !== "function" || (orig as unknown as Record<symbol, unknown>)[CLOCKED] === true) continue;
+    const handsStatement = call === "query" || call === "prepare";
+    const timed = function (this: object, sql: unknown): unknown {
+      const n = nameOf(this);
+      if (!n.said && typeof sql === "string" && !PRAGMA.test(sql)) saySettings(this, n);
+      const [label, tallyName] = labelOf(n, call);
+      // eslint-disable-next-line prefer-rest-params
+      const out = runTimed(label, tallyName, orig, this, arguments, sink, now, true);
+      if (handsStatement && out !== null && typeof out === "object") clockStatement(out as Record<string, unknown>, n);
+      return out;
+    };
+    Object.defineProperty(timed, CLOCKED, { value: true });
+    Object.defineProperty(timed, "name", { value: orig.name });
+    proto[call] = timed;
+  }
+}
+
+/** `bun:ffi`'s `dlopen` handing out its symbols timed, each as `ffi <symbol>`. */
+export function clockFfi(ffi: Record<string, unknown>, o: ClockOptions = {}): void {
+  const orig = ffi.dlopen as Fn | undefined;
+  if (typeof orig !== "function" || (orig as unknown as Record<symbol, unknown>)[CLOCKED] === true) return;
+  const timed = function (this: unknown): unknown {
+    // eslint-disable-next-line prefer-rest-params
+    const lib = orig.apply(this, arguments as unknown as unknown[]) as { symbols?: Record<string, unknown> } | undefined;
+    const symbols = lib?.symbols;
+    if (symbols !== undefined && symbols !== null) for (const k of Object.keys(symbols)) clockFunction(symbols, k, `ffi ${k}`, { ...o, noPath: true });
+    return lib;
+  };
+  Object.defineProperty(timed, CLOCKED, { value: true });
+  Object.defineProperty(timed, "name", { value: orig.name });
+  ffi.dlopen = timed;
+}
+
+/** Each import a module resolves, handed to the watch (`MODULE_SINK`) by the importing module's package. Bun calls no plugin
+ *  for a bare package name or a built-in, only for a path (`./x`, `/x`): a package's own modules are seen by their imports
+ *  of each other. A compiled core resolves none at run time (its modules are in its bundle). */
+function watchModules(): void {
+  const plugin = (Bun as unknown as { plugin?: (p: unknown) => unknown }).plugin;
+  if (typeof plugin !== "function") return;
+  Bun.plugin({
+    name: "moss-sync-clock-modules",
+    setup(build) {
+      build.onResolve({ filter: /.*/ }, (args) => {
+        const sink = g[MODULE_SINK] as ModuleSink | undefined;
+        if (sink !== undefined) sink(packageOf(args.importer));
+        return undefined;
+      });
+    },
+  });
 }
 
 /** Installs the clock once per thread; true when this call installed it. `beforeTheProgram`: called before the program's
@@ -129,12 +334,31 @@ export function installSyncClock(o: { beforeTheProgram?: boolean } = {}): boolea
   state.complete = o.beforeTheProgram === true;
   const req = createRequire(import.meta.url);
   const fs = req("node:fs") as Record<string, unknown>;
+  // The database header's reader, from the untimed functions (taken before they are replaced).
+  const [openSync, readSync, closeSync] = [fs.openSync, fs.readSync, fs.closeSync] as [Fn, Fn, Fn];
+  const header: HeaderReader = (file) => {
+    let fd: unknown;
+    try {
+      fd = openSync(file, "r");
+      const buf = new Uint8Array(20);
+      const n = readSync(fd, buf, 0, 20, 0) as number;
+      return buf.subarray(0, n);
+    } catch {
+      return undefined;
+    } finally {
+      if (fd !== undefined) try { closeSync(fd); } catch { /* closed */ }
+    }
+  };
   for (const k of Object.keys(fs)) if (k.endsWith("Sync") && typeof fs[k] === "function") clockFunction(fs, k, k);
   const cp = req("node:child_process") as Record<string, unknown>;
   for (const k of ["execSync", "execFileSync", "spawnSync"]) clockFunction(cp, k, k);
   // Bun's own object, passed as it is (never bound to another name: the macros pin, registry/tests/build-macros.test.ts).
   clockFunction(Bun as unknown as Record<string, unknown>, "spawnSync", "Bun.spawnSync");
   clockFunction(Bun as unknown as Record<string, unknown>, "sleepSync", "Bun.sleepSync");
+  clockFunction(Atomics as unknown as Record<string, unknown>, "wait", "Atomics.wait", { noPath: true });
+  try { clockSqlite(req("bun:sqlite") as Parameters<typeof clockSqlite>[0], { header }); } catch { /* no bun:sqlite here */ }
+  try { clockFfi(req("bun:ffi") as Record<string, unknown>); } catch { /* no bun:ffi here */ }
+  try { watchModules(); } catch { /* no plugins here */ }
   return true;
 }
 

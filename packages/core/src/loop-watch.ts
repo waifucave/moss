@@ -21,7 +21,9 @@
 // engine ended hard still leaves its last records; the acceptance verdict reads the last one (scripts/ci/acceptance-unit.ts).
 // The sync-call clock (sync-clock.ts) hands this engine's watch each timed call; a block line names the sync call under way in
 // it, and the watch says at its start and stop whether the clock was installed before the program ("(complete)") or late.
-import { SYNC_SINK, syncClockLine, syncClockState, type SyncSink } from "./sync-clock";
+// The clock also hands it each import a module resolved, by package: a block with modules loading in it names their packages.
+// The records line says the longest block's CPU too, so a block that was work in this process is told from one that waited.
+import { MODULE_SINK, NOTE_SINK, SYNC_SINK, syncClockLine, syncClockState, type ModuleSink, type NoteSink, type SyncSink } from "./sync-clock";
 
 const TICK_MS = 250;
 const SAY_MS = 1_000;
@@ -44,6 +46,9 @@ const ALWAYS_SAID_MAX = 60;
 /** The points kept (the newest), and the most one gap's line lists (the last ones in it). */
 const POINTS_KEPT = 64;
 const POINTS_SAID = 16;
+/** The module resolutions kept (the newest), and the packages a block line names (the most of them first). */
+const MODULES_KEPT = 512;
+const MODULE_PACKAGES_SAID = 3;
 
 interface Point { name: string; at: number }
 interface Span { name: string; from: number; to: number; cpu: number; async: boolean }
@@ -87,6 +92,8 @@ export interface LoopWatch {
    *  before the program's modules loaded (every call is timed), so a block with none in it says "no sync call"; a clock
    *  installed later misses calls of functions imported by name, and says nothing when it saw none. */
   syncClockOn(complete: boolean): void;
+  /** A module of package `pkg` resolved an import now (the sync-call clock's module watch): a block names the packages. */
+  moduleResolved(pkg: string): void;
   /** One tick: says a line when this call came more than a second after it was due. */
   tick(): void;
   /** Starts the clock again from now (the first tick of a timer started late); a new start's summary is armed again. */
@@ -215,7 +222,7 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
   };
   // The run's records (since the watch's start): the longest block and what was in it, the most one block had with no named
   // step, the longest named step. `recordsChanged` says one changed since the records line was last said.
-  let longestBlock = { ms: 0, what: "" };
+  let longestBlock = { ms: 0, cpu: 0, what: "" };
   let mostUnnamed = 0;
   let longestStep = { ms: 0, name: "" };
   let recordsChanged = false;
@@ -227,6 +234,8 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
     if (sync.length > 0) return `its longest named step ${sync[0]!.name} ${seconds(sync[0]!.to - sync[0]!.from)}`;
     const call = syncIn(from, to);
     if (call !== undefined && call !== "no sync call") return `no named step; ${call}`;
+    const mods = modulesIn(from, to);
+    if (mods !== undefined) return `no named step; ${mods}`;
     const inIt = points.filter((p) => p.at > from && p.at <= to);
     const before = [...points].reverse().find((p) => p.at <= from);
     if (inIt.length > 0) return `no named step; points passed in it: ${inIt.slice(-3).map((p) => p.name).join(", ")}`;
@@ -234,7 +243,7 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
     return "no named step, no point passed before it";
   };
   const recordsLine = (when: string): string =>
-    `[loop] the longest block ${when}: ${longestBlock.ms === 0 ? "none" : `${seconds(longestBlock.ms)}, ${longestBlock.what}`}; the most a block had with no named step: ${seconds(mostUnnamed)}; the longest named step: ${longestStep.ms === 0 ? "none" : `${seconds(longestStep.ms)} (${longestStep.name})`}`;
+    `[loop] the longest block ${when}: ${longestBlock.ms === 0 ? "none" : `${seconds(longestBlock.ms)} (${used(longestBlock.cpu)}), ${longestBlock.what}`}; the most a block had with no named step: ${seconds(mostUnnamed)}; the longest named step: ${longestStep.ms === 0 ? "none" : `${seconds(longestStep.ms)} (${longestStep.name})`}`;
   const sayRecords = (): void => {
     recordsChanged = false;
     say(recordsLine("in this run"));
@@ -255,7 +264,31 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
     const inIt = syncCalls.filter((c) => c.to > from && c.from < to).sort((a, b) => (b.to - b.from) - (a.to - a.from));
     if (inIt.length === 0) return mode === "all" ? "no sync call" : undefined;
     const c = inIt[0]!;
-    return `a sync call was under way in it: ${c.name} ${pathKind(c.arg)} ${seconds(c.to - c.from)}${c.where === undefined ? "" : ` at ${c.where}`}${inIt.length > 1 ? ` (and ${inIt.length - 1} more)` : ""}`;
+    return `a sync call was under way in it: ${c.name}${c.arg === undefined ? "" : ` ${pathKind(c.arg)}`} ${seconds(c.to - c.from)}${c.where === undefined ? "" : ` at ${c.where}`}${inIt.length > 1 ? ` (and ${inIt.length - 1} more)` : ""}`;
+  };
+  // The newest module resolutions, a ring: the package and the time of each.
+  const modPkg: string[] = new Array<string>(MODULES_KEPT);
+  const modAt = new Float64Array(MODULES_KEPT);
+  let modNext = 0, modKept = 0;
+  /** The packages whose modules resolved imports from `from` to `to`, as the block line says them; undefined when none. */
+  const modulesIn = (from: number, to: number): string | undefined => {
+    const byPkg = new Map<string, number>();
+    let n = 0, oldestIn = false;
+    for (let i = 0; i < modKept; i++) {
+      const at = modAt[(modNext - 1 - i + MODULES_KEPT) % MODULES_KEPT]!;
+      if (at <= from) break;
+      if (at > to) continue;
+      const pkg = modPkg[(modNext - 1 - i + MODULES_KEPT) % MODULES_KEPT]!;
+      byPkg.set(pkg, (byPkg.get(pkg) ?? 0) + 1);
+      n++;
+      oldestIn = i === modKept - 1;
+    }
+    if (n === 0) return undefined;
+    // A full ring whose oldest entry is in the block: there were more than it kept.
+    const atLeast = oldestIn && modKept === MODULES_KEPT ? "at least " : "";
+    const top = [...byPkg].sort((a, b) => b[1] - a[1]).slice(0, MODULE_PACKAGES_SAID).map(([p, k]) => `${p} ×${k}`);
+    const more = byPkg.size > MODULE_PACKAGES_SAID ? ` and ${byPkg.size - MODULE_PACKAGES_SAID} more` : "";
+    return `modules loaded in it: ${atLeast}${n} imports resolved (${top.join(", ")}${more})`;
   };
   let summarised = false;
   let lastAt = now();
@@ -325,6 +358,12 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
     syncClockOn(complete: boolean): void {
       if (syncOn !== "all") syncOn = complete ? "all" : "some";
     },
+    moduleResolved(pkg: string): void {
+      modPkg[modNext] = pkg;
+      modAt[modNext] = now();
+      modNext = (modNext + 1) % MODULES_KEPT;
+      if (modKept < MODULES_KEPT) modKept++;
+    },
     tick() {
       const at = now();
       const late = at - lastAt - TICK_MS;
@@ -340,7 +379,7 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
       }
       let recordGrew = false;
       if (late > longestBlock.ms) {
-        longestBlock = { ms: late, what: whatWasIn(lastAt, at) };
+        longestBlock = { ms: late, cpu: Math.max(0, total - lastCpu), what: whatWasIn(lastAt, at) };
         recordsChanged = true;
         recordGrew ||= late >= SAY_MS;
       }
@@ -362,7 +401,8 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
           ...(under.length === 0 ? [] : [`under way in it: ${under.join(", ")}`]),
         ].join("; ");
         const call = syncIn(lastAt, at);
-        say(`[loop] the event loop was blocked ${seconds(late)} from ${wall(lastAt + TICK_MS)}; this process used ${seconds(Math.max(0, total - lastCpu))} of CPU in the time; ${named}${call === undefined ? "" : `; ${call}`}`);
+        const mods = modulesIn(lastAt, at);
+        say(`[loop] the event loop was blocked ${seconds(late)} from ${wall(lastAt + TICK_MS)}; this process used ${seconds(Math.max(0, total - lastCpu))} of CPU in the time; ${named}${call === undefined ? "" : `; ${call}`}${mods === undefined ? "" : `; ${mods}`}`);
         // A second or more the named steps don't account for: where the code was, by the points passed.
         if (late - namedMs >= SAY_MS) {
           const line = pointsLine(lastAt, at);
@@ -391,12 +431,14 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
       totalsLines = 0;
       summarised = false;
       begun = [];
-      longestBlock = { ms: 0, what: "" };
+      longestBlock = { ms: 0, cpu: 0, what: "" };
       mostUnnamed = 0;
       longestStep = { ms: 0, name: "" };
       recordsChanged = false;
       stepGrew = false;
       syncCalls.length = 0;
+      modNext = 0;
+      modKept = 0;
     },
   };
 }
@@ -414,7 +456,14 @@ const shared = createLoopWatch({
 // The sync-call clock's calls go to this watch (one engine's watch per thread; the first copy of this file loaded keeps it).
 {
   const g = globalThis as unknown as Record<symbol, unknown>;
-  if (g[SYNC_SINK] === undefined) g[SYNC_SINK] = ((t, n, a, ms, where) => shared.syncCall(t, n, a, ms, where)) satisfies SyncSink;
+  if (g[SYNC_SINK] === undefined) {
+    g[SYNC_SINK] = ((t, n, a, ms, where) => shared.syncCall(t, n, a, ms, where)) satisfies SyncSink;
+    g[MODULE_SINK] = ((pkg) => shared.moduleResolved(pkg)) satisfies ModuleSink;
+    // The clock's lines (a database's settings), the ones said before this file loaded first.
+    g[NOTE_SINK] = sayShared satisfies NoteSink;
+    const notes = syncClockState().notes;
+    for (const line of notes.splice(0)) sayShared(line);
+  }
 }
 
 /** Test only: calls `listener` with the name of every step the engine's own watch sees start; returns the stop. */
