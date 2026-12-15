@@ -130,6 +130,63 @@ async function checkLayers(page, id) {
   }, id);
 }
 
+/** The most (of 255) that a pixel just outside a layer's edge may differ from the ground (the same pixels with the list's text hidden): a text pixel there would be a line meeting the edge hard. */
+const EDGE_GROUND = 24;
+
+/** Pixel check of two bands, in a screen that has a pinned card: the 6 px just below the card's bottom edge (its list-facing side), and the 6 px of the
+ *  bar just above its rule. Each is shot as it is and again with the list's text hidden (the ground); no pixel may differ by more than EDGE_GROUND. */
+async function checkEdgePixels(page, id) {
+  const geo = await page.evaluate((id) => {
+    const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+    const viewport = story?.querySelector(".cl-window__content .cl-conv__viewport");
+    const bar = story?.querySelector(".cl-window__bar");
+    const units = [...(story?.querySelectorAll(".cl-window__content .cl-conv__unit[data-pending]") ?? [])];
+    if (!viewport || !bar || units.length === 0) return undefined;
+    for (const u of units) u.scrollTop = 0;
+    const v = viewport.getBoundingClientRect();
+    const b = bar.getBoundingClientRect();
+    const bands = [{ what: "the bar's last 6 px above its rule", x: v.left, y: b.bottom - 7, w: v.width, h: 6, hide: ".cl-conv__unit" }];
+    for (const u of units) {
+      const r = u.getBoundingClientRect();
+      if (r.bottom + 7 < v.bottom && r.bottom > b.bottom) bands.push({ what: "the 6 px below a pinned card's bottom edge", x: r.left, y: r.bottom + 1, w: r.width, h: 6, hide: ".cl-conv__unit:not([data-pending])" });
+    }
+    return bands;
+  }, id);
+  if (!geo) return { has: false, failures: [], worst: [] };
+  const failures = [];
+  const worst = [];
+  for (const band of geo) {
+    const clip = { x: band.x, y: band.y, width: band.w, height: band.h };
+    const normal = await page.screenshot({ clip, animations: "disabled", caret: "hide" });
+    await page.evaluate(([id, hide]) => {
+      const st = document.createElement("style");
+      st.setAttribute("data-edge-ground", "");
+      st.textContent = `[data-story="${id}"] ${hide} { visibility: hidden !important }`;
+      document.head.append(st);
+    }, [id, band.hide]);
+    const ground = await page.screenshot({ clip, animations: "disabled", caret: "hide" });
+    await page.evaluate(() => document.querySelectorAll("[data-edge-ground]").forEach((e) => e.remove()));
+    const max = await page.evaluate(async ([a, b]) => {
+      const load = async (b64) => {
+        const img = new Image();
+        await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
+        const c = document.createElement("canvas");
+        c.width = img.width; c.height = img.height;
+        const g = c.getContext("2d");
+        g.drawImage(img, 0, 0);
+        return g.getImageData(0, 0, img.width, img.height).data;
+      };
+      const [x, y] = [await load(a), await load(b)];
+      let m = 0;
+      for (let i = 0; i < x.length; i += 4) m = Math.max(m, Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2]));
+      return m;
+    }, [normal.toString("base64"), ground.toString("base64")]);
+    worst.push(`${band.what}: ${max}`);
+    if (max > EDGE_GROUND) failures.push(`text meets a layer's edge hard: ${band.what} differs from its ground by ${max} of 255 (at most ${EDGE_GROUND})`);
+  }
+  return { has: true, failures, worst };
+}
+
 /** The bar's backing: a heavy line (the text colour, 14 px tall) is laid just under the bar, and the bar's strip is shot with it and without it. No
  *  pixel of the bar may differ by more than a trace between the two: what scrolls under the bar does not read through it. */
 async function checkBarBacking(page, id) {
@@ -330,6 +387,11 @@ for (const theme of ["light", "dark"]) {
       if (layers.has) {
         for (const f of layers.failures) problems.push(`${theme}/${id}: ${f}`);
         console.log(`  ${theme}/${id}: ${layers.units} pinned card(s) checked, ${layers.straddled} transcript line(s) pass under a card's faded edge`);
+      }
+      const edges = await checkEdgePixels(page, id);
+      if (edges.has) {
+        for (const f of edges.failures) problems.push(`${theme}/${id}: ${f}`);
+        console.log(`  ${theme}/${id}: edge pixels, ${edges.worst.join("; ")}`);
       }
       const backing = await checkBarBacking(page, id);
       if (backing.has) {
