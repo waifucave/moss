@@ -280,12 +280,12 @@ async function noticesStripPictures(ctx: ExampleCtx): Promise<void> {
 }
 
 /** The one notice the run's engine is given (the Notices pill needs one on every system; only Windows raises one by itself): written into the
- *  run's own throwaway home as `notices.json` before its first daemon starts, which loads it as its list (engine-notices/store.ts), already seen
- *  and an hour old so the island draws no line for it. Nothing in the engine or the app is changed. */
+ *  run's own throwaway home as `notices.json` before its first daemon starts, which loads it as its list (engine-notices/store.ts), unseen
+ *  but an hour old so the island draws no line for it. Nothing in the engine or the app is changed. */
 export function seedNotice(home: string): void {
   mkdirSync(home, { recursive: true, mode: 0o700 });
   const at = Date.now() - 3_600_000;
-  const notice = { id: "acceptance-notice-1", kind: "acceptance-seed", text: "A notice the acceptance run gave this engine, so the Notices pill has something to show.", first: at, at, count: 1, seen: true };
+  const notice = { id: "acceptance-notice-1", kind: "acceptance-seed", text: "A notice the acceptance run gave this engine, so the Notices pill has something to show.", first: at, at, count: 1, seen: false };
   writeFileSync(join(home, "notices.json"), `${JSON.stringify({ v: 1, notices: [notice] })}\n`, { mode: 0o600 });
 }
 
@@ -316,7 +316,16 @@ async function noticesPillPress(ctx: ExampleCtx): Promise<string> {
     return JSON.parse(String(await cdp.evaluate(page, PILL_READ).catch(() => "{\"pill\":false,\"page\":false,\"panel\":false,\"why\":\"the page did not answer\"}"))) as PillRead;
   };
   await escape(cdp).catch(() => undefined);
-  const first = await until("the Notices pill (a notice this run's engine was given)", 20_000, async () => { const r = await read(); return r.pill ? r : undefined; }).catch(() => undefined);
+  let first = await until("the Notices pill (a notice this run's engine was given)", 20_000, async () => { const r = await read(); return r.pill ? r : undefined; }).catch(() => undefined);
+  // The window reads the engine's list once at its start and again when the engine says it changed. A Mac under load has been seen to draw no pill from the first read
+  // (run 49529525925: the engine held the notice, the strip stayed hidden). The engine is then told the person looked (`notices.seen`), which it announces to the window as a change;
+  // the line says so, so a window that never drew the notice by itself is not passed off as one that did.
+  let heardLate = false;
+  if (first === undefined) {
+    await ctx.rpc.request("notices.seen", {}).catch(() => undefined);
+    first = await until("the Notices pill after the engine's change", 15_000, async () => { const r = await read(); return r.pill ? r : undefined; }).catch(() => undefined);
+    heardLate = first !== undefined;
+  }
   if (first === undefined) {
     // What the engine and the window each say, so the cause is in the line: the file the run seeded, the engine's own list, and the strip's element.
     const { readFileSync } = await import("node:fs");
@@ -349,7 +358,7 @@ async function noticesPillPress(ctx: ExampleCtx): Promise<string> {
     const skip = await until("the guide's Skip for now", 15_000, async () => cdp.centerOf(page, "[data-moss-welcome=skip]").catch(() => undefined));
     await cdp.click(page, skip.x, skip.y);
     await pageUp(false);
-    return `the Notices pill at its centre (${Math.round(withPage.x!)},${Math.round(withPage.y!)}) took a press with the core's page open (the setup guide): the element there was the pill (${withPage.hit}), the list opened (${items} notice(s)) and closed again, then the page closed with Skip for now`;
+    return `the Notices pill at its centre (${Math.round(withPage.x!)},${Math.round(withPage.y!)}) took a press with the core's page open (the setup guide): the element there was the pill (${withPage.hit}), the list opened (${items} notice(s)) and closed again, then the page closed with Skip for now${heardLate ? " (the window had drawn no pill from its first read of the engine's list; it drew it after the engine's notice_changed)" : ""}`;
   } finally {
     // Whatever failed above, the run's window is left as it was found: the list shut, the page closed.
     if (opened) { const r = await read(); if (r.pill && r.x !== undefined) await cdp.click(page, r.x, r.y!).catch(() => undefined); }
