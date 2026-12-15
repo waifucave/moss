@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import { createReadStream, existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
+import { ENGINE_NAME } from "../release/lib";
 import { FEED_SEAM_STRINGS } from "../test-build";
 
 export const FEED_FIND_STEP = "update: the old twin finds the new build on its feed (the try's own, on 127.0.0.1): it reads the update file and its signature";
@@ -76,12 +77,13 @@ export function updateFailure(appLog: string): string | undefined {
   return appLog.split("\n").find((l) => /updater: .*(is refused|sha512 checksum mismatch|Could not|code signature|did not pass validation|ERR_UPDATER)/i.test(l))?.slice(0, 300);
 }
 
-/** Whether the zip went out whole (`size` bytes, at least once) and the app said it downloaded and checked the update. */
-export function downloadVerdict(requests: readonly FeedRequest[], zip: string, size: number, appLog: string, marker: string): { ok: boolean; why: string } {
+/** Whether the zip went out whole (`size` bytes, at least once) and the app said it downloaded and checked the update (the seam's line,
+ *  `updater: <FEED_SEAM_MARKER>: <version> downloaded and checked`, an evidence line: evidence-lines.ts). */
+export function downloadVerdict(requests: readonly FeedRequest[], zip: string, size: number, appLog: string): { ok: boolean; why: string } {
   const failed = updateFailure(appLog);
   if (failed !== undefined) return { ok: false, why: `the app refused or failed the update: ${failed}` };
   const whole = requests.some((r) => r.path === `/${zip}` && r.status === 200 && r.bytes === size);
-  const said = appLog.includes(`${marker}: `) && / downloaded and checked/.test(appLog);
+  const said = appLog.includes("updater: moss-test-feed-seam: ") && / downloaded and checked/.test(appLog);
   if (!whole) return { ok: false, why: `the feed never sent ${zip} whole (${size} bytes)` };
   if (!said) return { ok: false, why: "the app never said it downloaded and checked the update" };
   return { ok: true, why: `${zip} sent whole (${size} bytes); the app downloaded and checked it` };
@@ -96,15 +98,15 @@ export function fileHash(path: string): string | undefined {
 /** The parts of an app bundle the install is judged by: its code (app.asar) and its engine (daemon/moss-core). */
 export function bundleCode(app: string): { asar?: string; core?: string } {
   const r = join(app, "Contents", "Resources");
-  const asar = fileHash(join(r, "app.asar")), core = fileHash(join(r, "daemon", "moss-core"));
+  const asar = fileHash(join(r, "app.asar")), core = fileHash(join(r, "daemon", ENGINE_NAME));
   return { ...(asar !== undefined ? { asar } : {}), ...(core !== undefined ? { core } : {}) };
 }
 
 /** Whether the bundle that was the old twin is now the new twin: its code and engine are the new twin's bytes, not the old's. */
 export function installVerdict(before: { asar?: string; core?: string }, now: { asar?: string; core?: string }, want: { asar?: string; core?: string }): { ok: boolean; why: string } {
   if (want.asar === undefined || want.core === undefined) return { ok: false, why: "the new twin's code can't be read" };
-  if (now.asar === undefined || now.core === undefined) return { ok: false, why: "the updated bundle has no app.asar or no moss-core" };
-  if (now.asar === want.asar && now.core === want.core) return { ok: true, why: "its app.asar and moss-core are the new twin's" };
+  if (now.asar === undefined || now.core === undefined) return { ok: false, why: "the updated bundle has no app.asar or no engine" };
+  if (now.asar === want.asar && now.core === want.core) return { ok: true, why: "its app.asar and engine are the new twin's" };
   if (now.asar === before.asar && now.core === before.core) return { ok: false, why: "the bundle is still the old twin's" };
   return { ok: false, why: "the bundle is neither the old twin's nor the new one's" };
 }

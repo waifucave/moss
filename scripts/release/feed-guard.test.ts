@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { generateFeedKey } from "../../packages/update-feed/src/index";
 import { FEED_SEAM_STRINGS, TEST_TWIN_IDENTIFIERS } from "../test-build";
 import { feedConfigProblems, feedGuardOnDisk, feedGuardProblems } from "./feed-guard";
+import { ENGINE_NAME } from "./lib";
 
 const utf8 = (s: string) => new TextEncoder().encode(s);
 const RELEASE_KEY = generateFeedKey().publicKey;
@@ -47,7 +48,7 @@ const main = (extra = "") => `const key = "${RELEASE_KEY}"; verify(key);${extra}
 const base = (o: { main?: string; other?: Record<string, string>; core?: string; yml?: string | undefined; id?: string; refused?: string[] } = {}) => feedGuardProblems({
   label: "MOSS Code.app", program: "code", productionKey: RELEASE_KEY,
   asar: packAsar({ "out/main/index.js": o.main ?? main(), ...(o.other ?? {}) }),
-  core: utf8(o.core ?? "moss-core bytes"),
+  core: utf8(o.core ?? "engine bytes"),
   appUpdateYml: "yml" in o ? o.yml : YML,
   infoPlist: plist(o.id ?? "com.waifucave.moss.code"),
   refusedKeys: o.refused ?? [],
@@ -78,7 +79,7 @@ describe("the feed guard", () => {
     const foreign = generateFeedKey().publicKey;
     expect(base({ main: `const key = "${foreign}";` }).join(" ")).toContain("doesn't carry the release's feed key");
     expect(base({ main: main(` const k2 = "${foreign}";`), refused: [foreign] }).join(" ")).toContain("carries a test feed key");
-    expect(base({ core: `bytes ${foreign} bytes`, refused: [foreign] }).join(" ")).toContain("moss-core carries a test feed key");
+    expect(base({ core: `bytes ${foreign} bytes`, refused: [foreign] }).join(" ")).toContain("engine carries a test feed key");
     expect(base({ refused: [foreign] })).toEqual([]);
     expect(base({ refused: [RELEASE_KEY] }).join(" ")).toContain("the release's own");
   });
@@ -86,7 +87,7 @@ describe("the feed guard", () => {
   test("a test twin's id in the code, the core or as the bundle id is refused", () => {
     for (const id of Object.values(TEST_TWIN_IDENTIFIERS)) {
       expect(base({ main: main(` "${id}"`) }).join(" ")).toContain(`app.asar carries the test twin's bundle id ${id}`);
-      expect(base({ core: `x ${id} y` }).join(" ")).toContain(`moss-core carries the test twin's bundle id ${id}`);
+      expect(base({ core: `x ${id} y` }).join(" ")).toContain(`engine carries the test twin's bundle id ${id}`);
     }
     expect(base({ id: TEST_TWIN_IDENTIFIERS.code }).join(" ")).toContain(`bundle id is ${TEST_TWIN_IDENTIFIERS.code}`);
   });
@@ -97,7 +98,7 @@ describe("the feed guard", () => {
     const app = join(dir, "MOSS Code.app"), res = join(app, "Contents", "Resources");
     mkdirSync(join(res, "daemon"), { recursive: true });
     writeFileSync(join(res, "app.asar"), packAsar({ "out/main/index.js": main(` "${FEED_SEAM_STRINGS[2]}"`) }));
-    writeFileSync(join(res, "daemon", "moss-core"), "core");
+    writeFileSync(join(res, "daemon", ENGINE_NAME), "core");
     writeFileSync(join(res, "app-update.yml"), YML);
     writeFileSync(join(app, "Contents", "Info.plist"), plist(TEST_TWIN_IDENTIFIERS.code));
     const problems = feedGuardOnDisk(app, "code");

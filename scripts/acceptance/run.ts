@@ -151,7 +151,7 @@ import { ASKS_ALL_PAGE, asksAllWrong, ONCE_MOSS_OWN, writeAsksAll, AGENTS_ONLY_R
 import { pluginOnce } from "./plugin-once";
 import { BROWSER_STEP, DEVICE_STEP, browserDeviceStep, browserStep, type PanelLink, startBrowserFixture, type BrowserFixture } from "./browser-step";
 import { parseOnlyUi, UI_FIRST_ROW, uiRowNumbers } from "./steps";
-import { bundleCode, downloadVerdict, FEED_DOWNLOAD_STEP, FEED_SEAM_MARKER, FEED_FIND_STEP, FEED_INSTALL_STEP, FEED_NOT_PROVEN, FEED_STEPS, foundVerdict, installVerdict, serveFeed, updateFailure } from "./feed-update-step";
+import { bundleCode, downloadVerdict, FEED_DOWNLOAD_STEP, FEED_FIND_STEP, FEED_INSTALL_STEP, FEED_NOT_PROVEN, FEED_STEPS, foundVerdict, installVerdict, serveFeed, updateFailure } from "./feed-update-step";
 import { shipItRefusal } from "../try/ship-it";
 import { CHILD_STEP, NOTIFY_STEP, childStep, notifyStep } from "./child-notify-step";
 import { LISTEN_STEP, listenStep } from "./listen-step";
@@ -8875,7 +8875,7 @@ async function feedUpdateRun(app: { exe: string; args: string[] }): Promise<void
     }
     try {
       const v = await until(`the old twin to download ${zip} and check it`, 300_000, () => {
-        const d = downloadVerdict(feed.requests, zip, zipSize, appSays(), FEED_SEAM_MARKER);
+        const d = downloadVerdict(feed.requests, zip, zipSize, appSays());
         if (d.ok) return d;
         if (updateFailure(appSays()) !== undefined) fail(d.why);
         const g = gone();

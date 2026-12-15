@@ -49,7 +49,7 @@ describe("a real build (this process: no test define)", () => {
       writeFileSync(entry, `import { appPeerRequirement } from ${JSON.stringify(PEER)};\nimport { appBundleRequirement } from ${JSON.stringify(COPY)};\nimport { hostOutputAppIdentifiers } from ${JSON.stringify(HOST_OUTPUT)};\nconsole.log(appPeerRequirement("dist", () => true, "code"), appBundleRequirement("dist", true), hostOutputAppIdentifiers());\n`);
       const bundle = (define: string) => {
         const dir = join(out, define === "false" ? "real" : "test");
-        const r = spawnSync(process.execPath, ["build", entry, "--outdir", dir, "--target", "bun", "--format", "esm", "--define", `__MOSS_TEST_BUILD__=${define}`], { encoding: "utf8", timeout: 120_000 });
+        const r = spawnSync(process.execPath, ["build", entry, "--outdir", dir, "--target", "bun", "--format", "esm", "--no-macros", "--define", `__MOSS_TEST_BUILD__=${define}`], { encoding: "utf8", timeout: 120_000 });
         expect(r.status).toBe(0);
         return readdirSync(dir).filter((f) => f.endsWith(".js")).map((f) => readFileSync(join(dir, f), "utf8")).join("\n");
       };

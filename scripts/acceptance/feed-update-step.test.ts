@@ -4,6 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ENGINE_NAME } from "../release/lib";
 import { FEED_SEAM_STRINGS } from "../test-build";
 import { bundleCode, downloadVerdict, FEED_NOT_PROVEN, FEED_SEAM_MARKER, FEED_STEPS, foundVerdict, installVerdict, serveFeed, updateFailure } from "./feed-update-step";
 
@@ -43,21 +44,21 @@ describe("the feed rows' verdicts", () => {
     const whole = [{ path: `/${zip}`, status: 200, bytes: 100 }];
     const said = `updater: ${FEED_SEAM_MARKER}: 1.2.4 downloaded and checked\n`;
     expect(FEED_SEAM_MARKER).toBe(FEED_SEAM_STRINGS[2]);
-    expect(downloadVerdict(whole, zip, 100, said, FEED_SEAM_MARKER).ok).toBe(true);
-    expect(downloadVerdict([{ path: `/${zip}`, status: 200, bytes: 50 }], zip, 100, said, FEED_SEAM_MARKER).ok).toBe(false);
-    expect(downloadVerdict(whole, zip, 100, "", FEED_SEAM_MARKER).ok).toBe(false);
+    expect(downloadVerdict(whole, zip, 100, said).ok).toBe(true);
+    expect(downloadVerdict([{ path: `/${zip}`, status: 200, bytes: 50 }], zip, 100, said).ok).toBe(false);
+    expect(downloadVerdict(whole, zip, 100, "").ok).toBe(false);
     for (const line of ["updater: the update file latest-mac.yml is refused: bad signature", "updater: sha512 checksum mismatch, expected abc", "updater: Could not get code signature for running application"]) {
       expect(updateFailure(line)).toBe(line);
-      expect(downloadVerdict(whole, zip, 100, `${said}${line}\n`, FEED_SEAM_MARKER).ok).toBe(false);
+      expect(downloadVerdict(whole, zip, 100, `${said}${line}\n`).ok).toBe(false);
     }
   });
 
-  test("installed: the bundle's app.asar and moss-core are the new twin's bytes", () => {
+  test("installed: the bundle's app.asar and engine are the new twin's bytes", () => {
     const app = (name: string, asar: string, core: string) => {
       const r = join(root, `${name}.app`, "Contents", "Resources");
       mkdirSync(join(r, "daemon"), { recursive: true });
       writeFileSync(join(r, "app.asar"), asar);
-      writeFileSync(join(r, "daemon", "moss-core"), core);
+      writeFileSync(join(r, "daemon", ENGINE_NAME), core);
       return join(root, `${name}.app`);
     };
     const oldC = bundleCode(app("old", "a1", "c1")), newC = bundleCode(app("new", "a2", "c2"));

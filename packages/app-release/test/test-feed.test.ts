@@ -16,7 +16,7 @@ function fakeExecutor(files: Record<string, string>) {
   const asked: string[] = [];
   return {
     asked,
-    async request(options: RequestOptions): Promise<string> {
+    async request(options: RequestOptions, _token?: unknown): Promise<string> {
       const path = (options.path ?? "").split("?")[0]!;
       asked.push(path);
       if (!(path in files)) throw Object.assign(new Error(`404 ${path}`), { statusCode: 404 });

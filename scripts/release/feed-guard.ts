@@ -20,6 +20,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { UPDATE_FEED_PUBLIC_KEY } from "../../packages/update-feed/src/key";
 import { asarFiles, FEED_SEAM_STRINGS, TEST_TWIN_IDENTIFIERS } from "../test-build";
+import { ENGINE_NAME } from "./lib";
 
 /** The release's GitHub feed (apps/desktop/electron-builder.yml's and apps/moss's `publish`). */
 export const RELEASE_FEED = { provider: "github", owner: "waifucave", repo: "moss" } as const;
@@ -88,12 +89,12 @@ export function feedGuardProblems(o: FeedGuardInput): string[] {
     if (k === "") continue;
     if (k === production) { out.push("the key named as a test key is the release's own"); continue; }
     if (contains(o.asar, k)) out.push(`${o.label}'s app.asar carries a test feed key: a real build carries the release's key alone`);
-    if (contains(o.core, k)) out.push(`${o.label}'s moss-core carries a test feed key`);
+    if (contains(o.core, k)) out.push(`${o.label}'s engine carries a test feed key`);
   }
   out.push(...feedConfigProblems(o.label, o.appUpdateYml));
   for (const id of Object.values(TEST_TWIN_IDENTIFIERS)) {
     if (contains(o.asar, id)) out.push(`${o.label}'s app.asar carries the test twin's bundle id ${id}`);
-    if (contains(o.core, id)) out.push(`${o.label}'s moss-core carries the test twin's bundle id ${id}`);
+    if (contains(o.core, id)) out.push(`${o.label}'s engine carries the test twin's bundle id ${id}`);
   }
   if (o.infoPlist !== undefined) {
     const id = /<key>CFBundleIdentifier<\/key>\s*<string>([^<]+)<\/string>/.exec(o.infoPlist)?.[1];
@@ -108,8 +109,8 @@ export function feedGuardOnDisk(path: string, program: "code" | "moss", refusedK
   const bundle = path.endsWith(".app");
   const resources = bundle ? join(path, "Contents", "Resources") : path;
   const asarPath = join(resources, "app.asar");
-  const core = ["moss-core", "moss-core.exe"].map((f) => join(resources, "daemon", f)).find((f) => existsSync(f));
-  if (!existsSync(asarPath) || core === undefined) return [`${basename(path)} has no app.asar or no daemon/moss-core to read`];
+  const core = [ENGINE_NAME, `${ENGINE_NAME}.exe`].map((f) => join(resources, "daemon", f)).find((f) => existsSync(f));
+  if (!existsSync(asarPath) || core === undefined) return [`${basename(path)} has no app.asar or no engine (daemon/${ENGINE_NAME}) to read`];
   return feedGuardProblems({
     label: basename(path), program, refusedKeys,
     asar: new Uint8Array(readFileSync(asarPath)), core: new Uint8Array(readFileSync(core)),
