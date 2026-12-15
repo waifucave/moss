@@ -103,8 +103,11 @@ class Tally {
     return { dir, staged: this.staged, refused: this.refused, digests: this.digests, written: this.written, placed: this.placed, inPlace: this.inPlace };
   }
 
-  /** One line for the log: what is used in place, and which plugins named no list (or one that can't be read). */
-  line(): string {
+  /** One line for the log when a folder is used in place or a list couldn't be read: what is in place, how many plugins name no
+   *  list (copied whole, as before), and the lists not read. A plugin whose build stages folders always ships its list
+   *  (ship.ts `placedListProblems`), so a missing list is the common case and says nothing on its own. */
+  line(): string | undefined {
+    if (this.placedNames.length === 0 && this.notes.length === 0) return undefined;
     return `in place: ${this.placedNames.join(", ") || "none"} (${this.placed.files} files, not read); no list: ${this.unlisted} plugins, copied whole${this.notes.length > 0 ? `; a list not read, copied whole: ${this.notes.join(", ")}` : ""}`;
   }
 }
@@ -156,7 +159,8 @@ export function stageBundledPlugins(o: { root: string; manifest: BundledManifest
     rmSync(tmp, { recursive: true, force: true });
     throw err;
   }
-  o.log?.(t.line());
+  const line = t.line();
+  if (line !== undefined) o.log?.(line);
   return t.result(o.out, realpathSync(o.out));
 }
 
@@ -204,7 +208,8 @@ export async function stageBundledPluginsAsync(o: { root: string; manifest: Bund
     await rm(tmp, { recursive: true, force: true });
     throw err;
   }
-  o.log?.(t.line());
+  const line = t.line();
+  if (line !== undefined) o.log?.(line);
   return t.result(o.out, await realpath(o.out));
 }
 

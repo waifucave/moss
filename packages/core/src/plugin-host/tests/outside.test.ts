@@ -415,3 +415,33 @@ test("on Windows a staged program is named without its extension: `staged:server
     as(real);
   }
 });
+
+test("a staged program of a placed folder runs where the build's copy keeps it, checked on its first start against the digests staging took from the manifest", async () => {
+  const { createHash } = await import("node:crypto");
+  const { resolveOutsideProgramAsync } = await import("../api/outside");
+  const home = temp("cf-out-placed-");
+  const dir = join(home, "run", "bundled-plugins");
+  mkdirSync(join(dir, "kit"), { recursive: true });
+  const tree = join(home, "bin", "plugins", "kit");
+  const folder = join(tree, "server");
+  mkdirSync(join(folder, "out"), { recursive: true });
+  const exe = process.platform === "win32" ? "node.exe" : "node";
+  writeFileSync(join(folder, exe), "a program");
+  writeFileSync(join(folder, "out", "main.js"), "its code");
+  const sha = (p: string) => createHash("sha256").update(readFileSync(p)).digest("hex");
+  const digests = new Map([[join(folder, exe), sha(join(folder, exe))], [join(folder, "out", "main.js"), sha(join(folder, "out", "main.js"))]]);
+  const staged = { dir, digests, built: (id: string) => id === "kit", inPlace: new Map([["kit", { tree, folders: ["server"] }]]) };
+  const o = { mossHome: home, path: undefined, writable: [], staged };
+  const ctx = { pluginId: "kit", record: undefined };
+  expect(await resolveOutsideProgramAsync("staged:server/node", ctx, o)).toEqual({ at: join(folder, exe), cwd: folder });
+  // A file of its folder that the build didn't ship: it doesn't start, and says why in plain words.
+  writeFileSync(join(folder, "out", "planted.js"), "x");
+  await expect(resolveOutsideProgramAsync("staged:server/node", ctx, o)).rejects.toThrow("isn't what the build shipped");
+  rmSync(join(folder, "out", "planted.js"));
+  // A file changed after the build: the same.
+  writeFileSync(join(folder, "out", "main.js"), "changed code");
+  await expect(resolveOutsideProgramAsync("staged:server/node", ctx, o)).rejects.toThrow("was changed after MOSS staged it");
+  // Not in the placed folder's list: it is looked for in the staged copy, where it isn't.
+  const notPlaced = { ...staged, inPlace: new Map([["kit", { tree, folders: ["other"] }]]) };
+  await expect(resolveOutsideProgramAsync("staged:server/node", ctx, { ...o, staged: notPlaced })).rejects.toThrow("isn't a file MOSS's build staged");
+});

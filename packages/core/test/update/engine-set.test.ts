@@ -9,7 +9,7 @@ import { FakeClock } from "../../src/contracts/fakes/clock";
 import { engineSidecars, SCREEN_APP_FILE, SCREEN_IDENTIFIER, type SidecarSpec } from "../../src/bundled-identities";
 import { screenBinaryName } from "../../src/screen/binary";
 import { WINFSP_PIN } from "../../src/mount/winfsp-pin";
-import { compareBuilds, engineBinaryPath, engineVersionEnv, engineSidecarPaths, installedSetProblem, isNewerCopy, isSameCopy, locateEngineIn, placeEngine, readEngineMarker, sidecarCopyRequirement, verifyBundleEngine, verifyStagedEngine, verifyStagedSidecar, type CopyPolicy } from "../../src/update/engine-copy";
+import { compareBuilds, engineBinaryPath, engineVersionEnv, engineSidecarPaths, installedSetProblem, isNewerCopy, isSameCopy, locateEngineIn, placeEngine, placeEngineAsync, readEngineMarker, sidecarCopyRequirement, verifyBundleEngine, verifyStagedEngine, verifyStagedSidecar, type CopyPolicy } from "../../src/update/engine-copy";
 import { EngineReleaseHome } from "../../src/update/release-home";
 import { SCREEN, SCREEN_NAME, SCREEN_OPTIONAL, writeFolderEntry } from "./fixtures/folder-entry";
 import { writeSidecars } from "./fixtures/sidecars";
@@ -850,5 +850,47 @@ describe("the Windows screen helper, moss-screen.exe, beside the engine", () => 
     place(bare, bundle("1.0.0", "b", "win32", ["moss-screen.exe"]), { release: "1.0.0" }, "win32");
     expect(existsSync(join(dirname(engineBinaryPath(bare, "win32")), "moss-screen.exe"))).toBe(false);
     expect(existsSync(engineBinaryPath(bare, "win32"))).toBe(true);
+  });
+});
+
+describe("a step before the renames (placeEngineAsync)", () => {
+  test("runs once the new set is staged and checked, before the first rename; the set then lands as placeEngine's", async () => {
+    const home = homeOf();
+    place(home, bundle("1.0.0", "a"), { release: "1.0.0" });
+    const dir = bundle("2.0.0", "b");
+    const src = locateEngineIn(dir, "linux")!;
+    let seen: { staged: boolean; old: string } | undefined;
+    await placeEngineAsync(home, { ...src, root: dir }, { release: "2.0.0", from: dir }, "linux", undefined, undefined, async () => {
+      seen = { staged: existsSync(join(home, "bin", "plugins.new", "x", "a.txt")), old: read(join(home, "bin", "plugins", "x", "a.txt")) };
+    });
+    expect(seen).toEqual({ staged: true, old: "a" });
+    expect(new Set(tagsOf(home))).toEqual(new Set(["b"]));
+    expect(leftovers(home)).toEqual([]);
+  });
+
+  test("a copy refused at its check stops nothing: the step doesn't run", async () => {
+    const home = homeOf();
+    place(home, bundle("1.0.0", "a"), { release: "1.0.0" });
+    const dir = bundle("2.0.0", "b");
+    const src = locateEngineIn(dir, "linux")!;
+    let ran = false;
+    await expect(placeEngineAsync(home, { ...src, root: dir }, { release: "2.0.0", from: dir }, "linux", () => { throw new Error("refused"); }, undefined, async () => { ran = true; })).rejects.toThrow("refused");
+    expect(ran).toBe(false);
+    expect(new Set(tagsOf(home))).toEqual(new Set(["a"]));
+    expect(leftovers(home)).toEqual([]);
+  });
+
+  test("a rename that fails after the step leaves the old set in use", async () => {
+    const home = homeOf();
+    place(home, bundle("1.0.0", "a"), { release: "1.0.0" });
+    const dir = bundle("2.0.0", "b");
+    const src = locateEngineIn(dir, "linux")!;
+    // The step leaves something at the engine's `.old` place that a rename can't replace (a folder with a file in it), as a held tree would on Windows.
+    await expect(placeEngineAsync(home, { ...src, root: dir }, { release: "2.0.0", from: dir }, "linux", undefined, undefined, async () => {
+      mkdirSync(join(home, "bin", "daemon", "moss-core.old", "held"), { recursive: true });
+      writeFileSync(join(home, "bin", "daemon", "moss-core.old", "held", "f"), "x");
+    })).rejects.toThrow();
+    expect(new Set(tagsOf(home))).toEqual(new Set(["a"]));
+    expect(readEngineMarker(home)?.release).toBe("1.0.0");
   });
 });

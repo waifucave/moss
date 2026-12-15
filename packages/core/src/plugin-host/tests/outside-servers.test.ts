@@ -469,3 +469,35 @@ describe("a server whose program is a file the build staged", () => {
     expect(w.started.length).toBe(0);
   });
 });
+
+describe("a server whose program is in a placed folder (registry/placed.ts)", () => {
+  const posix = process.platform !== "win32";
+  test.skipIf(!posix)("starts where the build's copy keeps it; before an update's rename it is stopped and has exited; the next serve starts it again", async () => {
+    const r = record("editor", { servers: [{ name: "web", program: "staged:server/node" }] });
+    const home = temp("moss-servers-placed-");
+    const dir = join(home, "run", "bundled-plugins");
+    mkdirSync(join(dir, "editor"), { recursive: true });
+    const tree = join(home, "bin", "plugins", "editor");
+    const folder = join(tree, "server");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "node"), `#!/bin/sh\nexec "${bun}" "$@"\n`, { mode: 0o700 });
+    writeFileSync(join(folder, "echo.js"), ECHO);
+    const sha = (p: string) => createHash("sha256").update(readFileSync(p)).digest("hex");
+    const digests = new Map([join(folder, "node"), join(folder, "echo.js")].map((p) => [p, sha(p)]));
+    const staged: StagedPrograms = { dir, digests, built: (pid) => pid === "editor", inPlace: new Map([["editor", { tree, folders: ["server"] }]]) };
+    const { servers, world: w, lines } = setup([r], { staged, home });
+    const a = await servers.serve(ctxOf(r), "staged:server/node", ["echo.js", ...ARGS], { readyLine: "echo listening", name: "web" });
+    expect((await fetch(a.url, { headers: { "x-token": a.token } })).status).toBe(200);
+    // A server elsewhere is not stopped; this one is, and has exited by the time the promise settles.
+    expect(servers.stopUnder([join(home, "elsewhere")], "test").names).toEqual([]);
+    const stop = servers.stopUnder([folder], "MOSS is updating");
+    expect(stop.names).toEqual(["editor/web"]);
+    await stop.exited;
+    expect(await ended(w.started[0]!, 100)).toBe(true);
+    expect(lines.some((l) => l.includes("server web stopped") && l.includes("MOSS is updating"))).toBe(true);
+    const b = await servers.serve(ctxOf(r), "staged:server/node", ["echo.js", ...ARGS], { readyLine: "echo listening", name: "web" });
+    expect(w.started.length).toBe(2);
+    expect(b.url).toMatch(/^http/);
+    servers.close();
+  });
+});
