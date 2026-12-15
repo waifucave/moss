@@ -72,3 +72,6 @@
 .spm-drop__text { font-weight: 500; }
 .spm-drop__hint { color: var(--moss-color-text-muted); font-size: 12px; }
 .spm-ghost { position: absolute; z-index: 4; top: 120px; left: 62%; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 9px; border: 1px solid var(--moss-color-hairline-raised); border-radius: var(--moss-radius-medium); background: var(--moss-color-float); color: var(--moss-color-text); font-size: var(--moss-font-size-label); box-shadow: 0 6px 20px color-mix(in srgb, var(--moss-color-text) 22%, transparent); }
+.spm-address { min-width: 0; }
+.spm-address span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spm-drop { background: color-mix(in srgb, var(--moss-color-raised) 97%, transparent); }
