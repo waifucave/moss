@@ -23,7 +23,7 @@ public enum PairingInput: Equatable, Sendable {
 /// raw code an older computer shows still works.
 ///
 /// Nothing here pairs, reads the keychain or touches the network: text in, a verdict out.
-public enum PairingLink {
+public enum PairingAddress {
     public static let host = "moss.waifucave.com"
     /// The most a code's fragment may hold (the engine's own limit on a code, with room for the prefix).
     static let longest = 8192 + 64

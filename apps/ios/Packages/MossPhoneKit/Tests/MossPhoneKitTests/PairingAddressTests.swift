@@ -5,7 +5,7 @@ import XCTest
 /// same code reaches the engine as a scan of the raw code gives, the other app's link is told to open there, and anything
 /// else that looks like a web address never pairs. Text in, verdict out: no camera, no keychain, no network.
 @MainActor
-final class PairingLinkTests: XCTestCase {
+final class PairingAddressTests: XCTestCase {
     /// What an older computer's QR holds, and what the new link carries after the #.
     let raw = "clover-pair:1:AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_QA"
     func link(_ app: String, _ code: String) -> String { "https://moss.waifucave.com/pair/\(app)#\(code)" }
@@ -14,24 +14,24 @@ final class PairingLinkTests: XCTestCase {
     // MARK: Reading
 
     func testTheLinkForItsOwnAppGivesTheCodeExactly() {
-        XCTAssertEqual(PairingLink.resolve(link("moss", raw), for: .moss), .code(raw))
-        XCTAssertEqual(PairingLink.resolve(link("code", raw), for: .code), .code(raw))
+        XCTAssertEqual(PairingAddress.resolve(link("moss", raw), for: .moss), .code(raw))
+        XCTAssertEqual(PairingAddress.resolve(link("code", raw), for: .code), .code(raw))
         // A trailing slash (the site serves /pair/moss/), a capital in the host and a space around the text change nothing.
-        XCTAssertEqual(PairingLink.resolve("https://moss.waifucave.com/pair/moss/#\(raw)", for: .moss), .code(raw))
-        XCTAssertEqual(PairingLink.resolve("HTTPS://MOSS.Waifucave.com/pair/moss#\(raw)", for: .moss), .code(raw))
-        XCTAssertEqual(PairingLink.resolve("  \(link("moss", raw))\n", for: .moss), .code(raw))
+        XCTAssertEqual(PairingAddress.resolve("https://moss.waifucave.com/pair/moss/#\(raw)", for: .moss), .code(raw))
+        XCTAssertEqual(PairingAddress.resolve("HTTPS://MOSS.Waifucave.com/pair/moss#\(raw)", for: .moss), .code(raw))
+        XCTAssertEqual(PairingAddress.resolve("  \(link("moss", raw))\n", for: .moss), .code(raw))
     }
 
     func testTheOtherAppsLinkIsToldToOpenThere() {
-        XCTAssertEqual(PairingLink.resolve(link("code", raw), for: .moss), .otherApp(.code))
-        XCTAssertEqual(PairingLink.resolve(link("moss", raw), for: .code), .otherApp(.moss))
+        XCTAssertEqual(PairingAddress.resolve(link("code", raw), for: .moss), .otherApp(.code))
+        XCTAssertEqual(PairingAddress.resolve(link("moss", raw), for: .code), .otherApp(.moss))
     }
 
     func testARawCodeFromAnOlderComputerStillReadsAsItIs() {
-        XCTAssertEqual(PairingLink.resolve(raw, for: .moss), .code(raw))
-        XCTAssertEqual(PairingLink.resolve(raw, for: .code), .code(raw))
-        XCTAssertEqual(PairingLink.resolve("  \(raw)\n", for: .moss), .code(raw))
-        XCTAssertEqual(PairingLink.resolve(link("moss", raw), for: .moss), PairingLink.resolve(raw, for: .moss))
+        XCTAssertEqual(PairingAddress.resolve(raw, for: .moss), .code(raw))
+        XCTAssertEqual(PairingAddress.resolve(raw, for: .code), .code(raw))
+        XCTAssertEqual(PairingAddress.resolve("  \(raw)\n", for: .moss), .code(raw))
+        XCTAssertEqual(PairingAddress.resolve(link("moss", raw), for: .moss), PairingAddress.resolve(raw, for: .moss))
     }
 
     func testAWrongHostOrPathAMissingOrGarbledCodeIsUnreadable() {
@@ -55,8 +55,8 @@ final class PairingLinkTests: XCTestCase {
             "https://moss.waifucave.com/pair/moss#\(String(repeating: "A", count: 9000))", // longer than any code
         ]
         for text in refused {
-            XCTAssertEqual(PairingLink.resolve(text, for: .moss), .unreadable, text)
-            XCTAssertEqual(PairingLink.resolve(text.replacingOccurrences(of: "/pair/moss", with: "/pair/code"), for: .code), .unreadable, text)
+            XCTAssertEqual(PairingAddress.resolve(text, for: .moss), .unreadable, text)
+            XCTAssertEqual(PairingAddress.resolve(text.replacingOccurrences(of: "/pair/moss", with: "/pair/code"), for: .code), .unreadable, text)
         }
     }
 

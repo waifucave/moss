@@ -215,7 +215,7 @@ public struct MossRoot: View {
         .task(id: launch.screen) {
             #if DEBUG
             if launch.screen == .pairWords {
-                if launch.pairLink { await pairing.opened(PairingLink.sample(for: launch.pairLinkOther ? .code : .moss)) }
+                if launch.pairLink { await pairing.opened(PairingAddress.sample(for: launch.pairLinkOther ? .code : .moss)) }
                 else { await pairing.scanned("moss-pair:sample") }
             }
             #endif
@@ -320,7 +320,7 @@ public struct MossCodeRoot: View {
         .task(id: launch.screen) {
             #if DEBUG
             if launch.screen == .pairWords {
-                if launch.pairLink { await pairing.opened(PairingLink.sample(for: launch.pairLinkOther ? .moss : .code)) }
+                if launch.pairLink { await pairing.opened(PairingAddress.sample(for: launch.pairLinkOther ? .moss : .code)) }
                 else { await pairing.scanned("moss-pair:sample") }
             }
             #endif

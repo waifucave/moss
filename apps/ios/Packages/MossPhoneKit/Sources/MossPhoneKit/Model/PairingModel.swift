@@ -24,10 +24,10 @@ public final class PairingModel {
     public init(client: EngineClient, app: PhoneApp, step: Step = .scanning) { self.client = client; self.app = app; self.step = step }
 
     /// A code the person scanned inside the app (or pasted): the raw code an older computer shows, or the link its QR is now
-    /// (`PairingLink`). Both reach the engine as the same code and go through the same steps from there.
+    /// (`PairingAddress`). Both reach the engine as the same code and go through the same steps from there.
     public func scanned(_ text: String) async {
         guard step == .scanning else { return }
-        switch PairingLink.resolve(text, for: app) {
+        switch PairingAddress.resolve(text, for: app) {
         case .unreadable: step = .failed(.unreadableCode)
         case .otherApp(let other): step = .failed(.openInOtherApp(other))
         case .code(let code): await dial(code)
@@ -43,7 +43,7 @@ public final class PairingModel {
         case .failed: retry()
         case .scanning, .askingLink: break
         }
-        switch PairingLink.resolve(link, for: app) {
+        switch PairingAddress.resolve(link, for: app) {
         case .unreadable: heldCode = nil; step = .failed(.unreadableCode)
         case .otherApp(let other): heldCode = nil; step = .failed(.openInOtherApp(other))
         case .code(let code): heldCode = code; step = .askingLink

@@ -4,7 +4,7 @@
 // (`PairingView.qr`, the raw `clover-pair:1:` code) is not changed and is what `device.pair.join` takes and what the page shows as
 // text. The app's Settings page keeps a byte-identical copy (`apps/moss/src/window/settings/pair-link.ts`, a test holds them
 // together), because a plugin's own build takes only its own files; neither is in the plugin SDK (a published contract).
-// The phones read this link and also the bare code an older computer shows (apps/ios, apps/android: `PairingLink`).
+// The phones read this link and also the bare code an older computer shows (apps/ios, apps/android: `PairingAddress`).
 
 /** Which phone app a pairing is for: the code itself doesn't say (the phone says it in its hello). */
 export type PairApp = "moss" | "code";

@@ -22,7 +22,7 @@ sealed class PairingInput {
  * own Camera (an Android App Link). The code is the link's fragment, which no web server ever sees. The computer's code does
  * not say which phone app it is for (the phone says it in its hello), so the computer's pairing screen asks, and the link is
  * at that app's own path. A text that is not a web address is passed on untouched, so the raw code an older computer shows
- * still works. The iPhone's `PairingLink` reads the same way.
+ * still works. The iPhone's `PairingAddress` reads the same way.
  *
  * Nothing here pairs or touches the network: text in, a verdict out.
  */
