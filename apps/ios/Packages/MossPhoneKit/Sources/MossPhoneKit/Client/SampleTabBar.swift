@@ -26,7 +26,7 @@ extension SampleData {
             let project = projects[i % projects.count]
             return SessionRow(id: "m\(i)", computer: computer, title: "\(titleWords[i % titleWords.count]) in \(project)",
                               status: i % 13 == 0 ? .prompting : .idle, startedAt: ago(Int64(40_000 + i * 3_000)), updatedAt: ago(Int64(8_000 + i * 2_500)),
-                              backend: ["claude-code", "codex", "gemini", "opencode"][i % 4], model: "kimi-k3", root: "home/\(computer)/\(project)", branch: i % 3 == 0 ? "lane/\(project)-\(i)" : nil)
+                              backend: ["claude-code", "codex", "gemini", "opencode"][i % 4], model: "kimi-k3", root: "home/\(computer)/\(project)", branch: i % 3 == 0 ? "lane/\(project)-\(i)" : nil, icon: i == 1 ? "chart" : nil)
         }
     }
 }

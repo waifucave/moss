@@ -103,7 +103,9 @@ public final class TabBarModel {
 
     public func shownIcon(_ row: SessionRow) -> String {
         if let o = iconOverride[row.id] { return SessionIcons.shown(icon: o.isEmpty ? nil : o, session: row.id) }
-        return SessionIcons.shown(icon: row.icon, session: row.id)
+        // The list's row is the current one (a row held by a screen may be older).
+        let latest = sessions.sessions.first { $0.id == row.id } ?? row
+        return SessionIcons.shown(icon: latest.icon, session: row.id)
     }
 
     public var items: [BarItem] { barRows.map { BarItem(row: $0, icon: shownIcon($0)) } }

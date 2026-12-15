@@ -161,6 +161,8 @@ struct BarEditorSheet: View {
                         }
                     }
                 }
+                // While searching, the matches come first: the bar's own items wait above the fold.
+                if query.trimmingCharacters(in: .whitespaces).isEmpty {
                 Section {
                     if items.isEmpty { Text("Nothing on the bar.").foregroundStyle(Theme.subtle) }
                     ForEach(items) { item in
@@ -177,6 +179,7 @@ struct BarEditorSheet: View {
                     .onDelete { model.remove(atOffsets: $0) }
                 } header: { FormHeader("On the bar") } footer: {
                     if model.isFull { Text("The bar holds \(TabBarModel.maxItems) sessions.").font(.footnote).foregroundStyle(Theme.subtle) }
+                }
                 }
                 if sections.isEmpty {
                     Section { Text(query.isEmpty ? "Every session is on the bar." : "No session matches.").foregroundStyle(Theme.subtle) } header: { FormHeader("Add sessions") }
