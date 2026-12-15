@@ -92,6 +92,9 @@ export interface TreeToolsOptions {
   ask?: AnswerAsker;
 }
 
+/** What a caller says when the other computer's MOSS is too old to open a path outside its home (`disk/<Computer>/…`). */
+export const OLDER_HOLDER_DISK = (computer: string): string => `${computer} needs a newer MOSS to open files outside its home: update MOSS on ${computer}, or read it with a command in your shell, which runs on ${computer}.`;
+
 const READ_LIMIT = 2000;
 const LINE_MAX = 2000;
 /** The most characters one Read shows, under the 100,000 a tool's answer carries (driver.ts `TREE_ANSWER_MAX`), so the
@@ -417,7 +420,15 @@ export class TreeTools {
           throw new ContractError("not_installed", `${tool} doesn't run on the folder tree`);
       }
     } catch (e) {
-      if (isContractError(e)) return { output: { error: e.code, message: e.message, ...(e.detail ? { detail: e.detail } : {}) }, isError: true, computer: safeWhere(where, i, ctx, tool) };
+      if (isContractError(e)) {
+        const computer = safeWhere(where, i, ctx, tool);
+        // An older holder doesn't know `disk/…` paths: its link service refuses the path's shape as `invalid` (the code every bad
+        // parameter has, so the path being a disk one is what tells). Said in plain words, with both ways out.
+        if (e.code === "invalid" && computer !== this.#o.directory.self() && [i.file_path, i.path, i.pattern, i.glob].some((p) => typeof p === "string" && p.startsWith("disk/"))) {
+          return { output: { error: e.code, message: OLDER_HOLDER_DISK(computer), detail: { computer, reason: "older_holder" } }, isError: true, computer };
+        }
+        return { output: { error: e.code, message: e.message, ...(e.detail ? { detail: e.detail } : {}) }, isError: true, computer };
+      }
       throw e;
     }
   }

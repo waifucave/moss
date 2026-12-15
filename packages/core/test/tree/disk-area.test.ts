@@ -137,3 +137,33 @@ describe("a MOSS Code session's read miss on the attached computer is told where
     expect(await hereHintOf("relative.txt", tree, hostOs())).toBeUndefined();
   });
 });
+
+import { ContractError } from "../../src/contracts/common";
+import { OLDER_HOLDER_DISK } from "../../src/tree/tools";
+import { Cluster } from "./cluster-support";
+
+describe("a holder too old for disk paths", () => {
+  test("it answers `invalid` as its link service did for a path shape it doesn't know: the caller names the computer and both ways out", async () => {
+    const cluster = new Cluster();
+    try {
+      const studio = await cluster.add("Studio");
+      const laptop = await cluster.add("Laptop1");
+      for (const n of ["Studio", "Laptop1"]) await cluster.get(n).node.registry.setLevel(n, "automatic", { via: "terminal" });
+      await cluster.join();
+      // The older holder's own answer: its parameter check refused the path (code `invalid`, whatever the other words).
+      for (const method of ["tree.read", "tree.stat", "tree.glob", "tree.grep", "tree.list"]) {
+        cluster.net.endpoint(laptop.device).handle(method, () => { throw new ContractError("invalid", `${method}: Invalid`); });
+      }
+      const ctx = { session: "s_alpha", sessionKind: "bot" as const, callId: "c1", cwd: "home/Studio" };
+      const r = await studio.node.tools.run("Read", { file_path: "disk/Laptop1/etc/hosts" }, ctx);
+      expect(r.isError).toBe(true);
+      expect((r.output as { message: string }).message).toBe(OLDER_HOLDER_DISK("Laptop1"));
+      expect(OLDER_HOLDER_DISK("Laptop1")).toBe("Laptop1 needs a newer MOSS to open files outside its home: update MOSS on Laptop1, or read it with a command in your shell, which runs on Laptop1.");
+      // The same refusal for a path in the home folder is not that sentence: only a disk path says it.
+      const home = await studio.node.tools.run("Read", { file_path: "home/Laptop1/x.txt" }, { ...ctx, callId: "c2" });
+      expect((home.output as { message: string }).message).not.toContain("needs a newer MOSS");
+    } finally {
+      cluster.close();
+    }
+  });
+});
