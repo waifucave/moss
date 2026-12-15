@@ -9468,7 +9468,11 @@ async function keepForUpgrade(botSession: string | undefined, turnsWork: boolean
       }).catch((err: unknown) => fail(`${why(err)} (this engine lists ${seenLists.self || "none"}, the peer ${seenLists.peer || "none"})`));
       const both = seenLists.self;
       const selfName = both.split(",").find((n) => n !== PEER_NAME)!;
-      // Both computers at fully automatic, each set on its own terminal (a call is judged at the strictest of them).
+      // Both computers at fully automatic for the Read, each set on its own terminal (a call is judged at the strictest of
+      // them), and back to what they were after it: the new half's fenced-write row asks at the level the home had (run
+      // 49673196713: left at automatic, its write landed with no card).
+      const levelOf = async (cl: MossClient, name: string) => (await cl.request<{ computer: { level?: string } }>("computer.get", { name }).catch(() => undefined))?.computer.level;
+      const before = { self: await levelOf(c!, selfName), peer: await levelOf(peerApp, PEER_NAME) };
       await ta.t.request("computer.setLevel", { name: selfName, level: "automatic" });
       await tb.t.request("computer.setLevel", { name: PEER_NAME, level: "automatic" });
       await until(`${PEER_NAME} online here`, 60_000, async () => {
@@ -9481,8 +9485,10 @@ async function keepForUpgrade(botSession: string | undefined, turnsWork: boolean
       writeFileSync(join(peer.user, PEER_FILE), text);
       const r = await botCall(c!, botSession, "Read", { file_path: `home/${PEER_NAME}/${PEER_FILE}` });
       if (r === undefined || r.isError || !r.text.includes(text.trim())) fail(`the bot wasn't given the peer's file through the link (${r?.text.slice(0, 300) ?? "no result"})`);
+      if (before.self !== undefined) await ta.t.request("computer.setLevel", { name: selfName, level: before.self });
+      if (before.peer !== undefined) await tb.t.request("computer.setLevel", { name: PEER_NAME, level: before.peer });
       keptFacts.peer = { user: peer.user, home: peer.home, daemon: peer.daemon, cwd: peer.cwd, alphaPort, betaPort, file: PEER_FILE, text, self: selfName };
-      put(KEEP_PAIR_STEP, "PASS", `paired with ${PEER_NAME} (this build's own engine, its home under the state dir) as a person does (the QR, the join, the add card on each side with the four words); both list ${both}; both at fully automatic; the bot read home/${PEER_NAME}/${PEER_FILE} through the link`);
+      put(KEEP_PAIR_STEP, "PASS", `paired with ${PEER_NAME} (this build's own engine, its home under the state dir) as a person does (the QR, the join, the add card on each side with the four words); both list ${both}; both at fully automatic for the Read, then back to ${before.self ?? "their"} and ${before.peer ?? "their"}; the bot read home/${PEER_NAME}/${PEER_FILE} through the link`);
     } catch (err) {
       keptFacts.peerMissing = `the old half's pairing row: ${statusOf(err)}: ${why(err)}`.slice(0, 400);
       put(KEEP_PAIR_STEP, statusOf(err), why(err));
