@@ -3,7 +3,9 @@
 // gone without the list changing fails here, so a new wait on the engine's main thread is seen when it is written.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { LIST, parseList, scan, syncCallsIn } from "./sync-calls";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { LIST, OFF_MAIN, OFF_MAIN_ENTRIES, SRC, offMainReasons, parseList, regeneratedReason, scan, syncCallsIn } from "./sync-calls";
 
 const HOW = "regenerate with `bun test/main-thread/sync-calls.ts --write` from packages/core (reasons kept), then give each UNJUDGED line its reason";
 
@@ -27,6 +29,22 @@ describe("the engine's synchronous calls", () => {
   test("every listed one has a reason", () => {
     const bad = parseList(readFileSync(LIST, "utf8")).filter((e) => e.reason === "" || e.reason === "UNJUDGED" || !Number.isInteger(e.n) || e.n < 1);
     expect(bad.map((e) => `${e.file} | ${e.call}`)).toEqual([]);
+  });
+
+  test("an off-main reason is the generated one: a file only a worker, a child process or the CLI reaches, never typed", () => {
+    for (const e of OFF_MAIN_ENTRIES) expect(existsSync(join(SRC, e.file))).toBe(true);
+    const off = offMainReasons();
+    const wrong = parseList(readFileSync(LIST, "utf8")).filter((e) => regeneratedReason(e.reason, off.get(e.file)) !== e.reason || (e.reason.startsWith(OFF_MAIN) && e.reason !== off.get(e.file)));
+    if (wrong.length > 0) throw new Error(`sync-calls.txt's off-main reasons are out of step with the imports (${HOW}):\n  ${wrong.map((e) => `${e.file} | ${e.call}: "${e.reason}", generated: "${off.get(e.file) ?? "none (the engine's main entry reaches it)"}"`).join("\n  ")}`);
+  });
+
+  test("a regenerate fills an unjudged line of an off-main file, drops a generated reason that no longer holds, keeps a person's", () => {
+    const off = `${OFF_MAIN}a worker (w.ts)`;
+    expect(regeneratedReason(undefined, off)).toBe(off);
+    expect(regeneratedReason("NOT YET JUDGED (LS)", off)).toBe(off);
+    expect(regeneratedReason("NOT YET JUDGED (LS)", undefined)).toBe("NOT YET JUDGED (LS)");
+    expect(regeneratedReason(off, undefined)).toBe("UNJUDGED");
+    expect(regeneratedReason("TO FIX (LS)", off)).toBe("TO FIX (LS)");
   });
 
   test("the list is sorted and has one line per file and call", () => {

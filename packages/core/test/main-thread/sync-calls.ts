@@ -12,9 +12,9 @@
 //
 //   bun test/main-thread/sync-calls.ts --write     rewrite sync-calls.txt from the source, keeping every reason already
 //                                                  given; a new entry gets "UNJUDGED", which the test refuses until judged
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import * as fs from "node:fs";
-import { join, relative, sep } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import ts from "typescript";
 
 export const SRC = join(import.meta.dir, "..", "..", "src");
@@ -171,6 +171,8 @@ export const HEADER = `# The engine's synchronous calls that can wait on a folde
 # A reason says why the call can't hold the engine's main thread on a folder it doesn't own, or puts it in a group:
 #   TO FIX (LS)          lane LS makes it asynchronous or takes it off the main thread
 #   NOT YET JUDGED (LS)  not read yet; lane LS judges it
+#   off the main thread: generated, never typed: daemon.ts doesn't reach the file by its imports, and a worker, a child
+#                        process or the CLI does (OFF_MAIN_ENTRIES)
 # After adding, moving or removing a call: bun test/main-thread/sync-calls.ts --write (from packages/core), then give each
 # UNJUDGED line its reason.
 `;
@@ -179,10 +181,101 @@ export function render(entries: readonly Entry[]): string {
   return HEADER + "\n" + entries.map((e) => `${e.file} | ${e.call} | ${e.n} | ${e.reason}`).join("\n") + "\n";
 }
 
+/** The engine's main thread: everything `daemon.ts` reaches by its imports (static, re-exports, `import()`, `require`). */
+export const MAIN_ENTRY = "daemon.ts";
+/** What runs off the engine's main thread, each started by its file or by an internal first argument of `moss-core`
+ *  (test/compiled-entrypoints.test.ts lists how each is reached): a file only these reach never runs on the engine's
+ *  main thread. The order is the one a reason names when several reach a file. */
+export const OFF_MAIN_ENTRIES: readonly { file: string; what: string }[] = [
+  { file: "runtime-sdk/embedded-worker-entry.ts", what: "the embedded session worker" },
+  { file: "runtime-sdk/runtime-workflow-worker-entry.ts", what: "the runtime workflow worker process" },
+  { file: "workflows/subprocess-entry.ts", what: "the workflow worker process" },
+  { file: "plugin-host/process-main.ts", what: "the plugin host process" },
+  { file: "plugin-host/worker-main.ts", what: "a plugin's worker" },
+  { file: "registry/client-build-main.ts", what: "the plugin builder process" },
+  { file: "computer-use/worker/entry.ts", what: "the automation worker process" },
+  { file: "cowork/git/read-parser-entry.ts", what: "the git read parser process" },
+  { file: "cowork/native/fd-receiver-worker.ts", what: "the fd receiver worker" },
+  { file: "fence/linux-supervisor-worker.ts", what: "the Linux sandbox's supervisor worker" },
+  { file: "fence/linux-sandbox-shim.ts", what: "the Linux sandbox shim process" },
+  { file: "fence/linux-bus-relay.ts", what: "the Linux bus relay process" },
+  { file: "agents/claude-code/hook-shim.ts", what: "the hook shim process" },
+  { file: "agents/bridge/main.ts", what: "the agent bridge process" },
+  { file: "agents/code-agent/relay.ts", what: "the code-agent CLI" },
+  { file: "index.ts", what: "the CLI and the app (the package's own exports), not the engine" },
+];
+export const OFF_MAIN = "off the main thread: ";
+
+/** The files `file` imports, as paths under `dir` (type-only imports, which leave nothing at run time, are not edges). */
+function importsOf(dir: string, file: string): string[] {
+  const text = readFileSync(join(dir, file), "utf8");
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const specs: string[] = [];
+  const visit = (n: ts.Node): void => {
+    if (ts.isImportDeclaration(n) && ts.isStringLiteral(n.moduleSpecifier)) {
+      const c = n.importClause;
+      const allTypes = c !== undefined && (c.isTypeOnly || (c.name === undefined && c.namedBindings !== undefined && ts.isNamedImports(c.namedBindings) && c.namedBindings.elements.length > 0 && c.namedBindings.elements.every((e) => e.isTypeOnly)));
+      if (!allTypes) specs.push(n.moduleSpecifier.text);
+    } else if (ts.isExportDeclaration(n) && n.moduleSpecifier !== undefined && ts.isStringLiteral(n.moduleSpecifier) && !n.isTypeOnly) {
+      specs.push(n.moduleSpecifier.text);
+    } else if (ts.isCallExpression(n) && n.arguments.length >= 1 && ts.isStringLiteral(n.arguments[0]!) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(n.expression) && n.expression.text === "require"))) {
+      specs.push((n.arguments[0] as ts.StringLiteral).text);
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  const out: string[] = [];
+  for (const spec of specs) {
+    let base: string | undefined;
+    if (spec.startsWith(".")) base = join(dirname(join(dir, file)), spec);
+    else if (spec === "@waifucave/moss-core") base = join(dir, "index");
+    else if (spec === "@waifucave/moss-core/embedded-worker") base = join(dir, "runtime-sdk", "embedded-worker-entry");
+    if (base === undefined) continue;
+    const stem = base.replace(/\.(js|ts)$/, "");
+    for (const c of [`${stem}.ts`, `${stem}.tsx`, join(stem, "index.ts")]) {
+      if (existsSync(c)) { out.push(relative(dir, c).split(sep).join("/")); break; }
+    }
+  }
+  return out;
+}
+
+/** Every file `from` reaches by its imports. */
+export function reachFrom(dir: string, from: string, cache = new Map<string, string[]>()): Set<string> {
+  const seen = new Set<string>([from]);
+  const todo = [from];
+  while (todo.length > 0) {
+    const f = todo.pop()!;
+    let next = cache.get(f);
+    if (next === undefined) { next = importsOf(dir, f); cache.set(f, next); }
+    for (const g of next) if (!seen.has(g)) { seen.add(g); todo.push(g); }
+  }
+  return seen;
+}
+
+/** For each file the engine's main entry doesn't reach and an off-main entry does: the generated reason, naming the first such entry. */
+export function offMainReasons(dir = SRC): Map<string, string> {
+  const cache = new Map<string, string[]>();
+  const main = reachFrom(dir, MAIN_ENTRY, cache);
+  const out = new Map<string, string>();
+  for (const e of OFF_MAIN_ENTRIES) {
+    for (const f of reachFrom(dir, e.file, cache)) if (!main.has(f) && !out.has(f)) out.set(f, `${OFF_MAIN}${e.what} (${e.file})`);
+  }
+  return out;
+}
+
+/** A line's reason after a regenerate: an off-main file's unjudged line gets its generated reason; a generated reason that no
+ *  longer holds goes back to UNJUDGED; every other reason (a person's judgment) stays. */
+export function regeneratedReason(reason: string | undefined, off: string | undefined): string {
+  if (reason === undefined || reason === "UNJUDGED" || reason === "NOT YET JUDGED (LS)") return off ?? (reason ?? "UNJUDGED");
+  if (reason.startsWith(OFF_MAIN)) return off ?? "UNJUDGED";
+  return reason;
+}
+
 if (import.meta.main && process.argv.includes("--write")) {
   let kept = new Map<string, string>();
   try { kept = new Map(parseList(readFileSync(LIST, "utf8")).map((e) => [`${e.file}\0${e.call}`, e.reason])); } catch { /* none yet */ }
-  const now = scan().map((e) => ({ ...e, reason: kept.get(`${e.file}\0${e.call}`) ?? "UNJUDGED" }));
+  const off = offMainReasons();
+  const now = scan().map((e) => ({ ...e, reason: regeneratedReason(kept.get(`${e.file}\0${e.call}`), off.get(e.file)) }));
   writeFileSync(LIST, render(now));
   console.log(`sync-calls.txt: ${now.length} entries, ${now.reduce((n, e) => n + e.n, 0)} references`);
 }

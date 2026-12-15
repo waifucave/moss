@@ -103,24 +103,34 @@ const ENGINE_LOG = /(^|[\\/])daemon[^\\/]*\.log(\.\d+)?$/;
 
 /** Each engine's longest main-thread block, from the last records line in its log (one line per engine), and the problems:
  *  a block with more than `UNNAMED_BLOCK_LIMIT_S` no named step accounts for, a named step over `NAMED_BLOCK_CEILING_S`. */
-export function engineBlocks(logs: readonly { file: string; text: string }[]): { lines: string[]; problems: string[] } {
+/** The run's words for an engine call that got no answer (client.ts's RpcError, rpc-timeout-diagnosis.ts). */
+const MISSED_ANSWER = /\(no answer within \d+ ms\)|: no answer within \d+ ms|nothing answered \S+ within \d+ ms|setup got no answer to /;
+/** The line for an engine that said no records line at its end in a run that missed an answer: print only, never a gate. The
+ *  engine's log has no times, so "after the miss" is read as "at its end": an engine that stops says its records ("in this
+ *  run"); one ended in the middle of a block says none. A Windows engine is always ended hard, so there the line is a hint. */
+export const UNDER_WAY_AT_END = "a block was under way at the end, unnamed";
+
+export function engineBlocks(logs: readonly { file: string; text: string }[], missedAnswer = false): { lines: string[]; problems: string[] } {
   const lines: string[] = [];
   const problems: string[] = [];
   let worst: { s: number; file: string; what: string } | undefined;
   for (const f of logs) {
     if (!ENGINE_LOG.test(f.file)) continue;
     let last: RegExpExecArray | undefined;
+    let lastText = "";
     let unnamed = 0;
     let named: { s: number; name: string } | undefined;
     for (const l of f.text.split(/\r?\n/)) {
       const m = RECORDS.exec(l);
       if (m === null) continue;
       last = m;
+      lastText = l;
       unnamed = Math.max(unnamed, Number(m[2]));
       if (m[4] !== undefined && (named === undefined || Number(m[4]) > named.s)) named = { s: Number(m[4]), name: m[5]! };
     }
-    if (last === undefined) { lines.push(`${f.file}: no records line (an engine that predates it, or one ended before it said one)`); continue; }
-    lines.push(`${f.file}: the longest block ${last[1]}; the most a block had with no named step ${unnamed.toFixed(1)} s; the longest named step ${named === undefined ? "none" : `${named.s.toFixed(1)} s (${named.name})`}`);
+    const atEnd = missedAnswer && !lastText.includes("the longest block in this run:") ? `; ${UNDER_WAY_AT_END} (the run missed an answer, and the engine said no records line at its end)` : "";
+    if (last === undefined) { lines.push(`${f.file}: no records line (an engine that predates it, or one ended before it said one)${atEnd}`); continue; }
+    lines.push(`${f.file}: the longest block ${last[1]}; the most a block had with no named step ${unnamed.toFixed(1)} s; the longest named step ${named === undefined ? "none" : `${named.s.toFixed(1)} s (${named.name})`}${atEnd}`);
     const s = Number(/^([\d.]+) s/.exec(last[1]!)?.[1] ?? 0);
     if (worst === undefined || s > worst.s) worst = { s, file: f.file, what: last[1]! };
     if (unnamed > UNNAMED_BLOCK_LIMIT_S) problems.push(`${f.file}: the engine's main thread was held ${unnamed.toFixed(1)} s with no named step (more than ${UNNAMED_BLOCK_LIMIT_S} s); its records: the longest block ${last[1]!.slice(0, 200)}`);
@@ -184,7 +194,7 @@ export function judge(input: { exit: number; table: string; progress: string; lo
     const line = shown(f.text);
     if (line !== undefined) problems.push(`a window was shown while headless (${f.file}): ${line.slice(0, 200)}`);
   }
-  const blocks = engineBlocks(input.logs);
+  const blocks = engineBlocks(input.logs, MISSED_ANSWER.test(input.progress) || MISSED_ANSWER.test(input.table));
   problems.push(...blocks.problems);
   // run.ts exits 1 for a row it could not pass: with every such row listed as not on Windows, that exit is already said.
   const exitProblem = `run.ts exited ${input.exit}`;

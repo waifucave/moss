@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { units } from "../acceptance/shards";
 import { MEASURED_ON_MAC_ONLY } from "../acceptance/measured";
 import { NOT_ON_MAC, NOT_ON_MAC_ROWS } from "../acceptance/not-on-linux";
-import { ENDED_BY_RELAY, ENDED_FROM_OUTSIDE, NAMED_BLOCK_CEILING_S, endedInStep, engineBlocks, journalTable, judge, parseRows, pressTimings } from "./acceptance-unit";
+import { ENDED_BY_RELAY, ENDED_FROM_OUTSIDE, NAMED_BLOCK_CEILING_S, UNDER_WAY_AT_END, endedInStep, engineBlocks, journalTable, judge, parseRows, pressTimings } from "./acceptance-unit";
 import { ON_GITHUB } from "./acceptance-units";
 
 const TABLE = `
@@ -194,5 +194,18 @@ describe("the acceptance unit's verdict", () => {
     const over = engineBlocks([{ file: "daemon-1.log", text: line(NAMED_BLOCK_CEILING_S + 0.5, 0) }]).problems;
     expect(over).toHaveLength(1);
     expect(over[0]).toContain(`the named step "walk" held the engine's main thread ${(NAMED_BLOCK_CEILING_S + 0.5).toFixed(1)} s, over the ceiling`);
+  });
+
+  test("a run that missed an answer says which engines ended with no records line: a block under way at the end, a print and no gate", () => {
+    const stopped = "[loop] the longest block in this run: 0.4 s, no named step, no point passed before it; the most a block had with no named step: 0.4 s; the longest named step: none";
+    const cut = "[loop] the longest block so far: 1.2 s, no named step; the last point before it: x (0.1 s before it); the most a block had with no named step: 1.2 s; the longest named step: none";
+    const logs = [{ file: "daemon-1.log", text: stopped }, { file: "daemon-beta.log", text: cut }];
+    const missed = engineBlocks(logs, true).lines;
+    expect(missed.find((l) => l.startsWith("daemon-1.log"))).not.toContain(UNDER_WAY_AT_END);
+    expect(missed.find((l) => l.startsWith("daemon-beta.log"))).toContain(UNDER_WAY_AT_END);
+    expect(engineBlocks(logs, false).lines.some((l) => l.includes(UNDER_WAY_AT_END))).toBe(false);
+    const v = judge({ exit: 1, table: TABLE, progress: `${OK_PROGRESS}acceptance: step 3: FAIL: session.send (no answer within 15000 ms)\n`, logs });
+    expect(v.blocks?.some((l) => l.startsWith("daemon-beta.log") && l.includes(UNDER_WAY_AT_END))).toBe(true);
+    expect(v.problems.some((p) => p.includes(UNDER_WAY_AT_END))).toBe(false);
   });
 });
