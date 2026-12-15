@@ -2,7 +2,7 @@
 // synchronous read, a refresh that comes while a build is being read folded into one more run, and a stop that leaves
 // nothing built or kept. Recorded fakes only: no network, no account, no real key.
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { loadCatalog } from "@waifucave/clover-provider-catalog";
@@ -13,6 +13,7 @@ import { FakePluginHost } from "../../../src/contracts/fakes/plugin-host";
 import { FakePluginRegistry, type FakePluginInput } from "../../../src/contracts/fakes/plugin-registry";
 import { observeNamedSteps } from "../../../src/loop-watch";
 import { BUNDLED_CHILDREN_DIR, modelPluginId } from "../../../src/runtime-sdk/model-plugins/bundled";
+import { buildInputsOf, finishBuildInputs, planBuildInputs, readPlannedInputsAsync } from "../../../src/runtime-sdk/model-plugins/kept-catalog";
 import { planModelPluginReads, readModelPlugins, readModelPluginsAsync } from "../../../src/runtime-sdk/model-plugins/load";
 import { ModelPlugins, ModelPluginsStopped } from "../../../src/runtime-sdk/model-plugins/service";
 
@@ -37,6 +38,16 @@ function third(): FakePluginInput[] {
     model("acme-models", "acme", { catalog: rowsFor("acme") }),
     model("groq-too", "groq", { catalog: [] }),
     { ...model("lost-models", "lost", { catalog: "missing-catalog.json" }), folder: tempDir("moss-off-loop-lost-") },
+  ];
+}
+
+/** A development folder's plugin (its catalog is read fresh, and its bytes join the key), and one whose catalog file isn't there. */
+function devPlugins(): FakePluginInput[] {
+  const folder = tempDir("moss-off-loop-dev-");
+  writeFileSync(join(folder, "catalog.json"), JSON.stringify(rowsFor("devprov")));
+  return [
+    { ...model("dev-models", "devprov", { catalog: "catalog.json" }), folder, dev: true },
+    { ...model("dev-lost", "devlost", { catalog: "missing.json" }), folder, dev: true },
   ];
 }
 
@@ -269,5 +280,90 @@ describe("the catalog read off the event loop", () => {
     } finally {
       off.plugins.stop();
     }
+  });
+
+  describe("a key that needs files read (a development folder)", () => {
+    test("the inputs key read off the loop equals the one read on it: the same key and the same reads", async () => {
+      const registry = await registryOf([...third(), ...devPlugins()]);
+      const on = buildInputsOf(registry, (path) => readFileSync(path, "utf8"));
+      const plan = planBuildInputs(registry);
+      const off = finishBuildInputs(plan, await readPlannedInputsAsync(plan, async (path) => readFileSync(path, "utf8")));
+      expect(on.keepable).toBe(false);
+      expect(on.reads.size).toBe(1);
+      expect(off).toEqual(on);
+    });
+
+    test("the catalog built from them off the loop is the one built on it", async () => {
+      const registry = await registryOf([...third(), ...devPlugins()]);
+      const on = service(registry, { offLoop: false });
+      const off = service(registry, { offLoop: true });
+      await on.plugins.start();
+      await off.plugins.start();
+      try {
+        expect(off.plugins.snapshot!.set.byProvider.has("devprov")).toBe(true);
+        expect(off.plugins.snapshot!.set.refused.map((r) => r.pluginId)).toContain("dev-lost");
+        expect(shape(off.plugins)).toEqual(shape(on.plugins));
+        expect(off.plugins.buildStats.read).toBe(1);
+      } finally {
+        on.plugins.stop();
+        off.plugins.stop();
+      }
+    });
+
+    test("the inputs read is a step with an await in it, named apart from the build of the set", async () => {
+      const registry = await registryOf([...third(), ...devPlugins()]);
+      const off = service(registry, { offLoop: true });
+      const names: string[] = [];
+      const stop = observeNamedSteps((n) => names.push(n));
+      try {
+        await off.plugins.refresh();
+      } finally {
+        stop();
+        off.plugins.stop();
+      }
+      expect(names).toContain("model plugins: catalog inputs");
+      expect(names).toContain("model plugins: catalog read");
+    });
+
+    test("stopping while the inputs are being read leaves nothing under the home", async () => {
+      const registry = await registryOf([...third(), ...devPlugins()]);
+      const home = tempDir("moss-off-loop-inputs-gone-");
+      let gone = false;
+      const plugins = new ModelPlugins({ registry, host: new FakePluginHost({ clock: new FakeClock() }), home, serveCodeAdapters: false, readOffLoop: true, keptCatalogKey: new Uint8Array(randomBytes(32)), stopping: () => gone });
+      const built = plugins.refresh();
+      expect(plugins.snapshot).toBeUndefined();
+      gone = true;
+      await expect(built).rejects.toBeInstanceOf(ModelPluginsStopped);
+      await new Promise<void>((resolve) => { setTimeout(resolve, 60); });
+      expect(plugins.snapshot).toBeUndefined();
+      expect(plugins.buildStats).toEqual({ memo: 0, kept: 0, read: 0, keptWrites: 0, catalogWrites: 0 });
+      expect(existsSync(join(home, "run"))).toBe(false);
+      // The service's own stop, mid-read, does the same.
+      const other = service(registry, { offLoop: true, keep: true });
+      const folded = other.plugins.refresh();
+      other.plugins.stop();
+      await expect(folded).rejects.toBeInstanceOf(ModelPluginsStopped);
+      await new Promise<void>((resolve) => { setTimeout(resolve, 60); });
+      expect(existsSync(join(other.home, "run"))).toBe(false);
+      plugins.stop();
+    });
+
+    test("a plugin put during the inputs read is in the rerun", async () => {
+      const registry = await registryOf([...devPlugins()]);
+      const off = service(registry, { offLoop: true });
+      try {
+        const first = off.plugins.refresh();
+        registry.put({ ...model("acme-models", "acme", { catalog: rowsFor("acme") }), approved: true });
+        const second = off.plugins.refresh();
+        const snaps = await Promise.all([first, second]);
+        expect(snaps[0]).toBe(snaps[1]);
+        expect(snaps[0]!.set.byProvider.has("acme")).toBe(true);
+        expect(snaps[0]!.set.byProvider.has("devprov")).toBe(true);
+        expect((await off.plugins.whenPublished()).set.byProvider.has("acme")).toBe(true);
+        expect(off.plugins.buildStats.read).toBe(2);
+      } finally {
+        off.plugins.stop();
+      }
+    });
   });
 });

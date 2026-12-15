@@ -36,7 +36,7 @@ import type { PluginHost } from "../../contracts/plugin-host";
 import type { PluginRecord, PluginRegistry } from "../../contracts/plugin-registry";
 import { describeModelAdapter, pluginHostModelAdapter } from "./host-adapter";
 import { buildModelPluginSet, planModelPluginReads, readModelPlugins, readModelPluginsAsync, type ModelPluginSet, type PlannedModelEntry } from "./load";
-import { buildInputsOf, readKeptCatalog, setFromKept, writeKeptCatalog, type BuildInputs } from "./kept-catalog";
+import { buildInputsOf, finishBuildInputs, planBuildInputs, readKeptCatalog, readPlannedInputsAsync, setFromKept, writeKeptCatalog, type BuildInputs, type InputsPlan } from "./kept-catalog";
 import { modelPluginId } from "./bundled";
 
 /** A served code adapter: which plugin's handler it is, and who it says it is. */
@@ -173,6 +173,17 @@ class PendingRead {
     readonly inputs: BuildInputs,
     readonly why: string,
     readonly plan: PlannedModelEntry[],
+    readonly readFile: (path: string) => Promise<string>,
+  ) {}
+}
+
+/** A build whose key needs files read (a development folder's catalog, or an entry with no tree hash), when it is to be done
+ *  off the event loop: the plan of the key and of the read, both taken in the same step. */
+class PendingInputs {
+  constructor(
+    readonly plan: InputsPlan,
+    readonly readPlan: PlannedModelEntry[],
+    readonly options: { engineVersion?: string; sdkIdentity?: string },
     readonly readFile: (path: string) => Promise<string>,
   ) {}
 }
@@ -428,7 +439,7 @@ export class ModelPlugins {
       return this.#wait();
     }
     if (this.#stopped && this.#o.readOffLoop === true) return Promise.reject(new ModelPluginsStopped());
-    let step: Prepared | PendingRead;
+    let step: Prepared | PendingRead | PendingInputs;
     try {
       step = blocking("model plugins: build the catalog", () => this.#prepare());
     } catch (err) {
@@ -447,8 +458,8 @@ export class ModelPlugins {
     return new Promise<ModelPluginsSnapshot>((resolve, reject) => this.#waiters.push({ resolve, reject }));
   }
 
-  #proceed(step: Prepared | PendingRead): void {
-    if (step instanceof PendingRead) this.#readThenBegin(step);
+  #proceed(step: Prepared | PendingRead | PendingInputs): void {
+    if (step instanceof PendingRead || step instanceof PendingInputs) this.#readThenBegin(step);
     else this.#begin(step);
   }
 
@@ -458,7 +469,7 @@ export class ModelPlugins {
       this.#failWaiters(new ModelPluginsStopped());
       return;
     }
-    let step: Prepared | PendingRead;
+    let step: Prepared | PendingRead | PendingInputs;
     try {
       step = blocking("model plugins: build the catalog", () => this.#prepare());
     } catch (err) {
@@ -470,9 +481,23 @@ export class ModelPlugins {
 
   /** Reads the files of a build off the loop, then builds the set from them on the loop (the part that is still one
    *  step) and goes on as a build whose set was at hand. */
-  #readThenBegin(pending: PendingRead): void {
+  #readThenBegin(first: PendingRead | PendingInputs): void {
     const epoch = this.#epoch;
     const mine: Promise<Prepared | undefined> = (async () => {
+      let pending: PendingRead;
+      if (first instanceof PendingInputs) {
+        // The files the key needs, read off the loop; the key, and what is kept or in memory, are then made from them.
+        const texts = await during("model plugins: catalog inputs", () => readPlannedInputsAsync(first.plan, first.readFile));
+        if (epoch !== this.#epoch || this.#gone()) return undefined;
+        const next = blocking("model plugins: build the catalog", () => {
+          const set = this.#buildSetFrom(finishBuildInputs(first.plan, texts, first.options), first.readPlan);
+          return set instanceof PendingRead ? set : this.#preparedOf(set);
+        });
+        if (!(next instanceof PendingRead)) return next;
+        pending = next;
+      } else {
+        pending = first;
+      }
       const read = await during("model plugins: catalog read", () => readModelPluginsAsync(pending.plan, pending.readFile));
       if (epoch !== this.#epoch || this.#gone()) return undefined;
       return blocking("model plugins: build the catalog", () => this.#preparedOf(this.#adopt(buildModelPluginSet(read), pending.inputs, pending.why)));
@@ -576,9 +601,31 @@ export class ModelPlugins {
   /** Reads the set, and what is known of its code adapters before any answers: a remembered describe of the same
    *  installed tree, or, for a plugin that can't be remembered (no tree hash, a development folder), the answer the
    *  sessions are on now. */
-  #prepare(): Prepared | PendingRead {
-    const set = this.#buildSet();
+  #prepare(): Prepared | PendingRead | PendingInputs {
+    const options = {
+      ...(this.#o.engineVersion !== undefined ? { engineVersion: this.#o.engineVersion } : {}),
+      ...(this.#o.sdkCatalogIdentity !== undefined ? { sdkIdentity: this.#o.sdkCatalogIdentity } : {}),
+    };
+    let set: ModelPluginSet | PendingRead;
+    if (this.#o.readOffLoop === true) {
+      // What the key and the read are made of is taken now, together; the files they need are read after, off the loop.
+      const plan = planBuildInputs(this.#o.registry);
+      const readPlan = planModelPluginReads(this.#o.registry);
+      if (plan.items.some((item) => item.path !== undefined)) return new PendingInputs(plan, readPlan, options, this.#readLater());
+      set = this.#buildSetFrom(finishBuildInputs(plan, [], options), readPlan);
+    } else {
+      set = this.#buildSetFrom(buildInputsOf(this.#o.registry, this.#o.readFile ?? ((p: string) => readFileSync(p, "utf8")), options));
+    }
     return set instanceof PendingRead ? set : this.#preparedOf(set);
+  }
+
+  /** A file read asynchronously: the bytes read for the key when there are such, else from disk (or the test's seam). */
+  #readLater(inputs?: BuildInputs): (path: string) => Promise<string> {
+    return (path) => {
+      const have = inputs?.reads.get(path);
+      if (have !== undefined) return Promise.resolve(have);
+      return this.#o.readFile !== undefined ? Promise.resolve().then(() => this.#o.readFile!(path)) : readFileAsync(path, "utf8");
+    };
   }
 
   #preparedOf(set: ModelPluginSet): Prepared {
@@ -607,12 +654,8 @@ export class ModelPlugins {
 
   /** The set of the enabled entries: the last build's when nothing it read moved, else the kept build's when it was made
    *  of the same inputs, else read in full (and kept, after its publish). */
-  #buildSet(): ModelPluginSet | PendingRead {
+  #buildSetFrom(inputs: BuildInputs, readPlan?: PlannedModelEntry[]): ModelPluginSet | PendingRead {
     const readFile = this.#o.readFile ?? ((p: string) => readFileSync(p, "utf8"));
-    const inputs = buildInputsOf(this.#o.registry, readFile, {
-      ...(this.#o.engineVersion !== undefined ? { engineVersion: this.#o.engineVersion } : {}),
-      ...(this.#o.sdkCatalogIdentity !== undefined ? { sdkIdentity: this.#o.sdkCatalogIdentity } : {}),
-    });
     if (this.#memo?.key === inputs.key) {
       this.#stats.memo++;
       return this.#memo.set;
@@ -647,12 +690,7 @@ export class ModelPlugins {
     const read = (path: string): string => inputs.reads.get(path) ?? readFile(path);
     if (this.#o.readOffLoop === true) {
       // The entries are taken now, the files are read after (`readOffLoop`): the same set of this moment's registry.
-      const readLater = (path: string): Promise<string> => {
-        const have = inputs.reads.get(path);
-        if (have !== undefined) return Promise.resolve(have);
-        return this.#o.readFile !== undefined ? Promise.resolve().then(() => this.#o.readFile!(path)) : readFileAsync(path, "utf8");
-      };
-      return new PendingRead(inputs, why, planModelPluginReads(this.#o.registry), readLater);
+      return new PendingRead(inputs, why, readPlan ?? planModelPluginReads(this.#o.registry), this.#readLater(inputs));
     }
     const set = blocking("model plugins: catalog read", () => buildModelPluginSet(readModelPlugins(this.#o.registry, read)));
     return this.#adopt(set, inputs, why);
