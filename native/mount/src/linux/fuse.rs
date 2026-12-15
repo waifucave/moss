@@ -116,6 +116,8 @@ const AHEAD: u64 = 4;
 const CHUNKS_MAX: usize = 64;
 /// A folder's subtree is fetched whole in at most this many pages of 10,000 (MOUNT_TREE_MAX); a larger one is known
 /// one name at a time.
+/// A subtree walk slower than this is not repeated soon (`walk_backoff`).
+const WALK_SLOW: Duration = Duration::from_millis(300);
 const TREE_PAGES: usize = 5;
 const TREE_LIMIT: u64 = 10_000;
 const TREE_DEPTH: u64 = 64;
@@ -166,6 +168,10 @@ pub struct Server {
     next_fh: AtomicU64,
     /// One subtree walk at a time; the others wait and then find it done.
     tree_lock: Mutex<()>,
+    /// Roots whose whole-subtree walk took long (the walk costs as much as the folder is big): not walked again until the
+    /// instant here, a lookup of a name the mirror lacks asks the other computer for that one name instead (never "not
+    /// there" from the mirror). A copy into a growing folder otherwise re-walked everything copied so far, on every new name.
+    walk_backoff: Mutex<HashMap<String, Instant>>,
     /// Folders whose listing pages were fetched for their small files' data (`siblings`) in this window.
     data_walks: Mutex<HashMap<String, DataWalk>>,
     /// The kernel's caches are invalidated on their own thread: an invalidation can wait on a page a request holds,
@@ -251,6 +257,7 @@ impl Server {
             pages_from: Mutex::new(HashMap::new()),
             next_fh: AtomicU64::new(1),
             tree_lock: Mutex::new(()),
+            walk_backoff: Mutex::new(HashMap::new()),
             data_walks: Mutex::new(HashMap::new()),
             kernel_notes: Mutex::new(tx),
             debug,
@@ -497,19 +504,46 @@ impl Server {
             Some((r, _)) => r,
             None => folder.to_string(),
         };
+        if self.walk_backed_off(&root) {
+            return;
+        }
         let _one = self.tree_lock.lock().unwrap();
         if let Some((r, c)) = self.mirror.cover_of(folder) {
             if self.mirror.cover_fresh(&r, &c) {
                 return;
             }
         }
-        if let Err(e) = self.tree(&root) {
+        if self.walk_backed_off(&root) {
+            return;
+        }
+        let began = Instant::now();
+        let walked = self.tree(&root);
+        self.note_walk(&root, began.elapsed());
+        if let Err(e) = walked {
             if self.debug {
                 eprintln!("moss-mount: walking {root}: errno {e}");
             }
             // Known one name at a time there from now on; never walked again on every lookup.
             self.mirror.put_cover(&root, true);
         }
+    }
+
+    /// Whether `root` was walked lately at a cost that makes another walk worse than asking for single names.
+    fn walk_backed_off(&self, root: &str) -> bool {
+        self.walk_backoff.lock().unwrap().get(root).is_some_and(|until| Instant::now() < *until)
+    }
+
+    /// A walk of `root` that took long isn't repeated for twenty times as long (at least ten seconds).
+    fn note_walk(&self, root: &str, took: Duration) {
+        if took < WALK_SLOW {
+            return;
+        }
+        let mut b = self.walk_backoff.lock().unwrap();
+        if b.len() >= 256 {
+            let now = Instant::now();
+            b.retain(|_, until| now < *until);
+        }
+        b.insert(root.to_string(), Instant::now() + (took * 20).max(Duration::from_secs(10)));
     }
 
     fn tree(&self, root: &str) -> Result<(), i32> {

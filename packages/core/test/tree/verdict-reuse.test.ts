@@ -12,7 +12,7 @@ import type { Caller, Level } from "@waifucave/moss-protocol";
 import type { FencedPath } from "../../src/contracts/fence";
 import { MossFence } from "../../src/fence/fence";
 import { personReadRules } from "../../src/fence/person-reads";
-import { LocalHolder, type HolderCall } from "../../src/tree/holder";
+import { LocalHolder, type HolderCall, type HolderPhases } from "../../src/tree/holder";
 import { hostOs } from "../../src/tree/names";
 
 const temps: string[] = [];
@@ -33,7 +33,7 @@ const A = "home/Studio/work/a.txt";
 const text = (t: string) => ({ encoding: "utf8" as const, text: t });
 const refusal = (p: Promise<unknown>) => p.then(() => undefined, (e: unknown) => e as { code?: string; message?: string });
 
-function setup(o: { rules?: () => string[] } = {}) {
+function setup(o: { rules?: () => string[]; phases?: (p: HolderPhases) => void } = {}) {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), "moss-verdict-reuse-")));
   temps.push(base);
   const home = join(base, "u");
@@ -45,7 +45,7 @@ function setup(o: { rules?: () => string[] } = {}) {
   let level: Level = "automatic";
   const make = () => new LocalHolder({
     clock: { now: () => Date.now() }, name: () => "Studio", home, os: hostOs(), mossHome, botsRoot: join(mossHome, "bots"), fence,
-    level: () => level, fileIdKey: new Uint8Array(32).fill(7),
+    level: () => level, fileIdKey: new Uint8Array(32).fill(7), ...(o.phases ? { phases: o.phases } : {}),
     ...(o.rules ? { personReads: () => personReadRules({ user: o.rules!(), userHome: home, sdkHome: join(mossHome, "sdk") }) } : {}),
   });
   const h = make();
@@ -138,6 +138,35 @@ describe("a peer's run of writes and reads reuses the fence's verdict, and only 
     const later = await builds(() => h.writeAt(A, 2, text("3"), change));
     console.log(`verdict reuse: another session ${other}, after a removal ${renamed}, after 1.1 s ${later} build(s)`);
     expect([other, renamed, later]).toEqual([1, 1, 1]);
+  });
+
+  test("a create's verdict is kept for that path's first write and nothing else", async () => {
+    const seen: HolderPhases[] = [];
+    const { h, home, change } = setup({ phases: (p) => seen.push(p) });
+    const kept = async (): Promise<number> => { await new Promise((r) => setTimeout(r, 30)); return seen.filter((p) => p.op === "writeAt").at(-1)!.phases.find(([n]) => n === "kept")![1]; };
+    const make = (p: string) => h.create(p, { ...change, exclusive: false });
+    const NEW = "home/Studio/work/new.txt";
+    await make(NEW);
+    await h.writeAt(NEW, 0, text("hello"), change);
+    const afterCreate = await kept();
+    // Another path with no create of its own: judged by the fence as always.
+    await h.writeAt(A, 0, text("1"), change);
+    const noCreate = await kept();
+    // A removal (any change of a name) drops it.
+    await make(NEW);
+    await h.remove("home/Studio/work/other.txt", change).catch(() => undefined);
+    await h.writeAt(NEW, 0, text("again"), change);
+    const afterRemove = await kept();
+    // A file replaced under the path between the create and the write: the kept verdict meets another file at the open and the
+    // fence is asked again before a byte goes through (`#confirmVerdict`); the bytes land in the new file.
+    await make("home/Studio/work/swap.txt");
+    writeFileSync(join(home, "work", "swap.new"), "zzzz");
+    renameSync(join(home, "work", "swap.new"), join(home, "work", "swap.txt"));
+    await h.writeAt("home/Studio/work/swap.txt", 0, text("S"), change);
+    console.log(`verdict reuse: kept (1) or asked (0): the write after a create ${afterCreate}; a path with no create ${noCreate}; after a removal ${afterRemove}`);
+    expect([afterCreate, noCreate, afterRemove]).toEqual([1, 0, 0]);
+    expect(readFileSync(join(home, "work", "new.txt"), "utf8")).toBe("again");
+    expect(readFileSync(join(home, "work", "swap.txt"), "utf8")).toBe("Szzz");
   });
 
   test("a refusal is never kept, and a judged change that may raise a card is never served from a kept verdict", async () => {
