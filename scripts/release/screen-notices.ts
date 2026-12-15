@@ -35,6 +35,11 @@ export function licenceFilesIn(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && LICENCE_FILE.test(e.name) && !SOURCE_FILE.test(e.name)).map((e) => e.name).sort(cmp);
 }
 
+/** The crate's AUTHORS file at its top (`AUTHORS`, `AUTHORS.txt` or `AUTHORS.md`, any case), if it has one. */
+export function authorsFileIn(dir: string): string | undefined {
+  return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && /^authors(\.txt|\.md)?$/i.test(e.name)).map((e) => e.name).sort(cmp)[0];
+}
+
 const textOf = (file: string): string => readFileSync(file, "utf8").replace(/\r\n/g, "\n").trim();
 const digest = (text: string): string => createHash("sha256").update(text).digest("hex");
 
@@ -128,11 +133,19 @@ export function buildNotices(i: { lock: string; registry: string }): { text: str
     const manifest = existsSync(join(dir, "Cargo.toml")) ? readFileSync(join(dir, "Cargo.toml"), "utf8") : "";
     const field = licenceField(manifest);
     const authors = authorsField(manifest);
+    const chosen = chosenLicence(field);
+    const licenceName = chosen !== undefined ? `${chosen} (chosen from ${field})` : (field ?? "");
+    // No licence file, but the crate's own AUTHORS file at its top (r-efi keeps its licence and holders there): that text, as it is.
+    const authorsFile = authorsFileIn(dir);
+    if (authorsFile !== undefined) {
+      texts.add(id, textOf(join(dir, authorsFile)));
+      bare.push(`${id}: ${licenceName}; its licence and authors: the crate's ${authorsFile} file, below`);
+      continue;
+    }
     const standard = spdxText(field, authors);
     if (standard === undefined) { problems.push(`${id} ships no licence file, and its licence (${field ?? "none named"}) has an id without a standard text in screen-notices-spdx.ts, or it names no authors`); continue; }
     texts.add(id, standard);
-    const chosen = chosenLicence(field);
-    bare.push(`${id}: ${chosen !== undefined ? `${chosen} (chosen from ${field})` : (field ?? "")}; authors: ${authors.join(", ")}`);
+    bare.push(`${id}: ${licenceName}; authors: ${authors.join(", ")}`);
   }
   if (noSource.length > 0) problems.push(`${noSource.length} crate(s) of the lock were not unpacked in the registry: ${noSource.slice(0, 10).join(", ")}`);
 

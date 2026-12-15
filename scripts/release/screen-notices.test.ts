@@ -79,6 +79,33 @@ describe("the lock and the crates", () => {
     expect(text).toContain("Crates: r-efi 7.2.0\n\nMIT License\n\nCopyright (c) R. Author");
   });
 
+  test("a crate with no licence file and no authors, but an AUTHORS file at its top, gets that file's text as it is", () => {
+    const root = mkdtempSync(join(tmpdir(), "moss-screen-notices-"));
+    temps.push(root);
+    const lock = join(root, "Cargo.lock");
+    writeFileSync(lock, pkg("r-efi", "7.2.0"));
+    const dir = join(root, "registry", "index.crates.io-x", "r-efi-7.2.0");
+    put(join(dir, "Cargo.toml"), `[package]\nname = "r-efi"\nlicense = "MIT OR Apache-2.0 OR LGPL-2.1-or-later"\n`);
+    put(join(dir, "AUTHORS"), "LICENSE:\n  triple-licensed\n\nCOPYRIGHT: (ordered alphabetically)\n  Copyright (C) 2017-2024 Red Hat, Inc.\n");
+    const { text, problems } = buildNotices({ lock, registry: join(root, "registry") });
+    expect(problems).toEqual([]);
+    expect(text).toContain("r-efi 7.2.0: MIT (chosen from MIT OR Apache-2.0 OR LGPL-2.1-or-later); its licence and authors: the crate's AUTHORS file, below");
+    expect(text).toContain("Crates: r-efi 7.2.0\n\nLICENSE:\n  triple-licensed\n\nCOPYRIGHT: (ordered alphabetically)\n  Copyright (C) 2017-2024 Red Hat, Inc.");
+    expect(text).not.toContain("Copyright (c) the");
+  });
+
+  test("a crate with no licence file, no AUTHORS file and no authors is refused, with no holder made up", () => {
+    const root = mkdtempSync(join(tmpdir(), "moss-screen-notices-"));
+    temps.push(root);
+    const lock = join(root, "Cargo.lock");
+    writeFileSync(lock, pkg("bare", "1.0.0"));
+    put(join(root, "registry", "index.crates.io-x", "bare-1.0.0", "Cargo.toml"), `[package]\nname = "bare"\nlicense = "MIT OR Apache-2.0"\n`);
+    const { text, problems } = buildNotices({ lock, registry: join(root, "registry") });
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("bare 1.0.0 ships no licence file");
+    expect(text).not.toContain("Copyright (c)");
+  });
+
   test("a mixed (A OR B) AND C is not a pure OR: every text is still required", () => {
     expect(pureOrIds("(MIT OR Apache-2.0) AND Unicode-3.0")).toBeUndefined();
     expect(pureOrIds("Apache-2.0 WITH LLVM-exception OR MIT")).toBeUndefined();
