@@ -225,13 +225,24 @@
   min-width: 0;
 }
 
-.cl-settings__row--stacked > .cl-settings__control {
-  flex: none;
+.cl-settings__row--stacked {
   min-width: 0;
+}
+
+/* The row's wrapper and the Choice's own control span are both flex boxes that do not shrink (`flex: none`): in a stacked row they
+   take the row's width and may shrink to it, or the options stay on one line at their own width. */
+.cl-settings__row--stacked .cl-settings__control {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
   align-items: flex-start;
 }
 
 .cl-settings__row--stacked .cl-settings__segmented {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 1 1 auto;
+  min-width: 0;
   max-width: 100%;
   max-height: none;
   overflow: visible;
