@@ -167,6 +167,28 @@ async function workbenchFacts(ctx: ExampleCtx): Promise<string> {
     await sleep(8_000);
     ctx.cdp.listeners.splice(ctx.cdp.listeners.indexOf(listen), 1);
     seen.push(`navigated again: ${events.slice(0, 24).join(" ; ") || "no network event came"}`);
+    // Probes in the same layer: other addresses of the same server in frames of their own, to tell a refused redirect from a frame that loads nothing,
+    // and whether a page the server answers without sending the person on loads. Printed with the token left out.
+    if (src !== "") {
+      const u = new URL(src);
+      const tkn = u.searchParams.get("tkn") ?? "";
+      const folder = u.searchParams.get("folder") ?? "";
+      const probes = [`/version?tkn=${encodeURIComponent(tkn)}`, `/?folder=${encodeURIComponent(folder)}`, `/?tkn=${encodeURIComponent(tkn)}&probe=2`];
+      for (const d of await layerDocs(ctx.cdp, PLUGIN_ID)) {
+        for (const [i, path] of probes.entries()) {
+          await ctx.cdp.evaluate(d.session, `(() => { const f = document.createElement('iframe'); f.setAttribute('data-probe', '${i}'); f.style.cssText = 'width:200px;height:100px'; f.src = ${JSON.stringify(u.origin + path)}; document.body.appendChild(f); return true; })()`).catch(() => undefined);
+        }
+        break;
+      }
+      await sleep(6_000);
+      const mask = (x: string) => x.replace(/tkn=[^&]*/, "tkn=…").replace(/folder=[^&]*/, "folder=…");
+      for (const [i, path] of probes.entries()) {
+        const want = u.origin + path.split("?")[0];
+        const f = [...ctx.cdp.frames.values()].find((x) => x.url.startsWith(want) && (i !== 1 ? x.url.includes(path.slice(path.indexOf("?") + 1, path.indexOf("?") + 6)) : !x.url.includes("tkn=")));
+        const v = f === undefined ? "no frame target" : await ctx.cdp.evaluate(f.session, "JSON.stringify({ href: location.pathname + location.search.replace(/(tkn|folder)=[^&]*/g, '$1=…'), html: document.documentElement.outerHTML.length, body: (document.body && document.body.innerText || '').replace(/\\s+/g, ' ').slice(0, 100) })").catch((e: Error) => `unreadable: ${e.message.slice(0, 60)}`);
+        seen.push(`probe ${mask(path)}: ${String(v).slice(0, 260)}`);
+      }
+    }
     return `the panel is ${(await inTreeHas(ctx, VIEW)) ? "open" : "not open"}; the server's frames: ${seen.join(" || ") || "none"}; the last console errors: ${errs.join(" || ") || "none"}`;
 }
 
