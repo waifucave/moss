@@ -20,10 +20,11 @@
 import { plain } from "./local";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { failureEndWhenIdle } from "@waifucave/moss-plugin-sdk/session-words";
-import { Spot, SpotHints, useApprovals, useBackendNames, useCore, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { botFaceLook, Spot, SpotHints, useApprovals, useBackendNames, useCore, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import type { AgentStatus } from "./agents";
 import { ConversationView, DEFAULT_RENDERERS, type MessageRenderers } from "./ConversationView";
+import { colourName, type ColourName } from "./openui/palette";
 import { TurnLiveContext } from "./openui/press";
 import type { MessageSpotProps } from "./context";
 import { project, type CoreEvent } from "./project";
@@ -150,6 +151,10 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   }, [conv, archived, props.session]);
   const shownKind = archived ? "archived" : kindOf?.session === props.session ? kindOf.kind : undefined;
   const hints = useMemo(() => (shownKind === undefined ? {} : { session: shownKind }), [shownKind]);
+  // A card in a bot's reply wears that bot's face colour (the faces kit's own, from its name: the bot's record is not read
+  // here, so a colour the person pinned on the face is not seen). An agent's or a coding session's reply has no bot face: neutral.
+  const botName = props.bot.name;
+  const accent = useMemo<ColourName | undefined>(() => (shownKind === "bot" || shownKind === "side-thread" ? colourName(botFaceLook(botName).colorName) : undefined), [shownKind, botName]);
 
   useEffect(() => {
     let live = true;
@@ -285,6 +290,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
       <ConversationView
         bot={props.bot}
         session={props.session}
+        {...(accent !== undefined ? { accent } : {})}
         items={items as ConversationItem[]}
         turn={turn}
         now={now}

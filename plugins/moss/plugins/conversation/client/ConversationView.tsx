@@ -26,6 +26,8 @@ import { TaskNotification } from "./messages/TaskNotification";
 import { ThinkingRow } from "./messages/ThinkingRow";
 import { ToolRun, type ToolRunProps } from "./messages/ToolRun";
 import { UserMessage } from "./messages/UserMessage";
+import { AccentContext } from "./openui/block-context";
+import type { ColourName } from "./openui/palette";
 import { VisualPressContext } from "./openui/press";
 import { S } from "./strings";
 import { buildTimeline, keepUnchanged, sameData, streamingText, type MessageItem, type Unit } from "./timeline";
@@ -118,6 +120,9 @@ export interface ConversationViewProps extends ConversationActions {
    *  label, a form's "Label: value" lines). Called only inside the person's own press. Without it, the interface's
    *  buttons that would send are disabled. */
   onVisualPress?: (text: string) => void;
+  /** The colour a card in a reply wears by default: the face colour of the bot whose conversation this is. Left out
+   *  (an agent's session has no bot face), the cards stay neutral. */
+  accent?: ColourName;
 }
 
 /** The turn's status line, or nothing when the turn is idle or its last unit already shows that it
@@ -460,6 +465,7 @@ export function ConversationView(props: ConversationViewProps) {
   const status = workingText(turn, bot.name, units[units.length - 1]);
   return (
     <VisualPressContext.Provider value={visualPress}>
+    <AccentContext.Provider value={props.accent}>
     <div
       className="cl-conv"
       data-turn={turn?.running ? turn.phase ?? "running" : undefined}
@@ -528,6 +534,7 @@ export function ConversationView(props: ConversationViewProps) {
         )}
       </div>
     </div>
+    </AccentContext.Provider>
     </VisualPressContext.Provider>
   );
 }

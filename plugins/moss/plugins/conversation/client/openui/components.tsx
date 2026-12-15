@@ -5,8 +5,10 @@ import "./no-devtools";
 import { FormNameContext, useFormName, useStateField, useTriggerAction } from "@openuidev/react-lang";
 import { useContext, useEffect, useId, useMemo, useRef, type ChangeEvent, type ReactNode } from "react";
 import { safeLink, targetOf, wordsShowTarget } from "../links";
-import { BlockContext, FieldLabel, FormContext, type FormApi } from "./block-context";
+import { AccentContext, BlockContext, FieldLabel, FormContext, type FormApi } from "./block-context";
 import { Chart, type ChartSeries } from "./charts";
+import { InlineText } from "./inline";
+import { colourName } from "./palette";
 import { UI } from "./strings";
 
 /** What OpenUI hands each renderer: the evaluated props and its child renderer. */
@@ -102,7 +104,18 @@ const options = (v: unknown): { value: string; label: string }[] =>
 
 // ─── Content ────────────────────────────────────────────────────────────────
 
-const Card: Renderer = ({ props, renderNode }) => <div className="cl-conv-ui__card">{renderNode(props.children)}</div>;
+/** The card's own colour (its `color`, by name) replaces the host's default for everything in it; with none, the default stands. */
+const Card: Renderer = ({ props, renderNode }) => {
+  const own = colourName(props.color);
+  const host = useContext(AccentContext);
+  return (
+    <AccentContext.Provider value={own ?? host}>
+      <div className="cl-conv-ui__card" data-accent={own}>
+        {renderNode(props.children)}
+      </div>
+    </AccentContext.Provider>
+  );
+};
 
 const CardHeader: Renderer = ({ props }) => (
   <div className="cl-conv-ui__header">
@@ -113,19 +126,19 @@ const CardHeader: Renderer = ({ props }) => (
 
 const TextContent: Renderer = ({ props }) => (
   <p className="cl-conv-ui__text" data-size={props.size === "small" || props.size === "large" ? props.size : undefined}>
-    {words(props.text)}
+    <InlineText text={words(props.text)} />
   </p>
 );
 
 const Callout: Renderer = ({ props }) => (
   <div className="cl-conv-ui__callout" role="note" data-variant={typeof props.variant === "string" ? props.variant : "info"}>
-    <div className="cl-conv-ui__callout-title">{words(props.title)}</div>
-    {props.description ? <div className="cl-conv-ui__callout-text">{words(props.description)}</div> : null}
+    <div className="cl-conv-ui__callout-title"><InlineText text={words(props.title)} /></div>
+    {props.description ? <div className="cl-conv-ui__callout-text"><InlineText text={words(props.description)} /></div> : null}
   </div>
 );
 
 const Stat: Renderer = ({ props }) => (
-  <div className="cl-conv-ui__stat">
+  <div className="cl-conv-ui__stat" data-accent={colourName(props.color)}>
     <div className="cl-conv-ui__stat-label">{words(props.label)}</div>
     <div className="cl-conv-ui__stat-value">{words(props.value)}</div>
   </div>
@@ -149,10 +162,11 @@ const ListItem: Renderer = ({ props }) => {
   const trigger = useTriggerAction();
   const formName = useFormName();
   const title = words(props.title);
+  const pressable = props.action !== undefined && props.action !== null;
   const body = (
     <>
-      <span className="cl-conv-ui__row-title">{title}</span>
-      {props.subtitle ? <span className="cl-conv-ui__row-subtitle">{words(props.subtitle)}</span> : null}
+      <span className="cl-conv-ui__row-title"><InlineText text={title} links={!pressable} /></span>
+      {props.subtitle ? <span className="cl-conv-ui__row-subtitle"><InlineText text={words(props.subtitle)} links={!pressable} /></span> : null}
     </>
   );
   if (props.action === undefined || props.action === null) return <li className="cl-conv-ui__row">{body}</li>;
@@ -190,7 +204,7 @@ const Table: Renderer = ({ props }) => {
           {rows.map((row: unknown[], r: number) => (
             <tr key={r}>
               {row.map((cell, c) => (
-                <td key={c} data-number={typeof cell === "number" || undefined}>{words(cell)}</td>
+                <td key={c} data-number={typeof cell === "number" || undefined}>{typeof cell === "string" ? <InlineText text={cell} /> : words(cell)}</td>
               ))}
             </tr>
           ))}
@@ -206,6 +220,7 @@ function seriesOf(v: unknown): ChartSeries[] {
   return elements(v).map((s) => ({
     name: words(s.props.name),
     values: Array.isArray(s.props.values) ? s.props.values.map((n) => (typeof n === "number" ? n : Number.NaN)) : [],
+    ...(colourName(s.props.color) !== undefined ? { color: colourName(s.props.color)! } : {}),
   }));
 }
 
@@ -235,6 +250,7 @@ const Button: Renderer = ({ props }) => {
       type="button"
       className="cl-conv-ui__button"
       data-variant={variant}
+      data-accent={colourName(props.color)}
       disabled={block.live || label === "" || !allowed}
       {...(to ? { title: to.url } : {})}
       onClick={(e) => block.press(e, messageFor(label, form), () => trigger(label, formName, action))}

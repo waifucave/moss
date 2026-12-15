@@ -12,9 +12,12 @@
 // A bot's question (`AskUserQuestion`) is drawn in the conversation where it was asked, by MOSS Code's own question card
 // (`QuestionMessage`): the header, the text, each option with its description, single or several choices, a box for the
 // person's own words. It is answered right after the person's own press; once answered, expired or withdrawn it reads so.
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/client/Markdown";
 import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/client/openui/Block";
+import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/client/openui/block-context";
+import { colourName, type ColourName } from "../../../../../plugins/moss/plugins/conversation/client/openui/palette";
+import { makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/client/messages/DeliveryMark";
 import { QuestionMessage } from "../../../../../plugins/moss/plugins/conversation/client/messages/QuestionMessage";
 import type { MessageContext } from "../../../../../plugins/moss/plugins/conversation/client/context";
@@ -172,6 +175,10 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
   // The settled card of a question is not drawn once the person's answer bubble (Q and A) is there.
   const shown = withoutAnsweredCards(messages);
   const turnLive = turnLiveOf(props.bot, props.cards.length > 0);
+  // A card in this bot's reply wears the bot's face colour: the faces kit's own bot for its name and pinned traits (the
+  // colour the face shows). A colour pinned as a hex is none of the ten names, so its cards stay neutral.
+  const face = props.bot.face;
+  const accent = useMemo<ColourName | undefined>(() => colourName(makeBot(props.bot.name, (face ?? {}) as Parameters<typeof makeBot>[1]).colorName), [props.bot.name, face?.shape, face?.color, face?.eyes, face?.temper]);
   useEffect(() => { if (turnLive) { clearTimeout(pressTimer.current); pressing.current = false; } }, [turnLive]);
   useEffect(() => () => clearTimeout(pressTimer.current), []);
   return (
@@ -192,7 +199,7 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
         {older === "start" && messages.length > 0 ? <p className="messages__note" data-conversation-start>The start of your conversation with {props.bot.name}.</p> : null}
         {state === "waiting" ? <p className="messages__note">Waiting for the engine to serve {props.bot.name}'s conversation.</p> : null}
         {state === "ready" && messages.length === 0 ? <p className="messages__note">Say hello to {props.bot.name}.</p> : null}
-        {shown.map((m, i) => <Bubble key={m.id} m={m} showTime={i === shown.length - 1 || shown[i + 1]?.from !== m.from} asker={props.bot.id} askerName={props.bot.name} live={turnLive} onAction={pressSend} {...(m.failed === true && i === shown.length - 1 ? { bot: props.bot.id } : {})} />)}
+        {shown.map((m, i) => <Bubble key={m.id} m={m} showTime={i === shown.length - 1 || shown[i + 1]?.from !== m.from} asker={props.bot.id} askerName={props.bot.name} live={turnLive} {...(accent !== undefined ? { accent } : {})} onAction={pressSend} {...(m.failed === true && i === shown.length - 1 ? { bot: props.bot.id } : {})} />)}
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
         {props.cards.map((c) => <CardFrame key={c.id} card={c} />)}
         {phrase !== undefined ? <StatusLine phrase={phrase} /> : null}
@@ -229,7 +236,7 @@ export function withoutAnsweredCards(messages: readonly Message[]): Message[] {
 }
 
 /** One message; drawn again only when it or its neighbours' grouping changes, so a page put in above costs only its own. */
-const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; askerName: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
+const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; /** The colour a card in a reply wears: the bot's own. */ accent?: ColourName; askerName: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
   const m = props.m;
   if (m.from === "question" && m.question !== undefined) return <BotQuestion m={m} bot={props.asker} name={props.askerName} />;
   if (m.from === "report" && m.report !== undefined) return <ReportCard m={m} />;
@@ -249,7 +256,7 @@ const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** 
         </div>
       ))}
       {m.text !== "" && m.from === "bot"
-        ? <div className="bubble bubble--bot cl-conv-md" data-bubble="bot"><MarkdownText text={m.text} onOpenLink={openLink} renderFence={openUIFence} onAction={props.onAction} streaming={props.live} /></div>
+        ? <div className="bubble bubble--bot cl-conv-md" data-bubble="bot"><AccentContext.Provider value={props.accent}><MarkdownText text={m.text} onOpenLink={openLink} renderFence={openUIFence} onAction={props.onAction} streaming={props.live} /></AccentContext.Provider></div>
         : m.text !== "" && m.from === "user" && m.quoted !== undefined ? <div className="bubble bubble--user" data-bubble="user" data-answer>{answerLines(m.text)}</div>
         : m.text !== "" ? <div className={`bubble bubble--${m.from}`} data-bubble={m.from}>{m.text}</div> : null}
       {props.showTime ? <span className="bubble__time">{shortTime(m.at)}</span> : null}

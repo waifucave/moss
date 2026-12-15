@@ -39,6 +39,7 @@ import {
   VISUAL,
   VISUAL_FALLBACK,
   VISUAL_LINES,
+  VISUAL_LINES_PICKED,
   VISUAL_STREAMING,
   VISUAL_WIDE,
   VISUAL_TEXT,
@@ -277,19 +278,30 @@ export const stories: Story[] = [
     id: "conversation/visual-colours-trip",
     title: "A card in a bot's colours",
     notes: "The trip card (table, bar chart, buttons) as the reply of three bots, each in its own face colour: the first bar series, the primary button and a figure wear it; the text, the table and the card stay neutral.",
-    render: () => <View items={VISUAL_TRIP_ONLY} onVisualPress={noop} />,
+    render: () => (
+      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        {(["coral", "mint", "violet"] as const).map((accent, i) => (
+          <View key={accent} items={VISUAL_TRIP_ONLY} accent={accent} bot={{ id: `b${i}`, name: ["Juniper", "Basil", "Mauve"][i]! }} onVisualPress={noop} />
+        ))}
+      </div>
+    ),
   },
   {
     id: "conversation/visual-colours-lines",
     title: "A line chart of three series",
-    notes: "The first series is the bot's colour and the others take the next palette colours in a fixed order; each line also has its own dash and marker, so the series stay apart without hue.",
-    render: () => <View items={VISUAL_LINES} onVisualPress={noop} />,
+    notes: "Above, a bot's own colours: the first series is the bot's colour and the others take the next palette colours in a fixed order. Below, the agent picked each series' colour, a figure's and the buttons'. Each line also has its own dash and marker, so the series stay apart without hue.",
+    render: () => (
+      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <View items={VISUAL_LINES} accent="mint" onVisualPress={noop} />
+        <View items={VISUAL_LINES_PICKED} accent="mint" onVisualPress={noop} />
+      </div>
+    ),
   },
   {
     id: "conversation/visual-colours-text",
     title: "Formatted text inside a card",
     notes: "Bold, italic, code and a link in a paragraph, a note's title and text and a list's rows: inline Markdown only.",
-    render: () => <View items={VISUAL_TEXT} onVisualPress={noop} />,
+    render: () => <View items={VISUAL_TEXT} accent="coral" onVisualPress={noop} />,
   },
   {
     id: "conversation/replaced-parts",

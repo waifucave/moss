@@ -578,6 +578,18 @@ export const VISUAL_PROGRAM_LINES = `root = Card([header, chart])
 header = CardHeader("Steps this week", "Three people, one week")
 chart = LineChart(["Mon", "Tue", "Wed", "Thu", "Fri"], [Series("Ana", [4200, 6100, 5300, 7000, 6400]), Series("Ben", [3100, 3600, 4800, 4400, 5200]), Series("Caro", [2500, 2900, 3300, 3000, 3900])], "Steps")`;
 
+/** The same chart where the agent picked each series' colour (its names carry meaning here: who is who). */
+export const VISUAL_PROGRAM_LINES_PICKED = `root = Card([header, chart, total, pick])
+header = CardHeader("Steps this week", "Colours picked by the agent")
+chart = LineChart(["Mon", "Tue", "Wed", "Thu", "Fri"], [Series("Ana", [4200, 6100, 5300, 7000, 6400], "ember"), Series("Ben", [3100, 3600, 4800, 4400, 5200], "violet"), Series("Caro", [2500, 2900, 3300, 3000, 3900], "lagoon")], "Steps")
+total = Stat("Best day", 7000, "ember")
+pick = Buttons([Button("Show Ben", null, "primary", "violet"), Button("Show Caro", null, "secondary", "lagoon")])`;
+
+export const VISUAL_LINES_PICKED: ConversationItem[] = [
+  user(at(0, 10, 8), "How did the three of us walk this week? Give each of us a colour."),
+  bot(at(0, 10, 9), ["Ana is orange, Ben violet and Caro teal:", "", openuiBlock(VISUAL_PROGRAM_LINES_PICKED)].join("\n")),
+];
+
 export const VISUAL_LINES: ConversationItem[] = [
   user(at(0, 10, 8), "How did the three of us walk this week?"),
   bot(at(0, 10, 9), ["Ana walked the most, Caro the least:", "", openuiBlock(VISUAL_PROGRAM_LINES)].join("\n")),

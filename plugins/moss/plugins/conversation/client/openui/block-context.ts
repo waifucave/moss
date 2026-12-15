@@ -1,6 +1,7 @@
 // What the components of one block share: whether the block is still arriving, what a press may do, and the press
 // itself (`Block.tsx`); a form's fields, for the message its buttons send; a field's label, from its FormControl.
 import { createContext, type SyntheticEvent } from "react";
+import type { ColourName } from "./palette";
 
 export interface BlockApi {
   /** The block is still arriving: its fields and buttons wait. */
@@ -9,12 +10,19 @@ export interface BlockApi {
   canSend: boolean;
   /** A press can open a link here (the host gave `onOpenLink`). */
   canOpen: boolean;
+  /** Opens a link the person pressed in a card's text, if the host gave `onOpenLink` (the link rule itself is `Link`'s). */
+  open(url: string): void;
   /** A real press: runs `run` (OpenUI's action) with `text` as the message it may send. An event the person didn't
    *  make (`isTrusted` false: a page's own click or dispatched event) does nothing. */
   press(event: SyntheticEvent, text: string, run: () => unknown): void;
 }
 
-export const BlockContext = createContext<BlockApi>({ live: false, canSend: false, canOpen: false, press: () => undefined });
+export const BlockContext = createContext<BlockApi>({ live: false, canSend: false, canOpen: false, open: () => undefined, press: () => undefined });
+
+/** The accent a card wears by default: the colour of the bot whose reply it is, set by the host around the reply. Undefined
+ *  is neutral (the text colour): an agent's reply has no bot face. This is also where a session's own colour would be
+ *  given later (a host provides it here); a card's own `color` replaces it for that card. */
+export const AccentContext = createContext<ColourName | undefined>(undefined);
 
 export interface FormApi {
   /** Adds a field (by its name) with its label and a reader of its value as words; returns its removal. */
