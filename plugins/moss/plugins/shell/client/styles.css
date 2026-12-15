@@ -402,6 +402,7 @@ button.cl-tab--start[data-selected] {
 }
 
 .cl-window__panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -1219,6 +1220,45 @@ button.cl-tab--start[data-selected] {
   --cl-panel-top: 0px;
 }
 
+/* A width the person kept for the panel (`--cl-panel-w`, already held to the room the window leaves; the kept value itself is never
+   changed by that): the column's panel takes it and the conversation the rest, and a drawer or float takes it as its width. */
+.cl-window[data-panel="open"][data-panel-sized][data-panel-mode="column"] {
+  grid-template-columns: auto minmax(360px, 1fr) var(--cl-panel-w);
+}
+
+.cl-window[data-panel-sized][data-panel-mode="drawer"] .cl-window__panel,
+.cl-window[data-panel-sized][data-panel-mode="float"] .cl-window__panel {
+  width: var(--cl-panel-w);
+}
+
+/* The panel's inner edge: a hairline-wide area for the pointer (6 px, inside the panel), a 2 px line only on hover or keyboard focus. */
+.cl-panel-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+  background: transparent;
+}
+
+.cl-panel-resizer:hover,
+.cl-panel-resizer:focus-visible,
+.cl-window[data-resizing] .cl-panel-resizer {
+  background: linear-gradient(to right, var(--moss-color-focus) 0 2px, transparent 2px);
+}
+
+.cl-window .cl-panel-resizer:focus-visible {
+  outline: none;
+}
+
+.cl-window[data-resizing] {
+  cursor: col-resize;
+  user-select: none;
+}
+
 /* The stock sidebar's width (the same on every tab). */
 .cl-window__sidebar .cl-sidebar:not([data-collapsed]) {
   width: 247px;
@@ -1226,7 +1266,8 @@ button.cl-tab--start[data-selected] {
 
 /* Panels. `column` is the standard column; the others lift the panel out of the grid. */
 .cl-window[data-panel="open"]:not([data-panel-mode="column"]) {
-  grid-template-columns: minmax(0, 1fr);
+  /* The panel is out of the grid, so the sidebar and the main column keep their two tracks (a narrow window's drawer is the stock window's own). */
+  grid-template-columns: auto minmax(0, 1fr);
 }
 
 .cl-window[data-panel-over] .cl-window__panel {
