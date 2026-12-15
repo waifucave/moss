@@ -66,6 +66,10 @@ class FakeEngineClient(
         delivery,
         /** Paired; the engine has three notices for the person (one with where names, one said 3 times, one with "and 2 more"). */
         notices,
+        /** Paired; two bots and three sessions whose names are longer than their rows (the names fade out at their ends). */
+        longNames,
+        /** Paired; Alpha's conversation and the coding session c3's hold two messages each (a short conversation starts at the top). */
+        shortChat,
     }
 
     class Failure(message: String) : Exception(message)
@@ -150,6 +154,17 @@ class FakeEngineClient(
                 conversations["c2"] = SampleData.deliveryConversation(MessageRole.agent).toMutableList()
             }
             Scenario.notices -> noticeList = SampleData.notices
+            Scenario.longNames -> {
+                botList = (SampleData.longNameBots + botList).toMutableList()
+                summaryList = (SampleData.longNameSummaries + summaryList).toMutableList()
+                sessionList.addAll(0, SampleData.longNameSessions)
+                for (b in SampleData.longNameBots) conversations[b.mainSession] = SampleData.conversation(b.id).toMutableList()
+                for (s in SampleData.longNameSessions) conversations[s.id] = SampleData.sessionMessages(s.id).toMutableList()
+            }
+            Scenario.shortChat -> {
+                conversations["s_alpha"] = SampleData.shortChat(MessageRole.bot).toMutableList()
+                conversations["c3"] = SampleData.shortChat(MessageRole.agent).toMutableList()
+            }
             Scenario.cardStates -> {
                 // The first card ran out of time; the third one is answered on another device.
                 val i = cardList.indexOfFirst { it.id == "card_0a1b2c3d" }

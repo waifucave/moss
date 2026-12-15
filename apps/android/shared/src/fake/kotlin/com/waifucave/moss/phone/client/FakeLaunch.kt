@@ -65,8 +65,8 @@ private class SampleComputer(private val scenario: FakeEngineClient.Scenario, pr
     override val now: Long = SampleData.now
     override val computerName: String = SampleData.computerName
     override val pinned: List<String> = SampleData.pinned
-    override val bots: List<Bot> = SampleData.bots
-    override val sessions: List<SessionRow> = SampleData.sessions
+    override val bots: List<Bot> = SampleData.bots + SampleData.longNameBots
+    override val sessions: List<SessionRow> = SampleData.sessions + SampleData.longNameSessions
     override val pairCode: String = "moss-pair:sample"
     override val unpaired: Boolean = screen == Screen.pairScan || screen == Screen.pairWords || scenario == FakeEngineClient.Scenario.unpaired
     override val sendsOnOpen: String? = if (scenario == FakeEngineClient.Scenario.sendFails) "Can you also look at the invoice?" else null
