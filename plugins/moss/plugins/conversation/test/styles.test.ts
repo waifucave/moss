@@ -157,6 +157,12 @@ describe("the window's title bar over the view", () => {
     expect(shadow).toContain("var(--moss-color-surface)");
     expect(shadow).not.toMatch(/#[0-9a-f]{3,8}|rgb/i);
   });
+  test("a card that scrolls inside itself shows a hairline foot until its scroll's end (a scroll-linked border colour, nothing else)", () => {
+    expect(decl(".cl-conv__unit[data-pending]", "animation-timeline")).toBe("scroll(self block)");
+    expect(decl(".cl-conv__unit[data-pending]", "border-bottom")).toBe("1px solid transparent");
+    const keys = parseCss(css).filter((r) => r.context.some((c) => c.startsWith("@keyframes cl-conv-pending-foot")));
+    expect(keys.flatMap((r) => r.declarations.map((d) => d.property))).toEqual(["border-bottom-color", "border-bottom-color"]);
+  });
   test("with several cards waiting only the first pins, the later ones stay in the flow, and each takes at most half the room", () => {
     const later = parseCss(css).find((r) => r.prelude.trim() === ".cl-conv__unit[data-pending] ~ .cl-conv__unit[data-pending]");
     expect(later?.declarations.find((d) => d.property === "position")?.value.trim()).toBe("relative");
