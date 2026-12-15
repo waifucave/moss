@@ -2125,7 +2125,7 @@ export class AgentManager {
 
   /** The command sandbox a harness session's exec tools run under on THIS computer: the settings a MOSS Code session in the same folder gets
    *  (`moss-code/backend.ts`'s `#agentParts`): the session's fence policy (the home and the secret places denied, the person's read rules in), its
-   *  write roots or its folder alone, `botSandbox`'s floor on top; a bot's agent gets its bot's own builder's, never wider. Undefined for a session
+   *  write roots or its folder alone, `botSandbox`'s floor on top; a bot's agent gets its bot's own builder's at the session's own level (the stricter of its own and its computer's, as `#levelOf` gives it), never wider. Undefined for a session
    *  that is not here (an ended one, one that runs on another computer). */
   execSandboxOf(sessionId: string): SandboxSettingsConfig | undefined {
     const e = this.#entries.get(sessionId);
@@ -2135,7 +2135,7 @@ export class AgentManager {
       return botSandbox({ filesystem: { allowWrite: fence.allowWrite.length > 0 ? [...fence.allowWrite] : [e.rootPath], denyWrite: [...fence.denyWrite], denyRead: [...fence.denyRead] } });
     }
     const real = (p: string): string => { try { return realpathSync.native(p); } catch { return p; } };
-    return botSandbox(botChildSandboxSettings(fence, { mossHome: real(this.#o.home), userHome: real(this.#o.userHome ?? homedir()), os: hostOsOf(), root: e.rootPath, level: this.#o.levelOf?.(e.computer) }));
+    return botSandbox(botChildSandboxSettings(fence, { mossHome: real(this.#o.home), userHome: real(this.#o.userHome ?? homedir()), os: hostOsOf(), root: e.rootPath, level: this.#levelOf(e) }));
   }
 
   /** The person picks a computer for a harness session (MOSS Code's computer choice): the same state the model's `attach_computer` sets. */

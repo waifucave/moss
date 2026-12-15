@@ -83,7 +83,9 @@ describe("through the real tree", () => {
     await run.input("x\n");
     stop.abort();
     await run.done;
+    // Only a `tool.cancel` that reached the holder aborts its executor's signal for that call.
     await until(() => seen.aborted.includes("exec-s_alpha-e1-2"), 8000, "the holder to see the cancel");
+    expect(seen.aborted).toEqual(["exec-s_alpha-e1-2"]);
   });
 
   test_("MossExecTools over the door: a command and a patch land on the attached computer's disk, and a patch can't reach another computer", async () => {
