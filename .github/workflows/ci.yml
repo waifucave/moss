@@ -2777,6 +2777,7 @@ jobs:
         env:
           MOSS_TRANSFER_SPEED: "1"
           MOSS_SPEED_LABEL: fast
+          MOSS_LINK_REQUIRE_BINARY: "1"
         run: bun test src/links/tests/link-speed.test.ts -t "transfer_files speed"
 
       # Loopback shaped as a 100 Mbit/s line with a 20 ms round trip (10 ms each way). A kernel with no netem module says so, and the row is not measured.
@@ -2786,6 +2787,7 @@ jobs:
         env:
           MOSS_TRANSFER_SPEED: "1"
           MOSS_SPEED_LABEL: "shaped 100 Mbit/s, 20 ms round trip"
+          MOSS_LINK_REQUIRE_BINARY: "1"
         run: |
           sudo modprobe sch_netem || true
           if sudo tc qdisc add dev lo root netem delay 10ms rate 100mbit; then
