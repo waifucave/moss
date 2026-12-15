@@ -1854,12 +1854,17 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
         // Folded into the strip (its card pages gone from the island) or never drawn for six seconds: raised as a person does, a press on the island's strip;
         // again after eight seconds if it still shows nothing (twice at most).
         if (raised < 2 && (raisedAt === undefined || Date.now() - raisedAt > 8_000)) {
-          const island = (await cdp.documents()).find((d) => /^moss-core:\/\/app\/\?surface=island/.test(d.url));
-          const strip = island === undefined ? undefined : await cdp.centerOf(island.session, ".clv-strip").catch(() => undefined);
-          if (island !== undefined && strip !== undefined) {
+          // The strip is drawn in the island plugin's own frame (a moss-plugin:// document inside the island surface), so every attached document is asked.
+          let at: { session: string; url: string; x: number; y: number } | undefined;
+          for (const d of await cdp.documents()) {
+            const c = await cdp.centerOf(d.session, ".clv-strip").catch(() => undefined);
+            if (c !== undefined) { at = { session: d.session, url: d.url, x: c.x, y: c.y }; break; }
+          }
+          if (at !== undefined) {
             raisedAt = Date.now();
             raised++;
-            await cdp.click(island.session, strip.x, strip.y).catch(() => undefined);
+            console.error(`acceptance: the ${card.kind} card's island strip found in ${at.url.slice(0, 70)} at ${Math.round(at.x)},${Math.round(at.y)} and pressed ${t(raisedAt)} after the card was first looked for (press ${raised})`);
+            await cdp.click(at.session, at.x, at.y).catch(() => undefined);
             tried.push(`island strip pressed at ${t(raisedAt)} to raise the card`);
           }
         }
