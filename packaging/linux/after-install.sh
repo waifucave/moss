@@ -273,7 +273,7 @@ fi
 SCREEN_HELPER='/opt/${sanitizedProductName}/resources/daemon/moss-screen'
 SCREEN_ENTRY='/usr/share/applications/com.waifucave.moss.screen.desktop'
 if [ -x "$SCREEN_HELPER" ]; then
-    mkdir -p /usr/share/applications && printf '[Desktop Entry]\nType=Application\nName=MOSS Screen\nExec=%s\nNoDisplay=true\n' "$SCREEN_HELPER" > "$SCREEN_ENTRY.new" && chmod 644 "$SCREEN_ENTRY.new" && mv -f "$SCREEN_ENTRY.new" "$SCREEN_ENTRY" || rm -f "$SCREEN_ENTRY.new"
+    mkdir -p /usr/share/applications && printf '[Desktop Entry]\nType=Application\nName=MOSS Screen\nExec=%s\nNoDisplay=true\n' "$SCREEN_HELPER" > "$SCREEN_ENTRY.tmp" && chmod 644 "$SCREEN_ENTRY.tmp" && mv -f "$SCREEN_ENTRY.tmp" "$SCREEN_ENTRY" || rm -f "$SCREEN_ENTRY.tmp"
 fi
 
 if hash update-desktop-database 2>/dev/null; then

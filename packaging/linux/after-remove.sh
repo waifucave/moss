@@ -86,7 +86,7 @@ if [ -f "$SCREEN_ENTRY" ]; then
     if [ "$OTHER/moss-core" != "$CLI" ] && [ -x "$OTHER/moss-screen" ]; then OTHER_HELPER="$OTHER/moss-screen"; break; fi
   done
   if [ -n "$OTHER_HELPER" ]; then
-    printf '[Desktop Entry]\nType=Application\nName=MOSS Screen\nExec=%s\nNoDisplay=true\n' "$OTHER_HELPER" > "$SCREEN_ENTRY.new" && chmod 644 "$SCREEN_ENTRY.new" && mv -f "$SCREEN_ENTRY.new" "$SCREEN_ENTRY" || rm -f "$SCREEN_ENTRY.new"
+    printf '[Desktop Entry]\nType=Application\nName=MOSS Screen\nExec=%s\nNoDisplay=true\n' "$OTHER_HELPER" > "$SCREEN_ENTRY.tmp" && chmod 644 "$SCREEN_ENTRY.tmp" && mv -f "$SCREEN_ENTRY.tmp" "$SCREEN_ENTRY" || rm -f "$SCREEN_ENTRY.tmp"
   else
     rm -f "$SCREEN_ENTRY"
   fi
