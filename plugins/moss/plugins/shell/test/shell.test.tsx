@@ -1135,3 +1135,93 @@ describe("the session tabs in the top bar", () => {
     expect(line({ status: "idle", failure: "crashed", needsYou: { cards: 1, questions: 0 } })).toBe("Crashed");
   });
 });
+
+describe("the tab keys follow the row you are in (the app takes ⌘/Ctrl+T, ⌘/Ctrl+W and Ctrl+Tab and asks the shell)", () => {
+  const rowsPanel = () => [...document.querySelectorAll('.cl-panel-tabs [role="tab"]')].map((t) => t.textContent);
+  const front = () => document.querySelector(".cl-panel__view:not([hidden])")?.getAttribute("data-view") ?? null;
+  const sessionTabs = () => [...document.querySelectorAll(".cl-window__bar .cl-tab[data-tab]")].map((e) => e.getAttribute("data-tab"));
+  const route = () => stubText("sidebar") ?? "";
+  /** Puts the focus where a person has it. */
+  const focusIn = (selector: string) => { const el = document.querySelector<HTMLElement>(selector)!; el.tabIndex = 0; el.focus(); };
+  const key = async (opened: Awaited<ReturnType<typeof mount>>, n: number, chord: "new" | "close" | "next" | "prev", where?: "panel") => { await opened.send({ tabKey: { n, chord, ...(where !== undefined ? { where } : {}) } }); };
+  const OPEN = { route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] };
+  const withSheets = [entry("sheets", "panel", "Sheets", { key: "sheets", id: "panel-sheets", source: "installed", fields: { title: "Sheets" } })];
+
+  test("with the focus in the panel: new shows the options page, next and previous move between its tabs, close closes the front one; the session strip is left alone", async () => {
+    const opened = await mount(OPEN, withSheets);
+    fireEvent.click(screen.getByRole("button", { name: "New tab" }));
+    fireEvent.click(document.querySelector('[data-panel-option="sheets#sheets"]')!);
+    await act(() => settle(20));
+    expect(rowsPanel()).toEqual(["Terminal", "Sheets"]);
+    focusIn(".cl-panel-tabs");
+    await key(opened, 1, "prev");
+    expect(front()).toBe("terminal");
+    await key(opened, 2, "next");
+    expect(front()).toBe("sheets#sheets");
+    await key(opened, 3, "new");
+    expect(document.querySelector("[data-panel-options]")).not.toBeNull();
+    focusIn(".cl-panel-tabs");
+    await key(opened, 4, "close");
+    // The options page is in front: nothing of the panel's to close, so the key goes on to the session strip (one tab, code-1).
+    expect(route()).toContain('"route":"start"');
+  });
+
+  test("close with the focus in the panel closes the front panel tab, and a held one asks first", async () => {
+    const opened = await mount(OPEN, withSheets);
+    focusIn(".cl-panel-tabs");
+    await act(async () => emitLayerMessage({ type: "child-hold", child: "m-term", held: true }));
+    await key(opened, 1, "close");
+    expect(screen.getByRole("alertdialog").textContent).toContain("Close Terminal?");
+    fireEvent.click(screen.getByRole("button", { name: "Close anyway" }));
+    await act(() => settle(20));
+    expect(rowsPanel()).toEqual([]);
+    expect(route()).toContain('"route":"agent"');
+  });
+
+  test("with the focus anywhere else the same keys act on the session strip: close closes the shown session's tab, new opens the start page", async () => {
+    const opened = await mount(OPEN);
+    expect(sessionTabs()).toEqual(["code-1"]);
+    (document.activeElement as HTMLElement | null)?.blur();
+    await key(opened, 1, "new");
+    expect(route()).toContain('"route":"start"');
+    fireEvent.click(screen.getByRole("button", { name: "go code" }));
+    await act(() => settle(20));
+    await key(opened, 2, "close");
+    expect(sessionTabs()).toEqual([]);
+    expect(route()).toContain('"route":"start"');
+    // The terminal tab was not touched by the strip's close.
+  });
+
+  test("a browser page's chord comes with where: panel, whatever the document's focus is", async () => {
+    const opened = await mount(OPEN, withSheets);
+    fireEvent.click(screen.getByRole("button", { name: "New tab" }));
+    fireEvent.click(document.querySelector('[data-panel-option="sheets#sheets"]')!);
+    await act(() => settle(20));
+    (document.activeElement as HTMLElement | null)?.blur();
+    await key(opened, 1, "prev", "panel");
+    expect(front()).toBe("terminal");
+    await key(opened, 2, "close", "panel");
+    expect(rowsPanel()).toEqual(["Sheets"]);
+    expect(sessionTabs()).toEqual(["code-1"]);
+  });
+
+  test("Ctrl+Tab pressed in the shell's own document follows the focus the same way", async () => {
+    await mount(OPEN, withSheets);
+    fireEvent.click(screen.getByRole("button", { name: "New tab" }));
+    fireEvent.click(document.querySelector('[data-panel-option="sheets#sheets"]')!);
+    await act(() => settle(20));
+    focusIn(".cl-panel-tabs");
+    fireEvent.keyDown(document.activeElement!, { key: "Tab", ctrlKey: true });
+    await act(() => settle(20));
+    expect(front()).toBe("terminal");
+  });
+
+  test("the shell tells the app how many tabs it could close, so the window closes only when none is left", async () => {
+    const reports: { tabs?: { panel: number; sessions: number } }[] = [];
+    await mount(OPEN, withSheets, SESSIONS, undefined, { report: (r: (typeof reports)[number]) => { reports.push(r); } });
+    expect(reports.at(-1)!.tabs).toEqual({ panel: 1, sessions: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "Panel" }));
+    await act(() => settle(20));
+    expect(reports.at(-1)!.tabs).toEqual({ panel: 0, sessions: 1 });
+  });
+});
