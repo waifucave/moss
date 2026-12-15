@@ -1,0 +1,234 @@
+/* The side panel's tabs: a row of tabs on top (PanelTabRow), the tab in front below it (PanelHost), and the options page when
+   no tab is in front. A tab behind stays drawn, hidden; a view with no header of its own draws no header row. */
+.cl-panel__view[hidden] {
+  display: none;
+}
+
+.cl-panel__head:not(:has(.cl-panel__head-own)) {
+  display: none;
+}
+
+.cl-panel-tabs {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: var(--moss-plugin-moss-bar-height);
+  padding: 0 var(--moss-space-s);
+  overflow-x: auto;
+  border-bottom: 1px solid var(--moss-color-hairline-raised);
+  scrollbar-width: none;
+}
+
+.cl-panel-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.cl-panel-tabs__tab {
+  box-sizing: border-box;
+  display: flex;
+  flex: 0 1 160px;
+  align-items: center;
+  /* A title is never cut below about six letters (TAB_READABLE in PanelTabRow). */
+  min-width: 112px;
+  max-width: 160px;
+  height: calc(var(--moss-plugin-moss-bar-height) - 14px);
+  border-radius: var(--moss-radius-large);
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-control);
+  line-height: var(--moss-font-line-tight);
+}
+
+.cl-panel-tabs__tab:hover {
+  background: var(--moss-color-hover);
+  color: var(--moss-color-text);
+}
+
+.cl-panel-tabs__tab[data-active] {
+  background: var(--moss-color-selected);
+  color: var(--moss-color-text);
+}
+
+.cl-panel-tabs__select {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 0 0 8px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.cl-panel-tabs__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cl-panel-tabs__select > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.cl-panel-tabs__loading {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--moss-color-text-muted);
+}
+
+.cl-panel-tabs__close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin: 0 4px 0 2px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-small);
+  background: transparent;
+  color: var(--moss-color-text-muted);
+  cursor: pointer;
+  visibility: hidden;
+}
+
+.cl-panel-tabs__tab:hover .cl-panel-tabs__close,
+.cl-panel-tabs__tab:focus-within .cl-panel-tabs__close,
+.cl-panel-tabs__tab[data-active] .cl-panel-tabs__close {
+  visibility: visible;
+}
+
+.cl-panel-tabs__close:hover {
+  background: var(--moss-color-control);
+  color: var(--moss-color-text);
+}
+
+.cl-panel-tabs__new {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text-secondary);
+  cursor: pointer;
+}
+
+.cl-panel-tabs__new:hover,
+.cl-panel-tabs__new[data-active] {
+  background: var(--moss-color-hover);
+  color: var(--moss-color-text);
+}
+
+/* The options page: every panel the session can open, one press each. */
+.cl-panel-options {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--moss-space-s);
+  min-height: 0;
+  padding: var(--moss-space-l);
+  overflow-y: auto;
+}
+
+.cl-panel-options__heading {
+  margin: 0;
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-label);
+  font-weight: var(--moss-font-weight-regular);
+}
+
+.cl-panel-options__none {
+  margin: 0;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
+}
+
+.cl-panel-options__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cl-panel-options__item {
+  display: flex;
+  align-items: center;
+  gap: var(--moss-space-s);
+  width: 100%;
+  padding: 7px var(--moss-space-s);
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.cl-panel-options__item:hover,
+.cl-panel-options__item[aria-pressed="true"] {
+  background: var(--moss-color-hover);
+}
+
+.cl-panel-options__icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  color: var(--moss-color-text-secondary);
+}
+
+/* Too narrow for readable titles: each tab is its icon alone (its name is on hover and for a screen reader). */
+.cl-panel-tabs[data-compact] .cl-panel-tabs__tab {
+  flex: 0 0 auto;
+  min-width: 44px;
+}
+
+.cl-panel-tabs[data-compact] .cl-panel-tabs__select {
+  padding: 0 0 0 10px;
+}
+
+.cl-panel-tabs[data-compact] .cl-panel-tabs__close {
+  margin: 0 2px 0 0;
+  width: 14px;
+}
+
+.cl-panel-tabs__new-wrap {
+  position: relative;
+  flex: none;
+}
+
+/* The + menu when the shortcuts have folded into it. */
+.cl-panel-tabs__menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  min-width: 160px;
+  padding: 4px;
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-surface);
+}

@@ -28,6 +28,19 @@ describe("opening", () => {
     expect(ids(s)).toEqual(["terminal", "files", "diff"]);
   });
 
+  test("a tab opened from the options page (the row's +) goes right of the tab the page came from", () => {
+    let s = openTab(openTab(openTab(EMPTY_TABS, "a"), "b"), "c");
+    s = front(s, "a");
+    s = showOptions(s);
+    expect(s.front).toBeNull();
+    s = openTab(s, "d");
+    expect(ids(s)).toEqual(["a", "d", "b", "c"]);
+    expect(s.anchor).toBeUndefined();
+    // Pressing + twice keeps the first place.
+    s = showOptions(showOptions(front(s, "b")));
+    expect(openTab(s, "e").tabs.map((t) => t.id)).toEqual(["a", "d", "b", "e", "c"]);
+  });
+
   test("a kind with one tab fronts it instead of opening a second", () => {
     let s = openTab(openTab(EMPTY_TABS, "terminal"), "files");
     s = openTab(s, "terminal");
