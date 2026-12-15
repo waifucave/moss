@@ -1,0 +1,194 @@
+// The side panel's tabs, per session: every panel the person opens is a tab in ONE row, browser pages among them.
+// Pure functions over plain data (no React), so rows can decide every rule:
+//   - a tab is a panel of some kind; several only where it helps (`MULTI_KINDS`), else opening a kind that has a tab
+//     fronts that tab;
+//   - a new tab opens right of the front one; closing a tab fronts its right neighbour (else its left one); closing the
+//     last leaves the options page, which is the panel's face when no tab is in front (`front: null`);
+//   - `shown` is the whole panel's visibility (the bar's panel button): hiding it keeps the tabs.
+// The shell keeps one `PanelTabs` per session tab (`useKept`), and reads a kept value only through `sanitize`.
+
+/** One tab. `id` is the kind for a kind with one tab, `<kind>:<n>` for one of several. A browser page's tab has its `page`
+ *  (the browser's tab id) once it has one. */
+export interface PanelTab {
+  id: string;
+  /** The view id: a stock panel's key (`terminal`, `diff`, `files`, `browser`, `agent`) or `<plugin id>#<key>`. */
+  kind: string;
+  page?: string;
+}
+
+export interface PanelTabs {
+  tabs: PanelTab[];
+  /** The tab in front; `null`: the options page. */
+  front: string | null;
+  /** Whether the panel shows at all. */
+  shown: boolean;
+  /** The next number for a tab of one of several. Only grows. */
+  seq: number;
+}
+
+/** The kinds that may have several tabs: a browser page each. (Terminals keep their own strip inside the terminal panel.) */
+export const MULTI_KINDS: readonly string[] = ["browser"];
+export const isMulti = (kind: string): boolean => MULTI_KINDS.includes(kind);
+
+export const EMPTY_TABS: PanelTabs = { tabs: [], front: null, shown: false, seq: 0 };
+
+const frontIndex = (s: PanelTabs): number => (s.front === null ? -1 : s.tabs.findIndex((t) => t.id === s.front));
+
+/** The tab in front, if one is. */
+export const frontTab = (s: PanelTabs): PanelTab | undefined => s.tabs.find((t) => t.id === s.front);
+
+/** The tabs of one kind, left to right. */
+export const tabsOfKind = (s: PanelTabs, kind: string): PanelTab[] => s.tabs.filter((t) => t.kind === kind);
+
+/** The kinds that have a tab, each once, in tab order. */
+export const kindsOpen = (s: PanelTabs): string[] => [...new Set(s.tabs.map((t) => t.kind))];
+
+/** Whether a view of this kind is showing in front. */
+export const kindInFront = (s: PanelTabs, kind: string): boolean => s.shown && frontTab(s)?.kind === kind;
+
+function insertAt(s: PanelTabs, tab: PanelTab, at: number): PanelTabs {
+  const tabs = [...s.tabs.slice(0, at), tab, ...s.tabs.slice(at)];
+  return { ...s, tabs };
+}
+
+export interface OpenOptions {
+  /** A browser page the tab shows: a tab already showing it is fronted instead. */
+  page?: string;
+  /** Of a kind with several: open one more even when a tab of the kind exists (the options page's press). */
+  fresh?: boolean;
+}
+
+/**
+ * Opens a panel of `kind`: fronts the tab it already has, or makes one right of the front tab (at the end when the options
+ * page is in front), and shows the panel. A kind with several opens one more with `fresh`, or when it has none; otherwise it
+ * fronts the tab of the kind nearest the front one (the front itself when it is one).
+ */
+export function openTab(s: PanelTabs, kind: string, o: OpenOptions = {}): PanelTabs {
+  if (o.page !== undefined) {
+    const held = s.tabs.find((t) => t.page === o.page);
+    if (held !== undefined) return { ...s, front: held.id, shown: true };
+  }
+  const have = tabsOfKind(s, kind);
+  if (have.length > 0 && !(isMulti(kind) && (o.fresh === true || o.page !== undefined))) {
+    const at = frontIndex(s);
+    const near = have.slice().sort((a, b) => Math.abs(s.tabs.indexOf(a) - at) - Math.abs(s.tabs.indexOf(b) - at))[0]!;
+    return { ...s, front: near.id, shown: true };
+  }
+  const id = isMulti(kind) ? `${kind}:${s.seq + 1}` : kind;
+  const tab: PanelTab = { id, kind, ...(o.page !== undefined ? { page: o.page } : {}) };
+  const at = frontIndex(s);
+  const next = insertAt(s, tab, at < 0 ? s.tabs.length : at + 1);
+  return { ...next, front: id, shown: true, seq: isMulti(kind) ? s.seq + 1 : s.seq };
+}
+
+/** Brings a tab to the front (and shows the panel). An id no tab has changes nothing. */
+export function front(s: PanelTabs, id: string): PanelTabs {
+  return s.tabs.some((t) => t.id === id) ? { ...s, front: id, shown: true } : s;
+}
+
+/** The options page in front: the panel's own "new tab". */
+export function showOptions(s: PanelTabs): PanelTabs {
+  return { ...s, front: null, shown: true };
+}
+
+/** Shows or hides the whole panel (`to`, else the other); the tabs stay. */
+export function setShown(s: PanelTabs, to?: boolean): PanelTabs {
+  const shown = to ?? !s.shown;
+  return shown === s.shown ? s : { ...s, shown };
+}
+
+/** Closes a tab. The front one hands the front to its right neighbour, else its left one, else the options page. */
+export function closeTab(s: PanelTabs, id: string): PanelTabs {
+  const at = s.tabs.findIndex((t) => t.id === id);
+  if (at < 0) return s;
+  const tabs = s.tabs.filter((t) => t.id !== id);
+  if (s.front !== id) return { ...s, tabs };
+  const next = s.tabs[at + 1] ?? s.tabs[at - 1];
+  return { ...s, tabs, front: next?.id ?? null };
+}
+
+/** The tab a close of this kind means: the one in front when it is of the kind, else the last of the kind. */
+export function tabToClose(s: PanelTabs, kind: string): PanelTab | undefined {
+  const f = frontTab(s);
+  if (f?.kind === kind) return f;
+  return tabsOfKind(s, kind).at(-1);
+}
+
+/** Moves a tab to the place `to` (an index in the row). */
+export function reorder(s: PanelTabs, id: string, to: number): PanelTabs {
+  const from = s.tabs.findIndex((t) => t.id === id);
+  if (from < 0) return s;
+  const clamped = Math.max(0, Math.min(s.tabs.length - 1, to));
+  if (clamped === from) return s;
+  const tabs = s.tabs.slice();
+  const [moved] = tabs.splice(from, 1);
+  tabs.splice(clamped, 0, moved!);
+  return { ...s, tabs };
+}
+
+/** The next (`by` 1) or previous (-1) tab, wrapping round; from the options page, the first or the last. */
+export function cycle(s: PanelTabs, by: 1 | -1): PanelTabs {
+  if (s.tabs.length === 0) return s;
+  const at = frontIndex(s);
+  const to = at < 0 ? (by > 0 ? 0 : s.tabs.length - 1) : (at + by + s.tabs.length) % s.tabs.length;
+  return { ...s, front: s.tabs[to]!.id, shown: true };
+}
+
+/** Gives a tab its browser page (the page the tab's view opened or took). */
+export function setPage(s: PanelTabs, id: string, page: string): PanelTabs {
+  const tab = s.tabs.find((t) => t.id === id);
+  if (tab === undefined || tab.page === page) return s;
+  return { ...s, tabs: s.tabs.map((t) => (t.id === id ? { ...t, page } : t)) };
+}
+
+/** The pages the browser holds for this session that no tab shows yet join the row at its end, behind the tabs there, with
+ *  the front and the panel's visibility as they were. */
+export function adoptPages(s: PanelTabs, pages: readonly string[]): PanelTabs {
+  const known = new Set(s.tabs.map((t) => t.page).filter((p): p is string => p !== undefined));
+  const fresh = pages.filter((p) => !known.has(p));
+  if (fresh.length === 0) return s;
+  let seq = s.seq;
+  const added = fresh.map((page): PanelTab => ({ id: `browser:${++seq}`, kind: "browser", page }));
+  return { ...s, tabs: [...s.tabs, ...added], seq };
+}
+
+/** The tabs whose page the browser no longer holds go (`held` is the browser's list of this session's pages, once it has
+ *  answered). A tab with no page yet stays. */
+export function dropPages(s: PanelTabs, held: readonly string[]): PanelTabs {
+  const gone = s.tabs.filter((t) => t.kind === "browser" && t.page !== undefined && !held.includes(t.page));
+  return gone.reduce((acc, t) => closeTab(acc, t.id), s);
+}
+
+/** The tabs whose kind `keep` refuses go (a panel whose filler went away, or that the session's kind has no place for). */
+export function keepKinds(s: PanelTabs, keep: (kind: string) => boolean): PanelTabs {
+  return s.tabs.filter((t) => !keep(t.kind)).reduce((acc, t) => closeTab(acc, t.id), s);
+}
+
+/** The tabs a list of view ids stands for (what a window start or an older kept list names), one each, the panel shown when
+ *  any is. */
+export function fromKinds(kinds: readonly string[]): PanelTabs {
+  const unique = [...new Set(kinds.filter((k) => k !== "session" && k !== ""))];
+  if (unique.length === 0) return EMPTY_TABS;
+  const tabs = unique.map((kind): PanelTab => ({ id: kind, kind }));
+  return { tabs, front: tabs.at(-1)!.id, shown: true, seq: 0 };
+}
+
+/** A kept value read back: anything of another shape gives the empty panel, and a tab with no sound id, a repeated id, or a
+ *  front that names no tab is dropped or set right. Never throws. */
+export function sanitize(raw: unknown): PanelTabs {
+  if (typeof raw !== "object" || raw === null) return EMPTY_TABS;
+  const r = raw as Record<string, unknown>;
+  if (!Array.isArray(r.tabs)) return EMPTY_TABS;
+  const seen = new Set<string>();
+  const tabs: PanelTab[] = [];
+  for (const t of r.tabs.slice(0, 64)) {
+    if (typeof t !== "object" || t === null) continue;
+    const { id, kind, page } = t as Record<string, unknown>;
+    if (typeof id !== "string" || typeof kind !== "string" || id === "" || kind === "" || id.length > 200 || kind.length > 200 || seen.has(id)) continue;
+    seen.add(id);
+    tabs.push({ id, kind, ...(typeof page === "string" && page !== "" && page.length <= 200 ? { page } : {}) });
+  }
+  const front = typeof r.front === "string" && seen.has(r.front) ? r.front : null;
+  const seq = typeof r.seq === "number" && Number.isFinite(r.seq) && r.seq >= 0 ? Math.floor(r.seq) : 0;
+  return { tabs, front, shown: r.shown === true, seq: Math.max(seq, ...tabs.map((t) => Number(/:(\d+)$/.exec(t.id)?.[1] ?? 0))) };
+}
