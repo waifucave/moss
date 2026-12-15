@@ -1058,13 +1058,13 @@ describe("the session tabs in the top bar", () => {
     await press("go older");
     const first = document.querySelector('.cl-tab[data-tab="code-1"]')!;
     fireEvent.mouseDown(first, { button: 1 });
-    fireEvent.auxClick(first, { button: 1 });
+    fireEvent(first, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
     await act(() => settle(20));
     expect(tabTitles()).toEqual(["Older"]);
     const start = document.querySelector(".cl-tab--start")!;
     expect(start.querySelector(".cl-tab__close")).toBeNull();
     expect(screen.queryByRole("button", { name: /^Close Start/ })).toBeNull();
-    fireEvent.auxClick(start, { button: 1 });
+    fireEvent(start, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
     await act(() => settle(20));
     expect(document.querySelector(".cl-tab--start")).not.toBeNull();
     expect(selectedId()).toBe("code-0");
@@ -1107,5 +1107,16 @@ describe("the session tabs in the top bar", () => {
     expect(toolbar.querySelector(".cl-agent-tab__status")).toBeNull();
     expect(toolbar.firstElementChild?.classList.contains("cl-panel-toggles")).toBe(true);
     expect(toggles()).toContain("Terminal");
+  });
+
+  test("a card waiting in the session holds the line's place: the status line is not drawn then (the card says what waits), and comes back when it is answered", async () => {
+    const { approvals } = await mount({ route: { route: "agent", params: { session: "code-1" } } });
+    await waitFor(() => expect(document.querySelector(".cl-agent-tab__status")).not.toBeNull());
+    act(() => approvals.set([card("c-status", { session: "code-1" })]));
+    await act(() => settle(20));
+    expect(document.querySelector(".cl-agent-tab__status")).toBeNull();
+    act(() => approvals.set([]));
+    await act(() => settle(20));
+    expect(document.querySelector(".cl-agent-tab__status")).not.toBeNull();
   });
 });
