@@ -19,6 +19,8 @@ export const CATALOG_TOKENS = [
   "color.text.muted",
   "color.text.placeholder",
   "color.text.secondary",
+  "focus.ring.color",
+  "focus.ring.width",
   "font.sans",
   "font.size.body",
   "font.size.control",

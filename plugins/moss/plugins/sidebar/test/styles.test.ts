@@ -7,7 +7,8 @@ import { COLOR_LITERAL, frameUnsafeRules, parseCss, positionedRules } from "./cs
 const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
 
 /** Leaves that may move or fade: they never hold a sealed frame. */
-const LEAVES: string[] = [".cl-sidebar-icon"];
+// A name's fade (a mask over its end) is on text, which holds nothing.
+const LEAVES: string[] = [".cl-sidebar-icon", ".cl-sidebar__title", ".cl-sidebar__project-name"];
 
 /** Nothing in the sidebar leaves the flow. */
 const POSITIONED: string[] = [];
@@ -39,5 +40,14 @@ describe("the sidebar stylesheet", () => {
 
   test("animations stop for reduced motion", () => {
     expect(css).toContain("@media (prefers-reduced-motion: reduce)");
+  });
+});
+
+describe("names fade, never an ellipsis (docs/brand.md, the fade)", () => {
+  test("a session's, a project's and a row's name clip and fade over --cl-fade when they do not fit", () => {
+    const rules = parseCss(css);
+    expect(rules.filter((r) => r.declarations.some((d) => d.value.includes("ellipsis"))).map((r) => r.prelude)).toEqual([]);
+    const fade = rules.find((r) => r.prelude.includes(".cl-sidebar__title[data-cut]"));
+    expect(fade?.declarations.find((d) => d.property === "mask-image")?.value).toBe("linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent)");
   });
 });

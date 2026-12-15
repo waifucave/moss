@@ -8,7 +8,7 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  width: 247px;
+  width: 264px;
   height: 100%;
   min-height: 0;
   padding: 0 var(--moss-space-s);
@@ -156,7 +156,7 @@
   min-width: 0;
   flex: 1 1 auto;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
   white-space: nowrap;
 }
 
@@ -250,8 +250,15 @@
   overflow: hidden;
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-label);
-  text-overflow: ellipsis;
+  text-overflow: clip;
   white-space: nowrap;
+}
+
+/* A name that does not fit fades out over its end (docs/brand.md, "the fade"), never an "…": Fade marks it `data-cut`. */
+.cl-sidebar__title[data-cut],
+.cl-sidebar__project-name[data-cut] {
+  -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+  mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
 }
 
 .cl-sidebar__fill {
@@ -445,7 +452,7 @@
 .cl-sidebar__project-name {
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
   white-space: nowrap;
 }
 

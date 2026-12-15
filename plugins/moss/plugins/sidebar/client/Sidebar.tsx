@@ -62,6 +62,26 @@ function Count({ count, label }: { count: number | undefined; label: (n: number)
 }
 
 
+/** A name that fades out at its end when it does not fit (docs/brand.md, "the fade"; never an "…"): measured, so one that fits never fades.
+ *  The fade's length is the window's `--cl-fade`. */
+function Fade({ className, children }: { className: string; children: ReactNode }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const e = ref.current;
+    if (e === null) return;
+    const measure = () => {
+      if (e.scrollWidth > e.clientWidth + 0.5) e.setAttribute("data-cut", "");
+      else e.removeAttribute("data-cut");
+    };
+    measure();
+    if (typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(e);
+    return () => ro.disconnect();
+  }, [children]);
+  return <span className={className} ref={ref}>{children}</span>;
+}
+
 function SessionRow({ session, props }: { session: SidebarSession; props: SidebarProps }) {
   const target: SidebarRoute = { kind: "agent", agentId: session.id };
   const selected = sameRoute(props.route, target);
@@ -76,7 +96,7 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
         title={session.title}
         onClick={() => props.onNavigate(target)}
       >
-        <span className="cl-sidebar__title">{session.title}</span>
+        <Fade className="cl-sidebar__title">{session.title}</Fade>
         {session.branch && (
           <span className="cl-sidebar__branch" aria-label={S.branch(session.branch, session.changes)} title={S.branch(session.branch, session.changes)}>
             <IconBranch />
@@ -117,7 +137,7 @@ function ProjectGroup({ project, folded, onFold, props }: { project: SidebarProj
           title={project.path}
           onClick={onFold}
         >
-          <span className="cl-sidebar__project-name">{project.name}</span>
+          <Fade className="cl-sidebar__project-name">{project.name}</Fade>
           {folded ? <IconChevronRight /> : <IconChevronDown />}
         </button>
         {props.onNewSession && (
@@ -222,7 +242,7 @@ export function Sidebar(props: SidebarProps) {
       <li key={key}>
         <button type="button" className="cl-sidebar__row cl-sidebar__action" aria-label={collapsed ? label : undefined} title={collapsed ? label : undefined} onClick={onClick}>
           {icon}
-          {!collapsed && <span className="cl-sidebar__title">{label}</span>}
+          {!collapsed && <Fade className="cl-sidebar__title">{label}</Fade>}
         </button>
       </li>
     ) : null;
@@ -311,7 +331,7 @@ export function Sidebar(props: SidebarProps) {
                       onClick={() => props.onNavigate(target)}
                     >
                       <AppIcon app={app} />
-                      {!collapsed && <span className="cl-sidebar__title">{app.title}</span>}
+                      {!collapsed && <Fade className="cl-sidebar__title">{app.title}</Fade>}
                       {!collapsed && app.badge ? <span className="cl-sidebar__count">{app.badge}</span> : null}
                       {!collapsed && app.badgeRef !== undefined && props.renderAppBadge ? <span className="cl-sidebar__app-badge">{props.renderAppBadge(app)}</span> : null}
                     </button>
@@ -364,7 +384,7 @@ export function Sidebar(props: SidebarProps) {
           </span>
           {!collapsed && (
             <span className="cl-sidebar__account-names">
-              <span className="cl-sidebar__title">{props.account.name}</span>
+              <Fade className="cl-sidebar__title">{props.account.name}</Fade>
               {props.account.detail && <span className="cl-sidebar__account-detail">· {props.account.detail}</span>}
               <IconChevronDown />
             </span>

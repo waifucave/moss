@@ -197,6 +197,8 @@
   background: var(--moss-color-hover);
 }
 
+/* The address is plain text on the panel's ground (the owner's item 1): no filled or rounded box, nothing that reads as a tab. A long
+   address fades at its end (docs/brand.md, "the fade"), never an "…". With the keyboard focus it wears the standard focus ring. */
 .cl-browser__address {
   box-sizing: border-box;
   flex: 1 1 auto;
@@ -205,11 +207,11 @@
   margin-left: var(--moss-space-xs);
   padding: 0 var(--moss-space-m);
   border: none;
-  border-radius: var(--moss-radius-medium);
-  background: var(--moss-color-raised);
+  border-radius: 0;
+  background: transparent;
   color: var(--moss-color-text);
   text-align: center;
-  text-overflow: ellipsis;
+  text-overflow: clip;
 }
 
 .cl-browser__address:disabled {
@@ -217,7 +219,8 @@
 }
 
 .cl-browser__address:focus-visible {
-  outline-offset: -2px;
+  outline: var(--moss-focus-ring-width) solid var(--moss-focus-ring-color);
+  outline-offset: calc(-1 * var(--moss-focus-ring-width));
   text-align: left;
 }
 
