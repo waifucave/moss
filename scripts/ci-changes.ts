@@ -6,7 +6,8 @@
 //   bun scripts/ci-changes.ts --base <rev>   the files changed between <rev> and HEAD decide (a pull request's base,
 //                                            the main a merge-queue group was built on, or a lane's merge-base with its
 //                                            integration branch); a revision that cannot be read runs every area
-//   bun scripts/ci-changes.ts --all          every area (a push to an integration branch, a manual run of everything)
+//   bun scripts/ci-changes.ts --all          every area (a merge-queue group, a manual run of everything)
+//   bun scripts/ci-changes.ts --tip          a push to an integration branch: the tip checks only (TIP_AREAS, with the names-and-layout job that always runs), no acceptance unit
 //   bun scripts/ci-changes.ts --only-acceptance   no area but the acceptance run, every unit of it (a manual `only: acceptance`)
 //   --refuse-empty                           a diff of no file is every area, not none (a lane's scoped run)
 //   --queue                                  a pull request or a merge-queue group: the new map UNIONED with the frozen old one (ci/queue-map.ts)
@@ -200,6 +201,10 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
  *  the jobs, the workflows and the sources stay, and the gate treats a skipped one as passed. */
 export const PARKED: readonly CiArea[] = ["swift", "cowork", "previewdevice"];
 
+/** What a push to an integration branch runs (besides the names and layout checks, which always run): the Linux typecheck, the lockfile check
+ *  and the protocol codegen check, a few minutes in all. The full run is the merge queue's and the twice-a-day run's (nightly-lane-int.yml). */
+export const TIP_AREAS: readonly CiArea[] = ["typecheck", "lockfiles", "codegen"];
+
 export const CI_AREA_NAMES = Object.keys(CI_AREAS) as CiArea[];
 
 function globToRegex(glob: string): RegExp {
@@ -329,12 +334,13 @@ if (import.meta.main) {
   const argv = process.argv.slice(2);
   const flag = (name: string): string | undefined => { const at = argv.indexOf(name); return at === -1 ? undefined : (argv[at + 1] ?? ""); };
   const onlyAcceptance = argv.includes("--only-acceptance");
+  const tip = argv.includes("--tip");
   // `--only-area <name>`: no area but that one (a manual `only: preview-device`), no acceptance unit.
   const onlyArea = flag("--only-area") as CiArea | undefined;
   if (onlyArea !== undefined && !CI_AREA_NAMES.includes(onlyArea)) { console.error(`ci-changes: --only-area takes an area (${CI_AREA_NAMES.join(", ")}), not ${onlyArea}`); process.exit(2); }
   const base = flag("--base");
   const parkedBase = flag("--parked-base");
-  let changed = onlyAcceptance || onlyArea !== undefined ? [] : argv.includes("--all") || base === undefined ? undefined : changedSince(base);
+  let changed = onlyAcceptance || tip || onlyArea !== undefined ? [] : argv.includes("--all") || base === undefined ? undefined : changedSince(base);
   // `--refuse-empty` (a lane's scoped run): a base that counts NO changed file is not a scope, it is a mistake (the base is HEAD, or the lane has
   // nothing of its own): the run starts every job (the parked ones too: not knowing is not a reason to skip) rather than a green over nothing.
   const emptyDiff = changed !== undefined && !onlyAcceptance && onlyArea === undefined && changed.length === 0 && argv.includes("--refuse-empty");
@@ -346,7 +352,8 @@ if (import.meta.main) {
   const parked = argv.includes("--parked") || unreadable ? "all" : parkedDiff;
   // `--queue`: a pull request or a merge-queue group takes the old map too (queueAreasFor)
   const areaMap = argv.includes("--queue") ? queueAreasFor : areasFor;
-  const areas: Record<CiArea, boolean> = onlyAcceptance ? { ...(Object.fromEntries(CI_AREA_NAMES.map((a) => [a, false])) as Record<CiArea, boolean>), acceptance: true }
+  const areas: Record<CiArea, boolean> = tip ? (Object.fromEntries(CI_AREA_NAMES.map((a) => [a, TIP_AREAS.includes(a)])) as Record<CiArea, boolean>)
+    : onlyAcceptance ? { ...(Object.fromEntries(CI_AREA_NAMES.map((a) => [a, false])) as Record<CiArea, boolean>), acceptance: true }
     : onlyArea !== undefined ? { ...(Object.fromEntries(CI_AREA_NAMES.map((a) => [a, false])) as Record<CiArea, boolean>), [onlyArea]: true }
     : areaMap(changed, parked);
   // A manual run of the acceptance alone may name its units (the `units` input, as ACCEPT_UNITS): a diagnostic of one row costs two jobs, not the whole matrix.
@@ -356,6 +363,7 @@ if (import.meta.main) {
   if (emptyDiff) why = `the base ${base!.slice(0, 12)} counts NO changed file: a scoped run over nothing would check nothing, so every job runs. ${why}`;
   else if (base !== undefined && !argv.includes("--all") && !onlyAcceptance && changed === undefined) why = `the base ${base.slice(0, 12)} could not be read here: fail closed. ${why}`;
   const scoped = scopeOf({ changed, areas, units, why, ...(base !== undefined && changed !== undefined ? { base: base.slice(0, 9) } : {}), onlyAcceptance });
+  if (tip) scoped.scope = `TIP CHECKS ONLY, NOT A FULL RUN: names and layout, ${TIP_AREAS.join(", ")} (${why}); the full run is the merge queue's and the twice-a-day run's`;
   const { ran, skipped } = scoped;
   // The workflows this run does not start that the lane's own diff needs (a run of everything still has the lane's diff when lane
   // start passes it as --parked-base): said in the scope line, which the lane gate prints and annotates.
