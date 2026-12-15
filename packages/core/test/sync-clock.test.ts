@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLoopWatch, pathKind, setSyncPathKinds } from "../src/loop-watch";
-import { clockFunction, inFlight } from "../src/sync-clock";
+import { clockFunction, inFlight, syncClockLine, syncClockState } from "../src/sync-clock";
 
 const clock = () => {
   const c = { t: 1_000_000, cpu: 0 };
@@ -137,8 +137,10 @@ describe("the path kind a block line names", () => {
 });
 
 describe("installed in a process", () => {
-  // From source; a compiled core's own bundle links its imports up front, so there the clock is installed by a preload.
-  test("installed first, it times named, namespace, default and require imports alike of modules loaded after it (from source)", () => {
+  // From source; a compiled core's own bundle links its imports up front, so there the clock is installed by a preload, an
+  // entry of its own with its OWN copy of sync-clock.ts: here too the clock is installed from a copy of the file, and the
+  // engine's watch (the source's loop-watch.ts, with its own copy) still gets every call, through `globalThis`.
+  test("installed first from its own copy, it times named, namespace, default and require imports alike, into the engine's watch, which says (complete)", () => {
     const dir = mkdtempSync(join(tmpdir(), "sync-clock-"));
     try {
       const src = join(import.meta.dir, "..", "src");
@@ -146,21 +148,39 @@ describe("installed in a process", () => {
         `import { existsSync } from "node:fs";`, `import * as ns from "node:fs";`, `import dflt from "node:fs";`,
         `export const each = (): [string, () => void][] => [["named", () => existsSync("/")], ["namespace", () => ns.existsSync("/")], ["default", () => dflt.existsSync("/")], ["require", () => require("node:fs").existsSync("/")]];`,
       ].join("\n"));
+      writeFileSync(join(dir, "clock-copy.ts"), readFileSync(join(src, "sync-clock.ts"), "utf8"));
       writeFileSync(join(dir, "entry.ts"), [
-        `import { startLoopWatch } from ${JSON.stringify(join(src, "loop-watch.ts"))};`,
-        `import { installSyncClock } from ${JSON.stringify(join(src, "sync-clock.ts"))};`,
+        `import { preloadSyncClock } from "./clock-copy.ts";`,
+        `preloadSyncClock();`,
+        `const { startLoopWatch } = await import(${JSON.stringify(join(src, "loop-watch.ts"))});`,
         `const stop = startLoopWatch();`,
-        `installSyncClock({ beforeTheProgram: true });`,
         `const { each } = await import("./user.ts");`,
         `for (const [, f] of each()) f();`,
         `stop();`,
       ].join("\n"));
       const r = Bun.spawnSync([process.execPath, join(dir, "entry.ts")], { cwd: dir, env: { PATH: process.env.PATH ?? "", HOME: dir }, stdout: "pipe", stderr: "pipe" });
-      const totals = r.stderr.toString().split("\n").find((l) => l.includes("named step totals")) ?? r.stderr.toString();
+      const err = r.stderr.toString();
+      const totals = err.split("\n").find((l) => l.includes("named step totals")) ?? err;
       // Four calls, one by each form of import: all four went through the clock.
       expect(totals).toContain("sync existsSync ×4 (");
+      expect(err.split("\n").filter((l) => l.startsWith("[loop] sync clock: "))).toEqual(["[loop] sync clock: installed before the program (complete)", "[loop] sync clock: installed before the program (complete)"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("the clock's line in each state: off, (complete), (late)", () => {
+    const st = syncClockState();
+    const was = { installed: st.installed, complete: st.complete };
+    try {
+      st.installed = false;
+      expect(syncClockLine()).toBe("[loop] sync clock: off");
+      st.installed = true; st.complete = true;
+      expect(syncClockLine()).toBe("[loop] sync clock: installed before the program (complete)");
+      st.complete = false;
+      expect(syncClockLine()).toBe("[loop] sync clock: installed after the program loaded (late)");
+    } finally {
+      st.installed = was.installed; st.complete = was.complete;
     }
   });
 });

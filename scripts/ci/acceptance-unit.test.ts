@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { units } from "../acceptance/shards";
 import { MEASURED_ON_MAC_ONLY } from "../acceptance/measured";
 import { NOT_ON_MAC, NOT_ON_MAC_ROWS } from "../acceptance/not-on-linux";
-import { ENDED_BY_RELAY, ENDED_FROM_OUTSIDE, NAMED_BLOCK_CEILING_S, UNDER_WAY_AT_END, endedInStep, engineBlocks, journalTable, judge, parseHarnessLate, parseRows, pressTimings, renderHarnessLate, runnerStalls, startHarnessTicker } from "./acceptance-unit";
+import { ENDED_BY_RELAY, ENDED_FROM_OUTSIDE, NAMED_BLOCK_CEILING_S, UNDER_WAY_AT_END, endedInStep, engineBlocks, journalTable, judge, lateSyncClocks, parseHarnessLate, SYNC_CLOCK_LATE, parseRows, pressTimings, renderHarnessLate, runnerStalls, startHarnessTicker } from "./acceptance-unit";
 import { ON_GITHUB } from "./acceptance-units";
 
 const TABLE = `
@@ -238,5 +238,25 @@ describe("the acceptance unit's verdict", () => {
     // Written when seen, not at the end: a unit ended from outside still leaves it.
     expect(written).toEqual([`${new Date(1_001_400).toISOString()} 2500\n`]);
     expect(ticker.stop()).toEqual([{ at: 1_001_400, ms: 2_500 }]);
+  });
+
+  test("an engine whose sync-call clock came late fails the unit; one installed first, or a log with no clock line, does not", () => {
+    const rec = "[loop] the longest block in this run: 0.4 s, no named step, no point passed before it; the most a block had with no named step: 0.4 s; the longest named step: none";
+    const complete = "[loop] sync clock: installed before the program (complete)";
+    const logs = [
+      { file: "daemon-1.log", text: [complete, rec, complete].join("\n") },
+      { file: "own/daemon-beta.log", text: [SYNC_CLOCK_LATE, rec, SYNC_CLOCK_LATE].join("\n") },
+      { file: "daemon-old.log", text: rec },
+      { file: "app.log", text: SYNC_CLOCK_LATE },
+    ];
+    // The engine's own words (packages/core/src/sync-clock.ts syncClockLine; pinned there too).
+    expect(SYNC_CLOCK_LATE).toBe("[loop] sync clock: installed after the program loaded (late)");
+    const late = lateSyncClocks(logs);
+    expect(late).toHaveLength(1);
+    expect(late[0]).toStartWith("own/daemon-beta.log: the engine's sync-call clock was installed after its modules loaded");
+    const v = judge({ exit: 0, table: TABLE, progress: OK_PROGRESS, logs });
+    expect(v.ok).toBe(false);
+    expect(v.problems).toContain(late[0]!);
+    expect(judge({ exit: 0, table: TABLE, progress: OK_PROGRESS, logs: logs.filter((l) => l.file !== "own/daemon-beta.log") }).ok).toBe(true);
   });
 });

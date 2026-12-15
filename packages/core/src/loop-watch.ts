@@ -19,6 +19,9 @@
 // one block had that no named step accounts for, and the longest named step. Said from the tick when a record of a second or
 // more grows, with an interval totals line when one changed since it was said, and at the watch's stop ("in this run"), so an
 // engine ended hard still leaves its last records; the acceptance verdict reads the last one (scripts/ci/acceptance-unit.ts).
+// The sync-call clock (sync-clock.ts) hands this engine's watch each timed call; a block line names the sync call under way in
+// it, and the watch says at its start and stop whether the clock was installed before the program ("(complete)") or late.
+import { SYNC_SINK, syncClockLine, syncClockState, type SyncSink } from "./sync-clock";
 
 const TICK_MS = 250;
 const SAY_MS = 1_000;
@@ -237,13 +240,20 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
     say(recordsLine("in this run"));
   };
   // The sync-call clock's slow calls (200 ms or more), newest last, and whether the clock is installed.
+  // Set by a test; otherwise the thread's clock state says it (sync-clock.ts).
   let syncOn: "off" | "some" | "all" = "off";
+  const syncMode = (): "off" | "some" | "all" => {
+    if (syncOn !== "off") return syncOn;
+    const st = syncClockState();
+    return !st.installed ? "off" : st.complete ? "all" : "some";
+  };
   const syncCalls: { name: string; arg: unknown; from: number; to: number }[] = [];
   /** The longest slow sync call that overlaps `from`..`to`, as the block line says it; undefined with the clock off. */
   const syncIn = (from: number, to: number): string | undefined => {
-    if (syncOn === "off") return undefined;
+    const mode = syncMode();
+    if (mode === "off") return undefined;
     const inIt = syncCalls.filter((c) => c.to > from && c.from < to).sort((a, b) => (b.to - b.from) - (a.to - a.from));
-    if (inIt.length === 0) return syncOn === "all" ? "no sync call" : undefined;
+    if (inIt.length === 0) return mode === "all" ? "no sync call" : undefined;
     const c = inIt[0]!;
     return `a sync call was under way in it: ${c.name} ${pathKind(c.arg)} ${seconds(c.to - c.from)}${inIt.length > 1 ? ` (and ${inIt.length - 1} more)` : ""}`;
   };
@@ -393,12 +403,19 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
 
 const listeners = new Set<(name: string) => void>();
 const countListeners = new Set<(name: string) => void>();
+const sayShared = (line: string): void => console.error(line);
 const shared = createLoopWatch({
   // Fractions of a millisecond, so a step of a few microseconds adds up in its tally.
   now: () => performance.timeOrigin + performance.now(),
   started: (name) => { for (const l of listeners) l(name); },
   counted: (name) => { for (const l of countListeners) l(name); },
+  say: sayShared,
 });
+// The sync-call clock's calls go to this watch (one engine's watch per thread; the first copy of this file loaded keeps it).
+{
+  const g = globalThis as unknown as Record<symbol, unknown>;
+  if (g[SYNC_SINK] === undefined) g[SYNC_SINK] = ((t, n, a, ms) => shared.syncCall(t, n, a, ms)) satisfies SyncSink;
+}
 
 /** Test only: calls `listener` with the name of every step the engine's own watch sees start; returns the stop. */
 export function observeNamedSteps(listener: (name: string) => void): () => void {
@@ -421,12 +438,15 @@ export function startLoopWatch(): () => void {
   const mine = setInterval(() => shared.tick(), TICK_MS);
   mine.unref?.();
   timer = mine;
+  // Said at the start too: an engine ended hard (Windows) runs no stop.
+  sayShared(syncClockLine());
   return () => {
     if (timer !== mine) return;
     clearInterval(mine);
     timer = undefined;
     shared.stopSummary();
     shared.sayRecords();
+    sayShared(syncClockLine());
   };
 }
 
@@ -441,10 +461,6 @@ export const blocking = <T>(name: string, fn: () => T): T => shared.blocking(nam
 /** `fn`, a step with an `await` in it, noted by name (wall time and CPU) when it takes 200 ms or more. */
 export const during = <T>(name: string, fn: () => Promise<T>): Promise<T> => shared.during(name, fn);
 
-/** The engine's own watch, for the sync-call clock (sync-clock.ts): one timed call. */
-export const syncCallTimed = (tallyName: string, name: string, arg: unknown, ms: number): void => shared.syncCall(tallyName, name, arg, ms);
-/** The sync-call clock is installed on the engine's own watch (`complete`: before the program's modules loaded). */
-export const syncClockInstalled = (complete: boolean): void => shared.syncClockOn(complete);
 
 /** Says the start's named steps once (the model plugins' catalog is up); the watch says it itself 60 s after it started if this is not called. */
 export const sayStartSummary = (): void => shared.startSummary();

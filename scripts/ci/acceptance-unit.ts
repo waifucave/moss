@@ -162,6 +162,15 @@ export function runnerStalls(logs: readonly { file: string; text: string }[], la
   return out;
 }
 
+/** The line an engine whose sync-call clock was installed after its modules loaded says (packages/core/src/sync-clock.ts). */
+export const SYNC_CLOCK_LATE = "[loop] sync clock: installed after the program loaded (late)";
+/** Each engine whose sync-call clock came late: it times no function imported by name, so a block's sync call could go
+ *  unnamed. A compiled core's preload and the acceptance engine (scripts/acceptance/daemon.ts) install it first. */
+export function lateSyncClocks(logs: readonly { file: string; text: string }[]): string[] {
+  return logs.filter((f) => ENGINE_LOG.test(f.file) && f.text.includes(SYNC_CLOCK_LATE))
+    .map((f) => `${f.file}: the engine's sync-call clock was installed after its modules loaded ("(late)"), so a function they imported by name is not timed; a compiled core installs it by its preload, the source engine first thing in scripts/acceptance/daemon.ts`);
+}
+
 export function engineBlocks(logs: readonly { file: string; text: string }[], missedAnswer = false): { lines: string[]; problems: string[] } {
   const lines: string[] = [];
   const problems: string[] = [];
@@ -248,6 +257,7 @@ export function judge(input: { exit: number; table: string; progress: string; lo
   }
   const blocks = engineBlocks(input.logs, MISSED_ANSWER.test(input.progress) || MISSED_ANSWER.test(input.table));
   problems.push(...blocks.problems);
+  problems.push(...lateSyncClocks(input.logs));
   // A runner stall explains a block; it never turns a red green (a print only).
   blocks.lines.push(...runnerStalls(input.logs, input.harnessLate ?? []));
   // run.ts exits 1 for a row it could not pass: with every such row listed as not on Windows, that exit is already said.

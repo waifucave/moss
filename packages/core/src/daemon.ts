@@ -6538,13 +6538,14 @@ export async function startDaemon(opts: Parameters<typeof startDaemonInner>[1] =
   // A test daemon (a test's own, in-process or spawned from source, by the variables it inherits): `Bun.secrets`
   // reaches only an isolated store, and throws for any other (auth/test-isolation.ts). A no-op outside a test.
   guardBunSecrets();
+  // The sync-call clock (sync-clock.ts): a block's line names the sync call under way in it, by the kind of its path. On in
+  // every build (MOSS_SYNC_CLOCK=0 turns it off); a unit-test process, which shares its fs with the tests, has it only when
+  // asked (MOSS_SYNC_CLOCK=1). A compiled core and the acceptance engine install it before their modules load (the
+  // preload; scripts/acceptance/daemon.ts), which times every call; installed only here, after the modules loaded, it
+  // times `require`d and default-imported functions and Bun's, and the watch's start and stop lines say "(late)".
+  if (process.env.MOSS_SYNC_CLOCK !== "0" && (!isUnitTestProcess() || process.env.MOSS_SYNC_CLOCK === "1")) installSyncClock();
   // The watch ends with the daemon that started it (below: a failed start, and the end of its stop).
   const stopWatch = startLoopWatch();
-  // The sync-call clock (sync-clock.ts): a block's line names the sync call under way in it, by the kind of its path. In
-  // the product and the acceptance engines; a unit-test process, which shares its fs with the tests, only when asked
-  // (MOSS_SYNC_CLOCK=1). Installed here, after the modules loaded, it times `require`d and default-imported functions
-  // and Bun's; a preload (sync-clock-preload.ts) installs it before them and times every call.
-  if (process.env.MOSS_SYNC_CLOCK !== "0" && (!isUnitTestProcess() || process.env.MOSS_SYNC_CLOCK === "1")) installSyncClock();
   // C-M1 (review B1): before anything is spawned, so every child stays the daemon's: Linux's subreaper, the
   // daemon's own job on Windows.
   const claimed = claimDaemonChildren();

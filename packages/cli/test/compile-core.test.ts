@@ -59,7 +59,7 @@ describe("compile:core carries the embedded Worker entry (WS-23)", () => {
       expect([name, compile.slice(0, 4), compile.filter((t) => t.startsWith("src/"))]).toEqual([
         name,
         ["bun", "build", "--compile", "--no-macros"],
-        ["src/main.ts", `src/${basename(COMPILED_EMBEDDED_WORKER_ENTRY)}`, `src/${basename(COMPILED_FD_RECEIVER_WORKER_ENTRY)}`, "src/linux-supervisor-worker.ts"],
+        ["src/main.ts", `src/${basename(COMPILED_EMBEDDED_WORKER_ENTRY)}`, `src/${basename(COMPILED_FD_RECEIVER_WORKER_ENTRY)}`, "src/linux-supervisor-worker.ts", "src/sync-clock-preload.ts"],
       ]);
     }
   });
@@ -159,8 +159,20 @@ describe("compile:core carries the embedded Worker entry (WS-23)", () => {
     for (const name of ["compile", "compile:core"]) {
       const compile = manifest.scripts[name]!.split("&&").map((s) => s.trim().split(/\s+/)).at(-1)!;
       expect([name, compile.includes("--no-compile-autoload-tsconfig"), compile.includes("--no-compile-autoload-package-json")]).toEqual([name, true, true]);
-      expect([name, compile.some((t) => t.startsWith("--compile-exec-argv"))]).toEqual([name, false]);
+      // The one exec argv the scripts bake in: the sync-call clock's preload, an entry of this compile at the binary's own
+      // embedded root (scripts/build-daemon.ts swaps in the release's, which adds --use-system-ca and the target's root).
+      expect([name, compile.filter((t) => t.includes("--compile-exec-argv"))]).toEqual([name, ["'--compile-exec-argv=--preload=/$bunfs/root/sync-clock-preload.js'"]]);
     }
+  });
+
+  test("the sync-call clock's preload is an entry beside src/main.ts that installs the clock and imports nothing else", () => {
+    const file = join(CLI_DIR, "src", "sync-clock-preload.ts");
+    expect(existsSync(file)).toBe(true);
+    const imports = [...readFileSync(file, "utf8").matchAll(/^import\s+.*?from\s+"([^"]+)";$/gm)].map((m) => m[1]!);
+    expect(imports).toEqual(["../../core/src/sync-clock"]);
+    // The clock's own file reaches nothing of the core's: the preload's bundle stays a few lines.
+    const clockImports = [...readFileSync(join(CLI_DIR, "..", "core", "src", "sync-clock.ts"), "utf8").matchAll(/^import\s+.*?from\s+"([^"]+)";$/gm)].map((m) => m[1]!);
+    expect(clockImports).toEqual(["node:module"]);
   });
 
   test("the worker file imports only the pre-built bundle, and the bundle's source is the daemon package's own Worker entry", () => {
