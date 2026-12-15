@@ -281,12 +281,13 @@ for (const theme of ["light", "dark"]) {
     }
     if (focusEdges.has(id)) {
       try {
-        // A key press first, so the page is in keyboard modality and the focus ring shows (as it does after a person's Tab).
-        await page.keyboard.press("Shift");
         const edge = page.locator(`[data-story="${id}"] [role="separator"]`).first();
         await edge.focus({ timeout: 10_000 });
-        const lit = await edge.evaluate((e) => e.matches(":focus-visible") && getComputedStyle(e).backgroundImage.includes("gradient"));
-        if (!lit) problems.push(`${theme}/${id}: the focused edge draws no line`);
+        // A modifier key pressed with the edge focused (changes nothing) puts the page in keyboard modality, so the focus ring shows as it does after a person's Tab.
+        await page.keyboard.press("Shift");
+        const seen = await edge.evaluate((e) => ({ focused: document.activeElement === e, visible: e.matches(":focus-visible"), image: getComputedStyle(e).backgroundImage }));
+        const lit = seen.focused && seen.visible && seen.image.includes("gradient");
+        if (!lit) problems.push(`${theme}/${id}: the focused edge draws no line (${JSON.stringify(seen)})`);
         else console.log(`  ${theme}/${id}: the panel edge is focused and draws its line`);
       } catch (e) {
         problems.push(`${theme}/${id}: the panel edge could not be focused (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
