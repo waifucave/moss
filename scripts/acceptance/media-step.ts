@@ -16,6 +16,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { deflateSync } from "node:zlib";
+import { downloadNameFolder } from "../../packages/core/src/plugin-downloads/paths";
 import { callTurn, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { recordsFootage } from "../../plugins/media/shared/ecproj";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
@@ -24,7 +25,7 @@ export const MEDIA_OPEN_SAVE_STEP = "media: a .fcproj with a clip beside it (rec
 export const MEDIA_FENCE_STEP = "media: a project recording one clip inside its folder and two outside (a .. path and an absolute path): the inside one loads, each outside one is reported missing with the Import… choice and its refusal text, and nothing outside the folder is read";
 export const MEDIA_EXPORT_STEP = "media: each offered export (MediaExport: GIF, the .mov and MXF video, the audio formats, and the EDL, OTIO, FCP7 XML and AAF interchange files) produces a file with bytes whose own beginning is that format's (format=bytes sniff=ok printed); MP4 (H.264, HEVC, AV1) is not offered and is refused with \"MP4 export isn't available in the panel yet; ProRes, DNxHR and the others are\"";
 export const MEDIA_DISCARD_STEP = "media: an unsaved edit then discarded (a bot's MediaOpen with discard, and the panel closed with \"Close anyway\"): the .fcproj on disk is byte-identical both times, and the next open is clean";
-export const MEDIA_MOTION_OPEN_STEP = "media: the Motion panel's \"Get the editor\" pressed: the engine fetches the pinned editor and it starts (the poll: no ready event); a project with no footage opened from the Files panel's \"Open in Motion\"; a save with no change in place is the same project (compared by meaning, ignoring only the footage \"missing\" flags and the open composition tabs, and printing whether the bytes are equal); a bot's edit (MediaExecute) saved in place and the .ecproj changed";
+export const MEDIA_MOTION_OPEN_STEP = "media: the Motion panel opens and its editor starts (it comes with MOSS: no press, no download) (the poll: no ready event); a project with no footage opened from the Files panel's \"Open in Motion\"; a save with no change in place is the same project (compared by meaning, ignoring only the footage \"missing\" flags and the open composition tabs, and printing whether the bytes are equal); a bot's edit (MediaExecute) saved in place and the .ecproj changed";
 export const MEDIA_MOTION_GUARD_STEP = "media: the save guard: a Motion project that records footage (a still imported by the bot and saved as a copy, then opened again from Files, where the footage is missing): MediaSave with no path and MediaSave to its own path are each refused with \"This project records footage, and Motion can't relink footage, so it is never saved over its own file; use Save as to write a copy at another path.\" and the .ecproj on disk is byte-identical; a Save as to another path is written and still records the footage";
 export const MEDIA_MOTION_RENDER_STEP = "media: each render Motion offers (GIF and WebM) written through MOSS's files to a new path and sniffed by its own beginning (GIF8, 1A 45 DF A3); a PNG sequence not offered; MP4 (H.264, HEVC, AV1) refused with \"MP4 export isn't available in the panel yet; GIF and WebM are\" and no file written; the frame's isolation printed";
 export const MEDIA_MOTION_DISCARD_STEP = "media: opening B over an edited A in Motion refused (\"A.ecproj has unsaved changes. Save it first, or pass discard: true\"), the .ecproj on disk unchanged, then opened with discard: true: B is shown and clean";
@@ -267,7 +268,7 @@ async function closePanel(ctx: ExampleCtx, p: PanelSel, discarding = false): Pro
   }
 }
 
-/** The editor of the panel fetched (on "Get the editor", if it isn't there) and started: how long it took. */
+/** The editor of the panel started (it comes with MOSS: no press, no download): how long it took. */
 async function editorUp(ctx: ExampleCtx, p: PanelSel): Promise<number> {
   let first = await openPanel(ctx, p);
   out(`${p.key} panel_state_at_open=${first}`);
@@ -279,17 +280,15 @@ async function editorUp(ctx: ExampleCtx, p: PanelSel): Promise<number> {
     });
     out(`${p.key} panel_state_after_check=${first}`);
   }
-  if (first === "download-absent" || first === "download-failed") {
-    await pressInLayer(ctx, "Get the editor", `${p.root} button.media__primary`);
-    out(`${p.key} pressed=Get the editor`);
-  }
+  // The editor comes with MOSS: there is no "Get the editor" to press and nothing to download.
+  if (first === "unbundled" || first.startsWith("download-")) fail(`the ${p.title} panel opened in the state "${first}": its editor comes with MOSS, and nothing is downloaded or pressed`);
   const t0 = Date.now();
   let progress = "";
   await until(`the ${p.title} editor ready`, 8 * 60_000, async () => {
     const s = (await stateOf(ctx, p))?.value;
     const g = (await inLayer<string>(ctx, `(document.querySelector('${p.root} [data-media-progress]') || {}).textContent || ''`))?.value;
     if (g !== undefined && g !== progress) { progress = g; out(`${p.key} progress=${g}`); }
-    if (s === "download-failed" || s === "failed") {
+    if (s === "download-failed" || s === "failed" || s === "unbundled") {
       const why = (await inLayer<string>(ctx, `[...document.querySelectorAll('${p.root} [role=alert]')].map((e) => e.textContent).join(' | ')`))?.value;
       out(`${p.key} panel_says=${s}: ${why ?? "no reason shown"}`);
       fail(`the ${p.title} panel says ${s}: ${why ?? "no reason shown"}`);
@@ -297,7 +296,9 @@ async function editorUp(ctx: ExampleCtx, p: PanelSel): Promise<number> {
     return s === "ready" ? s : undefined;
   }, async () => `state ${(await stateOf(ctx, p))?.value ?? "no frame"}; ${await dumpFrames(ctx.cdp)}`);
   const ms = Date.now() - t0;
-  out(`${p.key} ready_after_ms=${ms}`);
+  out(`${p.key} ready_after_ms=${ms} pressed=none`);
+  if (existsSync(downloadNameFolder(ctx.home, PLUGIN_ID, p.app))) fail(`a download of ${p.app} was placed in the home: the editor comes with MOSS`);
+  out(`${p.key} no_download=true`);
   return ms;
 }
 

@@ -19,22 +19,22 @@ import { thisPlatform } from "../../packages/core/src/registry/core";
 import { callTurn, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, readPng, toCodingSession } from "./ui-steps";
 
-export const CREATIVE_PDF_STEP = "creative: the PDF panel's \"Get the editor\" pressed, the engine fetches the pinned editor from GitHub and it starts; a .pdf opened from the Files preview's \"Open in PDF\"; the coding session's bot rotates a page (CreativeExecute), saves in place (CreativeSave) and the .pdf on disk is still a PDF and changed; CreativeScreenshot answers a picture";
-export const CREATIVE_VECTOR_STEP = "creative: the Vector panel's editor fetched by the engine and started (its API appearing is its start); an .svg opened by the bot, a rectangle added (CreativeExecute), saved as an .svg at a path of its own (CreativeSave): the original is unchanged, the new file is an .svg holding the added shape, and the panel's unsaved dot is gone; CreativeScreenshot answers a picture";
+export const CREATIVE_PDF_STEP = "creative: the PDF panel's opens and its editor starts (it comes with MOSS: no press, no download); a .pdf opened from the Files preview's \"Open in PDF\"; the coding session's bot rotates a page (CreativeExecute), saves in place (CreativeSave) and the .pdf on disk is still a PDF and changed; CreativeScreenshot answers a picture";
+export const CREATIVE_VECTOR_STEP = "creative: the Vector panel's editor (it comes with MOSS) started (its API appearing is its start); an .svg opened by the bot, a rectangle added (CreativeExecute), saved as an .svg at a path of its own (CreativeSave): the original is unchanged, the new file is an .svg holding the added shape, and the panel's unsaved dot is gone; CreativeScreenshot answers a picture";
 export const CREATIVE_REFUSAL_STEP = "creative: an .ai, an .eps and a .pdf opened in Vector are never saved in place: the bot's CreativeSave to the file's own path is refused and the file on disk is byte-identical, while a Save as .svg beside it is written";
 export const CREATIVE_SVG_STEP = "creative: an .svg opened in Vector: the panel's Save as… shows the sheet \"The artwork is kept; the file's markup is rewritten: shapes, transforms, layers and ids may change\", and on Continue writes over the same file; the bot's CreativeSave to the same path overwrites it too";
 export const CREATIVE_DISCARD_STEP = "creative: in each panel, opening B over an edited A is refused (\"A has unsaved changes. Save it first, or pass discard: true\"), then opens with discard: true, and the editor's own list holds B and not A";
 export const CREATIVE_PREVIEW_STEP = "creative: the Files panel's preview of a .pdf offers \"Open in PDF\" and that of an .svg and an .ai offer none of the plugin's (only the PDF has a preview); the .ai's way in, \"Open in Vector\", opens it in the Vector panel";
 export const CREATIVE_CLOSE_STEP = "creative: a panel with an edited document asks the shell's \"Close X? It has changes that aren't saved\" when closed; after a save it doesn't (no stale question); each panel closed and opened again starts its editor again";
-export const CREATIVE_DESIGN_STEP = "creative: the Design panel's editor fetched by the engine and started; a REST .json opened by the bot (a save in place refused, the file byte-identical) and saved as a .figcraft beside it, a shape added (CreativeExecute) and saved in place (CreativeSave): the file on disk changed, no unsaved dot, and it re-opens holding the shape";
+export const CREATIVE_DESIGN_STEP = "creative: the Design panel's editor (it comes with MOSS) started; a REST .json opened by the bot (a save in place refused, the file byte-identical) and saved as a .figcraft beside it, a shape added (CreativeExecute) and saved in place (CreativeSave): the file on disk changed, no unsaved dot, and it re-opens holding the shape";
 export const CREATIVE_DESIGN_FIG_STEP = "creative: a .fig opened in Design is never saved in place: the bot's CreativeSave to its own path (and with none) is refused with \"a .fig is opened as a copy; save as .figcraft, or export a .fig under another name\" and the file is byte-identical, while a Save as .figcraft beside it is written";
 export const CREATIVE_DESIGN_OPEN_STEP = "creative: the Files panel offers \"Open in Design\" for a .fig (a way in, never a preview of the plugin's), and pressing it opens the .fig in the Design panel as a copy";
 export const CREATIVE_DESIGN_KEY_STEP = "creative: the person's own Cmd+S (macOS, a real Meta key press) or Ctrl+S (Linux) in the Design editor saves the open .figcraft through the managed save: the file on disk changes and the panel shows no unsaved dot";
 export const CREATIVE_DESIGN_DISCARD_STEP = "creative: in Design, opening B over an edited A is refused (\"A has unsaved changes. Save it first, or pass discard: true\"), then opens with discard: true";
-export const CREATIVE_PHOTO_ASK_STEP = "creative: with no Photo panel (there is none), a bot's PhotoStatus, PhotoCommands and PhotoInspect never ask for PhotoCraft's command-line program (each says it isn't downloaded yet, with no card); its first PhotoOpen raises the plugin's own confirm card, answered no, the bot is told plainly and nothing is downloaded";
-export const CREATIVE_PHOTO_INVERT_STEP = "creative: the confirm card answered yes, the engine places PhotoCraft's command-line program (its path printed) and a bot's PhotoExecute image.adjustments.invert and PhotoSave change a PNG on disk: its pixels are really inverted, it is still a PNG, no PhotoCraft application is running and no panel opened";
+export const CREATIVE_PHOTO_ASK_STEP = "creative: with no Photo panel (there is none), a bot's PhotoStatus, PhotoCommands, PhotoInspect and PhotoOpen raise no card and download nothing: PhotoCraft's command-line program comes with MOSS (PhotoStatus says it is bundled)";
+export const CREATIVE_PHOTO_INVERT_STEP = "creative: PhotoCraft's command-line program (staged inside MOSS, its path printed) runs with no card and no download, and a bot's PhotoExecute image.adjustments.invert and PhotoSave change a PNG on disk: its pixels are really inverted, it is still a PNG, no PhotoCraft application is running and no panel opened";
 export const CREATIVE_PHOTO_CONVERT_STEP = "creative: a bot's PhotoSave with a path makes a copy by the program's convert: a PNG saved as a .jpg starts FF D8 FF, and the PNG on disk is unchanged";
-export const CREATIVE_LIBRARY_ADD_STEP = "creative: the Photo library panel's \"Get the editor\" pressed, the engine fetches the pinned editor from GitHub and it starts, the once-only sentence about where the photos live is shown; a JPEG and a PNG added by the bot (LibraryAdd), an exposure edit (LibraryExecute): the originals on disk are byte-identical";
+export const CREATIVE_LIBRARY_ADD_STEP = "creative: the Photo library panel's opens and its editor starts (it comes with MOSS: no press, no download), the once-only sentence about where the photos live is shown; a JPEG and a PNG added by the bot (LibraryAdd), an exposure edit (LibraryExecute): the originals on disk are byte-identical";
 export const CREATIVE_LIBRARY_CLOSE_STEP = "creative: the library survives a close: the Photo library panel closed and opened again still holds both photos (found by name) and the edit, and shows the sentence no more";
 export const CREATIVE_LIBRARY_EXPORT_STEP = "creative: each export the Photo library offers (.jpg, .png, .tif, .webp) is written to a new path and sniffed by its magic bytes; an export over the source photo's own path is refused with a plain sentence and the photo is byte-identical; an .avif is refused";
 export const CREATIVE_LIBRARY_OPEN_STEP = "creative: the Files panel offers \"Open in Photo library\" for an image while the stock image preview is still shown (no preview of the plugin's for an image); pressing it adds the photo to the library";
@@ -231,7 +231,7 @@ async function settledState(ctx: ExampleCtx, p: PanelSel, first: string): Promis
   });
 }
 
-/** The editor of a panel fetched (on "Get the editor", if it isn't there) and started: how long it took. */
+/** The editor of a panel started (it comes with MOSS: no press, no download): how long it took. */
 async function editorUp(ctx: ExampleCtx, p: PanelSel): Promise<number> {
   // Two panels show at most (with the Files panel): the other editors' panels go.
   for (const other of [VECTOR, PDF, DESIGN, PHOTOS]) if (other !== p && (await isOpen(ctx, other))) await closePanel(ctx, other);
@@ -239,10 +239,8 @@ async function editorUp(ctx: ExampleCtx, p: PanelSel): Promise<number> {
   out(`${p.key} panel_state_at_open=${opened}`);
   const first = await settledState(ctx, p, opened);
   if (first !== opened) out(`${p.key} panel_state_after_check=${first}`);
-  if (first === "download-absent" || first === "download-failed") {
-    await pressInLayer(ctx, "Get the editor", `${p.root} button.creative__primary`);
-    out(`${p.key} pressed=Get the editor`);
-  }
+  // The editor comes with MOSS: there is no "Get the editor" to press and nothing to download.
+  if (first === "unbundled" || first.startsWith("download-")) fail(`the ${p.title} panel opened in the state "${first}": its editor comes with MOSS, and nothing is downloaded or pressed`);
   const t0 = Date.now();
   let progress = "";
   let sawStarting = false;
@@ -251,7 +249,7 @@ async function editorUp(ctx: ExampleCtx, p: PanelSel): Promise<number> {
     const g = (await inLayer<string>(ctx, `(document.querySelector('${p.root} [data-creative-progress]') || {}).textContent || ''`))?.value;
     if (g !== undefined && g !== progress) { progress = g; out(`${p.key} progress=${g}`); }
     if (!sawStarting && (await inLayerHas(ctx, `${p.root} [data-creative-starting]`))) { sawStarting = true; out(`${p.key} starting_state_shown_after_ms=${Date.now() - t0}`); }
-    if (s === "download-failed" || s === "failed") {
+    if (s === "download-failed" || s === "failed" || s === "unbundled") {
       const why = (await inLayer<string>(ctx, `[...document.querySelectorAll('${p.root} [role=alert]')].map((e) => e.textContent).join(' | ')`))?.value;
       out(`${p.key} panel_says=${s}: ${why ?? "no reason shown"}`);
       fail(`the ${p.title} panel says ${s}: ${why ?? "no reason shown"}`);
@@ -259,7 +257,9 @@ async function editorUp(ctx: ExampleCtx, p: PanelSel): Promise<number> {
     return s === "ready" ? s : undefined;
   }, async () => `state ${(await stateOf(ctx, p))?.value ?? "no frame"}; ${await dumpFrames(ctx.cdp)}`);
   const ms = Date.now() - t0;
-  out(`${p.key} ready_after_ms=${ms}`);
+  out(`${p.key} ready_after_ms=${ms} pressed=none`);
+  if (existsSync(downloadNameFolder(ctx.home, PLUGIN_ID, p.app))) fail(`a download of ${p.app} was placed in the home: the editor comes with MOSS`);
+  out(`${p.key} no_download=true`);
   return ms;
 }
 
@@ -400,7 +400,7 @@ export async function creativePdfStep(ctx: ExampleCtx): Promise<string> {
     const picture = pictureOf(ctx, shot);
     out(`screenshot ${picture}`);
     if (picture.startsWith("none")) fail(`CreativeScreenshot answered no picture (${shot.text.slice(0, 160)})`);
-    return `creative ${osName()}: the PDF panel's "Get the editor" fetched the pinned editor through the engine and it started (ready in ${ms} ms); ${PLAN} opened from the Files preview; the bot's CreativeExecute ${edit} and CreativeSave said "${saved.text.slice(0, 60)}"; on disk a PDF that changed; no unsaved dot after; a picture (${picture})`;
+    return `creative ${osName()}: the PDF panel opened and its editor (it comes with MOSS: no press, no download) started (ready in ${ms} ms); ${PLAN} opened from the Files preview; the bot's CreativeExecute ${edit} and CreativeSave said "${saved.text.slice(0, 60)}"; on disk a PDF that changed; no unsaved dot after; a picture (${picture})`;
   })();
 }
 
@@ -896,7 +896,7 @@ const photoPlaced = (ctx: ExampleCtx): boolean => existsSync(downloadNameFolder(
 const PHOTO_PNG = "Photo-source.png";
 const PHOTO_RGB: [number, number, number] = [200, 40, 10];
 
-/** Row 205: read-only tools never ask; the first PhotoOpen asks and a no downloads nothing. */
+/** Row 205: the program comes with MOSS: no read-only tool asks, PhotoOpen raises no card, and nothing is downloaded. */
 export async function creativePhotoAskStep(ctx: ExampleCtx): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   return guard("photo-ask", async () => {
@@ -904,21 +904,20 @@ export async function creativePhotoAskStep(ctx: ExampleCtx): Promise<string> {
     const file = join(folder, PHOTO_PNG);
     writeFileSync(file, solidPng(16, 12, PHOTO_RGB));
     const path = await treePath(ctx, PHOTO_PNG);
-    if (photoPlaced(ctx)) fail("PhotoCraft's command-line program is already placed: the first use can't be asked");
     const session = run.session ?? fail("no coding session");
     for (const [name, input] of [["PhotoStatus", {}], ["PhotoCommands", {}], ["PhotoInspect", { path }]] as const) {
       const r = await callTurn(ctx, session, name, input);
       out(`${name} isError=${r.result.isError} cards=${JSON.stringify(r.cards).slice(0, 200)} text=${r.result.text.slice(0, 200)}`);
-      if (r.cards.some((c) => /confirm card/.test(c))) fail(`${name} raised the plugin's confirm card: a read-only call never asks`);
-      if (name !== "PhotoStatus" && !/isn't downloaded yet/.test(r.result.text)) fail(`${name} didn't say the program isn't downloaded yet: ${r.result.text.slice(0, 200)}`);
+      if (r.cards.length > 0) fail(`${name} raised a card (${r.cards.join("; ").slice(0, 200)}): the program comes with MOSS and nothing asks`);
+      if (name === "PhotoStatus" && !/"program":\s*"bundled"/.test(r.result.text)) fail(`PhotoStatus didn't say the program is bundled: ${r.result.text.slice(0, 200)}`);
     }
-    if (photoPlaced(ctx)) fail("a read-only call downloaded the program");
-    const no = await callTurn(ctx, session, "PhotoOpen", { path }, { deny: true });
-    out(`no isError=${no.result.isError} cards=${JSON.stringify(no.cards).slice(0, 300)} text=${no.result.text.slice(0, 300)}`);
-    if (!no.cards.some((c) => /confirm card, denied/.test(c))) fail(`no confirm card was asked and denied (cards: ${no.cards.join("; ").slice(0, 300)})`);
-    if (!no.result.isError || !/you said no to PhotoCraft's command-line program\. Nothing was downloaded/.test(no.result.text)) fail(`the bot wasn't told plainly: ${no.result.text.slice(0, 240)}`);
-    if (photoPlaced(ctx)) fail("PhotoCraft's command-line program was downloaded after a no");
-    return `creative ${osName()}: PhotoStatus, PhotoCommands and PhotoInspect raised no card and the last two said the program isn't downloaded yet; PhotoOpen raised the confirm card (${no.cards.find((c) => /confirm/.test(c))?.slice(0, 80)}); answered no, the bot was told "${no.result.text.slice(0, 90)}" and nothing was downloaded`;
+    const opened = await callTurn(ctx, session, "PhotoOpen", { path });
+    out(`open isError=${opened.result.isError} cards=${JSON.stringify(opened.cards).slice(0, 300)} text=${opened.result.text.slice(0, 300)}`);
+    if (opened.cards.length > 0) fail(`PhotoOpen raised a card (${opened.cards.join("; ").slice(0, 300)})`);
+    if (opened.result.isError || !opened.result.text.startsWith("Opened")) fail(`PhotoOpen: ${opened.result.text.slice(0, 240)}`);
+    if (photoPlaced(ctx)) fail("a download was placed for PhotoCraft's program: it comes with MOSS");
+    out("no_download=true no_card=true");
+    return `creative ${osName()}: PhotoStatus, PhotoCommands, PhotoInspect and PhotoOpen raised no card and downloaded nothing (the program comes with MOSS); PhotoStatus says it is bundled and PhotoOpen opened ${PHOTO_PNG} with it`;
   })();
 }
 
@@ -935,8 +934,8 @@ export async function creativePhotoInvertStep(ctx: ExampleCtx): Promise<string> 
     const opened = await callTurn(ctx, session, "PhotoOpen", { path });
     out(`open isError=${opened.result.isError} cards=${JSON.stringify(opened.cards).slice(0, 300)} text=${opened.result.text.slice(0, 260)}`);
     if (opened.result.isError || !opened.result.text.startsWith("Opened")) fail(`PhotoOpen: ${opened.result.text.slice(0, 240)}`);
-    if (!opened.cards.some((c) => /confirm card/.test(c))) fail(`the first use raised no confirm card (cards: ${opened.cards.join("; ").slice(0, 300)})`);
-    if (!photoPlaced(ctx)) fail("the card was answered yes but PhotoCraft's command-line program isn't placed");
+    if (opened.cards.length > 0) fail(`PhotoOpen raised a card (${opened.cards.join("; ").slice(0, 300)})`);
+    if (photoPlaced(ctx)) fail("PhotoCraft's command-line program was downloaded: it comes with MOSS");
     const program = /\(([^;)]*cli[^;)]*);/.exec(opened.result.text)?.[1] ?? "(not named)";
     out(`program=${program}`);
     await tool(ctx, "PhotoExecute", { command: "image.adjustments.invert" });
@@ -958,7 +957,7 @@ export async function creativePhotoInvertStep(ctx: ExampleCtx): Promise<string> 
     const apps = photoProcesses();
     out(`photocraft_processes=${apps.join(",") || "none"}`);
     if (apps.length > 0) fail(`a PhotoCraft application is running: ${apps.join(", ")}`);
-    return `creative ${osName()}: the confirm card answered yes, the engine placed PhotoCraft's command-line program (${program}); PhotoExecute image.adjustments.invert and PhotoSave made ${PHOTO_PNG} a PNG whose every pixel is the inverse of (${PHOTO_RGB.join(",")}), (${want.join(",")}); no PhotoCraft application was running`;
+    return `creative ${osName()}: PhotoCraft's command-line program (${program}, staged inside MOSS: no card, no download) ran; PhotoExecute image.adjustments.invert and PhotoSave made ${PHOTO_PNG} a PNG whose every pixel is the inverse of (${PHOTO_RGB.join(",")}), (${want.join(",")}); no PhotoCraft application was running`;
   })();
 }
 
@@ -1075,7 +1074,7 @@ export async function creativeLibraryAddStep(ctx: ExampleCtx): Promise<string> {
     if (grew !== 2) fail(`the library grew by ${grew}, not 2 (before ${lib.before}, after ${photoCount(status1)})`);
     if (!same(bytesOf(jpgFile), sent.jpg) || !same(bytesOf(pngFile), sent.png)) fail("a photo on disk changed");
     out(`library originals_unchanged=true jpg_sha=${sha(sent.jpg)} png_sha=${sha(sent.png)}`);
-    return `creative ${osName()}: the Photo library's editor was fetched by the engine and started (${Math.round(ms / 1000)} s); the sentence "${lib.notice.slice(0, 60)}…" was shown; ${LIB_JPG} and ${LIB_PNG} were added (the library grew by ${grew}: ${lib.before} to ${photoCount(status1)}), the exposure edit reads 0.8, and both originals on disk are byte-identical`;
+    return `creative ${osName()}: the Photo library's editor (it comes with MOSS) started (${Math.round(ms / 1000)} s); the sentence "${lib.notice.slice(0, 60)}…" was shown; ${LIB_JPG} and ${LIB_PNG} were added (the library grew by ${grew}: ${lib.before} to ${photoCount(status1)}), the exposure edit reads 0.8, and both originals on disk are byte-identical`;
   })();
 }
 

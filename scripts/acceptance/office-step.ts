@@ -19,7 +19,7 @@ import { entryData, listEntries } from "../../packages/core/src/browser/headless
 import { callTurn, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
 
-export const OFFICE_FETCH_STEP = "office: the Sheets panel's \"Get the editor\" pressed, the engine fetches the pinned editor from GitHub, the editor starts in the panel, and the coding session's OfficeScreenshot answers a picture of it";
+export const OFFICE_FETCH_STEP = "office: the Sheets panel opens and its editor starts in the panel (it comes with MOSS: no press, no download), and the coding session's OfficeScreenshot answers a picture of it";
 export const OFFICE_SAVE_STEP = "office: with Sheets closed, the Files panel's preview \"Open in Sheets\" opens the panel and the .xlsx in it; the coding session's bot edits a cell with OfficeExecute and saves with OfficeSave through MOSS's files: on disk it is still a .xlsx and its cell holds the bot's value";
 export const OFFICE_EXPORT_STEP = "office: a PDF export the bot asks of the editor is held, not written over the open file; the held file's Save as… writes it where the person picks, and the .xlsx on disk is unchanged";
 export const OFFICE_PANEL_SAVE_STEP = "office: a bot's second edit (OfficeExecute) saved with the panel's own Save: on disk the cell holds it";
@@ -31,13 +31,13 @@ export const OFFICE_REOPEN_EARLY_STEP = "office: a panel that was closed opens a
 export const OFFICE_REOPEN_STEP = "office: a panel that was closed opens again and its editor starts (Slides, Sheets, Documents): each panel is closed, opened again from the bar or the Other panels menu, and its frame answers ready";
 export const OFFICE_GUARD_STEP = "office: a file whose content the editor can't keep (a Strict .xlsx, a .pptx with an equation, a .docx with a 3D model, an .xlsx with a slicer) is never written over: the bot's OfficeSave says the line and what is missing, the panel's Save shows the line with a Save as… offer, and the file on disk is byte-identical";
 export const OFFICE_SAVE_AS_STEP = "office: Save as writes the new file and leaves the original untouched: a Strict .xlsx refused in place is written by the panel's Save as… offer and by the bot's OfficeSave with a path, and the original on disk is byte-identical";
-export const OFFICE_HEADLESS_NO_STEP = "office: with the Documents panel closed, a bot's OfficeOpen of a .docx asks the person (a card naming WordCraft's command-line program and its size); answered no, the bot is told plainly and nothing is downloaded";
-export const OFFICE_HEADLESS_SHEETS_STEP = "office: with the Sheets panel closed, a bot's OfficeOpen asks for GridCraft's command-line program (answered yes, the engine downloads it), then OfficeExecute and OfficeSave on an .xlsx are done by that program: the cell holds the bot's value on disk, and no GridCraft application process is running";
+export const OFFICE_HEADLESS_NO_STEP = "office: with the Documents panel closed, a bot's OfficeOpen of a .docx raises no card and downloads nothing: WordCraft's command-line program comes with MOSS";
+export const OFFICE_HEADLESS_SHEETS_STEP = "office: with the Sheets panel closed, a bot's OfficeOpen raises no card (GridCraft's command-line program comes with MOSS), then OfficeExecute and OfficeSave on an .xlsx are done by that program: the cell holds the bot's value on disk, and no GridCraft application process is running";
 export const OFFICE_HEADLESS_DOCS_DECK_STEP = "office: with their panels closed, the command-line programs do a .docx (text added, saved, and exported to a .pdf by OfficeSave with a path) and a .pptx (a slide added, saved): both on disk, the .pdf a PDF, no editor application running";
 export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_OPEN_SAVE_STEP, OFFICE_REOPEN_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP] as const;
 
 export const PLUGIN_ID = "office";
-export const SKIPPED_OFF_GITHUB = "office: runs on GitHub's runners only (the engine downloads the editor)";
+export const SKIPPED_OFF_GITHUB = "office: runs on GitHub's runners only";
 export const WORKBOOK = "Budget.xlsx";
 export const DOCUMENT = "Report.docx";
 /** The file the unit's app reads its file pickers' answers from, in the run's folder (run.ts sets MOSS_TEST_PICK_FILES). */
@@ -373,24 +373,22 @@ async function settledState(ctx: ExampleCtx, p: PanelSel, first: string): Promis
   });
 }
 
-/** The editor of a panel fetched (on "Get the editor", if it isn't there) and started. */
+/** The editor of a panel started (it comes with MOSS: no press, no download). */
 async function editorUp(ctx: ExampleCtx, p: PanelSel): Promise<number> {
   const opened = await openPanel(ctx, p);
   out(`${p.key} panel_state_at_open=${opened}`);
   const first = await settledState(ctx, p, opened);
   if (first !== opened) out(`${p.key} panel_state_after_check=${first}`);
   out(`${p.key} graphics=${await graphicsFacts(ctx, p)}`);
-  if (first === "download-absent" || first === "download-failed") {
-    await pressInLayer(ctx, "Get the editor", `${p.root} button.office__primary`);
-    out(`${p.key} pressed=Get the editor`);
-  }
+  // The editor comes with MOSS: there is no "Get the editor" to press and nothing to download.
+  if (first === "unbundled" || first.startsWith("download-")) fail(`the ${p.title} panel opened in the state "${first}": its editor comes with MOSS, and nothing is downloaded or pressed`);
   const t0 = Date.now();
   let progress = "";
   await until(`the ${p.title} editor ready`, 6 * 60_000, async () => {
     const s = (await stateOf(ctx, p))?.value;
     const g = (await inLayer<string>(ctx, `(document.querySelector('${p.root} [data-office-progress]') || {}).textContent || ''`))?.value;
     if (g !== undefined && g !== progress) { progress = g; out(`${p.key} progress=${g}`); }
-    if (s === "download-failed" || s === "failed") {
+    if (s === "download-failed" || s === "failed" || s === "unbundled") {
       const why = (await inLayer<string>(ctx, `[...document.querySelectorAll('${p.root} [role=alert]')].map((e) => e.textContent).join(' | ')`))?.value;
       out(`${p.key} panel_says=${s}: ${why ?? "no reason shown"}`);
       fail(`the ${p.title} panel says ${s}: ${why ?? "no reason shown"}`);
@@ -398,7 +396,9 @@ async function editorUp(ctx: ExampleCtx, p: PanelSel): Promise<number> {
     return s === "ready" ? s : undefined;
   }, async () => `state ${(await stateOf(ctx, p))?.value ?? "no frame"}; ${await dumpFrames(ctx.cdp)}`);
   const ms = Date.now() - t0;
-  out(`${p.key} ready_after_ms=${ms}`);
+  out(`${p.key} ready_after_ms=${ms} pressed=none`);
+  if (existsSync(downloadNameFolder(ctx.home, PLUGIN_ID, p.app))) fail(`a download of ${p.app} was placed in the home: the editor comes with MOSS`);
+  out(`${p.key} no_download=true`);
   return ms;
 }
 
@@ -477,7 +477,7 @@ export function pictureOf(ctx: Pick<ExampleCtx, "home">, r: { text: string; imag
   return png && w > 0 && h > 0 ? `file ${m[1]} png ${w}x${h} bytes=${b.length}` : `none: ${m[1]} isn't a PNG`;
 }
 
-/** Row 1: "Get the editor" pressed, the engine's fetch, the editor ready; the bot's OfficeScreenshot answers a picture. */
+/** Row 1: the panel opens, its editor (it comes with MOSS) is ready; the bot's OfficeScreenshot answers a picture. */
 export async function officeFetchStep(ctx: ExampleCtx): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   try {
@@ -495,7 +495,7 @@ export async function officeFetchStep(ctx: ExampleCtx): Promise<string> {
     const picture = pictureOf(ctx, shot);
     out(`screenshot ${picture}`);
     if (picture.startsWith("none")) fail(`OfficeScreenshot answered no picture (${shot.text.slice(0, 160)})`);
-    return `office ${osName()}: the Sheets panel's "Get the editor" fetched the pinned editor through the engine and it started (ready in ${ms} ms); the coding session ${code}'s OfficeStatus listed its panel and OfficeScreenshot answered a picture (${picture})`;
+    return `office ${osName()}: the Sheets panel opened and its editor (it comes with MOSS: no press, no download) started (ready in ${ms} ms); the coding session ${code}'s OfficeStatus listed its panel and OfficeScreenshot answered a picture (${picture})`;
   } catch (e) {
     run.failed = "fetch";
     throw e;
@@ -1448,13 +1448,14 @@ export async function officeHeadlessNoStep(ctx: ExampleCtx): Promise<string> {
   if (run.failed !== undefined || run.session === undefined) fail(`needs the first row (${run.failed ?? "not run"})`);
   await noPanel(ctx, DOCS);
   const { path } = await headlessFile(ctx, "Headless-no.docx", minimalDocx());
-  if (programPlaced(ctx, "wordcraft")) fail("WordCraft's command-line program is already placed: the first use can't be asked");
-  const r = await callTurn(ctx, run.session!, "OfficeOpen", { path, app: "documents" }, { deny: true });
-  out(`no isError=${r.result.isError} cards=${JSON.stringify(r.cards).slice(0, 400)} text=${r.result.text.slice(0, 300)}`);
-  if (!r.cards.some((c) => /confirm card, denied/.test(c))) fail(`no confirm card was asked and denied before the program was downloaded (cards: ${r.cards.join("; ").slice(0, 300)})`);
-  if (!r.result.isError || !/you said no to WordCraft's command-line program\. Nothing was downloaded/.test(r.result.text)) fail(`the bot wasn't told plainly: ${r.result.text.slice(0, 240)}`);
-  if (programPlaced(ctx, "wordcraft")) fail("WordCraft's command-line program was downloaded after a no");
-  return `office ${osName()}: with Documents closed, the bot's OfficeOpen raised a card naming the command-line program (${r.cards[0]!.slice(0, 120)}); answered no, the bot was told "${r.result.text.slice(0, 100)}" and nothing was downloaded`;
+  if (programPlaced(ctx, "wordcraft")) fail("a download of WordCraft's command-line program is placed: the program comes with MOSS and nothing is downloaded");
+  const r = await callTurn(ctx, run.session!, "OfficeOpen", { path, app: "documents" });
+  out(`open isError=${r.result.isError} cards=${JSON.stringify(r.cards).slice(0, 400)} text=${r.result.text.slice(0, 300)}`);
+  if (r.cards.length > 0) fail(`OfficeOpen raised a card (${r.cards.join("; ").slice(0, 300)}): the program comes with MOSS and nothing asks`);
+  if (r.result.isError || !r.result.text.startsWith("Opened")) fail(`OfficeOpen: ${r.result.text.slice(0, 240)}`);
+  if (programPlaced(ctx, "wordcraft")) fail("a download of WordCraft's command-line program was placed");
+  out("no_download=true no_card=true");
+  return `office ${osName()}: with Documents closed, the bot's OfficeOpen of a .docx raised no card and downloaded nothing (WordCraft's command-line program comes with MOSS): "${r.result.text.slice(0, 100)}"`;
 }
 
 /** Row 14: the Sheets way: asked, yes, then the program edits and saves the workbook. */
@@ -1467,8 +1468,8 @@ export async function officeHeadlessSheetsStep(ctx: ExampleCtx): Promise<string>
   const asked = await callTurn(ctx, run.session!, "OfficeOpen", { path, app: "sheets" });
   out(`open isError=${asked.result.isError} cards=${JSON.stringify(asked.cards).slice(0, 300)} text=${asked.result.text.slice(0, 240)}`);
   if (asked.result.isError || !asked.result.text.startsWith("Opened")) fail(`OfficeOpen: ${asked.result.text.slice(0, 240)}`);
-  if (asked.cards.length === 0) fail("the first use raised no card");
-  if (!programPlaced(ctx, "gridcraft")) fail("the card was answered yes but GridCraft's command-line program isn't placed");
+  if (asked.cards.length > 0) fail(`the first use raised a card (${asked.cards.join("; ").slice(0, 300)}): the program comes with MOSS and nothing asks`);
+  if (programPlaced(ctx, "gridcraft")) fail("a download of GridCraft's command-line program was placed: it comes with MOSS");
   if (await isOpen(ctx, SHEETS)) fail("the Sheets panel opened: the program should do the work");
   const exec = await tool(ctx, "OfficeExecute", { app: "sheets", command: "cell.set", params: { cell: "A2", input: MARK } });
   out(`execute said ${exec.text.slice(0, 200)}`);
@@ -1481,7 +1482,7 @@ export async function officeHeadlessSheetsStep(ctx: ExampleCtx): Promise<string>
   out(`editor_processes=${apps.join(",") || "none"}`);
   if (apps.length > 0) fail(`an editor application is running: ${apps.join(", ")}`);
   if (await isOpen(ctx, SHEETS)) fail("the Sheets panel opened during the work");
-  return `office ${osName()}: with Sheets closed, the bot's OfficeOpen raised a card and, answered yes, the engine placed GridCraft's command-line program; OfficeExecute set A2 to ${MARK} and OfficeSave said "${saved.text.slice(0, 80)}"; on disk ${line}; no editor application was running and the Sheets panel stayed closed`;
+  return `office ${osName()}: with Sheets closed, the bot's OfficeOpen raised no card and downloaded nothing (GridCraft's command-line program comes with MOSS); OfficeExecute set A2 to ${MARK} and OfficeSave said "${saved.text.slice(0, 80)}"; on disk ${line}; no editor application was running and the Sheets panel stayed closed`;
 }
 
 /** Row 15: the Word and Deck ways. */

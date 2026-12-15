@@ -1,7 +1,7 @@
 // The Craft editors' picture job (lane CE1, `.github/workflows/picture-craft.yml`): MOSS Code from source over a real engine on a runner,
 // headless, a coding session's tab with the Files panel open, and for each of the nine editor panels (Documents, Sheets, Slides; Vector,
-// PDF, Design, Photo library; Video, Motion) the person's own path to it: the panel's "Get the editor" press, the engine fetching the
-// pinned upstream build, a small real document opened in it. Then the whole MOSS window is pictured (the app's own capture,
+// PDF, Design, Photo library; Video, Motion) the panel opened (the editor comes with MOSS: the unmodified upstream release
+// staged inside the plugin, nothing pressed or downloaded), a small real document opened in it. Then the whole MOSS window is pictured (the app's own capture,
 // `moss-core app screenshot`: Electron's capturePage of the window, never the screen) at two panel widths and in both appearances:
 //
 //   <panel>-460-<light|dark>.png      the panel at the drawer's default width (460 px, the shell's `.cl-window[data-panel-mode="drawer"]`)
@@ -160,7 +160,7 @@ async function readyOf(ctx: ExampleCtx, e: EditorSpec): Promise<{ state: "ready"
   if (e.ready === "craft") {
     const v = await stateOf(ctx, e);
     if (v === "ready") return { state: "ready", why: "" };
-    if (v === "download-failed" || v === "failed") {
+    if (v === "download-failed" || v === "failed" || v === "unbundled") {
       const s = selectorsOf(e);
       const why = await inLayer<string>(ctx, e.plugin, `[...document.querySelectorAll(${JSON.stringify(`${s.root} [role=alert]`)})].map((x) => x.textContent).join(' | ')`);
       return { state: "failed", why: `the panel says ${v}: ${why ?? "no reason shown"}` };
@@ -183,9 +183,9 @@ const PROBES: Record<string, string> = {
 /** What a Craft editor panel's first open did: pressed "Get the editor" or not, and the state it opened in. */
 interface CraftOpen { pressed: boolean; initial: string }
 
-/** THE PLACE where a Craft editor's files come from. Today: the person's own path, the panel's "Get the editor" press, and the engine fetches
- *  the pinned upstream build (the "before" set). A later lane that pictures a locally built editor changes this one function: it puts its
- *  build in place of the download (or tells the panel where it is) before the panel is opened, and returns what it used as `source`. */
+/** THE PLACE where a Craft editor's files come from. Today: the unmodified upstream release MOSS ships inside the plugin (staged into
+ *  `editors/<id>-web/`; the panel opens and starts it, nothing is pressed or downloaded). A later lane that pictures a locally built editor
+ *  changes this one function: it puts its build in place of the staged one before the panel is opened, and returns what it used as `source`. */
 async function getEditor(ctx: ExampleCtx, e: EditorSpec): Promise<{ source: string; ms: number } & CraftOpen> {
   const s = selectorsOf(e);
   // The clock starts at the press that opens the panel and stops when its frame answers ready: a press of Get the editor and the download count.
@@ -193,22 +193,14 @@ async function getEditor(ctx: ExampleCtx, e: EditorSpec): Promise<{ source: stri
   let state = await openPanel(ctx, e);
   say(`${e.key} panel_state_at_open=${state}`);
   const initial = state;
-  // A new panel says "download-checking" until the engine has answered whether the editor is downloaded: waited for, never pressed over.
-  if (state === "download-checking") state = await until(`the ${e.title} panel's check of the download`, 30_000, async () => {
-    const v = await stateOf(ctx, e);
-    return v !== undefined && v !== "download-checking" ? v : undefined;
-  });
-  let pressed = false;
-  if (state === "download-absent" || state === "download-failed") {
-    await pressInLayer(ctx, e.plugin, "Get the editor", `${s.root} ${s.primary}`);
-    pressed = true;
-    say(`${e.key} pressed=Get the editor`);
-  }
+  // The editor comes with MOSS: there is no "Get the editor" to press and no download to wait for; a panel in a download state is a fault.
+  if (state.startsWith("download-") || state === "unbundled") throw new DidNotOpen(`the panel opened in the state "${state}": its editor comes with MOSS and this copy has none`);
+  const pressed = false;
   let progress = "";
   await waitReady(ctx, e, 8 * 60_000, (g) => { if (g !== progress) { progress = g; say(`${e.key} progress=${g}`); } });
   const ms = Date.now() - t0;
   say(`${e.key} ready_after_ms=${ms}`);
-  return { source: "the pinned upstream build, fetched by the engine on Get the editor", ms, pressed, initial };
+  return { source: "the unmodified upstream release inside MOSS (moss.build.json pins it), loaded from the plugin's own folder", ms, pressed, initial };
 }
 
 /** Waits for the panel to say ready; a panel that says failed ends the wait with a DidNotOpen carrying its words. */

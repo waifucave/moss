@@ -1,6 +1,6 @@
 // Mochi Maker in MOSS Code, drawn and driven (the plugin at plugins/mochi-maker): a coding session's tab shows the plugin's
-// panel; the panel boots the editor from the plugin's real download (the v0.1.1 release, fetched on this runner by the engine,
-// never on a developer's Mac); then ONE bot tool call changes the open model and a second reads it back.
+// panel; the panel boots the editor from the plugin's own folder (the v0.1.1 release's files, which come with MOSS: staged by the
+// release, nothing downloaded and nothing asked); then ONE bot tool call changes the open model and a second reads it back.
 //
 //  1. A coding session on MOSS's own agent is started (as code-tools-step does) and its tab shown.
 //  2. The panel's own button in that tab is pressed: the plugin's layer draws a frame, and the editor boots in it
@@ -13,11 +13,10 @@
 //     "Close Mochi Maker? It has changes that aren't saved." first; "Close anyway" closes it and the panel's frames go.
 //     (It also leaves the window clear: while a panel holds unsaved work the shell asks before ANY tab change.)
 //
-// It passes only with the editor's download wired (the plugin's manifest `downloads`, `downloads.read` of its `index.html`,
-// the panel loading from the download's base).
+// It passes only with the editor's build staged in the plugin's folder (`editors/editor-web/`, read by the host half and served from `/_p/`).
 import { callTurn, clickTree, fail, layerDocs, openOwnPanel, pressOwnPanel, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 
-export const MOCHI_MAKER_STEP = "the Mochi Maker panel is drawn in a coding session's tab and boots the editor from the plugin's download; one bot tool call (mochi_run) adds a parameter to the open model and a second (mochi_query) reads it back";
+export const MOCHI_MAKER_STEP = "the Mochi Maker panel is drawn in a coding session's tab and boots the editor from the plugin's own folder (it comes with MOSS); one bot tool call (mochi_run) adds a parameter to the open model and a second (mochi_query) reads it back";
 
 const PLUGIN = "mochi-maker";
 const PARAMETER = "ParamAcceptanceSmoke";
@@ -59,7 +58,7 @@ export async function mochiMakerStep(ctx: ExampleCtx): Promise<string> {
     const says = await Promise.all(docs.map((d) => cdp.evaluate(d.session, "(document.querySelector('[role=status]') || document.body).innerText.slice(0, 200)").catch(() => "unreadable")));
     return `the plugin's layer documents: ${docs.length}; the panel says: ${says.map(String).join(" | ") || "nothing"}`;
   });
-  done.push("the panel drew the editor, which booted from the plugin's download with the plugin's file layer on its window");
+  done.push("the panel drew the editor, which booted from the plugin's own folder with the plugin's file layer on its window");
 
   // 3. A new model, as the Home dialog's "New model" makes one.
   await cdp.evaluate(layer, `${EDITOR}.mochiEditor.editor.newProject({ width: 512, height: 512 })`);
