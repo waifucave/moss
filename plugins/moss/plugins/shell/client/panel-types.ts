@@ -31,6 +31,8 @@ export interface PanelTogglesProps {
   /** A shortcut only opens or fronts its tab. */
   onShortcut: (id: PanelViewId) => void;
   onPanel: () => void;
+  /** The session column beside the conversation (not a panel, so not a tab): its own button, when this kind of session has one. */
+  column?: { open: boolean; onToggle: () => void };
 }
 
 /** One view the panel holds: a tab. Its header row is the view's own (a terminal's list, the changes' base), drawn only when

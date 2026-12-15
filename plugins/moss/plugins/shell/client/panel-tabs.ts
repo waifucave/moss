@@ -26,10 +26,14 @@ export interface PanelTabs {
   seq: number;
   /** While the options page is in front: the tab that was in front before it. A tab opened from the page goes right of it. */
   anchor?: string;
+  /** The tab of each kind that was in front last: a shortcut for a kind with several fronts it. */
+  last?: Record<string, string>;
 }
 
-/** The kinds that may have several tabs: a browser page each. (Terminals keep their own strip inside the terminal panel.) */
-export const MULTI_KINDS: readonly string[] = ["browser"];
+/** The kinds that may have several tabs: a browser page each, a terminal each. (A plugin's own panels, documents among them, keep one tab.) */
+export const MULTI_KINDS: readonly string[] = ["browser", "terminal"];
+/** Of those, the kinds whose tabs share ONE drawn view, because the view is a native one two tabs must not hold (the browser's live view). */
+export const SHARED_VIEW_KINDS: readonly string[] = ["browser"];
 export const isMulti = (kind: string): boolean => MULTI_KINDS.includes(kind);
 
 export const EMPTY_TABS: PanelTabs = { tabs: [], front: null, shown: false, seq: 0 };
@@ -41,6 +45,11 @@ const insertIndex = (s: PanelTabs): number => {
   return at < 0 ? s.tabs.length : at + 1;
 };
 const settled = (s: PanelTabs): PanelTabs => { const { anchor: _a, ...rest } = s; return rest; };
+/** Notes the tab in front as the last of its kind in front. */
+const noted = (s: PanelTabs): PanelTabs => {
+  const t = s.tabs.find((x) => x.id === s.front);
+  return t === undefined || s.last?.[t.kind] === t.id ? s : { ...s, last: { ...(s.last ?? {}), [t.kind]: t.id } };
+};
 
 /** The tab in front, if one is. */
 export const frontTab = (s: PanelTabs): PanelTab | undefined => s.tabs.find((t) => t.id === s.front);
@@ -74,23 +83,27 @@ export interface OpenOptions {
 export function openTab(s: PanelTabs, kind: string, o: OpenOptions = {}): PanelTabs {
   if (o.page !== undefined) {
     const held = s.tabs.find((t) => t.page === o.page);
-    if (held !== undefined) return { ...settled(s), front: held.id, shown: true };
+    if (held !== undefined) return noted({ ...settled(s), front: held.id, shown: true });
   }
   const have = tabsOfKind(s, kind);
   if (have.length > 0 && !(isMulti(kind) && (o.fresh === true || o.page !== undefined))) {
     const at = frontIndex(s);
-    const near = have.slice().sort((a, b) => Math.abs(s.tabs.indexOf(a) - at) - Math.abs(s.tabs.indexOf(b) - at))[0]!;
-    return { ...settled(s), front: near.id, shown: true };
+    const fronted = frontTab(s)?.kind === kind ? frontTab(s) : undefined;
+    const last = have.find((t) => t.id === s.last?.[kind]);
+    const near = fronted ?? last ?? have.slice().sort((a, b) => Math.abs(s.tabs.indexOf(a) - at) - Math.abs(s.tabs.indexOf(b) - at))[0]!;
+    return noted({ ...settled(s), front: near.id, shown: true });
   }
-  const id = isMulti(kind) ? `${kind}:${s.seq + 1}` : kind;
+  // A kind with several: the first of a kind that does not share a view is plain (`terminal`), the rest numbered; pages are always numbered.
+  const plain = !isMulti(kind) || (!SHARED_VIEW_KINDS.includes(kind) && !s.tabs.some((t) => t.id === kind));
+  const id = plain ? kind : `${kind}:${s.seq + 1}`;
   const tab: PanelTab = { id, kind, ...(o.page !== undefined ? { page: o.page } : {}) };
   const next = insertAt(settled(s), tab, insertIndex(s));
-  return { ...next, front: id, shown: true, seq: isMulti(kind) ? s.seq + 1 : s.seq };
+  return noted({ ...next, front: id, shown: true, seq: plain ? s.seq : s.seq + 1 });
 }
 
 /** Brings a tab to the front (and shows the panel). An id no tab has changes nothing. */
 export function front(s: PanelTabs, id: string): PanelTabs {
-  return s.tabs.some((t) => t.id === id) ? { ...settled(s), front: id, shown: true } : s;
+  return s.tabs.some((t) => t.id === id) ? noted({ ...settled(s), front: id, shown: true }) : s;
 }
 
 /** The options page in front: the panel's own "new tab". */
@@ -111,7 +124,7 @@ export function closeTab(s: PanelTabs, id: string): PanelTabs {
   const tabs = s.tabs.filter((t) => t.id !== id);
   if (s.front !== id) return s.anchor === id ? settled({ ...s, tabs }) : { ...s, tabs };
   const next = s.tabs[at + 1] ?? s.tabs[at - 1];
-  return { ...settled(s), tabs, front: next?.id ?? null };
+  return noted({ ...settled(s), tabs, front: next?.id ?? null });
 }
 
 /** The tab a close of this kind means: the one in front when it is of the kind, else the last of the kind. */
@@ -138,7 +151,7 @@ export function cycle(s: PanelTabs, by: 1 | -1): PanelTabs {
   if (s.tabs.length === 0) return s;
   const at = frontIndex(s);
   const to = at < 0 ? (by > 0 ? 0 : s.tabs.length - 1) : (at + by + s.tabs.length) % s.tabs.length;
-  return { ...settled(s), front: s.tabs[to]!.id, shown: true };
+  return noted({ ...settled(s), front: s.tabs[to]!.id, shown: true });
 }
 
 /** Gives a tab its browser page (the page the tab's view opened or took). */
@@ -200,6 +213,8 @@ export function sanitize(raw: unknown): PanelTabs {
   }
   const front = typeof r.front === "string" && seen.has(r.front) ? r.front : null;
   const anchor = front === null && typeof r.anchor === "string" && seen.has(r.anchor) ? r.anchor : undefined;
+  const lastRaw = typeof r.last === "object" && r.last !== null ? (r.last as Record<string, unknown>) : {};
+  const last = Object.fromEntries(Object.entries(lastRaw).filter(([k, v]) => typeof v === "string" && tabs.some((t) => t.id === v && t.kind === k)));
   const seq = typeof r.seq === "number" && Number.isFinite(r.seq) && r.seq >= 0 ? Math.floor(r.seq) : 0;
-  return { tabs, front, shown: r.shown === true, ...(anchor !== undefined ? { anchor } : {}), seq: Math.max(seq, ...tabs.map((t) => Number(/:(\d+)$/.exec(t.id)?.[1] ?? 0))) };
+  return { tabs, front, shown: r.shown === true, ...(anchor !== undefined ? { anchor } : {}), ...(Object.keys(last).length > 0 ? { last: last as Record<string, string> } : {}), seq: Math.max(seq, ...tabs.map((t) => Number(/:(\d+)$/.exec(t.id)?.[1] ?? 0))) };
 }

@@ -155,7 +155,7 @@ describe("the gallery", () => {
   });
 
   test("no screen shows a bot's tab (MOSS Code's window has none); a code session has the terminal, the changes and the files (the owner's scope ruling)", () => {
-    // The bar draws only the shortcuts and the panel button: with the panel closed, Terminal, Changes, Files and Panel; open, Panel alone, and the
+    // The bar draws only the shortcuts and the panel button: with the panel closed, Session, Terminal, Changes, Files and Panel; open, Session and Panel, and the
     // shortcuts are in the panel's row. No plugin has a button of its own in the bar, and there is no "Other panels".
     const toggles = (story: Element) => [...story.querySelectorAll(".cl-window__toggles .cl-panel-toggles .cl-panel-toggle")].map((b) => b.getAttribute("aria-label"));
     const OPEN_PANEL = ["screen/panel-options-1024", "screen/panel-options-1440", "screen/panel-tabs-1024", "screen/panel-tabs-1440"];
@@ -166,10 +166,10 @@ describe("the gallery", () => {
       if (PAGES.includes(story.id)) {
         expect([story.id, kind]).toEqual([story.id, undefined]);
       } else if (kind === "agent") {
-        expect([story.id, toggles(frame)]).toEqual([story.id, ["Panel"]]);
+        expect([story.id, toggles(frame)]).toEqual([story.id, ["Session", "Panel"]]);
       } else {
         const open = frame.querySelector(".cl-window__panel .cl-panel") !== null;
-        expect([story.id, kind, toggles(frame)]).toEqual([story.id, "coding", open ? ["Panel"] : ["Terminal", "Changes", "Files", "Panel"]]);
+        expect([story.id, kind, toggles(frame)]).toEqual([story.id, "coding", open ? ["Session", "Panel"] : ["Session", "Terminal", "Changes", "Files", "Panel"]]);
         if (open) expect([story.id, [...frame.querySelectorAll(".cl-panel-tabs > [data-shortcut]")].map((b) => b.getAttribute("aria-label"))]).toEqual([story.id, ["Terminal", "Changes", "Files"]]);
         if (OPEN_PANEL.includes(story.id)) expect([story.id, open]).toEqual([story.id, true]);
       }

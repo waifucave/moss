@@ -8,7 +8,7 @@ import { catalogSpot } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { Spot } from "@waifucave/moss-plugin-sdk/ui";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AgentStatus, AgentTab } from "../client/Tabs";
 import { LISTING } from "../client/data";
 import { keptRouteOf, newestCoding, Shell, startRoute, type ShellStart } from "../client/Shell";
@@ -73,6 +73,12 @@ const COMPONENTS: Record<string, EntryComponent> = {
   Terminal: (p) => <>{stub("panel:terminal")(p)}<iframe data-moss-mount="m-term" title="terminal frame" /></>,
   Settings: stub("main:settings"),
   Browser: stub("panel:browser"),
+  // A browser view that tells the shell's page host which pages the session's browser holds (a bot opened two).
+  BrowserPages: ({ props }) => {
+    const pages = props.pages as { onList?: (l: string[]) => void } | undefined;
+    useEffect(() => pages?.onList?.(["p1", "p2"]), []);
+    return <div data-stub="panel:browser-pages" />;
+  },
   Dead: () => <iframe data-moss-entry="juniper#browser" />,
   Status: stub("status"),
   Sheets: stub("panel:sheets"),
@@ -578,7 +584,7 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     const sheets = added("sheets", "sheets", "Sheets", { when: { session: ["coding"] } });
     await mount({ route: { route: "agent", params: { session: "code-1" } } }, [sheets]);
     // The bar has the shortcuts something fills and the one panel button: no plugin has a button of its own.
-    expect(toggles()).toEqual(["Terminal", "Panel"]);
+    expect(toggles()).toEqual(["Session", "Terminal", "Panel"]);
     fireEvent.click(screen.getByRole("button", { name: "Panel" }));
     expect(optionIds()).toEqual(["terminal", "sheets#sheets", "session"]);
     cleanup();
@@ -880,7 +886,7 @@ describe("the shell", () => {
     await mount({ route: { route: "agent", params: { session: "code-1" } } });
     expect(stubText("conversation")).toContain('"session":"code-1"');
     expect(stubText("composer")).toContain('"session":"code-1"');
-    expect(toggles()).toEqual(["Terminal", "Panel"]);
+    expect(toggles()).toEqual(["Session", "Terminal", "Panel"]);
     expect(document.querySelector(".cl-bot-tab__stage")).toBeNull();
     expect(document.querySelector(".cl-bot-header")).toBeNull();
   });
@@ -910,7 +916,7 @@ describe("the shell", () => {
   test("a toggle is offered only for a panel something fills; an open panel whose filler is gone closes, not a placeholder", async () => {
     // Session and terminal are filled; the changes, the browser and the files are not.
     await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["session", "terminal", "browser"] });
-    expect(toggles()).toEqual(["Panel"]);
+    expect(toggles()).toEqual(["Session", "Panel"]);
     expect(rowShortcuts()).toEqual(["Terminal"]);
     expect(stubText("panel:session")).toContain('"sessionKind":"coding"');
     expect(stubText("panel:terminal")).toContain('"app":"terminal","session":"code-1"');
@@ -919,7 +925,7 @@ describe("the shell", () => {
     cleanup();
     // With a plugin behind it the toggle is there, and the panel stays.
     await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["session", "browser"] }, [entry("moss/browser-view", "panel", "Browser", { key: "browser" })]);
-    expect(toggles()).toEqual(["Panel"]);
+    expect(toggles()).toEqual(["Session", "Panel"]);
     expect(rowShortcuts()).toEqual(["Terminal", "Browser"]);
     expect(stubText("panel:browser")).toContain('"app":"browser"');
   });
@@ -930,7 +936,7 @@ describe("the shell", () => {
     expect(screen.queryByRole("button", { name: "Interrupt" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
     expect(core.calls.some((c) => c.method === "session.interrupt" || c.method === "session.stop")).toBe(false);
-    expect(toggles()).toEqual(["Panel"]);
+    expect(toggles()).toEqual(["Session", "Panel"]);
   });
 
 
@@ -1223,5 +1229,60 @@ describe("the tab keys follow the row you are in (the app takes ⌘/Ctrl+T, ⌘/
     fireEvent.click(screen.getByRole("button", { name: "Panel" }));
     await act(() => settle(20));
     expect(reports.at(-1)!.tabs).toEqual({ panel: 0, sessions: 1 });
+  });
+});
+
+describe("several terminals, the session column's button, and pages a bot opened", () => {
+  const rowTitles = () => [...document.querySelectorAll('.cl-panel-tabs [role="tab"]')].map((t) => t.textContent);
+  const front = () => document.querySelector(".cl-panel__view:not([hidden])")?.getAttribute("data-view") ?? null;
+  const OPEN = { route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] };
+
+  test("each terminal is a tab of its own, named by its place, with no strip inside; + opens another; closing one leaves the others", async () => {
+    await mount(OPEN);
+    fireEvent.click(screen.getByRole("button", { name: "New tab" }));
+    fireEvent.click(document.querySelector('[data-panel-option="terminal"]')!);
+    await act(() => settle(20));
+    expect(rowTitles()).toEqual(["Terminal 1", "Terminal 2"]);
+    expect(document.querySelectorAll('[data-view^="terminal"]')).toHaveLength(2);
+    expect(front()).toBe(document.querySelectorAll('[data-view^="terminal"]')[1]!.getAttribute("data-view"));
+    // The shortcut fronts the terminal used last, and opens no third.
+    fireEvent.click(screen.getByRole("tab", { name: "Terminal 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Terminal" }));
+    expect(rowTitles()).toEqual(["Terminal 1", "Terminal 2"]);
+    expect(front()).toBe("terminal");
+    fireEvent.click(screen.getByRole("button", { name: "Close Terminal 2" }));
+    await act(() => settle(20));
+    expect(rowTitles()).toEqual(["Terminal"]);
+    // Each terminal's view is told it is a single one: it draws no strip of its own.
+    expect(stubText("panel:terminal")).toContain('"single"');
+  });
+
+  test("the session column keeps a button of its own in the bar, whether or not the panel is open", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } } });
+    const button = () => screen.getByRole("button", { name: "Session" });
+    expect(button().getAttribute("aria-pressed")).toBe("false");
+    expect(stubText("panel:session")).toBeNull();
+    fireEvent.click(button());
+    await act(() => settle(20));
+    expect(button().getAttribute("aria-pressed")).toBe("true");
+    expect(stubText("panel:session")).toContain('"sessionKind":"coding"');
+    // Opening the panel does not take it away.
+    fireEvent.click(screen.getByRole("button", { name: "Panel" }));
+    expect(button().getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector("[data-panel-options]")).not.toBeNull();
+    fireEvent.click(button());
+    await act(() => settle(20));
+    expect(stubText("panel:session")).toBeNull();
+  });
+
+  test("pages the session's browser holds join the row as tabs with the panel closed and no browser tab, and are not fronted", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("moss/browser-view", "panel", "BrowserPages", { key: "browser" })]);
+    expect(document.querySelector("[data-page-watcher]")).not.toBeNull();
+    expect(document.querySelector(".cl-panel")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Panel" }));
+    await act(() => settle(20));
+    expect(rowTitles()).toEqual(["Browser", "Browser"]);
+    // Not fronted: the options page still shows.
+    expect(document.querySelector("[data-panel-options]")).not.toBeNull();
   });
 });

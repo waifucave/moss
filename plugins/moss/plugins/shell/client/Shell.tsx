@@ -16,7 +16,7 @@ import { PanelOptions, type PanelOption } from "./PanelOptions";
 import { PanelTabRow } from "./PanelTabRow";
 import { IconGlobe } from "./icons";
 import * as T from "./panel-tabs";
-import { isMulti, type PanelTabs } from "./panel-tabs";
+import { SHARED_VIEW_KINDS, type PanelTabs } from "./panel-tabs";
 import { usePageHost } from "./page-host";
 import type { EntryProps, SessionKind, SessionView } from "@waifucave/moss-plugin-sdk";
 import { Spot, useApprovals, useCore, useKept, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
@@ -186,6 +186,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const model = useMemo(() => T.sanitize(tabStates[key]), [tabStates[key]]); // eslint-disable-line react-hooks/exhaustive-deps
   // The panels open, as a plugin reads them (`shell.state`): the column and the kind of every tab, while the panel shows.
   const open = [...(column ? ["session"] : []), ...(model.shown ? T.kindsOpen(model) : [])];
+  /** The drawn views that could hold unsaved work (the column, and each tab's view: a browser's pages share one): what a tab switch or a close asks about. */
+  const viewIds = [...(column ? ["session"] : []), ...(model.shown ? [...new Set(model.tabs.map((t) => (SHARED_VIEW_KINDS.includes(t.kind) ? t.kind : t.id)))] : [])];
   // Opening a session opens its tab (or selects the one it has): every way in (the sidebar, a canvas block, New session, a card's open, a plugin's go) is a route change.
   const shownId = shown?.route === "agent" ? shown.params.session : undefined;
   const tabIds = shownId !== undefined && !tabs.includes(shownId) ? [...tabs, shownId] : tabs;
@@ -203,7 +205,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     // too is asked about: whether React keeps its frame there isn't known here.
     const target = next.route === "settings" ? shown : next;
     if (key !== "" && tabKey(target) !== key) {
-      const heldId = open.find((id) => guard.holds(elOfView(id)));
+      const heldId = viewIds.find((id) => guard.holds(elOfView(id)));
       if (heldId !== undefined) {
         guard.request(titleOfView(heldId), elOfView(heldId), () => go(next), { leave: true });
         return;
@@ -225,7 +227,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       return true;
     }
     const away: ShellRoute = { route: "start", params: {} };
-    const heldId = open.find((v) => guard.holds(elOfView(v)));
+    const heldId = viewIds.find((v) => guard.holds(elOfView(v)));
     if (heldId === undefined) {
       dropTab(id);
       go(away);
@@ -296,7 +298,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const next = rest[at] ?? rest[at - 1];
     const to: ShellRoute = next !== undefined ? { route: "agent", params: { session: next.id } } : { route: "start", params: {} };
     const finish = () => { dropTab(id); go(to); };
-    const heldId = open.find((v) => guard.holds(elOfView(v)));
+    const heldId = viewIds.find((v) => guard.holds(elOfView(v)));
     if (heldId === undefined) finish();
     else guard.request(titleOfView(heldId), elOfView(heldId), finish);
   };
@@ -396,12 +398,20 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   }, [closing.join("|"), key]);
   // The browser's pages, as this panel's tabs: the one browser view told which page to show and reporting its pages back.
   const pages = usePageHost({ model, setModel, kind });
-  const viewOf = (t: { id: string; kind: string }) => (isMulti(t.kind) ? t.kind : t.id);
+  // One drawn view for all the tabs of a kind that shares one (the browser's pages); every other tab, a terminal among them, is a view of its own.
+  const shared = (kindOfTab: string) => SHARED_VIEW_KINDS.includes(kindOfTab);
+  const viewOf = (t: { id: string; kind: string }) => (shared(t.kind) ? t.kind : t.id);
+  /** The terminals' handles (one per terminal tab): closing a terminal's tab closes its shell. */
+  const termControls = useRef(new Map<string, { current: { close(): void } | null }>());
+  const termControl = (tabId: string) => { let c = termControls.current.get(tabId); if (c === undefined) termControls.current.set(tabId, (c = { current: null })); return c; };
+  /** A tab's name: its panel's, and its place among the tabs of its kind when the kind has several. */
+  const nameOf = (t: T.PanelTab, base: string) => { const same = T.tabsOfKind(model, t.kind); return same.length > 1 && !shared(t.kind) ? `${base} ${same.findIndex((x) => x.id === t.id) + 1}` : base; };
   const views: PanelView[] = kind
     ? [...new Set(model.tabs.map(viewOf))]
         .map((id) => {
           const mine = model.tabs.filter((t) => viewOf(t) === id);
-          const added = ownById.get(id);
+          const tabKind = mine[0]!.kind;
+          const added = ownById.get(tabKind);
           if (added !== undefined) {
             const title = fieldText(added.fields?.title)!;
             return {
@@ -412,20 +422,24 @@ export function Shell({ props }: EntryProps<ShellProps>) {
               ),
             };
           }
-          const base = id === "agent" ? (agentSession?.title?.trim() ? agentSession.title : S.untitled) : (S.views[id] ?? id);
-          const empty = <PanelEmpty id={id} title={S.views[id] ?? id} onFindPlugin={(k) => navigate({ route: "plugins", params: { spot: "panel", key: k } })} />;
-          const browser = id === "browser";
+          const base = tabKind === "agent" ? (agentSession?.title?.trim() ? agentSession.title : S.untitled) : (S.views[tabKind] ?? tabKind);
+          const empty = <PanelEmpty id={tabKind} title={S.views[tabKind] ?? tabKind} onFindPlugin={(k) => navigate({ route: "plugins", params: { spot: "panel", key: k } })} />;
+          const browser = tabKind === "browser";
+          const terminal = tabKind === "terminal";
           return {
             id,
-            title: base,
-            ...(browser ? { covers: mine.map((t) => t.id) } : {}),
+            title: nameOf(mine[0]!, base),
+            ...(browser ? { covers: mine.map((t) => t.id), onlyFront: true } : {}),
             content: (header: HTMLElement | null, usedLast: boolean) => (
-              <Spot name="panel" spotKey={id} props={{ ...panelProps(id), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast) } : {}) }} fallback={empty} />
+              <Spot name="panel" spotKey={tabKind} props={{ ...panelProps(tabKind), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast) } : {}), ...(terminal ? { single: { control: termControl(id) } } : {}) }} fallback={empty} />
             ),
           };
         })
         .filter((v) => belongsIn(v, kind))
     : [];
+
+  // Pages the session's browser holds (a bot opened one) join the row whatever the panel is doing: while no browser page is in front, a hidden view watches.
+  const watchesPages = kind !== undefined && settled && filled.has("browser") && !(model.shown && T.frontTab(model)?.kind === "browser");
 
   /** Closes one tab. A tab whose frame (or one under it) holds unsaved work asks first. A browser page's tab closes its page. */
   const closeTabAsking = (id: string) => {
@@ -434,17 +448,18 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const vid = viewOf(tab);
     const done = () => {
       if (tab.kind === "browser" && tab.page !== undefined) pages.closePage(tab.page);
+      if (tab.kind === "terminal") { termControls.current.get(tab.id)?.current?.close(); termControls.current.delete(tab.id); }
       setNote((p) => ({ n: p.n + 1, why: "press" }));
       setModel((m) => T.closeTab(m, id));
     };
-    const el = isMulti(tab.kind) ? null : elOfView(vid);
+    const el = shared(tab.kind) ? null : elOfView(vid);
     if (el !== null && guard.holds(el)) guard.request(titleOfView(vid), el, done);
     else done();
   };
   /** Opens or fronts a panel's tab. */
   const openPanelTab = (id: string, o: T.OpenOptions = {}) => setModel((m) => T.openTab(m, id, o));
   const hidePanel = () => {
-    const heldTab = model.tabs.find((t) => !isMulti(t.kind) && guard.holds(elOfView(viewOf(t))));
+    const heldTab = model.tabs.find((t) => !shared(t.kind) && guard.holds(elOfView(viewOf(t))));
     if (heldTab === undefined) setModel((m) => T.setShown(m, false));
     else guard.request(titleOfView(viewOf(heldTab)), elOfView(viewOf(heldTab)), () => setModel((m) => T.setShown(m, false)));
   };
@@ -464,9 +479,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const lookOf = (tab: T.PanelTab) => {
     const o = options.find((x) => x.id === tab.kind) ?? (tab.kind === "agent" ? { title: S.views.agent!, icon: null } : undefined);
     const info = tab.page !== undefined ? pages.info[tab.page] : undefined;
-    return { title: info?.title ?? o?.title ?? tab.kind, icon: o?.icon ?? <IconGlobe />, ...(info?.loading ? { mark: <span className="cl-panel-tabs__loading" aria-hidden="true" /> } : {}) };
+    return { title: info?.title ?? nameOf(tab, o?.title ?? tab.kind), icon: o?.icon ?? <IconGlobe />, ...(info?.loading ? { mark: <span className="cl-panel-tabs__loading" aria-hidden="true" /> } : {}) };
   };
-  const frontKind = T.frontTab(model) !== undefined ? viewOf(T.frontTab(model)!) : undefined;
+  const frontKind = T.frontTab(model)?.kind;
   const rowShortcuts = kind ? offeredShortcuts(kind, [...filled] as PanelViewId[]).map((id) => { const Icon = VIEW_ICONS[id]; return { id, label: S.views[id] ?? id, pressed: frontKind === id, icon: <Icon /> }; }) : [];
   const pressShortcut = (id: PanelViewId) => {
     setNote((p) => ({ n: p.n + 1, press: { id, to: "open" } }));
@@ -481,6 +496,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       shortcuts={[...filled] as PanelViewId[]}
       shown={model.shown}
       onShortcut={pressShortcut}
+      {...(VIEWS_BY_KIND[kind].includes("session") && filled.has("session") ? { column: { open: column, onToggle: () => setColumnAsking(!column) } } : {})}
       onPanel={() => {
         setNote((p) => ({ n: p.n + 1, press: { id: "panel", to: model.shown ? "closed" : "open" }, ...(model.shown ? { why: "press" as const } : {}) }));
         if (model.shown) hidePanel();
@@ -620,6 +636,11 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       {main}
     </Window>
     {guard.dialog}
+    {watchesPages && (
+      <div hidden data-page-watcher="">
+        <Spot name="panel" spotKey="browser" props={{ app: "browser", session: tabSession, sessionKind: kind, pages: pages.watchHost }} />
+      </div>
+    )}
     </>
   );
 }

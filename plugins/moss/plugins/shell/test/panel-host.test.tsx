@@ -30,6 +30,15 @@ describe("the bar", () => {
     expect(onPanel).toHaveBeenCalledTimes(1);
   });
 
+  test("the session column has a button of its own, first, pressed while it shows", () => {
+    const onToggle = mock(() => undefined);
+    render(<PanelToggles kind="coding" shortcuts={["terminal"]} shown={false} onShortcut={none} onPanel={none} column={{ open: true, onToggle }} />);
+    expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Session", "Terminal", "Panel"]);
+    expect(screen.getByRole("button", { name: "Session" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Session" }));
+    expect(onToggle).toHaveBeenCalledTimes(1);
+  });
+
   test("with the panel open the shortcuts are the panel row's, and the panel button is pressed", () => {
     render(<PanelToggles kind="coding" shortcuts={["terminal"]} shown onShortcut={none} onPanel={none} />);
     expect(screen.queryByRole("button", { name: "Terminal" })).toBeNull();
