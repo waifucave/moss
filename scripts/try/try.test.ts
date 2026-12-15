@@ -229,6 +229,13 @@ describe("scripts/try", () => {
     expect(run).toContain("LEFT=$((LEFT + OTHERLEFT))");
     expect(run.indexOf("ls-leftovers.ts")).toBeLessThan(run.indexOf("FAILED+=(\"Launch Services:"));
     expect(read("verify.sh")).toContain("scripts/try/ls-leftovers.ts");
+    // A copy the try did not make (its line starts with "not the try's: ") is printed and not counted, in both scripts.
+    for (const f of ["run.sh", "verify.sh"]) {
+      const s = read(f);
+      const arm = s.indexOf("\"not the try's: \"*)");
+      expect(arm).toBeGreaterThan(-1);
+      expect(s.slice(arm, s.indexOf(";;", arm))).not.toContain("+ 1");
+    }
     // The release build unregisters each unzipped app before its folder goes, in a finally, at all three zip checks.
     const build = readFileSync(join(DIR, "..", "release", "build.ts"), "utf8");
     expect(build.split("      unregisterApps(unzipped);\n      rmSync(unzipped").length - 1).toBe(3);

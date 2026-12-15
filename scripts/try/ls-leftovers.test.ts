@@ -1,6 +1,6 @@
 // The Launch Services leftovers (scripts/try/ls-leftovers.ts): read from a sample `lsregister -dump` text; the installed apps are no leftover.
 import { describe, expect, test } from "bun:test";
-import { leftovers, mayUnregister } from "./ls-leftovers";
+import { leftovers, mayUnregister, NOT_THE_TRYS, reportLines } from "./ls-leftovers";
 
 const D = "-".repeat(80);
 const record = (path: string, id: string) => `${D}\nBundleClass:  kBundleClassApplication\npath:         ${path} (0x1a2b)\nname:         X\nidentifier:   ${id} (0x1)\nbundle id:    ${id} (0x1)\n`;
@@ -35,5 +35,19 @@ describe("Launch Services leftovers", () => {
     expect(mayUnregister("/Users/x/Downloads/MOSS.app", roots)).toBe(false);
     expect(mayUnregister("/work/try-out-other/MOSS.app", roots)).toBe(false);
     expect(mayUnregister("/Applications/MOSS.app", roots)).toBe(false);
+  });
+
+  test("a copy the try did not make is reported apart and is not the try's leftover", () => {
+    const roots = ["/work/try-out", "/private/var/folders"];
+    expect(reportLines(leftovers(DUMP), roots)).toEqual([
+      "/private/var/folders/ab/T/moss-release-zip-AbC123/MOSS Code.app",
+      "/private/var/folders/ab/T/moss-release-zip-AbC123/MOSS.app",
+      `${NOT_THE_TRYS}/Users/x/Downloads/MOSS.app`,
+    ]);
+    expect(reportLines(["/Volumes/MOSS/MOSS.app", "/Users/x/Applications/MOSS Code.app"], roots)).toEqual([
+      `${NOT_THE_TRYS}/Volumes/MOSS/MOSS.app`,
+      `${NOT_THE_TRYS}/Users/x/Applications/MOSS Code.app`,
+    ]);
+    expect(reportLines([], roots)).toEqual([]);
   });
 });
