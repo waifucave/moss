@@ -5,9 +5,8 @@
 //       refs; never main, `lane-int/**`, the merge queue (`gh-readonly-queue/**`) or a schedule. Only runs GitHub reports as queued, waiting or
 //       pending, on another head and created before this one; the same head keeps its runs. GitHub reports a run as `queued` again whenever its
 //       remaining jobs wait for a machine, so each such run's jobs are read first: a run with at least half of its jobs finished (skipped jobs
-//       not counted) is kept (one
-//       line says so), and a run whose jobs can't be read is kept too. One line per run cancelled or kept. A failure to read or to cancel is a
-//       warning and never fails the caller (ci.yml's `changes` job, `scripts/ci/lane start`).
+//       not counted) is kept, and so is a run whose jobs can't be read. One line per run cancelled or kept. A failure to read or to cancel is
+//       a warning and never fails the caller (ci.yml's `changes` job, `scripts/ci/lane start`).
 //   bun scripts/ci/lane-runs.ts dispatch-covered --ref lane/x --sha <head> --base <commit> [--repo owner/name]
 //       the workflows an own run covers in place of their own push trigger (COVERED): when the lane's diff since --base touches the paths a
 //       workflow's merge-queue trigger names, it is dispatched on the head, once per head.
